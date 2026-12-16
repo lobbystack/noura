@@ -90,6 +90,55 @@ final class FFINouraStoreTests: XCTestCase {
         XCTAssertFalse(afterDelete.contains { $0.id == movedFolder?.id })
     }
 
+
+    func testAccountAndSyncStateAroundRealKernel() async throws {
+        let store = try await FFINouraStore.launch()
+        XCTAssertFalse(store.isDemo)
+
+        let initial = await store.accountState()
+        XCTAssertFalse(initial.server.isEmpty)
+        let sync = await store.syncState()
+        XCTAssertFalse(sync.summaryLabel.isEmpty)
+
+        // A plain HTTP server away from loopback is refused with a readable
+        // problem while the typed address stays in the field.
+        await store.performAccount(.setServer("http://sync.example.com"))
+        let deadline = Date().addingTimeInterval(10)
+        var account = await store.accountState()
+        while account.serverProblem == nil && Date() < deadline {
+            try await Task.sleep(nanoseconds: 50_000_000)
+            account = await store.accountState()
+        }
+        XCTAssertEqual(account.server, "http://sync.example.com")
+        XCTAssertTrue(account.serverProblem?.contains("https://") == true, "\(account.serverProblem ?? "nil")")
+
+        // Restore a valid default server and refresh opportunistically.
+        await store.performAccount(.setServer("https://sync.noura.app"))
+        let refreshedDeadline = Date().addingTimeInterval(10)
+        var restored = await store.accountState()
+        while restored.server != "https://sync.noura.app" && Date() < refreshedDeadline {
+            try await Task.sleep(nanoseconds: 50_000_000)
+            restored = await store.accountState()
+        }
+        XCTAssertEqual(restored.server, "https://sync.noura.app")
+        XCTAssertNil(restored.serverProblem)
+
+        await store.backgroundRefresh()
+        await store.flushForBackground()
+        let after = await store.accountState()
+        XCTAssertFalse(after.server.isEmpty)
+
+        // Leaving a live note that never entered collaboration is harmless,
+        // and the local edit fallback keeps saving normally.
+        let suffix = String(UUID().uuidString.prefix(4))
+        let note = try await store.createNote(parentID: nil, title: "Live fallback \(suffix)", body: "Offline body")
+        await store.liveNoteLocalEdit(id: note.id, from: "Offline body", to: "Edited body")
+        let update = await store.liveNotePoll(id: note.id, shown: "Edited body", selection: nil, typing: false)
+        XCTAssertFalse(update.left)
+        await store.liveNoteClosed(id: note.id)
+        try await store.deleteFile(id: note.id)
+    }
+
     private func documentsPath() -> String {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.path ?? ""
     }

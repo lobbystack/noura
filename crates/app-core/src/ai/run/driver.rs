@@ -1341,6 +1341,7 @@ impl Ai {
                         .unwrap_or_else(|| "noura__web_fetch".to_owned());
                     (Some("web".to_owned()), source)
                 }
+                #[cfg(not(any(target_os = "ios", target_os = "android")))]
                 tool if crate::ai::browser::is_browser_tool(tool) => {
                     let source = serde_json::from_str::<Value>(content)
                         .ok()
@@ -1426,6 +1427,7 @@ impl Ai {
         };
         // A fresh taint makes the command proxy ask each host again; a
         // later untrusted source doesn't undo approvals given under taint.
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
         let already_tainted = self.policy(run, engine).context.tainted;
         if let Err(error) = self.note_untrusted(
             run,

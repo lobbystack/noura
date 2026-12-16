@@ -15,9 +15,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+use app_core::account::live::{LiveAccount, OpenBrowser};
 use app_core::{
     App, AppError, Appearance as CoreAppearance, LineWidth as CoreLineWidth, NoteChanges, OpenAs,
-    SearchQuery, TextSize as CoreTextSize, Workspace,
+    SearchQuery, System as CoreSystem, TextSize as CoreTextSize, Workspace, account::Id as CoreId,
 };
 use serde_json::Value;
 
@@ -27,6 +28,9 @@ use crate::{
     system::MobileSystem,
     types::*,
 };
+
+/// The URL scheme the iOS app registers for its browser sign-in session.
+const AUTH_CALLBACK_SCHEME: &str = "noura";
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 const SAVE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -58,8 +62,101 @@ pub struct MobileApp {
     inner: Mutex<Inner>,
     config: MobileConfig,
     platform: Arc<dyn PlatformBridge>,
+    account: Arc<LiveAccount>,
     listeners: Arc<ListenerRegistry>,
     next_listener: AtomicU64,
+}
+
+/// A text-mode note's document on the collaboration sandbox, as the native
+/// editor sees it: the editor sends UTF-16 splices to the document and polls
+/// the splices collaborators, undo and redo made.
+#[derive(uniffi::Object)]
+pub struct MobileTextDocument {
+    rid: String,
+    document: Mutex<Box<dyn editor_core::text_mode::CollabDocument>>,
+}
+
+#[uniffi::export]
+impl MobileTextDocument {
+    /// The stable object ID of the note whose document this is.
+    pub fn rid(&self) -> String {
+        self.rid.clone()
+    }
+
+    /// Apply one splice of this editor's text to the document.
+    pub fn edit(&self, start: u32, removed: u32, inserted: String) {
+        self.edit_splices(
+            vec![TextSpliceSnapshot {
+                start,
+                removed,
+                inserted,
+            }],
+            true,
+        );
+    }
+
+    /// Apply several splices made on this device, each against the text the
+    /// one before it left. `undoable` is false for an outside edit.
+    pub fn edit_splices(&self, splices: Vec<TextSpliceSnapshot>, undoable: bool) {
+        let splices = splices
+            .into_iter()
+            .map(|splice| editor_core::text_mode::Utf16Splice {
+                start: usize::try_from(splice.start).unwrap_or(usize::MAX),
+                removed: usize::try_from(splice.removed).unwrap_or(usize::MAX),
+                inserted: splice.inserted,
+            })
+            .collect();
+        self.document
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .edit(splices, undoable);
+    }
+
+    /// Ask the document to take back your last undo step.
+    pub fn undo(&self) {
+        self.document
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .undo();
+    }
+
+    /// Ask the document to reapply your last undone step.
+    pub fn redo(&self) {
+        self.document
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .redo();
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.document
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.document
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .can_redo()
+    }
+
+    /// Take the changes the document made since the last call, each against
+    /// the editor's text once the ones before it apply.
+    pub fn poll(&self) -> Vec<TextSpliceSnapshot> {
+        self.document
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .poll()
+            .into_iter()
+            .map(|splice| TextSpliceSnapshot {
+                start: u32::try_from(splice.start).unwrap_or(u32::MAX),
+                removed: u32::try_from(splice.removed).unwrap_or(u32::MAX),
+                inserted: splice.inserted,
+            })
+            .collect()
+    }
 }
 
 #[uniffi::export]
@@ -84,7 +181,18 @@ impl MobileApp {
             message: format!("Noura couldn't create its app data folder: {}", error),
         })?;
         let system = Arc::new(MobileSystem::new(config.clone(), platform.clone()));
+        let secrets = system.device_secrets();
         let app = App::launch_with(&app_data, system);
+        let browser = platform.clone();
+        let open_browser: OpenBrowser = Arc::new(move |url: &str| {
+            browser.open_auth_url(url.to_owned(), AUTH_CALLBACK_SCHEME.to_owned());
+            Ok(())
+        });
+        let account = Arc::new(LiveAccount::start(app_data.clone(), secrets, open_browser));
+        app.set_account_backend(account.clone());
+        app.set_folder_sync_backend(account.clone());
+        app.set_share_backend(account.clone());
+        app.set_members_backend(account.clone());
         let listeners = Arc::new(ListenerRegistry::default());
         notifier::start(&app, listeners.clone());
         Ok(Arc::new(Self {
@@ -95,6 +203,7 @@ impl MobileApp {
             }),
             config,
             platform,
+            account,
             listeners,
             next_listener: AtomicU64::new(1),
         }))
@@ -419,9 +528,15 @@ impl MobileApp {
                 });
             }
         }
+        let live = inner
+            .app
+            .note(tab)
+            .is_some_and(|session| session.text_mode().is_some());
         let version = inner.next_version(tab);
         inner.app.edit_note(tab, version, &text, Instant::now());
-        inner.app.save_note_now(tab);
+        if !live {
+            inner.app.save_note_now(tab);
+        }
         let deadline = Instant::now() + SAVE_TIMEOUT;
         loop {
             inner.app.poll();
@@ -888,6 +1003,149 @@ impl MobileApp {
         })
     }
 
+    /// What the Sync & Account screens show.
+    pub fn account_snapshot(&self) -> AccountSnapshot {
+        let mut inner = self.lock();
+        inner.app.poll();
+        snapshot::account_screen(&inner.app)
+    }
+
+    /// Carry out an action on the Sync & Account screens.
+    pub fn account_action(&self, action: AccountAction) -> Result<(), MobileError> {
+        let mut inner = self.lock();
+        match action {
+            AccountAction::Download { workspace, folder } => {
+                let workspace = parse_id(&workspace)?;
+                inner
+                    .app
+                    .download_workspace(workspace, PathBuf::from(folder));
+                return Ok(());
+            }
+            AccountAction::DownloadInvited { folder } => {
+                inner.app.download_invited(PathBuf::from(folder));
+                return Ok(());
+            }
+            other => {
+                let core = core_account_action(other)?;
+                inner.app.account_action(core);
+            }
+        }
+        Ok(())
+    }
+
+    /// What the open workspace's sync screen shows.
+    pub fn sync_snapshot(&self) -> SyncSnapshot {
+        let mut inner = self.lock();
+        inner.app.poll();
+        snapshot::sync_screen(&inner.app)
+    }
+
+    /// Carry out an action on the Workspace sync screen.
+    pub fn sync_action(&self, action: SyncAction) -> Result<(), MobileError> {
+        let core = core_sync_action(action)?;
+        let inner = self.lock();
+        inner.app.folder_sync_action(core);
+        Ok(())
+    }
+
+    /// Foreground rescan and sync wakeup for returning to the app and
+    /// `BGAppRefreshTask`: flush finished writes, reconcile external file
+    /// changes, and let the sync thread run a round now.
+    pub fn background_refresh(&self) -> AppSnapshot {
+        let snapshot = {
+            let mut inner = self.lock();
+            inner.app.poll();
+            inner.app.rescan();
+            inner.app.poll();
+            {
+                let Inner { app, tabs, .. } = &mut *inner;
+                snapshot::app_snapshot(app, &self.config, tabs)
+            }
+        };
+        self.account.wake();
+        snapshot
+    }
+
+    /// Ask for the note in `tab_id` to enter text mode. Returns the
+    /// collaboration document once the sync thread has answered, or `None`
+    /// while it waits or when the note can't enter text mode.
+    pub fn take_note_document(
+        &self,
+        tab_id: u64,
+        shown: String,
+    ) -> Result<Option<Arc<MobileTextDocument>>, MobileError> {
+        let mut inner = self.lock();
+        let tab = tab(&inner, tab_id)?;
+        inner.app.poll();
+        let document = inner.app.take_note_document(tab, &shown);
+        let rid = inner
+            .app
+            .note(tab)
+            .and_then(|session| session.text_mode())
+            .map(|rid| rid.to_hex())
+            .unwrap_or_default();
+        Ok(document.map(|document| {
+            Arc::new(MobileTextDocument {
+                rid,
+                document: Mutex::new(document),
+            })
+        }))
+    }
+
+    /// Whether the note in `tab_id` just stopped living in its document. The
+    /// caller should drop its document handle and reload the note's text.
+    pub fn take_note_left(&self, tab_id: u64) -> bool {
+        let mut inner = self.lock();
+        let Ok(tab) = tab(&inner, tab_id) else {
+            return false;
+        };
+        inner.app.take_note_left(tab)
+    }
+
+    /// Tell sync where this editor's selection sits in the note, in UTF-16
+    /// units of the note's text.
+    pub fn set_note_selection(
+        &self,
+        tab_id: u64,
+        anchor: u32,
+        head: u32,
+        typing: bool,
+    ) -> Result<(), MobileError> {
+        let inner = self.lock();
+        let tab = tab(&inner, tab_id)?;
+        inner.app.set_note_selections(
+            tab,
+            vec![app_core::sync::workspace::presence::SelectionRange { anchor, head }],
+            typing,
+        );
+        Ok(())
+    }
+
+    /// The collaborators' cursors in the note open in `tab_id`.
+    pub fn note_cursors(&self, tab_id: u64) -> Result<Vec<NoteCursorSnapshot>, MobileError> {
+        let mut inner = self.lock();
+        let tab = tab(&inner, tab_id)?;
+        inner.app.poll();
+        Ok(inner
+            .app
+            .note_cursors(tab)
+            .into_iter()
+            .map(|cursor| NoteCursorSnapshot {
+                device: cursor.device.to_hex(),
+                color: cursor.color,
+                active: cursor.active,
+                selections: cursor
+                    .selections
+                    .into_iter()
+                    .map(|range| NoteCursorRangeSnapshot {
+                        anchor: range.anchor,
+                        head: range.head,
+                    })
+                    .collect(),
+            })
+            .collect())
+    }
+
     /// Open an `http` or `https` link through the platform bridge, with
     /// `app-core`'s validation.
     pub fn open_url(&self, url: String) -> Result<(), MobileError> {
@@ -1160,6 +1418,116 @@ fn core_plugin_action(action: PluginAction) -> app_core::PluginAction {
         PluginAction::CheckForUpdate => app_core::PluginAction::CheckForUpdate,
         PluginAction::Restart => app_core::PluginAction::Restart,
     }
+}
+
+fn parse_id(text: &str) -> Result<CoreId, MobileError> {
+    CoreId::from_hex(text.trim()).ok_or_else(|| MobileError::InvalidInput {
+        message: "That identifier isn't valid.".to_owned(),
+    })
+}
+
+fn core_account_action(
+    action: AccountAction,
+) -> Result<app_core::account::AccountAction, MobileError> {
+    use app_core::account::AccountAction as Core;
+    Ok(match action {
+        AccountAction::SetServer { server } => Core::SetServer(server),
+        AccountAction::SignIn => Core::SignIn,
+        AccountAction::CancelSignIn => Core::CancelSignIn,
+        AccountAction::Retry => Core::Retry,
+        AccountAction::ConfirmCode => Core::ConfirmCode,
+        AccountAction::Approve { index } => {
+            Core::Approve(usize::try_from(index).unwrap_or(usize::MAX))
+        }
+        AccountAction::ConfirmApproval => Core::ConfirmApproval,
+        AccountAction::CancelApproval => Core::CancelApproval,
+        AccountAction::Remove { device } => Core::Remove(parse_id(&device)?),
+        AccountAction::ToggleKeep { device } => Core::ToggleKeep(parse_id(&device)?),
+        AccountAction::ConfirmRemove => Core::ConfirmRemove,
+        AccountAction::CancelRemove => Core::CancelRemove,
+        AccountAction::EndSessions { device } => Core::EndSessions(parse_id(&device)?),
+        AccountAction::DismissKit => Core::DismissKit,
+        AccountAction::ConfirmRecovery => Core::ConfirmRecovery,
+        AccountAction::OpenInvitation { link } => Core::OpenInvitation(link),
+        AccountAction::AcceptInvitation => Core::AcceptInvitation,
+        AccountAction::ConfirmInvitationCode => Core::ConfirmInvitationCode,
+        AccountAction::CancelInvitation => Core::CancelInvitation,
+        AccountAction::Download { .. }
+        | AccountAction::DownloadInvited { .. }
+        | AccountAction::FolderNotEmpty => {
+            return Err(MobileError::InvalidInput {
+                message: "Use the download methods for that action.".to_owned(),
+            });
+        }
+        AccountAction::CancelDownload => Core::CancelDownload,
+        AccountAction::CheckChainAgain { account } => Core::CheckChainAgain(parse_id(&account)?),
+        AccountAction::StartReset => Core::StartReset,
+        AccountAction::ConfirmReset { code } => Core::ConfirmReset(code),
+        AccountAction::ConfirmResetWait { index } => {
+            Core::ConfirmResetWait(usize::try_from(index).unwrap_or(usize::MAX))
+        }
+        AccountAction::SetUpAfterReset { index } => {
+            Core::SetUpAfterReset(usize::try_from(index).unwrap_or(usize::MAX))
+        }
+        AccountAction::AcceptReset { index } => {
+            Core::AcceptReset(usize::try_from(index).unwrap_or(usize::MAX))
+        }
+        AccountAction::ConfirmAcceptReset => Core::ConfirmAcceptReset,
+        AccountAction::CancelAcceptReset => Core::CancelAcceptReset,
+        AccountAction::SignOut => Core::SignOut,
+        AccountAction::ConfirmSignOut => Core::ConfirmSignOut,
+        AccountAction::CancelSignOut => Core::CancelSignOut,
+        AccountAction::Upgrade => Core::Upgrade,
+        AccountAction::ManageBilling => Core::ManageBilling,
+        AccountAction::KeepSynced { workspace } => Core::KeepSynced(parse_id(&workspace)?),
+    })
+}
+
+fn core_sync_action(
+    action: SyncAction,
+) -> Result<app_core::folder_sync::FolderSyncAction, MobileError> {
+    use app_core::folder_sync::{FolderSyncAction as Core, HeldChoice, OpKey};
+    Ok(match action {
+        SyncAction::TurnOn => Core::TurnOn,
+        SyncAction::DownloadHere { workspace } => Core::DownloadHere(parse_id(&workspace)?),
+        SyncAction::TurnOff => Core::TurnOff,
+        SyncAction::Pause => Core::Pause,
+        SyncAction::Resume => Core::Resume,
+        SyncAction::Choose {
+            rid,
+            device,
+            counter,
+        } => Core::Choose {
+            rid: parse_id(&rid)?,
+            key: OpKey {
+                device: parse_id(&device)?,
+                counter,
+            },
+        },
+        SyncAction::KeepLastGood { rid } => Core::KeepLastGood(parse_id(&rid)?),
+        SyncAction::KeepHeld { rid, choice } => Core::KeepHeld {
+            rid: parse_id(&rid)?,
+            choice: match choice {
+                HeldChoiceKind::KeepLive => HeldChoice::KeepLive,
+                HeldChoiceKind::KeepMine => HeldChoice::KeepMine,
+                HeldChoiceKind::KeepBoth => HeldChoice::KeepBoth,
+            },
+        },
+        SyncAction::ConfirmFolder { folder } => Core::ConfirmFolder(folder),
+        SyncAction::RestoreMarker { domain } => Core::RestoreMarker(parse_id(&domain)?),
+        SyncAction::RestoreArchived { index } => {
+            Core::RestoreArchived(usize::try_from(index).unwrap_or(usize::MAX))
+        }
+        SyncAction::DiscardArchived { index } => {
+            Core::DiscardArchived(usize::try_from(index).unwrap_or(usize::MAX))
+        }
+        SyncAction::ConfirmDeletedAway { path } => Core::ConfirmDeletedAway(path),
+        SyncAction::KeepDeletedAway { path } => Core::KeepDeletedAway(path),
+        SyncAction::Connect => Core::Connect,
+        SyncAction::DismissRestore => Core::DismissRestore,
+        SyncAction::ResetDevices => Core::ResetDevices,
+        SyncAction::SetUpAgain => Core::SetUpAgain,
+    })
 }
 
 fn canonical_root(root: &Path) -> Result<PathBuf, MobileError> {

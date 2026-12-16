@@ -99,6 +99,8 @@ final class AppModel {
     var threads: [ChatThread] = []
     var messagesByThread: [String: [ChatMessage]] = [:]
     var syncStatus: SyncStatus = .localOnly
+    var account: AccountState = AccountState()
+    var sync: SyncState = SyncState()
     var isLoaded = false
 
     // Navigation
@@ -151,6 +153,8 @@ final class AppModel {
         let events = await store.calendarEvents()
         let threads = await store.threads()
         let sync = await store.syncStatus()
+        let account = await store.accountState()
+        let syncState = await store.syncState()
         var messages: [String: [ChatMessage]] = [:]
         for thread in threads {
             messages[thread.id] = await store.messages(threadID: thread.id)
@@ -169,6 +173,8 @@ final class AppModel {
         self.threads = threads
         self.messagesByThread = messages
         self.syncStatus = sync
+        self.account = account
+        self.sync = syncState
     }
 
     /// Refreshes workspace content without re-reading the workspace list.
@@ -180,6 +186,8 @@ final class AppModel {
         let events = await store.calendarEvents()
         let threads = await store.threads()
         let sync = await store.syncStatus()
+        let account = await store.accountState()
+        let syncState = await store.syncState()
         var messages: [String: [ChatMessage]] = [:]
         for thread in threads {
             messages[thread.id] = await store.messages(threadID: thread.id)
@@ -194,6 +202,8 @@ final class AppModel {
         self.threads = threads
         self.messagesByThread = messages
         self.syncStatus = sync
+        self.account = account
+        self.sync = syncState
     }
 
     // MARK: - Navigation
@@ -419,6 +429,51 @@ final class AppModel {
         sidebarSelection = .inbox
         selectedTab = .inbox
         await refreshAll()
+    }
+
+    // MARK: - Sync and account
+
+    func refreshAccountAndSync() async {
+        account = await store.accountState()
+        sync = await store.syncState()
+        syncStatus = await store.syncStatus()
+    }
+
+    func performAccount(_ command: AccountCommand) async {
+        await store.performAccount(command)
+        await refreshAccountAndSync()
+    }
+
+    func performSync(_ command: SyncCommand) async {
+        await store.performSync(command)
+        await refreshAccountAndSync()
+        await refreshContent()
+    }
+
+    /// Runs on return to the foreground and from `BGAppRefreshTask`: flush
+    /// notes, reconcile external files, and let sync run a round now.
+    func backgroundRefresh() async {
+        await store.backgroundRefresh()
+        await refreshAccountAndSync()
+        await refreshContent()
+    }
+
+    func flushForBackground() async {
+        await store.flushForBackground()
+    }
+
+    // MARK: - Live text collaboration
+
+    func liveNoteLocalEdit(id: String, from old: String, to new: String) async {
+        await store.liveNoteLocalEdit(id: id, from: old, to: new)
+    }
+
+    func liveNotePoll(id: String, shown: String, selection: NSRange?, typing: Bool) async -> LiveNoteUpdate {
+        await store.liveNotePoll(id: id, shown: shown, selection: selection, typing: typing)
+    }
+
+    func liveNoteClosed(id: String) async {
+        await store.liveNoteClosed(id: id)
     }
 
     // MARK: - Tree helpers

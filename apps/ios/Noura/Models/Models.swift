@@ -237,6 +237,378 @@ enum SyncStatus: Hashable, Sendable {
     }
 }
 
+// MARK: - Account and Sync v2
+
+struct AccountDeviceView: Identifiable, Hashable, Sendable {
+    let device: String
+    let fingerprint: String
+    let title: String
+    let how: String
+    let thisDevice: Bool
+    let recovery: Bool
+    let removed: Bool
+    var id: String { device + fingerprint }
+}
+
+struct AccountAlertView: Identifiable, Hashable, Sendable {
+    let text: String
+    let endSessions: String?
+    let checkAgain: String?
+    let id = UUID()
+}
+
+struct AccountWorkspaceView: Identifiable, Hashable, Sendable {
+    let workspace: String
+    let name: String
+    let folder: String?
+    var id: String { workspace }
+}
+
+struct AccountRequestView: Identifiable, Hashable, Sendable {
+    let device: String
+    let label: String
+    let fingerprint: String
+    var id: String { device + fingerprint }
+}
+
+struct AccountApprovalView: Hashable, Sendable {
+    let device: String
+    let label: String
+    let fingerprint: String
+    let code: String?
+}
+
+struct AccountSignOutView: Hashable, Sendable {
+    let lastDevice: Bool
+}
+
+struct AccountPlanView: Hashable, Sendable {
+    let name: String
+    let usage: String
+    let pastDue: Bool
+    let paid: Bool
+}
+
+struct AccountResetWaitView: Identifiable, Hashable, Sendable {
+    let workspace: String
+    let code: String?
+    let confirmed: Bool
+    let setUpAgain: Bool
+    var id: String { workspace }
+}
+
+struct AccountRemovalChoiceView: Identifiable, Hashable, Sendable {
+    let device: String
+    let label: String
+    let keepable: Bool
+    let keep: Bool
+    var id: String { device }
+}
+
+struct AccountRemovalView: Hashable, Sendable {
+    let target: String
+    let label: String
+    let withIt: [AccountRemovalChoiceView]
+}
+
+struct AccountKitView: Hashable, Sendable {
+    let path: String
+    let secret: String
+}
+
+struct AccountRecoveryView: Hashable, Sendable {
+    let changes: [String]
+    let members: [String]
+    let unverified: [String]
+    let devices: [String]
+}
+
+struct AccountSignedInView: Hashable, Sendable {
+    let devices: [AccountDeviceView]
+    let alerts: [AccountAlertView]
+    let workspaces: [AccountWorkspaceView]
+    let requests: [AccountRequestView]
+    let approval: AccountApprovalView?
+    let removal: AccountRemovalView?
+    let signOut: AccountSignOutView?
+    let kit: AccountKitView?
+    let offerKit: Bool
+    let plan: AccountPlanView?
+    let resetFingerprint: String?
+    let resetWaits: [AccountResetWaitView]
+    let resetRequests: [AccountRequestView]
+    let resetApproval: AccountApprovalView?
+    let addedMembers: [String]
+    let removedChanges: [String]
+}
+
+enum AccountPhaseView: Hashable, Sendable {
+    case signedOut
+    case signingIn(userCode: String)
+    case waitingForApproval(fingerprint: String, code: String?, confirmed: Bool)
+    case recovering(AccountRecoveryView)
+    case signedIn(AccountSignedInView)
+    case resetCode
+    case kitLost
+    case chainStopped
+    case removed(by: String)
+    case retired(fingerprint: String)
+
+    var isSignedIn: Bool {
+        if case .signedIn = self { return true }
+        return false
+    }
+
+    var isWaitingForApproval: Bool {
+        if case .waitingForApproval = self { return true }
+        return false
+    }
+
+    var signingInCode: String? {
+        if case .signingIn(let code) = self { return code }
+        return nil
+    }
+}
+
+struct AccountInvitationView: Hashable, Sendable {
+    let workspace: String
+    let inviter: String
+    let role: String
+    let stage: String
+    let fingerprint: String?
+    let code: String?
+    let confirmed: Bool
+    let downloading: Bool?
+}
+
+struct AccountState: Hashable, Sendable {
+    var server: String = "https://sync.noura.app"
+    var serverProblem: String?
+    var phase: AccountPhaseView = .signedOut
+    var busy: Bool = false
+    var problem: String?
+    var canRetry: Bool = false
+    var reconnecting: Bool = false
+    var invitation: AccountInvitationView?
+
+    var signedIn: AccountSignedInView? {
+        if case .signedIn(let view) = phase { return view }
+        return nil
+    }
+}
+
+enum AccountCommand: Hashable, Sendable {
+    case setServer(String)
+    case signIn
+    case cancelSignIn
+    case retry
+    case confirmCode
+    case approve(Int)
+    case confirmApproval
+    case cancelApproval
+    case remove(String)
+    case toggleKeep(String)
+    case confirmRemove
+    case cancelRemove
+    case endSessions(String)
+    case dismissKit
+    case confirmRecovery
+    case openInvitation(String)
+    case acceptInvitation
+    case confirmInvitationCode
+    case cancelInvitation
+    case download(workspace: String, folder: String)
+    case downloadInvited(folder: String)
+    case cancelDownload
+    case checkChainAgain(String)
+    case startReset
+    case confirmReset(String)
+    case confirmResetWait(Int)
+    case setUpAfterReset(Int)
+    case acceptReset(Int)
+    case confirmAcceptReset
+    case cancelAcceptReset
+    case signOut
+    case confirmSignOut
+    case cancelSignOut
+    case upgrade
+    case manageBilling
+    case keepSynced(String)
+}
+
+enum SyncPhaseView: Hashable, Sendable {
+    case unavailable
+    case off
+    case on
+    case paused
+    case unreachable
+    case notConnected
+    case accountLost
+
+    var label: String {
+        switch self {
+        case .unavailable: return "Sign in to sync"
+        case .off: return "Not synced"
+        case .on: return "Syncing"
+        case .paused: return "Paused"
+        case .unreachable: return "Offline"
+        case .notConnected: return "Not connected"
+        case .accountLost: return "Account lost"
+        }
+    }
+}
+
+struct SyncConflictBranchView: Identifiable, Hashable, Sendable {
+    let label: String
+    let device: String
+    let counter: UInt64
+    var id: String { "\(device):\(counter)" }
+}
+
+struct SyncConflictView: Identifiable, Hashable, Sendable {
+    let rid: String
+    let path: String
+    let branches: [SyncConflictBranchView]
+    var id: String { rid + path }
+}
+
+struct SyncStoppedNoteView: Identifiable, Hashable, Sendable {
+    let rid: String
+    let path: String
+    let outside: Bool
+    var id: String { rid + path }
+}
+
+struct SyncHeldView: Identifiable, Hashable, Sendable {
+    let rid: String
+    let path: String
+    var id: String { rid + path }
+}
+
+struct SyncHeldRootView: Identifiable, Hashable, Sendable {
+    let folder: String
+    let files: [String]
+    let people: Int
+    let restore: String?
+    var id: String { folder }
+}
+
+struct SyncArchivedView: Identifiable, Hashable, Sendable {
+    let index: Int
+    let path: String
+    var id: Int { index }
+}
+
+struct SyncRestoreView: Hashable, Sendable {
+    let line: String
+    let resetDevices: Bool
+    let setUpAgain: Bool
+    let writtenAgain: [String]
+    let toReview: [String]
+}
+
+struct SyncWorkspaceOptionView: Identifiable, Hashable, Sendable {
+    let workspace: String
+    let name: String
+    var id: String { workspace }
+}
+
+struct SyncState: Hashable, Sendable {
+    var phase: SyncPhaseView = .unavailable
+    var pending: Int = 0
+    var conflicts: [SyncConflictView] = []
+    var stoppedNotes: [SyncStoppedNoteView] = []
+    var textReviews: [String] = []
+    var held: [SyncHeldView] = []
+    var heldRoots: [SyncHeldRootView] = []
+    var archived: [SyncArchivedView] = []
+    var unreadable: [String] = []
+    var removalHold: Bool = false
+    var removalOverLimit: Bool = false
+    var ended: String?
+    var skipped: [String] = []
+    var attention: String?
+    var usage: String?
+    var overQuota: Bool = false
+    var overPlan: String?
+    var waitingForSpace: Int = 0
+    var deletedAway: [String] = []
+    var restore: SyncRestoreView?
+    var canSetUpAgain: Bool = false
+    var onAccount: [SyncWorkspaceOptionView] = []
+    var lastError: String?
+    var lastSuccess: String?
+    var busy: Bool = false
+
+    var summaryLabel: String {
+        switch phase {
+        case .on:
+            if !conflicts.isEmpty { return "Needs review" }
+            if pending > 0 { return "Syncing \(pending)" }
+            return "Synced"
+        case .paused: return "Paused"
+        case .unreachable: return "Offline"
+        default: return phase.label
+        }
+    }
+}
+
+enum HeldChoiceOption: Hashable, Sendable {
+    case keepLive
+    case keepMine
+    case keepBoth
+}
+
+enum SyncCommand: Hashable, Sendable {
+    case turnOn
+    case downloadHere(String)
+    case turnOff
+    case pause
+    case resume
+    case choose(rid: String, device: String, counter: UInt64)
+    case keepLastGood(String)
+    case keepHeld(rid: String, choice: HeldChoiceOption)
+    case confirmFolder(String)
+    case restoreMarker(String)
+    case restoreArchived(Int)
+    case discardArchived(Int)
+    case confirmDeletedAway(String)
+    case keepDeletedAway(String)
+    case connect
+    case dismissRestore
+    case resetDevices
+    case setUpAgain
+}
+
+// MARK: - Live text collaboration
+
+struct LiveTextSplice: Hashable, Sendable {
+    let start: Int
+    let removed: Int
+    let inserted: String
+}
+
+struct LiveCursorRange: Hashable, Sendable {
+    let anchor: Int
+    let head: Int
+}
+
+struct LiveCursorView: Identifiable, Hashable, Sendable {
+    let device: String
+    let color: Int
+    let active: Bool
+    let ranges: [LiveCursorRange]
+    var id: String { device }
+}
+
+struct LiveNoteUpdate: Hashable, Sendable {
+    var splices: [LiveTextSplice] = []
+    var isLive: Bool = false
+    var left: Bool = false
+    var cursors: [LiveCursorView] = []
+    var text: String? = nil
+}
+
 // MARK: - Errors
 
 enum NouraStoreError: LocalizedError, Equatable {

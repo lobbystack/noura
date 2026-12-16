@@ -11,7 +11,7 @@ mod snapshot;
 mod system;
 mod types;
 
-pub use app::MobileApp;
+pub use app::{MobileApp, MobileTextDocument};
 pub use types::*;
 
 uniffi::setup_scaffolding!();

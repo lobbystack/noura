@@ -38,6 +38,15 @@ final class FFIPlatformBridge: PlatformBridge, @unchecked Sendable {
         }
     }
 
+    func openAuthUrl(url: String, callbackScheme: String) {
+        guard let target = URL(string: url), ["http", "https"].contains(target.scheme?.lowercased() ?? "") else {
+            return
+        }
+        DispatchQueue.main.async {
+            AuthSessionPresenter.shared.open(url: target, callbackScheme: callbackScheme)
+        }
+    }
+
     func copyText(text: String) {
         DispatchQueue.main.async {
             UIPasteboard.general.string = text
@@ -133,6 +142,8 @@ final class FFINouraStore: NouraStore {
     }
 
     private var sessions: [String: NoteSession] = [:]
+    /// Text-mode note documents on the collaboration sandbox, by path.
+    private var liveDocs: [String: MobileTextDocument] = [:]
     /// Maps a note ID the shell still holds (for example an editor opened
     /// before a rename or move) to the note's current relative path.
     private var aliases: [String: String] = [:]
@@ -166,6 +177,11 @@ final class FFINouraStore: NouraStore {
             try MobileApp.launch(config: config, platform: platform)
         }
         let store = FFINouraStore(app: app, documentsPath: documents.path, appDataPath: appData.path)
+        AuthSessionPresenter.shared.onCancel = { [weak store] in
+            Task { @MainActor in
+                await store?.performAccount(.cancelSignIn)
+            }
+        }
         try await store.prepare()
         return store
     }
@@ -843,6 +859,453 @@ final class FFINouraStore: NouraStore {
 
     func resetDemo() async {
         // A kernel-backed store has no demo data to reset.
+    }
+
+    // MARK: - Account and Sync v2
+
+    func accountState() async -> AccountState {
+        guard let snapshot = try? await FFIKernelQueue.run({ [box] in box.app.accountSnapshot() }) else {
+            return AccountState()
+        }
+        let state = Self.mapAccount(snapshot)
+        if case .signingIn = state.phase {
+        } else {
+            AuthSessionPresenter.shared.cancel()
+        }
+        return state
+    }
+
+    func performAccount(_ command: AccountCommand) async {
+        let action = Self.ffiAccountAction(command)
+        _ = try? await FFIKernelQueue.run { [box] in
+            try box.app.accountAction(action: action)
+            return ()
+        }
+    }
+
+    func syncState() async -> SyncState {
+        guard let snapshot = try? await FFIKernelQueue.run({ [box] in box.app.syncSnapshot() }) else {
+            return SyncState()
+        }
+        return Self.mapSync(snapshot)
+    }
+
+    func performSync(_ command: SyncCommand) async {
+        let action = Self.ffiSyncAction(command)
+        _ = try? await FFIKernelQueue.run { [box] in
+            try box.app.syncAction(action: action)
+            return ()
+        }
+    }
+
+    func backgroundRefresh() async {
+        _ = try? await FFIKernelQueue.run { [box] in
+            box.app.backgroundRefresh()
+        }
+    }
+
+    func flushForBackground() async {
+        _ = try? await FFIKernelQueue.run { [box] in
+            try box.app.flush()
+        }
+    }
+
+    // MARK: - Live text collaboration
+
+    func liveNoteLocalEdit(id: String, from old: String, to new: String) async {
+        guard old != new else { return }
+        let path = resolvedPath(for: id)
+        guard let session = try? await openSession(for: path) else { return }
+        let doc = liveDocs[path]
+        let splice = Self.minimalSplice(from: old, to: new)
+        do {
+            if let doc, let splice {
+                _ = try await FFIKernelQueue.run { [box, doc] in
+                    doc.edit(
+                        start: UInt32(splice.start),
+                        removed: UInt32(splice.removed),
+                        inserted: splice.inserted
+                    )
+                    return try box.app.editNote(tabId: session.tabId, text: new)
+                }
+            } else {
+                _ = try await FFIKernelQueue.run { [box] in
+                    try box.app.editNote(tabId: session.tabId, text: new)
+                }
+            }
+            if var updated = sessions[path] {
+                updated.text = new
+                sessions[path] = updated
+            }
+        } catch {
+            // The debounced save remains the fallback when the live document
+            // can't take this edit.
+        }
+    }
+
+    func liveNotePoll(id: String, shown: String, selection: NSRange?, typing: Bool) async -> LiveNoteUpdate {
+        let path = resolvedPath(for: id)
+        guard let session = try? await openSession(for: path) else { return LiveNoteUpdate() }
+        let tabId = session.tabId
+        if liveDocs[path] == nil {
+            let opened: MobileTextDocument? = try? await FFIKernelQueue.run { [box] in
+                try box.app.takeNoteDocument(tabId: tabId, shown: shown)
+            }
+            if let opened {
+                liveDocs[path] = opened
+            }
+        }
+        guard let doc = liveDocs[path] else { return LiveNoteUpdate() }
+        do {
+            let outcome: (Bool, [LiveTextSplice], [LiveCursorView], String?) = try await FFIKernelQueue.run { [box, doc] in
+                if box.app.takeNoteLeft(tabId: tabId) {
+                    return (false, [], [], nil)
+                }
+                let splices = doc.poll().map {
+                    LiveTextSplice(start: Int($0.start), removed: Int($0.removed), inserted: $0.inserted)
+                }
+                var updatedText: String?
+                if !splices.isEmpty {
+                    let updated = Self.applySplices(splices, to: shown)
+                    updatedText = updated
+                    _ = try? box.app.editNote(tabId: tabId, text: updated)
+                }
+                if let selection {
+                    let length = (shown as NSString).length
+                    let start = max(0, min(length, selection.location))
+                    let end = max(start, min(length, selection.location + selection.length))
+                    try? box.app.setNoteSelection(
+                        tabId: tabId,
+                        anchor: UInt32(start),
+                        head: UInt32(end),
+                        typing: typing
+                    )
+                }
+                let cursors = (try? box.app.noteCursors(tabId: tabId))?.map { cursor in
+                    LiveCursorView(
+                        device: cursor.device,
+                        color: Int(cursor.color),
+                        active: cursor.active,
+                        ranges: cursor.selections.map {
+                            LiveCursorRange(anchor: Int($0.anchor), head: Int($0.head))
+                        }
+                    )
+                } ?? []
+                return (true, splices, cursors, updatedText)
+            }
+            let (live, splices, cursors, updatedText) = outcome
+            if !live {
+                liveDocs.removeValue(forKey: path)
+                let document = await note(id: path)
+                return LiveNoteUpdate(splices: [], isLive: false, left: true, cursors: [], text: document?.body)
+            }
+            if let updatedText, var updated = sessions[path] {
+                updated.text = updatedText
+                sessions[path] = updated
+            }
+            return LiveNoteUpdate(splices: splices, isLive: true, left: false, cursors: cursors, text: updatedText)
+        } catch {
+            return LiveNoteUpdate()
+        }
+    }
+
+    func liveNoteClosed(id: String) async {
+        let path = resolvedPath(for: id)
+        liveDocs.removeValue(forKey: path)
+    }
+
+    // MARK: - FFI mapping
+
+    private static func minimalSplice(from old: String, to new: String) -> LiveTextSplice? {
+        let a = Array(old.utf16)
+        let b = Array(new.utf16)
+        var prefix = 0
+        while prefix < a.count && prefix < b.count && a[prefix] == b[prefix] {
+            prefix += 1
+        }
+        var suffix = 0
+        while suffix < a.count - prefix && suffix < b.count - prefix
+            && a[a.count - 1 - suffix] == b[b.count - 1 - suffix] {
+            suffix += 1
+        }
+        let removed = a.count - prefix - suffix
+        let insertedUnits = b[prefix..<(b.count - suffix)]
+        let inserted = String(decoding: insertedUnits, as: UTF16.self)
+        if removed == 0 && inserted.isEmpty { return nil }
+        return LiveTextSplice(start: prefix, removed: removed, inserted: inserted)
+    }
+
+    private static func applySplices(_ splices: [LiveTextSplice], to text: String) -> String {
+        let mutable = NSMutableString(string: text)
+        for splice in splices {
+            let location = max(0, min(mutable.length, splice.start))
+            let length = max(0, min(splice.removed, mutable.length - location))
+            mutable.replaceCharacters(in: NSRange(location: location, length: length), with: splice.inserted)
+        }
+        return mutable as String
+    }
+
+    private static func ffiAccountAction(_ command: AccountCommand) -> AccountAction {
+        switch command {
+        case .setServer(let server): return .setServer(server: server)
+        case .signIn: return .signIn
+        case .cancelSignIn: return .cancelSignIn
+        case .retry: return .retry
+        case .confirmCode: return .confirmCode
+        case .approve(let index): return .approve(index: UInt32(max(0, index)))
+        case .confirmApproval: return .confirmApproval
+        case .cancelApproval: return .cancelApproval
+        case .remove(let device): return .remove(device: device)
+        case .toggleKeep(let device): return .toggleKeep(device: device)
+        case .confirmRemove: return .confirmRemove
+        case .cancelRemove: return .cancelRemove
+        case .endSessions(let device): return .endSessions(device: device)
+        case .dismissKit: return .dismissKit
+        case .confirmRecovery: return .confirmRecovery
+        case .openInvitation(let link): return .openInvitation(link: link)
+        case .acceptInvitation: return .acceptInvitation
+        case .confirmInvitationCode: return .confirmInvitationCode
+        case .cancelInvitation: return .cancelInvitation
+        case .download(let workspace, let folder): return .download(workspace: workspace, folder: folder)
+        case .downloadInvited(let folder): return .downloadInvited(folder: folder)
+        case .cancelDownload: return .cancelDownload
+        case .checkChainAgain(let account): return .checkChainAgain(account: account)
+        case .startReset: return .startReset
+        case .confirmReset(let code): return .confirmReset(code: code)
+        case .confirmResetWait(let index): return .confirmResetWait(index: UInt32(max(0, index)))
+        case .setUpAfterReset(let index): return .setUpAfterReset(index: UInt32(max(0, index)))
+        case .acceptReset(let index): return .acceptReset(index: UInt32(max(0, index)))
+        case .confirmAcceptReset: return .confirmAcceptReset
+        case .cancelAcceptReset: return .cancelAcceptReset
+        case .signOut: return .signOut
+        case .confirmSignOut: return .confirmSignOut
+        case .cancelSignOut: return .cancelSignOut
+        case .upgrade: return .upgrade
+        case .manageBilling: return .manageBilling
+        case .keepSynced(let workspace): return .keepSynced(workspace: workspace)
+        }
+    }
+
+    private static func ffiSyncAction(_ command: SyncCommand) -> SyncAction {
+        switch command {
+        case .turnOn: return .turnOn
+        case .downloadHere(let workspace): return .downloadHere(workspace: workspace)
+        case .turnOff: return .turnOff
+        case .pause: return .pause
+        case .resume: return .resume
+        case .choose(let rid, let device, let counter):
+            return .choose(rid: rid, device: device, counter: counter)
+        case .keepLastGood(let rid): return .keepLastGood(rid: rid)
+        case .keepHeld(let rid, let choice):
+            let mapped: HeldChoiceKind
+            switch choice {
+            case .keepLive: mapped = .keepLive
+            case .keepMine: mapped = .keepMine
+            case .keepBoth: mapped = .keepBoth
+            }
+            return .keepHeld(rid: rid, choice: mapped)
+        case .confirmFolder(let folder): return .confirmFolder(folder: folder)
+        case .restoreMarker(let domain): return .restoreMarker(domain: domain)
+        case .restoreArchived(let index): return .restoreArchived(index: UInt32(max(0, index)))
+        case .discardArchived(let index): return .discardArchived(index: UInt32(max(0, index)))
+        case .confirmDeletedAway(let path): return .confirmDeletedAway(path: path)
+        case .keepDeletedAway(let path): return .keepDeletedAway(path: path)
+        case .connect: return .connect
+        case .dismissRestore: return .dismissRestore
+        case .resetDevices: return .resetDevices
+        case .setUpAgain: return .setUpAgain
+        }
+    }
+
+    private static func mapAccount(_ snapshot: AccountSnapshot) -> AccountState {
+        var state = AccountState()
+        state.server = snapshot.server
+        state.serverProblem = snapshot.serverProblem
+        state.busy = snapshot.busy
+        state.problem = snapshot.problem
+        state.canRetry = snapshot.canRetry
+        state.reconnecting = snapshot.reconnecting
+        if let invitation = snapshot.invitation {
+            state.invitation = AccountInvitationView(
+                workspace: invitation.workspace,
+                inviter: invitation.inviter,
+                role: invitation.role,
+                stage: invitation.stage,
+                fingerprint: invitation.fingerprint,
+                code: invitation.code,
+                confirmed: invitation.confirmed,
+                downloading: invitation.downloading
+            )
+        }
+        switch snapshot.phase {
+        case .signedOut:
+            state.phase = .signedOut
+        case .signingIn(let userCode):
+            state.phase = .signingIn(userCode: userCode)
+        case .waitingForApproval(let fingerprint, let code, let confirmed):
+            state.phase = .waitingForApproval(fingerprint: fingerprint, code: code, confirmed: confirmed)
+        case .recovering(let view):
+            state.phase = .recovering(AccountRecoveryView(
+                changes: view.changes,
+                members: view.members,
+                unverified: view.unverified,
+                devices: view.devices.map(\.label)
+            ))
+        case .signedIn(let view):
+            state.phase = .signedIn(mapSignedIn(view))
+        case .resetCode:
+            state.phase = .resetCode
+        case .kitLost:
+            state.phase = .kitLost
+        case .chainStopped:
+            state.phase = .chainStopped
+        case .removed(let by):
+            state.phase = .removed(by: by)
+        case .retired(let fingerprint):
+            state.phase = .retired(fingerprint: fingerprint)
+        }
+        return state
+    }
+
+    private static func mapSignedIn(_ view: AccountSignedInSnapshot) -> AccountSignedInView {
+        AccountSignedInView(
+            devices: view.devices.map {
+                AccountDeviceView(
+                    device: $0.device,
+                    fingerprint: $0.fingerprint,
+                    title: $0.title,
+                    how: $0.how,
+                    thisDevice: $0.thisDevice,
+                    recovery: $0.recovery,
+                    removed: $0.removed
+                )
+            },
+            alerts: view.alerts.map {
+                AccountAlertView(text: $0.text, endSessions: $0.endSessions, checkAgain: $0.checkAgain)
+            },
+            workspaces: view.workspaces.map {
+                AccountWorkspaceView(workspace: $0.workspace, name: $0.name, folder: $0.folder)
+            },
+            requests: view.requests.map {
+                AccountRequestView(device: $0.device, label: $0.label, fingerprint: $0.fingerprint)
+            },
+            approval: view.approval.map {
+                AccountApprovalView(
+                    device: $0.device,
+                    label: $0.label,
+                    fingerprint: $0.fingerprint,
+                    code: $0.code
+                )
+            },
+            removal: view.removal.map { removal in
+                AccountRemovalView(
+                    target: removal.target,
+                    label: removal.label,
+                    withIt: removal.withIt.map {
+                        AccountRemovalChoiceView(
+                            device: $0.device,
+                            label: $0.label,
+                            keepable: $0.keepable,
+                            keep: $0.keep
+                        )
+                    }
+                )
+            },
+            signOut: view.signOut.map { AccountSignOutView(lastDevice: $0.lastDevice) },
+            kit: view.kit.map { AccountKitView(path: $0.path, secret: $0.secret) },
+            offerKit: view.offerKit,
+            plan: view.plan.map {
+                AccountPlanView(name: $0.name, usage: $0.usage, pastDue: $0.pastDue, paid: $0.paid)
+            },
+            resetFingerprint: view.resetFingerprint,
+            resetWaits: view.resetWaits.map {
+                AccountResetWaitView(
+                    workspace: $0.workspace,
+                    code: $0.code,
+                    confirmed: $0.confirmed,
+                    setUpAgain: $0.setUpAgain
+                )
+            },
+            resetRequests: view.resetRequests.map {
+                AccountRequestView(device: $0.device, label: $0.label, fingerprint: $0.fingerprint)
+            },
+            resetApproval: view.resetApproval.map {
+                AccountApprovalView(
+                    device: $0.device,
+                    label: $0.label,
+                    fingerprint: $0.fingerprint,
+                    code: $0.code
+                )
+            },
+            addedMembers: view.addedMembers,
+            removedChanges: view.removedChanges
+        )
+    }
+
+    private static func mapSync(_ snapshot: SyncSnapshot) -> SyncState {
+        var state = SyncState()
+        switch snapshot.phase {
+        case .unavailable: state.phase = .unavailable
+        case .off: state.phase = .off
+        case .on: state.phase = .on
+        case .paused: state.phase = .paused
+        case .unreachable: state.phase = .unreachable
+        case .notConnected: state.phase = .notConnected
+        case .accountLost: state.phase = .accountLost
+        }
+        state.pending = Int(snapshot.pending)
+        state.conflicts = snapshot.conflicts.map { conflict in
+            SyncConflictView(
+                rid: conflict.rid,
+                path: conflict.path,
+                branches: conflict.branches.map {
+                    SyncConflictBranchView(
+                        label: $0.label,
+                        device: $0.device,
+                        counter: $0.counter
+                    )
+                }
+            )
+        }
+        state.stoppedNotes = snapshot.stoppedNotes.map {
+            SyncStoppedNoteView(rid: $0.rid, path: $0.path, outside: $0.outside)
+        }
+        state.textReviews = snapshot.textReviews
+        state.held = snapshot.held.map { SyncHeldView(rid: $0.rid, path: $0.path) }
+        state.heldRoots = snapshot.heldRoots.map {
+            SyncHeldRootView(folder: $0.folder, files: $0.files, people: Int($0.people), restore: $0.restore)
+        }
+        state.archived = snapshot.archived.map {
+            SyncArchivedView(index: Int($0.index), path: $0.path)
+        }
+        state.unreadable = snapshot.unreadable
+        state.removalHold = snapshot.removalHold
+        state.removalOverLimit = snapshot.removalOverLimit
+        state.ended = snapshot.ended
+        state.skipped = snapshot.skipped
+        state.attention = snapshot.attention
+        state.usage = snapshot.usage
+        state.overQuota = snapshot.overQuota
+        state.overPlan = snapshot.overPlan
+        state.waitingForSpace = Int(snapshot.waitingForSpace)
+        state.deletedAway = snapshot.deletedAway
+        state.restore = snapshot.restore.map {
+            SyncRestoreView(
+                line: $0.line,
+                resetDevices: $0.resetDevices,
+                setUpAgain: $0.setUpAgain,
+                writtenAgain: $0.writtenAgain,
+                toReview: $0.toReview
+            )
+        }
+        state.canSetUpAgain = snapshot.canSetUpAgain
+        state.onAccount = snapshot.onAccount.map {
+            SyncWorkspaceOptionView(workspace: $0.workspace, name: $0.name)
+        }
+        state.lastError = snapshot.lastError
+        state.lastSuccess = snapshot.lastSuccess
+        state.busy = snapshot.busy
+        return state
     }
 
     #if DEBUG

@@ -57,4 +57,31 @@ protocol NouraStore: AnyObject {
     // Sync and maintenance
     func syncStatus() async -> SyncStatus
     func resetDemo() async
+
+    // Encrypted Sync v2 and account
+    func accountState() async -> AccountState
+    func performAccount(_ command: AccountCommand) async
+    func syncState() async -> SyncState
+    func performSync(_ command: SyncCommand) async
+    func backgroundRefresh() async
+    func flushForBackground() async
+
+    // Live text collaboration (§22)
+    func liveNoteLocalEdit(id: String, from old: String, to new: String) async
+    func liveNotePoll(id: String, shown: String, selection: NSRange?, typing: Bool) async -> LiveNoteUpdate
+    func liveNoteClosed(id: String) async
+}
+
+extension NouraStore {
+    func accountState() async -> AccountState { AccountState() }
+    func performAccount(_ command: AccountCommand) async {}
+    func syncState() async -> SyncState { SyncState() }
+    func performSync(_ command: SyncCommand) async {}
+    func backgroundRefresh() async {}
+    func flushForBackground() async {}
+    func liveNoteLocalEdit(id: String, from old: String, to new: String) async {}
+    func liveNotePoll(id: String, shown: String, selection: NSRange?, typing: Bool) async -> LiveNoteUpdate {
+        LiveNoteUpdate()
+    }
+    func liveNoteClosed(id: String) async {}
 }

@@ -301,6 +301,12 @@ impl LiveAccount {
 }
 
 impl LiveAccount {
+    /// Wakes the backend's thread so the open workspace runs a sync round now,
+    /// as returning to the app or a background refresh asks.
+    pub fn wake(&self) {
+        self.send(Message::TextWork);
+    }
+
     /// Hands the backend's thread a message and ends the wait of a pull in
     /// flight, so the message doesn't wait for it.
     fn send(&self, message: Message) {

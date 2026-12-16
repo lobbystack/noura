@@ -85,7 +85,10 @@ apps/ios/
 - Search groups results into Notes, In notes, Folders, Tasks, and Projects, highlights matches in snippets, and jumps to task and project pages.
 - Plugins hub lists Tasks, Projects, Calendar, and AI, with Dictation and Transcription shown as Desktop only. Plugins settings shows Desktop, Mobile, and Web platform icons on every row with accessibility labels.
 - Tasks supports list and board layouts, grouping by due date, add, complete, reopen, delete, and opening the linked note. Projects lists progress and opens a detail screen with linked tasks and notes. Calendar shows a week strip, day agenda, event creation, and deletion. AI lists threads with a chat view and local demo replies from the workspace's tasks, events, and notes.
-- Settings covers workspace switching, sync and account entry points, plugins, appearance (System, Light, Dark), About, and resetting demo data. Dark mode uses semantic system colors plus brand tokens.
+- Settings covers workspace switching, Sync & Account, plugins, appearance (System, Light, Dark), About, and resetting demo data. Dark mode uses semantic system colors plus brand tokens.
+- Sync & Account signs in through `ASWebAuthenticationSession` (the `noura` callback scheme is registered in `Info.plist`), shows the device code, supports two-device approval with matching codes on the new iPhone and an existing device, lists devices and alerts, and confirms sign-out. The kernel's `LiveAccount` runs the account and workspace sync; the SwiftUI screen only projects `accountSnapshot()` / `syncSnapshot()` and sends actions back.
+- Workspace sync covers turn on/off, pause/resume, pending uploads, last synced time, errors, encrypted attachments, conflict branch choice, held versions, restore notices and review lines. Returning to the foreground reconciles external files and wakes sync; `BGAppRefreshTask` (`org.noura.ios.sync`, registered in `Info.plist`) runs the same refresh when iOS permits it while the device is unlocked.
+- Text-mode notes use the Rust collaboration sandbox on Pulley through `MobileTextDocument`: local edits send UTF-16 splices to the document, remote edits and undo arrive through `poll()` and update the native `UITextView` in place. The toolbar shows a live collaboration indicator and the number of remote collaborators. The native editor stays the default; the editor-egui Metal host seam is unchanged.
 - `DemoNouraStore` persists edits as JSON in `UserDefaults`, so the workspace survives relaunches.
 
 ## Data layer and mobile-ffi
@@ -103,6 +106,9 @@ The kernel adapter follows the exported Swift API from `crates/mobile-ffi/README
 - File operations call `createNamedNote` (picking a unique title like the demo store), `createFolder`, `renameItem`, `moveItem`, and `deleteItem(confirmed: true)`.
 - Search calls `quickOpen(query:limit:)` and `search(request:)`; Inbox maps `inbox()`, workspaces map `snapshot().workspace` and `snapshot().recents`, plugins map the shipped plugin list onto the catalog, and sync status maps `settings().sync.phase`.
 - Plugin pages (Tasks, Projects, Calendar) and AI threads wait on the Phase 4 plugin view bridge and the Orbs projection. The adapter returns empty lists and reports the kernel's reason when an action is attempted.
+- Sync & Account maps `mobile_ffi.AccountSnapshot` / `SyncSnapshot` into `AccountState` / `SyncState`. `FFIPlatformBridge.openAuthUrl` presents `ASWebAuthenticationSession` through `AuthSessionPresenter`; dismissing the sheet cancels the kernel's sign-in. The account backend is `app_core::account::live::LiveAccount` on the same thread model as desktop.
+- Live text notes keep a `MobileTextDocument` per open note path. `NoteEditorView` polls it every 100 ms while visible, sends minimal local splices, applies remote splices to the text binding, and skips the revision-checked file save while the note lives in its document. Live cursor presence is reported through `setNoteSelection` and read through `noteCursors`.
+- `AppModel.backgroundRefresh()` runs on return to the foreground and from the SwiftUI `.backgroundTask(.appRefresh("org.noura.ios.sync"))` handler. `BackgroundSync` schedules the next `BGAppRefreshTaskRequest`.
 
 Remaining integration work:
 
@@ -112,6 +118,7 @@ Remaining integration work:
 4. Expose attachment bytes or a viewer command so images and PDFs open from the kernel workspace, and `shareFile`/`openFile` through the platform bridge.
 5. Replace the native note editor with the `editor-egui` host when its static library lands.
 6. Add a workspace chooser for opening folders outside `Documents/Noura`.
+7. Add UI for recovery kit export/import, member management, invitations and reset acceptance on top of the account actions the bridge already exposes.
 
 ## Editor host seam
 

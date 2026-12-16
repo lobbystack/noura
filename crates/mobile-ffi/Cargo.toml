@@ -20,6 +20,7 @@ cli = ["uniffi/cli"]
 
 [dependencies]
 app-core = { version = "0.4.8", path = "../app-core" }
+editor-core = { version = "0.4.8", path = "../editor-core" }
 local-core = { version = "0.4.8", path = "../local-core" }
 jiff = { workspace = true }
 serde_json = { workspace = true }
@@ -27,7 +28,14 @@ thiserror = { workspace = true }
 uniffi = { workspace = true }
 
 [dev-dependencies]
+sync-key-envelope = { version = "0.4.8", path = "../sync-key-envelope" }
+sync-protocol = { version = "0.2.0", path = "../sync-protocol" }
+sync-server = { version = "0.4.8", path = "../sync-server" }
+sync-store = { version = "0.4.8", path = "../sync-store" }
+sync-store-sqlite = { version = "0.4.8", path = "../sync-store-sqlite" }
 tempfile = { workspace = true }
+tokio = { workspace = true }
+zeroize = { workspace = true }
 
 [lints]
 workspace = true

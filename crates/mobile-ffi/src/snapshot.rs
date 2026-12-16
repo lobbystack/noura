@@ -533,3 +533,291 @@ pub(crate) fn app_snapshot(app: &App, config: &MobileConfig, map: &mut TabMap) -
         preferences: preferences(app),
     }
 }
+
+fn account_device(device: &app_core::account::DeviceEntry) -> AccountDeviceSnapshot {
+    AccountDeviceSnapshot {
+        device: device.device.to_hex(),
+        fingerprint: device.fingerprint.clone(),
+        title: device.title().to_owned(),
+        how: device.how.clone(),
+        this_device: device.this_device,
+        recovery: device.recovery,
+        removed: device.removed,
+    }
+}
+
+fn account_request(request: &app_core::account::RequestEntry) -> AccountRequestSnapshot {
+    AccountRequestSnapshot {
+        device: request.device.to_hex(),
+        label: request.label(),
+        fingerprint: request.fingerprint.clone(),
+    }
+}
+
+fn account_approval(approval: &app_core::account::ApprovalView) -> AccountApprovalSnapshot {
+    AccountApprovalSnapshot {
+        device: approval.device.to_hex(),
+        label: approval.label(),
+        fingerprint: approval.fingerprint.clone(),
+        code: approval.code.clone(),
+    }
+}
+
+fn account_signed_in(view: &app_core::account::SignedInView) -> AccountSignedInSnapshot {
+    AccountSignedInSnapshot {
+        devices: view.devices.iter().map(account_device).collect(),
+        alerts: view
+            .alerts
+            .iter()
+            .map(|alert| AccountAlertSnapshot {
+                text: alert.text.clone(),
+                end_sessions: alert.end_sessions.map(|id| id.to_hex()),
+                check_again: alert.check_again.map(|id| id.to_hex()),
+            })
+            .collect(),
+        workspaces: view
+            .workspaces
+            .iter()
+            .map(|workspace| AccountWorkspaceSnapshot {
+                workspace: workspace.workspace.to_hex(),
+                name: workspace.name.clone(),
+                folder: workspace
+                    .folder
+                    .as_ref()
+                    .map(|folder| folder.to_string_lossy().into_owned()),
+            })
+            .collect(),
+        requests: view.requests.iter().map(account_request).collect(),
+        approval: view.approval.as_ref().map(account_approval),
+        removal: view.removal.as_ref().map(|removal| AccountRemovalSnapshot {
+            target: removal.target.to_hex(),
+            label: removal.label.clone(),
+            with_it: removal
+                .with_it
+                .iter()
+                .map(|(device, label, keepable)| AccountRemovalChoiceSnapshot {
+                    device: device.to_hex(),
+                    label: label.clone(),
+                    keepable: *keepable,
+                    keep: removal.keep.contains(device),
+                })
+                .collect(),
+        }),
+        sign_out: view
+            .sign_out
+            .as_ref()
+            .map(|sign_out| AccountSignOutSnapshot {
+                last_device: sign_out.last_device,
+            }),
+        kit: view.kit.as_ref().map(|kit| AccountKitSnapshot {
+            path: kit.path.to_string_lossy().into_owned(),
+            secret: kit.secret.to_string(),
+        }),
+        offer_kit: view.offer_kit,
+        plan: view.plan.as_ref().map(|plan| AccountPlanSnapshot {
+            name: plan.name.clone(),
+            usage: plan.usage.clone(),
+            past_due: plan.past_due,
+            paid: plan.paid,
+        }),
+        reset_fingerprint: view.reset_fingerprint.clone(),
+        reset_waits: view
+            .reset_waits
+            .iter()
+            .map(|wait| AccountResetWaitSnapshot {
+                workspace: wait.workspace.clone(),
+                code: wait.code.clone(),
+                confirmed: wait.confirmed,
+                set_up_again: wait.set_up_again,
+            })
+            .collect(),
+        reset_requests: view.reset_requests.iter().map(account_request).collect(),
+        reset_approval: view.reset_approval.as_ref().map(account_approval),
+        added_members: view.added_members.clone(),
+        removed_changes: view.removed_changes.clone(),
+    }
+}
+
+fn account_recovery(view: &app_core::account::RecoveryView) -> AccountRecoverySnapshot {
+    AccountRecoverySnapshot {
+        changes: view.changes.clone(),
+        members: view.members.clone(),
+        unverified: view.unverified.clone(),
+        devices: view
+            .devices
+            .iter()
+            .map(|(device, label)| AccountLabeledDeviceSnapshot {
+                device: device.to_hex(),
+                label: label.clone(),
+            })
+            .collect(),
+    }
+}
+
+pub(crate) fn account_screen(app: &App) -> AccountSnapshot {
+    let screen = app.account();
+    let phase = match &screen.phase {
+        AccountPhase::SignedOut => AccountPhaseSnapshot::SignedOut,
+        AccountPhase::SigningIn { user_code } => AccountPhaseSnapshot::SigningIn {
+            user_code: user_code.clone(),
+        },
+        AccountPhase::WaitingForApproval {
+            fingerprint,
+            code,
+            confirmed,
+        } => AccountPhaseSnapshot::WaitingForApproval {
+            fingerprint: fingerprint.clone(),
+            code: code.clone(),
+            confirmed: *confirmed,
+        },
+        AccountPhase::Recovering(view) => AccountPhaseSnapshot::Recovering(account_recovery(view)),
+        AccountPhase::SignedIn(view) => AccountPhaseSnapshot::SignedIn(account_signed_in(view)),
+        AccountPhase::ResetCode => AccountPhaseSnapshot::ResetCode,
+        AccountPhase::KitLost => AccountPhaseSnapshot::KitLost,
+        AccountPhase::ChainStopped => AccountPhaseSnapshot::ChainStopped,
+        AccountPhase::Removed { by } => AccountPhaseSnapshot::Removed { by: by.clone() },
+        AccountPhase::Retired { fingerprint } => AccountPhaseSnapshot::Retired {
+            fingerprint: fingerprint.clone(),
+        },
+    };
+    let invitation = screen.invitation.as_ref().map(|invitation| {
+        let mut snapshot = AccountInvitationSnapshot {
+            workspace: invitation.workspace.clone(),
+            inviter: invitation.inviter.clone(),
+            role: invitation.role.clone(),
+            stage: "opened".to_owned(),
+            fingerprint: None,
+            code: None,
+            confirmed: false,
+            downloading: None,
+        };
+        match &invitation.stage {
+            app_core::account::InvitationStage::Opened => {}
+            app_core::account::InvitationStage::Waiting {
+                fingerprint,
+                code,
+                confirmed,
+            } => {
+                snapshot.stage = "waiting".to_owned();
+                snapshot.fingerprint = Some(fingerprint.clone());
+                snapshot.code = code.clone();
+                snapshot.confirmed = *confirmed;
+            }
+            app_core::account::InvitationStage::Joined { downloading } => {
+                snapshot.stage = "joined".to_owned();
+                snapshot.downloading = Some(*downloading);
+            }
+        }
+        snapshot
+    });
+    AccountSnapshot {
+        server: screen.server,
+        server_problem: screen.server_problem,
+        phase,
+        busy: screen.busy,
+        problem: screen.problem,
+        can_retry: screen.can_retry,
+        reconnecting: screen.reconnecting,
+        invitation,
+    }
+}
+
+pub(crate) fn sync_screen(app: &App) -> SyncSnapshot {
+    let screen = app.folder_sync();
+    let phase = match screen.phase {
+        FolderSyncPhase::Unavailable => SyncPhase::Unavailable,
+        FolderSyncPhase::Off => SyncPhase::Off,
+        FolderSyncPhase::On => SyncPhase::On,
+        FolderSyncPhase::Paused => SyncPhase::Paused,
+        FolderSyncPhase::Unreachable => SyncPhase::Unreachable,
+        FolderSyncPhase::NotConnected => SyncPhase::NotConnected,
+        FolderSyncPhase::AccountLost => SyncPhase::AccountLost,
+    };
+    SyncSnapshot {
+        phase,
+        pending: u32::try_from(screen.pending).unwrap_or(u32::MAX),
+        conflicts: screen
+            .conflicts
+            .iter()
+            .map(|conflict| SyncConflictSnapshot {
+                rid: conflict.rid.to_hex(),
+                path: conflict.path.clone(),
+                branches: conflict
+                    .branches
+                    .iter()
+                    .map(|branch| SyncConflictBranchSnapshot {
+                        label: branch.label.clone(),
+                        device: branch.key.device.to_hex(),
+                        counter: branch.key.counter,
+                    })
+                    .collect(),
+            })
+            .collect(),
+        stopped_notes: screen
+            .stopped_notes
+            .iter()
+            .map(|note| SyncStoppedNoteSnapshot {
+                rid: note.rid.to_hex(),
+                path: note.path.clone(),
+                outside: note.outside,
+            })
+            .collect(),
+        text_reviews: screen.text_reviews.clone(),
+        held: screen
+            .held
+            .iter()
+            .map(|held| SyncHeldSnapshot {
+                rid: held.rid.to_hex(),
+                path: held.path.clone(),
+            })
+            .collect(),
+        held_roots: screen
+            .held_roots
+            .iter()
+            .map(|root| SyncHeldRootSnapshot {
+                folder: root.folder.clone(),
+                files: root.files.clone(),
+                people: u32::try_from(root.people).unwrap_or(u32::MAX),
+                restore: root.restore.map(|id| id.to_hex()),
+            })
+            .collect(),
+        archived: screen
+            .archived
+            .iter()
+            .map(|archived| SyncArchivedSnapshot {
+                index: u32::try_from(archived.index).unwrap_or(u32::MAX),
+                path: archived.path.clone(),
+            })
+            .collect(),
+        unreadable: screen.unreadable.clone(),
+        removal_hold: screen.removal_hold,
+        removal_over_limit: screen.removal_over_limit,
+        ended: screen.ended.clone(),
+        skipped: screen.skipped.clone(),
+        attention: screen.attention.clone(),
+        usage: screen.usage.clone(),
+        over_quota: screen.over_quota,
+        over_plan: screen.over_plan.clone(),
+        waiting_for_space: u32::try_from(screen.waiting_for_space).unwrap_or(u32::MAX),
+        deleted_away: screen.deleted_away.clone(),
+        restore: screen.restore.as_ref().map(|restore| SyncRestoreSnapshot {
+            line: restore.line.clone(),
+            reset_devices: restore.reset_devices,
+            set_up_again: restore.set_up_again,
+            written_again: restore.written_again.clone(),
+            to_review: restore.to_review.clone(),
+        }),
+        can_set_up_again: screen.can_set_up_again,
+        on_account: screen
+            .on_account
+            .iter()
+            .map(|(workspace, name)| SyncWorkspaceOptionSnapshot {
+                workspace: workspace.to_hex(),
+                name: name.clone(),
+            })
+            .collect(),
+        last_error: screen.last_error,
+        last_success: screen.last_success,
+        busy: screen.busy,
+    }
+}

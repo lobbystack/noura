@@ -75,6 +75,11 @@ pub struct PlatformInfoSnapshot {
 pub trait PlatformBridge: Send + Sync {
     /// Open a validated `http`/`https` URL in the system browser.
     fn open_url(&self, url: String);
+    /// Open a browser authentication session for `url` with the callback URL
+    /// `callback_scheme`, such as `ASWebAuthenticationSession` on iOS. The
+    /// kernel polls the sync server for completion, so the session may stay
+    /// open until the account leaves the signing-in phase.
+    fn open_auth_url(&self, url: String, callback_scheme: String);
     /// Put plain text on the system clipboard.
     fn copy_text(&self, text: String);
     /// Open a file in the app the system chooses for its type.
@@ -629,6 +634,405 @@ pub struct OrbsSnapshot {
     pub orbs: Vec<OrbSummary>,
     pub threads: Vec<OrbThreadSummary>,
     pub messages: Vec<OrbMessageSummary>,
+}
+
+/// One device of the signed-in sync account.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountDeviceSnapshot {
+    pub device: String,
+    pub fingerprint: String,
+    pub title: String,
+    pub how: String,
+    pub this_device: bool,
+    pub recovery: bool,
+    pub removed: bool,
+}
+
+/// A warning shown above the device list.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountAlertSnapshot {
+    pub text: String,
+    pub end_sessions: Option<String>,
+    pub check_again: Option<String>,
+}
+
+/// One workspace of the account.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountWorkspaceSnapshot {
+    pub workspace: String,
+    pub name: String,
+    pub folder: Option<String>,
+}
+
+/// A device waiting for approval, or a reset request waiting for an answer.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountRequestSnapshot {
+    pub device: String,
+    pub label: String,
+    pub fingerprint: String,
+}
+
+/// An approval in progress, on either side.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountApprovalSnapshot {
+    pub device: String,
+    pub label: String,
+    pub fingerprint: String,
+    pub code: Option<String>,
+}
+
+/// The sign-out confirmation.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountSignOutSnapshot {
+    pub last_device: bool,
+}
+
+/// A device identity named by a string label.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountLabeledDeviceSnapshot {
+    pub device: String,
+    pub label: String,
+}
+
+/// One option of a device removal confirmation.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountRemovalChoiceSnapshot {
+    pub device: String,
+    pub label: String,
+    pub keepable: bool,
+    pub keep: bool,
+}
+
+/// A device removal waiting for confirmation.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountRemovalSnapshot {
+    pub target: String,
+    pub label: String,
+    pub with_it: Vec<AccountRemovalChoiceSnapshot>,
+}
+
+/// A recovery kit secret shown once.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountKitSnapshot {
+    pub path: String,
+    pub secret: String,
+}
+
+/// The account's plan summary, when the server sells plans.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountPlanSnapshot {
+    pub name: String,
+    pub usage: String,
+    pub past_due: bool,
+    pub paid: bool,
+}
+
+/// A workspace waiting to accept a device reset.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountResetWaitSnapshot {
+    pub workspace: String,
+    pub code: Option<String>,
+    pub confirmed: bool,
+    pub set_up_again: bool,
+}
+
+/// What a recovery with a kit shows before it goes on.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountRecoverySnapshot {
+    pub changes: Vec<String>,
+    pub members: Vec<String>,
+    pub unverified: Vec<String>,
+    pub devices: Vec<AccountLabeledDeviceSnapshot>,
+}
+
+/// Everything the signed-in account screens show.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountSignedInSnapshot {
+    pub devices: Vec<AccountDeviceSnapshot>,
+    pub alerts: Vec<AccountAlertSnapshot>,
+    pub workspaces: Vec<AccountWorkspaceSnapshot>,
+    pub requests: Vec<AccountRequestSnapshot>,
+    pub approval: Option<AccountApprovalSnapshot>,
+    pub removal: Option<AccountRemovalSnapshot>,
+    pub sign_out: Option<AccountSignOutSnapshot>,
+    pub kit: Option<AccountKitSnapshot>,
+    pub offer_kit: bool,
+    pub plan: Option<AccountPlanSnapshot>,
+    pub reset_fingerprint: Option<String>,
+    pub reset_waits: Vec<AccountResetWaitSnapshot>,
+    pub reset_requests: Vec<AccountRequestSnapshot>,
+    pub reset_approval: Option<AccountApprovalSnapshot>,
+    pub added_members: Vec<String>,
+    pub removed_changes: Vec<String>,
+}
+
+/// Where this device's account stands.
+#[derive(Debug, Clone, uniffi::Enum)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "UniFFI exposes owned records rather than boxed enum payloads"
+)]
+pub enum AccountPhaseSnapshot {
+    SignedOut,
+    SigningIn {
+        user_code: String,
+    },
+    WaitingForApproval {
+        fingerprint: String,
+        code: Option<String>,
+        confirmed: bool,
+    },
+    Recovering(AccountRecoverySnapshot),
+    SignedIn(AccountSignedInSnapshot),
+    ResetCode,
+    KitLost,
+    ChainStopped,
+    Removed {
+        by: String,
+    },
+    Retired {
+        fingerprint: String,
+    },
+}
+
+/// An invitation opened on this device.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountInvitationSnapshot {
+    pub workspace: String,
+    pub inviter: String,
+    pub role: String,
+    pub stage: String,
+    pub fingerprint: Option<String>,
+    pub code: Option<String>,
+    pub confirmed: bool,
+    pub downloading: Option<bool>,
+}
+
+/// What the Sync & Account screens show.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountSnapshot {
+    pub server: String,
+    pub server_problem: Option<String>,
+    pub phase: AccountPhaseSnapshot,
+    pub busy: bool,
+    pub problem: Option<String>,
+    pub can_retry: bool,
+    pub reconnecting: bool,
+    pub invitation: Option<AccountInvitationSnapshot>,
+}
+
+/// What you do on the account screens.
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum AccountAction {
+    SetServer { server: String },
+    SignIn,
+    CancelSignIn,
+    Retry,
+    ConfirmCode,
+    Approve { index: u32 },
+    ConfirmApproval,
+    CancelApproval,
+    Remove { device: String },
+    ToggleKeep { device: String },
+    ConfirmRemove,
+    CancelRemove,
+    EndSessions { device: String },
+    DismissKit,
+    ConfirmRecovery,
+    OpenInvitation { link: String },
+    AcceptInvitation,
+    ConfirmInvitationCode,
+    CancelInvitation,
+    Download { workspace: String, folder: String },
+    DownloadInvited { folder: String },
+    CancelDownload,
+    FolderNotEmpty,
+    CheckChainAgain { account: String },
+    StartReset,
+    ConfirmReset { code: String },
+    ConfirmResetWait { index: u32 },
+    SetUpAfterReset { index: u32 },
+    AcceptReset { index: u32 },
+    ConfirmAcceptReset,
+    CancelAcceptReset,
+    SignOut,
+    ConfirmSignOut,
+    CancelSignOut,
+    Upgrade,
+    ManageBilling,
+    KeepSynced { workspace: String },
+}
+
+/// One version of a conflicted file.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SyncConflictBranchSnapshot {
+    pub label: String,
+    pub device: String,
+    pub counter: u64,
+}
+
+/// A file whose devices disagree, waiting for a choice.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SyncConflictSnapshot {
+    pub rid: String,
+    pub path: String,
+    pub branches: Vec<SyncConflictBranchSnapshot>,
+}
+
+/// A note whose live edits stopped merging.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SyncStoppedNoteSnapshot {
+    pub rid: String,
+    pub path: String,
+    pub outside: bool,
+}
+
+/// A local version held after the folder synced without its journal.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SyncHeldSnapshot {
+    pub rid: String,
+    pub path: String,
+}
+
+/// A folder whose files wait for confirmation.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SyncHeldRootSnapshot {
+    pub folder: String,
+    pub files: Vec<String>,
+    pub people: u32,
+    pub restore: Option<String>,
+}
+
+/// A version an earlier journal kept for review.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SyncArchivedSnapshot {
+    pub index: u32,
+    pub path: String,
+}
+
+/// What a server restore did here.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SyncRestoreSnapshot {
+    pub line: String,
+    pub reset_devices: bool,
+    pub set_up_again: bool,
+    pub written_again: Vec<String>,
+    pub to_review: Vec<String>,
+}
+
+/// A workspace of the account that an empty folder can download.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SyncWorkspaceOptionSnapshot {
+    pub workspace: String,
+    pub name: String,
+}
+
+/// What the open workspace's sync screen shows.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SyncSnapshot {
+    pub phase: SyncPhase,
+    pub pending: u32,
+    pub conflicts: Vec<SyncConflictSnapshot>,
+    pub stopped_notes: Vec<SyncStoppedNoteSnapshot>,
+    pub text_reviews: Vec<String>,
+    pub held: Vec<SyncHeldSnapshot>,
+    pub held_roots: Vec<SyncHeldRootSnapshot>,
+    pub archived: Vec<SyncArchivedSnapshot>,
+    pub unreadable: Vec<String>,
+    pub removal_hold: bool,
+    pub removal_over_limit: bool,
+    pub ended: Option<String>,
+    pub skipped: Vec<String>,
+    pub attention: Option<String>,
+    pub usage: Option<String>,
+    pub over_quota: bool,
+    pub over_plan: Option<String>,
+    pub waiting_for_space: u32,
+    pub deleted_away: Vec<String>,
+    pub restore: Option<SyncRestoreSnapshot>,
+    pub can_set_up_again: bool,
+    pub on_account: Vec<SyncWorkspaceOptionSnapshot>,
+    pub last_error: Option<String>,
+    pub last_success: Option<String>,
+    pub busy: bool,
+}
+
+/// What to keep of a held local version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum HeldChoiceKind {
+    KeepLive,
+    KeepMine,
+    KeepBoth,
+}
+
+/// What you do on the Workspace sync screen.
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum SyncAction {
+    TurnOn,
+    DownloadHere {
+        workspace: String,
+    },
+    TurnOff,
+    Pause,
+    Resume,
+    Choose {
+        rid: String,
+        device: String,
+        counter: u64,
+    },
+    KeepLastGood {
+        rid: String,
+    },
+    KeepHeld {
+        rid: String,
+        choice: HeldChoiceKind,
+    },
+    ConfirmFolder {
+        folder: String,
+    },
+    RestoreMarker {
+        domain: String,
+    },
+    RestoreArchived {
+        index: u32,
+    },
+    DiscardArchived {
+        index: u32,
+    },
+    ConfirmDeletedAway {
+        path: String,
+    },
+    KeepDeletedAway {
+        path: String,
+    },
+    Connect,
+    DismissRestore,
+    ResetDevices,
+    SetUpAgain,
+}
+
+/// A UTF-16 splice applied to a text-mode note.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct TextSpliceSnapshot {
+    pub start: u32,
+    pub removed: u32,
+    pub inserted: String,
+}
+
+/// One selection range of a collaborator's cursor, in UTF-16 units.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct NoteCursorRangeSnapshot {
+    pub anchor: u32,
+    pub head: u32,
+}
+
+/// A collaborator's cursor in a text-mode note.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct NoteCursorSnapshot {
+    pub device: String,
+    pub color: u8,
+    pub active: bool,
+    pub selections: Vec<NoteCursorRangeSnapshot>,
 }
 
 /// The kernel's initial state: what the app shell needs to draw its first

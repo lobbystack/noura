@@ -88,6 +88,35 @@ final class KernelFlowUITests: XCTestCase {
         }
     }
 
+
+    @MainActor
+    func testSyncAndAccountScreenOpens() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        let settingsTab = tab(app, named: "Settings")
+        XCTAssertTrue(settingsTab.waitForExistence(timeout: 25), "Settings tab should appear")
+        settingsTab.tap()
+        if !app.navigationBars["Settings"].waitForExistence(timeout: 3) {
+            settingsTab.tap()
+        }
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
+
+        let syncLink = app.staticTexts["Sync & account"].firstMatch
+        XCTAssertTrue(syncLink.waitForExistence(timeout: 8), "Sync & account row should exist")
+        syncLink.tap()
+        XCTAssertTrue(app.navigationBars["Sync & Account"].waitForExistence(timeout: 8), "Sync & Account screen should open")
+
+        let serverField = app.textFields["account-server-field"].firstMatch
+        if serverField.waitForExistence(timeout: 5) {
+            XCTAssertTrue(
+                app.buttons["account-sign-in-button"].exists
+                    || app.descendants(matching: .any)["account-signed-in"].exists,
+                "Signed-out or signed-in account controls should show"
+            )
+        }
+    }
+
     @MainActor
     private func tab(_ app: XCUIApplication, named name: String) -> XCUIElement {
         let tabBarButton = app.tabBars.buttons[name]

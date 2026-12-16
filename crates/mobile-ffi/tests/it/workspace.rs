@@ -31,6 +31,13 @@ impl PlatformBridge for FakePlatform {
         self.calls.lock().unwrap().push(format!("open_url:{url}"));
     }
 
+    fn open_auth_url(&self, url: String, callback_scheme: String) {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("open_auth_url:{url}:{callback_scheme}"));
+    }
+
     fn copy_text(&self, text: String) {
         self.calls.lock().unwrap().push(format!("copy_text:{text}"));
     }

@@ -17,6 +17,10 @@ struct NoteEditorView: View {
     @State private var showingProperties = false
     @State private var showingLinkPicker = false
     @State private var showingAttachNotice = false
+    @State private var previousText = ""
+    @State private var isLive = false
+    @State private var liveCursors: [LiveCursorView] = []
+    @State private var lastTypingAt = Date.distantPast
 
     var body: some View {
         Group {
@@ -50,7 +54,10 @@ struct NoteEditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .toolbar { toolbarContent }
-        .task(id: noteID) { await load() }
+        .task(id: noteID) {
+            await load()
+            await livePollLoop()
+        }
         .onChange(of: text) { _, newValue in handleTextChange(newValue) }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
@@ -91,6 +98,18 @@ struct NoteEditorView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
+            if isLive {
+                HStack(spacing: 3) {
+                    Image(systemName: "person.2.wave.2")
+                    if !liveCursors.isEmpty {
+                        Text("\(liveCursors.count)")
+                    }
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(Theme.brand)
+                .accessibilityLabel(liveCursors.isEmpty ? "Live collaboration" : "Live with \(liveCursors.count) collaborator\(liveCursors.count == 1 ? "" : "s")")
+                .accessibilityIdentifier("note-live-indicator")
+            }
             Image(systemName: saveState.symbol)
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(saveTint)
@@ -137,6 +156,7 @@ struct NoteEditorView: View {
             return
         }
         title = document.title
+        previousText = document.body
         text = document.body
         lastSavedText = document.body
         saveState = .saved(document.modifiedAt)
@@ -152,6 +172,18 @@ struct NoteEditorView: View {
 
     private func handleTextChange(_ newValue: String) {
         guard isLoaded else { return }
+        let oldValue = previousText
+        previousText = newValue
+        if newValue != oldValue {
+            lastTypingAt = Date()
+            Task { await app.liveNoteLocalEdit(id: noteID, from: oldValue, to: newValue) }
+        }
+        if isLive {
+            lastSavedText = newValue
+            saveTask?.cancel()
+            saveState = .saved(Date())
+            return
+        }
         if newValue == lastSavedText {
             saveTask?.cancel()
             saveState = .saved(app.file(id: noteID)?.modifiedAt)
@@ -159,6 +191,50 @@ struct NoteEditorView: View {
         }
         saveState = .edited
         scheduleSave()
+    }
+
+    /// Polls the note's collaboration document while the editor is visible.
+    /// Remote edits from other devices and collaborators arrive as UTF-16
+    /// splices and update the native text view in place.
+    @MainActor
+    private func livePollLoop() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            guard isLoaded, !notFound else { continue }
+            let selection = controller.textView?.selectedRange
+            let typing = Date().timeIntervalSince(lastTypingAt) < 1.5
+            let update = await app.liveNotePoll(
+                id: noteID,
+                shown: text,
+                selection: selection,
+                typing: typing
+            )
+            let wasLive = isLive
+            if update.isLive != isLive {
+                isLive = update.isLive
+            }
+            liveCursors = update.cursors
+            if update.left {
+                isLive = false
+                liveCursors = []
+                if let refreshed = await app.loadNote(id: noteID) {
+                    previousText = refreshed.body
+                    text = refreshed.body
+                    lastSavedText = refreshed.body
+                    saveState = .saved(refreshed.modifiedAt)
+                }
+                continue
+            }
+            if let updated = update.text, updated != text {
+                previousText = updated
+                text = updated
+                lastSavedText = updated
+                saveState = .saved(Date())
+            } else if update.isLive && !wasLive {
+                lastSavedText = text
+                saveState = .saved(Date())
+            }
+        }
     }
 
     private func scheduleSave() {
@@ -173,6 +249,11 @@ struct NoteEditorView: View {
     @MainActor
     private func saveNow() async {
         let body = text
+        if isLive {
+            lastSavedText = body
+            saveState = .saved(Date())
+            return
+        }
         guard isLoaded, body != lastSavedText else { return }
         saveState = .saving
         do {
@@ -193,7 +274,7 @@ struct NoteEditorView: View {
     /// if the debounce has not fired yet.
     private func flushSave() {
         saveTask?.cancel()
-        guard isLoaded else { return }
+        guard isLoaded, !isLive else { return }
         let body = text
         guard body != lastSavedText else { return }
         lastSavedText = body

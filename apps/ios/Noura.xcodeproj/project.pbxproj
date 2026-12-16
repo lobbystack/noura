@@ -14,6 +14,7 @@
 		41D6963917156F13E0332E09 /* DemoNouraStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 501932C85BFE01BC2C8C61BE /* DemoNouraStoreTests.swift */; };
 		42793E850D3E7D7B0C43EA87 /* FFINouraStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD8870B6E48B7E9532E83320 /* FFINouraStoreTests.swift */; };
 		4295828FF2065CE6C0FC33B8 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF4B662B2521897842E3FCCF /* Theme.swift */; };
+		52FDF1298154A8A1D7825D82 /* AuthSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A223C2A43B5ACD522B094CFB /* AuthSession.swift */; };
 		62B4F8BF5548C33BC93EC47A /* NouraStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 476D504535EBB33C55F9553C /* NouraStore.swift */; };
 		67BDDE139B3A873192C6F66F /* RustEditorHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C9751BAEB52761A10A98E86 /* RustEditorHost.swift */; };
 		6AD074A357E127020FF309D8 /* AIChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54243BCEA0096AAF7E3D26DE /* AIChatView.swift */; };
@@ -84,6 +85,7 @@
 		7359C0A95F26267A1C7694EF /* DemoNouraStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoNouraStore.swift; sourceTree = "<group>"; };
 		7525C5A95A8324D32C974003 /* EditorHostView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorHostView.swift; sourceTree = "<group>"; };
 		A15B1BDE0E9E1E0B3E645BB4 /* PluginViewRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginViewRenderer.swift; sourceTree = "<group>"; };
+		A223C2A43B5ACD522B094CFB /* AuthSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthSession.swift; sourceTree = "<group>"; };
 		AE65232EA4A730E9B02BC592 /* FFINouraStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FFINouraStore.swift; sourceTree = "<group>"; };
 		B845E8AE79C5A572DFCB25F8 /* NoteEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteEditorView.swift; sourceTree = "<group>"; };
 		BD8870B6E48B7E9532E83320 /* FFINouraStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FFINouraStoreTests.swift; sourceTree = "<group>"; };
@@ -103,6 +105,7 @@
 		1304C5885697305A98B71BFC /* Data */ = {
 			isa = PBXGroup;
 			children = (
+				A223C2A43B5ACD522B094CFB /* AuthSession.swift */,
 				7359C0A95F26267A1C7694EF /* DemoNouraStore.swift */,
 				D93DC3F781E12BEF1C404FC4 /* DemoSeed.swift */,
 				AE65232EA4A730E9B02BC592 /* FFINouraStore.swift */,
@@ -452,6 +455,7 @@
 				6AD074A357E127020FF309D8 /* AIChatView.swift in Sources */,
 				859C87C305A06995756226AB /* AppModel.swift in Sources */,
 				F1883E2A9C0B80B93AC2578D /* AttachmentViewer.swift in Sources */,
+				52FDF1298154A8A1D7825D82 /* AuthSession.swift in Sources */,
 				98D8E77C434DBC8D5D574348 /* CalendarView.swift in Sources */,
 				E5563E6ED0A6729C816AF874 /* Components.swift in Sources */,
 				E792A9D7E590E12A42ECCFE2 /* DateText.swift in Sources */,

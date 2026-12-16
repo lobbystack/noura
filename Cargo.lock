@@ -7043,12 +7043,20 @@ name = "mobile-ffi"
 version = "0.4.8"
 dependencies = [
  "app-core",
+ "editor-core",
  "jiff",
  "local-core",
  "serde_json",
+ "sync-key-envelope",
+ "sync-protocol",
+ "sync-server",
+ "sync-store",
+ "sync-store-sqlite",
  "tempfile",
  "thiserror 2.0.20",
+ "tokio",
  "uniffi",
+ "zeroize",
 ]
 
 [[package]]

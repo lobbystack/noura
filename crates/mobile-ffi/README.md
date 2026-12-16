@@ -1,6 +1,6 @@
 # mobile-ffi
 
-`mobile-ffi` is the UniFFI bridge between the Rust Noura kernel and the native mobile apps. It exposes `app-core`'s one-window `App` view state and commands as owned Swift-friendly records, plus a small `MobileApp` object and two foreign callback traits. Workspace logic, files, indexing, conservative revision-checked saves, search, plugins, preferences and account state all stay in `app-core` and `local-core`. This crate only adapts types and owns the FFI boundary.
+`mobile-ffi` is the UniFFI bridge between the Rust Noura kernel and the native mobile apps. It exposes `app-core`'s one-window `App` view state and commands as owned Swift-friendly records, plus a small `MobileApp` object, a `MobileTextDocument` object for live text notes, and two foreign callback traits. Workspace logic, files, indexing, conservative revision-checked saves, search, plugins, preferences, encrypted Sync v2, account sign-in and device approval, and §22 live collaboration all stay in `app-core`, `local-core` and `collab-sandbox`. This crate only adapts types and owns the FFI boundary.
 
 The UniFFI namespace is `mobile_ffi`. The generated Swift file is `mobile_ffi.swift`, the C header is `mobile_ffiFFI.h`, and the C module map is `mobile_ffiFFI.modulemap` (module `mobile_ffiFFI`).
 
@@ -106,6 +106,7 @@ Path values are explicit sandbox paths from Swift. `appDataPath` holds per-devic
 `PlatformBridge` (Swift protocol, `AnyObject & Sendable`):
 
 - `openUrl(url:)`: opens a validated HTTP or HTTPS URL.
+- `openAuthUrl(url:callbackScheme:)`: opens a browser authentication session for the sync account's device page. On iOS, `ASWebAuthenticationSession` uses the `noura` callback scheme registered in `Info.plist`. The kernel polls the sync server for completion, so the session can stay open until the account leaves the signing-in phase.
 - `copyText(text:)`: copies text to the clipboard.
 - `openFile(path:)`: opens an absolute file path with the system handler.
 - `shareFile(path:)`: presents the share sheet for an absolute file path.
@@ -126,6 +127,8 @@ Records and enums are generated from `crates/mobile-ffi/src/types.rs`. Every fie
 - Search and Inbox: `SearchRequest`, `SearchResults`, `SearchHitSnapshot`, `QuickOpenMatchSnapshot`, `InboxSnapshot`, `AttentionSnapshot`, `FileLinkSnapshot`, `LinkActionKind`, `InboxSectionSnapshot`, `RecentNoteSnapshot`, `WaitingItemSnapshot`, `WaitingKind`.
 - Plugins: `PluginSnapshot`, `ShippedPluginSnapshot`, `PluginAction`, `CapabilityLineSnapshot`, `UpdateCheckState`.
 - Settings and Orbs: `PreferencesSnapshot`, `Appearance`, `TextSize`, `LineWidth`, `SettingsSnapshot`, `SettingsSectionSnapshot`, `SettingsGroup`, `AccountSummary`, `AccountPhaseKind`, `SyncSummary`, `SyncPhase`, `AboutLinkSnapshot`, `OrbsSnapshot`, `OrbSummary`, `OrbThreadSummary`, `OrbMessageSummary`.
+- Account and Sync v2: `AccountSnapshot`, `AccountPhaseSnapshot`, `AccountSignedInSnapshot`, `AccountDeviceSnapshot`, `AccountAlertSnapshot`, `AccountWorkspaceSnapshot`, `AccountRequestSnapshot`, `AccountApprovalSnapshot`, `AccountRemovalSnapshot`, `AccountRemovalChoiceSnapshot`, `AccountKitSnapshot`, `AccountPlanSnapshot`, `AccountResetWaitSnapshot`, `AccountRecoverySnapshot`, `AccountLabeledDeviceSnapshot`, `AccountInvitationSnapshot`, `AccountSignOutSnapshot`, `AccountAction`, `SyncSnapshot`, `SyncConflictSnapshot`, `SyncConflictBranchSnapshot`, `SyncStoppedNoteSnapshot`, `SyncHeldSnapshot`, `SyncHeldRootSnapshot`, `SyncArchivedSnapshot`, `SyncRestoreSnapshot`, `SyncWorkspaceOptionSnapshot`, `SyncAction`, `HeldChoiceKind`.
+- Live collaboration: `TextSpliceSnapshot`, `NoteCursorSnapshot`, `NoteCursorRangeSnapshot`.
 - Full snapshot: `AppSnapshot`.
 - Errors: `MobileError` with cases `Core { code, message }`, `InvalidInput { message }`, `NotReady { message }`, `Timeout { message }`, and `Unsupported { message }`.
 
@@ -194,7 +197,31 @@ Settings, plugins and Orbs:
 - `shippedPlugins() -> [ShippedPluginSnapshot]`
 - `setShippedPlugins(folderPath:) -> [ShippedPluginSnapshot]`: points the plugins service at the bundled plugins folder.
 - `actOnPlugin(id:action:) throws -> Bool`
-- `orbs() -> OrbsSnapshot`: currently returns `available: false` with a reason. `sendOrbMessage(orbId:message:)` throws `Unsupported`. This is the Phase 3/4 seam.
+- `orbs() -> OrbsSnapshot`: currently returns `available: false` with a reason. `sendOrbMessage(orbId:message:)` throws `Unsupported`. This is the Phase 4 seam.
+
+Account, Sync v2 and background refresh:
+
+- `accountSnapshot() -> AccountSnapshot`: server address and validation problem, phase (`signedOut`, `signingIn`, `waitingForApproval`, `recovering`, `signedIn`, `resetCode`, `kitLost`, `chainStopped`, `removed`, `retired`), signed-in devices, pending device requests, approval progress and code, alerts, workspaces, plan, sign-out confirmation, errors and retry flags.
+- `accountAction(action:) throws`: starts or answers the account flow. `SetServer`, `SignIn`, `ConfirmCode`, `Approve`, `ConfirmApproval`, `SignOut` and `Cancel*` cover browser sign-in and two-device approval. `Download` and `DownloadInvited` open or create the chosen workspace folder through `App::download_workspace` / `App::download_invited`.
+- `syncSnapshot() -> SyncSnapshot`: open workspace sync phase (unavailable, off, on, paused, unreachable, notConnected, accountLost), pending uploads, conflict branches, stopped notes, held versions, restore notice, review lines, usage, last error and last success.
+- `syncAction(action:) throws`: turns sync on or off, downloads an account workspace into an empty folder, pauses and resumes, chooses a conflict branch, and answers held versions, stopped notes, held folders, deleted-away files and restore notices.
+- `backgroundRefresh() -> AppSnapshot`: polls, reconciles external workspace file changes with `App::rescan`, polls again, and wakes the sync thread so it runs a round now. iOS calls it when the app becomes active and from `BGAppRefreshTask`.
+
+`MobileTextDocument` methods (each called on a document returned by `takeNoteDocument`):
+
+- `rid() -> String`: the note's stable object ID.
+- `edit(start:removed:inserted:)` and `editSplices(splices:undoable:)`: send UTF-16 splices from the native editor to the collaboration sandbox document.
+- `undo()`, `redo()`, `canUndo()`, `canRedo()`: the document's own undo history.
+- `poll() -> [TextSpliceSnapshot]`: collaborators' edits, undo and redo since the last call.
+
+Live text collaboration on `MobileApp`:
+
+- `takeNoteDocument(tabId:shown:) throws -> MobileTextDocument?`: asks `App::take_note_document` for the note's sandbox document once sync has answered. `shown` is the editor's current text.
+- `takeNoteLeft(tabId:) -> Bool`: whether the note just stopped living in its document; the editor drops its handle and reloads the note.
+- `setNoteSelection(tabId:anchor:head:typing:) throws`: reports the editor's UTF-16 selection for presence.
+- `noteCursors(tabId:) throws -> [NoteCursorSnapshot]`: collaborators' cursors in the open note.
+
+`MobileApp.launch` creates the same `app_core::account::live::LiveAccount` the desktop uses, with the device secrets from `System::device_secrets` (the iOS Data Protection Keychain on device and simulator), and registers it as the account, folder-sync, share and members backend. The browser callback calls `PlatformBridge.openAuthUrl` with the `noura` scheme.
 
 Platform input actions:
 
@@ -235,3 +262,5 @@ target/debug/uniffi-bindgen generate --library target/debug/libmobile_ffi.a --la
 ```
 
 The tests in `tests/it/workspace.rs` cover launch state, workspace creation, folders and named notes, tree projection, opening and editing a note, revision-checked save and stale-revision refusal, FTS search, Quick Open, Inbox recent notes, note metadata and properties updates, rename, move, delete and folder confirmation, recents persistence across relaunch, wakeup subscription, settings, preferences, plugins and shipped plugins, Orbs projection, and platform callbacks.
+
+The tests in `tests/it/sync_account.rs` run the real `sync-server` on SQLite in-process. They cover browser sign-in through `PlatformBridge.openAuthUrl`, two-device approval with matching codes, sign-out, encrypted note and attachment sync between two `MobileApp` instances, conflict listing and branch choice, pause/resume, external-change background refresh, and §22 live text collaboration through `MobileTextDocument` edits and polls. They also confirm the server stores no plaintext attachment bytes.

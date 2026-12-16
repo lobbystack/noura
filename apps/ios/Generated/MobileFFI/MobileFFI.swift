@@ -493,6 +493,22 @@ private let UNIFFI_CALLBACK_UNEXPECTED_ERROR: Int32 = 2
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt8: FfiConverterPrimitive {
+    typealias FfiType = UInt8
+    typealias SwiftType = UInt8
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt8 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: UInt8, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
     typealias FfiType = UInt32
     typealias SwiftType = UInt32
@@ -817,6 +833,16 @@ public func FfiConverterTypeAppListener_lift(_ handle: UInt64) throws -> AppList
 public protocol MobileAppProtocol: AnyObject, Sendable {
     
     /**
+     * Carry out an action on the Sync & Account screens.
+     */
+    func accountAction(action: AccountAction) throws 
+    
+    /**
+     * What the Sync & Account screens show.
+     */
+    func accountSnapshot()  -> AccountSnapshot
+    
+    /**
      * Carry out a Settings > Plugins action for the plugin `id`.
      */
     func actOnPlugin(id: String, action: PluginAction) throws  -> Bool
@@ -833,6 +859,13 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func activateTreeRow(rowIndex: UInt32, kept: Bool) throws  -> OpenFileResult?
     
     func actualSize()  -> PreferencesSnapshot
+    
+    /**
+     * Foreground rescan and sync wakeup for returning to the app and
+     * `BGAppRefreshTask`: flush finished writes, reconcile external file
+     * changes, and let the sync thread run a round now.
+     */
+    func backgroundRefresh()  -> AppSnapshot
     
     /**
      * Close Settings.
@@ -926,6 +959,11 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      * The note open in `tab_id`, when that tab shows a readable note.
      */
     func note(tabId: UInt64)  -> NoteSnapshot?
+    
+    /**
+     * The collaborators' cursors in the note open in `tab_id`.
+     */
+    func noteCursors(tabId: UInt64) throws  -> [NoteCursorSnapshot]
     
     /**
      * Open the file at `relative_path`, which may be a note, a PDF or
@@ -1030,6 +1068,12 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func setLineWidth(lineWidth: LineWidth)  -> PreferencesSnapshot
     
     /**
+     * Tell sync where this editor's selection sits in the note, in UTF-16
+     * units of the note's text.
+     */
+    func setNoteSelection(tabId: UInt64, anchor: UInt32, head: UInt32, typing: Bool) throws 
+    
+    /**
      * Search Settings' sections.
      */
     func setSettingsQuery(query: String)  -> SettingsSnapshot
@@ -1075,9 +1119,32 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func subscribe(listener: AppListener)  -> UInt64
     
     /**
+     * Carry out an action on the Workspace sync screen.
+     */
+    func syncAction(action: SyncAction) throws 
+    
+    /**
+     * What the open workspace's sync screen shows.
+     */
+    func syncSnapshot()  -> SyncSnapshot
+    
+    /**
      * The window's open tabs.
      */
     func tabs()  -> [TabSnapshot]
+    
+    /**
+     * Ask for the note in `tab_id` to enter text mode. Returns the
+     * collaboration document once the sync thread has answered, or `None`
+     * while it waits or when the note can't enter text mode.
+     */
+    func takeNoteDocument(tabId: UInt64, shown: String) throws  -> MobileTextDocument?
+    
+    /**
+     * Whether the note in `tab_id` just stopped living in its document. The
+     * caller should drop its document handle and reload the note's text.
+     */
+    func takeNoteLeft(tabId: UInt64)  -> Bool
     
     /**
      * The confirmation prompt a delete would ask, if any.
@@ -1184,6 +1251,30 @@ public static func launch(config: MobileConfig, platform: PlatformBridge)throws 
 
     
     /**
+     * Carry out an action on the Sync & Account screens.
+     */
+open func accountAction(action: AccountAction)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_account_action(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAccountAction_lower(action),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * What the Sync & Account screens show.
+     */
+open func accountSnapshot() -> AccountSnapshot  {
+    return try!  FfiConverterTypeAccountSnapshot_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_account_snapshot(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Carry out a Settings > Plugins action for the plugin `id`.
      */
 open func actOnPlugin(id: String, action: PluginAction)throws  -> Bool  {
@@ -1229,6 +1320,20 @@ open func actualSize() -> PreferencesSnapshot  {
     return try!  FfiConverterTypePreferencesSnapshot_lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_mobile_ffi_fn_method_mobileapp_actual_size(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Foreground rescan and sync wakeup for returning to the app and
+     * `BGAppRefreshTask`: flush finished writes, reconcile external file
+     * changes, and let the sync thread run a round now.
+     */
+open func backgroundRefresh() -> AppSnapshot  {
+    return try!  FfiConverterTypeAppSnapshot_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_background_refresh(
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
@@ -1445,6 +1550,19 @@ open func note(tabId: UInt64) -> NoteSnapshot?  {
     return try!  FfiConverterOptionTypeNoteSnapshot.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_mobile_ffi_fn_method_mobileapp_note(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(tabId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The collaborators' cursors in the note open in `tab_id`.
+     */
+open func noteCursors(tabId: UInt64)throws  -> [NoteCursorSnapshot]  {
+    return try  FfiConverterSequenceTypeNoteCursorSnapshot.lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_note_cursors(
             self.uniffiCloneHandle(),
         FfiConverterUInt64.lower(tabId),uniffiCallStatus
     )
@@ -1707,6 +1825,22 @@ open func setLineWidth(lineWidth: LineWidth) -> PreferencesSnapshot  {
 }
     
     /**
+     * Tell sync where this editor's selection sits in the note, in UTF-16
+     * units of the note's text.
+     */
+open func setNoteSelection(tabId: UInt64, anchor: UInt32, head: UInt32, typing: Bool)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_set_note_selection(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(tabId),
+        FfiConverterUInt32.lower(anchor),
+        FfiConverterUInt32.lower(head),
+        FfiConverterBool.lower(typing),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Search Settings' sections.
      */
 open func setSettingsQuery(query: String) -> SettingsSnapshot  {
@@ -1821,6 +1955,30 @@ open func subscribe(listener: AppListener) -> UInt64  {
 }
     
     /**
+     * Carry out an action on the Workspace sync screen.
+     */
+open func syncAction(action: SyncAction)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_sync_action(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSyncAction_lower(action),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * What the open workspace's sync screen shows.
+     */
+open func syncSnapshot() -> SyncSnapshot  {
+    return try!  FfiConverterTypeSyncSnapshot_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_sync_snapshot(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * The window's open tabs.
      */
 open func tabs() -> [TabSnapshot]  {
@@ -1828,6 +1986,36 @@ open func tabs() -> [TabSnapshot]  {
         uniffiCallStatus in
     uniffi_mobile_ffi_fn_method_mobileapp_tabs(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Ask for the note in `tab_id` to enter text mode. Returns the
+     * collaboration document once the sync thread has answered, or `None`
+     * while it waits or when the note can't enter text mode.
+     */
+open func takeNoteDocument(tabId: UInt64, shown: String)throws  -> MobileTextDocument?  {
+    return try  FfiConverterOptionTypeMobileTextDocument.lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_take_note_document(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(tabId),
+        FfiConverterString.lower(shown),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Whether the note in `tab_id` just stopped living in its document. The
+     * caller should drop its document handle and reload the note's text.
+     */
+open func takeNoteLeft(tabId: UInt64) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_take_note_left(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(tabId),uniffiCallStatus
     )
 })
 }
@@ -1970,6 +2158,251 @@ public func FfiConverterTypeMobileApp_lift(_ handle: UInt64) throws -> MobileApp
 
 
 /**
+ * A text-mode note's document on the collaboration sandbox, as the native
+ * editor sees it: the editor sends UTF-16 splices to the document and polls
+ * the splices collaborators, undo and redo made.
+ */
+public protocol MobileTextDocumentProtocol: AnyObject, Sendable {
+    
+    func canRedo()  -> Bool
+    
+    func canUndo()  -> Bool
+    
+    /**
+     * Apply one splice of this editor's text to the document.
+     */
+    func edit(start: UInt32, removed: UInt32, inserted: String) 
+    
+    /**
+     * Apply several splices made on this device, each against the text the
+     * one before it left. `undoable` is false for an outside edit.
+     */
+    func editSplices(splices: [TextSpliceSnapshot], undoable: Bool) 
+    
+    /**
+     * Take the changes the document made since the last call, each against
+     * the editor's text once the ones before it apply.
+     */
+    func poll()  -> [TextSpliceSnapshot]
+    
+    /**
+     * Ask the document to reapply your last undone step.
+     */
+    func redo() 
+    
+    /**
+     * The stable object ID of the note whose document this is.
+     */
+    func rid()  -> String
+    
+    /**
+     * Ask the document to take back your last undo step.
+     */
+    func undo() 
+    
+}
+/**
+ * A text-mode note's document on the collaboration sandbox, as the native
+ * editor sees it: the editor sends UTF-16 splices to the document and polls
+ * the splices collaborators, undo and redo made.
+ */
+open class MobileTextDocument: MobileTextDocumentProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_mobile_ffi_fn_clone_mobiletextdocument(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_mobile_ffi_fn_free_mobiletextdocument(handle, $0) }
+    }
+
+    
+
+    
+open func canRedo() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobiletextdocument_can_redo(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func canUndo() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobiletextdocument_can_undo(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Apply one splice of this editor's text to the document.
+     */
+open func edit(start: UInt32, removed: UInt32, inserted: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobiletextdocument_edit(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(start),
+        FfiConverterUInt32.lower(removed),
+        FfiConverterString.lower(inserted),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Apply several splices made on this device, each against the text the
+     * one before it left. `undoable` is false for an outside edit.
+     */
+open func editSplices(splices: [TextSpliceSnapshot], undoable: Bool)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobiletextdocument_edit_splices(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceTypeTextSpliceSnapshot.lower(splices),
+        FfiConverterBool.lower(undoable),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Take the changes the document made since the last call, each against
+     * the editor's text once the ones before it apply.
+     */
+open func poll() -> [TextSpliceSnapshot]  {
+    return try!  FfiConverterSequenceTypeTextSpliceSnapshot.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobiletextdocument_poll(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Ask the document to reapply your last undone step.
+     */
+open func redo()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobiletextdocument_redo(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The stable object ID of the note whose document this is.
+     */
+open func rid() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobiletextdocument_rid(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Ask the document to take back your last undo step.
+     */
+open func undo()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobiletextdocument_undo(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMobileTextDocument: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = MobileTextDocument
+
+    public static func lift(_ handle: UInt64) throws -> MobileTextDocument {
+        return MobileTextDocument(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: MobileTextDocument) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MobileTextDocument {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: MobileTextDocument, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMobileTextDocument_lift(_ handle: UInt64) throws -> MobileTextDocument {
+    return try FfiConverterTypeMobileTextDocument.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMobileTextDocument_lower(_ value: MobileTextDocument) -> UInt64 {
+    return FfiConverterTypeMobileTextDocument.lower(value)
+}
+
+
+
+
+
+
+/**
  * Side effects the app-core kernel asks the native shell to carry out.
  *
  * The callback fires on a Rust worker thread; Swift should dispatch the
@@ -1981,6 +2414,14 @@ public protocol PlatformBridge: AnyObject, Sendable {
      * Open a validated `http`/`https` URL in the system browser.
      */
     func openUrl(url: String) 
+    
+    /**
+     * Open a browser authentication session for `url` with the callback URL
+     * `callback_scheme`, such as `ASWebAuthenticationSession` on iOS. The
+     * kernel polls the sync server for completion, so the session may stay
+     * open until the account leaves the signing-in phase.
+     */
+    func openAuthUrl(url: String, callbackScheme: String) 
     
     /**
      * Put plain text on the system clipboard.
@@ -2070,6 +2511,22 @@ open func openUrl(url: String)  {try! rustCall() {
 }
     
     /**
+     * Open a browser authentication session for `url` with the callback URL
+     * `callback_scheme`, such as `ASWebAuthenticationSession` on iOS. The
+     * kernel polls the sync server for completion, so the session may stay
+     * open until the account leaves the signing-in phase.
+     */
+open func openAuthUrl(url: String, callbackScheme: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_platformbridge_open_auth_url(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(url),
+        FfiConverterString.lower(callbackScheme),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Put plain text on the system clipboard.
      */
 open func copyText(text: String)  {try! rustCall() {
@@ -2148,6 +2605,35 @@ fileprivate struct UniffiCallbackInterfacePlatformBridge {
                 }
                 return uniffiObj.openUrl(
                      url: try FfiConverterString.lift(url)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        openAuthUrl: { (
+            uniffiHandle: UInt64,
+            url: RustBuffer,
+            callbackScheme: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            nonisolated(unsafe) let url = url
+            nonisolated(unsafe) let callbackScheme = callbackScheme
+
+            let makeCall: @Sendable () throws -> () = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypePlatformBridge.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.openAuthUrl(
+                     url: try FfiConverterString.lift(url),
+                     callbackScheme: try FfiConverterString.lift(callbackScheme)
                 )
             }
 
@@ -2369,6 +2855,1033 @@ public func FfiConverterTypeAboutLinkSnapshot_lift(_ buf: RustBuffer) throws -> 
 
 
 /**
+ * A warning shown above the device list.
+ */
+public struct AccountAlertSnapshot: Equatable, Hashable {
+    public var text: String
+    public var endSessions: String?
+    public var checkAgain: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(text: String, endSessions: String?, checkAgain: String?) {
+        self.text = text
+        self.endSessions = endSessions
+        self.checkAgain = checkAgain
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountAlertSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountAlertSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountAlertSnapshot {
+        return
+            try AccountAlertSnapshot(
+                text: FfiConverterString.read(from: &buf), 
+                endSessions: FfiConverterOptionString.read(from: &buf), 
+                checkAgain: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountAlertSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterOptionString.write(value.endSessions, into: &buf)
+        FfiConverterOptionString.write(value.checkAgain, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountAlertSnapshot_lift(_ buf: RustBuffer) throws -> AccountAlertSnapshot {
+    return try FfiConverterTypeAccountAlertSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountAlertSnapshot_lower(_ value: AccountAlertSnapshot) -> RustBuffer {
+    return FfiConverterTypeAccountAlertSnapshot.lower(value)
+}
+
+
+/**
+ * An approval in progress, on either side.
+ */
+public struct AccountApprovalSnapshot: Equatable, Hashable {
+    public var device: String
+    public var label: String
+    public var fingerprint: String
+    public var code: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(device: String, label: String, fingerprint: String, code: String?) {
+        self.device = device
+        self.label = label
+        self.fingerprint = fingerprint
+        self.code = code
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountApprovalSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountApprovalSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountApprovalSnapshot {
+        return
+            try AccountApprovalSnapshot(
+                device: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                fingerprint: FfiConverterString.read(from: &buf), 
+                code: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountApprovalSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.device, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterString.write(value.fingerprint, into: &buf)
+        FfiConverterOptionString.write(value.code, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountApprovalSnapshot_lift(_ buf: RustBuffer) throws -> AccountApprovalSnapshot {
+    return try FfiConverterTypeAccountApprovalSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountApprovalSnapshot_lower(_ value: AccountApprovalSnapshot) -> RustBuffer {
+    return FfiConverterTypeAccountApprovalSnapshot.lower(value)
+}
+
+
+/**
+ * One device of the signed-in sync account.
+ */
+public struct AccountDeviceSnapshot: Equatable, Hashable {
+    public var device: String
+    public var fingerprint: String
+    public var title: String
+    public var how: String
+    public var thisDevice: Bool
+    public var recovery: Bool
+    public var removed: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(device: String, fingerprint: String, title: String, how: String, thisDevice: Bool, recovery: Bool, removed: Bool) {
+        self.device = device
+        self.fingerprint = fingerprint
+        self.title = title
+        self.how = how
+        self.thisDevice = thisDevice
+        self.recovery = recovery
+        self.removed = removed
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountDeviceSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountDeviceSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountDeviceSnapshot {
+        return
+            try AccountDeviceSnapshot(
+                device: FfiConverterString.read(from: &buf), 
+                fingerprint: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                how: FfiConverterString.read(from: &buf), 
+                thisDevice: FfiConverterBool.read(from: &buf), 
+                recovery: FfiConverterBool.read(from: &buf), 
+                removed: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountDeviceSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.device, into: &buf)
+        FfiConverterString.write(value.fingerprint, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.how, into: &buf)
+        FfiConverterBool.write(value.thisDevice, into: &buf)
+        FfiConverterBool.write(value.recovery, into: &buf)
+        FfiConverterBool.write(value.removed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountDeviceSnapshot_lift(_ buf: RustBuffer) throws -> AccountDeviceSnapshot {
+    return try FfiConverterTypeAccountDeviceSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountDeviceSnapshot_lower(_ value: AccountDeviceSnapshot) -> RustBuffer {
+    return FfiConverterTypeAccountDeviceSnapshot.lower(value)
+}
+
+
+/**
+ * An invitation opened on this device.
+ */
+public struct AccountInvitationSnapshot: Equatable, Hashable {
+    public var workspace: String
+    public var inviter: String
+    public var role: String
+    public var stage: String
+    public var fingerprint: String?
+    public var code: String?
+    public var confirmed: Bool
+    public var downloading: Bool?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(workspace: String, inviter: String, role: String, stage: String, fingerprint: String?, code: String?, confirmed: Bool, downloading: Bool?) {
+        self.workspace = workspace
+        self.inviter = inviter
+        self.role = role
+        self.stage = stage
+        self.fingerprint = fingerprint
+        self.code = code
+        self.confirmed = confirmed
+        self.downloading = downloading
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountInvitationSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountInvitationSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountInvitationSnapshot {
+        return
+            try AccountInvitationSnapshot(
+                workspace: FfiConverterString.read(from: &buf), 
+                inviter: FfiConverterString.read(from: &buf), 
+                role: FfiConverterString.read(from: &buf), 
+                stage: FfiConverterString.read(from: &buf), 
+                fingerprint: FfiConverterOptionString.read(from: &buf), 
+                code: FfiConverterOptionString.read(from: &buf), 
+                confirmed: FfiConverterBool.read(from: &buf), 
+                downloading: FfiConverterOptionBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountInvitationSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.workspace, into: &buf)
+        FfiConverterString.write(value.inviter, into: &buf)
+        FfiConverterString.write(value.role, into: &buf)
+        FfiConverterString.write(value.stage, into: &buf)
+        FfiConverterOptionString.write(value.fingerprint, into: &buf)
+        FfiConverterOptionString.write(value.code, into: &buf)
+        FfiConverterBool.write(value.confirmed, into: &buf)
+        FfiConverterOptionBool.write(value.downloading, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountInvitationSnapshot_lift(_ buf: RustBuffer) throws -> AccountInvitationSnapshot {
+    return try FfiConverterTypeAccountInvitationSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountInvitationSnapshot_lower(_ value: AccountInvitationSnapshot) -> RustBuffer {
+    return FfiConverterTypeAccountInvitationSnapshot.lower(value)
+}
+
+
+/**
+ * A recovery kit secret shown once.
+ */
+public struct AccountKitSnapshot: Equatable, Hashable {
+    public var path: String
+    public var secret: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(path: String, secret: String) {
+        self.path = path
+        self.secret = secret
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountKitSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountKitSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountKitSnapshot {
+        return
+            try AccountKitSnapshot(
+                path: FfiConverterString.read(from: &buf), 
+                secret: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountKitSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterString.write(value.secret, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountKitSnapshot_lift(_ buf: RustBuffer) throws -> AccountKitSnapshot {
+    return try FfiConverterTypeAccountKitSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountKitSnapshot_lower(_ value: AccountKitSnapshot) -> RustBuffer {
+    return FfiConverterTypeAccountKitSnapshot.lower(value)
+}
+
+
+/**
+ * A device identity named by a string label.
+ */
+public struct AccountLabeledDeviceSnapshot: Equatable, Hashable {
+    public var device: String
+    public var label: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(device: String, label: String) {
+        self.device = device
+        self.label = label
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountLabeledDeviceSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountLabeledDeviceSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountLabeledDeviceSnapshot {
+        return
+            try AccountLabeledDeviceSnapshot(
+                device: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountLabeledDeviceSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.device, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountLabeledDeviceSnapshot_lift(_ buf: RustBuffer) throws -> AccountLabeledDeviceSnapshot {
+    return try FfiConverterTypeAccountLabeledDeviceSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountLabeledDeviceSnapshot_lower(_ value: AccountLabeledDeviceSnapshot) -> RustBuffer {
+    return FfiConverterTypeAccountLabeledDeviceSnapshot.lower(value)
+}
+
+
+/**
+ * The account's plan summary, when the server sells plans.
+ */
+public struct AccountPlanSnapshot: Equatable, Hashable {
+    public var name: String
+    public var usage: String
+    public var pastDue: Bool
+    public var paid: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, usage: String, pastDue: Bool, paid: Bool) {
+        self.name = name
+        self.usage = usage
+        self.pastDue = pastDue
+        self.paid = paid
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountPlanSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountPlanSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountPlanSnapshot {
+        return
+            try AccountPlanSnapshot(
+                name: FfiConverterString.read(from: &buf), 
+                usage: FfiConverterString.read(from: &buf), 
+                pastDue: FfiConverterBool.read(from: &buf), 
+                paid: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountPlanSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.usage, into: &buf)
+        FfiConverterBool.write(value.pastDue, into: &buf)
+        FfiConverterBool.write(value.paid, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountPlanSnapshot_lift(_ buf: RustBuffer) throws -> AccountPlanSnapshot {
+    return try FfiConverterTypeAccountPlanSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountPlanSnapshot_lower(_ value: AccountPlanSnapshot) -> RustBuffer {
+    return FfiConverterTypeAccountPlanSnapshot.lower(value)
+}
+
+
+/**
+ * What a recovery with a kit shows before it goes on.
+ */
+public struct AccountRecoverySnapshot: Equatable, Hashable {
+    public var changes: [String]
+    public var members: [String]
+    public var unverified: [String]
+    public var devices: [AccountLabeledDeviceSnapshot]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(changes: [String], members: [String], unverified: [String], devices: [AccountLabeledDeviceSnapshot]) {
+        self.changes = changes
+        self.members = members
+        self.unverified = unverified
+        self.devices = devices
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountRecoverySnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountRecoverySnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountRecoverySnapshot {
+        return
+            try AccountRecoverySnapshot(
+                changes: FfiConverterSequenceString.read(from: &buf), 
+                members: FfiConverterSequenceString.read(from: &buf), 
+                unverified: FfiConverterSequenceString.read(from: &buf), 
+                devices: FfiConverterSequenceTypeAccountLabeledDeviceSnapshot.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountRecoverySnapshot, into buf: inout [UInt8]) {
+        FfiConverterSequenceString.write(value.changes, into: &buf)
+        FfiConverterSequenceString.write(value.members, into: &buf)
+        FfiConverterSequenceString.write(value.unverified, into: &buf)
+        FfiConverterSequenceTypeAccountLabeledDeviceSnapshot.write(value.devices, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountRecoverySnapshot_lift(_ buf: RustBuffer) throws -> AccountRecoverySnapshot {
+    return try FfiConverterTypeAccountRecoverySnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountRecoverySnapshot_lower(_ value: AccountRecoverySnapshot) -> RustBuffer {
+    return FfiConverterTypeAccountRecoverySnapshot.lower(value)
+}
+
+
+/**
+ * One option of a device removal confirmation.
+ */
+public struct AccountRemovalChoiceSnapshot: Equatable, Hashable {
+    public var device: String
+    public var label: String
+    public var keepable: Bool
+    public var keep: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(device: String, label: String, keepable: Bool, keep: Bool) {
+        self.device = device
+        self.label = label
+        self.keepable = keepable
+        self.keep = keep
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountRemovalChoiceSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountRemovalChoiceSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountRemovalChoiceSnapshot {
+        return
+            try AccountRemovalChoiceSnapshot(
+                device: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                keepable: FfiConverterBool.read(from: &buf), 
+                keep: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountRemovalChoiceSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.device, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterBool.write(value.keepable, into: &buf)
+        FfiConverterBool.write(value.keep, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountRemovalChoiceSnapshot_lift(_ buf: RustBuffer) throws -> AccountRemovalChoiceSnapshot {
+    return try FfiConverterTypeAccountRemovalChoiceSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountRemovalChoiceSnapshot_lower(_ value: AccountRemovalChoiceSnapshot) -> RustBuffer {
+    return FfiConverterTypeAccountRemovalChoiceSnapshot.lower(value)
+}
+
+
+/**
+ * A device removal waiting for confirmation.
+ */
+public struct AccountRemovalSnapshot: Equatable, Hashable {
+    public var target: String
+    public var label: String
+    public var withIt: [AccountRemovalChoiceSnapshot]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(target: String, label: String, withIt: [AccountRemovalChoiceSnapshot]) {
+        self.target = target
+        self.label = label
+        self.withIt = withIt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountRemovalSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountRemovalSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountRemovalSnapshot {
+        return
+            try AccountRemovalSnapshot(
+                target: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                withIt: FfiConverterSequenceTypeAccountRemovalChoiceSnapshot.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountRemovalSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.target, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterSequenceTypeAccountRemovalChoiceSnapshot.write(value.withIt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountRemovalSnapshot_lift(_ buf: RustBuffer) throws -> AccountRemovalSnapshot {
+    return try FfiConverterTypeAccountRemovalSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountRemovalSnapshot_lower(_ value: AccountRemovalSnapshot) -> RustBuffer {
+    return FfiConverterTypeAccountRemovalSnapshot.lower(value)
+}
+
+
+/**
+ * A device waiting for approval, or a reset request waiting for an answer.
+ */
+public struct AccountRequestSnapshot: Equatable, Hashable {
+    public var device: String
+    public var label: String
+    public var fingerprint: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(device: String, label: String, fingerprint: String) {
+        self.device = device
+        self.label = label
+        self.fingerprint = fingerprint
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountRequestSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountRequestSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountRequestSnapshot {
+        return
+            try AccountRequestSnapshot(
+                device: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                fingerprint: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountRequestSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.device, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterString.write(value.fingerprint, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountRequestSnapshot_lift(_ buf: RustBuffer) throws -> AccountRequestSnapshot {
+    return try FfiConverterTypeAccountRequestSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountRequestSnapshot_lower(_ value: AccountRequestSnapshot) -> RustBuffer {
+    return FfiConverterTypeAccountRequestSnapshot.lower(value)
+}
+
+
+/**
+ * A workspace waiting to accept a device reset.
+ */
+public struct AccountResetWaitSnapshot: Equatable, Hashable {
+    public var workspace: String
+    public var code: String?
+    public var confirmed: Bool
+    public var setUpAgain: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(workspace: String, code: String?, confirmed: Bool, setUpAgain: Bool) {
+        self.workspace = workspace
+        self.code = code
+        self.confirmed = confirmed
+        self.setUpAgain = setUpAgain
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountResetWaitSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountResetWaitSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountResetWaitSnapshot {
+        return
+            try AccountResetWaitSnapshot(
+                workspace: FfiConverterString.read(from: &buf), 
+                code: FfiConverterOptionString.read(from: &buf), 
+                confirmed: FfiConverterBool.read(from: &buf), 
+                setUpAgain: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountResetWaitSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.workspace, into: &buf)
+        FfiConverterOptionString.write(value.code, into: &buf)
+        FfiConverterBool.write(value.confirmed, into: &buf)
+        FfiConverterBool.write(value.setUpAgain, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountResetWaitSnapshot_lift(_ buf: RustBuffer) throws -> AccountResetWaitSnapshot {
+    return try FfiConverterTypeAccountResetWaitSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountResetWaitSnapshot_lower(_ value: AccountResetWaitSnapshot) -> RustBuffer {
+    return FfiConverterTypeAccountResetWaitSnapshot.lower(value)
+}
+
+
+/**
+ * The sign-out confirmation.
+ */
+public struct AccountSignOutSnapshot: Equatable, Hashable {
+    public var lastDevice: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(lastDevice: Bool) {
+        self.lastDevice = lastDevice
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountSignOutSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountSignOutSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountSignOutSnapshot {
+        return
+            try AccountSignOutSnapshot(
+                lastDevice: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountSignOutSnapshot, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.lastDevice, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountSignOutSnapshot_lift(_ buf: RustBuffer) throws -> AccountSignOutSnapshot {
+    return try FfiConverterTypeAccountSignOutSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountSignOutSnapshot_lower(_ value: AccountSignOutSnapshot) -> RustBuffer {
+    return FfiConverterTypeAccountSignOutSnapshot.lower(value)
+}
+
+
+/**
+ * Everything the signed-in account screens show.
+ */
+public struct AccountSignedInSnapshot: Equatable, Hashable {
+    public var devices: [AccountDeviceSnapshot]
+    public var alerts: [AccountAlertSnapshot]
+    public var workspaces: [AccountWorkspaceSnapshot]
+    public var requests: [AccountRequestSnapshot]
+    public var approval: AccountApprovalSnapshot?
+    public var removal: AccountRemovalSnapshot?
+    public var signOut: AccountSignOutSnapshot?
+    public var kit: AccountKitSnapshot?
+    public var offerKit: Bool
+    public var plan: AccountPlanSnapshot?
+    public var resetFingerprint: String?
+    public var resetWaits: [AccountResetWaitSnapshot]
+    public var resetRequests: [AccountRequestSnapshot]
+    public var resetApproval: AccountApprovalSnapshot?
+    public var addedMembers: [String]
+    public var removedChanges: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(devices: [AccountDeviceSnapshot], alerts: [AccountAlertSnapshot], workspaces: [AccountWorkspaceSnapshot], requests: [AccountRequestSnapshot], approval: AccountApprovalSnapshot?, removal: AccountRemovalSnapshot?, signOut: AccountSignOutSnapshot?, kit: AccountKitSnapshot?, offerKit: Bool, plan: AccountPlanSnapshot?, resetFingerprint: String?, resetWaits: [AccountResetWaitSnapshot], resetRequests: [AccountRequestSnapshot], resetApproval: AccountApprovalSnapshot?, addedMembers: [String], removedChanges: [String]) {
+        self.devices = devices
+        self.alerts = alerts
+        self.workspaces = workspaces
+        self.requests = requests
+        self.approval = approval
+        self.removal = removal
+        self.signOut = signOut
+        self.kit = kit
+        self.offerKit = offerKit
+        self.plan = plan
+        self.resetFingerprint = resetFingerprint
+        self.resetWaits = resetWaits
+        self.resetRequests = resetRequests
+        self.resetApproval = resetApproval
+        self.addedMembers = addedMembers
+        self.removedChanges = removedChanges
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountSignedInSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountSignedInSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountSignedInSnapshot {
+        return
+            try AccountSignedInSnapshot(
+                devices: FfiConverterSequenceTypeAccountDeviceSnapshot.read(from: &buf), 
+                alerts: FfiConverterSequenceTypeAccountAlertSnapshot.read(from: &buf), 
+                workspaces: FfiConverterSequenceTypeAccountWorkspaceSnapshot.read(from: &buf), 
+                requests: FfiConverterSequenceTypeAccountRequestSnapshot.read(from: &buf), 
+                approval: FfiConverterOptionTypeAccountApprovalSnapshot.read(from: &buf), 
+                removal: FfiConverterOptionTypeAccountRemovalSnapshot.read(from: &buf), 
+                signOut: FfiConverterOptionTypeAccountSignOutSnapshot.read(from: &buf), 
+                kit: FfiConverterOptionTypeAccountKitSnapshot.read(from: &buf), 
+                offerKit: FfiConverterBool.read(from: &buf), 
+                plan: FfiConverterOptionTypeAccountPlanSnapshot.read(from: &buf), 
+                resetFingerprint: FfiConverterOptionString.read(from: &buf), 
+                resetWaits: FfiConverterSequenceTypeAccountResetWaitSnapshot.read(from: &buf), 
+                resetRequests: FfiConverterSequenceTypeAccountRequestSnapshot.read(from: &buf), 
+                resetApproval: FfiConverterOptionTypeAccountApprovalSnapshot.read(from: &buf), 
+                addedMembers: FfiConverterSequenceString.read(from: &buf), 
+                removedChanges: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountSignedInSnapshot, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeAccountDeviceSnapshot.write(value.devices, into: &buf)
+        FfiConverterSequenceTypeAccountAlertSnapshot.write(value.alerts, into: &buf)
+        FfiConverterSequenceTypeAccountWorkspaceSnapshot.write(value.workspaces, into: &buf)
+        FfiConverterSequenceTypeAccountRequestSnapshot.write(value.requests, into: &buf)
+        FfiConverterOptionTypeAccountApprovalSnapshot.write(value.approval, into: &buf)
+        FfiConverterOptionTypeAccountRemovalSnapshot.write(value.removal, into: &buf)
+        FfiConverterOptionTypeAccountSignOutSnapshot.write(value.signOut, into: &buf)
+        FfiConverterOptionTypeAccountKitSnapshot.write(value.kit, into: &buf)
+        FfiConverterBool.write(value.offerKit, into: &buf)
+        FfiConverterOptionTypeAccountPlanSnapshot.write(value.plan, into: &buf)
+        FfiConverterOptionString.write(value.resetFingerprint, into: &buf)
+        FfiConverterSequenceTypeAccountResetWaitSnapshot.write(value.resetWaits, into: &buf)
+        FfiConverterSequenceTypeAccountRequestSnapshot.write(value.resetRequests, into: &buf)
+        FfiConverterOptionTypeAccountApprovalSnapshot.write(value.resetApproval, into: &buf)
+        FfiConverterSequenceString.write(value.addedMembers, into: &buf)
+        FfiConverterSequenceString.write(value.removedChanges, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountSignedInSnapshot_lift(_ buf: RustBuffer) throws -> AccountSignedInSnapshot {
+    return try FfiConverterTypeAccountSignedInSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountSignedInSnapshot_lower(_ value: AccountSignedInSnapshot) -> RustBuffer {
+    return FfiConverterTypeAccountSignedInSnapshot.lower(value)
+}
+
+
+/**
+ * What the Sync & Account screens show.
+ */
+public struct AccountSnapshot: Equatable, Hashable {
+    public var server: String
+    public var serverProblem: String?
+    public var phase: AccountPhaseSnapshot
+    public var busy: Bool
+    public var problem: String?
+    public var canRetry: Bool
+    public var reconnecting: Bool
+    public var invitation: AccountInvitationSnapshot?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(server: String, serverProblem: String?, phase: AccountPhaseSnapshot, busy: Bool, problem: String?, canRetry: Bool, reconnecting: Bool, invitation: AccountInvitationSnapshot?) {
+        self.server = server
+        self.serverProblem = serverProblem
+        self.phase = phase
+        self.busy = busy
+        self.problem = problem
+        self.canRetry = canRetry
+        self.reconnecting = reconnecting
+        self.invitation = invitation
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountSnapshot {
+        return
+            try AccountSnapshot(
+                server: FfiConverterString.read(from: &buf), 
+                serverProblem: FfiConverterOptionString.read(from: &buf), 
+                phase: FfiConverterTypeAccountPhaseSnapshot.read(from: &buf), 
+                busy: FfiConverterBool.read(from: &buf), 
+                problem: FfiConverterOptionString.read(from: &buf), 
+                canRetry: FfiConverterBool.read(from: &buf), 
+                reconnecting: FfiConverterBool.read(from: &buf), 
+                invitation: FfiConverterOptionTypeAccountInvitationSnapshot.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.server, into: &buf)
+        FfiConverterOptionString.write(value.serverProblem, into: &buf)
+        FfiConverterTypeAccountPhaseSnapshot.write(value.phase, into: &buf)
+        FfiConverterBool.write(value.busy, into: &buf)
+        FfiConverterOptionString.write(value.problem, into: &buf)
+        FfiConverterBool.write(value.canRetry, into: &buf)
+        FfiConverterBool.write(value.reconnecting, into: &buf)
+        FfiConverterOptionTypeAccountInvitationSnapshot.write(value.invitation, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountSnapshot_lift(_ buf: RustBuffer) throws -> AccountSnapshot {
+    return try FfiConverterTypeAccountSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountSnapshot_lower(_ value: AccountSnapshot) -> RustBuffer {
+    return FfiConverterTypeAccountSnapshot.lower(value)
+}
+
+
+/**
  * A minimal projection of the sync account for Settings.
  */
 public struct AccountSummary: Equatable, Hashable {
@@ -2430,6 +3943,67 @@ public func FfiConverterTypeAccountSummary_lift(_ buf: RustBuffer) throws -> Acc
 #endif
 @Sendable public func FfiConverterTypeAccountSummary_lower(_ value: AccountSummary) -> RustBuffer {
     return FfiConverterTypeAccountSummary.lower(value)
+}
+
+
+/**
+ * One workspace of the account.
+ */
+public struct AccountWorkspaceSnapshot: Equatable, Hashable {
+    public var workspace: String
+    public var name: String
+    public var folder: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(workspace: String, name: String, folder: String?) {
+        self.workspace = workspace
+        self.name = name
+        self.folder = folder
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountWorkspaceSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountWorkspaceSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountWorkspaceSnapshot {
+        return
+            try AccountWorkspaceSnapshot(
+                workspace: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                folder: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountWorkspaceSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.workspace, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterOptionString.write(value.folder, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountWorkspaceSnapshot_lift(_ buf: RustBuffer) throws -> AccountWorkspaceSnapshot {
+    return try FfiConverterTypeAccountWorkspaceSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountWorkspaceSnapshot_lower(_ value: AccountWorkspaceSnapshot) -> RustBuffer {
+    return FfiConverterTypeAccountWorkspaceSnapshot.lower(value)
 }
 
 
@@ -3426,6 +5000,128 @@ public func FfiConverterTypeNoteConflictSnapshot_lift(_ buf: RustBuffer) throws 
 #endif
 @Sendable public func FfiConverterTypeNoteConflictSnapshot_lower(_ value: NoteConflictSnapshot) -> RustBuffer {
     return FfiConverterTypeNoteConflictSnapshot.lower(value)
+}
+
+
+/**
+ * One selection range of a collaborator's cursor, in UTF-16 units.
+ */
+public struct NoteCursorRangeSnapshot: Equatable, Hashable {
+    public var anchor: UInt32
+    public var head: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(anchor: UInt32, head: UInt32) {
+        self.anchor = anchor
+        self.head = head
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension NoteCursorRangeSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNoteCursorRangeSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NoteCursorRangeSnapshot {
+        return
+            try NoteCursorRangeSnapshot(
+                anchor: FfiConverterUInt32.read(from: &buf), 
+                head: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: NoteCursorRangeSnapshot, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.anchor, into: &buf)
+        FfiConverterUInt32.write(value.head, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNoteCursorRangeSnapshot_lift(_ buf: RustBuffer) throws -> NoteCursorRangeSnapshot {
+    return try FfiConverterTypeNoteCursorRangeSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeNoteCursorRangeSnapshot_lower(_ value: NoteCursorRangeSnapshot) -> RustBuffer {
+    return FfiConverterTypeNoteCursorRangeSnapshot.lower(value)
+}
+
+
+/**
+ * A collaborator's cursor in a text-mode note.
+ */
+public struct NoteCursorSnapshot: Equatable, Hashable {
+    public var device: String
+    public var color: UInt8
+    public var active: Bool
+    public var selections: [NoteCursorRangeSnapshot]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(device: String, color: UInt8, active: Bool, selections: [NoteCursorRangeSnapshot]) {
+        self.device = device
+        self.color = color
+        self.active = active
+        self.selections = selections
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension NoteCursorSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNoteCursorSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NoteCursorSnapshot {
+        return
+            try NoteCursorSnapshot(
+                device: FfiConverterString.read(from: &buf), 
+                color: FfiConverterUInt8.read(from: &buf), 
+                active: FfiConverterBool.read(from: &buf), 
+                selections: FfiConverterSequenceTypeNoteCursorRangeSnapshot.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: NoteCursorSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.device, into: &buf)
+        FfiConverterUInt8.write(value.color, into: &buf)
+        FfiConverterBool.write(value.active, into: &buf)
+        FfiConverterSequenceTypeNoteCursorRangeSnapshot.write(value.selections, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNoteCursorSnapshot_lift(_ buf: RustBuffer) throws -> NoteCursorSnapshot {
+    return try FfiConverterTypeNoteCursorSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeNoteCursorSnapshot_lower(_ value: NoteCursorSnapshot) -> RustBuffer {
+    return FfiConverterTypeNoteCursorSnapshot.lower(value)
 }
 
 
@@ -5150,6 +6846,586 @@ public func FfiConverterTypeShippedPluginSnapshot_lift(_ buf: RustBuffer) throws
 
 
 /**
+ * A version an earlier journal kept for review.
+ */
+public struct SyncArchivedSnapshot: Equatable, Hashable {
+    public var index: UInt32
+    public var path: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(index: UInt32, path: String) {
+        self.index = index
+        self.path = path
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SyncArchivedSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSyncArchivedSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SyncArchivedSnapshot {
+        return
+            try SyncArchivedSnapshot(
+                index: FfiConverterUInt32.read(from: &buf), 
+                path: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SyncArchivedSnapshot, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.index, into: &buf)
+        FfiConverterString.write(value.path, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSyncArchivedSnapshot_lift(_ buf: RustBuffer) throws -> SyncArchivedSnapshot {
+    return try FfiConverterTypeSyncArchivedSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSyncArchivedSnapshot_lower(_ value: SyncArchivedSnapshot) -> RustBuffer {
+    return FfiConverterTypeSyncArchivedSnapshot.lower(value)
+}
+
+
+/**
+ * One version of a conflicted file.
+ */
+public struct SyncConflictBranchSnapshot: Equatable, Hashable {
+    public var label: String
+    public var device: String
+    public var counter: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(label: String, device: String, counter: UInt64) {
+        self.label = label
+        self.device = device
+        self.counter = counter
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SyncConflictBranchSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSyncConflictBranchSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SyncConflictBranchSnapshot {
+        return
+            try SyncConflictBranchSnapshot(
+                label: FfiConverterString.read(from: &buf), 
+                device: FfiConverterString.read(from: &buf), 
+                counter: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SyncConflictBranchSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterString.write(value.device, into: &buf)
+        FfiConverterUInt64.write(value.counter, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSyncConflictBranchSnapshot_lift(_ buf: RustBuffer) throws -> SyncConflictBranchSnapshot {
+    return try FfiConverterTypeSyncConflictBranchSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSyncConflictBranchSnapshot_lower(_ value: SyncConflictBranchSnapshot) -> RustBuffer {
+    return FfiConverterTypeSyncConflictBranchSnapshot.lower(value)
+}
+
+
+/**
+ * A file whose devices disagree, waiting for a choice.
+ */
+public struct SyncConflictSnapshot: Equatable, Hashable {
+    public var rid: String
+    public var path: String
+    public var branches: [SyncConflictBranchSnapshot]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(rid: String, path: String, branches: [SyncConflictBranchSnapshot]) {
+        self.rid = rid
+        self.path = path
+        self.branches = branches
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SyncConflictSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSyncConflictSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SyncConflictSnapshot {
+        return
+            try SyncConflictSnapshot(
+                rid: FfiConverterString.read(from: &buf), 
+                path: FfiConverterString.read(from: &buf), 
+                branches: FfiConverterSequenceTypeSyncConflictBranchSnapshot.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SyncConflictSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.rid, into: &buf)
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterSequenceTypeSyncConflictBranchSnapshot.write(value.branches, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSyncConflictSnapshot_lift(_ buf: RustBuffer) throws -> SyncConflictSnapshot {
+    return try FfiConverterTypeSyncConflictSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSyncConflictSnapshot_lower(_ value: SyncConflictSnapshot) -> RustBuffer {
+    return FfiConverterTypeSyncConflictSnapshot.lower(value)
+}
+
+
+/**
+ * A folder whose files wait for confirmation.
+ */
+public struct SyncHeldRootSnapshot: Equatable, Hashable {
+    public var folder: String
+    public var files: [String]
+    public var people: UInt32
+    public var restore: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(folder: String, files: [String], people: UInt32, restore: String?) {
+        self.folder = folder
+        self.files = files
+        self.people = people
+        self.restore = restore
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SyncHeldRootSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSyncHeldRootSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SyncHeldRootSnapshot {
+        return
+            try SyncHeldRootSnapshot(
+                folder: FfiConverterString.read(from: &buf), 
+                files: FfiConverterSequenceString.read(from: &buf), 
+                people: FfiConverterUInt32.read(from: &buf), 
+                restore: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SyncHeldRootSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.folder, into: &buf)
+        FfiConverterSequenceString.write(value.files, into: &buf)
+        FfiConverterUInt32.write(value.people, into: &buf)
+        FfiConverterOptionString.write(value.restore, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSyncHeldRootSnapshot_lift(_ buf: RustBuffer) throws -> SyncHeldRootSnapshot {
+    return try FfiConverterTypeSyncHeldRootSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSyncHeldRootSnapshot_lower(_ value: SyncHeldRootSnapshot) -> RustBuffer {
+    return FfiConverterTypeSyncHeldRootSnapshot.lower(value)
+}
+
+
+/**
+ * A local version held after the folder synced without its journal.
+ */
+public struct SyncHeldSnapshot: Equatable, Hashable {
+    public var rid: String
+    public var path: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(rid: String, path: String) {
+        self.rid = rid
+        self.path = path
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SyncHeldSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSyncHeldSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SyncHeldSnapshot {
+        return
+            try SyncHeldSnapshot(
+                rid: FfiConverterString.read(from: &buf), 
+                path: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SyncHeldSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.rid, into: &buf)
+        FfiConverterString.write(value.path, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSyncHeldSnapshot_lift(_ buf: RustBuffer) throws -> SyncHeldSnapshot {
+    return try FfiConverterTypeSyncHeldSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSyncHeldSnapshot_lower(_ value: SyncHeldSnapshot) -> RustBuffer {
+    return FfiConverterTypeSyncHeldSnapshot.lower(value)
+}
+
+
+/**
+ * What a server restore did here.
+ */
+public struct SyncRestoreSnapshot: Equatable, Hashable {
+    public var line: String
+    public var resetDevices: Bool
+    public var setUpAgain: Bool
+    public var writtenAgain: [String]
+    public var toReview: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(line: String, resetDevices: Bool, setUpAgain: Bool, writtenAgain: [String], toReview: [String]) {
+        self.line = line
+        self.resetDevices = resetDevices
+        self.setUpAgain = setUpAgain
+        self.writtenAgain = writtenAgain
+        self.toReview = toReview
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SyncRestoreSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSyncRestoreSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SyncRestoreSnapshot {
+        return
+            try SyncRestoreSnapshot(
+                line: FfiConverterString.read(from: &buf), 
+                resetDevices: FfiConverterBool.read(from: &buf), 
+                setUpAgain: FfiConverterBool.read(from: &buf), 
+                writtenAgain: FfiConverterSequenceString.read(from: &buf), 
+                toReview: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SyncRestoreSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.line, into: &buf)
+        FfiConverterBool.write(value.resetDevices, into: &buf)
+        FfiConverterBool.write(value.setUpAgain, into: &buf)
+        FfiConverterSequenceString.write(value.writtenAgain, into: &buf)
+        FfiConverterSequenceString.write(value.toReview, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSyncRestoreSnapshot_lift(_ buf: RustBuffer) throws -> SyncRestoreSnapshot {
+    return try FfiConverterTypeSyncRestoreSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSyncRestoreSnapshot_lower(_ value: SyncRestoreSnapshot) -> RustBuffer {
+    return FfiConverterTypeSyncRestoreSnapshot.lower(value)
+}
+
+
+/**
+ * What the open workspace's sync screen shows.
+ */
+public struct SyncSnapshot: Equatable, Hashable {
+    public var phase: SyncPhase
+    public var pending: UInt32
+    public var conflicts: [SyncConflictSnapshot]
+    public var stoppedNotes: [SyncStoppedNoteSnapshot]
+    public var textReviews: [String]
+    public var held: [SyncHeldSnapshot]
+    public var heldRoots: [SyncHeldRootSnapshot]
+    public var archived: [SyncArchivedSnapshot]
+    public var unreadable: [String]
+    public var removalHold: Bool
+    public var removalOverLimit: Bool
+    public var ended: String?
+    public var skipped: [String]
+    public var attention: String?
+    public var usage: String?
+    public var overQuota: Bool
+    public var overPlan: String?
+    public var waitingForSpace: UInt32
+    public var deletedAway: [String]
+    public var restore: SyncRestoreSnapshot?
+    public var canSetUpAgain: Bool
+    public var onAccount: [SyncWorkspaceOptionSnapshot]
+    public var lastError: String?
+    public var lastSuccess: String?
+    public var busy: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(phase: SyncPhase, pending: UInt32, conflicts: [SyncConflictSnapshot], stoppedNotes: [SyncStoppedNoteSnapshot], textReviews: [String], held: [SyncHeldSnapshot], heldRoots: [SyncHeldRootSnapshot], archived: [SyncArchivedSnapshot], unreadable: [String], removalHold: Bool, removalOverLimit: Bool, ended: String?, skipped: [String], attention: String?, usage: String?, overQuota: Bool, overPlan: String?, waitingForSpace: UInt32, deletedAway: [String], restore: SyncRestoreSnapshot?, canSetUpAgain: Bool, onAccount: [SyncWorkspaceOptionSnapshot], lastError: String?, lastSuccess: String?, busy: Bool) {
+        self.phase = phase
+        self.pending = pending
+        self.conflicts = conflicts
+        self.stoppedNotes = stoppedNotes
+        self.textReviews = textReviews
+        self.held = held
+        self.heldRoots = heldRoots
+        self.archived = archived
+        self.unreadable = unreadable
+        self.removalHold = removalHold
+        self.removalOverLimit = removalOverLimit
+        self.ended = ended
+        self.skipped = skipped
+        self.attention = attention
+        self.usage = usage
+        self.overQuota = overQuota
+        self.overPlan = overPlan
+        self.waitingForSpace = waitingForSpace
+        self.deletedAway = deletedAway
+        self.restore = restore
+        self.canSetUpAgain = canSetUpAgain
+        self.onAccount = onAccount
+        self.lastError = lastError
+        self.lastSuccess = lastSuccess
+        self.busy = busy
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SyncSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSyncSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SyncSnapshot {
+        return
+            try SyncSnapshot(
+                phase: FfiConverterTypeSyncPhase.read(from: &buf), 
+                pending: FfiConverterUInt32.read(from: &buf), 
+                conflicts: FfiConverterSequenceTypeSyncConflictSnapshot.read(from: &buf), 
+                stoppedNotes: FfiConverterSequenceTypeSyncStoppedNoteSnapshot.read(from: &buf), 
+                textReviews: FfiConverterSequenceString.read(from: &buf), 
+                held: FfiConverterSequenceTypeSyncHeldSnapshot.read(from: &buf), 
+                heldRoots: FfiConverterSequenceTypeSyncHeldRootSnapshot.read(from: &buf), 
+                archived: FfiConverterSequenceTypeSyncArchivedSnapshot.read(from: &buf), 
+                unreadable: FfiConverterSequenceString.read(from: &buf), 
+                removalHold: FfiConverterBool.read(from: &buf), 
+                removalOverLimit: FfiConverterBool.read(from: &buf), 
+                ended: FfiConverterOptionString.read(from: &buf), 
+                skipped: FfiConverterSequenceString.read(from: &buf), 
+                attention: FfiConverterOptionString.read(from: &buf), 
+                usage: FfiConverterOptionString.read(from: &buf), 
+                overQuota: FfiConverterBool.read(from: &buf), 
+                overPlan: FfiConverterOptionString.read(from: &buf), 
+                waitingForSpace: FfiConverterUInt32.read(from: &buf), 
+                deletedAway: FfiConverterSequenceString.read(from: &buf), 
+                restore: FfiConverterOptionTypeSyncRestoreSnapshot.read(from: &buf), 
+                canSetUpAgain: FfiConverterBool.read(from: &buf), 
+                onAccount: FfiConverterSequenceTypeSyncWorkspaceOptionSnapshot.read(from: &buf), 
+                lastError: FfiConverterOptionString.read(from: &buf), 
+                lastSuccess: FfiConverterOptionString.read(from: &buf), 
+                busy: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SyncSnapshot, into buf: inout [UInt8]) {
+        FfiConverterTypeSyncPhase.write(value.phase, into: &buf)
+        FfiConverterUInt32.write(value.pending, into: &buf)
+        FfiConverterSequenceTypeSyncConflictSnapshot.write(value.conflicts, into: &buf)
+        FfiConverterSequenceTypeSyncStoppedNoteSnapshot.write(value.stoppedNotes, into: &buf)
+        FfiConverterSequenceString.write(value.textReviews, into: &buf)
+        FfiConverterSequenceTypeSyncHeldSnapshot.write(value.held, into: &buf)
+        FfiConverterSequenceTypeSyncHeldRootSnapshot.write(value.heldRoots, into: &buf)
+        FfiConverterSequenceTypeSyncArchivedSnapshot.write(value.archived, into: &buf)
+        FfiConverterSequenceString.write(value.unreadable, into: &buf)
+        FfiConverterBool.write(value.removalHold, into: &buf)
+        FfiConverterBool.write(value.removalOverLimit, into: &buf)
+        FfiConverterOptionString.write(value.ended, into: &buf)
+        FfiConverterSequenceString.write(value.skipped, into: &buf)
+        FfiConverterOptionString.write(value.attention, into: &buf)
+        FfiConverterOptionString.write(value.usage, into: &buf)
+        FfiConverterBool.write(value.overQuota, into: &buf)
+        FfiConverterOptionString.write(value.overPlan, into: &buf)
+        FfiConverterUInt32.write(value.waitingForSpace, into: &buf)
+        FfiConverterSequenceString.write(value.deletedAway, into: &buf)
+        FfiConverterOptionTypeSyncRestoreSnapshot.write(value.restore, into: &buf)
+        FfiConverterBool.write(value.canSetUpAgain, into: &buf)
+        FfiConverterSequenceTypeSyncWorkspaceOptionSnapshot.write(value.onAccount, into: &buf)
+        FfiConverterOptionString.write(value.lastError, into: &buf)
+        FfiConverterOptionString.write(value.lastSuccess, into: &buf)
+        FfiConverterBool.write(value.busy, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSyncSnapshot_lift(_ buf: RustBuffer) throws -> SyncSnapshot {
+    return try FfiConverterTypeSyncSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSyncSnapshot_lower(_ value: SyncSnapshot) -> RustBuffer {
+    return FfiConverterTypeSyncSnapshot.lower(value)
+}
+
+
+/**
+ * A note whose live edits stopped merging.
+ */
+public struct SyncStoppedNoteSnapshot: Equatable, Hashable {
+    public var rid: String
+    public var path: String
+    public var outside: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(rid: String, path: String, outside: Bool) {
+        self.rid = rid
+        self.path = path
+        self.outside = outside
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SyncStoppedNoteSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSyncStoppedNoteSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SyncStoppedNoteSnapshot {
+        return
+            try SyncStoppedNoteSnapshot(
+                rid: FfiConverterString.read(from: &buf), 
+                path: FfiConverterString.read(from: &buf), 
+                outside: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SyncStoppedNoteSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.rid, into: &buf)
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterBool.write(value.outside, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSyncStoppedNoteSnapshot_lift(_ buf: RustBuffer) throws -> SyncStoppedNoteSnapshot {
+    return try FfiConverterTypeSyncStoppedNoteSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSyncStoppedNoteSnapshot_lower(_ value: SyncStoppedNoteSnapshot) -> RustBuffer {
+    return FfiConverterTypeSyncStoppedNoteSnapshot.lower(value)
+}
+
+
+/**
  * A minimal projection of the open workspace's sync state for Settings.
  */
 public struct SyncSummary: Equatable, Hashable {
@@ -5219,6 +7495,63 @@ public func FfiConverterTypeSyncSummary_lift(_ buf: RustBuffer) throws -> SyncSu
 #endif
 @Sendable public func FfiConverterTypeSyncSummary_lower(_ value: SyncSummary) -> RustBuffer {
     return FfiConverterTypeSyncSummary.lower(value)
+}
+
+
+/**
+ * A workspace of the account that an empty folder can download.
+ */
+public struct SyncWorkspaceOptionSnapshot: Equatable, Hashable {
+    public var workspace: String
+    public var name: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(workspace: String, name: String) {
+        self.workspace = workspace
+        self.name = name
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SyncWorkspaceOptionSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSyncWorkspaceOptionSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SyncWorkspaceOptionSnapshot {
+        return
+            try SyncWorkspaceOptionSnapshot(
+                workspace: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SyncWorkspaceOptionSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.workspace, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSyncWorkspaceOptionSnapshot_lift(_ buf: RustBuffer) throws -> SyncWorkspaceOptionSnapshot {
+    return try FfiConverterTypeSyncWorkspaceOptionSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSyncWorkspaceOptionSnapshot_lower(_ value: SyncWorkspaceOptionSnapshot) -> RustBuffer {
+    return FfiConverterTypeSyncWorkspaceOptionSnapshot.lower(value)
 }
 
 
@@ -5296,6 +7629,67 @@ public func FfiConverterTypeTabSnapshot_lift(_ buf: RustBuffer) throws -> TabSna
 #endif
 @Sendable public func FfiConverterTypeTabSnapshot_lower(_ value: TabSnapshot) -> RustBuffer {
     return FfiConverterTypeTabSnapshot.lower(value)
+}
+
+
+/**
+ * A UTF-16 splice applied to a text-mode note.
+ */
+public struct TextSpliceSnapshot: Equatable, Hashable {
+    public var start: UInt32
+    public var removed: UInt32
+    public var inserted: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(start: UInt32, removed: UInt32, inserted: String) {
+        self.start = start
+        self.removed = removed
+        self.inserted = inserted
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TextSpliceSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTextSpliceSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TextSpliceSnapshot {
+        return
+            try TextSpliceSnapshot(
+                start: FfiConverterUInt32.read(from: &buf), 
+                removed: FfiConverterUInt32.read(from: &buf), 
+                inserted: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TextSpliceSnapshot, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.start, into: &buf)
+        FfiConverterUInt32.write(value.removed, into: &buf)
+        FfiConverterString.write(value.inserted, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTextSpliceSnapshot_lift(_ buf: RustBuffer) throws -> TextSpliceSnapshot {
+    return try FfiConverterTypeTextSpliceSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeTextSpliceSnapshot_lower(_ value: TextSpliceSnapshot) -> RustBuffer {
+    return FfiConverterTypeTextSpliceSnapshot.lower(value)
 }
 
 
@@ -5455,6 +7849,363 @@ public func FfiConverterTypeWorkspaceSnapshot_lift(_ buf: RustBuffer) throws -> 
 }
 
 
+/**
+ * What you do on the account screens.
+ */
+
+public enum AccountAction: Equatable, Hashable {
+    
+    case setServer(server: String
+    )
+    case signIn
+    case cancelSignIn
+    case retry
+    case confirmCode
+    case approve(index: UInt32
+    )
+    case confirmApproval
+    case cancelApproval
+    case remove(device: String
+    )
+    case toggleKeep(device: String
+    )
+    case confirmRemove
+    case cancelRemove
+    case endSessions(device: String
+    )
+    case dismissKit
+    case confirmRecovery
+    case openInvitation(link: String
+    )
+    case acceptInvitation
+    case confirmInvitationCode
+    case cancelInvitation
+    case download(workspace: String, folder: String
+    )
+    case downloadInvited(folder: String
+    )
+    case cancelDownload
+    case folderNotEmpty
+    case checkChainAgain(account: String
+    )
+    case startReset
+    case confirmReset(code: String
+    )
+    case confirmResetWait(index: UInt32
+    )
+    case setUpAfterReset(index: UInt32
+    )
+    case acceptReset(index: UInt32
+    )
+    case confirmAcceptReset
+    case cancelAcceptReset
+    case signOut
+    case confirmSignOut
+    case cancelSignOut
+    case upgrade
+    case manageBilling
+    case keepSynced(workspace: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension AccountAction: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountAction: FfiConverterRustBuffer {
+    typealias SwiftType = AccountAction
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountAction {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .setServer(server: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .signIn
+        
+        case 3: return .cancelSignIn
+        
+        case 4: return .retry
+        
+        case 5: return .confirmCode
+        
+        case 6: return .approve(index: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 7: return .confirmApproval
+        
+        case 8: return .cancelApproval
+        
+        case 9: return .remove(device: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 10: return .toggleKeep(device: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 11: return .confirmRemove
+        
+        case 12: return .cancelRemove
+        
+        case 13: return .endSessions(device: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 14: return .dismissKit
+        
+        case 15: return .confirmRecovery
+        
+        case 16: return .openInvitation(link: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 17: return .acceptInvitation
+        
+        case 18: return .confirmInvitationCode
+        
+        case 19: return .cancelInvitation
+        
+        case 20: return .download(workspace: try FfiConverterString.read(from: &buf), folder: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 21: return .downloadInvited(folder: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 22: return .cancelDownload
+        
+        case 23: return .folderNotEmpty
+        
+        case 24: return .checkChainAgain(account: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 25: return .startReset
+        
+        case 26: return .confirmReset(code: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 27: return .confirmResetWait(index: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 28: return .setUpAfterReset(index: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 29: return .acceptReset(index: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 30: return .confirmAcceptReset
+        
+        case 31: return .cancelAcceptReset
+        
+        case 32: return .signOut
+        
+        case 33: return .confirmSignOut
+        
+        case 34: return .cancelSignOut
+        
+        case 35: return .upgrade
+        
+        case 36: return .manageBilling
+        
+        case 37: return .keepSynced(workspace: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AccountAction, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .setServer(server):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(server, into: &buf)
+            
+        
+        case .signIn:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .cancelSignIn:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .retry:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .confirmCode:
+            writeInt(&buf, Int32(5))
+        
+        
+        case let .approve(index):
+            writeInt(&buf, Int32(6))
+            FfiConverterUInt32.write(index, into: &buf)
+            
+        
+        case .confirmApproval:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .cancelApproval:
+            writeInt(&buf, Int32(8))
+        
+        
+        case let .remove(device):
+            writeInt(&buf, Int32(9))
+            FfiConverterString.write(device, into: &buf)
+            
+        
+        case let .toggleKeep(device):
+            writeInt(&buf, Int32(10))
+            FfiConverterString.write(device, into: &buf)
+            
+        
+        case .confirmRemove:
+            writeInt(&buf, Int32(11))
+        
+        
+        case .cancelRemove:
+            writeInt(&buf, Int32(12))
+        
+        
+        case let .endSessions(device):
+            writeInt(&buf, Int32(13))
+            FfiConverterString.write(device, into: &buf)
+            
+        
+        case .dismissKit:
+            writeInt(&buf, Int32(14))
+        
+        
+        case .confirmRecovery:
+            writeInt(&buf, Int32(15))
+        
+        
+        case let .openInvitation(link):
+            writeInt(&buf, Int32(16))
+            FfiConverterString.write(link, into: &buf)
+            
+        
+        case .acceptInvitation:
+            writeInt(&buf, Int32(17))
+        
+        
+        case .confirmInvitationCode:
+            writeInt(&buf, Int32(18))
+        
+        
+        case .cancelInvitation:
+            writeInt(&buf, Int32(19))
+        
+        
+        case let .download(workspace,folder):
+            writeInt(&buf, Int32(20))
+            FfiConverterString.write(workspace, into: &buf)
+            FfiConverterString.write(folder, into: &buf)
+            
+        
+        case let .downloadInvited(folder):
+            writeInt(&buf, Int32(21))
+            FfiConverterString.write(folder, into: &buf)
+            
+        
+        case .cancelDownload:
+            writeInt(&buf, Int32(22))
+        
+        
+        case .folderNotEmpty:
+            writeInt(&buf, Int32(23))
+        
+        
+        case let .checkChainAgain(account):
+            writeInt(&buf, Int32(24))
+            FfiConverterString.write(account, into: &buf)
+            
+        
+        case .startReset:
+            writeInt(&buf, Int32(25))
+        
+        
+        case let .confirmReset(code):
+            writeInt(&buf, Int32(26))
+            FfiConverterString.write(code, into: &buf)
+            
+        
+        case let .confirmResetWait(index):
+            writeInt(&buf, Int32(27))
+            FfiConverterUInt32.write(index, into: &buf)
+            
+        
+        case let .setUpAfterReset(index):
+            writeInt(&buf, Int32(28))
+            FfiConverterUInt32.write(index, into: &buf)
+            
+        
+        case let .acceptReset(index):
+            writeInt(&buf, Int32(29))
+            FfiConverterUInt32.write(index, into: &buf)
+            
+        
+        case .confirmAcceptReset:
+            writeInt(&buf, Int32(30))
+        
+        
+        case .cancelAcceptReset:
+            writeInt(&buf, Int32(31))
+        
+        
+        case .signOut:
+            writeInt(&buf, Int32(32))
+        
+        
+        case .confirmSignOut:
+            writeInt(&buf, Int32(33))
+        
+        
+        case .cancelSignOut:
+            writeInt(&buf, Int32(34))
+        
+        
+        case .upgrade:
+            writeInt(&buf, Int32(35))
+        
+        
+        case .manageBilling:
+            writeInt(&buf, Int32(36))
+        
+        
+        case let .keepSynced(workspace):
+            writeInt(&buf, Int32(37))
+            FfiConverterString.write(workspace, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountAction_lift(_ buf: RustBuffer) throws -> AccountAction {
+    return try FfiConverterTypeAccountAction.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountAction_lower(_ value: AccountAction) -> RustBuffer {
+    return FfiConverterTypeAccountAction.lower(value)
+}
+
+
+
 
 public enum AccountPhaseKind: Equatable, Hashable {
     
@@ -5573,6 +8324,151 @@ public func FfiConverterTypeAccountPhaseKind_lift(_ buf: RustBuffer) throws -> A
 #endif
 @Sendable public func FfiConverterTypeAccountPhaseKind_lower(_ value: AccountPhaseKind) -> RustBuffer {
     return FfiConverterTypeAccountPhaseKind.lower(value)
+}
+
+
+
+/**
+ * Where this device's account stands.
+ */
+
+public enum AccountPhaseSnapshot: Equatable, Hashable {
+    
+    case signedOut
+    case signingIn(userCode: String
+    )
+    case waitingForApproval(fingerprint: String, code: String?, confirmed: Bool
+    )
+    case recovering(AccountRecoverySnapshot
+    )
+    case signedIn(AccountSignedInSnapshot
+    )
+    case resetCode
+    case kitLost
+    case chainStopped
+    case removed(by: String
+    )
+    case retired(fingerprint: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension AccountPhaseSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountPhaseSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = AccountPhaseSnapshot
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountPhaseSnapshot {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .signedOut
+        
+        case 2: return .signingIn(userCode: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .waitingForApproval(fingerprint: try FfiConverterString.read(from: &buf), code: try FfiConverterOptionString.read(from: &buf), confirmed: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 4: return .recovering(try FfiConverterTypeAccountRecoverySnapshot.read(from: &buf)
+        )
+        
+        case 5: return .signedIn(try FfiConverterTypeAccountSignedInSnapshot.read(from: &buf)
+        )
+        
+        case 6: return .resetCode
+        
+        case 7: return .kitLost
+        
+        case 8: return .chainStopped
+        
+        case 9: return .removed(by: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 10: return .retired(fingerprint: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AccountPhaseSnapshot, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .signedOut:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .signingIn(userCode):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(userCode, into: &buf)
+            
+        
+        case let .waitingForApproval(fingerprint,code,confirmed):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(fingerprint, into: &buf)
+            FfiConverterOptionString.write(code, into: &buf)
+            FfiConverterBool.write(confirmed, into: &buf)
+            
+        
+        case let .recovering(v1):
+            writeInt(&buf, Int32(4))
+            FfiConverterTypeAccountRecoverySnapshot.write(v1, into: &buf)
+            
+        
+        case let .signedIn(v1):
+            writeInt(&buf, Int32(5))
+            FfiConverterTypeAccountSignedInSnapshot.write(v1, into: &buf)
+            
+        
+        case .resetCode:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .kitLost:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .chainStopped:
+            writeInt(&buf, Int32(8))
+        
+        
+        case let .removed(by):
+            writeInt(&buf, Int32(9))
+            FfiConverterString.write(by, into: &buf)
+            
+        
+        case let .retired(fingerprint):
+            writeInt(&buf, Int32(10))
+            FfiConverterString.write(fingerprint, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountPhaseSnapshot_lift(_ buf: RustBuffer) throws -> AccountPhaseSnapshot {
+    return try FfiConverterTypeAccountPhaseSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountPhaseSnapshot_lower(_ value: AccountPhaseSnapshot) -> RustBuffer {
+    return FfiConverterTypeAccountPhaseSnapshot.lower(value)
 }
 
 
@@ -5931,6 +8827,82 @@ public func FfiConverterTypeEntryKind_lift(_ buf: RustBuffer) throws -> EntryKin
 #endif
 @Sendable public func FfiConverterTypeEntryKind_lower(_ value: EntryKind) -> RustBuffer {
     return FfiConverterTypeEntryKind.lower(value)
+}
+
+
+
+/**
+ * What to keep of a held local version.
+ */
+
+public enum HeldChoiceKind: Equatable, Hashable {
+    
+    case keepLive
+    case keepMine
+    case keepBoth
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension HeldChoiceKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHeldChoiceKind: FfiConverterRustBuffer {
+    typealias SwiftType = HeldChoiceKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HeldChoiceKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .keepLive
+        
+        case 2: return .keepMine
+        
+        case 3: return .keepBoth
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: HeldChoiceKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .keepLive:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .keepMine:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .keepBoth:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHeldChoiceKind_lift(_ buf: RustBuffer) throws -> HeldChoiceKind {
+    return try FfiConverterTypeHeldChoiceKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHeldChoiceKind_lower(_ value: HeldChoiceKind) -> RustBuffer {
+    return FfiConverterTypeHeldChoiceKind.lower(value)
 }
 
 
@@ -6623,6 +9595,220 @@ public func FfiConverterTypeSettingsGroup_lift(_ buf: RustBuffer) throws -> Sett
 
 
 
+/**
+ * What you do on the Workspace sync screen.
+ */
+
+public enum SyncAction: Equatable, Hashable {
+    
+    case turnOn
+    case downloadHere(workspace: String
+    )
+    case turnOff
+    case pause
+    case resume
+    case choose(rid: String, device: String, counter: UInt64
+    )
+    case keepLastGood(rid: String
+    )
+    case keepHeld(rid: String, choice: HeldChoiceKind
+    )
+    case confirmFolder(folder: String
+    )
+    case restoreMarker(domain: String
+    )
+    case restoreArchived(index: UInt32
+    )
+    case discardArchived(index: UInt32
+    )
+    case confirmDeletedAway(path: String
+    )
+    case keepDeletedAway(path: String
+    )
+    case connect
+    case dismissRestore
+    case resetDevices
+    case setUpAgain
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SyncAction: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSyncAction: FfiConverterRustBuffer {
+    typealias SwiftType = SyncAction
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SyncAction {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .turnOn
+        
+        case 2: return .downloadHere(workspace: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .turnOff
+        
+        case 4: return .pause
+        
+        case 5: return .resume
+        
+        case 6: return .choose(rid: try FfiConverterString.read(from: &buf), device: try FfiConverterString.read(from: &buf), counter: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 7: return .keepLastGood(rid: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 8: return .keepHeld(rid: try FfiConverterString.read(from: &buf), choice: try FfiConverterTypeHeldChoiceKind.read(from: &buf)
+        )
+        
+        case 9: return .confirmFolder(folder: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 10: return .restoreMarker(domain: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 11: return .restoreArchived(index: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 12: return .discardArchived(index: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 13: return .confirmDeletedAway(path: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 14: return .keepDeletedAway(path: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 15: return .connect
+        
+        case 16: return .dismissRestore
+        
+        case 17: return .resetDevices
+        
+        case 18: return .setUpAgain
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SyncAction, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .turnOn:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .downloadHere(workspace):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(workspace, into: &buf)
+            
+        
+        case .turnOff:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .pause:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .resume:
+            writeInt(&buf, Int32(5))
+        
+        
+        case let .choose(rid,device,counter):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(rid, into: &buf)
+            FfiConverterString.write(device, into: &buf)
+            FfiConverterUInt64.write(counter, into: &buf)
+            
+        
+        case let .keepLastGood(rid):
+            writeInt(&buf, Int32(7))
+            FfiConverterString.write(rid, into: &buf)
+            
+        
+        case let .keepHeld(rid,choice):
+            writeInt(&buf, Int32(8))
+            FfiConverterString.write(rid, into: &buf)
+            FfiConverterTypeHeldChoiceKind.write(choice, into: &buf)
+            
+        
+        case let .confirmFolder(folder):
+            writeInt(&buf, Int32(9))
+            FfiConverterString.write(folder, into: &buf)
+            
+        
+        case let .restoreMarker(domain):
+            writeInt(&buf, Int32(10))
+            FfiConverterString.write(domain, into: &buf)
+            
+        
+        case let .restoreArchived(index):
+            writeInt(&buf, Int32(11))
+            FfiConverterUInt32.write(index, into: &buf)
+            
+        
+        case let .discardArchived(index):
+            writeInt(&buf, Int32(12))
+            FfiConverterUInt32.write(index, into: &buf)
+            
+        
+        case let .confirmDeletedAway(path):
+            writeInt(&buf, Int32(13))
+            FfiConverterString.write(path, into: &buf)
+            
+        
+        case let .keepDeletedAway(path):
+            writeInt(&buf, Int32(14))
+            FfiConverterString.write(path, into: &buf)
+            
+        
+        case .connect:
+            writeInt(&buf, Int32(15))
+        
+        
+        case .dismissRestore:
+            writeInt(&buf, Int32(16))
+        
+        
+        case .resetDevices:
+            writeInt(&buf, Int32(17))
+        
+        
+        case .setUpAgain:
+            writeInt(&buf, Int32(18))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSyncAction_lift(_ buf: RustBuffer) throws -> SyncAction {
+    return try FfiConverterTypeSyncAction.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSyncAction_lower(_ value: SyncAction) -> RustBuffer {
+    return FfiConverterTypeSyncAction.lower(value)
+}
+
+
+
 
 public enum SyncPhase: Equatable, Hashable {
     
@@ -7061,6 +10247,174 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeMobileTextDocument: FfiConverterRustBuffer {
+    typealias SwiftType = MobileTextDocument?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMobileTextDocument.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMobileTextDocument.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeAccountApprovalSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = AccountApprovalSnapshot?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeAccountApprovalSnapshot.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeAccountApprovalSnapshot.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeAccountInvitationSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = AccountInvitationSnapshot?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeAccountInvitationSnapshot.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeAccountInvitationSnapshot.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeAccountKitSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = AccountKitSnapshot?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeAccountKitSnapshot.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeAccountKitSnapshot.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeAccountPlanSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = AccountPlanSnapshot?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeAccountPlanSnapshot.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeAccountPlanSnapshot.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeAccountRemovalSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = AccountRemovalSnapshot?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeAccountRemovalSnapshot.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeAccountRemovalSnapshot.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeAccountSignOutSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = AccountSignOutSnapshot?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeAccountSignOutSnapshot.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeAccountSignOutSnapshot.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeConfirmationPrompt: FfiConverterRustBuffer {
     typealias SwiftType = ConfirmationPrompt?
 
@@ -7229,6 +10583,30 @@ fileprivate struct FfiConverterOptionTypeRenameSnapshot: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeSyncRestoreSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = SyncRestoreSnapshot?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSyncRestoreSnapshot.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSyncRestoreSnapshot.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeTabSnapshot: FfiConverterRustBuffer {
     typealias SwiftType = TabSnapshot?
 
@@ -7343,6 +10721,181 @@ fileprivate struct FfiConverterSequenceTypeAboutLinkSnapshot: FfiConverterRustBu
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeAboutLinkSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeAccountAlertSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [AccountAlertSnapshot]
+
+    public static func write(_ value: [AccountAlertSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAccountAlertSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AccountAlertSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AccountAlertSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAccountAlertSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeAccountDeviceSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [AccountDeviceSnapshot]
+
+    public static func write(_ value: [AccountDeviceSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAccountDeviceSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AccountDeviceSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AccountDeviceSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAccountDeviceSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeAccountLabeledDeviceSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [AccountLabeledDeviceSnapshot]
+
+    public static func write(_ value: [AccountLabeledDeviceSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAccountLabeledDeviceSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AccountLabeledDeviceSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AccountLabeledDeviceSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAccountLabeledDeviceSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeAccountRemovalChoiceSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [AccountRemovalChoiceSnapshot]
+
+    public static func write(_ value: [AccountRemovalChoiceSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAccountRemovalChoiceSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AccountRemovalChoiceSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AccountRemovalChoiceSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAccountRemovalChoiceSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeAccountRequestSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [AccountRequestSnapshot]
+
+    public static func write(_ value: [AccountRequestSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAccountRequestSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AccountRequestSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AccountRequestSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAccountRequestSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeAccountResetWaitSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [AccountResetWaitSnapshot]
+
+    public static func write(_ value: [AccountResetWaitSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAccountResetWaitSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AccountResetWaitSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AccountResetWaitSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAccountResetWaitSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeAccountWorkspaceSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [AccountWorkspaceSnapshot]
+
+    public static func write(_ value: [AccountWorkspaceSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAccountWorkspaceSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AccountWorkspaceSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AccountWorkspaceSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAccountWorkspaceSnapshot.read(from: &buf))
         }
         return seq
     }
@@ -7468,6 +11021,56 @@ fileprivate struct FfiConverterSequenceTypeInboxSectionSnapshot: FfiConverterRus
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeInboxSectionSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeNoteCursorRangeSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [NoteCursorRangeSnapshot]
+
+    public static func write(_ value: [NoteCursorRangeSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeNoteCursorRangeSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [NoteCursorRangeSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [NoteCursorRangeSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeNoteCursorRangeSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeNoteCursorSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [NoteCursorSnapshot]
+
+    public static func write(_ value: [NoteCursorSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeNoteCursorSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [NoteCursorSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [NoteCursorSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeNoteCursorSnapshot.read(from: &buf))
         }
         return seq
     }
@@ -7801,6 +11404,181 @@ fileprivate struct FfiConverterSequenceTypeShippedPluginSnapshot: FfiConverterRu
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeSyncArchivedSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [SyncArchivedSnapshot]
+
+    public static func write(_ value: [SyncArchivedSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSyncArchivedSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SyncArchivedSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SyncArchivedSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSyncArchivedSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSyncConflictBranchSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [SyncConflictBranchSnapshot]
+
+    public static func write(_ value: [SyncConflictBranchSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSyncConflictBranchSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SyncConflictBranchSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SyncConflictBranchSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSyncConflictBranchSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSyncConflictSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [SyncConflictSnapshot]
+
+    public static func write(_ value: [SyncConflictSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSyncConflictSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SyncConflictSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SyncConflictSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSyncConflictSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSyncHeldRootSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [SyncHeldRootSnapshot]
+
+    public static func write(_ value: [SyncHeldRootSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSyncHeldRootSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SyncHeldRootSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SyncHeldRootSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSyncHeldRootSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSyncHeldSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [SyncHeldSnapshot]
+
+    public static func write(_ value: [SyncHeldSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSyncHeldSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SyncHeldSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SyncHeldSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSyncHeldSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSyncStoppedNoteSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [SyncStoppedNoteSnapshot]
+
+    public static func write(_ value: [SyncStoppedNoteSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSyncStoppedNoteSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SyncStoppedNoteSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SyncStoppedNoteSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSyncStoppedNoteSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSyncWorkspaceOptionSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [SyncWorkspaceOptionSnapshot]
+
+    public static func write(_ value: [SyncWorkspaceOptionSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSyncWorkspaceOptionSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SyncWorkspaceOptionSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SyncWorkspaceOptionSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSyncWorkspaceOptionSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeTabSnapshot: FfiConverterRustBuffer {
     typealias SwiftType = [TabSnapshot]
 
@@ -7818,6 +11596,31 @@ fileprivate struct FfiConverterSequenceTypeTabSnapshot: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeTabSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeTextSpliceSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [TextSpliceSnapshot]
+
+    public static func write(_ value: [TextSpliceSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeTextSpliceSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [TextSpliceSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [TextSpliceSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeTextSpliceSnapshot.read(from: &buf))
         }
         return seq
     }
@@ -7888,6 +11691,12 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_account_action() != 30383) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_account_snapshot() != 61376) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_act_on_plugin() != 16872) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7898,6 +11707,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_actual_size() != 52643) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_background_refresh() != 18474) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_close_settings() != 26781) {
@@ -7946,6 +11758,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_note() != 47961) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_note_cursors() != 22642) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_open_file() != 61436) {
@@ -8005,6 +11820,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_set_line_width() != 62064) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_set_note_selection() != 31617) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_set_settings_query() != 40520) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8032,7 +11850,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_subscribe() != 18384) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_sync_action() != 35407) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_sync_snapshot() != 8983) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_tabs() != 49153) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_take_note_document() != 52527) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_take_note_left() != 33934) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_trash_question() != 57364) {
@@ -8056,19 +11886,46 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_zoom_out() != 51587) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobiletextdocument_can_redo() != 62178) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobiletextdocument_can_undo() != 48430) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobiletextdocument_edit() != 31104) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobiletextdocument_edit_splices() != 1622) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobiletextdocument_poll() != 40176) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobiletextdocument_redo() != 52145) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobiletextdocument_rid() != 19092) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobiletextdocument_undo() != 30367) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_applistener_on_change() != 29927) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_platformbridge_open_url() != 54310) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mobile_ffi_checksum_method_platformbridge_copy_text() != 5685) {
+    if (uniffi_mobile_ffi_checksum_method_platformbridge_open_auth_url() != 61189) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mobile_ffi_checksum_method_platformbridge_open_file() != 9965) {
+    if (uniffi_mobile_ffi_checksum_method_platformbridge_copy_text() != 38997) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mobile_ffi_checksum_method_platformbridge_share_file() != 36252) {
+    if (uniffi_mobile_ffi_checksum_method_platformbridge_open_file() != 3934) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_platformbridge_share_file() != 3520) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_constructor_mobileapp_launch() != 15119) {

@@ -1,8 +1,10 @@
+import BackgroundTasks
 import SwiftUI
 
 @main
 @MainActor
 struct NouraApp: App {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var model: AppModel?
     @AppStorage("noura.appearance") private var appearance = "system"
 
@@ -19,13 +21,31 @@ struct NouraApp: App {
             .tint(Theme.brand)
             .preferredColorScheme(preferredScheme)
             .task { await bootstrap() }
+            .onChange(of: scenePhase) { _, phase in
+                switch phase {
+                case .active:
+                    Task { await model?.backgroundRefresh() }
+                case .background:
+                    Task { await model?.flushForBackground() }
+                    BackgroundSync.shared.schedule()
+                default:
+                    break
+                }
+            }
+        }
+        .backgroundTask(.appRefresh(BackgroundSync.identifier)) {
+            await BackgroundSync.shared.perform()
         }
     }
 
     private func bootstrap() async {
         guard model == nil else { return }
         let store = await StoreFactory.makeAsync()
-        model = AppModel(store: store)
+        let created = AppModel(store: store)
+        model = created
+        await BackgroundSync.shared.configure {
+            await created.backgroundRefresh()
+        }
     }
 
     private var preferredScheme: ColorScheme? {
@@ -64,5 +84,32 @@ private struct LaunchView: View {
         .background(Theme.groupedBackground)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Opening your workspace")
+    }
+}
+
+
+/// Opportunistic background refresh (`BGAppRefreshTask`). The kernel's sync
+/// account thread and the collab sandbox run the same work as the foreground;
+/// iOS only decides when the system allows it while the device is unlocked.
+@MainActor
+final class BackgroundSync {
+    nonisolated static let identifier = "org.noura.ios.sync"
+    static let shared = BackgroundSync()
+
+    private var handler: (() async -> Void)?
+
+    func configure(_ handler: @escaping () async -> Void) {
+        self.handler = handler
+    }
+
+    func perform() async {
+        await handler?()
+        schedule()
+    }
+
+    nonisolated func schedule() {
+        let request = BGAppRefreshTaskRequest(identifier: Self.identifier)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        try? BGTaskScheduler.shared.submit(request)
     }
 }
