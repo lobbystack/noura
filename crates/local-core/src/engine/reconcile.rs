@@ -25,32 +25,66 @@ fn cut_short(bytes: &[u8]) -> bool {
     b"---\n".starts_with(text) || b"---\r\n".starts_with(text)
 }
 
-/// Test hook: runs with a file's path when a read finds it cut short and
+/// Whether `bytes` are an in-place rewrite that hasn't landed all its
+/// bytes yet: nothing or the start of the opening marker, or frontmatter
+/// that hasn't closed yet. Another app that writes a file in place can
+/// leave any of these for a moment.
+fn mid_rewrite(bytes: &[u8]) -> bool {
+    if cut_short(bytes) {
+        return true;
+    }
+    let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    if !text.starts_with(b"---\n") && !text.starts_with(b"---\r\n") {
+        return false;
+    }
+    let Ok(text) = std::str::from_utf8(text) else {
+        return true;
+    };
+    let text = if text.contains("\r\n") {
+        text.replace("\r\n", "\n")
+    } else {
+        text.to_owned()
+    };
+    workspace_format::frontmatter_end(&text).is_none()
+}
+
+/// Test hook: runs with a file's path when a read finds it mid-rewrite and
 /// waits for another app's rewrite.
 #[cfg(any(test, feature = "test-hooks"))]
 pub type RewriteWaitHook = Box<dyn Fn(&Path) + Send + Sync>;
 
 /// `bytes`, which the file at `path` held, or what it holds once another
-/// app's in-place rewrite finishes. Another app that truncates a file and
-/// then writes it leaves it empty for a moment, so a read that finds the
-/// file of an object cut short reads it again for up to 100 ms. A file
-/// that stays cut short counts as read. Each time the file is found cut
-/// short again, `found` runs: the test hook lands another app's write.
-fn after_rewrite(path: &Path, bytes: Vec<u8>, mut found: impl FnMut(&Path)) -> Vec<u8> {
-    let mut bytes = bytes;
+/// app's in-place rewrite finishes. Another app that truncates a file or
+/// writes it a piece at a time leaves it empty, cut short, or with its
+/// frontmatter unclosed for a moment, so a read that finds the file of an
+/// object like that reads it again for up to 100 ms. A file that stays
+/// mid-rewrite counts as read. Each time the file is found mid-rewrite
+/// again, `found` runs: the test hook lands another app's write. The file
+/// is read again before sleeping, since the bytes may land as soon as the
+/// hook runs.
+fn after_rewrite(path: &Path, mut bytes: Vec<u8>, mut found: impl FnMut(&Path)) -> Vec<u8> {
     let until = std::time::Instant::now() + REWRITE_GRACE;
-    while std::time::Instant::now() < until {
-        if cut_short(&bytes) {
-            found(path);
+    loop {
+        if !mid_rewrite(&bytes) {
+            return bytes;
+        }
+        found(path);
+        match std::fs::read(path) {
+            Ok(again) => bytes = again,
+            Err(_) => return bytes,
+        }
+        if !mid_rewrite(&bytes) {
+            return bytes;
+        }
+        if std::time::Instant::now() >= until {
+            return bytes;
         }
         std::thread::sleep(REWRITE_LOOK);
         match std::fs::read(path) {
-            Ok(again) if !cut_short(&again) => return again,
             Ok(again) => bytes = again,
-            Err(_) => break,
+            Err(_) => return bytes,
         }
     }
-    bytes
 }
 
 /// Whether `relative` is `.agents`, `.agents/skills` or a path inside it,
@@ -135,7 +169,7 @@ impl WatchPolls {
 impl WorkspaceEngine {
     /// [`after_rewrite`], with the test hook.
     pub(super) fn after_rewrite(&self, path: &Path, bytes: Vec<u8>) -> Vec<u8> {
-        if !cut_short(&bytes) {
+        if !mid_rewrite(&bytes) {
             return bytes;
         }
         #[cfg(any(test, feature = "test-hooks"))]
@@ -152,7 +186,7 @@ impl WorkspaceEngine {
     }
 
     /// Test hook: run `hook` with a file's path whenever a read that waits
-    /// finds the file cut short, as that app's write would land.
+    /// finds the file mid-rewrite, as that app's write would land.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn set_rewrite_wait_hook(&self, hook: Option<RewriteWaitHook>) {
         if let Ok(mut slot) = self.rewrite_wait_hook.lock() {
@@ -541,17 +575,17 @@ impl WorkspaceEngine {
         Ok(())
     }
 
-    /// Read again each file in `changed` that came out cut short where the
-    /// index holds an object, in case another app is rewriting it in place,
-    /// so the object doesn't leave the index for that moment. A file that
-    /// stays cut short counts as read.
+    /// Read again each file in `changed` that came out mid-rewrite where
+    /// the index holds an object, in case another app is rewriting it in
+    /// place, so the object doesn't leave the index for that moment. A file
+    /// that stays mid-rewrite counts as read.
     fn wait_out_rewrites(&self, changed: &mut [MarkdownIndexEntry]) -> Result<()> {
-        let short: Vec<String> = changed
+        let mid: Vec<String> = changed
             .iter()
-            .filter(|(_, bytes, ..)| cut_short(bytes))
+            .filter(|(_, bytes, ..)| mid_rewrite(bytes))
             .map(|(relative, ..)| relative.clone())
             .collect();
-        if short.is_empty() {
+        if mid.is_empty() {
             return Ok(());
         }
         let held = {
@@ -560,7 +594,7 @@ impl WorkspaceEngine {
                 .lock()
                 .map_err(|_| lock_error("workspace_reconcile"))?;
             let mut held = HashSet::new();
-            for relative in short {
+            for relative in mid {
                 if !index
                     .stable_ids_at_paths(std::slice::from_ref(&relative))?
                     .is_empty()

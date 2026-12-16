@@ -285,11 +285,9 @@ impl WorkspaceEngine {
     ) -> Option<WorkspaceObject> {
         let path = resolve_for_write(&self.root, relative, LIST_OPERATION).ok()?;
         let mut bytes = read_downloaded(&path, relative, LIST_OPERATION).ok()?;
-        // A file the index holds an object in may be mid-rewrite in
-        // another app.
-        if known.is_some() {
-            bytes = self.after_rewrite(&path, bytes);
-        }
+        // The file may be mid-rewrite in another app, both when the index
+        // holds an object in it and when it was found malformed there.
+        bytes = self.after_rewrite(&path, bytes);
         if let Some(known) = known
             && markdown::revision(&bytes) == known.revision
         {

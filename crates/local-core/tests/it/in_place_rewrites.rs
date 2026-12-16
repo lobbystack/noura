@@ -40,6 +40,23 @@ fn a_read_while_another_app_rewrites_the_file_finds_the_object() {
 }
 
 #[test]
+fn a_read_partway_through_another_apps_rewrite_finds_the_object() {
+    let (workspace, _app_data, engine) = engine();
+    let path = workspace.path().join(PATH);
+    let complete = note("# Plan, revised");
+    // The other app has written only the opening of the frontmatter.
+    std::fs::write(&path, &complete.as_bytes()[..10]).unwrap();
+    engine.set_rewrite_wait_hook(Some(Box::new(move |path| {
+        std::fs::write(path, &complete).unwrap();
+    })));
+
+    let read = engine.read_object(ID).expect("the object is still there");
+    assert!(read.body.contains("revised"), "{}", read.body);
+    let notes = engine.list_objects("note").unwrap();
+    assert!(notes.iter().any(|object| object.id == ID));
+}
+
+#[test]
 fn a_file_that_stays_empty_no_longer_holds_its_object() {
     let (workspace, _app_data, engine) = engine();
     std::fs::write(workspace.path().join(PATH), b"").unwrap();
