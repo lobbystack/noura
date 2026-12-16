@@ -294,6 +294,12 @@ fn kind(kind: &ViewKind) -> Value {
         ViewKind::Host(HostKind::BrowserPane(run)) => {
             tagged("host", json!({ "tag": "browser-pane", "val": run }))
         }
+        ViewKind::Host(HostKind::RunLocation(run)) => {
+            tagged("host", json!({ "tag": "run-location", "val": run }))
+        }
+        ViewKind::Host(HostKind::ComposerLocation) => {
+            tagged("host", json!({ "tag": "composer-location" }))
+        }
     }
 }
 

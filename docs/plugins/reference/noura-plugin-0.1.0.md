@@ -714,6 +714,32 @@ properties panel beside its body.
 
 - <a id="open_object.0"></a> result<_, [`error`](#error)>
 
+#### <a id="open_path"></a>`open-path: func`
+
+Open the file at the workspace-relative path `path` in the editor,
+such as a chat's `Plan.md`.
+
+##### Params
+
+- <a id="open_path.path"></a>`path`: `string`
+- <a id="open_path.placement"></a>`placement`: [`placement`](#placement)
+
+##### Return values
+
+- <a id="open_path.0"></a> result<_, [`error`](#error)>
+
+#### <a id="open_url"></a>`open-url: func`
+
+Open the `https` address `url` in the computer's default browser.
+
+##### Params
+
+- <a id="open_url.url"></a>`url`: `string`
+
+##### Return values
+
+- <a id="open_url.0"></a> result<_, [`error`](#error)>
+
 #### <a id="open_page"></a>`open-page: func`
 
 Show the plugin's own page with this ID.
@@ -1194,36 +1220,6 @@ How a run of an Orb stands.
   <p>You stopped it.
 
 
-#### <a id="orb_run"></a>`record orb-run`
-
-A run of an Orb, as its record holds it.
-
-##### Record Fields
-
-- <a id="orb_run.id"></a>`id`: `string`
-- <a id="orb_run.orb"></a>`orb`: `string`
-- <a id="orb_run.thread"></a>`thread`: `string`
-  <p>The thread its messages are in. Each message's run is this ID.
-
-- <a id="orb_run.started_by"></a>`started-by`: [`orb-start`](#orb_start)
-- <a id="orb_run.trigger"></a>`trigger`: option<`string`>
-  <p>The trigger that started it, as the Orb's file names it.
-
-- <a id="orb_run.status"></a>`status`: [`orb-run-status`](#orb_run_status)
-- <a id="orb_run.started"></a>`started`: `string`
-  <p>When it started and when it ended, in RFC 3339.
-
-- <a id="orb_run.finished"></a>`finished`: option<`string`>
-- <a id="orb_run.tool_calls"></a>`tool-calls`: `u32`
-  <p>How many tool calls it made.
-
-- <a id="orb_run.error_code"></a>`error-code`: option<`string`>
-  <p>Why it failed or stopped, such as `orb_interrupted`.
-
-- <a id="orb_run.quiet"></a>`quiet`: `bool`
-  <p>It found nothing to report: its last answer was `HEARTBEAT_OK`.
-
-
 #### <a id="chat_run"></a>`record chat-run`
 
 A run in a chat or an Orb's thread, as its record holds it, with the
@@ -1384,6 +1380,181 @@ Why a completion failed.
   failure never holds the provider's own answer or a key.
 
 
+#### <a id="step_icon"></a>`enum step-icon`
+
+What a run step's words came from, for its icon.
+
+##### Enum Cases
+
+- <a id="step_icon.web"></a>`web`
+- <a id="step_icon.read"></a>`read`
+- <a id="step_icon.write"></a>`write`
+- <a id="step_icon.edit"></a>`edit`
+- <a id="step_icon.ask"></a>`ask`
+- <a id="step_icon.command"></a>`command`
+- <a id="step_icon.browser"></a>`browser`
+- <a id="step_icon.notes"></a>`notes`
+- <a id="step_icon.memory"></a>`memory`
+- <a id="step_icon.plugin"></a>`plugin`
+
+#### <a id="step_state"></a>`enum step-state`
+
+How a run step stands.
+
+##### Enum Cases
+
+- <a id="step_state.waiting"></a>`waiting`
+- <a id="step_state.running"></a>`running`
+- <a id="step_state.done"></a>`done`
+- <a id="step_state.failed"></a>`failed`
+- <a id="step_state.denied"></a>`denied`
+- <a id="step_state.stopped"></a>`stopped`
+
+#### <a id="run_step"></a>`record run-step`
+
+One tool call of a run, as the run view's Thread shows it.
+
+##### Record Fields
+
+- <a id="run_step.id"></a>`id`: `string`
+  <p>The tool-call message's ID.
+
+- <a id="run_step.words"></a>`words`: `string`
+  <p>What the step is or did, in Noura's words.
+
+- <a id="run_step.icon"></a>`icon`: [`step-icon`](#step_icon)
+- <a id="run_step.state"></a>`state`: [`step-state`](#step_state)
+- <a id="run_step.input"></a>`input`: `string`
+  <p>The call's arguments, as JSON text, with typed passwords hidden.
+
+- <a id="run_step.output"></a>`output`: option<`string`>
+  <p>The call's result, as JSON text, once it returned.
+
+- <a id="run_step.note"></a>`note`: option<`string`>
+  <p>A line saying why the call didn't run or stopped.
+
+- <a id="run_step.web"></a>`web`: `bool`
+  <p>Whether the call is a web search or page read, whose result shows
+  sources the old way in a conversation.
+
+
+#### <a id="run_author"></a>`enum run-author`
+
+Who wrote a run message.
+
+##### Enum Cases
+
+- <a id="run_author.you"></a>`you`
+- <a id="run_author.orb"></a>`orb`
+
+#### <a id="run_message"></a>`record run-message`
+
+One message of a run's Thread.
+
+##### Record Fields
+
+- <a id="run_message.id"></a>`id`: `string`
+- <a id="run_message.author"></a>`author`: [`run-author`](#run_author)
+- <a id="run_message.text"></a>`text`: `string`
+  <p>Markdown, or JSON text for a tool call.
+
+- <a id="run_message.detail"></a>`detail`: option<`string`>
+  <p>A quiet line under the message, such as `Stopped.`
+
+- <a id="run_message.warning"></a>`warning`: option<`string`>
+  <p>A short problem under the message, in the color Noura shows
+  problems in.
+
+
+#### <a id="plan_state"></a>`enum plan-state`
+
+How far an item of a run's plan has come.
+
+##### Enum Cases
+
+- <a id="plan_state.done"></a>`done`
+- <a id="plan_state.now"></a>`now`
+- <a id="plan_state.todo"></a>`todo`
+
+#### <a id="plan_item"></a>`record plan-item`
+
+One item of the run's plan.
+
+##### Record Fields
+
+- <a id="plan_item.text"></a>`text`: `string`
+- <a id="plan_item.state"></a>`state`: [`plan-state`](#plan_state)
+
+#### <a id="change_kind"></a>`enum change-kind`
+
+What a run did to a file.
+
+##### Enum Cases
+
+- <a id="change_kind.new"></a>`new`
+- <a id="change_kind.edited"></a>`edited`
+- <a id="change_kind.deleted"></a>`deleted`
+
+#### <a id="file_change"></a>`record file-change`
+
+One file a run created, edited or deleted.
+
+##### Record Fields
+
+- <a id="file_change.object"></a>`object`: option<`string`>
+  <p>The stable ID of the object the file holds, when it holds one.
+
+- <a id="file_change.path"></a>`path`: `string`
+  <p>Its workspace-relative path.
+
+- <a id="file_change.kind"></a>`kind`: [`change-kind`](#change_kind)
+
+#### <a id="source"></a>`record source`
+
+One page a run searched or read.
+
+##### Record Fields
+
+- <a id="source.title"></a>`title`: `string`
+- <a id="source.url"></a>`url`: `string`
+- <a id="source.host"></a>`host`: `string`
+  <p>The page's host without `www.`, such as `twilio.com`.
+
+
+#### <a id="schedule_row"></a>`record schedule-row`
+
+A schedule trigger of an Orb, with when it next fires in the grant's
+time zone.
+
+##### Record Fields
+
+- <a id="schedule_row.orb"></a>`orb`: `string`
+- <a id="schedule_row.words"></a>`words`: `string`
+  <p>The schedule in words, such as `Weekdays at 8:00`.
+
+- <a id="schedule_row.next"></a>`next`: `string`
+  <p>The next time it fires, in RFC 3339, and the day in words such as
+  `Tomorrow` or `Friday`.
+
+- <a id="schedule_row.next_day"></a>`next-day`: `string`
+- <a id="schedule_row.paused"></a>`paused`: `bool`
+- <a id="schedule_row.trigger"></a>`trigger`: `string`
+  <p>The trigger as the Orb's file writes it, such as
+  `schedule 0 8 * * 1-5`.
+
+
+#### <a id="suggestion"></a>`record suggestion`
+
+One suggestion the Default Orb wrote for Orbs Home.
+
+##### Record Fields
+
+- <a id="suggestion.id"></a>`id`: `string`
+  <p>Stable for the suggestion: its title.
+
+- <a id="suggestion.title"></a>`title`: `string`
+- <a id="suggestion.reason"></a>`reason`: `string`
+
 #### <a id="place"></a>`record place`
 
 Orbs Home: the runs under way and those that ended this week, and
@@ -1398,6 +1569,56 @@ Where a run runs, or where a new one can start.
 
 - <a id="place.name"></a>`name`: `string`
   <p>Its name, such as `This Mac`, `This PC` or `This computer`.
+
+
+#### <a id="orb_run"></a>`record orb-run`
+
+A run of an Orb, as its record holds it.
+
+##### Record Fields
+
+- <a id="orb_run.id"></a>`id`: `string`
+- <a id="orb_run.orb"></a>`orb`: `string`
+- <a id="orb_run.thread"></a>`thread`: `string`
+  <p>The thread its messages are in. Each message's run is this ID.
+
+- <a id="orb_run.title"></a>`title`: option<`string`>
+  <p>The first line of the message that started it, or none for a
+  trigger's run.
+
+- <a id="orb_run.started_by"></a>`started-by`: [`orb-start`](#orb_start)
+- <a id="orb_run.trigger"></a>`trigger`: option<`string`>
+  <p>The trigger that started it, as the Orb's file names it.
+
+- <a id="orb_run.status"></a>`status`: [`orb-run-status`](#orb_run_status)
+- <a id="orb_run.status_label"></a>`status-label`: `string`
+  <p>How it stands or ended, in words: `Running`, `Waiting for you`,
+  `Done`, `Nothing new`, `Stopped` or `Failed`.
+
+- <a id="orb_run.started"></a>`started`: `string`
+  <p>When it started and when it ended, in RFC 3339.
+
+- <a id="orb_run.finished"></a>`finished`: option<`string`>
+- <a id="orb_run.duration"></a>`duration`: `string`
+  <p>How long it worked, such as `14 min`.
+
+- <a id="orb_run.place"></a>`place`: option<[`place`](#place)>
+  <p>Where it runs or ran.
+
+- <a id="orb_run.changed_files"></a>`changed-files`: `u32`
+  <p>How many files it created, edited or deleted.
+
+- <a id="orb_run.sources"></a>`sources`: `u32`
+  <p>How many pages it searched or read.
+
+- <a id="orb_run.tool_calls"></a>`tool-calls`: `u32`
+  <p>How many tool calls it made.
+
+- <a id="orb_run.error_code"></a>`error-code`: option<`string`>
+  <p>Why it failed or stopped, such as `orb_interrupted`.
+
+- <a id="orb_run.quiet"></a>`quiet`: `bool`
+  <p>It found nothing to report: its last answer was `HEARTBEAT_OK`.
 
 
 #### <a id="run_row"></a>`record run-row`
@@ -1440,6 +1661,62 @@ A run, as a row of Orbs Home shows it.
 - <a id="run_row.changed_files"></a>`changed-files`: `u32`
   <p>How many files it created, changed or deleted.
 
+- <a id="run_row.sources"></a>`sources`: `u32`
+  <p>How many pages it searched or read.
+
+- <a id="run_row.duration"></a>`duration`: `string`
+  <p>How long it worked, such as `14 min`.
+
+
+#### <a id="thread_item"></a>`variant thread-item`
+
+One item of a run's or an Orb's Thread.
+
+##### Variant Cases
+
+- <a id="thread_item.message"></a>`message`: [`run-message`](#run_message)
+- <a id="thread_item.step"></a>`step`: [`run-step`](#run_step)
+- <a id="thread_item.line"></a>`line`: `string`
+  <p>A line Noura adds, such as `Moved to Noura Cloud.`
+
+- <a id="thread_item.run_card"></a>`run-card`: [`run-row`](#run_row)
+  <p>A finished run in its Orb's Thread, which opens the run view.
+
+
+#### <a id="run_view"></a>`record run-view`
+
+What a run view shows: the run bar, its Thread and its panel.
+
+##### Record Fields
+
+- <a id="run_view.row"></a>`row`: [`run-row`](#run_row)
+- <a id="run_view.thread"></a>`thread`: list<[`thread-item`](#thread_item)>
+- <a id="run_view.can_stop"></a>`can-stop`: `bool`
+  <p>Stop ends the run while it works.
+
+- <a id="run_view.can_continue"></a>`can-continue`: `bool`
+  <p>Continue lets a run that reached a limit go on.
+
+- <a id="run_view.plan"></a>`plan`: list<[`plan-item`](#plan_item)>
+  <p>Plan items, in order, when the run's chat has a plan.
+
+- <a id="run_view.plan_path"></a>`plan-path`: option<`string`>
+  <p>`Plan.md`, as a workspace path, which a click opens.
+
+- <a id="run_view.has_browser"></a>`has-browser`: `bool`
+  <p>The run has used its browser, so the Browser part shows.
+
+- <a id="run_view.files"></a>`files`: list<[`file-change`](#file_change)>
+- <a id="run_view.sources"></a>`sources`: list<[`source`](#source)>
+- <a id="run_view.can_undo"></a>`can-undo`: `bool`
+  <p>Undo run can reverse the files it changed on this device.
+
+- <a id="run_view.undone"></a>`undone`: `bool`
+  <p>Undo run reversed them.
+
+- <a id="run_view.kept"></a>`kept`: list<`string`>
+  <p>The files Undo run left as they were, by path.
+
 
 #### <a id="orbs_home"></a>`record orbs-home`
 
@@ -1466,6 +1743,21 @@ What Orbs Home shows.
 
 - <a id="orbs_home.done"></a>`done`: list<[`run-row`](#run_row)>
   <p>The runs that ended in the last seven days, the newest first.
+
+- <a id="orbs_home.scheduled"></a>`scheduled`: list<[`schedule-row`](#schedule_row)>
+  <p>The schedule triggers of every Orb, by next time.
+
+- <a id="orbs_home.suggested"></a>`suggested`: list<[`suggestion`](#suggestion)>
+  <p>Up to three suggestions, in order, from `Orbs/Suggested.md`.
+
+- <a id="orbs_home.suggested_more"></a>`suggested-more`: `bool`
+  <p>More suggestions exist than `suggested` shows.
+
+- <a id="orbs_home.suggestion_problem"></a>`suggestion-problem`: option<`string`>
+  <p>Why `Orbs/Suggested.md` can't be read, when it can't.
+
+- <a id="orbs_home.composer_place"></a>`composer-place`: [`place`](#place)
+  <p>Where the composer's location chip points now.
 
 
 ----
@@ -1972,6 +2264,111 @@ in Settings, so runs can use your ChatGPT plan once you sign in.
 ##### Return values
 
 - <a id="sign_in_with_chatgpt.0"></a> result<_, [`error`](#error)>
+
+#### <a id="read_run_view"></a>`read-run-view: func`
+
+What the run `run` shows now: its Thread with one line per step, its
+Plan, Files and Sources.
+
+##### Params
+
+- <a id="read_run_view.run"></a>`run`: `string`
+
+##### Return values
+
+- <a id="read_run_view.0"></a> result<[`run-view`](#run_view), [`error`](#error)>
+
+#### <a id="suggestions"></a>`suggestions: func`
+
+All suggestions in `Orbs/Suggested.md`, hidden ones left out, for
+Show all.
+
+##### Return values
+
+- <a id="suggestions.0"></a> result<list<[`suggestion`](#suggestion)>, [`error`](#error)>
+
+#### <a id="start_suggestion"></a>`start-suggestion: func`
+
+Start the Default Orb on the suggestion `id`, with its reason as the
+message, and remove it from `Orbs/Suggested.md`.
+
+##### Params
+
+- <a id="start_suggestion.id"></a>`id`: `string`
+
+##### Return values
+
+- <a id="start_suggestion.0"></a> result<[`run`](#run), [`error`](#error)>
+
+#### <a id="hide_suggestion"></a>`hide-suggestion: func`
+
+Hide the suggestion `id` by adding its title to the hidden list.
+
+##### Params
+
+- <a id="hide_suggestion.id"></a>`id`: `string`
+
+##### Return values
+
+- <a id="hide_suggestion.0"></a> result<_, [`error`](#error)>
+
+#### <a id="create_orb_from_request"></a>`create-orb-from-request: func`
+
+Make an Orb from a request typed in Home's box with a repeat: an Orb
+named after `request`, with `request` as its instructions and the
+schedule `schedule` (as Add trigger takes it) as its trigger. Its
+grant is signed, and no run starts now.
+
+##### Params
+
+- <a id="create_orb_from_request.request"></a>`request`: `string`
+- <a id="create_orb_from_request.schedule"></a>`schedule`: `string`
+
+##### Return values
+
+- <a id="create_orb_from_request.0"></a> result<[`orb`](#orb), [`error`](#error)>
+
+#### <a id="suggestions_due"></a>`suggestions-due: func`
+
+Note that Orbs Home drew: when it's the first time today, with
+Suggestions on and a model chosen, the Default Orb writes suggestions
+to `Orbs/Suggested.md`.
+
+##### Return values
+
+- <a id="suggestions_due.0"></a> result<_, [`error`](#error)>
+
+#### <a id="tool_ask"></a>`tool-ask: func`
+
+What a call asks to do while it waits for approval or once you denied
+it: a plugin manifest's `ask` words, or `Use Plugin: tool`, and
+Noura's words for its own tools.
+
+##### Params
+
+- <a id="tool_ask.name"></a>`name`: `string`
+- <a id="tool_ask.arguments"></a>`arguments`: `string`
+
+##### Return values
+
+- <a id="tool_ask.0"></a> result<`string`, [`error`](#error)>
+
+#### <a id="tool_step"></a>`tool-step: func`
+
+What a run step reads for the tool `name` of `arguments`, or did once
+it returned `result`, when `done`: Noura's words for its own tools,
+a plugin's manifest words, or `Used Plugin: tool`.
+
+##### Params
+
+- <a id="tool_step.name"></a>`name`: `string`
+- <a id="tool_step.arguments"></a>`arguments`: `string`
+- <a id="tool_step.output"></a>`output`: option<`string`>
+- <a id="tool_step.done"></a>`done`: `bool`
+
+##### Return values
+
+- <a id="tool_step.0"></a> result<`string`, [`error`](#error)>
 
 ## <a id="noura_plugin_speech_0_1_0"></a>Import interface noura:plugin/speech@0.1.0
 
@@ -3478,6 +3875,14 @@ no plugin can fake or press what it holds.
   <p>The run's browser: its live view, Take over and the sign-in or
   payment wait, for the run with this ID. Draws nothing for a run
   that hasn't used its browser.
+
+- <a id="host_kind.run_location"></a>`run-location`: `string`
+  <p>The location chip and Move menu of the run with this ID. Draws
+  nothing when the run isn't known yet.
+
+- <a id="host_kind.composer_location"></a>`composer-location`
+  <p>The composer's location chip and menu, which picks where the next
+  run starts.
 
 
 #### <a id="node_kind"></a>`variant node-kind`

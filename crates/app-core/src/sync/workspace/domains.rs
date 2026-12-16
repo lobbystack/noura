@@ -784,7 +784,7 @@ impl WorkspaceSync {
         path: &str,
         revision: Digest,
     ) -> Result<(), SyncError> {
-        let (size, modified_ns, file_id) = stat(self.engine.root(), path)
+        let (size, modified_ns, file_id) = stat(&self.engine, path)
             .ok_or_else(|| SyncError::Invalid("the marker went away".into()))?;
         if let Some(object) = self.state.objects.get_mut(&root.rid) {
             object.local = Some(Local {
@@ -801,7 +801,7 @@ impl WorkspaceSync {
     /// The folder another copy of `root`'s marker sits in, when its folder
     /// moved: a local marker naming the domain, away from any other root.
     fn moved_marker(&self, root: &RecordedRoot) -> Option<String> {
-        rebuild::local_markers(self.engine.root())
+        rebuild::local_markers(&self.engine)
             .into_iter()
             .find(|folder| {
                 *folder != root.folder
@@ -821,7 +821,7 @@ impl WorkspaceSync {
 
     /// The names in `folder` on disk.
     fn names_in(&self, folder: &str) -> Vec<String> {
-        std::fs::read_dir(self.engine.root().join(folder))
+        std::fs::read_dir(self.engine.sync_local_join(folder))
             .map(|entries| {
                 entries
                     .flatten()
@@ -938,7 +938,7 @@ impl WorkspaceSync {
         let path = format!("{folder}/{MARKER}");
         let bytes = marker_content(&root.domain).into_bytes();
         let revision = hash(&bytes);
-        let (size, modified_ns, file_id) = stat(self.engine.root(), &path)
+        let (size, modified_ns, file_id) = stat(&self.engine, &path)
             .ok_or_else(|| SyncError::Invalid("the marker went away".into()))?;
         let found = Found {
             file: local_core::SyncedFile {

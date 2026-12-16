@@ -169,7 +169,7 @@ fn a_chat_searches_then_reads_a_note_without_asking_and_answers_from_it() {
         ai::lines(app).contains(&"md: You decided to ship the relaunch on May 4.".to_owned())
     });
     let rows = ai::activities(&chat.app);
-    for title in ["Searched notes", "Read a note"] {
+    for title in ["Searched notes", "Read Meetings/Thursday review.md"] {
         assert!(
             rows.contains(&(title.to_owned(), ActivityState::Done)),
             "{title}: {rows:?}"

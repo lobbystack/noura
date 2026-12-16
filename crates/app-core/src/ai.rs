@@ -58,6 +58,7 @@ pub mod copy;
 mod files;
 mod history;
 pub(crate) mod home;
+pub(crate) mod location;
 pub(crate) mod models;
 mod notes;
 pub(crate) mod notices;
@@ -65,6 +66,8 @@ pub(crate) mod orbs;
 pub mod prompt;
 mod questions;
 pub(crate) mod run;
+pub(crate) mod run_view;
+pub(crate) mod suggestions;
 pub use run::lease::{LeaseError, LeaseSite, LeaseTransport};
 pub(crate) mod skills;
 mod tools;
@@ -72,7 +75,21 @@ pub(crate) mod waiting;
 mod web;
 
 pub use catalog::{AiCatalogModel, AiCatalogProvider, ai_provider_catalog};
-pub use home::{Location as RunLocation, OrbsHome, RunRow};
+pub use home::{OrbsHome, RunRow};
+#[cfg(feature = "test-hooks")]
+pub use location::TestPlace;
+pub use location::{
+    Location as RunLocation, MoveFacts, MoveMenu, Place as RunPlace, StuckReason,
+    Unavailable as PlaceUnavailable,
+};
+pub use plugin_host::{
+    AiChangeKind as ChangeKindView, AiFileChange as FileChange, AiPlanItem as PlanItemView,
+    AiPlanState as PlanState, AiRunAuthor as RunAuthor, AiRunMessage as RunMessage,
+    AiRunStep as RunStep, AiRunView as RunView, AiScheduleRow as ScheduleRow,
+    AiSource as RunSource, AiStepState as RunStepState, AiSuggestion as Suggestion,
+    AiThreadItem as ThreadItem,
+};
+pub use run_view::step_detail;
 pub use web::WebSearchRow;
 
 /// The size of `text` in tokens, as Noura estimates a request's size
@@ -251,6 +268,8 @@ struct Target {
     read_only: bool,
     /// What a plugin's tool says it does beyond answering.
     effect: Option<plugin_host::ToolEffect>,
+    /// The words the plugin's manifest gives its tool, when any.
+    words: Option<plugin_host::ToolWord>,
     /// The hosts its plugin's network capability declares.
     network_hosts: Vec<String>,
 }
@@ -574,6 +593,28 @@ pub(crate) struct Ai {
     /// What tests hook into the runs.
     #[cfg(feature = "test-hooks")]
     hooks: Mutex<run::driver::RunHooks>,
+    /// Where Home's composer starts its next run, by stable place ID.
+    composer_place: Mutex<String>,
+    /// Places other than this device and Noura Cloud: devices and runners
+    /// from sync, or a test's.
+    extra_places: Mutex<Vec<location::PlaceEntry>>,
+    /// What each run would leave behind if it moved.
+    move_facts: Mutex<HashMap<String, location::MoveFacts>>,
+    /// Moves a menu holds for Move to confirm, by run.
+    pending_moves: Mutex<location::PendingMoves>,
+    /// Moves under way, by run, to their destination.
+    moving: Mutex<HashMap<String, location::Location>>,
+    /// Whether drawing Orbs Home may start the daily suggestions run, off
+    /// in tests that drive a scripted model one call at a time.
+    #[cfg(feature = "test-hooks")]
+    suggestions_auto: std::sync::atomic::AtomicBool,
+    /// Workspaces whose daily suggestion run is under way.
+    suggestions_running: Mutex<HashSet<String>>,
+    /// The day each workspace last wrote suggestions, by workspace ID.
+    suggestions_last: Mutex<HashMap<String, String>>,
+    /// The self-hosted runners paired with this account, by name, for the
+    /// AI plugin's page. A runner backend fills this.
+    runners: Mutex<Vec<String>>,
 }
 
 impl Drop for Ai {
@@ -680,6 +721,16 @@ impl Ai {
             test_browser_waits: Mutex::new(Vec::new()),
             #[cfg(feature = "test-hooks")]
             hooks: Mutex::new(run::driver::RunHooks::default()),
+            composer_place: Mutex::new(copy::THIS_DEVICE.to_owned()),
+            extra_places: Mutex::new(Vec::new()),
+            move_facts: Mutex::new(HashMap::new()),
+            pending_moves: Mutex::new(HashMap::new()),
+            moving: Mutex::new(HashMap::new()),
+            #[cfg(feature = "test-hooks")]
+            suggestions_auto: std::sync::atomic::AtomicBool::new(true),
+            suggestions_running: Mutex::new(HashSet::new()),
+            suggestions_last: Mutex::new(HashMap::new()),
+            runners: Mutex::new(Vec::new()),
         })
     }
 
@@ -2456,7 +2507,9 @@ impl AiChats for Access {
     }
 
     fn home(&self) -> Result<plugin_host::AiOrbsHome, ServiceError> {
-        self.ai.orbs_home().map(home::public_home)
+        self.ai
+            .orbs_home()
+            .map(|home| home::public_home(home, self.ai.system.platform()))
     }
 
     fn start_run(&self, orb: &str, message: &str, place: &str) -> Result<AiRun, ServiceError> {
@@ -2467,6 +2520,57 @@ impl AiChats for Access {
     fn sign_in_with_chatgpt(&self) -> Result<(), ServiceError> {
         self.ai.sign_in_with_chatgpt();
         Ok(())
+    }
+
+    fn read_run_view(&self, run: &str) -> Result<plugin_host::AiRunView, ServiceError> {
+        self.ai.read_run_view(run)
+    }
+
+    fn suggestions(&self) -> Result<Vec<plugin_host::AiSuggestion>, ServiceError> {
+        Ok(self.ai.suggestion_list().0)
+    }
+
+    fn suggestions_due(&self) -> Result<(), ServiceError> {
+        #[cfg(feature = "test-hooks")]
+        if !self
+            .ai
+            .suggestions_auto
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return Ok(());
+        }
+        self.ai.suggestions_due();
+        Ok(())
+    }
+
+    fn start_suggestion(&self, id: &str) -> Result<AiRun, ServiceError> {
+        self.ai.start_suggestion(id)
+    }
+
+    fn hide_suggestion(&self, id: &str) -> Result<(), ServiceError> {
+        self.ai.hide_suggestion(id)
+    }
+
+    fn create_orb_from_request(
+        &self,
+        request: &str,
+        schedule: &str,
+    ) -> Result<plugin_host::AiOrb, ServiceError> {
+        self.ai.create_orb_from_request(request, schedule)
+    }
+
+    fn tool_ask(&self, name: &str, arguments: &str) -> Result<String, ServiceError> {
+        self.ai.tool_ask(name, arguments)
+    }
+
+    fn tool_step(
+        &self,
+        name: &str,
+        arguments: &str,
+        output: Option<&str>,
+        done: bool,
+    ) -> Result<String, ServiceError> {
+        self.ai.tool_step(name, arguments, output, done)
     }
 }
 

@@ -27,6 +27,16 @@ services:
       NOURA_RESEND_API_KEY: ${NOURA_RESEND_API_KEY:-}
       NOURA_DATABASE_URL: ${NOURA_DATABASE_URL:-}
       NOURA_SERVER_SECRET: ${NOURA_SERVER_SECRET:-}
+      # Blob segments go to S3-compatible storage when NOURA_S3_BUCKET is set;
+      # otherwise they stay in /data. NOURA_S3_VIRTUAL_HOSTED=true addresses
+      # the bucket as a subdomain of the endpoint's host. The AWS_* variables
+      # give the bucket's credentials and region.
+      NOURA_S3_BUCKET: ${NOURA_S3_BUCKET:-}
+      NOURA_S3_ENDPOINT: ${NOURA_S3_ENDPOINT:-}
+      NOURA_S3_VIRTUAL_HOSTED: ${NOURA_S3_VIRTUAL_HOSTED:-}
+      AWS_REGION: ${AWS_REGION:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       # Cloudflare sets this header on every request it proxies, and the
       # router below admits only Cloudflare.
       NOURA_TRUSTED_PROXY_HEADER: cf-connecting-ip

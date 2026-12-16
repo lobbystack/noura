@@ -29,3 +29,4 @@ targets = ["tasks"]
 [[capabilities]]
 name = "tools"
 read-only = ["list"]
+words = { list = { ask = "List projects", doing = "Listing projects", done = "Listed projects" }, create = { ask = "Create a project", doing = "Creating a project", done = "Created a project" }, update = { ask = "Update a project", doing = "Updating a project", done = "Updated a project" } }

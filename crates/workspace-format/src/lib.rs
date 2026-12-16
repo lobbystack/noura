@@ -24,6 +24,7 @@ pub mod plugin_settings;
 pub mod raw_text;
 pub mod run_log;
 pub mod skill;
+pub mod suggestions;
 pub mod text_edit;
 pub mod text_note;
 

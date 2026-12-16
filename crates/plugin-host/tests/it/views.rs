@@ -1112,7 +1112,7 @@ const UNKNOWN_KIND: &str = r#"
       (field "state" (option $activity-state)) (field "chip" (option string))
       (field "detail" (option string))))
     (export $link-row "link-row" (type $link-row'))
-    (type $host-kind' (variant (case "waiting") (case "orb-capabilities" string) (case "browser-pane" string)))
+    (type $host-kind' (variant (case "waiting") (case "orb-capabilities" string) (case "browser-pane" string) (case "run-location" string) (case "composer-location")))
     (export $host-kind "host-kind" (type $host-kind'))
     (type $node-kind' (variant
       (case "panel" (option string)) (case "text" string)

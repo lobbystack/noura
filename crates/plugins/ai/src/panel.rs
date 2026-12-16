@@ -249,6 +249,7 @@ fn draw_activity(view: &mut View, panel: u32, orb: &Orb) {
         view.section_heading(panel, "activity", "Activity", None);
         let now = clock::now().instant;
         let list = view.list(panel, "orb-runs", "Runs");
+        view.open_on_click(list);
         for run in &runs {
             let started = match run.started_by {
                 OrbStart::You => "You",
@@ -408,11 +409,19 @@ pub(crate) fn handle(state: &mut State, event: Event) {
             state.new_chat = true;
             state.notice = None;
             state.renaming = None;
+            state.run = None;
+        }
+        Event::Activated(target) if target.node == "orb-runs" => {
+            state.run = Some(target.item);
+            state.home = false;
+            state.notice = None;
+            state.panel_notice = None;
         }
         Event::Selected(target) | Event::Activated(target) if target.node == CHATS => {
             state.chat = Some(target.item);
             state.new_chat = false;
             state.notice = None;
+            state.run = None;
         }
         Event::Chosen(node) => {
             let chosen = |action: &str| {

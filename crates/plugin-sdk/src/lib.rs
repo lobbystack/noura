@@ -113,7 +113,8 @@ pub mod clock {
 /// and works only in answer to something you did.
 pub mod navigation {
     pub use crate::noura::plugin::navigation::{
-        Placement, SettingsSection, open_object, open_page, open_settings, trash_object,
+        Placement, SettingsSection, open_object, open_page, open_path, open_settings, open_url,
+        trash_object,
     };
 }
 
@@ -182,14 +183,18 @@ pub mod navigation {
 /// ```
 pub mod ai {
     pub use crate::noura::plugin::ai::{
-        Chat, ChatRun, Completion, CompletionError, CompletionRequest, Effort, Failure, Message,
-        MessageKind, MessageStatus, Model, Orb, OrbChanges, OrbRun, OrbRunStatus, OrbStart,
-        OrbState, OrbsHome, Place, Provider, Request, Retention, Run, RunRow, RunStatus, ToolCall,
-        ToolDefinition, ToolResult, WebError, WebPage, WebResult, answer_tools, chat_runs, chats,
-        complete, create_chat, create_orb, delete_orb, home, keep_orbs_running, models, orb_runs,
-        orbs, orbs_held, providers, read_chat, read_orb, read_run, rename_chat, resume, review_orb,
-        run_orb, run_tools, send, send_to_orb, set_orb_paused, set_retention, sign_in_with_chatgpt,
-        start_run, stop, undo_run, update_orb, web_fetch, web_ready, web_search, workspace_tools,
+        ChangeKind, Chat, ChatRun, Completion, CompletionError, CompletionRequest, Effort, Failure,
+        FileChange, Message, MessageKind, MessageStatus, Model, Orb, OrbChanges, OrbRun,
+        OrbRunStatus, OrbStart, OrbState, OrbsHome, Place, PlanItem, PlanState, Provider, Request,
+        Retention, Run, RunAuthor, RunMessage, RunRow, RunStatus, RunStep, RunView, ScheduleRow,
+        Source, StepIcon, StepState, Suggestion, ThreadItem, ToolCall, ToolDefinition, ToolResult,
+        WebError, WebPage, WebResult, answer_tools, chat_runs, chats, complete, create_chat,
+        create_orb, create_orb_from_request, delete_orb, hide_suggestion, home, keep_orbs_running,
+        models, orb_runs, orbs, orbs_held, providers, read_chat, read_orb, read_run, read_run_view,
+        rename_chat, resume, review_orb, run_orb, run_tools, send, send_to_orb, set_orb_paused,
+        set_retention, sign_in_with_chatgpt, start_run, start_suggestion, stop, suggestions,
+        suggestions_due, tool_ask, tool_step, undo_run, update_orb, web_fetch, web_ready,
+        web_search, workspace_tools,
     };
 }
 
@@ -1490,6 +1495,23 @@ impl View {
             id,
             NodeKind::Host(HostKind::BrowserPane(run.to_owned())),
         )
+    }
+
+    /// Place the location chip and Move menu of the run `run`, which Noura
+    /// draws and answers itself. The plugin hears nothing of what you do in
+    /// it, and it draws nothing for a run Noura doesn't know yet.
+    pub fn run_location(&mut self, parent: u32, id: &str, run: &str) -> u32 {
+        self.add(
+            parent,
+            id,
+            NodeKind::Host(HostKind::RunLocation(run.to_owned())),
+        )
+    }
+
+    /// Place the composer's location chip and menu, which picks where the
+    /// next run starts. Noura draws and answers it itself.
+    pub fn composer_location(&mut self, parent: u32, id: &str) -> u32 {
+        self.add(parent, id, NodeKind::Host(HostKind::ComposerLocation))
     }
 
     /// Add an item to the menu at `menu`. Choosing it sends

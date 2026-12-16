@@ -23,6 +23,10 @@ use crate::{OpenAs, System, session::WindowKey, settings::settings_section};
 pub(crate) enum Opening {
     /// Open the object with this stable ID in the note editor.
     Object { id: String, how: OpenAs },
+    /// Open the file at this workspace-relative path in the editor.
+    Path { path: String, how: OpenAs },
+    /// Open this address in the computer's default browser.
+    Url(String),
     /// Show the rail page with this ID.
     Page(String),
     /// Move the object with this stable ID to the trash.
@@ -99,7 +103,11 @@ impl Navigator {
     fn request(&self, opening: Opening) -> Result<(), ServiceError> {
         let refusal = match opening {
             Opening::Trash(_) => "Noura trashes things only when you act.",
-            Opening::Object { .. } | Opening::Page(_) | Opening::Settings(_) => REFUSED,
+            Opening::Object { .. }
+            | Opening::Path { .. }
+            | Opening::Url(_)
+            | Opening::Page(_)
+            | Opening::Settings(_) => REFUSED,
         };
         let origin = *self
             .origin
@@ -138,6 +146,30 @@ impl Navigation for Navigator {
             id: id.to_owned(),
             how,
         })
+    }
+
+    fn open_path(&self, path: &str, placement: Placement) -> Result<(), ServiceError> {
+        let how = match placement {
+            Placement::Preview => OpenAs::Preview,
+            Placement::NewTab => OpenAs::Kept,
+        };
+        if plugin_host::WorkspacePath::new(path).is_err() {
+            return Err(ServiceError::InvalidPath(path.to_owned()));
+        }
+        self.request(Opening::Path {
+            path: path.to_owned(),
+            how,
+        })
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), ServiceError> {
+        let parsed = url::Url::parse(url).map_err(|_| ServiceError::InvalidPath(url.to_owned()))?;
+        if !matches!(parsed.scheme(), "http" | "https") {
+            return Err(ServiceError::Failed(
+                "Noura opens only web addresses.".to_owned(),
+            ));
+        }
+        self.request(Opening::Url(url.to_owned()))
     }
 
     fn open_page(&self, page: &str) -> Result<(), ServiceError> {

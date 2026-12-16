@@ -183,6 +183,13 @@ fn chat(
     app.set_web_client(web.clone());
     app.set_ai_asks_before_changes(true).unwrap();
     settle(&mut harness);
+    // These tests drive a scripted provider one call at a time; keep the
+    // daily suggestion prompt out of its queue.
+    harness
+        .state_mut()
+        .app_mut()
+        .set_ai_suggestions(false)
+        .unwrap();
     start(&mut harness);
     Some(Sheet {
         harness,

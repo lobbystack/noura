@@ -63,7 +63,7 @@ pub static GUEST_MODULE: &[u8] = include_bytes!("../guest/collab_sandbox_guest.w
 /// The BLAKE3 hash of [`GUEST_MODULE`], as `sync-v2-collaboration.json`
 /// records it. The sandbox refuses to run any other module.
 pub const GUEST_MODULE_HASH: &str =
-    "af0b819e9ea890878d979e8d7b6361c049ea8cd1dcc3251f4fc3d2beef4cb7ae";
+    "862b3efaedee0f718a10d786502c8600352f0f3eac965b12a97cf3b6af80ac6b";
 
 /// The operators that cost no fuel. Every other operator costs one unit,
 /// as `sync-v2-collaboration.json` records.

@@ -417,6 +417,10 @@ impl Fixture {
     pub fn app_with(&self, system: Arc<FakeSystem>) -> App {
         let mut app = App::launch_with(self.app_data.path(), system);
         app.set_web_client(Arc::new(app_core::web_client::OfflineWebClient));
+        // Tests that want the daily suggestions run ask for it with
+        // `check_suggestions`; other tests drive a scripted model one call
+        // at a time.
+        app.set_ai_suggestions_auto(false);
         settle(&mut app);
         assert!(app.workspace().is_some(), "the workspace didn't open");
         app

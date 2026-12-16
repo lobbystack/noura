@@ -494,6 +494,12 @@ impl App {
         for opening in openings {
             match opening {
                 Opening::Object { id, how } => self.open_object(&id, how),
+                Opening::Path { path, how } => self.open_file(&path, how),
+                Opening::Url(url) => {
+                    if let Err(error) = self.system.open_url(&url) {
+                        tracing::warn!(%error, "the default browser didn't open an address");
+                    }
+                }
                 Opening::Page(page_id) => {
                     if self.rail.page(&page_id).is_some() {
                         self.open_page(&page_id, OpenAs::Preview);

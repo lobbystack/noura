@@ -63,33 +63,36 @@ impl Body {
 }
 
 /// `path` as the file system names it: each component as its folder lists
-/// it, which differs in case on a file system that ignores case.
-pub(crate) fn actual_path(root: &std::path::Path, path: &str) -> String {
-    let mut folder = root.to_owned();
+/// it, which differs in case on a file system that ignores case. The
+/// result stays a canonical sync path; the mapping to Windows aliases
+/// happens at the filesystem boundary.
+pub(crate) fn actual_path(engine: &local_core::WorkspaceEngine, path: &str) -> String {
+    let mut folder = engine.root().to_owned();
     let mut parts = Vec::new();
     for component in path.split('/') {
-        let exact = folder.join(component);
+        let local_component = engine.sync_local_path(component);
+        let exact = folder.join(&local_component);
         let name = if std::fs::symlink_metadata(&exact).is_ok() {
             std::fs::read_dir(&folder)
                 .into_iter()
                 .flatten()
                 .flatten()
                 .filter_map(|entry| entry.file_name().into_string().ok())
-                .find(|name| name == component)
+                .find(|name| name == &local_component)
                 .or_else(|| {
                     std::fs::read_dir(&folder)
                         .into_iter()
                         .flatten()
                         .flatten()
                         .filter_map(|entry| entry.file_name().into_string().ok())
-                        .find(|name| fold(name) == fold(component))
+                        .find(|name| fold(name) == fold(&local_component))
                 })
-                .unwrap_or_else(|| component.to_owned())
+                .unwrap_or(local_component)
         } else {
-            component.to_owned()
+            local_component
         };
         folder = folder.join(&name);
-        parts.push(name);
+        parts.push(engine.sync_canonical_path(&name).unwrap_or(name));
     }
     parts.join("/")
 }
@@ -251,7 +254,7 @@ impl WorkspaceSync {
         let Some(local) = object.and_then(|o| o.local.as_ref()) else {
             return false;
         };
-        match stat(self.engine.root(), &local.path) {
+        match stat(&self.engine, &local.path) {
             None => true,
             Some((size, modified, file_id))
                 if size == local.size
@@ -442,8 +445,8 @@ impl WorkspaceSync {
         // A folder that differs only in case on a file system that ignores
         // case keeps its own name: the journal records the file where the
         // walk will find it.
-        let path = actual_path(self.engine.root(), path);
-        let (size, modified_ns, file_id) = stat(self.engine.root(), &path)
+        let path = actual_path(&self.engine, path);
+        let (size, modified_ns, file_id) = stat(&self.engine, &path)
             .ok_or_else(|| SyncError::Invalid("the written file went away".into()))?;
         self.state.objects.get_mut(rid).expect("present").local = Some(Local {
             path,
@@ -490,7 +493,7 @@ impl WorkspaceSync {
                 && self.engine.hash_synced(&local.path).ok().flatten()
                     == Some(content.revision.to_hex())
             {
-                return Ok(Body::File(self.engine.root().join(&local.path)));
+                return Ok(Body::File(self.engine.sync_local_join(&local.path)));
             }
         }
         Err(SyncError::Invalid(
@@ -699,11 +702,11 @@ impl WorkspaceSync {
 
     /// The first free `name (n).ext` for `rid` at `path`.
     fn free_for(&self, rid: &Id, path: &str) -> String {
-        let root = self.engine.root().to_owned();
+        let engine = &self.engine;
         let others = self.current_paths(rid);
         let taken = |candidate: &str| {
             others.iter().any(|(_, other, _)| collide(candidate, other))
-                || root.join(candidate).exists()
+                || engine.sync_local_join(candidate).exists()
         };
         free_name(path, &taken)
     }
@@ -735,7 +738,7 @@ impl WorkspaceSync {
             .current_paths(rid)
             .iter()
             .any(|(_, other, _)| collide(path, other))
-            || self.engine.root().join(path).exists();
+            || self.engine.sync_local_join(path).exists();
         let free = if taken {
             self.free_for(rid, path)
         } else {
@@ -744,8 +747,8 @@ impl WorkspaceSync {
         self.engine
             .move_synced(&local.path, &free, &local.revision.to_hex())
             .map_err(core)?;
-        let free = actual_path(self.engine.root(), &free);
-        let (size, modified_ns, file_id) = stat(self.engine.root(), &free)
+        let free = actual_path(&self.engine, &free);
+        let (size, modified_ns, file_id) = stat(&self.engine, &free)
             .ok_or_else(|| SyncError::Invalid("the moved file went away".into()))?;
         self.state.objects.get_mut(rid).expect("present").local = Some(Local {
             path: free,

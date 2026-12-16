@@ -41,8 +41,10 @@
 //!   chains the server keeps may take, 256 MiB by default.
 //! - `NOURA_S3_BUCKET`, with an optional `NOURA_S3_ENDPOINT` for an
 //!   S3-compatible service: keep blob segments in that bucket instead of the
-//!   data directory's `blobs` directory. The standard `AWS_*` variables give
-//!   the credentials and region.
+//!   data directory's `blobs` directory. `NOURA_S3_VIRTUAL_HOSTED=true`
+//!   addresses the bucket as a subdomain of the endpoint's host instead of a
+//!   path under it; it is false by default. The standard `AWS_*` variables
+//!   give the credentials and region.
 //! - `NOURA_TRUSTED_PROXY_HEADER`: the header your reverse proxy sets to the
 //!   client's IP. Without it the server ignores such headers and counts
 //!   sign-in per connection address.
@@ -236,7 +238,7 @@ fn serve(arguments: Arguments) -> Result<(), String> {
     }
     config.mail = mail;
     config.account_web = env("NOURA_ACCOUNT_WEB_DIR").map(PathBuf::from);
-    config.blob_store = blob_store();
+    config.blob_store = blob_store()?;
     config.retention = retention()?;
     if let Some(value) = env("NOURA_POLICY_CACHE_BYTES") {
         config.policy_cache_bytes = value
@@ -378,23 +380,49 @@ fn rate_limits() -> Result<sync_server::RateLimits, String> {
     Ok(limits)
 }
 
-/// The blob store `NOURA_S3_BUCKET` and `NOURA_S3_ENDPOINT` name, or the
-/// data directory's.
-fn blob_store() -> sync_server::BlobStoreConfig {
-    match env("NOURA_S3_BUCKET") {
-        Some(bucket) => sync_server::BlobStoreConfig::S3 {
+/// The blob store `NOURA_S3_BUCKET`, `NOURA_S3_ENDPOINT` and
+/// `NOURA_S3_VIRTUAL_HOSTED` name, or the data directory's.
+fn blob_store() -> Result<sync_server::BlobStoreConfig, String> {
+    blob_store_from(
+        env("NOURA_S3_BUCKET"),
+        env("NOURA_S3_ENDPOINT"),
+        env("NOURA_S3_VIRTUAL_HOSTED"),
+    )
+}
+
+/// [`blob_store`] from the three variables' values.
+fn blob_store_from(
+    bucket: Option<String>,
+    endpoint: Option<String>,
+    virtual_hosted: Option<String>,
+) -> Result<sync_server::BlobStoreConfig, String> {
+    match bucket {
+        Some(bucket) => Ok(sync_server::BlobStoreConfig::S3 {
             bucket,
-            endpoint: env("NOURA_S3_ENDPOINT"),
-        },
-        None => sync_server::BlobStoreConfig::Disk,
+            endpoint,
+            virtual_hosted: flag(virtual_hosted.as_deref(), "NOURA_S3_VIRTUAL_HOSTED")?,
+        }),
+        None => Ok(sync_server::BlobStoreConfig::Disk),
+    }
+}
+
+/// A boolean environment variable: absent or empty is false; `true`, `1`,
+/// `false` and `0` are accepted, ignoring case.
+fn flag(value: Option<&str>, name: &str) -> Result<bool, String> {
+    match value.map(str::trim) {
+        None | Some("") => Ok(false),
+        Some(value) if value.eq_ignore_ascii_case("true") || value == "1" => Ok(true),
+        Some(value) if value.eq_ignore_ascii_case("false") || value == "0" => Ok(false),
+        Some(other) => Err(format!("{name} must be true or false, not \"{other}\"")),
     }
 }
 
 fn migrate_blobs(arguments: Arguments) -> Result<(), String> {
+    let store = blob_store()?;
     let migration = runtime()
         .block_on(sync_server::migrate_blobs_to_s3(
             &arguments.data_dir,
-            &blob_store(),
+            &store,
         ))
         .map_err(|e| e.to_string())?;
     eprintln!(
@@ -455,12 +483,13 @@ fn restore(arguments: Arguments) -> Result<(), String> {
     let from = arguments
         .from
         .ok_or_else(|| format!("restore needs --from FILE\n{USAGE}"))?;
+    let store = blob_store()?;
     let restored = runtime()
         .block_on(sync_server::restore::restore(
             &arguments.data_dir,
             &from,
             arguments.secret.as_deref(),
-            &blob_store(),
+            &store,
             raised,
         ))
         .map_err(|e| e.to_string())?;
@@ -470,7 +499,7 @@ fn restore(arguments: Arguments) -> Result<(), String> {
 
 fn mark_restored(arguments: Arguments) -> Result<(), String> {
     let database = postgres(arguments.database_url)?;
-    let store = blob_store();
+    let store = blob_store()?;
     let restored = runtime()
         .block_on(async {
             match &database {
@@ -596,5 +625,53 @@ fn main() -> ExitCode {
             eprintln!("sync-server: {message}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_s3_settings_map_to_the_blob_store_config() {
+        assert_eq!(
+            blob_store_from(None, None, None).unwrap(),
+            sync_server::BlobStoreConfig::Disk
+        );
+        assert_eq!(
+            blob_store_from(
+                Some("noura-sync".into()),
+                Some("https://s3.example".into()),
+                None
+            )
+            .unwrap(),
+            sync_server::BlobStoreConfig::S3 {
+                bucket: "noura-sync".into(),
+                endpoint: Some("https://s3.example".into()),
+                virtual_hosted: false,
+            }
+        );
+        assert_eq!(
+            blob_store_from(
+                Some("noura-sync".into()),
+                Some("https://s3.us-east-va.io.cloud.ovh.us".into()),
+                Some("true".into()),
+            )
+            .unwrap(),
+            sync_server::BlobStoreConfig::S3 {
+                bucket: "noura-sync".into(),
+                endpoint: Some("https://s3.us-east-va.io.cloud.ovh.us".into()),
+                virtual_hosted: true,
+            }
+        );
+        assert_eq!(
+            blob_store_from(Some("bucket".into()), None, Some(" FALSE ".into())).unwrap(),
+            sync_server::BlobStoreConfig::S3 {
+                bucket: "bucket".into(),
+                endpoint: None,
+                virtual_hosted: false,
+            }
+        );
+        assert!(blob_store_from(Some("bucket".into()), None, Some("maybe".into())).is_err());
     }
 }

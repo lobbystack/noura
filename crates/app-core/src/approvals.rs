@@ -377,28 +377,6 @@ pub struct ToolWords {
     pub ask: Option<String>,
 }
 
-/// What an approval asks for the tools of the plugins that ship with
-/// Noura, by plugin ID and tool name. Other plugins' tools read
-/// `Use <plugin>: <tool>` until their manifests can give words.
-const FIRST_PARTY_ASKS: &[(&str, &str, &str)] = &[
-    ("tasks", "list", "List tasks"),
-    ("tasks", "create", "Create a task"),
-    ("tasks", "update", "Update a task"),
-    ("tasks", "complete", "Complete a task"),
-    ("projects", "list", "List projects"),
-    ("projects", "create", "Create a project"),
-    ("projects", "update", "Update a project"),
-];
-
-/// What an approval asks for the tool `tool` of the plugin `plugin`, when
-/// it ships with Noura.
-pub fn first_party_ask(plugin: &str, tool: &str) -> Option<&'static str> {
-    FIRST_PARTY_ASKS
-        .iter()
-        .find(|(id, name, _)| *id == plugin && *name == tool)
-        .map(|(_, _, ask)| *ask)
-}
-
 /// The action an approval names, in the kernel's words, never the
 /// model's.
 pub fn action(reason: &Reason, tool: &ToolWords) -> String {

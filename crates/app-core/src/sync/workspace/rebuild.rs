@@ -57,10 +57,12 @@ pub struct Archived {
 }
 
 /// The local `.noura-domain` files under `root`, by the folder that holds
-/// each. The workspace scanner skips dot files, so this walk looks for them.
-pub(crate) fn local_markers(root: &Path) -> Vec<String> {
+/// each, as canonical sync paths. The workspace scanner skips dot files,
+/// so this walk looks for them. Local folder names map back to canonical
+/// paths, so the same marker names one folder on every platform.
+pub(crate) fn local_markers(engine: &WorkspaceEngine) -> Vec<String> {
     let mut found = Vec::new();
-    let mut stack = vec![(root.to_owned(), String::new())];
+    let mut stack = vec![(engine.root().to_owned(), String::new())];
     while let Some((dir, relative)) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
@@ -80,7 +82,14 @@ pub(crate) fn local_markers(root: &Path) -> Vec<String> {
             if kind.is_dir() && !(relative.is_empty() && (name == ".noura" || name == ".git")) {
                 stack.push((entry.path(), path));
             } else if kind.is_file() && workspace_format::is_domain_marker(&name) {
-                found.push(relative.clone());
+                let canonical = if relative.is_empty() {
+                    Some(String::new())
+                } else {
+                    engine.sync_canonical_path(&relative)
+                };
+                if let Some(canonical) = canonical {
+                    found.push(canonical);
+                }
             }
         }
     }
@@ -259,7 +268,7 @@ impl WorkspaceSync {
     /// Holds the files beneath every local marker until a valid marker of
     /// the domain it names covers them (§9).
     pub(super) fn hold_local_markers(&mut self) {
-        self.state.held_roots = local_markers(self.engine.root())
+        self.state.held_roots = local_markers(&self.engine)
             .into_iter()
             .map(|folder| {
                 let named = self
@@ -473,7 +482,7 @@ impl WorkspaceSync {
     /// changed meanwhile keeps the hold.
     pub(super) fn hold_file(&mut self, rid: Id, local: Local) {
         let copy = held_copy(&rid, &local.revision);
-        let source = self.engine.root().join(&local.path);
+        let source = self.engine.sync_local_join(&local.path);
         if let Err(error) = self.journal.keep_file(&copy, &source, &local.revision) {
             tracing::warn!(%error, "a held version stays in its file alone");
         }
@@ -559,8 +568,8 @@ impl WorkspaceSync {
             }
             HeldChoice::KeepBoth => {
                 self.restore_held(&rid, &held)?;
-                let root = self.engine.root().to_owned();
-                let taken = |candidate: &str| root.join(candidate).exists();
+                let engine = &self.engine;
+                let taken = |candidate: &str| engine.sync_local_join(candidate).exists();
                 let copy = free_name(&held.path, &taken);
                 if copy.ends_with(".md") {
                     let bytes = self
@@ -582,7 +591,7 @@ impl WorkspaceSync {
                     self.engine
                         .write_synced_from(
                             &copy,
-                            &root.join(&held.path),
+                            &self.engine.sync_local_join(&held.path),
                             &revision,
                             &SyncedExpect::Absent,
                         )
@@ -718,8 +727,8 @@ impl WorkspaceSync {
             if hash(&bytes) != item.revision {
                 return Err(SyncError::Invalid("the kept version changed".into()));
             }
-            let root = self.engine.root().to_owned();
-            let taken = |candidate: &str| root.join(candidate).exists();
+            let engine = &self.engine;
+            let taken = |candidate: &str| engine.sync_local_join(candidate).exists();
             let path = if item.path.is_empty() {
                 "Restored"
             } else {

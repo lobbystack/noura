@@ -16,6 +16,10 @@ pub(crate) const TOOLS: [&str; 4] = [
 /// What a web tool call's arguments or result show on the page: the
 /// query or address it asked for, the sources a search found, or why it
 /// failed.
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "plain thread tests read old call args")
+)]
 pub(crate) enum Shown {
     /// A search for this query.
     Searched(String),
@@ -30,6 +34,7 @@ pub(crate) enum Shown {
 }
 
 /// What a tool call message's arguments show, if they are a web call's.
+#[cfg(test)]
 pub(crate) fn shown_call(content: &str) -> Option<Shown> {
     let arguments: Value = serde_json::from_str(content).ok()?;
     if let Some(query) = arguments.get("query").and_then(Value::as_str) {

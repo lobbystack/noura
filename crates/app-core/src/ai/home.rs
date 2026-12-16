@@ -12,34 +12,11 @@ use local_core::WorkspaceEngine;
 use plugin_host::{AiOrbRunStatus, AiOrbsHome, AiPlace, AiRun, AiRunRow, ServiceError};
 use workspace_format::orb::{self, OrbRun, RunStatus};
 
-use super::{Ai, AiRequest, copy, lock, orbs, service_error};
+use super::{Ai, AiRequest, copy, location::Location, lock, orbs, service_error};
 use crate::Platform;
 
 /// How far back Home's Done reaches.
 const DONE_DAYS: i64 = 7;
-
-/// Where a run runs, or where a new one can start.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Location {
-    /// This device, named for its platform.
-    ThisDevice(Platform),
-}
-
-impl Location {
-    /// The place's stable ID.
-    pub fn id(&self) -> &'static str {
-        match self {
-            Self::ThisDevice(_) => copy::THIS_DEVICE,
-        }
-    }
-
-    /// The place's name, such as `This Mac`.
-    pub fn name(&self) -> &'static str {
-        match self {
-            Self::ThisDevice(platform) => copy::this_device(*platform),
-        }
-    }
-}
 
 /// A run, as a row of Home shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,12 +29,17 @@ pub struct RunRow {
     pub quiet: bool,
     /// What it does now, or did last, while it runs on this device.
     pub step: Option<String>,
-    /// Where it runs, or none for another device Noura can't name yet.
+    /// Where it runs or last ran, or none for another device Noura can't
+    /// name yet.
     pub location: Option<Location>,
     /// When it started and ended, in RFC 3339.
     pub started: String,
     pub finished: Option<String>,
     pub changed_files: u32,
+    /// How many pages it searched or read.
+    pub sources: u32,
+    /// How long it worked, such as `14 min`.
+    pub duration: String,
     /// Undo run took back what it changed.
     pub undone: bool,
 }
@@ -77,6 +59,16 @@ pub struct OrbsHome {
     pub running: Vec<RunRow>,
     /// The runs that ended in the last seven days, the newest first.
     pub done: Vec<RunRow>,
+    /// The schedule triggers of every Orb, by next time.
+    pub scheduled: Vec<plugin_host::AiScheduleRow>,
+    /// Up to three suggestions from `Orbs/Suggested.md`.
+    pub suggested: Vec<plugin_host::AiSuggestion>,
+    /// More suggestions exist than `suggested` shows.
+    pub suggested_more: bool,
+    /// Why the suggestions file can't be read, when it can't.
+    pub suggestion_problem: Option<String>,
+    /// Where Home's composer starts its next run.
+    pub composer_place: Location,
 }
 
 impl Ai {
@@ -115,13 +107,25 @@ impl Ai {
             }
         }
         let waiting = self.count_waiting(waiting_runs);
+        let (suggested, suggested_more, suggestion_problem) = self.home_suggestions();
+        let places = self
+            .known_places(false)
+            .into_iter()
+            .filter(|entry| entry.location.is_this_device())
+            .map(|entry| entry.location)
+            .collect();
         Ok(OrbsHome {
             first_run,
             needs_provider,
             waiting,
-            places: vec![Location::ThisDevice(platform)],
+            places,
             running,
             done,
+            scheduled: self.schedule_rows(),
+            suggested,
+            suggested_more,
+            suggestion_problem,
+            composer_place: self.composer_location(),
         })
     }
 
@@ -167,16 +171,19 @@ impl Ai {
             .runs
             .get(&record.id)
             .and_then(|run| run.step.clone());
-        let ours = match (&record.executor, here.as_str()) {
-            (None, _) => true,
-            (Some(executor), Some(here)) => executor == here,
-            (Some(_), None) => false,
-        };
         let title = record
             .title
             .clone()
             .filter(|title| !title.trim().is_empty())
             .unwrap_or_else(|| titles.of(record));
+        let location = self.run_location(&record.id).or_else(|| {
+            let ours = match (&record.executor, here.as_str()) {
+                (None, _) => true,
+                (Some(executor), Some(here)) => executor == here,
+                (Some(_), None) => false,
+            };
+            ours.then_some(Location::ThisDevice(platform))
+        });
         RunRow {
             id: record.id.clone(),
             orb: record.orb_id.clone(),
@@ -185,10 +192,12 @@ impl Ai {
             status: record.status,
             quiet: record.quiet,
             step: step.filter(|_| record.status == RunStatus::Running),
-            location: ours.then_some(Location::ThisDevice(platform)),
+            location,
             started: record.started.clone().unwrap_or_default(),
             finished: record.finished.clone(),
             changed_files: changed_files(record),
+            sources: sources_count(self.engine().ok().as_deref(), record),
+            duration: run_duration(record),
             undone: record.undo == Some(orb::UndoState::Undone),
         }
     }
@@ -252,7 +261,7 @@ impl Ai {
 
     /// The provider the default Orb asks: the one it names while you
     /// still have it, or your first.
-    fn default_provider(&self) -> Result<String, ServiceError> {
+    pub(super) fn default_provider(&self) -> Result<String, ServiceError> {
         let providers = self.providers()?;
         let named = lock(&self.default_orb).current().provider.clone();
         named
@@ -272,7 +281,7 @@ impl Ai {
 
 /// How many files the run `record` created, edited or deleted, as its
 /// activity log lists them, each file once.
-fn changed_files(record: &OrbRun) -> u32 {
+pub(super) fn changed_files(record: &OrbRun) -> u32 {
     let log = workspace_format::run_log::RunLog::parse(&record.log);
     let files: std::collections::HashSet<&str> =
         log.changes().map(|change| change.path.as_str()).collect();
@@ -320,25 +329,42 @@ impl Titles {
 }
 
 /// `home` as the `ai` interface carries it.
-pub(super) fn public_home(home: OrbsHome) -> AiOrbsHome {
+pub(super) fn public_home(home: OrbsHome, platform: Platform) -> AiOrbsHome {
     AiOrbsHome {
         first_run: home.first_run,
         needs_provider: home.needs_provider,
         waiting: home.waiting,
-        places: home.places.iter().map(public_place).collect(),
-        running: home.running.iter().map(public_row).collect(),
-        done: home.done.iter().map(public_row).collect(),
+        places: home
+            .places
+            .iter()
+            .map(|location| public_place(location, platform))
+            .collect(),
+        running: home
+            .running
+            .iter()
+            .map(|row| public_row(row, platform))
+            .collect(),
+        done: home
+            .done
+            .iter()
+            .map(|row| public_row(row, platform))
+            .collect(),
+        scheduled: home.scheduled,
+        suggested: home.suggested,
+        suggested_more: home.suggested_more,
+        suggestion_problem: home.suggestion_problem,
+        composer_place: public_place(&home.composer_place, platform),
     }
 }
 
-fn public_place(location: &Location) -> AiPlace {
+pub(super) fn public_place(location: &Location, platform: Platform) -> AiPlace {
     AiPlace {
-        id: location.id().to_owned(),
-        name: location.name().to_owned(),
+        id: location.id(),
+        name: location.name(platform),
     }
 }
 
-fn public_row(row: &RunRow) -> AiRunRow {
+fn public_row(row: &RunRow, platform: Platform) -> AiRunRow {
     AiRunRow {
         id: row.id.clone(),
         orb: row.orb.clone(),
@@ -359,9 +385,88 @@ fn public_row(row: &RunRow) -> AiRunRow {
             copy::run_status(row.status, row.quiet).to_owned()
         },
         step: row.step.clone(),
-        place: row.location.as_ref().map(public_place),
+        place: row
+            .location
+            .as_ref()
+            .map(|location| public_place(location, platform)),
         started: row.started.clone(),
         finished: row.finished.clone(),
         changed_files: if row.undone { 0 } else { row.changed_files },
+        sources: row.sources,
+        duration: row.duration.clone(),
     }
+}
+
+/// How long `record` worked, as `42 s`, `14 min` or `1 h 5 min`.
+pub(super) fn run_duration(record: &OrbRun) -> String {
+    if record.seconds > 0 {
+        return copy::duration(record.seconds);
+    }
+    let started = record
+        .started
+        .as_deref()
+        .and_then(|started| started.parse::<jiff::Timestamp>().ok());
+    let finished = record
+        .finished
+        .as_deref()
+        .and_then(|finished| finished.parse::<jiff::Timestamp>().ok());
+    let seconds = match (started, finished) {
+        (Some(started), Some(finished)) => {
+            u64::try_from(finished.duration_since(started).as_secs().max(0)).unwrap_or(0)
+        }
+        _ => 0,
+    };
+    copy::duration(seconds)
+}
+
+/// How many pages the run `record` searched or read, from its chat's
+/// messages.
+pub(super) fn sources_count(engine: Option<&WorkspaceEngine>, record: &OrbRun) -> u32 {
+    let Some(engine) = engine else {
+        return 0;
+    };
+    let Ok(read) = engine.read_chat(&record.chat_id) else {
+        return 0;
+    };
+    let mut urls: Vec<String> = Vec::new();
+    for message in read
+        .messages
+        .iter()
+        .filter(|message| message.run_id == record.id)
+    {
+        if message.kind != local_core::ChatMessageKind::ToolResult {
+            continue;
+        }
+        let Some(tool) = message.tool_name.as_deref() else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&message.content) else {
+            continue;
+        };
+        if matches!(tool, "noura__web_search" | "web_search") {
+            for found in value
+                .get("results")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                if let Some(url) = found.get("url").and_then(serde_json::Value::as_str) {
+                    let key = url.trim_end_matches('/').to_owned();
+                    if !urls.contains(&key) {
+                        urls.push(key);
+                    }
+                }
+            }
+        } else if matches!(
+            tool,
+            "noura__web_fetch" | "web_fetch" | "noura__browser_open"
+        ) && let Some(url) = value.get("url").and_then(serde_json::Value::as_str)
+        {
+            let key = url.trim_end_matches('/').to_owned();
+            if !urls.contains(&key) {
+                urls.push(key);
+            }
+        }
+    }
+    u32::try_from(urls.len()).unwrap_or(u32::MAX)
 }

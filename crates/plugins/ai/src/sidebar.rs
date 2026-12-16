@@ -81,6 +81,7 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
                     state.orb = Some(orb.id);
                     state.notice = None;
                     state.sidebar_notice = None;
+                    state.run = None;
                     // A new Orb's model and effort wait in its panel.
                     state.panel = true;
                 }
@@ -92,6 +93,7 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
             state.home = true;
             state.home_notice = None;
             state.renaming = None;
+            state.run = None;
         }
         Event::Selected(target) | Event::Activated(target) if target.node == ORBS => {
             state.home = false;
@@ -99,6 +101,7 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
             state.notice = None;
             state.panel_notice = None;
             state.renaming = None;
+            state.run = None;
         }
         _ => return false,
     }

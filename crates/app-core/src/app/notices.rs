@@ -156,7 +156,10 @@ impl App {
             .map(|row: &RunRow| TrayEntry {
                 id: format!("run:{}", row.id),
                 label: row.title.clone(),
-                detail: row.location.as_ref().map(|place| place.name().to_owned()),
+                detail: row
+                    .location
+                    .as_ref()
+                    .map(|place| place.name(self.system.platform())),
             })
             .collect();
         TrayMenu { waiting, running }

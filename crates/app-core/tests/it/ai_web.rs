@@ -295,7 +295,7 @@ fn a_scripted_search_gets_titles_addresses_and_snippets_and_the_chat_records_eac
         "{lines:?}"
     );
     assert!(
-        lines.contains(&"Read https://garden.example.com/tomatoes".to_owned()),
+        lines.contains(&"Opened garden.example.com/tomatoes".to_owned()),
         "{lines:?}"
     );
     let answer = lines

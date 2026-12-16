@@ -61,7 +61,13 @@ impl WorkspaceEngine {
         target: &str,
         operation: &'static str,
     ) -> Result<(String, PathBuf, std::fs::Metadata)> {
-        let relative_path = resolve_markdown_target(source_relative_path, target, false)?;
+        let relative_path =
+            resolve_markdown_target_with(source_relative_path, target, false, |part| {
+                let canonical = self
+                    .sync_canonical_path(part)
+                    .unwrap_or_else(|| part.to_owned());
+                self.sync_local_path(&canonical)
+            })?;
         if relative_path.to_ascii_lowercase().ends_with(".md") {
             return Err(CoreError::validation(
                 "invalid_asset_path",
@@ -412,7 +418,8 @@ impl WorkspaceEngine {
             ));
         }
         let relative = format!("{}/{name}", workspace_format::skill::SKILLS_FOLDER);
-        let root = resolve_for_write(&self.root, &relative, operation)?;
+        let local_relative = self.sync_local_path(&relative);
+        let root = resolve_for_write(&self.root, &local_relative, operation)?;
         let too_large = || {
             CoreError::validation(
                 "skill_too_large",
@@ -439,13 +446,16 @@ impl WorkspaceEngine {
                         operation,
                     ));
                 };
+                let canonical_name = self
+                    .sync_canonical_path(&file_name)
+                    .unwrap_or_else(|| file_name.clone());
                 if matches!(
-                    file_name.as_str(),
+                    canonical_name.as_str(),
                     ".DS_Store" | "Thumbs.db" | "desktop.ini"
                 ) {
                     continue;
                 }
-                let path = format!("{prefix}{file_name}");
+                let path = format!("{prefix}{canonical_name}");
                 if kind.is_symlink() {
                     return Err(CoreError::validation(
                         "symlink_escape",

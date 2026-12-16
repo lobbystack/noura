@@ -128,7 +128,7 @@ fn sync_lists_and_writes_the_settings_folder_and_nothing_else_under_noura() {
         ".noura/settings/../workspace.yaml",
         ".noura/settings/old/tasks.yaml",
         ".noura/settings/.hidden",
-        ".noura/settings/a\\..\\..\\escape",
+        ".noura/settings/.",
     ] {
         assert!(
             engine

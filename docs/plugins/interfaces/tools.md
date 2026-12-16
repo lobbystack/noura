@@ -21,7 +21,15 @@ Each tool's `effect` decides when a run asks you before it calls the tool. Noura
 
 Use `change` for a tool that only changes the workspace through [`objects`](objects.md), since a run's undo can take those changes back. Use `external` for a tool that sends something past the workspace, such as a message, or does something a run's undo can't take back. Use `spend` for a tool that may charge a card or an account. An Orb with Full access runs every call without asking, except a `spend` call, which still asks.
 
-The words on an approval come from Noura, never from the model: "Use File count: count_files" for a tool that asks.
+The words on an approval come from Noura, never from the model: the manifest's `ask` words when the tool has them, or "Use File count: count_files" without them.
+
+## Words Noura shows
+
+A `tools` capability may give each of its tools `ask`, `doing` and `done` words in the manifest, as `words = { send_email = { ask = "Send an email to {to}", doing = "Sending an email", done = "Sent an email" } }` under that capability.
+
+Each word is 1 to 60 characters on one line. Placeholders such as `{to}` fill from the call's top-level string arguments; a word whose placeholder is missing, or a tool without words, falls back to Noura's own words. A manifest with a word longer than 60 characters, a newline in a word, a tool name the tools don't have, or words on a capability other than `tools` is refused when the plugin installs.
+
+Noura uses the same words on every surface: the approval sheet's action ("Send an email to anna@acme.co"), an Orb's chat rows and run steps ("Sending an email" while it runs, "Sent an email" once it ends), and Orbs Home's running rows. Without `doing` and `done`, Noura says "Using Mail: send email" and "Used Mail: send email". `ask` names the approval's action ("Send an email to anna@acme.co"), or "Use Mail: send email" without it.
 
 ## Read-only tools
 

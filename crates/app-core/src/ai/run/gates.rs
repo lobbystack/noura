@@ -1146,7 +1146,11 @@ impl Ai {
                 .or_else(|| command.map(|command| format!("Run {command}")))
                 .or(browsing)
                 .or_else(|| {
-                    approvals::first_party_ask(&target.plugin, &target.tool).map(str::to_owned)
+                    target
+                        .words
+                        .as_ref()
+                        .and_then(|words| words.ask.as_deref())
+                        .and_then(|ask| crate::ai::copy::fill(ask, &call.arguments))
                 }),
         };
         let holds = policy.orb.is_some()

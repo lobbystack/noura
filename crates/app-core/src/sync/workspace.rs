@@ -5481,7 +5481,7 @@ impl WorkspaceSync {
                 .filter(|local| local.revision == *revision)
                 .find_map(|local| {
                     let copy = downloads.join(format!("{}.copy", revision.to_hex()));
-                    copy_checked(&self.engine.root().join(&local.path), &copy, revision)
+                    copy_checked(&self.engine.sync_local_join(&local.path), &copy, revision)
                         .then_some(copy)
                 });
             let path = match lent {
@@ -5634,7 +5634,7 @@ impl WorkspaceSync {
     /// Markdown or fits inline, else only its revision, hashed as it
     /// streams.
     fn found_on_disk(&self, path: &str) -> Result<Found, SyncError> {
-        let (size, modified_ns, file_id) = stat(self.engine.root(), path)
+        let (size, modified_ns, file_id) = stat(&self.engine, path)
             .ok_or_else(|| SyncError::Invalid("the file went away".into()))?;
         let (revision, bytes) = read_for_sync(&self.engine, path, size)
             .ok_or_else(|| SyncError::Invalid("the file went away".into()))?;
@@ -6014,8 +6014,8 @@ fn policy_changes(policy: &PolicyChain) -> Vec<Signed<sync_protocol::records::Po
 
 /// A file's size, modification time and file ID, as the listing reports
 /// them.
-fn stat(root: &Path, path: &str) -> Option<(u64, i64, Option<u64>)> {
-    let metadata = std::fs::symlink_metadata(root.join(path)).ok()?;
+fn stat(engine: &WorkspaceEngine, path: &str) -> Option<(u64, i64, Option<u64>)> {
+    let metadata = std::fs::symlink_metadata(engine.sync_local_join(path)).ok()?;
     let modified = metadata
         .modified()
         .ok()

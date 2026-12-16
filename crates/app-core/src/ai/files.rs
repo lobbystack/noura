@@ -280,11 +280,35 @@ pub(super) fn call(
             details: json!({ "reason": "outside_writes" }),
         };
     }
-    let known = known_revision(messages, &path);
+    // The Default Orb writes `Orbs/Suggested.md` whole, with the hidden
+    // titles it read itself: its base is the file as it stands now, so an
+    // edit from another app between this read and the write still fails.
+    let known = known_revision(messages, &path).or_else(|| {
+        (path == workspace_format::suggestions::SUGGESTED_PATH)
+            .then(|| {
+                engine
+                    .read_raw_markdown(&path)
+                    .ok()
+                    .map(|read| read.revision)
+            })
+            .flatten()
+    });
     let written = match tool {
         WRITE => {
             let Some(content) = arguments.get("content").and_then(Value::as_str) else {
                 return failed(tools::TOOL_FAILED, "Give the file's content.");
+            };
+            let owned;
+            let content = if path == workspace_format::suggestions::SUGGESTED_PATH {
+                match super::suggestions::canonical_content(content) {
+                    Ok(canonical) => {
+                        owned = canonical;
+                        owned.as_str()
+                    }
+                    Err(problem) => return failed(tools::TOOL_FAILED, &problem),
+                }
+            } else {
+                content
             };
             engine.write_text_checked(&path, content, known.as_deref())
         }

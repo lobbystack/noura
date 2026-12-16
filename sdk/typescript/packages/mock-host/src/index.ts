@@ -79,6 +79,8 @@ export interface Provider {
 /** Something the plugin asked Noura to show. */
 export type Opening =
 	| { kind: 'object'; id: string; placement: 'preview' | 'new-tab' }
+	| { kind: 'path'; path: string; placement: 'preview' | 'new-tab' }
+	| { kind: 'url'; url: string }
 	| { kind: 'page'; page: string }
 	| { kind: 'settings'; section: 'plugins' | 'ai' | 'sync' | 'speech' }
 	| { kind: 'trash'; id: string };
@@ -776,6 +778,14 @@ export class MockHost {
 					navigation();
 					this.openings.push({ kind: 'object', id, placement });
 				},
+				openPath: (path: string, placement: 'preview' | 'new-tab') => {
+					navigation();
+					this.openings.push({ kind: 'path', path, placement });
+				},
+				openUrl: (url: string) => {
+					navigation();
+					this.openings.push({ kind: 'url', url });
+				},
 				openPage: (page: string) => {
 					navigation();
 					this.openings.push({ kind: 'page', page });
@@ -979,16 +989,61 @@ export class MockHost {
 					ai();
 				},
 				reviewOrb: (id: string) => (ai(), notFound(id)),
+				readRunView: (id: string) => (ai(), notFound(id)),
+				suggestions: () => {
+					ai();
+					return [];
+				},
+				startSuggestion: (id: string) => (ai(), notFound(id)),
+				hideSuggestion: (id: string) => (ai(), notFound(id)),
+				createOrbFromRequest: () => {
+					ai();
+					throw { tag: 'failed', val: 'The mock host keeps no Orbs.' };
+				},
+				suggestionsDue: () => {
+					ai();
+				},
+				toolAsk: (name: string, _args: string) => {
+					ai();
+					const [plugin = '', tool] = name.split('__');
+					if (!tool) {
+						return name;
+					}
+					const label = tool.replace(/[_-]/g, ' ');
+					if (plugin === 'noura') {
+						return `Searched ${label}`;
+					}
+					const titled = plugin.charAt(0).toUpperCase() + plugin.slice(1);
+					return `Use ${titled}: ${label}`;
+				},
+				toolStep: (name: string, _args: string, _output: string | undefined, done: boolean) => {
+					ai();
+					const [plugin = '', tool] = name.split('__');
+					if (!tool) {
+						return name;
+					}
+					const label = tool.replace(/[_-]/g, ' ');
+					if (plugin === 'noura') {
+						return done ? `Used ${label}` : `Using ${label}`;
+					}
+					const titled = plugin.charAt(0).toUpperCase() + plugin.slice(1);
+					return done ? `Used ${titled}: ${label}` : `Using ${titled}: ${label}`;
+				},
 				// Home lists no rows: a run here never moves past its start.
 				home: () => {
 					ai();
+					const place = { id: THIS_DEVICE, name: 'This computer' };
 					return {
 						firstRun: this.runs.size === 0,
 						needsProvider: providers().length === 0,
 						waiting: 0,
-						places: [{ id: THIS_DEVICE, name: 'This computer' }],
+						places: [place],
+						composerPlace: place,
 						running: [],
 						done: [],
+						scheduled: [],
+						suggested: [],
+						suggestedMore: false,
 					};
 				},
 				// A run of the default Orb starts a plain chat, as `send` to a

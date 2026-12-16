@@ -1180,6 +1180,9 @@ fn has_scheme(path: &str) -> bool {
     let Some(colon) = path.find(':') else {
         return false;
     };
+    if !path[colon..].starts_with("://") {
+        return false;
+    }
     let scheme = &path[..colon];
     scheme
         .chars()

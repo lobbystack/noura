@@ -104,15 +104,18 @@ pub use ai::skills::SkillRow;
 pub use ai::waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind};
 pub use ai::{
     AiCatalogModel, AiCatalogProvider, AiProviderChoice, AiProviderInput, AiProviderModel,
-    AiProviderRow, AiQuestion, AiToolDetail, AiToolPrompt, DEFAULT_CONTEXT_WINDOW, NEW_CHAT_TITLE,
-    OrbsHome, RunLocation, RunRow, WebSearchRow, ai_provider_catalog,
+    AiProviderRow, AiQuestion, AiToolDetail, AiToolPrompt, ChangeKindView, DEFAULT_CONTEXT_WINDOW,
+    FileChange, MoveFacts, MoveMenu, NEW_CHAT_TITLE, OrbsHome, PlaceUnavailable, PlanItemView,
+    PlanState, RunAuthor, RunLocation, RunMessage, RunPlace, RunRow, RunSource, RunStep,
+    RunStepState, RunView, ScheduleRow, StuckReason, Suggestion, ThreadItem, WebSearchRow,
+    ai_provider_catalog,
     chatgpt::{CHATGPT_PLANS_NEEDED, CHATGPT_USAGE_URL, ChatGptStatus},
-    copy::{short_title, shorten},
+    copy::{PluginWords, StepIcon, short_title, shorten},
     run::budgets::AiWaitingRun,
 };
 #[cfg(feature = "test-hooks")]
-pub use ai::{AiRunStop, AiToolGate, estimate_tokens, trigger_run_id};
-pub use ai::{LeaseError, LeaseSite, LeaseTransport};
+pub use ai::{AiRunStop, AiToolGate, TestPlace, estimate_tokens, trigger_run_id};
+pub use ai::{LeaseError, LeaseSite, LeaseTransport, copy, step_detail};
 pub use app::{
     App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, LinkedNote, Notice,
     NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus, PluginPlace, Question,
