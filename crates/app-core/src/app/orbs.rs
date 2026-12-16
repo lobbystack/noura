@@ -105,6 +105,25 @@ impl App {
             .set_lease_sites(std::sync::Arc::new(move || site.clone()));
     }
 
+    /// Attempt the driver's checkpoint of `run` at `step` now, for a test
+    /// of the lease fence.
+    #[cfg(feature = "test-hooks")]
+    pub fn checkpoint_run_at(&mut self, run: &str, step: u32) -> Result<(), AppError> {
+        let engine = self
+            .workspace_engine()
+            .ok_or_else(|| AppError::new("no_workspace", "No workspace is open."))?;
+        self.session
+            .ai
+            .checkpoint(run, &engine, step, None)
+            .map_err(|error| AppError::new(&error.code, error.message))
+    }
+
+    /// The lease epoch this device holds for `run`, for a test.
+    #[cfg(feature = "test-hooks")]
+    pub fn lease_epoch(&self, run: &str) -> Option<u64> {
+        self.session.ai.lease_epoch(run)
+    }
+
     /// Wait `wait`, not 5 seconds, for each rank among an Orb's executors
     /// before taking a trigger's run.
     #[cfg(feature = "test-hooks")]
@@ -117,6 +136,41 @@ impl App {
     #[cfg(feature = "test-hooks")]
     pub fn lease_problems(&self) -> Vec<&'static str> {
         self.session.ai.lease_problems()
+    }
+
+    /// The last live machine state of `run`, for the fencing test.
+    #[cfg(feature = "test-hooks")]
+    pub fn live_run_state(&self, run: &str) -> Option<crate::RunState> {
+        self.session.ai.live_run_state(run)
+    }
+
+    /// Prepare `run` from its files as another engine that synced them
+    /// would, and return the state `RunState::resumed` builds, advanced
+    /// through `Start`.
+    #[cfg(feature = "test-hooks")]
+    pub fn resumed_run_state(&mut self, run: &str) -> Result<crate::RunState, AppError> {
+        let engine = self
+            .workspace_engine()
+            .ok_or_else(|| AppError::new("no_workspace", "No workspace is open."))?;
+        let object = engine
+            .read_object(run)
+            .map_err(|error| AppError::new(&error.code, error.message))?;
+        let record = workspace_format::orb::read_orb_run(&object)
+            .map_err(|error| AppError::new("invalid_run", error.to_string()))?;
+        let messages = engine
+            .read_chat(&record.chat_id)
+            .map_err(|error| AppError::new(&error.code, error.message))?
+            .messages;
+        if !self.session.ai.holds_run_for_test(run) {
+            self.session
+                .ai
+                .restore_run_for_test(crate::ai::orbs::ORB_PLUGIN, &engine, &record)
+                .map_err(orb_error)?;
+        }
+        self.session
+            .ai
+            .resumed_state_for_test(&engine, &record, &messages)
+            .map_err(orb_error)
     }
 
     /// Hand the run `run`'s lease to the device `to`, as moving the run

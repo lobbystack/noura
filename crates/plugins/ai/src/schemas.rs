@@ -32,7 +32,8 @@ pub(crate) const CHAT_MESSAGE_SCHEMA: &str = r#"{"properties":[
   {"name":"tool_call_id","kind":"string","nullable":true},
   {"name":"tool_name","kind":"string","nullable":true},
   {"name":"error_code","kind":"string","nullable":true},
-  {"name":"summarizes_through_message_id","kind":{"id":"chat-message"},"nullable":true}
+  {"name":"summarizes_through_message_id","kind":{"id":"chat-message"},"nullable":true},
+  {"name":"epoch","kind":"number","nullable":true}
 ]}"#;
 
 /// An Orb's own file.
@@ -77,6 +78,15 @@ pub(crate) const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"resumed","kind":"number","default":0},
   {"name":"step","kind":"number","default":0},
   {"name":"executor","kind":"string","nullable":true},
+  {"name":"epoch","kind":"number","default":0},
+  {"name":"step_epochs","kind":{"list":"number"},"default":[]},
+  {"name":"manifest_version","kind":"number","nullable":true},
+  {"name":"toolchains","kind":{"list":"string"},"default":[]},
+  {"name":"programs","kind":{"list":"string"},"default":[]},
+  {"name":"rebuildable","kind":{"list":"string"},"default":[]},
+  {"name":"base_archive","kind":"string","nullable":true},
+  {"name":"delta_archive","kind":"string","nullable":true},
+  {"name":"browser_state","kind":"string","nullable":true},
   {"name":"budgets","kind":"number","default":1},
   {"name":"limit","kind":{"enum":["rounds","time","tokens","money","denials","question"]},"nullable":true},
   {"name":"input_tokens","kind":"number","default":0},

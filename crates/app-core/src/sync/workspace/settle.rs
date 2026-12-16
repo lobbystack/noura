@@ -154,6 +154,9 @@ impl WorkspaceSync {
         if branches.is_empty() {
             return Ok(());
         }
+        if branches.len() > 1 && self.resolve_higher_epoch(&rid, &branches, contents)? {
+            return Ok(());
+        }
         // A held version stays in its file until you choose (§15), and an
         // edit that waits in the outbox until the server takes it, as a
         // conflict branch if it must be.
@@ -268,6 +271,83 @@ impl WorkspaceSync {
                 _ => true,
             },
         }
+    }
+
+    /// When every branch is a valid `orb-run` record and one carries the
+    /// highest lease epoch alone, keeps that version without asking and
+    /// moves each other branch to review as a stale step. Returns whether
+    /// it resolved the conflict.
+    fn resolve_higher_epoch(
+        &mut self,
+        rid: &Id,
+        branches: &[super::Branch],
+        contents: &Bodies,
+    ) -> Result<bool, SyncError> {
+        let mut found: Vec<(OpKey, u64, String, Body, Digest)> = Vec::new();
+        for branch in branches {
+            let Some(path) = branch.path.as_deref() else {
+                return Ok(false);
+            };
+            let Ok(body) = self.content_body(rid, &branch.key, contents) else {
+                return Ok(false);
+            };
+            let bytes = match &body {
+                Body::Bytes(bytes) => bytes.clone(),
+                Body::File(file) => match std::fs::read(file) {
+                    Ok(bytes) => bytes,
+                    Err(_) => return Ok(false),
+                },
+            };
+            let workspace_format::ParsedMarkdown::Managed(object) =
+                workspace_format::parse_markdown(path, &bytes)
+            else {
+                return Ok(false);
+            };
+            if object.object_type != workspace_format::orb::ORB_RUN_TYPE {
+                return Ok(false);
+            }
+            let Ok(run) = workspace_format::orb::read_orb_run(&object) else {
+                return Ok(false);
+            };
+            let revision = self.state.objects[rid]
+                .states
+                .get(&branch.key)
+                .and_then(|state| state.content.as_ref())
+                .map(|content| content.revision)
+                .unwrap_or_else(|| sync_protocol::crypto::hash(&bytes));
+            found.push((branch.key, run.epoch, path.to_owned(), body, revision));
+        }
+        let Some(max) = found.iter().map(|(_, epoch, ..)| *epoch).max() else {
+            return Ok(false);
+        };
+        let mut highest = found.iter().filter(|(_, epoch, ..)| *epoch == max);
+        if highest.next().is_none() {
+            return Ok(false);
+        }
+        if highest.next().is_some() {
+            // Two holders wrote the same epoch: the server misbehaved, and
+            // the normal conflict path asks instead of guessing.
+            return Ok(false);
+        }
+        if found.iter().all(|(_, epoch, ..)| *epoch == max) {
+            return Ok(false);
+        }
+        for (key, epoch, ..) in &found {
+            if *epoch < max {
+                self.keep_for_review_copy(rid, key, contents, true)?;
+            }
+        }
+        let (_, _, path, body, revision) = found
+            .into_iter()
+            .find(|(_, epoch, ..)| *epoch == max)
+            .expect("a highest epoch");
+        self.place(rid, &path, &body, revision)?;
+        let found_on_disk = self.found_on_disk(&path)?;
+        let view: BTreeSet<OpKey> = self.live_states(rid).into_iter().collect();
+        let covers = self.covers_of(rid, &view);
+        self.sign_file(*rid, &found_on_disk, covers)?;
+        self.save()?;
+        Ok(true)
     }
 
     /// Writes the state at `target` to disk when the file doesn't hold
@@ -509,6 +589,18 @@ impl WorkspaceSync {
         key: &OpKey,
         contents: &Bodies,
     ) -> Result<(), SyncError> {
+        self.keep_for_review_copy(rid, key, contents, false)
+    }
+
+    /// [`Self::keep_for_review`], keeping a copy even when the file on disk
+    /// holds the version, as before the higher epoch replaces it.
+    fn keep_for_review_copy(
+        &mut self,
+        rid: &Id,
+        key: &OpKey,
+        contents: &Bodies,
+        force: bool,
+    ) -> Result<(), SyncError> {
         let object = &self.state.objects[rid];
         let Some(content) = object.states.get(key).and_then(|s| s.content.clone()) else {
             return Ok(());
@@ -520,7 +612,7 @@ impl WorkspaceSync {
             .local
             .as_ref()
             .is_some_and(|l| l.path == content.path && l.revision == content.revision);
-        if on_disk {
+        if on_disk && !force {
             return Ok(());
         }
         let Ok(body) = self.content_body(rid, key, contents) else {

@@ -106,6 +106,8 @@ pub(super) struct ToolEntry {
     pub(super) read_only: bool,
     /// What it says it does beyond answering.
     pub(super) effect: Option<plugin_host::ToolEffect>,
+    /// Whether it performs its effect once per idempotency key.
+    pub(super) idempotency: Option<plugin_host::ToolIdempotency>,
 }
 
 /// What a plugin registered under its registration capabilities.
@@ -454,6 +456,7 @@ fn register(plugin: &RunningPlugin) -> Registrations {
                 Ok(validator) => Some(ToolEntry {
                     read_only: read_only.contains(&tool.name),
                     effect: tool.effect,
+                    idempotency: tool.idempotency,
                     name: tool.name,
                     description: tool.description,
                     input_schema: tool.input_schema,

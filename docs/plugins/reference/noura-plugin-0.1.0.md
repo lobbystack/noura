@@ -1717,6 +1717,10 @@ What a run view shows: the run bar, its Thread and its panel.
 - <a id="run_view.kept"></a>`kept`: list<`string`>
   <p>The files Undo run left as they were, by path.
 
+- <a id="run_view.stale_messages"></a>`stale-messages`: list<[`run-message`](#run_message)>
+  <p>Messages of epochs the run record doesn't list: stale messages from
+  another device, which the UI folds into one line.
+
 
 #### <a id="orbs_home"></a>`record orbs-home`
 
@@ -4609,6 +4613,20 @@ What a tool does beyond answering.
   subscription. It asks even when the Orb has Full access.
 
 
+#### <a id="idempotency"></a>`enum idempotency`
+
+Whether a tool can run more than once for one call with one effect.
+
+##### Enum Cases
+
+- <a id="idempotency.none"></a>`none`
+  <p>It can't: running it again may repeat its effect.
+
+- <a id="idempotency.key"></a>`key`
+  <p>It receives each call's idempotency key and performs the effect once
+  per key.
+
+
 #### <a id="tool"></a>`record tool`
 
 
@@ -4631,6 +4649,10 @@ What a tool does beyond answering.
   <p>What the tool does beyond answering. A tool without one counts as
   `external`.
 
+- <a id="tool.idempotency"></a>`idempotency`: option<[`idempotency`](#idempotency)>
+  <p>Whether the tool performs its effect once per idempotency key. A
+  tool without one counts as `none`.
+
 
 ----
 
@@ -4647,13 +4669,16 @@ The tools the plugin offers.
 #### <a id="call_tool"></a>`call-tool: func`
 
 Run the tool `name` with arguments, as JSON text, that matched its
-schema. The answer, or a message that says why the tool failed, goes
-back to the assistant.
+schema, and the call's idempotency `key` when the tool declares
+`idempotency: key`. The answer, or a message that says why the tool
+failed, goes back to the assistant. A keyed tool performs the effect
+once per key and answers a repeated key as it answered the first.
 
 ##### Params
 
 - <a id="call_tool.name"></a>`name`: `string`
 - <a id="call_tool.arguments"></a>`arguments`: `string`
+- <a id="call_tool.key"></a>`key`: option<`string`>
 
 ##### Return values
 

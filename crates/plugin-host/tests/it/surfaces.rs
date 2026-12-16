@@ -117,7 +117,10 @@ fn without_its_capability_a_plugin_registers_nothing_there() {
         Some(denied("settings"))
     );
     assert_eq!(plugin.tools().err(), Some(denied("tools")));
-    assert_eq!(plugin.call_tool("echo", "{}").err(), Some(denied("tools")));
+    assert_eq!(
+        plugin.call_tool("echo", "{}", None).err(),
+        Some(denied("tools"))
+    );
     // None of these were failures of the plugin.
     assert_eq!(plugin.health().recent_failures, 0);
 }
@@ -185,11 +188,11 @@ fn commands_and_tools_run_in_the_plugin() {
 
     assert_eq!(plugin.run_command("say-hello", ""), Ok(Ok("hello".into())));
     assert_eq!(
-        plugin.call_tool("echo", r#"{"text":"hi"}"#),
+        plugin.call_tool("echo", r#"{"text":"hi"}"#, None),
         Ok(Ok(r#"{"text":"hi"}"#.into()))
     );
     assert_eq!(
-        plugin.call_tool("missing", "{}"),
+        plugin.call_tool("missing", "{}", None),
         Ok(Err("The probe has no tool missing.".into()))
     );
     assert_eq!(

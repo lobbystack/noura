@@ -268,6 +268,8 @@ struct Target {
     read_only: bool,
     /// What a plugin's tool says it does beyond answering.
     effect: Option<plugin_host::ToolEffect>,
+    /// Whether a plugin's tool performs its effect once per idempotency key.
+    idempotency: Option<plugin_host::ToolIdempotency>,
     /// The words the plugin's manifest gives its tool, when any.
     words: Option<plugin_host::ToolWord>,
     /// The hosts its plugin's network capability declares.
@@ -288,6 +290,10 @@ struct Record {
     settled: bool,
     /// What the run spent, as its machine last counted it.
     spent: run::machine::Spent,
+    /// The lease epoch the run is writing under.
+    epoch: u64,
+    /// The epoch that wrote each step, oldest first.
+    step_epochs: Vec<u64>,
 }
 
 /// A run: one message of yours and the answers and tool calls it led to,
@@ -376,6 +382,9 @@ struct Run {
     /// The sign-in or payment it waits for you to finish in its browser.
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     browser_wait: Option<browser::WaitState>,
+    /// The machine state after its latest event, for fencing tests.
+    #[cfg(feature = "test-hooks")]
+    live_machine: Option<run::machine::RunState>,
 }
 
 impl Run {
@@ -427,6 +436,8 @@ impl Run {
             stopping: false,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             browser_wait: None,
+            #[cfg(feature = "test-hooks")]
+            live_machine: None,
         }
     }
 
@@ -852,6 +863,26 @@ impl Ai {
     /// The plugins whose runs changed since the last call.
     pub(crate) fn take_redraws(&self) -> Vec<String> {
         std::mem::take(&mut *lock(&self.redraws))
+    }
+
+    /// The lease epoch the run `id` writes under.
+    pub(crate) fn run_epoch(&self, id: &str) -> u64 {
+        lock(&self.state)
+            .runs
+            .get(id)
+            .and_then(|run| run.record.as_ref())
+            .map_or(0, |record| record.epoch)
+    }
+
+    /// Set the run `id`'s epoch in memory before a fenced checkpoint writes it.
+    pub(crate) fn set_run_epoch(&self, id: &str, epoch: u64) {
+        if let Some(record) = lock(&self.state)
+            .runs
+            .get_mut(id)
+            .and_then(|run| run.record.as_mut())
+        {
+            record.epoch = epoch;
+        }
     }
 
     fn store(&self) -> Result<&AiFoundation, AppError> {
@@ -1655,7 +1686,15 @@ impl Ai {
             Some(run) => (run.chat.clone(), run.orb.is_none()),
             None => return,
         };
+        if !self.may_drive(id) {
+            lock(&self.state).runs.remove(id);
+            self.changed();
+            return;
+        }
+        let held = self.lease_epoch(id).unwrap_or(0);
+        self.set_run_epoch(id, held);
         let written = (|| {
+            self.checkpoint(id, engine, 0, None)?;
             let mut title = None;
             if let Ask::Message(message) = ask {
                 self.write_message(id, engine, &chat, &message)?;
@@ -1714,6 +1753,7 @@ impl Ai {
             chat_id: chat.to_owned(),
             run_id: id.to_owned(),
             content: message.to_owned(),
+            epoch: Some(self.run_epoch(id)),
             expected_chat_revision: revision,
         })?;
         if let Some(run) = lock(&self.state).runs.get_mut(id) {
@@ -1847,6 +1887,7 @@ impl Ai {
                 run_id: id.to_owned(),
                 summarizes_through_message_id: plan.through.clone(),
                 content: compact::summary_text(&summary),
+                epoch: Some(self.run_epoch(id)),
                 expected_chat_revision: read.chat.revision,
             });
             match appended {
@@ -2227,6 +2268,7 @@ fn write_result(
     content: &str,
     status: ChatMessageStatus,
     error_code: Option<String>,
+    epoch: u64,
 ) -> Result<(), CoreError> {
     let read = engine.read_chat(chat)?;
     engine.append_chat_tool_result(AppendChatToolResultInput {
@@ -2235,6 +2277,7 @@ fn write_result(
         tool_call_id: call.id.clone(),
         tool_name: call.name.clone(),
         content: content.to_owned(),
+        epoch: Some(epoch),
         expected_chat_revision: read.chat.revision,
     })?;
     let Some(message) = message else {
@@ -2296,6 +2339,8 @@ struct Answer {
     effort: Option<workspace_format::orb::Effort>,
     text: String,
     calls: Vec<AiToolCall>,
+    /// The lease epoch this answer and its calls are written under.
+    epoch: u64,
 }
 
 /// How a provider's answer ended.
@@ -2662,6 +2707,7 @@ fn answer_again(
         run_id: run.to_owned(),
         provider_id: answer.provider.clone(),
         model_id: answer.model.clone(),
+        epoch: Some(answer.epoch),
         expected_chat_revision: chat_revision.to_owned(),
     })?;
     engine.finish_chat_assistant(FinishChatAssistantInput {

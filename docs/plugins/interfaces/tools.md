@@ -5,7 +5,7 @@ The `tools` interface is what a plugin offers the AI assistants that reach Noura
 ## Functions
 
 - `tools()`: the tools the plugin offers. Each has a name of lowercase letters, digits, hyphens and underscores, unique within the plugin, a description for the assistant, a JSON Schema, as JSON text, that the arguments must match, and an optional `effect` that says what the tool does beyond answering.
-- `callTool(name, args)`: run a tool with arguments, as JSON text. Noura checks them against the tool's schema before the plugin sees them. Return the answer, or throw a string that says why the tool failed. Both go back to the assistant.
+- `callTool(name, args, key)`: run a tool with arguments, as JSON text, and the call's idempotency `key` when the tool declares `idempotency: 'key'`. Noura checks the arguments against the tool's schema before the plugin sees them. Return the answer, or throw a string that says why the tool failed. Both go back to the assistant.
 
 ## Say what each tool does
 
@@ -30,6 +30,14 @@ A `tools` capability may give each of its tools `ask`, `doing` and `done` words 
 Each word is 1 to 60 characters on one line. Placeholders such as `{to}` fill from the call's top-level string arguments; a word whose placeholder is missing, or a tool without words, falls back to Noura's own words. A manifest with a word longer than 60 characters, a newline in a word, a tool name the tools don't have, or words on a capability other than `tools` is refused when the plugin installs.
 
 Noura uses the same words on every surface: the approval sheet's action ("Send an email to anna@acme.co"), an Orb's chat rows and run steps ("Sending an email" while it runs, "Sent an email" once it ends), and Orbs Home's running rows. Without `doing` and `done`, Noura says "Using Mail: send email" and "Used Mail: send email". `ask` names the approval's action ("Send an email to anna@acme.co"), or "Use Mail: send email" without it.
+
+## Idempotency
+
+A tool that reaches outside the workspace declares `idempotency: 'key'` when its service or the tool itself can perform the effect once per key. Noura gives the tool each call's idempotency key, `BLAKE3(run ID, step, call ID)` as 64 hex digits, and the tool promises to perform the effect once for that key. A run that moves to another device after a keyed call started may run the call again with the same key; the effect still happens once.
+
+A tool declares its promise with `idempotency: 'key'` in its definition, beside `effect`, and keeps the effect once for each key it receives. `idempotency: 'none'`, or leaving it out, marks the tool unkeyed.
+
+The call passes the key to the service where it accepts one, such as an `Idempotency-Key` header, a message ID or a client request ID, and answers a repeated key with the first answer. Without `idempotency: 'key'`, or with `idempotency: 'none'`, Noura treats the tool as unkeyed: after a takeover, a call that started without a result tells the model "may have run", with the key, and asks again before running it.
 
 ## Read-only tools
 

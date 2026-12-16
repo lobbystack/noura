@@ -58,6 +58,7 @@ fn chats_are_canonical_revision_checked_and_rebuildable() {
 
     let user = engine
         .append_chat_user_message(AppendChatUserMessageInput {
+            epoch: None,
             chat_id: created.value.id.clone(),
             run_id: "run_release".into(),
             content: "What changed?".into(),
@@ -74,6 +75,7 @@ fn chats_are_canonical_revision_checked_and_rebuildable() {
 
     let assistant = engine
         .begin_chat_assistant(BeginChatAssistantInput {
+            epoch: None,
             chat_id: created.value.id.clone(),
             run_id: "run_release".into(),
             provider_id: "openai".into(),
@@ -97,6 +99,7 @@ fn chats_are_canonical_revision_checked_and_rebuildable() {
 
     let tool_call = engine
         .begin_chat_tool_call(BeginChatToolCallInput {
+            epoch: None,
             chat_id: created.value.id.clone(),
             run_id: "run_release".into(),
             tool_call_id: "call_release".into(),
@@ -120,6 +123,7 @@ fn chats_are_canonical_revision_checked_and_rebuildable() {
     let after_tool_call = engine.read_chat(&created.value.id).unwrap();
     engine
         .append_chat_tool_result(AppendChatToolResultInput {
+            epoch: None,
             chat_id: created.value.id.clone(),
             run_id: "run_release".into(),
             tool_call_id: "call_release".into(),
@@ -131,6 +135,7 @@ fn chats_are_canonical_revision_checked_and_rebuildable() {
     let after_tool_result = engine.read_chat(&created.value.id).unwrap();
     engine
         .append_chat_context_summary(AppendChatContextSummaryInput {
+            epoch: None,
             chat_id: created.value.id.clone(),
             run_id: "run_release".into(),
             content: "The release discussion is ready to continue.".into(),
@@ -150,6 +155,7 @@ fn chats_are_canonical_revision_checked_and_rebuildable() {
 
     let stale = engine
         .append_chat_user_message(AppendChatUserMessageInput {
+            epoch: None,
             chat_id: created.value.id.clone(),
             run_id: "run_release".into(),
             content: "stale".into(),
@@ -185,6 +191,7 @@ fn chat_mutation_intents_recover_each_write_failure_across_restart_and_rebuild()
         engine.fail_chat_mutation_write_for_testing(target, 1);
         let error = engine
             .append_chat_user_message(AppendChatUserMessageInput {
+                epoch: None,
                 chat_id: created.value.id.clone(),
                 run_id: "run_recovery".into(),
                 content: format!("recover after {target} write failure"),
@@ -225,6 +232,7 @@ fn chat_mutation_intents_recover_each_write_failure_across_restart_and_rebuild()
 
         let stale = reopened
             .append_chat_user_message(AppendChatUserMessageInput {
+                epoch: None,
                 chat_id: created.value.id.clone(),
                 run_id: "run_stale".into(),
                 content: "must not replay as a new message".into(),
@@ -248,6 +256,7 @@ fn a_chat_change_a_failed_write_cut_off_shows_on_the_read_that_completes_it() {
     engine.fail_chat_mutation_write_for_testing("chat", 1);
     let error = engine
         .append_chat_user_message(AppendChatUserMessageInput {
+            epoch: None,
             chat_id: created.value.id.clone(),
             run_id: "run_session".into(),
             content: "written before the chat file failed".into(),
@@ -392,6 +401,7 @@ fn chat_finishes_persist_terminal_statuses_and_partial_content() {
         .unwrap();
     let cancelled = engine
         .begin_chat_assistant(BeginChatAssistantInput {
+            epoch: None,
             chat_id: chat.value.id.clone(),
             run_id: "run_terminal".into(),
             provider_id: "openai".into(),
@@ -417,6 +427,7 @@ fn chat_finishes_persist_terminal_statuses_and_partial_content() {
 
     let invalid_cancelled = engine
         .begin_chat_assistant(BeginChatAssistantInput {
+            epoch: None,
             chat_id: chat.value.id.clone(),
             run_id: "run_terminal".into(),
             provider_id: "openai".into(),
@@ -441,6 +452,7 @@ fn chat_finishes_persist_terminal_statuses_and_partial_content() {
 
     let failed = engine
         .begin_chat_assistant(BeginChatAssistantInput {
+            epoch: None,
             chat_id: chat.value.id.clone(),
             run_id: "run_terminal".into(),
             provider_id: "openai".into(),
@@ -481,6 +493,7 @@ fn chat_finishes_persist_terminal_statuses_and_partial_content() {
 
     let tool_call = engine
         .begin_chat_tool_call(BeginChatToolCallInput {
+            epoch: None,
             chat_id: chat.value.id.clone(),
             run_id: "run_terminal".into(),
             tool_call_id: "call_terminal".into(),
@@ -533,6 +546,7 @@ fn chat_recovery_marks_interrupted_messages_and_retention_trashes_only_safe_dire
         .value;
     let pending = engine
         .begin_chat_assistant(BeginChatAssistantInput {
+            epoch: None,
             chat_id: chat.id.clone(),
             run_id: "run_recovery".into(),
             provider_id: "openai".into(),
@@ -602,6 +616,7 @@ fn chat_recovery_completes_tool_calls_with_matching_durable_results() {
         .unwrap();
     let tool_call = engine
         .begin_chat_tool_call(BeginChatToolCallInput {
+            epoch: None,
             chat_id: chat.value.id.clone(),
             run_id: "run_recovery".into(),
             tool_call_id: "call_recovery".into(),
@@ -613,6 +628,7 @@ fn chat_recovery_completes_tool_calls_with_matching_durable_results() {
     let after_call = engine.read_chat(&chat.value.id).unwrap();
     let tool_result = engine
         .append_chat_tool_result(AppendChatToolResultInput {
+            epoch: None,
             chat_id: chat.value.id.clone(),
             run_id: "run_recovery".into(),
             tool_call_id: "call_recovery".into(),
@@ -649,6 +665,7 @@ fn chat_recovery_interrupts_tool_calls_without_matching_durable_results() {
         .unwrap();
     let tool_call = engine
         .begin_chat_tool_call(BeginChatToolCallInput {
+            epoch: None,
             chat_id: chat.value.id.clone(),
             run_id: "run_recovery".into(),
             tool_call_id: "call_pending".into(),
@@ -660,6 +677,7 @@ fn chat_recovery_interrupts_tool_calls_without_matching_durable_results() {
     let after_call = engine.read_chat(&chat.value.id).unwrap();
     engine
         .append_chat_tool_result(AppendChatToolResultInput {
+            epoch: None,
             chat_id: chat.value.id.clone(),
             run_id: "run_other".into(),
             tool_call_id: "call_pending".into(),
@@ -696,6 +714,7 @@ fn chat_recovery_completes_a_tool_call_whose_result_the_index_has_not_seen() {
         .unwrap();
     let tool_call = engine
         .begin_chat_tool_call(BeginChatToolCallInput {
+            epoch: None,
             chat_id: chat.value.id.clone(),
             run_id: "run_recovery".into(),
             tool_call_id: "call_recovery".into(),
@@ -707,6 +726,7 @@ fn chat_recovery_completes_a_tool_call_whose_result_the_index_has_not_seen() {
     let after_call = engine.read_chat(&chat.value.id).unwrap();
     let tool_result = engine
         .append_chat_tool_result(AppendChatToolResultInput {
+            epoch: None,
             chat_id: chat.value.id.clone(),
             run_id: "run_recovery".into(),
             tool_call_id: "call_recovery".into(),
@@ -755,6 +775,7 @@ fn chat_recovery_interrupts_a_tool_call_whose_result_another_run_wrote() {
         .unwrap();
     let tool_call = engine
         .begin_chat_tool_call(BeginChatToolCallInput {
+            epoch: None,
             chat_id: chat.value.id.clone(),
             run_id: "run_recovery".into(),
             tool_call_id: "call_pending".into(),
@@ -767,6 +788,7 @@ fn chat_recovery_interrupts_a_tool_call_whose_result_another_run_wrote() {
     // The same call ID and tool name, from another run.
     engine
         .append_chat_tool_result(AppendChatToolResultInput {
+            epoch: None,
             chat_id: chat.value.id.clone(),
             run_id: "run_other".into(),
             tool_call_id: "call_pending".into(),
@@ -811,6 +833,7 @@ fn a_chat_message_the_index_missed_shows_on_the_next_read_once_the_index_takes_w
     // The message reaches its file though the index can't record it.
     let appended = engine
         .append_chat_user_message(AppendChatUserMessageInput {
+            epoch: None,
             chat_id: chat.value.id.clone(),
             run_id: "run_refused".into(),
             content: "Written past the index".into(),
@@ -1151,6 +1174,7 @@ fn chat_reads_sort_rfc3339_offsets_by_instant() {
 
     let first = engine
         .append_chat_user_message(AppendChatUserMessageInput {
+            epoch: None,
             chat_id: later_chat.id.clone(),
             run_id: "run_sort".into(),
             content: "First instant".into(),
@@ -1165,6 +1189,7 @@ fn chat_reads_sort_rfc3339_offsets_by_instant() {
     let after_first = engine.read_chat(&later_chat.id).unwrap();
     let second = engine
         .append_chat_user_message(AppendChatUserMessageInput {
+            epoch: None,
             chat_id: later_chat.id.clone(),
             run_id: "run_sort".into(),
             content: "Second instant".into(),
@@ -2651,6 +2676,7 @@ fn chat_message_mutations_return_the_next_chat_revision() {
     for content in ["one", "two", "three"] {
         let appended = engine
             .append_chat_user_message(AppendChatUserMessageInput {
+                epoch: None,
                 chat_id: chat.value.id.clone(),
                 expected_chat_revision: revision.clone(),
                 run_id: "run_chain".into(),
@@ -2666,6 +2692,7 @@ fn chat_message_mutations_return_the_next_chat_revision() {
     // Starting and finishing a reply chain the same way.
     let begun = engine
         .begin_chat_assistant(BeginChatAssistantInput {
+            epoch: None,
             chat_id: chat.value.id.clone(),
             run_id: "run_chain".into(),
             provider_id: "provider".into(),

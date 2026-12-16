@@ -244,8 +244,9 @@ impl RunningPlugin {
         &self,
         name: &str,
         arguments: &str,
+        key: Option<&str>,
     ) -> Result<Result<String, String>, PluginError> {
-        self.call(|instance| instance.call_tool(name, arguments))
+        self.call(|instance| instance.call_tool(name, arguments, key))
     }
 
     /// Ask the plugin for its object types and register each one in the

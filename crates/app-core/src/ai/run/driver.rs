@@ -57,6 +57,8 @@ struct CallInfo {
     message: Option<String>,
     target: Option<Target>,
     reach: Reach,
+    /// Its class is consequential.
+    consequential: bool,
     /// It waits for your answer before it runs.
     asks: bool,
     /// Its Orb waits for review, so it doesn't run.
@@ -173,6 +175,8 @@ impl Ai {
                         Value::String(RunStatus::Running.as_str().to_owned()),
                     ),
                     ("executor", self.executor_value()),
+                    ("epoch", Value::from(0)),
+                    ("step_epochs", Value::from(Vec::<u64>::new())),
                 ]),
             },
             &orb::orb_registry(),
@@ -311,6 +315,16 @@ impl Ai {
             self.changed();
             return;
         }
+        let held = self.lease_epoch(id).unwrap_or(0);
+        self.set_run_epoch(id, held);
+        if let Err(error) = self.checkpoint(id, engine, machine.step(), None) {
+            tracing::warn!(code = %error.code, "a run couldn't write its lease epoch");
+            if error.code == "lease_lost" {
+                lock(&self.state).runs.remove(id);
+                self.changed();
+                return;
+            }
+        }
         let mut events = VecDeque::from([Event::Start]);
         loop {
             let event = match events.pop_front() {
@@ -333,6 +347,10 @@ impl Ai {
             let (ticked, _) = machine::advance(machine, Event::Tick(self.clock(id)));
             let (next, effects) = machine::advance(ticked, event);
             machine = next;
+            #[cfg(feature = "test-hooks")]
+            if let Some(run) = lock(&self.state).runs.get_mut(id) {
+                run.live_machine = Some(machine.clone());
+            }
             self.note_spent(id, machine.spent());
             for effect in effects {
                 let counts = !matches!(effect, Effect::RunTool { .. });
@@ -511,12 +529,13 @@ impl Ai {
                 let info = local.calls.get(&call)?.clone();
                 let settled = match why {
                     Unrun::Missing => self.missing(&info.call.name),
+                    Unrun::MaybeRan => tools::Settled::MaybeRan(key.clone()),
                     why => unrun(why),
                 };
                 let _writing = lock(&local.writes);
                 // A call a quit left gets its line, by its key, settled.
-                let keyed = matches!(why, Unrun::Finished | Unrun::Interrupted)
-                    && info.reach == Reach::Changes;
+                let keyed = matches!(why, Unrun::Finished | Unrun::Interrupted | Unrun::MaybeRan)
+                    && matches!(info.reach, Reach::Changes | Reach::Keyed);
                 self.settle_call(
                     id,
                     engine,
@@ -539,12 +558,13 @@ impl Ai {
             }
             Effect::Release { step } => {
                 // The record stays running, at its step, for the device
-                // that takes the run up; this one lets it go.
-                self.drop_lease(id);
+                // that takes the run up; a device that still holds its
+                // lease writes the boundary checkpoint before letting it go.
                 let _writing = lock(&local.writes);
                 if let Err(error) = self.checkpoint(id, engine, step, None) {
                     tracing::warn!(code = %error.code, "a released run kept its old step");
                 }
+                self.drop_lease(id);
                 lock(&self.state).runs.remove(id);
                 self.changed();
                 None
@@ -561,9 +581,11 @@ impl Ai {
         Event::Failed(error_code(error))
     }
 
-    /// Write `step` to the run's record, with what the run spent: as its
-    /// machine counted it, plus `usage` the machine hasn't heard of yet.
-    fn checkpoint(
+    /// Write `step`, the epoch that wrote it and what the run spent to
+    /// the run's record. This is the driver's one checkpoint function: it
+    /// writes only while this device holds the run's lease at the record's
+    /// epoch, and refuses with `lease_lost` otherwise.
+    pub(crate) fn checkpoint(
         &self,
         id: &str,
         engine: &WorkspaceEngine,
@@ -573,28 +595,91 @@ impl Ai {
         let Some(hint) = self.record_path(id) else {
             return Ok(());
         };
-        let mut spent = lock(&self.state)
-            .runs
-            .get(id)
-            .and_then(|run| run.record.as_ref().map(|record| record.spent))
-            .unwrap_or_default();
+        let (recorded_epoch, mut spent, mut step_epochs) = {
+            let state = lock(&self.state);
+            match state.runs.get(id).and_then(|run| run.record.as_ref()) {
+                Some(record) => (record.epoch, record.spent, record.step_epochs.clone()),
+                None => (0, machine::Spent::default(), Vec::new()),
+            }
+        };
+        let epoch = self.fenced_epoch(id, recorded_epoch)?;
         if let Some(usage) = usage {
             spent.input_tokens += usage.input_tokens;
             spent.output_tokens += usage.output_tokens;
         }
-        let path = orbs::update_record(
-            engine,
-            id,
-            hint.as_deref(),
-            &[
+        if step > 0 {
+            let index = step as usize - 1;
+            if step_epochs.len() <= index {
+                step_epochs.resize(index + 1, 0);
+            }
+            if step_epochs[index] == 0 {
+                step_epochs[index] = epoch;
+            }
+        }
+        let calls = lock(&self.state)
+            .runs
+            .get(id)
+            .and_then(|run| run.record.as_ref())
+            .map_or(0, |record| record.tool_calls);
+        let written = engine.update_run_record(id, hint.as_deref(), |record| {
+            record.properties.extend(orbs::record_properties(&[
+                ("epoch", Value::from(epoch)),
+                (
+                    "step_epochs",
+                    Value::from(
+                        step_epochs
+                            .iter()
+                            .copied()
+                            .map(Value::from)
+                            .collect::<Vec<_>>(),
+                    ),
+                ),
                 ("step", Value::from(step)),
+                ("tool_calls", Value::from(calls)),
                 ("input_tokens", Value::from(spent.input_tokens)),
                 ("output_tokens", Value::from(spent.output_tokens)),
                 ("seconds", Value::from(spent.millis / 1000)),
-            ],
-        )?;
-        self.record_moved(id, path);
+            ]));
+        })?;
+        if let Some(record) = lock(&self.state)
+            .runs
+            .get_mut(id)
+            .and_then(|run| run.record.as_mut())
+        {
+            record.epoch = epoch;
+            record.steps = step;
+            record.step_epochs = step_epochs;
+            record.path = Some(written.relative_path.clone());
+        }
+        self.record_moved(id, written.relative_path);
         Ok(())
+    }
+
+    /// The epoch this device may write the run `id`'s record at, given the
+    /// epoch its record carries, or `lease_lost` when it no longer holds
+    /// the lease at that epoch.
+    fn fenced_epoch(&self, id: &str, recorded: u64) -> Result<u64, CoreError> {
+        if !self.leases_run(id) || !self.lease_site_present() {
+            return Ok(recorded);
+        }
+        if let Some(held) = self.lease_epoch(id) {
+            if recorded != 0 && recorded != held {
+                return Err(CoreError::validation(
+                    "lease_lost",
+                    "This device no longer holds this run's lease.",
+                    "run_checkpoint",
+                ));
+            }
+            Ok(held)
+        } else if recorded == 0 && self.lease_owed_take(id) {
+            Ok(0)
+        } else {
+            Err(CoreError::validation(
+                "lease_lost",
+                "This device no longer holds this run's lease.",
+                "run_checkpoint",
+            ))
+        }
     }
 
     /// Ask whether the call `call` may run, unless an approval of yours
@@ -696,6 +781,7 @@ impl Ai {
                 run_id: id.to_owned(),
                 provider_id: provider.id.clone(),
                 model_id: provider.model.clone(),
+                epoch: Some(self.run_epoch(id)),
                 expected_chat_revision: read.chat.revision,
             })?;
             Ok::<_, CoreError>((provider, begun.value.id, begun.revision))
@@ -728,6 +814,7 @@ impl Ai {
             effort,
             text: String::new(),
             calls: Vec::new(),
+            epoch: self.run_epoch(id),
         };
         let ended = self
             .answer_steps(id, engine, &provider, &mut answer, &tools)
@@ -870,6 +957,7 @@ impl Ai {
                         tool_call_id: call.id.clone(),
                         tool_name: call.name.clone(),
                         content: call.arguments.clone(),
+                        epoch: Some(self.run_epoch(id)),
                         expected_chat_revision: read.chat.revision,
                     })?;
                     messages.insert(call.id.clone(), begun.value.id);
@@ -898,8 +986,9 @@ impl Ai {
             let mut policy = self.policy(id, engine);
             for (call, target) in targets {
                 if let Some(target) = target {
+                    let consequential = self.call_is_consequential(engine, &policy, &target, &call);
                     let ask = self.gate_call(engine, &mut policy, id, &target, &call);
-                    gates.insert(call.id.clone(), ask);
+                    gates.insert(call.id.clone(), (ask, consequential));
                 }
             }
         }
@@ -939,15 +1028,19 @@ impl Ai {
         let call_step = local.answers + 1;
         for call in &calls {
             let target = target_of(run, call, &offered, &names);
-            let ask = gates.remove(&call.id).flatten();
+            let (ask, consequential) = gates.remove(&call.id).unwrap_or((None, false));
             if let Some(ask) = &ask {
                 run.asks.insert(call.id.clone(), ask.clone());
             }
+            let reach = reach_of(target.as_ref(), &call.arguments);
             let info = CallInfo {
                 call: call.clone(),
                 step: call_step,
                 message: messages.get(&call.id).cloned(),
-                reach: reach_of(target.as_ref()),
+                reach,
+                consequential: consequential
+                    || (reach == Reach::Changes
+                        && target.as_ref().is_some_and(target_is_consequential)),
                 target: target.clone(),
                 asks: ask.is_some(),
                 review,
@@ -1021,6 +1114,7 @@ impl Ai {
             tool_call_id: call.id.clone(),
             tool_name: call.name.clone(),
             content: call.arguments.clone(),
+            epoch: Some(self.run_epoch(id)),
             expected_chat_revision: read.chat.revision,
         })?;
         write_result(
@@ -1032,6 +1126,7 @@ impl Ai {
             &serde_json::json!({ "loaded": files, "dropped": loaded.dropped }).to_string(),
             ChatMessageStatus::Completed,
             None,
+            self.run_epoch(id),
         )
     }
 
@@ -1082,7 +1177,7 @@ impl Ai {
         let started = std::thread::Builder::new()
             .name("ai-tool".to_owned())
             .spawn(move || {
-                let changes = info.reach == Reach::Changes;
+                let changes = matches!(info.reach, Reach::Changes | Reach::Keyed);
                 if changes {
                     let _writing = lock(&writes);
                     if let Err(error) = ai.log_call(&run, &engine, &info.call, STARTED, Some(&key))
@@ -1135,8 +1230,17 @@ impl Ai {
                 if info.target.as_ref().is_some_and(leaves_the_workspace) {
                     ai.wait_for_fresh_lease(&run, &stopped);
                 }
+                let target_keyed = info
+                    .target
+                    .as_ref()
+                    .is_some_and(|target| target_is_keyed(target, &info.call.arguments));
                 let settled = match &info.target {
-                    Some(target) => ai.run_call(&run, target, &info.call),
+                    Some(target) => ai.run_call(
+                        &run,
+                        target,
+                        &info.call,
+                        target_keyed.then_some(key.as_str()),
+                    ),
                     None => ai.missing(&info.call.name),
                 };
                 drop(scope);
@@ -1234,7 +1338,13 @@ impl Ai {
     /// Run `call` of the run `run` in the plugin `target` names. A plugin
     /// that stopped offering the tool meanwhile runs nothing. Noura's own
     /// tools run in the service.
-    fn run_call(&self, run: &str, target: &Target, call: &AiToolCall) -> tools::Settled {
+    fn run_call(
+        &self,
+        run: &str,
+        target: &Target,
+        call: &AiToolCall,
+        key: Option<&str>,
+    ) -> tools::Settled {
         if target.plugin == KERNEL_PLUGIN_ID {
             return self.kernel_call(run, &target.tool, call);
         }
@@ -1251,10 +1361,10 @@ impl Ai {
             .is_some_and(|known| known.orb.is_some());
         let answer = if orb {
             self.orb_plugin_call(run, || {
-                toolbox.call(&target.plugin, &target.tool, &call.arguments)
+                toolbox.call(&target.plugin, &target.tool, &call.arguments, key)
             })
         } else {
-            toolbox.call(&target.plugin, &target.tool, &call.arguments)
+            toolbox.call(&target.plugin, &target.tool, &call.arguments, key)
         };
         tools::Settled::of(answer)
     }
@@ -1304,6 +1414,7 @@ impl Ai {
             &content,
             status,
             error_code,
+            self.run_epoch(id),
         )
     }
 
@@ -1660,6 +1771,18 @@ impl Ai {
             ("seconds", Value::from(spent.millis / 1000)),
             ("denials", Value::from(spent.denials)),
             ("finished", Value::String(finished)),
+            ("epoch", Value::from(record.epoch)),
+            (
+                "step_epochs",
+                Value::from(
+                    record
+                        .step_epochs
+                        .iter()
+                        .copied()
+                        .map(Value::from)
+                        .collect::<Vec<_>>(),
+                ),
+            ),
         ];
         match orbs::update_record(&engine, id, record.path.as_deref(), &changes) {
             Ok(path) => self.record_moved(id, path),
@@ -1673,6 +1796,135 @@ impl Ai {
             record.settled = true;
         }
         self.changed();
+    }
+
+    /// The last live machine state of the run `id`, for fencing tests.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn live_run_state(&self, id: &str) -> Option<machine::RunState> {
+        lock(&self.state)
+            .runs
+            .get(id)
+            .and_then(|run| run.live_machine.clone())
+    }
+
+    /// Whether the run `id` is already held by this service, for a test
+    /// that restores one without driving it.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn holds_run_for_test(&self, id: &str) -> bool {
+        lock(&self.state).runs.contains_key(id)
+    }
+
+    /// Restore the run `record` without taking it up, for a test.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn restore_run_for_test(
+        &self,
+        plugin: &str,
+        engine: &WorkspaceEngine,
+        record: &orb::OrbRun,
+    ) -> Result<(), ServiceError> {
+        self.restore_run(plugin, engine, record, None)
+    }
+
+    /// The machine state `RunState::resumed` builds from the files of
+    /// `record`, advanced through `Start` as a driver does at a boundary,
+    /// for the fencing test that compares it with the live state.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn resumed_state_for_test(
+        &self,
+        engine: &WorkspaceEngine,
+        record: &orb::OrbRun,
+        messages: &[ChatMessage],
+    ) -> Result<machine::RunState, ServiceError> {
+        let answers: Vec<usize> = messages
+            .iter()
+            .enumerate()
+            .filter(|(_, message)| {
+                message.run_id == record.id
+                    && message.kind == ChatMessageKind::Assistant
+                    && message.status == ChatMessageStatus::Completed
+            })
+            .map(|(index, _)| index)
+            .collect();
+        let step = record
+            .step
+            .max(u32::try_from(answers.len()).unwrap_or(u32::MAX));
+        let (offered, names) = self.offered();
+        let after = answers.last().map_or(messages.len(), |last| last + 1);
+        let limits = {
+            let state = lock(&self.state);
+            let Some(run) = state.runs.get(&record.id) else {
+                return Err(ServiceError::NotFound(record.id.clone()));
+            };
+            run.limits
+        };
+        let mut listed = Vec::new();
+        {
+            let state = lock(&self.state);
+            let Some(run) = state.runs.get(&record.id) else {
+                return Err(ServiceError::NotFound(record.id.clone()));
+            };
+            for message in &messages[after.min(messages.len())..] {
+                if message.run_id != record.id
+                    || message.kind != ChatMessageKind::ToolCall
+                    || message.tool_name.as_deref() == Some(INSTRUCTIONS_TOOL)
+                {
+                    continue;
+                }
+                let Some(call_id) = message.tool_call_id.clone() else {
+                    continue;
+                };
+                let call = AiToolCall {
+                    id: call_id,
+                    name: message.tool_name.clone().unwrap_or_default(),
+                    arguments: message.content.clone(),
+                };
+                let target = target_of(run, &call, &offered, &names);
+                listed.push((call, target));
+            }
+        }
+        let log = RunLog::parse(&record.log);
+        let mut policy = self.policy(&record.id, engine);
+        let mut found = Vec::new();
+        for (call, target) in listed {
+            let consequential = target
+                .as_ref()
+                .is_some_and(|target| self.call_is_consequential(engine, &policy, target, &call));
+            let ask = target
+                .as_ref()
+                .and_then(|target| self.gate_call(engine, &mut policy, &record.id, target, &call));
+            let reach = reach_of(target.as_ref(), &call.arguments);
+            let info = CallInfo {
+                call,
+                step,
+                message: None,
+                reach,
+                consequential: consequential
+                    || (reach == Reach::Changes
+                        && target.as_ref().is_some_and(target_is_consequential)),
+                target,
+                asks: ask.is_some(),
+                review: false,
+            };
+            let settled = messages.iter().any(|result| {
+                result.kind == ChatMessageKind::ToolResult
+                    && result.run_id == record.id
+                    && result.tool_call_id.as_deref() == Some(info.call.id.as_str())
+                    && result.tool_name.as_deref() == Some(info.call.name.as_str())
+                    && result.status == ChatMessageStatus::Completed
+            });
+            let key = orb::call_key(&record.id, step, &info.call.id);
+            let state = match log.call(&key) {
+                _ if settled => Found::Settled,
+                Some(line) if line.ended == STARTED => Found::Unsettled,
+                Some(_) => Found::Recorded,
+                None if record.step >= step => Found::NotStarted,
+                None => Found::Unsettled,
+            };
+            found.push((spec_of(&info), state));
+        }
+        let machine = RunState::resumed(&record.id, step, limits, spent_of(record), found);
+        let (started, _) = machine::advance(machine, Event::Start);
+        Ok(started)
     }
 
     /// Take up the Orb run `record` after a quit, from what its thread
@@ -1755,16 +2007,23 @@ impl Ai {
         let mut found = Vec::new();
         let mut asks = HashMap::new();
         for (call, message, target) in listed {
+            let consequential = target
+                .as_ref()
+                .is_some_and(|target| self.call_is_consequential(engine, &policy, target, &call));
             let ask = target
                 .as_ref()
                 .filter(|_| !review)
                 .and_then(|target| self.gate_call(engine, &mut policy, &record.id, target, &call));
             let call_id = call.id.clone();
+            let reach = reach_of(target.as_ref(), &call.arguments);
             let info = CallInfo {
                 call,
                 step,
                 message: Some(message),
-                reach: reach_of(target.as_ref()),
+                reach,
+                consequential: consequential
+                    || (reach == Reach::Changes
+                        && target.as_ref().is_some_and(target_is_consequential)),
                 target,
                 asks: ask.is_some(),
                 review,
@@ -1923,6 +2182,8 @@ impl Record {
             steps: record.step,
             path: Some(record.relative_path.clone()),
             spent: spent_of(record),
+            epoch: record.epoch,
+            step_epochs: record.step_epochs.clone(),
             ..Self::default()
         }
     }
@@ -1962,6 +2223,7 @@ fn unrun(why: Unrun) -> tools::Settled {
             code: machine::REVIEW,
             message: REVIEW_MESSAGE.to_owned(),
         },
+        Unrun::MaybeRan => tools::Settled::MaybeRan(String::new()),
     }
 }
 
@@ -1989,6 +2251,7 @@ fn target_of(
             tool: name.to_owned(),
             read_only: notes::is_note_tool(name) || orbs::is_web_tool(name),
             effect: None,
+            idempotency: None,
             words: None,
             network_hosts: Vec::new(),
         });
@@ -2002,6 +2265,7 @@ fn target_of(
         tool: tool.name.clone(),
         read_only: tool.read_only,
         effect: tool.effect,
+        idempotency: tool.idempotency,
         words: tool.words.clone(),
         network_hosts: tool.network_hosts.clone(),
     })
@@ -2018,7 +2282,7 @@ fn leaves_the_workspace(target: &Target) -> bool {
         || target.tool.starts_with("browser_")
 }
 
-fn reach_of(target: Option<&Target>) -> Reach {
+fn reach_of(target: Option<&Target>, arguments: &str) -> Reach {
     match target {
         // Following a command again after a quit finds its session gone
         // and says so.
@@ -2031,8 +2295,168 @@ fn reach_of(target: Option<&Target>) -> Reach {
         }
         // A call to no tool runs nothing.
         None => Reach::Reads,
+        Some(target) if target_is_keyed(target, arguments) => Reach::Keyed,
         Some(_) => Reach::Changes,
     }
+}
+
+/// Whether a call to `target` with `arguments` performs its effect once
+/// per idempotency key: a plugin tool that declares `idempotency: key`, or
+/// `git push` without a force option, because Git compares the remote refs.
+fn target_is_keyed(target: &Target, arguments: &str) -> bool {
+    if target.plugin != KERNEL_PLUGIN_ID {
+        return matches!(target.idempotency, Some(plugin_host::ToolIdempotency::Key));
+    }
+    if target.tool == "run" {
+        return git_push_without_force(arguments);
+    }
+    false
+}
+
+/// Whether a call to `target` is in the consequential class, regardless
+/// of whether the run's mode would ask. Such a call left `started` with no
+/// result shows the model that it may have run, with its key.
+fn target_is_consequential(target: &Target) -> bool {
+    if target.plugin != KERNEL_PLUGIN_ID {
+        return matches!(
+            target.effect,
+            Some(plugin_host::ToolEffect::External | plugin_host::ToolEffect::Spend)
+        );
+    }
+    matches!(target.tool.as_str(), "write" | "edit" | "run")
+}
+
+/// Whether a command line runs `git push` without a force option.
+fn git_push_without_force(arguments: &str) -> bool {
+    let Ok(value) = serde_json::from_str::<Value>(arguments) else {
+        return false;
+    };
+    let Some(command) = value.get("command").and_then(Value::as_str) else {
+        return false;
+    };
+    for segment in split_shell_segments(command) {
+        let tokens = shell_words(segment);
+        let mut iter = tokens.iter().peekable();
+        while let Some(token) = iter.next() {
+            if token != "git" && !token.ends_with("/git") {
+                continue;
+            }
+            let mut subcommand = None;
+            let mut forced = false;
+            while let Some(arg) = iter.next() {
+                if arg == "push" && subcommand.is_none() {
+                    subcommand = Some(true);
+                    continue;
+                }
+                if subcommand.is_none() {
+                    // Global git options before the subcommand.
+                    if matches!(
+                        arg.as_str(),
+                        "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace"
+                    ) {
+                        let _ = iter.next();
+                    }
+                    continue;
+                }
+                if arg == "--force"
+                    || arg == "-f"
+                    || arg.starts_with("--force")
+                    || (arg.starts_with('-')
+                        && arg.len() > 1
+                        && !arg.starts_with("--")
+                        && arg[1..].contains('f'))
+                {
+                    forced = true;
+                }
+                if !arg.starts_with('-') && arg.starts_with('+') {
+                    forced = true;
+                }
+            }
+            if subcommand.is_some() && !forced {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Split a shell command line at `&&`, `||`, `;` and newlines outside quotes.
+fn split_shell_segments(command: &str) -> Vec<&str> {
+    let mut segments = Vec::new();
+    let bytes = command.as_bytes();
+    let mut start = 0;
+    let mut index = 0;
+    let mut quote = None;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if let Some(q) = quote {
+            if byte == q {
+                quote = None;
+            }
+            index += 1;
+            continue;
+        }
+        if byte == b'\'' || byte == b'"' {
+            quote = Some(byte);
+            index += 1;
+            continue;
+        }
+        let two = (byte == b'&' || byte == b'|') && bytes.get(index + 1) == Some(&byte);
+        if byte == b';' || byte == b'\n' || two {
+            segments.push(&command[start..index]);
+            index += if two { 2 } else { 1 };
+            start = index;
+            continue;
+        }
+        index += 1;
+    }
+    segments.push(&command[start..]);
+    segments
+}
+
+/// Words of one shell segment, with quotes removed and simple escapes kept.
+fn shell_words(segment: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut chars = segment.chars().peekable();
+    let mut quote = None;
+    let mut started = false;
+    while let Some(c) = chars.next() {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            } else {
+                word.push(c);
+            }
+            continue;
+        }
+        match c {
+            '\'' | '"' => {
+                quote = Some(c);
+                started = true;
+            }
+            '\\' => {
+                if let Some(next) = chars.next() {
+                    word.push(next);
+                    started = true;
+                }
+            }
+            c if c.is_whitespace() => {
+                if started {
+                    words.push(std::mem::take(&mut word));
+                    started = false;
+                }
+            }
+            _ => {
+                word.push(c);
+                started = true;
+            }
+        }
+    }
+    if started {
+        words.push(word);
+    }
+    words
 }
 
 /// The machine's view of the call `info`.
@@ -2042,6 +2466,7 @@ fn spec_of(info: &CallInfo) -> CallSpec {
         id: info.call.id.clone(),
         read_only,
         reach: info.reach,
+        consequential: info.consequential,
         gate: match &info.target {
             _ if info.review => Gate::Review,
             None => Gate::Missing,

@@ -385,6 +385,7 @@ impl Commands {
             stage: Mutex::new(None),
             proxy,
             toolchains: self.toolchain_client().map(|client| client.open_run()),
+            programs: Mutex::new(Vec::new()),
             sessions: Mutex::new(BTreeMap::new()),
             next_session: AtomicU64::new(1),
             asked_hosts: Mutex::new(Vec::new()),
@@ -435,6 +436,8 @@ pub(super) struct RunCommands {
     /// start.
     pub(super) proxy: Option<ProxyRun>,
     pub(super) toolchains: Option<RunToolchains>,
+    /// The programs the run started, each once.
+    programs: Mutex<Vec<String>>,
     sessions: Mutex<BTreeMap<String, Arc<Session>>>,
     next_session: AtomicU64,
     /// The hosts this run asked you about already.
@@ -758,6 +761,47 @@ fn stage_scope(engine: &WorkspaceEngine, orb: Option<&Orb>, skills: &[String]) -
         writes,
         hidden,
     }
+}
+
+/// The folders in a run's scratch folder that can be rebuilt from a
+/// lockfile, relative to the scratch folder with `/` between names.
+fn rebuildable_folders(scratch: &Path) -> Vec<String> {
+    const NAMES: &[&str] = &["node_modules", ".venv", "target", ".cache", "dist"];
+    fn walk(folder: &Path, base: &Path, depth: usize, found: &mut Vec<String>) {
+        if depth > 6 {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if !file_type.is_dir() || file_type.is_symlink() {
+                continue;
+            }
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            if matches!(name, ".home" | ".tmp" | ".output" | ".git") {
+                continue;
+            }
+            let path = entry.path();
+            if NAMES.contains(&name) {
+                if let Ok(relative) = path.strip_prefix(base) {
+                    found.push(relative.to_string_lossy().replace('\\', "/"));
+                }
+                continue;
+            }
+            walk(&path, base, depth + 1, found);
+        }
+    }
+    let mut found = Vec::new();
+    walk(scratch, scratch, 0, &mut found);
+    found.sort();
+    found
 }
 
 /// A failed call's result.
@@ -1152,8 +1196,22 @@ impl Ai {
             untrusted_stage,
         });
         lock(&commands.sessions).insert(session.id.clone(), session.clone());
+        {
+            let started: Vec<String> = session
+                .sandbox
+                .programs()
+                .into_iter()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect();
+            let mut programs = lock(&commands.programs);
+            for program in started {
+                if !programs.contains(&program) {
+                    programs.push(program);
+                }
+            }
+        }
+        self.note_services(run, engine, &commands);
         if let Some(service) = &service {
-            self.note_services(run, engine, &commands);
             tracing::debug!(name = %service.name, "a run started a service");
         }
         let follow = match &service {
@@ -1648,7 +1706,8 @@ impl Ai {
         (value.as_object().is_some_and(|object| !object.is_empty())).then_some(value)
     }
 
-    /// Write the services the run keeps running to its record.
+    /// Write the services the run keeps running, the programs it started,
+    /// its rebuildable folders and the toolchains it used to its record.
     fn note_services(&self, run: &str, engine: &WorkspaceEngine, commands: &RunCommands) {
         let Some(hint) = self.record_path(run) else {
             return;
@@ -1658,14 +1717,53 @@ impl Ai {
             .filter_map(|session| session.service.as_ref())
             .map(|service| Value::String(service.entry()))
             .collect();
+        let programs: Vec<Value> = lock(&commands.programs)
+            .iter()
+            .cloned()
+            .map(Value::String)
+            .collect();
+        let rebuildable: Vec<Value> = rebuildable_folders(commands.folders.scratch())
+            .into_iter()
+            .map(Value::String)
+            .collect();
+        let (manifest_version, toolchains) = match &commands.toolchains {
+            Some(toolchains) => {
+                let used = toolchains.used();
+                let entries: Vec<Value> = used
+                    .tools
+                    .iter()
+                    .map(|(tool, chain)| {
+                        Value::String(
+                            workspace_format::orb::Toolchain {
+                                tool: tool.name().to_ascii_lowercase(),
+                                version: chain.version.clone(),
+                                id: chain.id.clone(),
+                            }
+                            .entry(),
+                        )
+                    })
+                    .collect();
+                (
+                    used.manifest_version.map_or(Value::Null, Value::from),
+                    entries,
+                )
+            }
+            None => (Value::Null, Vec::new()),
+        };
         match super::orbs::update_record(
             engine,
             run,
             hint.as_deref(),
-            &[("services", Value::Array(services))],
+            &[
+                ("services", Value::Array(services)),
+                ("programs", Value::Array(programs)),
+                ("rebuildable", Value::Array(rebuildable)),
+                ("manifest_version", manifest_version),
+                ("toolchains", Value::Array(toolchains)),
+            ],
         ) {
             Ok(path) => self.record_moved(run, path),
-            Err(error) => tracing::warn!(code = %error.code, "a run's services weren't recorded"),
+            Err(error) => tracing::warn!(code = %error.code, "a run's environment wasn't recorded"),
         }
     }
 

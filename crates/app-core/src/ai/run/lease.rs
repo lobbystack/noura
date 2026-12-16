@@ -221,7 +221,7 @@ impl Ai {
 
     /// Whether the run `run` takes a lease: an Orb's run, not a plain
     /// chat's.
-    fn leases_run(&self, run: &str) -> bool {
+    pub(crate) fn leases_run(&self, run: &str) -> bool {
         lock(&self.state)
             .runs
             .get(run)
@@ -351,12 +351,19 @@ impl Ai {
         lock(&self.leases).problems.clone()
     }
 
+    /// Whether a run that started offline still waits to take its lease.
+    pub(crate) fn lease_owed_take(&self, run: &str) -> bool {
+        matches!(lock(&self.leases).owed.get(run), Some(Owed::Take(_)))
+    }
+
+    /// Whether this device has a place to take leases from, so a run with an
+    /// Orb must hold one at its epoch to write checkpoints.
+    pub(crate) fn lease_site_present(&self) -> bool {
+        self.lease_site().is_some()
+    }
+
     /// The epoch of the lease this device holds for the run `run`, which a
-    /// checkpoint names (ticket 29), or none while it holds none.
-    #[expect(
-        dead_code,
-        reason = "fenced checkpoints name the epoch they write under"
-    )]
+    /// checkpoint names, or none while it holds none.
     pub(crate) fn lease_epoch(&self, run: &str) -> Option<u64> {
         lock(&self.leases)
             .held

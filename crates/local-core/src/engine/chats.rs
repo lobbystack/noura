@@ -333,6 +333,7 @@ impl WorkspaceEngine {
             None,
             None,
             None,
+            input.epoch,
             "chat:message-appended",
             "chat_append_user_message",
         )
@@ -354,6 +355,7 @@ impl WorkspaceEngine {
             None,
             None,
             None,
+            input.epoch,
             "chat:assistant-began",
             "chat_begin_assistant",
         )
@@ -398,6 +400,7 @@ impl WorkspaceEngine {
             Some(input.tool_call_id),
             Some(input.tool_name),
             None,
+            input.epoch,
             "chat:tool-call-began",
             "chat_begin_tool_call",
         )
@@ -442,6 +445,7 @@ impl WorkspaceEngine {
             Some(input.tool_call_id),
             Some(input.tool_name),
             None,
+            input.epoch,
             "chat:tool-result-appended",
             "chat_append_tool_result",
         )
@@ -463,6 +467,7 @@ impl WorkspaceEngine {
             None,
             None,
             Some(input.summarizes_through_message_id),
+            input.epoch,
             "chat:context-summary-appended",
             "chat_append_context_summary",
         )
@@ -780,6 +785,7 @@ impl WorkspaceEngine {
         tool_call_id: Option<String>,
         tool_name: Option<String>,
         summarizes_through_message_id: Option<String>,
+        epoch: Option<u64>,
         event: &str,
         operation: &str,
     ) -> Result<MutationResult<ChatMessage>> {
@@ -801,6 +807,7 @@ impl WorkspaceEngine {
             }
         }
         let now = now_rfc3339();
+        // The run's write lease epoch travels in `epoch`, set by each caller.
         let id = new_object_id("chat-message");
         let date = now.get(..10).ok_or_else(|| {
             CoreError::validation(
@@ -851,6 +858,7 @@ impl WorkspaceEngine {
             tool_name,
             error_code: None,
             summarizes_through_message_id,
+            epoch,
             properties: BTreeMap::new(),
         };
         crate::chat::validate_message_shape(&message, operation)?;
