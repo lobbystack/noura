@@ -271,6 +271,8 @@ struct RefFacts {
     role: String,
     name: String,
     sensitive: Option<Sensitive>,
+    /// Where a link goes, made absolute against its page.
+    href: Option<String>,
 }
 
 /// One run's browser.
@@ -298,6 +300,7 @@ pub(crate) struct Browsers {
 }
 
 impl Browsers {
+    #[cfg(feature = "test-hooks")]
     pub(crate) fn set_host(&self, host: BrowserHost) {
         *lock(&self.host) = host;
         lock(&self.runs).clear();
@@ -444,6 +447,24 @@ impl Ai {
             ),
             None => (page_site, None, None),
         }
+    }
+
+    /// The text of the file a `browser_upload` call would upload: read
+    /// from the run's scratch folder, when the file is there and text.
+    pub(crate) fn browser_upload_text(&self, run: &str, arguments: &Value) -> Option<String> {
+        let found = self.browsers.run(run)?;
+        let path = arguments.get("path").and_then(Value::as_str)?;
+        let file = scratch_file(&found.scratch, path).ok()?;
+        let bytes = std::fs::read(file).ok()?;
+        String::from_utf8(bytes).ok()
+    }
+
+    /// The address a browser click on a reference navigates to, when the
+    /// snapshot that gave the reference saw a link's destination.
+    pub(crate) fn browser_click_url(&self, run: &str, arguments: &Value) -> Option<String> {
+        let found = self.browsers.run(run)?;
+        let reference = reference_of(arguments)?;
+        lock(&found.refs).get(&reference)?.href.clone()
     }
 
     /// The step a call of the run `run` to the browser tool `name` shows,
@@ -770,6 +791,13 @@ impl Ai {
                 {
                     let mut refs = lock(&found.refs);
                     for reference in &snapshot.refs {
+                        let href = reference.href.as_ref().map(|href| {
+                            url::Url::parse(&snapshot.page.url)
+                                .ok()
+                                .and_then(|base| base.join(href).ok())
+                                .map(|url| url.to_string())
+                                .unwrap_or_else(|| href.clone())
+                        });
                         refs.insert(
                             reference.id.clone(),
                             RefFacts {
@@ -777,6 +805,7 @@ impl Ai {
                                 role: reference.role.clone(),
                                 name: reference.name.clone(),
                                 sensitive: reference.sensitive,
+                                href,
                             },
                         );
                     }

@@ -1,8 +1,7 @@
 //! The sync account screens' state (docs/workspace-format/sync-v2.md §7,
 //! §10, §12): the server address, signing in through the browser, a new
-//! device waiting for approval, the signed-in account with its fingerprint
-//! and every device with its full fingerprint, approving, removing, the
-//! recovery kit and signing out.
+//! device waiting for approval, the signed-in account and its devices,
+//! approving, removing, the recovery kit and signing out.
 //!
 //! [`AccountScreen`] is plain view state that `app-ui` draws; what you do
 //! there arrives as an [`AccountAction`] at the [`AccountBackend`] the app
@@ -98,10 +97,16 @@ pub(crate) fn link_words(kind: &str) -> &'static str {
     }
 }
 
-/// A fingerprint as the screens show it: 64 lowercase hexadecimal
+/// A fingerprint as the protocol writes it: 64 lowercase hexadecimal
 /// characters in 16 groups of 4 (§7).
 pub fn fingerprint(digest: &Digest) -> String {
     fingerprint_text(digest)
+}
+
+/// The first 8 hexadecimal characters of an ID, as screens name a device
+/// or a workspace.
+pub fn short_id(id: &Id) -> String {
+    id.to_hex().chars().take(8).collect()
 }
 
 /// What the account screens show.
@@ -252,8 +257,6 @@ pub struct PlanView {
 pub struct SignedInView {
     /// Your plan, when the server sells plans.
     pub plan: Option<PlanView>,
-    /// The account's fingerprint.
-    pub account_fingerprint: String,
     /// The account's devices, this one first, then removed ones.
     pub devices: Vec<DeviceEntry>,
     /// What the device list warns you about.
@@ -314,7 +317,8 @@ pub struct ResetWait {
 pub struct DeviceEntry {
     /// The card's device ID.
     pub device: Id,
-    /// Its full fingerprint.
+    /// Its full fingerprint, kept for protocol checks and not shown in
+    /// normal Settings views.
     pub fingerprint: String,
     /// How it joined.
     pub how: String,
@@ -324,6 +328,30 @@ pub struct DeviceEntry {
     pub recovery: bool,
     /// Whether a link removed it.
     pub removed: bool,
+}
+
+impl DeviceEntry {
+    /// What a device row calls it.
+    pub fn title(&self) -> &'static str {
+        match (self.this_device, self.recovery, self.removed) {
+            (true, _, _) => "This computer",
+            (_, true, true) => "Revoked recovery kit",
+            (_, true, false) => "Recovery kit",
+            (_, false, true) => "Removed device",
+            _ => "Device",
+        }
+    }
+
+    /// What a keep checkbox calls it: its identity, never a fingerprint.
+    pub fn keep_label(&self) -> String {
+        match (self.this_device, self.recovery, self.removed) {
+            (true, _, _) => "This computer".to_owned(),
+            (_, true, _) => "Recovery kit".to_owned(),
+            (_, _, true) => "Removed device".to_owned(),
+            _ if self.how.is_empty() => format!("Device {}", short_id(&self.device)),
+            _ => format!("Device {} ({})", short_id(&self.device), self.how),
+        }
+    }
 }
 
 /// One warning of the device list (§7).
@@ -342,17 +370,37 @@ pub struct AlertEntry {
 /// A new device's approval request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RequestEntry {
-    /// The new device's fingerprint.
+    /// The new device's ID.
+    pub device: Id,
+    /// The new device's fingerprint, kept for protocol checks and not
+    /// shown in normal Settings views.
     pub fingerprint: String,
+}
+
+impl RequestEntry {
+    /// What the list calls this device.
+    pub fn label(&self) -> String {
+        format!("Device {}", short_id(&self.device))
+    }
 }
 
 /// An approval in progress on the approving device.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApprovalView {
-    /// The new device's fingerprint.
+    /// The new device's ID.
+    pub device: Id,
+    /// The new device's fingerprint, kept for protocol checks and not
+    /// shown in normal Settings views.
     pub fingerprint: String,
     /// The approval code once the new device revealed its nonce.
     pub code: Option<String>,
+}
+
+impl ApprovalView {
+    /// What the approval calls this device.
+    pub fn label(&self) -> String {
+        format!("Device {}", short_id(&self.device))
+    }
 }
 
 /// A removal you're about to confirm.
@@ -360,10 +408,10 @@ pub struct ApprovalView {
 pub struct RemovalView {
     /// The device you picked.
     pub target: Id,
-    /// Its fingerprint.
-    pub fingerprint: String,
-    /// The devices that go with it, with their fingerprints and whether
-    /// you may keep each.
+    /// What the screen calls the device you picked.
+    pub label: String,
+    /// The devices that go with it, with their labels and whether you may
+    /// keep each.
     pub with_it: Vec<(Id, String, bool)>,
     /// The devices you chose to keep.
     pub keep: BTreeSet<Id>,
@@ -375,7 +423,7 @@ pub struct KitReplacementView {
     /// The new kit file.
     pub path: PathBuf,
     /// The devices the old kit recovered, which replacing it takes down
-    /// unless you keep them, with their fingerprints.
+    /// unless you keep them, with their labels.
     pub devices: Vec<(Id, String)>,
     /// The devices you chose to keep.
     pub keep: BTreeSet<Id>,
@@ -430,7 +478,7 @@ pub struct RecoveryView {
     /// line each with the error; the recovery leaves them out.
     pub unverified: Vec<String>,
     /// Your other devices, which the recovery removes unless you keep one
-    /// you still hold, with their fingerprints.
+    /// you still hold, with their labels.
     pub devices: Vec<(Id, String)>,
     /// The devices you chose to keep.
     pub keep: BTreeSet<Id>,

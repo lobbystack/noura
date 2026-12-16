@@ -32,3 +32,10 @@ regexTarget = "match"
 regexes = [
 	'''whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw''',
 ]
+
+[[allowlists]]
+description = "Public PostHog project token for noura.app, which is safe in client code"
+regexTarget = "match"
+regexes = [
+	'''phc_rSf9QTeSM5mXLgxjy8VuRda74Yxr3Utvzp9xsLDSz4qr''',
+]

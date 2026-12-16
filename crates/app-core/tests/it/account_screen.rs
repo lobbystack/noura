@@ -90,11 +90,6 @@ fn the_account_screens_sign_in_export_a_kit_and_sign_out() {
     let AccountPhase::SignedIn(view) = screen.phase else {
         unreachable!()
     };
-    assert_eq!(
-        view.account_fingerprint.len(),
-        79,
-        "64 characters in 16 groups"
-    );
     assert_eq!(view.devices.len(), 1);
     assert!(view.devices[0].this_device);
     assert_eq!(view.devices[0].fingerprint.len(), 79);
@@ -630,7 +625,10 @@ fn the_recovery_review_shows_unlisted_workspaces_with_their_members() {
     assert_eq!(review.devices.len(), 1);
     assert_eq!(
         review.devices[0].1,
-        app_core::account::fingerprint(&laptop.credentials.card().fingerprint())
+        format!(
+            "Device {}",
+            app_core::account::short_id(&laptop.credentials.card().device)
+        )
     );
 
     account.act(AccountAction::ConfirmRecovery);
@@ -647,6 +645,53 @@ fn the_recovery_review_shows_unlisted_workspaces_with_their_members() {
     assert!(view.devices.iter().any(|d| d.this_device && !d.removed));
     drop(account);
     drop(laptop);
+    drop(runtime);
+}
+
+/// A network failure during the signed-in account's periodic refresh
+/// leaves a problem for you to read, and the next refresh that reaches the
+/// server clears it without any action.
+#[test]
+fn a_transient_network_problem_clears_on_the_next_refresh() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (server, proxy) = runtime.block_on(Proxy::in_front());
+    let account_id = runtime.block_on(server.person("ivy@example.com"));
+    let (account, user_code, _app_data) = signing_in(&proxy);
+    runtime
+        .block_on(
+            server
+                .store
+                .decide_device_grant(account_id, &user_code, true),
+        )
+        .unwrap();
+    wait_for(
+        &account,
+        "the signed-in account",
+        |s| matches!(&s.phase, AccountPhase::SignedIn(view) if !view.devices.is_empty()),
+    );
+
+    proxy.forge(Box::new(|_, path| {
+        (path == "/v2/devices").then(|| (502, b"bad gateway".to_vec()))
+    }));
+    account.refresh_now();
+    let screen = wait_for(&account, "the network problem", |s| {
+        s.problem
+            .as_deref()
+            .is_some_and(|p| p.contains("can't be reached"))
+    });
+    assert!(
+        matches!(&screen.phase, AccountPhase::SignedIn(view) if !view.devices.is_empty()),
+        "the account stays shown: {screen:?}"
+    );
+
+    proxy.honest();
+    account.refresh_now();
+    let screen = wait_for(&account, "the problem to clear", |s| s.problem.is_none());
+    assert!(
+        matches!(&screen.phase, AccountPhase::SignedIn(view) if !view.devices.is_empty()),
+        "{screen:?}"
+    );
+    drop(account);
     drop(runtime);
 }
 
@@ -1183,25 +1228,19 @@ fn an_older_server_shows_no_plan_and_no_problem() {
 }
 
 /// A member resets and nobody asked this device to accept it yet: the
-/// account screens show the changed devices with the new fingerprint.
+/// account screens show the changed devices so an owner or admin can
+/// accept the reset after comparing the code.
 #[test]
 fn the_account_backend_shows_a_members_reset_without_a_request() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let pair = runtime.block_on(async { pair_of_accounts_on(Server::start().await).await });
     let member = pair.desktop.credentials.account;
     let (account, app) = owner_app(pair);
-    let (_new, done) = runtime.block_on(reset_devices(
+    let (_new, _done) = runtime.block_on(reset_devices(
         &app.server,
         member,
         Arc::new(MemorySecrets::default()),
     ));
-    let shown = done.fingerprint.to_hex();
-    let grouped: Vec<String> = shown
-        .as_bytes()
-        .chunks(4)
-        .map(|c| String::from_utf8_lossy(c).into_owned())
-        .collect();
-    let needle = grouped.join(" ");
     // The device list comes up between pulls, and a message ends a pull's
     // wait.
     let started = Instant::now();
@@ -1210,7 +1249,7 @@ fn the_account_backend_shows_a_members_reset_without_a_request() {
         let shows = matches!(&screen.phase, AccountPhase::SignedIn(view) if view
             .alerts
             .iter()
-            .any(|a| a.text.contains("changed") && a.text.contains(&needle)));
+            .any(|a| a.text.contains("changed") && a.text.contains("accepts the reset")));
         if shows {
             break;
         }

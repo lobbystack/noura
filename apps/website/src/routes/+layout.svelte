@@ -1,10 +1,11 @@
 <script lang="ts">
+	import { afterNavigate } from '$app/navigation';
 	import { asset } from '$app/paths';
 	import { page } from '$app/state';
+	import { trackPageview } from '$lib/analytics';
 	import { alternates, langTag } from '$lib/i18n';
 	import { siteConfig } from '$lib/site-config';
 	import './global.css';
-	import CookieBanner from '$lib/components/CookieBanner.svelte';
 	import SiteFooter from '$lib/components/SiteFooter.svelte';
 	import SiteHeader from '$lib/components/SiteHeader.svelte';
 
@@ -13,6 +14,15 @@
 	const versions = $derived(alternates(page.url.pathname));
 	const absolute = (path: string) =>
 		new URL(path, siteConfig.marketingUrl).href;
+
+	let lastTracked = '';
+	afterNavigate(({ to }) => {
+		if (!to) return;
+		const key = `${to.url.pathname}${to.url.search}`;
+		if (key === lastTracked) return;
+		lastTracked = key;
+		trackPageview(to.url);
+	});
 </script>
 
 <svelte:head>
@@ -28,4 +38,3 @@
 <SiteHeader />
 {@render children()}
 <SiteFooter />
-<CookieBanner />

@@ -1,8 +1,8 @@
 //! The Sync account section of Settings: the server address, signing in
-//! through your browser, approving a new device, your devices with their
-//! full fingerprints, removing one, the recovery kit and signing out
-//! (docs/workspace-format/sync-v2.md §7, §10, §12). It draws what
-//! `app-core`'s account screen holds and hands each choice to it.
+//! through your browser, approving a new device, your devices, removing
+//! one, the recovery kit and signing out (docs/workspace-format/sync-v2.md
+//! §7, §10, §12). It draws what `app-core`'s account screen holds and hands
+//! each choice to it.
 
 use std::path::{Path, PathBuf};
 
@@ -67,11 +67,6 @@ fn code(ui: &mut Ui, code: &str) {
     );
 }
 
-/// A fingerprint in full, which you can select and copy.
-fn fingerprint_line(ui: &mut Ui, fingerprint: &str) {
-    ui.add(egui::Label::new(RichText::new(fingerprint).monospace()).selectable(true));
-}
-
 /// A new file name for the kit in `folder`.
 fn kit_file(folder: &Path) -> PathBuf {
     let first = folder.join("Noura recovery kit.noura-kit");
@@ -119,14 +114,12 @@ pub(crate) fn section(
             });
         }
         AccountPhase::WaitingForApproval {
-            fingerprint,
             code: shown,
             confirmed,
+            ..
         } => {
             group(ui, "Approve this computer", |ui| {
                 ui.label("Approve this computer from another device, in Settings > Account.");
-                ui.label("This computer's fingerprint:");
-                fingerprint_line(ui, fingerprint);
                 match shown {
                     None => {
                         description(ui, "Waiting for your other device.");
@@ -206,11 +199,9 @@ pub(crate) fn section(
             download_listed = workspaces_group(ui, &screen, signed_in, &mut actions, picker);
             signed_in_section(ui, &screen, signed_in, &mut actions, picker);
         }
-        AccountPhase::Retired { fingerprint } => {
+        AccountPhase::Retired { .. } => {
             group(ui, "Your account's devices were reset", |ui| {
                 ui.label("Someone with access to your email started a new device list, so this computer stopped syncing.");
-                ui.label("The account's new fingerprint:");
-                fingerprint_line(ui, fingerprint);
                 description(
                     ui,
                     "If that was you, sign in as a new device. If not, secure your email first.",
@@ -225,13 +216,9 @@ pub(crate) fn section(
                 }
             });
         }
-        AccountPhase::Removed { by } => {
+        AccountPhase::Removed { .. } => {
             group(ui, "This computer was removed", |ui| {
                 ui.label("Another of your devices removed this computer. It stopped syncing.");
-                if !by.is_empty() {
-                    ui.label("Removed by the device with this fingerprint:");
-                    fingerprint_line(ui, by);
-                }
                 description(
                     ui,
                     "To sync again, sign in as a new device and approve it from another one.",
@@ -381,12 +368,10 @@ fn invitation_group(
                 });
             }
             InvitationStage::Waiting {
-                fingerprint,
                 code: shown,
                 confirmed,
+                ..
             } => {
-                ui.label("This computer's fingerprint:");
-                fingerprint_line(ui, fingerprint);
                 match shown {
                     None => {
                         description(
@@ -526,12 +511,9 @@ fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountActio
     }
     group(ui, "Your other devices", |ui| {
         ui.label("Recovering removes these devices. Keep the ones you still hold.");
-        for (device, fingerprint) in &review.devices {
+        for (device, label) in &review.devices {
             let mut keep = review.keep.contains(device);
-            if ui
-                .checkbox(&mut keep, format!("Keep {fingerprint}"))
-                .changed()
-            {
+            if ui.checkbox(&mut keep, format!("Keep {label}")).changed() {
                 actions.push(AccountAction::ToggleKeep(*device));
             }
         }
@@ -541,13 +523,11 @@ fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountActio
     });
 }
 
-/// What a reset asks of you: your new fingerprint and each workspace that
-/// has to accept it, and the resets you can accept here (§7).
+/// What a reset asks of you: each workspace that has to accept it, and the
+/// resets you can accept here (§7).
 fn reset_groups(ui: &mut Ui, view: &SignedInView, actions: &mut Vec<AccountAction>) {
-    if let Some(shown) = &view.reset_fingerprint {
+    if view.reset_fingerprint.is_some() {
         group(ui, "You reset your devices", |ui| {
-            ui.label("This account's new fingerprint:");
-            fingerprint_line(ui, shown);
             ui.label("Approve your other devices again and export a new kit.");
         });
     }
@@ -583,8 +563,7 @@ fn reset_groups(ui: &mut Ui, view: &SignedInView, actions: &mut Vec<AccountActio
     }
     if let Some(approval) = &view.reset_approval {
         group(ui, "Accept this reset", |ui| {
-            ui.label("The person's new device:");
-            fingerprint_line(ui, &approval.fingerprint);
+            ui.label(format!("Approving {}.", approval.label()));
             match &approval.code {
                 None => {
                     description(ui, "Waiting for their device.");
@@ -604,10 +583,13 @@ fn reset_groups(ui: &mut Ui, view: &SignedInView, actions: &mut Vec<AccountActio
     } else if !view.reset_requests.is_empty() {
         group(ui, "Resets to accept", |ui| {
             for (index, request) in view.reset_requests.iter().enumerate() {
-                fingerprint_line(ui, &request.fingerprint);
-                if btn(ui, "Accept this reset", Variant::Outline, true) {
-                    actions.push(AccountAction::AcceptReset(index));
-                }
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = SPACE_8;
+                    ui.label(request.label());
+                    if btn(ui, "Accept this reset", Variant::Outline, true) {
+                        actions.push(AccountAction::AcceptReset(index));
+                    }
+                });
             }
         });
     }
@@ -660,10 +642,6 @@ fn signed_in_section(
     group(ui, "Server", |ui| {
         ui.add(egui::Label::new(&screen.server).selectable(true));
     });
-    group(ui, "Account", |ui| {
-        ui.label("Your account's fingerprint:");
-        fingerprint_line(ui, &view.account_fingerprint);
-    });
     if let Some(plan) = &view.plan {
         plan_group(ui, plan, actions);
     }
@@ -684,8 +662,7 @@ fn signed_in_section(
     if !view.requests.is_empty() || view.approval.is_some() {
         group(ui, "New devices", |ui| match &view.approval {
             Some(approval) => {
-                ui.label("Approving the device with this fingerprint:");
-                fingerprint_line(ui, &approval.fingerprint);
+                ui.label(format!("Approving {}.", approval.label()));
                 match &approval.code {
                     None => {
                         description(ui, "Waiting for the new device\u{2019}s code\u{2026}");
@@ -707,7 +684,7 @@ fn signed_in_section(
                 for (index, request) in view.requests.iter().enumerate() {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_8;
-                        fingerprint_line(ui, &request.fingerprint);
+                        ui.label(request.label());
                         if btn(ui, "Approve", Variant::Default, true) {
                             actions.push(AccountAction::Approve(index));
                         }
@@ -720,15 +697,7 @@ fn signed_in_section(
         for device in &view.devices {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
-                let title = match (device.this_device, device.recovery, device.removed) {
-                    (true, _, _) => "This computer",
-                    (_, true, true) => "Revoked recovery kit",
-                    (_, true, false) => "Recovery kit",
-                    (_, false, true) => "Removed device",
-                    _ => "Device",
-                };
-                ui.label(RichText::new(title).strong());
-                fingerprint_line(ui, &device.fingerprint);
+                ui.label(RichText::new(device.title()).strong());
                 description(ui, &device.how);
                 if !device.this_device && !device.removed {
                     let label = if device.recovery { "Revoke" } else { "Remove" };
@@ -742,15 +711,15 @@ fn signed_in_section(
     if let Some(removal) = &view.removal {
         group(ui, "Remove a device", |ui| {
             ui.label("Once removed, it can't read anything written after.");
-            fingerprint_line(ui, &removal.fingerprint);
+            ui.label(RichText::new(&removal.label).strong());
             if !removal.with_it.is_empty() {
                 ui.label("Devices it approved go too. Keep any you recognize:");
-                for (device, fingerprint, keepable) in &removal.with_it {
+                for (device, label, keepable) in &removal.with_it {
                     let mut keep = removal.keep.contains(device);
                     if ui
                         .add_enabled(
                             *keepable,
-                            egui::Checkbox::new(&mut keep, format!("Keep {fingerprint}")),
+                            egui::Checkbox::new(&mut keep, format!("Keep {label}")),
                         )
                         .changed()
                     {
@@ -790,12 +759,9 @@ fn signed_in_section(
             ui.label(
                 "Your kit recovered these devices. A new kit removes them unless you keep them:",
             );
-            for (device, fingerprint) in &replacement.devices {
+            for (device, label) in &replacement.devices {
                 let mut keep = replacement.keep.contains(device);
-                if ui
-                    .checkbox(&mut keep, format!("Keep {fingerprint}"))
-                    .changed()
-                {
+                if ui.checkbox(&mut keep, format!("Keep {label}")).changed() {
                     actions.push(AccountAction::ToggleKeep(*device));
                 }
             }

@@ -57,7 +57,20 @@
         { "name": "denials", "kind": "number", "default": 0 },
         { "name": "finished", "kind": "date", "nullable": true },
         { "name": "undo", "kind": { "enum": ["undoing", "undone", "expired"] }, "nullable": true },
-        { "name": "services", "kind": { "list": "string" }, "default": [] }
+        { "name": "services", "kind": { "list": "string" }, "default": [] },
+        {
+          "name": "untrusted",
+          "kind": {
+            "list": {
+              "object": [
+                { "name": "step", "kind": "number" },
+                { "name": "label", "kind": { "enum": ["web", "member", "plugin", "mcp", "command", "download", "browser"] } },
+                { "name": "source", "kind": "string" }
+              ]
+            }
+          },
+          "default": []
+        }
       ]
     }
   },
@@ -456,7 +469,7 @@
         "seconds": 0,
         "denials": 0,
         "undo": null,
-        "services": []
+        "services": [], "untrusted": []
       }
     },
     {
@@ -482,7 +495,7 @@
         "seconds": 0,
         "denials": 0,
         "undo": null,
-        "services": []
+        "services": [], "untrusted": []
       }
     },
     {
@@ -508,7 +521,7 @@
         "seconds": 0,
         "denials": 0,
         "undo": null,
-        "services": []
+        "services": [], "untrusted": []
       }
     },
     {
@@ -534,7 +547,7 @@
         "seconds": 0,
         "denials": 0,
         "undo": null,
-        "services": ["web · npm run dev -- --port 4173", "worker.1 · python3 worker.py"]
+        "services": ["web · npm run dev -- --port 4173", "worker.1 · python3 worker.py"], "untrusted": []
       }
     },
     {
@@ -574,7 +587,7 @@
         "seconds": 312,
         "denials": 0,
         "undo": null,
-        "services": []
+        "services": [], "untrusted": []
       }
     },
     {
@@ -614,7 +627,7 @@
         "seconds": 0,
         "denials": 0,
         "undo": "undone",
-        "services": []
+        "services": [], "untrusted": []
       }
     },
     {
@@ -626,6 +639,43 @@
         "property": "undo",
         "code": "not_allowed"
       }
+    },
+    {
+      "name": "a run lists the untrusted sources it took in",
+      "path": "Orbs/Meetings/Runs/2026-11-21/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8w.md",
+      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8w\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nuntrusted:\n- label: member\n  source: Notes/Inbox.md\n  step: 0\n- label: web\n  source: noura__web_fetch\n  step: 2\n---\n",
+      "valid": true,
+      "run": {
+        "orb_id": "orb_01jd8x3k9q2m7v4c6b1n0p5r8t",
+        "chat_id": "chat_01jd8x3k9q2m7v4c6b1n0p5r8c",
+        "title": null,
+        "started_by": "you",
+        "status": "running",
+        "tool_calls": 0,
+        "quiet": false,
+        "resumed": 0,
+        "step": 0,
+        "executor": null,
+        "budgets": 1,
+        "limit": null,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "seconds": 0,
+        "denials": 0,
+        "undo": null,
+        "services": [],
+        "untrusted": [
+          { "step": 0, "label": "member", "source": "Notes/Inbox.md" },
+          { "step": 2, "label": "web", "source": "noura__web_fetch" }
+        ]
+      }
+    },
+    {
+      "name": "an untrusted label outside the list",
+      "path": "Orbs/Meetings/Runs/2026-11-21/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8v.md",
+      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nuntrusted:\n- label: rumour\n  source: Notes/Inbox.md\n  step: 0\n---\n",
+      "valid": false,
+      "problem": { "property": "untrusted", "code": "wrong_type" }
     },
     {
       "name": "a limit outside the list",

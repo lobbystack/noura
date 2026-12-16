@@ -472,6 +472,17 @@ impl KeylessPool {
         self.next(&HashSet::new())
     }
 
+    /// The service the next search will go to, remembered so the search
+    /// actually goes there.
+    pub fn pin(&self) -> Option<KeylessService> {
+        let chosen = self.next(&HashSet::new())?;
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if state.current.is_none() {
+            state.current = Some(chosen);
+        }
+        Some(state.current.unwrap_or(chosen))
+    }
+
     /// Search with `request` over `transport` by `deadline`: with the
     /// service in use while it answers, or else each free service in turn
     /// until one answers. Returns the results and the service that found

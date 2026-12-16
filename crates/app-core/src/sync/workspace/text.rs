@@ -239,6 +239,9 @@ pub struct TextFile {
     /// What the note's file last held.
     #[serde(default)]
     pub base: Option<FileBase>,
+    /// The device whose change the note's file last reflected.
+    #[serde(default)]
+    pub last_author: Option<Id>,
 }
 
 impl TextFile {
@@ -252,6 +255,7 @@ impl TextFile {
             pending_since: None,
             reviews: Vec::new(),
             base: None,
+            last_author: None,
         }
     }
 
@@ -904,6 +908,15 @@ impl WorkspaceSync {
         Ok((client_ids, first))
     }
 
+    /// The account whose change the note's file reflects, from the last
+    /// merged record's writer.
+    fn text_author(&self, file: &TextFile) -> Option<Id> {
+        match file.last_author {
+            Some(device) => self.author_account(&device),
+            None => None,
+        }
+    }
+
     fn card_index(&self) -> Result<u32, SyncError> {
         self.card_of(&self.credentials.keys.device(), None)
             .map(|(index, _)| index)
@@ -1478,6 +1491,7 @@ impl WorkspaceSync {
         if let Some(outgoing) = self.state.outbox.last_mut() {
             outgoing.upload = upload;
         }
+        file.last_author = Some(self.credentials.keys.device());
         // A patch is no state of the object.
         self.state
             .objects
@@ -1877,6 +1891,9 @@ impl WorkspaceSync {
                     review(TextReviewKind::Unreadable, id, file);
                 }
                 Event::Merged { id, .. } => {
+                    file.last_author = device_of(file, id)
+                        .map(|(device, _)| device)
+                        .or(Some(self.credentials.keys.device()));
                     set(id, Judgement::Readable, file);
                     if status == LineageStatus::Pending && file.pending_since.is_none() {
                         file.pending_since = Some(id);
@@ -1998,7 +2015,11 @@ impl WorkspaceSync {
         }
         match self.place(&rid, &target, &Body::Bytes(bytes.clone()), revision) {
             Ok(()) => {
-                self.state.objects.get_mut(&rid).expect("present").base = Some(base);
+                let author = self.text_author(file);
+                let object = self.state.objects.get_mut(&rid).expect("present");
+                object.base = Some(base);
+                object.author = author;
+                self.authors_dirty = true;
                 self.set_base(rid, file, &bytes, Some(revision))
             }
             Err(SyncError::FileChanged) => Ok(()),
@@ -2227,9 +2248,16 @@ impl WorkspaceSync {
             // reaches the file now.
             self.write_note(rid, &mut file)?;
         }
-        self.store_text(&rid, &file)?;
         // What the server had no space for goes again as a snapshot (§20).
         let waiting = self.state.waiting_for_space.contains(&rid) && self.can_write_note(&rid);
+        if changed || waiting {
+            file.last_author = Some(self.credentials.keys.device());
+            if let Some(object) = self.state.objects.get_mut(&rid) {
+                object.author = Some(self.credentials.account);
+            }
+            self.authors_dirty = true;
+        }
+        self.store_text(&rid, &file)?;
         if waiting {
             self.write_snapshot(rid, false)?;
         }

@@ -136,6 +136,12 @@ On devices, a new Orb browser starts on the newest build in the manifest, and an
 
 You can run any step by hand with `cargo run -p orb-runtime --features manifest-tool --bin noura-toolchains`: `build`, `sign`, `verify`, `keygen` for a throwaway key pair, and `prefetch`, which installs one platform's toolchains into an app data folder.
 
+## Release 0.5.0 checklist
+
+Release 0.5.0 waits for each of these to be merged, signed off and green:
+
+- [ ] The Rule of Two for every untrusted source (ticket 38): commands, the browser and every other untrusted source ask before a tainted run sends data out, with the injection corpus and sheet tests green on macOS, Windows and Linux.
+
 ## Update the website's screenshots
 
 When a change alters how the interface looks, run `scripts/website-screens.sh` and commit the images it writes. The script renders the Files, Tasks, Calendar and AI screens from the app itself into `apps/website/static/screens/`, crops the feature cards' pieces of the interface into `apps/website/static/parts/`, and builds the social card `apps/website/static/og.png` from the Files screen. It needs a GPU, `cwebp` and ImageMagick, which you can install with `brew install webp imagemagick`.

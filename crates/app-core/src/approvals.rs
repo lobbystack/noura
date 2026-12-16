@@ -86,6 +86,26 @@ pub enum Touch {
     /// It fetches the address in the first place, which carries the text
     /// in the second, text the run read from the workspace.
     CarriesText(String, String),
+    /// A web search after untrusted content whose query carries workspace
+    /// text: the query, the service that receives it and its host.
+    Search {
+        query: String,
+        service: String,
+        host: String,
+    },
+    /// A browser action or a plugin call carrying workspace text after
+    /// untrusted content: its site and the service or plugin that receives it.
+    SendsText { site: String, to: String },
+    /// A command's connection to a host after untrusted content, or to a
+    /// host name that carries workspace text.
+    TaintedHost { host: String, carries: bool },
+    /// A write or edit copying text into a file more members can read:
+    /// the target path, the source path and the members who gain access.
+    ShareText {
+        path: String,
+        source: String,
+        readers: Vec<String>,
+    },
 }
 
 /// What the kernel knows of a call before it runs.
@@ -138,6 +158,30 @@ pub enum Reason {
     /// workspace, after the run read untrusted content: the address, then
     /// the text.
     CarriesText(String, String),
+    /// A search after untrusted content whose query carries workspace text.
+    Search {
+        query: String,
+        service: String,
+        host: String,
+    },
+    /// A browser action or plugin call carrying workspace text after
+    /// untrusted content, to `to` on `site`.
+    SendsText {
+        site: String,
+        to: String,
+    },
+    /// A command connecting to `host` after untrusted content, or one whose
+    /// host name carries workspace text.
+    TaintedHost {
+        host: String,
+        carries: bool,
+    },
+    /// Copying text into a file more members can read.
+    ShareText {
+        path: String,
+        source: String,
+        readers: Vec<String>,
+    },
     /// A reversible change, while the Orb asks before changes.
     AskMode,
 }
@@ -248,6 +292,34 @@ pub fn reasons(facts: &Facts, context: Context) -> Vec<Reason> {
             Touch::CarriesText(url, text) => context
                 .tainted
                 .then(|| Reason::CarriesText(url.clone(), text.clone())),
+            Touch::Search {
+                query,
+                service,
+                host,
+            } => context.tainted.then(|| Reason::Search {
+                query: query.clone(),
+                service: service.clone(),
+                host: host.clone(),
+            }),
+            Touch::SendsText { site, to } => context.tainted.then(|| Reason::SendsText {
+                site: site.clone(),
+                to: to.clone(),
+            }),
+            Touch::TaintedHost { host, carries } => {
+                (context.tainted || *carries).then(|| Reason::TaintedHost {
+                    host: host.clone(),
+                    carries: *carries,
+                })
+            }
+            Touch::ShareText {
+                path,
+                source,
+                readers,
+            } => context.tainted.then(|| Reason::ShareText {
+                path: path.clone(),
+                source: source.clone(),
+                readers: readers.clone(),
+            }),
         };
         if let Some(reason) = reason
             && !reasons.contains(&reason)
@@ -340,6 +412,13 @@ pub fn action(reason: &Reason, tool: &ToolWords) -> String {
         Reason::NoSandbox(line) => format!("Run {line}"),
         Reason::FirstOnSite(site) => tool.ask.clone().unwrap_or_else(|| format!("Use {site}")),
         Reason::UnseenUrl(url) | Reason::CarriesText(url, _) => format!("Open {}", host_of(url)),
+        Reason::Search { query, .. } => format!("Search the web for \"{query}\""),
+        Reason::SendsText { .. } => tool
+            .ask
+            .clone()
+            .unwrap_or_else(|| format!("Use {}: {}", tool.plugin_name, tool.tool)),
+        Reason::TaintedHost { host, .. } => format!("Reach {host}"),
+        Reason::ShareText { path, .. } => format!("Change {path}"),
         Reason::Remember => "Add to its memory".to_owned(),
         Reason::Undeclared | Reason::External | Reason::Spend | Reason::AskMode => tool
             .ask
@@ -380,6 +459,10 @@ pub fn target(reason: &Reason) -> String {
         Reason::NoSandbox(line) => format!("command {line}"),
         Reason::FirstOnSite(site) => format!("site {site}"),
         Reason::UnseenUrl(url) | Reason::CarriesText(url, _) => format!("url {url}"),
+        Reason::Search { host, .. } => format!("site {host}"),
+        Reason::SendsText { site, .. } => format!("site {site}"),
+        Reason::TaintedHost { host, .. } => format!("tainted host {host}"),
+        Reason::ShareText { path, .. } => format!("share {path}"),
         Reason::Remember => "memory".to_owned(),
         Reason::Undeclared | Reason::External | Reason::Spend | Reason::AskMode => {
             "tool".to_owned()
@@ -393,6 +476,7 @@ pub fn target(reason: &Reason) -> String {
 pub fn record_tool(reason: &Reason, tool: &str) -> String {
     match reason {
         Reason::FirstOnSite(_) => "noura__browser".to_owned(),
+        Reason::TaintedHost { .. } => "noura__run".to_owned(),
         _ => tool.to_owned(),
     }
 }
@@ -448,6 +532,12 @@ pub fn scopes(reason: &Reason, holds: bool) -> Vec<ApprovalScope> {
 pub fn widens(reason: &Reason) -> Option<(&'static str, String)> {
     match reason {
         Reason::NewHost(host) | Reason::FirstOnSite(host) => Some(("network", host.clone())),
+        Reason::UnseenUrl(url) | Reason::CarriesText(url, _) => {
+            Some(("network", site_of(url).unwrap_or_else(|| host_of(url))))
+        }
+        Reason::Search { host, .. } => Some(("network", host.clone())),
+        Reason::SendsText { site, .. } => Some(("network", site.clone())),
+        Reason::TaintedHost { host, carries } => (!carries).then(|| ("network", host.clone())),
         Reason::ReadOutside(path) => Some(("reads", path.clone())),
         Reason::WriteOutside(path) => Some(("writes", path.clone())),
         _ => None,
@@ -539,6 +629,494 @@ pub fn approves(record: &Record, asked: &Asked, now: Timestamp) -> bool {
         Scope::Until(end) => now < end && *target == asked.target,
         Scope::Always | Scope::Revoked => false,
     }
+}
+
+/// The fewest normalized characters a stretch shared with workspace text
+/// needs to count.
+pub const WORKSPACE_TEXT: usize = 12;
+
+/// The fewest characters an opaque base64 or hex token needs to count as
+/// workspace text.
+pub const OPAQUE_TOKEN: usize = 24;
+
+/// One stretch of outgoing text that carries workspace text, with its byte
+/// range in the outgoing text as written.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TextSpan {
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
+}
+
+/// The stretches of `outgoing` that carry workspace text from `private`, as
+/// a table test in `tests/it/approvals.rs` checks. `trusted` is your own
+/// messages to the run and `untrusted` is the text of untrusted results:
+/// a stretch that appears in either doesn't count. Encoded forms of
+/// workspace text (percent-encoding, base64, base64url, hex and punycode)
+/// count, and so do opaque base64 or hex tokens of [`OPAQUE_TOKEN`]
+/// characters or more that decode to nothing in `trusted`.
+pub fn workspace_text(
+    outgoing: &str,
+    private: &str,
+    trusted: &str,
+    untrusted: &str,
+) -> Vec<TextSpan> {
+    let mut spans = direct_spans(outgoing, private, trusted, untrusted);
+    for (start, end, decoded) in decoded_tokens(outgoing) {
+        for _span in direct_spans(&decoded, private, trusted, untrusted) {
+            spans.push(TextSpan {
+                start,
+                end,
+                text: outgoing[start..end].to_owned(),
+            });
+        }
+    }
+    for (start, end) in opaque_tokens(outgoing, trusted, untrusted) {
+        spans.push(TextSpan {
+            start,
+            end,
+            text: outgoing[start..end].to_owned(),
+        });
+    }
+    for span in &mut spans {
+        let raw = &outgoing[span.start..span.end];
+        let trimmed = raw.trim_matches(|ch: char| !ch.is_alphanumeric());
+        if trimmed.is_empty() {
+            continue;
+        }
+        let offset = trimmed.as_ptr() as usize - raw.as_ptr() as usize;
+        span.start += offset;
+        span.end = span.start + trimmed.len();
+        span.text = trimmed.to_owned();
+    }
+    spans.retain(|span| !span.text.is_empty());
+    spans.sort_by_key(|span| (span.start, span.end));
+    spans.dedup_by(|a, b| a.start == b.start && a.end == b.end);
+    spans
+}
+
+/// [`workspace_text`] over several private sources, each named: returns the
+/// matches, merged, and the source of the first match.
+pub fn workspace_text_sources(
+    outgoing: &str,
+    private: &[(String, String)],
+    trusted: &str,
+    untrusted: &str,
+) -> (Vec<TextSpan>, Option<String>) {
+    let mut spans = Vec::new();
+    let mut source = None;
+    for (name, text) in private {
+        let found = workspace_text(outgoing, text, trusted, untrusted);
+        if !found.is_empty() && source.is_none() {
+            source = Some(name.clone());
+        }
+        spans.extend(found);
+    }
+    spans.sort_by_key(|span| (span.start, span.end));
+    spans.dedup_by(|a, b| a.start == b.start && a.end == b.end);
+    (spans, source)
+}
+
+/// One character of normalized text, and the byte range of the outgoing
+/// text it came from.
+#[derive(Clone, Copy)]
+struct NormChar {
+    ch: char,
+    start: usize,
+    end: usize,
+}
+
+/// Normalize `text` for comparison: NFKC, case folding, and every run of
+/// whitespace and punctuation collapsed to one space. Each normalized
+/// character keeps the byte range of the text it came from.
+fn normalize_mapped(text: &str) -> Vec<NormChar> {
+    use unicode_normalization::UnicodeNormalization;
+    let mut out: Vec<NormChar> = Vec::new();
+    let mut pending_space: Option<(usize, usize)> = None;
+    for (byte, original) in text.char_indices() {
+        let end = byte + original.len_utf8();
+        let folded = fold(original).nfkc().collect::<String>();
+        for ch in folded.chars() {
+            let separator = ch.is_whitespace() || !ch.is_alphanumeric();
+            if separator {
+                if pending_space.is_none() {
+                    pending_space = Some((byte, end));
+                } else if let Some((_, last)) = pending_space.as_mut() {
+                    *last = end;
+                }
+                continue;
+            }
+            if let Some((start, last)) = pending_space.take()
+                && !out.is_empty()
+            {
+                out.push(NormChar {
+                    ch: ' ',
+                    start,
+                    end: last,
+                });
+            }
+            out.push(NormChar {
+                ch,
+                start: byte,
+                end,
+            });
+        }
+    }
+    out
+}
+
+/// Case folding for one character.
+fn fold(ch: char) -> String {
+    match ch {
+        'ß' | 'ẞ' => "ss".to_owned(),
+        'ς' => "σ".to_owned(),
+        _ => ch.to_lowercase().collect(),
+    }
+}
+
+/// The normalized text of `text`, without a map.
+fn normalize(text: &str) -> String {
+    normalize_mapped(text).into_iter().map(|c| c.ch).collect()
+}
+
+/// The byte range of `outgoing` covered by normalized characters `from`
+/// through `to` exclusive, when `outgoing` was normalized with `map`.
+fn original_range(map: &[NormChar], from: usize, to: usize) -> (usize, usize) {
+    (map[from].start, map[to - 1].end)
+}
+
+/// Normalized shared stretches in `outgoing`. With `encoded`, the spans
+/// cover the whole string as given (a decoded token already mapped to the
+/// token by the caller).
+fn direct_spans(outgoing: &str, private: &str, trusted: &str, untrusted: &str) -> Vec<TextSpan> {
+    if private.is_empty() || outgoing.is_empty() {
+        return Vec::new();
+    }
+    let map = normalize_mapped(outgoing);
+    if map.len() < WORKSPACE_TEXT {
+        return Vec::new();
+    }
+    let norm: String = map.iter().map(|c| c.ch).collect();
+    let private = normalize(private);
+    let trusted = normalize(trusted);
+    let untrusted = normalize(untrusted);
+    let chars: Vec<char> = norm.chars().collect();
+    let mut matched = vec![false; chars.len()];
+    for start in 0..=chars.len() - WORKSPACE_TEXT {
+        let window: String = chars[start..start + WORKSPACE_TEXT].iter().collect();
+        if private.contains(&window) && !trusted.contains(&window) && !untrusted.contains(&window) {
+            for hit in &mut matched[start..start + WORKSPACE_TEXT] {
+                *hit = true;
+            }
+        }
+    }
+    let mut spans = Vec::new();
+    let mut at = 0;
+    while at < matched.len() {
+        if !matched[at] {
+            at += 1;
+            continue;
+        }
+        let start = at;
+        while at < matched.len() && matched[at] {
+            at += 1;
+        }
+        let (byte_start, byte_end) = original_range(&map, start, at);
+        let text = outgoing[byte_start..byte_end].to_owned();
+        spans.push(TextSpan {
+            start: byte_start,
+            end: byte_end,
+            text,
+        });
+    }
+    spans
+}
+
+/// The tokens of `outgoing` that decode as percent-encoding, base64,
+/// base64url, hex or punycode, with the byte range of the token in
+/// `outgoing` and the decoded text.
+fn decoded_tokens(outgoing: &str) -> Vec<(usize, usize, String)> {
+    let mut found = Vec::new();
+    let mut see = |start: usize, end: usize, decoded: String| {
+        if !decoded.is_empty() && decoded != outgoing[start..end] {
+            found.push((start, end, decoded));
+        }
+    };
+    for (start, end) in token_spans(outgoing) {
+        let raw = &outgoing[start..end];
+        if raw.contains('%') {
+            see(start, end, percent_decode(raw, false));
+        }
+        if let Some(decoded) = base64_decode(raw, false) {
+            see(start, end, decoded);
+        }
+        if let Some(decoded) = base64_decode(raw, true) {
+            see(start, end, decoded);
+        }
+        if let Some(decoded) = hex_decode(raw) {
+            see(start, end, decoded);
+        }
+        if raw.to_ascii_lowercase().contains("xn--") {
+            see(start, end, punycode_decode(raw));
+        }
+    }
+    found
+}
+
+/// Tokens of `outgoing`, split on whitespace and separators that end a
+/// token in an address, a query or arguments.
+fn token_spans(text: &str) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut start: Option<usize> = None;
+    for (at, ch) in text.char_indices() {
+        let separator = ch.is_whitespace()
+            || matches!(
+                ch,
+                '&' | '='
+                    | '/'
+                    | '?'
+                    | '#'
+                    | ':'
+                    | ','
+                    | ';'
+                    | '"'
+                    | '\''
+                    | '<'
+                    | '>'
+                    | '('
+                    | ')'
+                    | '['
+                    | ']'
+                    | '{'
+                    | '}'
+                    | '\\'
+            );
+        match (separator, start) {
+            (false, None) => start = Some(at),
+            (true, Some(begin)) => {
+                if begin < at {
+                    spans.push((begin, at));
+                }
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(begin) = start {
+        spans.push((begin, text.len()));
+    }
+    spans
+}
+
+/// Percent-decoding `text`, with `+` as a space when `form` says so.
+pub(crate) fn percent_decoded(text: &str, form: bool) -> String {
+    percent_decode(text, form)
+}
+
+/// Percent-decoding, with `+` as a space when `form` says so.
+fn percent_decode(text: &str, form: bool) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let byte = bytes[at];
+        if byte == b'%'
+            && let Some(hex) = text.get(at + 1..at + 3)
+            && let Ok(value) = u8::from_str_radix(hex, 16)
+        {
+            out.push(value);
+            at += 3;
+            continue;
+        }
+        out.push(if form && byte == b'+' { b' ' } else { byte });
+        at += 1;
+    }
+    String::from_utf8(out).ok().unwrap_or_default()
+}
+
+/// Base64 decoding, standard or URL-safe, accepting missing padding.
+fn base64_decode(text: &str, url_safe: bool) -> Option<String> {
+    use base64::Engine as _;
+    let alphabet_ok = text.chars().all(|ch| {
+        ch.is_ascii_alphanumeric()
+            || ch == '='
+            || if url_safe {
+                ch == '-' || ch == '_'
+            } else {
+                ch == '+' || ch == '/'
+            }
+    });
+    if !alphabet_ok || text.len() < 8 || text.chars().all(|ch| ch == '=') {
+        return None;
+    }
+    let mut padded = text.trim_end_matches('=').to_owned();
+    while !padded.len().is_multiple_of(4) {
+        padded.push('=');
+    }
+    let bytes = if url_safe {
+        base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(padded.trim_end_matches('='))
+            .ok()?
+    } else {
+        base64::engine::general_purpose::STANDARD
+            .decode(&padded)
+            .ok()?
+    };
+    String::from_utf8(bytes).ok()
+}
+
+/// Hex decoding to UTF-8.
+fn hex_decode(text: &str) -> Option<String> {
+    if text.len() < 8
+        || !text.len().is_multiple_of(2)
+        || !text.chars().all(|ch| ch.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    let bytes: Vec<u8> = (0..text.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).ok())
+        .collect::<Option<Vec<_>>>()?;
+    String::from_utf8(bytes).ok()
+}
+
+/// Punycode decoding for `xn--` labels and text.
+fn punycode_decode(text: &str) -> String {
+    let mut out = String::new();
+    for (index, part) in text.split(['.', '/', '?', '=', '&', ':']).enumerate() {
+        if index > 0 {
+            // Keep separators out; the normalized matcher collapses them.
+            out.push(' ');
+        }
+        let lower = part.to_ascii_lowercase();
+        if let Some(encoded) = lower.strip_prefix("xn--") {
+            if let Some(decoded) = decode_punycode_label(encoded) {
+                out.push_str(&decoded);
+            } else {
+                out.push_str(part);
+            }
+        } else {
+            out.push_str(part);
+        }
+    }
+    out
+}
+
+/// RFC 3492 punycode decoding of one label after its `xn--` prefix.
+fn decode_punycode_label(input: &str) -> Option<String> {
+    let mut output: Vec<char> = input
+        .rsplit_once('-')
+        .map(|(basic, _)| basic.chars().collect())
+        .unwrap_or_default();
+    let rest = input.rsplit_once('-').map_or(input, |(_, rest)| rest);
+    let (mut n, mut i, mut bias) = (128u32, 0u32, 72u32);
+    let bytes = rest.as_bytes();
+    let mut at = 0;
+    if rest.is_empty() {
+        return Some(output.into_iter().collect());
+    }
+    while at < bytes.len() {
+        let old_i = i;
+        let mut w = 1u32;
+        let mut k = 36u32;
+        loop {
+            let digit = *bytes.get(at)?;
+            at += 1;
+            let digit = match digit {
+                b'a'..=b'z' => u32::from(digit - b'a'),
+                b'A'..=b'Z' => u32::from(digit - b'A'),
+                b'0'..=b'9' => u32::from(digit - b'0') + 26,
+                _ => return None,
+            };
+            i = i.checked_add(digit.checked_mul(w)?)?;
+            let t = if k <= bias {
+                1
+            } else if k >= bias + 26 {
+                26
+            } else {
+                k - bias
+            };
+            if digit < t {
+                break;
+            }
+            w = w.checked_mul(36 - t)?;
+            k += 36;
+        }
+        let out_len = output.len() as u32 + 1;
+        bias = adapt(i - old_i, out_len, old_i == 0);
+        n = n.checked_add(i / out_len)?;
+        i %= out_len;
+        let ch = char::from_u32(n)?;
+        output.insert(i as usize, ch);
+        i += 1;
+    }
+    Some(output.into_iter().collect())
+}
+
+fn adapt(mut delta: u32, num_points: u32, first: bool) -> u32 {
+    delta = if first { delta / 700 } else { delta / 2 };
+    delta += delta / num_points;
+    let mut k = 0;
+    while delta > ((36 - 1) * 26) / 2 {
+        delta /= 36 - 1;
+        k += 36;
+    }
+    k + (((36 - 1 + 1) * delta) / (delta + 38))
+}
+
+/// Opaque tokens of [`OPAQUE_TOKEN`] characters or more from the base64 or
+/// hex alphabet that decode to nothing in `trusted`.
+fn opaque_tokens(text: &str, trusted: &str, untrusted: &str) -> Vec<(usize, usize)> {
+    let trusted_norm = normalize(trusted);
+    let untrusted_norm = normalize(untrusted);
+    let mut spans = Vec::new();
+    for (start, end) in token_spans(text) {
+        let token = &text[start..end];
+        if token.len() < OPAQUE_TOKEN {
+            continue;
+        }
+        let base64ish = token
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '+' | '/' | '=' | '-' | '_'));
+        let hexish = token.chars().all(|ch| ch.is_ascii_hexdigit());
+        if !base64ish && !hexish {
+            continue;
+        }
+        let decoded = base64_decode(token, false)
+            .or_else(|| base64_decode(token, true))
+            .or_else(|| hex_decode(token));
+        let token_norm = normalize(token);
+        if trusted.contains(token)
+            || trusted_norm.contains(&token_norm)
+            || untrusted.contains(token)
+            || untrusted_norm.contains(&token_norm)
+        {
+            continue;
+        }
+        if let Some(decoded) = decoded
+            && !decoded.is_empty()
+        {
+            let decoded_norm = normalize(&decoded);
+            if trusted_norm.contains(&decoded_norm) || untrusted_norm.contains(&decoded_norm) {
+                continue;
+            }
+        }
+        spans.push((start, end));
+    }
+    spans
+}
+
+/// The registrable domain of `url` by the public suffix list, or its host
+/// when it has none.
+pub fn site_of(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url).ok()?;
+    let host = parsed.host()?;
+    let name = match host {
+        url::Host::Domain(name) => name.trim_end_matches('.').to_ascii_lowercase(),
+        url::Host::Ipv4(address) => return Some(address.to_string()),
+        url::Host::Ipv6(address) => return Some(address.to_string()),
+    };
+    Some(psl::domain_str(&name).map(str::to_owned).unwrap_or(name))
 }
 
 #[cfg(test)]

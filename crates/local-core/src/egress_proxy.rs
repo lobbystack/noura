@@ -156,6 +156,10 @@ pub struct HostAsk {
 /// proxy calls it on its own tasks, so it must return quickly.
 pub type AskForHost = Arc<dyn Fn(HostAsk) + Send + Sync>;
 
+/// Decides whether a host name is refused before DNS: true when it carries
+/// workspace text.
+pub type HostGuard = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
 /// What a run's commands may reach.
 #[derive(Clone)]
 pub struct RunNetwork {
@@ -290,9 +294,12 @@ struct Shared {
 }
 
 struct RunState {
-    network: Vec<String>,
+    network: Mutex<Vec<String>>,
     approved: Mutex<Vec<String>>,
     asked: Mutex<HashSet<String>>,
+    /// A host name carrying workspace text is refused unless it was
+    /// approved for this run.
+    host_guard: Mutex<Option<HostGuard>>,
     ask: AskForHost,
     open: AtomicUsize,
     closed: watch::Sender<bool>,
@@ -337,9 +344,10 @@ impl EgressProxy {
         ProxyRun {
             shared: Arc::clone(&self.shared),
             run: Arc::new(RunState {
-                network: normalize_all(&network.network),
+                network: Mutex::new(normalize_all(&network.network)),
                 approved: Mutex::new(Vec::new()),
                 asked: Mutex::new(HashSet::new()),
+                host_guard: Mutex::new(None),
                 ask: network.ask,
                 open: AtomicUsize::new(0),
                 closed: watch::Sender::new(false),
@@ -367,6 +375,25 @@ pub struct ProxyRun {
 }
 
 impl ProxyRun {
+    /// Replaces the hosts the Orb's `network` covers, as its file changes
+    /// during a run.
+    pub fn set_network(&self, network: &[String]) {
+        *self.run.network.lock() = normalize_all(network);
+    }
+
+    /// After a run takes in untrusted content, forget the hosts it allowed
+    /// earlier and the hosts it asked about, so each asks again.
+    pub fn taint(&self) {
+        self.run.approved.lock().clear();
+        self.run.asked.lock().clear();
+    }
+
+    /// Sets a guard for host names that carry workspace text: such a host
+    /// is refused unless the person allowed it after the taint.
+    pub fn set_host_guard(&self, guard: Arc<dyn Fn(&str) -> bool + Send + Sync>) {
+        *self.run.host_guard.lock() = Some(guard);
+    }
+
     /// Allows `host` for the rest of the run, after you approved it. Takes
     /// a host name, a `*.` pattern or an IP address.
     pub fn allow(&self, host: &str) {
@@ -685,15 +712,23 @@ impl Shared {
             PassMode::Browser => Ok(()),
             PassMode::Command => {
                 let run = &pass.run;
-                let granted = run.network.iter().any(|entry| covers(entry, &host))
-                    || run.approved.lock().iter().any(|entry| covers(entry, &host))
+                let approved = run.approved.lock().iter().any(|entry| covers(entry, &host));
+                let guarded = run
+                    .host_guard
+                    .lock()
+                    .as_ref()
+                    .is_some_and(|guard| guard(&host))
+                    && !run.approved.lock().iter().any(|entry| entry == &host);
+                let in_network = run.network.lock().iter().any(|entry| covers(entry, &host));
+                let granted = in_network
+                    || approved
                     || matches!(target.host, TargetHost::Name(_))
                         && self
                             .package_indexes
                             .lock()
                             .iter()
                             .any(|entry| covers(entry, &host));
-                if !granted {
+                if guarded || !granted {
                     if run.asked.lock().insert(host.clone()) {
                         (run.ask)(HostAsk {
                             host,

@@ -322,9 +322,12 @@ impl WorkspaceSync {
                     Err(error) => return Err(core(error)),
                 }
             }
+            let author = self.author_account(&target.device);
             let object = self.state.objects.get_mut(&rid).expect("present");
             object.local = None;
             object.base = Some(target);
+            object.author = author;
+            self.authors_dirty = true;
             return Ok(());
         }
         self.hold_uncovered(&rid, &content.path);
@@ -344,7 +347,11 @@ impl WorkspaceSync {
         }
         match self.place(&rid, &path, &body, revision) {
             Ok(()) => {
-                self.state.objects.get_mut(&rid).expect("present").base = Some(target);
+                let author = self.author_account(&target.device);
+                let object = self.state.objects.get_mut(&rid).expect("present");
+                object.base = Some(target);
+                object.author = author;
+                self.authors_dirty = true;
                 Ok(())
             }
             Err(SyncError::FileChanged) => self.keep_for_review(&rid, &target, contents),
@@ -640,7 +647,11 @@ impl WorkspaceSync {
             let found = self.found_on_disk(&path)?;
             self.sign_file(rid, &found, covers)?;
         } else {
-            self.state.objects.get_mut(&rid).expect("present").base = Some(content_branch);
+            let author = self.author_account(&content_branch.device);
+            let object = self.state.objects.get_mut(&rid).expect("present");
+            object.base = Some(content_branch);
+            object.author = author;
+            self.authors_dirty = true;
         }
         Ok(())
     }

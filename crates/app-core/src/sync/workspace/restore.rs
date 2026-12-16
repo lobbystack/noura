@@ -1291,6 +1291,7 @@ impl WorkspaceSync {
                     self.end_hold(&rid);
                     let object = self.state.objects.get_mut(&rid).expect("listed");
                     object.base = Some(key);
+                    object.author = None;
                     object.local = Some(local);
                 }
                 // The file holds no edit of yours: it follows the server's

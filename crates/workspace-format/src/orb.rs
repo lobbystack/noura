@@ -115,7 +115,12 @@ pub const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"denials","kind":"number","default":0},
   {"name":"finished","kind":"date","nullable":true},
   {"name":"undo","kind":{"enum":["undoing","undone","expired"]},"nullable":true},
-  {"name":"services","kind":{"list":"string"},"default":[]}
+  {"name":"services","kind":{"list":"string"},"default":[]},
+  {"name":"untrusted","kind":{"list":{"object":[
+    {"name":"step","kind":"number"},
+    {"name":"label","kind":{"enum":["web","member","plugin","mcp","command","download","browser"]}},
+    {"name":"source","kind":"string"}
+  ]}},"default":[]}
 ]}"#;
 
 /// The schema of an Orb.
@@ -1208,9 +1213,35 @@ pub struct OrbRun {
     /// The commands it keeps running in the background, each with the
     /// command that starts it again on another device.
     pub services: Vec<Service>,
+    /// Where the run took in untrusted content: its step, the label of the
+    /// source and the file or tool it came from.
+    pub untrusted: Vec<UntrustedEntry>,
     /// Its activity log: one line per tool call it made and per file a
     /// call changed, as [`crate::run_log`] reads it.
     pub log: String,
+}
+
+/// One untrusted source a run took in.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct UntrustedEntry {
+    /// The step that took the content in: 0 for the prompt's sources.
+    pub step: u32,
+    /// The label: `web`, `member`, `plugin`, `mcp`, `command`, `download`
+    /// or `browser`.
+    pub label: String,
+    /// A workspace path or a tool's name.
+    pub source: String,
+}
+
+impl UntrustedEntry {
+    /// The entry as the run record holds it in its `untrusted` list.
+    pub fn value(&self) -> Value {
+        serde_json::json!({
+            "step": self.step,
+            "label": self.label,
+            "source": self.source,
+        })
+    }
 }
 
 /// A command a run keeps running in the background, such as a web server,
@@ -1346,6 +1377,27 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
             .ok_or_else(|| OrbProblem::new("services", "invalid_service"))?,
         Some(_) => return Err(OrbProblem::new("services", "wrong_type")),
     };
+    let untrusted = match properties.get("untrusted") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(entries)) => entries
+            .iter()
+            .map(|entry| {
+                let step = entry
+                    .get("step")?
+                    .as_u64()
+                    .and_then(|n| u32::try_from(n).ok())?;
+                let label = entry.get("label")?.as_str()?.to_owned();
+                let source = entry.get("source")?.as_str()?.to_owned();
+                Some(UntrustedEntry {
+                    step,
+                    label,
+                    source,
+                })
+            })
+            .collect::<Option<Vec<UntrustedEntry>>>()
+            .ok_or_else(|| OrbProblem::new("untrusted", "wrong_type"))?,
+        Some(_) => return Err(OrbProblem::new("untrusted", "wrong_type")),
+    };
     Ok(OrbRun {
         id: object.id.clone(),
         relative_path: object.relative_path.clone(),
@@ -1380,6 +1432,7 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
             .as_deref()
             .and_then(UndoState::parse),
         services,
+        untrusted,
         log: object.body.clone(),
     })
 }
@@ -1753,6 +1806,7 @@ mod conformance {
                     "seconds": run.seconds,
                     "denials": run.denials,
                     "services": run.services.iter().map(Service::entry).collect::<Vec<_>>(),
+                    "untrusted": run.untrusted.iter().map(UntrustedEntry::value).collect::<Vec<_>>(),
                 });
                 assert_eq!(&actual, &case["run"], "{name}");
             } else {

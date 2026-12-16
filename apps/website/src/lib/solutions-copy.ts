@@ -13,11 +13,7 @@ import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
 import TerminalIcon from '@lucide/svelte/icons/terminal';
 
 export type AudienceId =
-	| 'students'
-	| 'small-business'
-	| 'solo'
-	| 'developers'
-	| 'linux';
+	'students' | 'small-business' | 'solo' | 'developers' | 'linux';
 
 export interface AudienceTab {
 	id: AudienceId;
@@ -374,9 +370,9 @@ const en: SolutionsCopy = {
 	privacyStats: [
 		{
 			value: '0',
-			label: 'Analytics or crash trackers',
+			label: 'Analytics or crash trackers in the app',
 			detail:
-				'The desktop app sends no telemetry or crash reports. The marketing website runs no analytics.',
+				'The desktop app sends no telemetry or crash reports. The website counts visits without cookies.',
 		},
 		{
 			value: '100%',
@@ -720,9 +716,9 @@ const fr: SolutionsCopy = {
 	privacyStats: [
 		{
 			value: '0',
-			label: 'Outil de pistage ou télémétrie',
+			label: 'Pistage ou télémétrie dans l’application',
 			detail:
-				'L’application n’envoie ni analytique ni rapport de plantage. Le site web n’exécute aucune analytique.',
+				'L’application n’envoie ni analytique ni rapport de plantage. Le site compte les visites sans témoins.',
 		},
 		{
 			value: '100\u00a0%',
