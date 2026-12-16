@@ -862,6 +862,15 @@ impl WorkspaceSync {
         })
     }
 
+    /// The digest of `rid`'s current state operation as this device holds
+    /// it, for tests that must decide which of two colliding objects yields
+    /// its path (§16).
+    #[cfg(feature = "test-hooks")]
+    pub fn state_digest(&self, rid: &Id) -> Option<Digest> {
+        let object = self.state.objects.get(rid)?;
+        object.states.get(&object.base?).map(|state| state.digest)
+    }
+
     /// The workspace domain's cursor: the log position through which the
     /// device applied every record (§15).
     pub fn cursor(&self) -> u64 {
