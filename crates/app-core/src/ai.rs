@@ -68,6 +68,8 @@ mod questions;
 pub(crate) mod run;
 pub(crate) mod run_view;
 pub(crate) mod suggestions;
+pub(crate) use run::blobs::RunBlobSites;
+pub use run::blobs::{RunBlobError, RunBlobSite, RunBlobTransport};
 pub use run::lease::{LeaseError, LeaseSite, LeaseTransport};
 pub(crate) mod skills;
 mod tools;
@@ -556,6 +558,11 @@ pub(crate) struct Ai {
     lease_sites: Mutex<Option<run::lease::LeaseSites>>,
     /// The leases of this device's runs.
     leases: Mutex<run::lease::Leases>,
+    /// Says where the open workspace's run blobs and browser state go, or
+    /// none while it doesn't sync.
+    run_blob_sites: Mutex<Option<RunBlobSites>>,
+    /// The base archive schedule and index of this device's runs.
+    run_archives: Mutex<HashMap<String, run::blobs::RunArchiveState>>,
     /// How long each rank among an Orb's executors waits before it takes
     /// a trigger's run.
     rank_wait: Mutex<std::time::Duration>,
@@ -698,6 +705,8 @@ impl Ai {
             executor: Mutex::new(None),
             lease_sites: Mutex::new(None),
             leases: Mutex::new(run::lease::Leases::default()),
+            run_blob_sites: Mutex::new(None),
+            run_archives: Mutex::new(HashMap::new()),
             rank_wait: Mutex::new(orbs::triggers::RANK_WAIT),
             app_data: app_data.to_owned(),
             focus: Mutex::new(None),

@@ -345,6 +345,15 @@ impl Ai {
         answer
     }
 
+    /// The lease ID this device holds for the run `run`, while it holds
+    /// one.
+    pub(crate) fn held_lease_id(&self, run: &str) -> Option<Id> {
+        lock(&self.leases)
+            .held
+            .get(run)
+            .map(|holding| holding.record.body.lease)
+    }
+
     /// The client errors lease records from the server reported.
     #[cfg(feature = "test-hooks")]
     pub(crate) fn lease_problems(&self) -> Vec<&'static str> {

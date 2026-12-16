@@ -311,6 +311,10 @@ impl Ai {
             self.changed();
             return;
         }
+        self.start_run_archives(
+            id,
+            u64::try_from(self.system.now().as_second()).unwrap_or(0),
+        );
         let mut events = VecDeque::from([Event::Start]);
         loop {
             let event = match events.pop_front() {
@@ -653,6 +657,7 @@ impl Ai {
         engine: &Arc<WorkspaceEngine>,
         local: &mut Local,
     ) -> Event {
+        self.archive_step_began(id);
         local.calls.clear();
         // A plain chat offers what the workspace offers now, such as the
         // web tools only while web search works.
@@ -738,7 +743,31 @@ impl Ai {
                     Ended::Failed(Box::new(error))
                 }
             });
-        self.write_answer(id, engine, local, answer, ended)
+        let event = self.write_answer(id, engine, local, answer, ended);
+        self.archive_after_step(id);
+        event
+    }
+
+    /// Between steps, writes a base archive when the run changed 20 MB or
+    /// 10 minutes passed since the last one, while the run waits on the
+    /// model or between its calls.
+    fn archive_after_step(&self, id: &str) {
+        // Plain chats keep no scratch folder or lease, so they archive
+        // nothing.
+        let is_orb = lock(&self.state)
+            .runs
+            .get(id)
+            .is_some_and(|run| run.orb.is_some());
+        if !is_orb {
+            return;
+        }
+        let now = u64::try_from(self.system.now().as_second()).unwrap_or(0);
+        let Ok(folders) = orb_runtime::RunFolders::create(&self.app_data, id) else {
+            return;
+        };
+        let base = self.base_archive_index(id);
+        let changed = orb_runtime::archive::changed_bytes(folders.scratch(), base.as_ref(), &[]);
+        let _ = self.write_base_archive(id, now, changed);
     }
 
     /// Ask the provider for the answer the run `id` began, summarizing the
@@ -1591,8 +1620,12 @@ impl Ai {
             self.grants
                 .tidy_call_approvals(&engine, id, self.system.now());
         }
+        // The delta archive carries the run's last scratch changes, if a
+        // base exists, before the lease closes.
+        self.write_delta_archive(id);
         self.settle_record(id);
         self.end_lease(id, ending);
+        self.forget_run_archives(id);
         if matches!(ending, Ending::Waiting(machine::Limit::Question)) {
             self.note_question(id);
         }

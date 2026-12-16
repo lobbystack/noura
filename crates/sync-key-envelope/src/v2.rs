@@ -17,8 +17,8 @@ use sync_protocol::account::AccountChain;
 use sync_protocol::codec::{Decode, Encode, ExactBytes, Nested, Text};
 use sync_protocol::crypto::{RandomError, SigningKey, hash, random_array};
 use sync_protocol::records::{
-    AccountHead, AccountLink, Card, ENCAPSULATED_KEY_LEN, ENVELOPE_CIPHERTEXT_LEN, Enroll,
-    Envelope, LinkKind, RecoveryProof, Signed,
+    AccountHead, AccountLink, BlobEnvelope, BlobEnvelopeKind, Card, ENCAPSULATED_KEY_LEN,
+    ENVELOPE_CIPHERTEXT_LEN, Enroll, Envelope, LinkKind, RecoveryProof, Signed,
 };
 use sync_protocol::types::{Digest, Id, Key, SecretKey};
 use zeroize::Zeroizing;
@@ -382,6 +382,115 @@ pub fn wrap(
 /// the wrapping device's authority (`sync_protocol::keys::check_envelope`).
 pub fn unwrap(
     envelope: &Envelope,
+    keys: &DeviceKeys,
+    card: &Card,
+) -> Result<SecretKey, EnvelopeError> {
+    if envelope.recipient != card.device
+        || envelope.recipient_hpke_digest != card.hpke_digest()
+        || !keys.matches(card)
+    {
+        return Err(EnvelopeError::Recipient);
+    }
+    let enc = <XWing as hpke::Kem>::EncappedKey::from_bytes(envelope.enc.as_slice())
+        .map_err(|_| EnvelopeError::Open)?;
+    let plaintext = Zeroizing::new(
+        hpke::single_shot_open::<ChaCha20Poly1305, HkdfSha256, XWing>(
+            &OpModeR::Base,
+            &keys.hpke_private(),
+            &enc,
+            &envelope.info(),
+            envelope.ciphertext.as_slice(),
+            &[],
+        )
+        .map_err(|_| EnvelopeError::Open)?,
+    );
+    let key: [u8; 32] = plaintext
+        .as_slice()
+        .try_into()
+        .map_err(|_| EnvelopeError::Open)?;
+    Ok(SecretKey(key))
+}
+
+/// The blob envelope fields a wrapping device fills in (§35).
+#[derive(Clone, Debug)]
+pub struct BlobEnvelopeHeader {
+    /// The workspace.
+    pub workspace: Id,
+    /// Run blob or browser state.
+    pub kind: BlobEnvelopeKind,
+    /// The blob ID for a run blob, or the Orb key for browser state.
+    pub slot: Id,
+    /// The wrapping device.
+    pub wrapping_device: Id,
+}
+
+/// Wraps a fresh blob key for the device whose card is `recipient`, signing
+/// the envelope with `wrapper` (§35). `rng` supplies the X-Wing
+/// encapsulation's randomness.
+pub fn wrap_blob_with_rng(
+    header: &BlobEnvelopeHeader,
+    blob_key: &SecretKey,
+    recipient: &Card,
+    wrapper: &DeviceKeys,
+    rng: &mut impl CryptoRng,
+) -> Result<Signed<BlobEnvelope>, EnvelopeError> {
+    let public = <XWing as hpke::Kem>::PublicKey::from_bytes(recipient.hpke_public.as_slice())
+        .map_err(|_| EnvelopeError::RecipientKey)?;
+    let mut envelope = BlobEnvelope {
+        workspace: header.workspace,
+        kind: header.kind,
+        slot: header.slot,
+        recipient: recipient.device,
+        recipient_hpke_digest: recipient.hpke_digest(),
+        wrapping_device: header.wrapping_device,
+        enc: ExactBytes::new(vec![0; ENCAPSULATED_KEY_LEN]).expect("fixed length"),
+        ciphertext: ExactBytes::new(vec![0; ENVELOPE_CIPHERTEXT_LEN]).expect("fixed length"),
+    };
+    let (enc, ciphertext) = hpke::single_shot_seal_with_rng::<ChaCha20Poly1305, HkdfSha256, XWing>(
+        &OpModeS::Base,
+        &public,
+        &envelope.info(),
+        blob_key.expose(),
+        &[],
+        rng,
+    )
+    .map_err(|_| EnvelopeError::Seal)?;
+    envelope.enc = ExactBytes::new(enc.to_bytes().to_vec()).map_err(|_| EnvelopeError::Seal)?;
+    envelope.ciphertext = ExactBytes::new(ciphertext).map_err(|_| EnvelopeError::Seal)?;
+    Ok(Signed::sign(envelope, wrapper.signing()))
+}
+
+/// Wraps a fresh blob key for `recipient` with the operating system's
+/// CSPRNG.
+pub fn wrap_blob(
+    header: &BlobEnvelopeHeader,
+    blob_key: &SecretKey,
+    recipient: &Card,
+    wrapper: &DeviceKeys,
+) -> Result<Signed<BlobEnvelope>, EnvelopeError> {
+    wrap_blob_with_rng(header, blob_key, recipient, wrapper, &mut SystemRng)
+}
+
+/// Wraps `blob_key` for each card in `recipients`, one envelope per card,
+/// in order. A removed card is left out by passing the active cards alone;
+/// the server refuses an envelope naming a card its verified policy no
+/// longer lists. Compared with the wrapper's keys, every envelope opens
+/// only for its recipient card.
+pub fn wrap_blob_for_cards(
+    header: &BlobEnvelopeHeader,
+    blob_key: &SecretKey,
+    recipients: &[Card],
+    wrapper: &DeviceKeys,
+) -> Result<Vec<Signed<BlobEnvelope>>, EnvelopeError> {
+    recipients
+        .iter()
+        .map(|recipient| wrap_blob(header, blob_key, recipient, wrapper))
+        .collect()
+}
+
+/// Unwraps a blob envelope addressed to `keys`, whose card is `card`.
+pub fn unwrap_blob(
+    envelope: &BlobEnvelope,
     keys: &DeviceKeys,
     card: &Card,
 ) -> Result<SecretKey, EnvelopeError> {

@@ -8,8 +8,8 @@
 use sync_protocol::codec::{Decode, Encode, Nested};
 use sync_protocol::policy::Snapshot;
 use sync_protocol::records::{
-    LeaseRequest, LeaseResponse, LeaseState, MAX_ACTIVE_LEASES, RunLease, Signed, Transition,
-    transition,
+    CLOSED_KEPT_FOR, LeaseRequest, LeaseResponse, LeaseState, MAX_ACTIVE_LEASES, RunLease, Signed,
+    Transition, transition,
 };
 use sync_protocol::types::Id;
 
@@ -168,6 +168,7 @@ impl<B: Backend> Store<B> {
                     _ => None,
                 },
             };
+            let closing = row.state == LeaseState::Closed.code();
             if step == Transition::First {
                 txn.lock_account_leases(account).await?;
                 if txn.active_leases(account).await? >= MAX_ACTIVE_LEASES {
@@ -183,6 +184,15 @@ impl<B: Backend> Store<B> {
                 }
             } else {
                 txn.update_lease(&row).await?;
+                if closing {
+                    txn.set_lease_run_blobs_expiry(
+                        workspace,
+                        account,
+                        lease,
+                        now.saturating_add(CLOSED_KEPT_FOR),
+                    )
+                    .await?;
+                }
             }
             Ok(())
         })

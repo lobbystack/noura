@@ -122,6 +122,7 @@ In URL paths, query parameters and headers, binary values are base64url without 
 | Share token | the sharing device | the server stores the token's hash |
 | Presence session ID | the device, per connection | never reused |
 | Lease ID | derived | from the workspace and a run's ID, so the server never sees the run ([§34](#34-run-leases)) |
+| Orb key | derived | the first 16 bytes of `BLAKE3(tag(noura.run.orb.key) \|\| workspace \|\| str orb_id)`, naming an Orb's browser-state slot without the server seeing its ID ([§35](#35-run-blobs-and-browser-state)) |
 | Replica ID | the app, when it connects a folder to a remote workspace | local only, never sent ([§15](#client-journal)) |
 
 An operation has no ID of its own. Its identity is its position in a device chain, `(device, domain, counter)`, and its digest.
@@ -1273,6 +1274,8 @@ The server stores each segment as its own object, records its hash, and flushes 
 
 `GET /v2/workspaces/{w}/blobs/{id}` with `Range` returns at most 1 MiB per response, as raw octets with `Content-Range`, like any HTTP range response. The server serves a blob to a device that is active in the workspace's policy and can read the domain the blob was created for, when a retained operation of that domain lists the blob and sits above the account's history floor or is live at a checkpoint the device reads, and to its uploading device before that operation exists. It deletes blobs as [§19](#19-compaction) describes. `GET /v2/workspaces/{w}/missing-blobs` lists the blobs, in domains the device can write, that a restore left missing ([§19](#19-compaction)); after a generation change each device fetches it once and uploads again each listed blob whose file it holds at a listing payload's `revision`.
 
+Run blobs and browser state ([§35](#35-run-blobs-and-browser-state)) use the same blob format and tus upload subset as attachments, stored apart from workspace files and served only to the lease's or slot's account.
+
 ## 22. Live collaboration
 
 A Markdown note in text mode keeps its body in a yrs document, update format v1, whose one root is the text `content`, with UTF-16 offsets. Editor positions and the diffs of outside edits fall on code-point boundaries, so an honest device never splits a surrogate pair; a record that does turns that character into two U+FFFD on every device ([§3](#3-primitives)). Its path and, for a managed note, each frontmatter property travel beside the yrs bytes as `meta` entries of the payload ([§13](#payload)), under the key `path` and under `p:` followed by the property's name. A managed note's file bytes are the frontmatter that the workspace-format serializer writes from its properties, followed by the text of `content`, so a byte order mark ahead of the frontmatter goes with the first rewrite. An unmanaged note keeps its whole file, frontmatter and byte order mark included, in `content`, and its only `meta` key is `path`. Every device merges `meta` per key ([Updates](#updates)) and writes the note to the same file. A rename that would take the note across a domain root is a move between domains ([§9](#moving-objects-between-domains)), never a `path` change, and a merged `path` outside the note's domain root goes to review ([§9](#domain-roots)).
@@ -1521,6 +1524,9 @@ Every route that creates something under a client-chosen ID (a workspace, blob, 
 | `GET /v2/workspaces/{w}/realtime` | realtime channel |
 | `PUT`, `GET /v2/workspaces/{w}/leases/{lease}` | write a run lease record; read the record the server holds and the latest move request ([§34](#34-run-leases)) |
 | `POST /v2/workspaces/{w}/leases/{lease}/request` | ask the holder to move the run to another device of the account ([§34](#move-requests)) |
+| `POST /v2/workspaces/{w}/leases/{lease}/blobs`, `HEAD`, `PATCH`, `DELETE`, `GET /v2/workspaces/{w}/leases/{lease}/blobs/{id}` | create, resume, abort and read a run blob of the lease, with the tus subset and blob format of [§21](#21-attachments) ([§35](#35-run-blobs-and-browser-state)) |
+| `GET /v2/workspaces/{w}/leases/{lease}/blobs/{id}/envelopes` | the completed run blob's length, digest and key envelopes ([§35](#35-run-blobs-and-browser-state)) |
+| `PUT`, `GET /v2/workspaces/{w}/orbs/{orb-key}/browser-state` | write or read the account's one browser-state blob for the Orb whose key is `orb-key` ([§35](#35-run-blobs-and-browser-state)) |
 
 `live` and `manifest` accept `at` only when it equals the `covered_seq` of a checkpoint of the domain at or above both the retention floor and the caller's history floor ([§18](#18-bootstrap)); otherwise they return `cursor_compacted` or `before_history_floor`.
 
@@ -1579,6 +1585,9 @@ Five routes page, each with its own cursor: `policy` by revision (`after`, the l
 | `PUT .../leases/{lease}` | `bytes record` | |
 | `GET .../leases/{lease}` | | `bytes record`, `opt<bytes> request` |
 | `POST .../leases/{lease}/request` | `bytes request` | |
+| `POST .../leases/{lease}/blobs` | `list<bytes>` of key envelopes, with the tus `Upload-Length` and `Upload-Metadata` headers of [§35](#35-run-blobs-and-browser-state) | |
+| `GET .../leases/{lease}/blobs/{id}/envelopes` | | `u64 length`, `digest digest`, `list<bytes>` of key envelopes |
+| `PUT`/`GET .../orbs/{orb-key}/browser-state` | `u64 length`, `digest digest`, `list<bytes>` of key envelopes, `bytes data` | same fields; `PUT` takes the whole body, at most 1 MiB |
 
 `error` is `str code | str message | opt<u64> retry_after_seconds | opt<bytes> detail`. The `detail` of `chain_conflict` is `id domain | u64 counter | digest record_digest`, the server's head, counting the records before the failing one in the same push; of `cursor_compacted` from `live` or `manifest`, `u64 retention_floor | u64 checkpoint_covered_seq` (a pull reports both conditions per page instead, [§15](#pull)); of a failed push, `u32 record_index | str code | opt<bytes> record_detail`, where `record_detail` holds the failing record's own detail, such as a `chain_conflict` head; of `device_removed`, `digest genesis | u64 seqno`, the link that removed the card or the genesis that retired its chain; of `lease_conflict`, the run lease record the server holds, absent when it holds none.
 
@@ -1638,7 +1647,7 @@ The server limits sync traffic per device and in bytes, with a separate allowanc
 |---|---|
 | Pushes | 10 a second, which leaves room for the 500 ms text tick, presence and rotations |
 | Push bodies | 64 MiB a minute |
-| Blob uploads (tus `PATCH`, and `HEAD`, which a client sends before each segment) | 512 MiB a minute |
+| Blob uploads (tus `PATCH` for attachments and run blobs, and `HEAD`, which a client sends before each segment) | 512 MiB a minute |
 | Pulls, chain and checkpoint fetches, policy and keys | 128 MiB a minute |
 | Bootstrap allowance: `live`, `manifest` and blob range reads | 512 MiB a minute |
 | Other sync requests | 600 a minute |
@@ -1728,6 +1737,8 @@ Each `POST` route takes the web session and refuses a request whose `Origin` isn
 | Sync rate limits | [§26](#rate-limits) |
 | Quarantined blob-store objects after a restore | 7 days |
 | Run leases | `ttl` of 1 to 120 seconds; 256 leases that aren't closed per account; a closed lease's row goes 24 hours after its last write ([§34](#34-run-leases)) |
+| Run blobs and browser state | at most 256 key envelopes per blob; an upload uses the largest file of the owner's plan and the workspace's quota; a run's blobs go 24 hours after its lease closes; one browser-state blob per Orb per account, the whole `PUT` body at most 1 MiB ([§35](#35-run-blobs-and-browser-state)) |
+| Run archive thresholds | a new base after 20 MiB of changes or 10 minutes, never during a step ([§35](#35-run-blobs-and-browser-state)) |
 
 The targets of 100,000 objects and 200 devices are tested sizes, not caps. No structure in this document stops at 1,000 objects.
 
@@ -1809,6 +1820,8 @@ At the default bootstrap allowance of 512 MiB a minute ([§26](#rate-limits)), t
 | Workspace profile | signed encrypted record | when the name changed |
 | Rate counters | key, which holds a device ID, an account ID or a keyed hash of a client IP, window length, count and the end of the count's window; the daily transfer budgets and sign-ups count per UTC day; the server deletes a count within a minute after its window ends | request volume, and which keys sent requests in the current window; how much each account transferred today |
 | Run leases | workspace, lease ID, account, epoch, holder, state, the current signed record, the second the server accepted it, its `ttl`, and the latest move request at its epoch; deleted 24 hours after the lease closes | that an opaque run is active, which device of an account holds it, when its holder last renewed it, and when it moves and ends ([§34](#34-run-leases)) |
+| Run blobs | workspace, lease ID, account, uploading device, blob ID, padded ciphertext length, `ciphertext_digest`, segment hashes, upload state, the signed key envelopes with their recipient device IDs, and when the collector may take it; deleted 24 hours after the lease closes | an opaque run uploaded encrypted data of a size to devices of the account named in its envelopes, and which device uploaded it; the envelopes reveal which of the account's active devices the Orb's grant named as executors ([§35](#35-run-blobs-and-browser-state)) |
+| Browser state | workspace, account, Orb key, writing device, padded ciphertext length, digest, signed key envelopes and ciphertext, one row per account and Orb key; replaced on each write, deleted when the workspace closes | that an account has a browser-state slot for some Orb in a workspace, which of its devices wrote it and when, its size and the active devices its envelopes name; never the Orb ID, its sites or its cookies ([§35](#35-run-blobs-and-browser-state)) |
 | Presence | nothing stored | |
 
 No stored table holds an object type, a per-record timestamp or an unpadded size. The blob store's file times date uploads, and a run lease's row dates its last record, as the creation-times note below says.
@@ -1864,6 +1877,8 @@ Logs keep route templates, request IDs and status codes, for at most 14 days. Th
 | Forges or drops realtime notifications or records frames | harmless | both feed the same verification as pulls, and a gap sends the client to pull |
 | Accepts two run lease records at one epoch, so two devices run one step | once a device meets both records | lease records are signed and chained by `previous`, and a device that meets a record at its epoch with another holder or state pauses the run, `run_lease_forked` ([§34](#34-run-leases)) |
 | Forges a lease record or move request | yes | each is signed by an active device of the lease's account, and a device that gets one that fails reports `sync_lease_forged` and acts on nothing it says ([§34](#34-run-leases)) |
+| Reads or alters a run blob or browser state | no | each is a fresh-key encrypted blob; the server holds no key, and recipients open only their envelope. A run record's hash and the blob digest are checked before unpacking or importing; ciphertext tampering fails AEAD or the digest check ([§35](#35-run-blobs-and-browser-state)) |
+| Serves another account's run blob or browser state | no | the server keys run blobs by the lease's account and browser states by account and Orb key, and answers `forbidden`, never the bytes, to a member of another account |
 
 ### What the client can't prevent
 
@@ -1888,6 +1903,7 @@ Logs keep route templates, request IDs and status codes, for at most 14 days. Th
 - **Resets.** Someone who controls your email inbox can reset your account, so every device of yours loses its session and must be approved again, or you reset back. They read nothing until an owner or admin accepts the reset after comparing an approval code with the person asking; one who compares it with the inbox thief instead of you lets the thief's devices in under your account and role. A malicious server can claim a reset on its own, and every member's devices show the change. Until a workspace accepts a reset, the old chain's cards stay devices there without sessions. When you're the workspace's only active owner or admin, they can also close it on the server from the new card ([§14](#after-a-server-restore)). Members keep their local files, and the closing exposes no plaintext.
 - **A removal that hasn't reached a workspace.** Until a workspace records a `remove` link, or a `remove_member`, `accept_reset` or `set_access` takes the removed cards out of a domain's readers, and that domain rotates, a device that knows the link's head writes nothing in the domains the removed cards read, and the app alerts you while the server refuses the recording change ([§9](#rotation)), so only devices that never learn the head keep writing under keys the removed cards hold. An honest server gives those cards no session; a server that serves them and hides the head from a member's devices lets them read what those devices write. In the same way, a device of your account that hasn't yet accepted a `remove` link can still trust a workspace log that the removed card signed ([§8](#verifying-the-chain)). A malicious member can also fill a domain to 512 readers with its own cards, so that a later head of another account that brings in more cards than it takes out can't commit there, and a removal behind it waits until an owner or admin removes that member or room frees ([§8](#account-heads)); reading what is written meanwhile still needs a server that serves the removed card.
 - **Run leases.** A server that accepts two takeovers it must refuse, or hides a takeover from the old holder, lets two devices run one step until one of them meets the other's record. It gains nothing it couldn't get by delaying sync, and a holder cut off from the server sends nothing outside the workspace once its last renewal is 45 seconds old ([§34](#holders)). The server also learns which device of an account runs each active run and when the run moves.
+- **Run blobs and sign-ins.** The server sees when a device uploads an encrypted archive, how large it is, which active cards the envelopes name, and when the Orb's browser state is replaced. The envelopes name recipient device IDs in cleartext so each device can find its key; the server already knows the account's active card IDs but not which Orb uses which as executors. It sees no file names, content, sites or cookies. A server that withholds an upload or download only delays a move; a server that serves an old blob is caught when its hash differs from the run record's hash.
 - **Logs and backups.** PostgreSQL's write-ahead log and its archives date every push to the second, and a streamed SQLite replica's object times date batches of commits ([§29](#29-what-the-server-stores)). Whoever holds them learns when each record arrived.
 
 ### Members and devices
@@ -1975,6 +1991,7 @@ Each file lists `records` and `cases`. A record gives a type, its bytes in hexad
 | `sync-v2-invitation.json` | `noura.sync.invite.token`, `noura.sync.invite.context`, `noura.sync.invite.payload`, `noura.sync.v2 invitation key` |
 | `sync-v2-share.json` | `noura.sync.share.token`, `noura.sync.share` and its link signature, the fragment, `noura.sync.share.payload`, `noura.sync.v2 share key` |
 | `sync-v2-leases.json` | `noura.run.lease` in each state with `noura.run.lease.id`, `noura.run.lease.request`, the lease route bodies and both `lease` frames; records with an `epoch` of 0, a `ttl` of 0 or 121, a holder on a released record or none on a held one, and an unknown state, refused; the four transitions and the records each refuses: a stale `previous`, a renewal by another device, a takeover before expiry, an epoch that skips, a first record past epoch 1, another account and a closed lease; forks; and a record that fails to decode or verify with any changed byte |
+| `sync-v2-run-blobs.json` | `noura.run.blob.envelope` for a run blob and a browser state, `noura.run.orb.key`, `orb_key`, the `BlobEnvelopesBody`, `RunBlobInfoBody` and `BrowserStateBody` route bodies, the browser-state digest check, envelopes refused by kind or with a bad signature, and a changed byte refused |
 | `sync-v2-recovery.json` | `noura.sync.recovery-kit`, `noura.sync.recovery-kit.payload` with its account head and the generation of its anchors, `noura.sync.v2 recovery kit`, the secret's base32 form, `noura.sync.recovery.proof` (wrong secret, tampered file), a proof refused for a recovery identity that a link removed, a recovery shown account links after the kit's head that a stolen device signed, a recovery that removes every other card and the identity, a workspace the kit doesn't list, accepted through a change that a device of your account, active at the head it keeps, signed; a change that a card step 5 removed signed in such a workspace, shown for your confirmation when `GET /v2/workspaces` lists the workspace during step 3 and refused with `sync_workspace_unverified` when first listed between steps 4 and 5 or served after the flow; such a workspace refused without an anchoring change or when a card removed after the kit was written and before the recovery signed it, as a backdated genesis or `account_heads` change, `sync_workspace_unverified`; and a kit whose identity is gone, which sends you to Reset devices; the server's checks of a `recovery_proof` against the session account's chain and enrolled card: an accepted proof, another origin, a proof from a card that isn't the recovery identity, a bad signature, another card than the session's, and an identity a link removed; and a recovery whose `remove` link commits before the recovered device enters its last workspace, with the head after `recover_device` adding the recovered card and removing none, and the head after the `remove` links only removing |
 
 The store conformance suite runs `sync-v2-live.json` against both stores, so SQLite and PostgreSQL compute the same live sets as clients.
@@ -2051,6 +2068,8 @@ Each tag is the length byte, the ASCII domain string and `0002`:
 | `noura.run.lease` | 15 | `0f6e6f7572612e72756e2e6c656173650002` |
 | `noura.run.lease.id` | 18 | `126e6f7572612e72756e2e6c656173652e69640002` |
 | `noura.run.lease.request` | 23 | `176e6f7572612e72756e2e6c656173652e726571756573740002` |
+| `noura.run.blob.envelope` | 23 | `176e6f7572612e72756e2e626c6f622e656e76656c6f70650002` |
+| `noura.run.orb.key` | 17 | `116e6f7572612e72756e2e6f72622e6b65790002` |
 
 BLAKE3 `derive_key` contexts are the exact ASCII strings in [§3](#3-primitives), with no tag and no version bytes: `noura.sync.v2 operation key`, `noura.sync.v2 lineage key`, `noura.sync.v2 key check`, `noura.sync.v2 presence key`, `noura.sync.v2 profile key`, `noura.sync.v2 share key`, `noura.sync.v2 invitation key`, `noura.sync.v2 invitation proof`, `noura.sync.v2 recovery kit`, `noura.sync.v2 blob nonce`, `noura.sync.v2 account id` and `noura.sync.v2 secret check`.
 
@@ -2166,6 +2185,54 @@ A device that meets a record at the epoch it holds with another holder or state 
 ### What the server learns
 
 The server learns that an opaque run is active in a workspace, which device of your account holds it, when it moves and when it ends. Each lease's row keeps the second the server accepted its last record, by the server's own clock. The server never sees the run's ID, its Orb, its contents or its archives ([§29](#29-what-the-server-stores), [§30](#30-threats)).
+
+## 35. Run blobs and browser state
+
+Added on 2026-12-16 by ADR 0013 and ticket 30. A run's scratch folder and its Orb's browser sign-ins travel besides workspace files: every member's device downloads every workspace file, while a scratch archive can be hundreds of megabytes and a storageState holds site cookies. Run blobs live on the sync server beside the run's lease, reach only devices of the lease's account, and count toward the workspace's quota until they go. `docs/architecture/orb-runtime.md` describes the archive format and rebuild rules.
+
+### Blob envelopes
+
+Each blob gets a fresh random 32-byte key, used with the blob format of [§21](#blob-format). The holder wraps that key for each recipient card with X-Wing HPKE in base mode and the suite of [§3](#3-primitives), and signs each envelope with its card (`sync-key-envelope`'s `wrap_blob`):
+
+`blob_envelope`, signed by `wrapping_device`:
+
+| Field | Type | Notes |
+|---|---|---|
+| tag | `tag(noura.run.blob.envelope)` | |
+| workspace | `id` | |
+| kind | `u8` | 1 a run blob, 2 an Orb's browser state |
+| slot | `id` | the blob ID for a run blob, or the Orb key for browser state |
+| recipient | `id` | the recipient device |
+| recipient_hpke_digest | `digest` | `BLAKE3` of the recipient card's raw 1,216-byte X-Wing public key |
+| wrapping_device | `id` | the device that wrapped and signed it |
+| *HPKE `info` ends here* | | |
+| enc | `bytes` | 1,120 bytes |
+| ciphertext | `bytes` | 48 bytes: the blob key and its tag |
+| sig | `sig` | by `wrapping_device` |
+
+Recipients are the active cards of the uploader's account that the Orb's grant names as executors; a grant with `executors: any` names every active card. A removed card is not among the active cards in the verified policy, so no new envelope names it and the server refuses an envelope for it. At most 256 envelopes travel with one blob, the recipient list has no duplicate device, and the wrapping device is the uploading device. The server checks each envelope's workspace, kind, slot, recipient card and HPKE digest against its verified policy and verifies its signature under the wrapping device's card, answering `recipients_invalid` for a recipient outside the account's active cards and `signature_invalid` for a bad signature.
+
+The **Orb key** of `orb_id` is the first 16 bytes of `BLAKE3(tag(noura.run.orb.key) || workspace || str orb_id)`, derived the same way as a lease ID so the server never sees the Orb's ID. Each run blob's ciphertext is encrypted under its fresh key and a blob ID derived from the archive's BLAKE3 hash: the first 16 bytes of the 64-digit hex hash. The run record names that hash, so a destination computes the blob ID, fetches the envelopes, opens its envelope to get the key, downloads the ciphertext, and checks the plaintext's hash before unpacking. A browser-state blob uses the Orb key as its blob ID.
+
+### Run blobs
+
+`POST /v2/workspaces/{w}/leases/{lease}/blobs` creates an upload with the tus subset and blob format of [§21](#21-attachments). Its `Upload-Length` and `Upload-Metadata: blob <base64>,digest <base64>` work as for an attachment, and its body is `BlobEnvelopesBody`: `list<bytes>` of the signed `blob_envelope` records whose `kind` is 1 and `slot` is the blob ID. Only the lease's holder may create a run blob: the session's device must be the active holder of a `held` lease of its account, else `forbidden`. A run blob belongs to the lease and account that created it, and a retry with the same length, digest, lease and envelopes returns the original upload; another creation under the blob ID gets `id_conflict`. The upload obeys the owner's largest-file limit (`file_too_large`, whose `detail` holds the size), the workspace's quota (`quota_exceeded`) and the workspace's plan state (`over_plan`).
+
+`HEAD`, `PATCH` and `DELETE /v2/workspaces/{w}/leases/{lease}/blobs/{id}` use the same tus subset as attachments. Only the uploading device may resume or abandon its upload, and `PATCH` requires the lease still held by that device, else `forbidden`; another active device of the lease's account gets `forbidden`, and an unknown blob gets `not_found`. The digest, padding and offset checks are those of [§21](#21-attachments), including `blob_offset_conflict` and `blob_digest_mismatch`. A run blob counts its padded ciphertext length toward the workspace's quota from creation until the collector marks it, including while incomplete and while its lease is live.
+
+`GET /v2/workspaces/{w}/leases/{lease}/blobs/{id}` serves a completed run blob's ciphertext with `Range`, as raw octets with `Content-Range`, at most 1 MiB per response, to any active device whose account owns the lease's account: `forbidden` for a device of another account in the same workspace, `blob_incomplete` before completion, and `not_found` once expired or for an unknown blob. `GET .../blobs/{id}/envelopes` returns `RunBlobInfoBody`: `u64 length`, `digest digest` of the ciphertext, and `list<bytes>` of the stored envelopes, under the same access rule.
+
+A run's blobs live while its lease lives and go 24 hours after the lease turns `closed`: the transition sets their `delete_after` to the close time plus 24 hours, regardless of whether they were complete, and the collector then deletes their segments and rows, freeing quota when it marks them. An incomplete run blob also expires 24 hours after creation like an attachment. A workspace close expires its run blobs too.
+
+### Browser state
+
+`PUT /v2/workspaces/{w}/orbs/{orb-key}/browser-state` replaces the session account's one browser-state blob for that Orb with a `BrowserStateBody`: `u64 length`, `digest digest`, `list<bytes>` of the signed envelopes with `kind` 2 and `slot` the Orb key, and `bytes data` carrying the complete ciphertext of [§21](#blob-format). `length` is the ciphertext length and `digest` is its `ciphertext_digest`; the body is at most 1 MiB. The envelopes pass the same checks as run blobs, and `length`, `digest` and the padded length are checked; a mismatch answers `blob_digest_mismatch`, `padding_invalid` or `bad_request`. The blob counts toward quota by its length, replacing the account's previous browser-state blob. `GET` returns the same body to the account's active devices; another member's device gets `forbidden` when a slot with that Orb key exists under another account, and `not_found` when none exists for the caller. Replacing the slot leaves one row per account and Orb key, and closing the workspace deletes its browser-state rows.
+
+A run uploads its Orb's browser state to this slot after a sign-in the browser reports and at the end of the run, while it holds its lease; a run that moves also carries its own export as a run blob. A destination with a fresh browser imports the slot before its first browser call, checking the run record's `browser_state` hash when the record names one. Run records cannot carry cookies, so cookies and local storage live only in the encrypted slots and run blobs.
+
+### Fixtures
+
+`sync-v2-run-blobs.json` holds the envelope records for both kinds, the Orb key derivation, the route bodies and rejected envelopes.
 
 ## Sign-off
 

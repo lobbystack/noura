@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO run_blob_segments (workspace, blob, idx, hash) VALUES (?1, ?2, ?3, ?4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "a3a7e79d7a84e5cec3d3c9c0e40e9bff30ccce829a2b7ecd77f5666834f26670"
+}

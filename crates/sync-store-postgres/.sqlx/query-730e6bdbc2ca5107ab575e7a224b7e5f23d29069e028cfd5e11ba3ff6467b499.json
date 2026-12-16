@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM run_blobs WHERE workspace = $1 AND blob = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "730e6bdbc2ca5107ab575e7a224b7e5f23d29069e028cfd5e11ba3ff6467b499"
+}

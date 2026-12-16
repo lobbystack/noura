@@ -1,0 +1,28 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT CAST(\n                 COALESCE((SELECT SUM(d.usage_bytes) FROM domains d JOIN workspaces w ON w.workspace = d.workspace\n                   WHERE w.owner = ?1 AND w.closed = 0 AND d.deleted = 0), 0)\n                 + COALESCE((SELECT SUM(r.length) FROM run_blobs r JOIN workspaces w ON w.workspace = r.workspace\n                   WHERE w.owner = ?1 AND w.closed = 0 AND r.marked = 0), 0)\n                 + COALESCE((SELECT SUM(b.length) FROM browser_states b JOIN workspaces w ON w.workspace = b.workspace\n                   WHERE w.owner = ?1 AND w.closed = 0), 0)\n               AS BIGINT) AS \"usage!: i64\",\n               CAST(COALESCE((SELECT SUM(d.history_bytes) FROM domains d JOIN workspaces w ON w.workspace = d.workspace\n                 WHERE w.owner = ?1 AND w.closed = 0 AND d.deleted = 0), 0) AS BIGINT) AS \"history!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "usage!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "history!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "69cc1810eadf1d9c13155ce267955bcf8cca27b89b4f79fd77377b03f1576f62"
+}

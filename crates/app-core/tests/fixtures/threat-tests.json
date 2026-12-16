@@ -212,5 +212,18 @@
   {
     "threat": "Forges a lease record or move request",
     "tests": ["leases::a_forged_lease_record_counts_for_nothing"]
+  },
+  {
+    "threat": "Reads or alters a run blob or browser state",
+    "tests": [
+      "archives::hashes_are_checked",
+      "browser_state::browser_state_slot_travels_through_the_server",
+      "archives::base_and_delta_rebuild_the_folder"
+    ]
+  },
+  {
+    "threat": "Serves another account's run blob or browser state",
+    "tests": ["browser_state::another_account_cannot_read_the_slot_or_run_blobs"],
+    "sees": ["forbidden"]
   }
 ]

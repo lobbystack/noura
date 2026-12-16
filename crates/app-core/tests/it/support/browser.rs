@@ -368,6 +368,25 @@ pub struct Request {
     pub host: String,
     pub path: String,
     pub body: String,
+    pub headers: Vec<(String, String)>,
+}
+
+impl Request {
+    /// A request header's value, by case-insensitive name.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// A cookie's value from the request's Cookie header.
+    pub fn cookie(&self, name: &str) -> Option<String> {
+        self.header("cookie")?.split(';').find_map(|pair| {
+            let (key, value) = pair.trim().split_once('=')?;
+            (key == name).then(|| value.to_owned())
+        })
+    }
 }
 
 type Handler = Arc<dyn Fn(&Request) -> (String, String) + Send + Sync>;
@@ -438,6 +457,7 @@ fn serve(stream: TcpStream, handler: &Handler, log: &Mutex<Vec<Request>>) {
         let mut host = String::new();
         let mut length = 0usize;
         let mut close = false;
+        let mut headers = Vec::new();
         loop {
             let mut header = String::new();
             if reader.read_line(&mut header).unwrap_or(0) == 0 {
@@ -448,8 +468,9 @@ fn serve(stream: TcpStream, handler: &Handler, log: &Mutex<Vec<Request>>) {
                 break;
             }
             if let Some((name, value)) = header.split_once(':') {
-                let (name, value) = (name.trim().to_ascii_lowercase(), value.trim());
-                match name.as_str() {
+                let (name, value) = (name.trim(), value.trim());
+                headers.push((name.to_ascii_lowercase(), value.to_owned()));
+                match name.to_ascii_lowercase().as_str() {
                     "host" => host = value.split(':').next().unwrap_or(value).to_owned(),
                     "content-length" => length = value.parse().unwrap_or(0),
                     "connection" => close = value.eq_ignore_ascii_case("close"),
@@ -466,6 +487,7 @@ fn serve(stream: TcpStream, handler: &Handler, log: &Mutex<Vec<Request>>) {
             host,
             path,
             body: String::from_utf8_lossy(&body).into_owned(),
+            headers,
         };
         log.lock().unwrap().push(request.clone());
         let (content_type, text) = handler(&request);

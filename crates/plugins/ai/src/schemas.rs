@@ -86,6 +86,14 @@ pub(crate) const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"finished","kind":"date","nullable":true},
   {"name":"undo","kind":{"enum":["undoing","undone","expired"]},"nullable":true},
   {"name":"services","kind":{"list":"string"},"default":[]},
+  {"name":"base_archive","kind":"string","nullable":true},
+  {"name":"delta_archive","kind":"string","nullable":true},
+  {"name":"browser_state","kind":"string","nullable":true},
+  {"name":"rebuildable","kind":{"list":{"object":[
+    {"name":"path","kind":"string"},
+    {"name":"lockfile","kind":"string"},
+    {"name":"command","kind":"string"}
+  ]}},"default":[]},
   {"name":"place","kind":"string","nullable":true},
   {"name":"moved_line","kind":"string","nullable":true},
   {"name":"continued_line","kind":"string","nullable":true},

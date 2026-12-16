@@ -109,6 +109,12 @@ tags! {
     /// A request to move a run (§34).
     #[cfg(feature = "leases")]
     RunLeaseRequest => "noura.run.lease.request",
+    /// A blob key envelope (§35).
+    #[cfg(feature = "leases")]
+    RunBlobEnvelope => "noura.run.blob.envelope",
+    /// The input of an Orb's browser-state key (§35).
+    #[cfg(feature = "leases")]
+    RunOrbKey => "noura.run.orb.key",
 }
 
 impl Tag {

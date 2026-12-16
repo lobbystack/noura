@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE run_blobs SET upload_offset = $3, complete = $4,\n             delete_after = CASE WHEN $4 THEN $5 ELSE delete_after END\n             WHERE workspace = $1 AND blob = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea",
+        "Int8",
+        "Bool",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b82c6468fe0b53098fd2652d02aac1495afe8ab71c8b442a72ed1ce0b0e98869"
+}

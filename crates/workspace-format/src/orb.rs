@@ -116,6 +116,14 @@ pub const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"finished","kind":"date","nullable":true},
   {"name":"undo","kind":{"enum":["undoing","undone","expired"]},"nullable":true},
   {"name":"services","kind":{"list":"string"},"default":[]},
+  {"name":"base_archive","kind":"string","nullable":true},
+  {"name":"delta_archive","kind":"string","nullable":true},
+  {"name":"browser_state","kind":"string","nullable":true},
+  {"name":"rebuildable","kind":{"list":{"object":[
+    {"name":"path","kind":"string"},
+    {"name":"lockfile","kind":"string"},
+    {"name":"command","kind":"string"}
+  ]}},"default":[]},
   {"name":"place","kind":"string","nullable":true},
   {"name":"moved_line","kind":"string","nullable":true},
   {"name":"continued_line","kind":"string","nullable":true},
@@ -1281,6 +1289,17 @@ pub struct OrbRun {
     /// The commands it keeps running in the background, each with the
     /// command that starts it again on another device.
     pub services: Vec<Service>,
+    /// The BLAKE3 hash of the run's current base scratch archive, a 64-digit
+    /// hex string when one was uploaded.
+    pub base_archive: Option<String>,
+    /// The BLAKE3 hash of the run's current delta archive, when one exists.
+    pub delta_archive: Option<String>,
+    /// The BLAKE3 hash of the Orb's current browser-state blob, when one
+    /// was saved.
+    pub browser_state: Option<String>,
+    /// Folders left out of the scratch archives and how another device
+    /// rebuilds them: their path, lockfile and command.
+    pub rebuildable: Vec<RunRebuildable>,
     /// Where the run took in untrusted content: its step, the label of the
     /// source and the file or tool it came from.
     pub untrusted: Vec<UntrustedEntry>,
@@ -1359,6 +1378,26 @@ impl Service {
                 restart: restart.to_owned(),
             },
         )
+    }
+}
+
+/// One rebuildable folder a run's record lists: its path inside the
+/// scratch folder, its lockfile and the command that rebuilds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunRebuildable {
+    pub path: String,
+    pub lockfile: String,
+    pub command: String,
+}
+
+impl RunRebuildable {
+    /// The entry as the run record holds it.
+    pub fn value(&self) -> Value {
+        serde_json::json!({
+            "path": self.path,
+            "lockfile": self.lockfile,
+            "command": self.command,
+        })
     }
 }
 
@@ -1474,6 +1513,41 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
             .ok_or_else(|| OrbProblem::new("untrusted", "wrong_type"))?,
         Some(_) => return Err(OrbProblem::new("untrusted", "wrong_type")),
     };
+    let hash_field = |name: &str| -> Result<Option<String>, OrbProblem> {
+        match properties.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(text))
+                if text.len() == 64
+                    && text
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) =>
+            {
+                Ok(Some(text.clone()))
+            }
+            Some(_) => Err(OrbProblem::new(name, "wrong_type")),
+        }
+    };
+    let base_archive = hash_field("base_archive")?;
+    let delta_archive = hash_field("delta_archive")?;
+    let browser_state = hash_field("browser_state")?;
+    let rebuildable = match properties.get("rebuildable") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(entries)) => entries
+            .iter()
+            .map(|entry| {
+                let path = entry.get("path")?.as_str()?.to_owned();
+                let lockfile = entry.get("lockfile")?.as_str()?.to_owned();
+                let command = entry.get("command")?.as_str()?.to_owned();
+                (!path.is_empty()).then_some(RunRebuildable {
+                    path,
+                    lockfile,
+                    command,
+                })
+            })
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| OrbProblem::new("rebuildable", "wrong_type"))?,
+        Some(_) => return Err(OrbProblem::new("rebuildable", "wrong_type")),
+    };
     Ok(OrbRun {
         id: object.id.clone(),
         relative_path: object.relative_path.clone(),
@@ -1508,6 +1582,10 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
             .as_deref()
             .and_then(UndoState::parse),
         services,
+        base_archive,
+        delta_archive,
+        browser_state,
+        rebuildable,
         untrusted,
         log: object.body.clone(),
         place: optional_string(properties.get("place")),
@@ -1887,6 +1965,23 @@ mod conformance {
                     "services": run.services.iter().map(Service::entry).collect::<Vec<_>>(),
                     "untrusted": run.untrusted.iter().map(UntrustedEntry::value).collect::<Vec<_>>(),
                 });
+                let mut actual = actual;
+                if run.base_archive.is_some()
+                    || run.delta_archive.is_some()
+                    || run.browser_state.is_some()
+                {
+                    actual["base_archive"] = serde_json::json!(run.base_archive);
+                    actual["delta_archive"] = serde_json::json!(run.delta_archive);
+                    actual["browser_state"] = serde_json::json!(run.browser_state);
+                }
+                if !run.rebuildable.is_empty() {
+                    actual["rebuildable"] = serde_json::json!(
+                        run.rebuildable
+                            .iter()
+                            .map(RunRebuildable::value)
+                            .collect::<Vec<_>>()
+                    );
+                }
                 assert_eq!(&actual, &case["run"], "{name}");
             } else {
                 let problem = read.expect_err(&name.to_string());

@@ -10,6 +10,7 @@
 //! The crate depends on no UI crate and not on `app-core`; `app-core`
 //! serves its commands to Orbs as the `noura__run` tool.
 
+pub mod archive;
 pub mod browser;
 mod denial;
 mod error;

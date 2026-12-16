@@ -132,3 +132,10 @@ pub use lease::{
     LeaseResponse, LeaseState, MAX_ACTIVE_LEASES, MAX_LEASE_TTL, RENEW_EVERY, RunLease, Transition,
     forked, lease_id, transition,
 };
+#[cfg(feature = "leases")]
+mod run_blob;
+#[cfg(feature = "leases")]
+pub use run_blob::{
+    BlobEnvelope, BlobEnvelopeKind, BlobEnvelopes, BlobEnvelopesBody, BrowserStateBody,
+    MAX_BLOB_RECIPIENTS, RunBlobInfoBody, browser_state_consistent, orb_key,
+};

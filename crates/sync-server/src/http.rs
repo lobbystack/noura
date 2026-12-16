@@ -21,7 +21,7 @@ use sync_protocol::messages::{
     LiveCursor, MAX_BODY, MEDIA_TYPE, OfferRequest, PullRequest, RESTORE_GENERATION_HEADER,
     RecoveryRequest, RevealBody, RewrapBody, ShareBody,
 };
-use sync_protocol::records::{LeaseBody, LeaseRequestBody};
+use sync_protocol::records::{BrowserStateBody, LeaseBody, LeaseRequestBody};
 use sync_protocol::types::{Digest, Id, from_base64url, from_decimal};
 use sync_store::devices::UNBOUND;
 use sync_store::{
@@ -86,7 +86,7 @@ impl IntoResponse for ApiError {
     }
 }
 
-fn ok(value: &impl Encode) -> Response {
+pub(crate) fn ok(value: &impl Encode) -> Response {
     encoded(StatusCode::OK, value.to_bytes())
 }
 
@@ -269,6 +269,10 @@ impl<B: Backend> axum::extract::FromRef<AppState<B>> for Arc<Store<B>> {
     fn from_ref(state: &AppState<B>) -> Self {
         state.store.clone()
     }
+}
+
+pub(crate) async fn read_body(buffered: Body) -> Result<Vec<u8>, ApiError> {
+    body(buffered).await
 }
 
 async fn body(body: Body) -> Result<Vec<u8>, ApiError> {
@@ -853,6 +857,35 @@ async fn request_lease_move<B: Backend>(
     Ok(empty())
 }
 
+/// `PUT /v2/workspaces/{w}/orbs/{orb_key}/browser-state`: one browser-state
+/// blob for the session account's Orb (§35).
+async fn put_browser_state<B: Backend>(
+    State(store): State<Arc<Store<B>>>,
+    Auth(session): Auth,
+    Segments((workspace, orb_key)): Segments<(String, String)>,
+    request: Body,
+) -> Result<Response, ApiError> {
+    let workspace = id(&workspace)?;
+    let orb_key = id(&orb_key)?;
+    let body: BrowserStateBody = decode(&read_body(request).await?)?;
+    store
+        .put_browser_state(session, workspace, orb_key, body)
+        .await?;
+    Ok(empty())
+}
+
+/// `GET /v2/workspaces/{w}/orbs/{orb_key}/browser-state`: the session
+/// account's browser-state blob for the Orb (§35).
+async fn read_browser_state<B: Backend>(
+    State(store): State<Arc<Store<B>>>,
+    Auth(session): Auth,
+    Segments((workspace, orb_key)): Segments<(String, String)>,
+) -> Result<Response, ApiError> {
+    Ok(ok(&store
+        .read_browser_state(session, id(&workspace)?, id(&orb_key)?)
+        .await?))
+}
+
 /// `GET /v2/shares/{token}`, which takes no session: the token alone names
 /// the link, and the snapshot reads only with the fragment's keys.
 async fn read_share<B: Backend>(
@@ -1080,6 +1113,10 @@ pub fn router<B: Backend>(state: AppState<B>) -> Router {
         .route(
             "/v2/workspaces/{w}/leases/{lease}/request",
             post(request_lease_move::<B>),
+        )
+        .route(
+            "/v2/workspaces/{w}/orbs/{orb_key}/browser-state",
+            get(read_browser_state::<B>).put(put_browser_state::<B>),
         )
         .route(
             "/v2/workspaces/{w}/invitations",

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT account FROM browser_states WHERE workspace = ?1 AND orb_key = ?2 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "account",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "browser_states",
+            "name": "account"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c7e6d940e5891dcac8353cc95a1f990abdac721c94ca69943f93d05e72a3d327"
+}

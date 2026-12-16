@@ -23,7 +23,7 @@ use sync_store::{AccountPlanRow, Backend, Maintenance, PriceChangeRow, Reminder,
 use crate::accounts::Accounts;
 use crate::accounts::lang::Lang;
 use crate::billing::terms;
-use crate::blobs::{SegmentStore, segment_key};
+use crate::blobs::{SegmentStore, run_segment_key, segment_key};
 
 /// The days a workspace over plan gets its notices on: the first day,
 /// day 60 and day 85.
@@ -465,6 +465,39 @@ pub async fn collect_blobs<B: Backend>(
     Ok(collected)
 }
 
+/// Collects expired run blobs and browser-state objects.
+pub async fn collect_run_blobs<B: Backend>(
+    store: &Store<B>,
+    blobs: &dyn SegmentStore,
+) -> Result<u64, sync_store::Error> {
+    let mut collected = 0;
+    for target in store.collectable_run_blobs().await? {
+        let segments = match store.mark_run_blob(target).await {
+            Ok(Some(segments)) => segments,
+            Ok(None) => continue,
+            Err(error) => {
+                tracing::warn!("can't mark a collected run blob: {error}");
+                continue;
+            }
+        };
+        let mut gone = true;
+        for (index, hash) in segments.iter().enumerate() {
+            let key = run_segment_key(&target.workspace, &target.blob, index as u64, hash);
+            if let Err(error) = blobs.delete(&key).await {
+                tracing::warn!("can't delete a collected run segment: {error}");
+                gone = false;
+            }
+        }
+        if gone {
+            match store.finish_run_blob(target).await {
+                Ok(()) => collected += 1,
+                Err(error) => tracing::warn!("can't finish a collected run blob: {error}"),
+            }
+        }
+    }
+    Ok(collected)
+}
+
 /// One pass: the store's work, then the collector, then the store again so
 /// a domain whose last blob just went finishes reclaiming.
 pub async fn run_once<B: Backend>(
@@ -475,7 +508,9 @@ pub async fn run_once<B: Backend>(
     if let Some(failure) = &report.failure {
         tracing::error!(failed = report.failed, cause = %failure, "maintenance skipped some work");
     }
-    if collect_blobs(store, blobs).await? > 0 {
+    let normal = collect_blobs(store, blobs).await?;
+    let runs = collect_run_blobs(store, blobs).await?;
+    if normal + runs > 0 {
         store.maintain().await?;
     }
     if let Err(error) = crate::restore::collect_quarantine(blobs, store.clock().now()).await {

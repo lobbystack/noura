@@ -1186,6 +1186,24 @@ impl WorkspaceSync {
             .collect()
     }
 
+    /// The account's active cards in the workspace's accepted policy,
+    /// with each device's full card for wrapping blob keys.
+    pub fn account_cards(
+        &self,
+        account: &Id,
+    ) -> std::collections::BTreeMap<Id, sync_protocol::records::Card> {
+        let Some(remote) = self.remote.as_ref() else {
+            return std::collections::BTreeMap::new();
+        };
+        let snapshot = remote.policy().head_snapshot();
+        snapshot
+            .devices
+            .iter()
+            .filter(|(device, _)| snapshot.account_of(device).as_ref() == Some(account))
+            .map(|(device, active)| (*device, active.card.clone()))
+            .collect()
+    }
+
     /// The accepted policy head's revision.
     pub fn policy_revision(&self) -> u64 {
         self.accepted_revision()

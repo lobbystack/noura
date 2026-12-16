@@ -12,7 +12,7 @@ rust-version.workspace = true
 # three.
 hpke = { version = "=0.14.1", default-features = false, features = ["alloc", "chacha", "getrandom", "hkdfsha2", "mlkem", "x25519"] }
 rand_core = { version = "0.10.1", default-features = false }
-sync-protocol = { version = "0.2.0", path = "../sync-protocol" }
+sync-protocol = { version = "0.2.0", path = "../sync-protocol", features = ["leases"] }
 thiserror.workspace = true
 zeroize.workspace = true
 

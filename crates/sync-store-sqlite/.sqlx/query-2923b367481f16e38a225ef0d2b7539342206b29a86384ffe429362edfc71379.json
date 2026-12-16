@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO browser_states\n             (workspace, account, orb_key, device, length, digest, envelopes, data)\n             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)\n             ON CONFLICT (workspace, account, orb_key) DO UPDATE SET\n               device = excluded.device, length = excluded.length, digest = excluded.digest,\n               envelopes = excluded.envelopes, data = excluded.data",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "2923b367481f16e38a225ef0d2b7539342206b29a86384ffe429362edfc71379"
+}

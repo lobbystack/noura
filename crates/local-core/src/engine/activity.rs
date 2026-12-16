@@ -402,6 +402,12 @@ impl WorkspaceEngine {
         resolve_for_write(&self.root, &format!("{UNDO_FOLDER}/{run}"), OPERATION)
     }
 
+    /// The folder holding the run `run`'s undo copies, inside this
+    /// workspace's `.noura/undo`.
+    pub fn undo_folder_path(&self, run: &str) -> Result<PathBuf> {
+        self.undo_folder(run)
+    }
+
     /// Whether this device holds the run `run`'s undo copies.
     pub fn has_undo_folder(&self, run: &str) -> bool {
         self.undo_folder(run).is_ok_and(|folder| folder.is_dir())

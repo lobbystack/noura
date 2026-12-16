@@ -386,3 +386,87 @@ pub fn decrypt_blob_to(
     }
     Ok(Digest(*file_hash.finalize().as_bytes()))
 }
+
+/// Decrypts a blob whose plaintext length isn't known in advance, checking
+/// its ciphertext length and digest and its padding. Returns the plaintext
+/// bytes, the actual plaintext length and the file's BLAKE3 hash.
+#[cfg(feature = "leases")]
+pub fn decrypt_blob_auto(
+    ciphertext: &[u8],
+    blob: &Id,
+    blob_key: &SecretKey,
+    expected_length: u64,
+    expected_digest: &Digest,
+) -> Result<(Vec<u8>, u64, Digest), BlobError> {
+    if ciphertext.len() as u64 != expected_length
+        || !is_valid_blob_ciphertext_len(ciphertext.len() as u64)
+    {
+        return Err(BlobError::Length);
+    }
+    if ciphertext_digest(ciphertext) != *expected_digest {
+        return Err(BlobError::Digest);
+    }
+    let prefix = nonce_prefix(blob_key, blob);
+    let expected_header = header(blob, &prefix);
+    if ciphertext.len() < expected_header.len()
+        || &ciphertext[..expected_header.len()] != expected_header.as_slice()
+    {
+        return Err(BlobError::Header);
+    }
+    let cipher = stream(blob_key, &prefix);
+    let length = expected_length;
+    let sealed_chunk = (CHUNK_LEN + AEAD_TAG_LEN) as u64;
+    let body = length - expected_header.len() as u64;
+    let chunk_count = body.div_ceil(sealed_chunk);
+    let mut offset = expected_header.len();
+    let mut out = Vec::new();
+    let mut file_hash = blake3::Hasher::new();
+    let mut file_len = 0u64;
+    let mut remaining = 0u64;
+    let mut padding_ok = true;
+    for i in 0..chunk_count {
+        let len = (body - i * sealed_chunk).min(sealed_chunk) as usize;
+        if offset + len > ciphertext.len() {
+            return Err(BlobError::Length);
+        }
+        let opened = zeroize::Zeroizing::new(
+            cipher
+                .decrypt(
+                    i as u32,
+                    i + 1 == chunk_count,
+                    Payload {
+                        msg: &ciphertext[offset..offset + len],
+                        aad: &expected_header,
+                    },
+                )
+                .map_err(|_| BlobError::Decrypt)?,
+        );
+        offset += len;
+        let mut start = 0;
+        if i == 0 {
+            if opened.len() < 8 {
+                return Err(BlobError::Padding);
+            }
+            file_len = u64::from_be_bytes(opened[..8].try_into().expect("8 bytes"));
+            let padded = body - chunk_count * AEAD_TAG_LEN as u64;
+            if file_len.checked_add(8).is_none_or(|end| end > padded) {
+                return Err(BlobError::Padding);
+            }
+            remaining = file_len;
+            start = 8;
+        }
+        let take = ((opened.len() - start) as u64).min(remaining) as usize;
+        let bytes = &opened[start..start + take];
+        file_hash.update(bytes);
+        out.extend_from_slice(bytes);
+        remaining -= take as u64;
+        padding_ok &= opened[start + take..].iter().all(|&b| b == 0);
+    }
+    if offset != ciphertext.len() {
+        return Err(BlobError::Length);
+    }
+    if !padding_ok {
+        return Err(BlobError::Padding);
+    }
+    Ok((out, file_len, Digest(*file_hash.finalize().as_bytes())))
+}

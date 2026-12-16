@@ -482,6 +482,11 @@ pub trait FolderSyncBackend: Send + Sync {
     fn lease_site(&self) -> Option<crate::LeaseSite> {
         None
     }
+    /// Where the open workspace's run blobs and browser state go, while it
+    /// syncs (sync-v2.md §35).
+    fn run_blob_site(&self) -> Option<crate::RunBlobSite> {
+        None
+    }
 }
 
 /// The backend of an app that runs without sync: the workspace never

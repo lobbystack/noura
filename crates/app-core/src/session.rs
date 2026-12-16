@@ -279,6 +279,12 @@ impl Session {
                     .upgrade()
                     .and_then(|session| session.folder_sync().lease_site())
             }));
+            let blobs = session.clone();
+            ai.set_run_blob_sites(Arc::new(move || {
+                blobs
+                    .upgrade()
+                    .and_then(|session| session.folder_sync().run_blob_site())
+            }));
             plugins.set_ai(ai.clone());
             // Speech records, transcribes and pastes with the system's
             // devices, and wakes every window as text arrives.

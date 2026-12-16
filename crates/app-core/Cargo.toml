@@ -114,6 +114,8 @@ tokio-tungstenite = { workspace = true, features = ["connect"] }
 tracing-subscriber.workspace = true
 # Writes a component that fails to start for the shipped plugins check.
 wat = "1.262.0"
+# Compresses fixture archives for the run archive tests.
+zstd.workspace = true
 # Writes plugin release archives for the install tests.
 zip.workspace = true
 

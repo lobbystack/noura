@@ -156,6 +156,14 @@ const TAG_TABLE: &[(&str, &str)] = &[
         "noura.run.lease.request",
         "176e6f7572612e72756e2e6c656173652e726571756573740002",
     ),
+    (
+        "noura.run.blob.envelope",
+        "176e6f7572612e72756e2e626c6f622e656e76656c6f70650002",
+    ),
+    (
+        "noura.run.orb.key",
+        "116e6f7572612e72756e2e6f72622e6b65790002",
+    ),
 ];
 
 #[test]

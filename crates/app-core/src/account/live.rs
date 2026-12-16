@@ -85,6 +85,9 @@ struct Shared {
     /// Where the open workspace's runs take their leases, while it syncs
     /// (sync-v2.md §34).
     lease_site: Mutex<Option<crate::LeaseSite>>,
+    /// Where the open workspace's run blobs and browser state go, while it
+    /// syncs (sync-v2.md §35).
+    run_blob_site: Mutex<Option<crate::RunBlobSite>>,
 }
 
 /// The share dialog as the windows see it, and the order of what you did
@@ -224,6 +227,7 @@ impl LiveAccount {
             interrupt: tokio::sync::Notify::new(),
             text: Arc::default(),
             lease_site: Mutex::new(None),
+            run_blob_site: Mutex::new(None),
         });
         let (sender, receiver) = channel();
         let actions = Arc::new(Mutex::new(sender));
@@ -282,6 +286,7 @@ impl LiveAccount {
             held_out: BTreeSet::new(),
             owned: BTreeSet::new(),
             leases: None,
+            run_blobs: None,
         };
         let spawned = std::thread::Builder::new()
             .name("noura-sync-account".into())
@@ -401,6 +406,14 @@ impl FolderSyncBackend for LiveAccount {
     fn lease_site(&self) -> Option<crate::LeaseSite> {
         self.shared
             .lease_site
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn run_blob_site(&self) -> Option<crate::RunBlobSite> {
+        self.shared
+            .run_blob_site
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
@@ -634,6 +647,9 @@ struct Driver {
     /// The way the open workspace's runs reach their leases, kept while
     /// the server and session stay the same.
     leases: Option<Arc<crate::sync::leases::ServerLeases>>,
+    /// The way run blobs and browser state travel, kept while the server
+    /// and session stay the same.
+    run_blobs: Option<Arc<crate::sync::run_blobs::ServerRunBlobs>>,
 }
 
 /// What a failed action tells you.
@@ -889,6 +905,12 @@ impl Driver {
                 .lease_site
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner) = site;
+            let blob_site = self.run_blob_site();
+            *self
+                .shared
+                .run_blob_site
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = blob_site;
         }
     }
 
@@ -917,6 +939,37 @@ impl Driver {
             keys: credentials.keys,
             devices,
             transport: leases,
+        })
+    }
+
+    /// Where the open workspace's run blobs and browser state go: its sync,
+    /// as this device's session reaches it, or none while it doesn't sync.
+    fn run_blob_site(&mut self) -> Option<crate::RunBlobSite> {
+        let service = self.service.as_mut()?;
+        let credentials = service.credentials().clone();
+        let base = service.client().base().to_owned();
+        let sync = self.folder.sync_mut()?;
+        let workspace = sync.workspace();
+        let cards = sync.account_cards(&credentials.account);
+        let blobs = match &self.run_blobs {
+            Some(blobs) if blobs.serves(&base, &credentials.session_token) => blobs.clone(),
+            _ => {
+                let blobs = crate::sync::run_blobs::ServerRunBlobs::new(
+                    &base,
+                    &credentials.session_token,
+                    &self.app_data,
+                )
+                .ok()?;
+                self.run_blobs = Some(blobs.clone());
+                blobs
+            }
+        };
+        Some(crate::RunBlobSite {
+            workspace,
+            account: credentials.account,
+            keys: credentials.keys,
+            cards,
+            transport: blobs,
         })
     }
 

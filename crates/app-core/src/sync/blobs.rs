@@ -9,7 +9,10 @@ use std::path::{Path, PathBuf};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use sync_protocol::blob::{SEGMENT_LEN, decrypt_blob_to, digest_of_segment_hashes};
-use sync_protocol::records::BlobRef;
+use sync_protocol::codec::{Encode, List, Nested};
+use sync_protocol::records::{
+    BlobEnvelope, BlobEnvelopesBody, BlobRef, BrowserStateBody, RunBlobInfoBody, Signed,
+};
 use sync_protocol::types::{Digest, Id};
 
 use super::{SyncClient, SyncError, network};
@@ -311,5 +314,369 @@ impl SyncClient {
         }
         out.flush().map_err(disk)?;
         Ok(())
+    }
+    fn run_blob_path(workspace: &Id, lease: &Id, blob: &Id) -> String {
+        format!(
+            "/v2/workspaces/{}/leases/{}/blobs/{}",
+            workspace.to_base64url(),
+            lease.to_base64url(),
+            blob.to_base64url()
+        )
+    }
+
+    /// The server's `Upload-Offset` for a run blob's upload.
+    pub(crate) async fn run_blob_offset(
+        &mut self,
+        workspace: &Id,
+        lease: &Id,
+        blob: &Id,
+    ) -> Result<u64, SyncError> {
+        let url = format!(
+            "{}{}",
+            self.base,
+            Self::run_blob_path(workspace, lease, blob)
+        );
+        let response = self.tus(self.http.head(url)).await?;
+        response
+            .headers()
+            .get("Upload-Offset")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| sync_protocol::types::from_decimal(v).ok())
+            .ok_or_else(|| SyncError::Network("HEAD returned no Upload-Offset".into()))
+    }
+
+    /// Uploads the ciphertext in `file` as a run blob of `lease`, with the
+    /// signed envelopes that carry its key to the recipients.
+    pub async fn upload_run_blob(
+        &mut self,
+        workspace: Id,
+        lease: Id,
+        blob_ref: &BlobRef,
+        envelopes: &[Signed<BlobEnvelope>],
+        ciphertext: &[u8],
+    ) -> Result<(), SyncError> {
+        let metadata = format!(
+            "blob {},digest {}",
+            STANDARD.encode(blob_ref.blob.0),
+            STANDARD.encode(blob_ref.ciphertext_digest.0)
+        );
+        let url = format!(
+            "{}/v2/workspaces/{}/leases/{}/blobs",
+            self.base,
+            workspace.to_base64url(),
+            lease.to_base64url()
+        );
+        let body = BlobEnvelopesBody {
+            envelopes: List(envelopes.iter().cloned().map(Nested).collect()),
+        }
+        .to_bytes();
+        let request = self
+            .http
+            .post(url)
+            .header("Upload-Length", blob_ref.ciphertext_length)
+            .header("Upload-Metadata", metadata)
+            .header("Content-Type", "application/octet-stream")
+            .body(body);
+        self.tus(request).await?;
+        if ciphertext.len() as u64 != blob_ref.ciphertext_length {
+            return Err(corrupt("ciphertext length differs from its reference"));
+        }
+        let mut failures = 0;
+        loop {
+            let offset = self
+                .run_blob_offset(&workspace, &lease, &blob_ref.blob)
+                .await?;
+            if offset >= blob_ref.ciphertext_length {
+                return Ok(());
+            }
+            let len = SEGMENT.min(blob_ref.ciphertext_length - offset);
+            let start = usize::try_from(offset).map_err(|_| corrupt("offset too large"))?;
+            let end = usize::try_from(offset + len).map_err(|_| corrupt("offset too large"))?;
+            let segment = ciphertext[start..end].to_vec();
+            let url = format!(
+                "{}{}",
+                self.base,
+                Self::run_blob_path(&workspace, &lease, &blob_ref.blob)
+            );
+            let request = self
+                .http
+                .patch(url)
+                .header("Upload-Offset", offset)
+                .header("Content-Type", "application/offset+octet-stream")
+                .body(segment);
+            match self.tus(request).await {
+                Ok(_) => {}
+                Err(SyncError::Refused { code, .. }) if code == "blob_offset_conflict" => {}
+                Err(SyncError::Network(message)) => {
+                    failures += 1;
+                    if failures > RETRIES {
+                        return Err(SyncError::Network(message));
+                    }
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    /// Reads the envelopes stored with a run blob.
+    pub async fn run_blob_envelopes(
+        &mut self,
+        workspace: Id,
+        lease: Id,
+        blob: Id,
+    ) -> Result<RunBlobInfoBody, SyncError> {
+        let path = format!(
+            "{}/envelopes",
+            Self::run_blob_path(&workspace, &lease, &blob)
+        );
+        self.call(reqwest::Method::GET, &path, None).await
+    }
+
+    /// Downloads a run blob's ciphertext into `dir`, checking every segment
+    /// hash against `ciphertext_digest` and returning the ciphertext file's
+    /// path.
+    pub async fn download_run_blob_ciphertext(
+        &mut self,
+        workspace: Id,
+        lease: Id,
+        blob: Id,
+        ciphertext_length: u64,
+        ciphertext_digest: &Digest,
+        dir: &Path,
+    ) -> Result<PathBuf, SyncError> {
+        let name = sync_protocol::types::to_hex(&blob.0);
+        let ciphertext = dir.join(format!("{name}.run.raw"));
+        let disk =
+            |e: std::io::Error| super::local_failure("Noura can't keep a file it downloaded.", e);
+        if let Some(parent) = ciphertext.parent() {
+            std::fs::create_dir_all(parent).map_err(disk)?;
+        }
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&ciphertext)
+            .map_err(disk)?;
+        let mut received = 0u64;
+        let mut hashes = Vec::new();
+        let mut failures = 0;
+        while received < ciphertext_length {
+            let start = received;
+            let end = (start + SEGMENT).min(ciphertext_length) - 1;
+            let url = format!(
+                "{}{}",
+                self.base,
+                Self::run_blob_path(&workspace, &lease, &blob)
+            );
+            let request = self
+                .http
+                .get(url)
+                .header("Range", format!("bytes={start}-{end}"));
+            let want = end + 1 - start;
+            let segment = match self.tus(request).await {
+                Ok(mut response) => {
+                    let mut hasher = blake3::Hasher::new();
+                    let mut got = 0u64;
+                    let streamed = async {
+                        while let Some(chunk) = response.chunk().await.map_err(network)? {
+                            got += chunk.len() as u64;
+                            if got > want {
+                                return Err(corrupt("came back in the wrong length"));
+                            }
+                            hasher.update(&chunk);
+                            file.write_all(&chunk).map_err(disk)?;
+                        }
+                        Ok(())
+                    }
+                    .await;
+                    streamed.map(|()| (got, Digest(*hasher.finalize().as_bytes())))
+                }
+                Err(error) => Err(error),
+            };
+            match segment {
+                Ok((got, segment_hash)) => {
+                    if got != want {
+                        return Err(corrupt("came back in the wrong length"));
+                    }
+                    hashes.push(segment_hash);
+                    received += got;
+                }
+                Err(SyncError::Network(message)) => {
+                    file.set_len(start).map_err(disk)?;
+                    file.seek(SeekFrom::Start(start)).map_err(disk)?;
+                    failures += 1;
+                    if failures > RETRIES {
+                        return Err(SyncError::Network(message));
+                    }
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        if digest_of_segment_hashes(&hashes) != *ciphertext_digest {
+            return Err(corrupt("doesn't match its digest"));
+        }
+        Ok(ciphertext)
+    }
+
+    /// Downloads and decrypts a run blob into `dir`, returning the
+    /// plaintext file's path once its digest, length and optional revision
+    /// check out.
+    pub async fn download_run_blob(
+        &mut self,
+        workspace: Id,
+        lease: Id,
+        blob_ref: &BlobRef,
+        revision: Option<&Digest>,
+        dir: &Path,
+    ) -> Result<PathBuf, SyncError> {
+        let name = sync_protocol::types::to_hex(&blob_ref.blob.0);
+        let ciphertext = dir.join(format!("{name}.run.cipher"));
+        let plaintext = dir.join(format!("{name}.run.plain"));
+        let result = self
+            .download_run_into(
+                workspace,
+                lease,
+                blob_ref,
+                revision,
+                &ciphertext,
+                &plaintext,
+            )
+            .await;
+        let _ = std::fs::remove_file(&ciphertext);
+        if result.is_err() {
+            let _ = std::fs::remove_file(&plaintext);
+        }
+        result.map(|()| plaintext)
+    }
+
+    async fn download_run_into(
+        &mut self,
+        workspace: Id,
+        lease: Id,
+        blob_ref: &BlobRef,
+        revision: Option<&Digest>,
+        ciphertext: &Path,
+        plaintext: &Path,
+    ) -> Result<(), SyncError> {
+        let disk =
+            |e: std::io::Error| super::local_failure("Noura can't keep a file it downloaded.", e);
+        if let Some(parent) = ciphertext.parent() {
+            std::fs::create_dir_all(parent).map_err(disk)?;
+        }
+        let length = blob_ref.ciphertext_length;
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(ciphertext)
+            .map_err(disk)?;
+        let mut received = 0u64;
+        let mut hashes = Vec::new();
+        let mut failures = 0;
+        while received < length {
+            let start = received;
+            let end = (start + SEGMENT).min(length) - 1;
+            let url = format!(
+                "{}{}",
+                self.base,
+                Self::run_blob_path(&workspace, &lease, &blob_ref.blob)
+            );
+            let request = self
+                .http
+                .get(url)
+                .header("Range", format!("bytes={start}-{end}"));
+            let want = end + 1 - start;
+            let segment = match self.tus(request).await {
+                Ok(mut response) => {
+                    let mut hasher = blake3::Hasher::new();
+                    let mut got = 0u64;
+                    let streamed = async {
+                        while let Some(chunk) = response.chunk().await.map_err(network)? {
+                            got += chunk.len() as u64;
+                            if got > want {
+                                return Err(corrupt("came back in the wrong length"));
+                            }
+                            hasher.update(&chunk);
+                            file.write_all(&chunk).map_err(disk)?;
+                        }
+                        Ok(())
+                    }
+                    .await;
+                    streamed.map(|()| (got, Digest(*hasher.finalize().as_bytes())))
+                }
+                Err(error) => Err(error),
+            };
+            match segment {
+                Ok((got, segment_hash)) => {
+                    if got != want {
+                        return Err(corrupt("came back in the wrong length"));
+                    }
+                    hashes.push(segment_hash);
+                    received += got;
+                }
+                Err(SyncError::Network(message)) => {
+                    file.set_len(start).map_err(disk)?;
+                    file.seek(SeekFrom::Start(start)).map_err(disk)?;
+                    failures += 1;
+                    if failures > RETRIES {
+                        return Err(SyncError::Network(message));
+                    }
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        if digest_of_segment_hashes(&hashes) != blob_ref.ciphertext_digest {
+            return Err(corrupt("doesn't match its digest"));
+        }
+        file.seek(SeekFrom::Start(0)).map_err(disk)?;
+        let mut out = std::io::BufWriter::with_capacity(
+            1 << 16,
+            std::fs::File::create(plaintext).map_err(disk)?,
+        );
+        let file_hash = decrypt_blob_to(
+            std::io::BufReader::with_capacity(1 << 16, file),
+            blob_ref,
+            &mut out,
+        )
+        .map_err(|e| corrupt(&e.to_string()))?;
+        if revision.is_some_and(|revision| file_hash != *revision) {
+            return Err(corrupt(
+                &sync_protocol::blob::BlobError::Revision.to_string(),
+            ));
+        }
+        out.flush().map_err(disk)?;
+        Ok(())
+    }
+
+    /// `PUT /v2/workspaces/{w}/orbs/{orb_key}/browser-state`.
+    pub async fn put_browser_state(
+        &mut self,
+        workspace: Id,
+        orb_key: Id,
+        body: BrowserStateBody,
+    ) -> Result<(), SyncError> {
+        let path = format!(
+            "/v2/workspaces/{}/orbs/{}/browser-state",
+            workspace.to_base64url(),
+            orb_key.to_base64url()
+        );
+        self.call_empty(reqwest::Method::PUT, &path, Some(body.to_bytes()))
+            .await
+    }
+
+    /// `GET /v2/workspaces/{w}/orbs/{orb_key}/browser-state`.
+    pub async fn browser_state(
+        &mut self,
+        workspace: Id,
+        orb_key: Id,
+    ) -> Result<BrowserStateBody, SyncError> {
+        let path = format!(
+            "/v2/workspaces/{}/orbs/{}/browser-state",
+            workspace.to_base64url(),
+            orb_key.to_base64url()
+        );
+        self.call(reqwest::Method::GET, &path, None).await
     }
 }

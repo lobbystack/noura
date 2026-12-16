@@ -144,6 +144,9 @@ fn traffic(method: &Method, route: &str) -> Traffic {
     match (method.as_str(), rest, domain) {
         ("POST", "/ops", _) => Traffic::Push,
         ("PATCH" | "HEAD", "/blobs/{id}", _) => Traffic::Upload,
+        ("PATCH" | "HEAD", "/leases/{lease}/blobs/{id}", _) => Traffic::Upload,
+        ("GET", "/leases/{lease}/blobs/{id}", _) => Traffic::Bootstrap,
+        ("GET", "/leases/{lease}/blobs/{id}/envelopes", _) => Traffic::Read,
         ("GET", "/blobs/{id}", _) | ("GET", _, Some("/live" | "/manifest")) => Traffic::Bootstrap,
         ("POST", "/pull", _)
         | ("GET", "/policy" | "/keys" | "/keys/current", _)

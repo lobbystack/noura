@@ -1,0 +1,134 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT lease, account, device, length, digest, upload_offset, complete, delete_after,\n                    marked, envelopes\n             FROM run_blobs WHERE workspace = ?1 AND blob = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "lease",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "run_blobs",
+            "name": "lease"
+          }
+        }
+      },
+      {
+        "name": "account",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "run_blobs",
+            "name": "account"
+          }
+        }
+      },
+      {
+        "name": "device",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "run_blobs",
+            "name": "device"
+          }
+        }
+      },
+      {
+        "name": "length",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "run_blobs",
+            "name": "length"
+          }
+        }
+      },
+      {
+        "name": "digest",
+        "ordinal": 4,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "run_blobs",
+            "name": "digest"
+          }
+        }
+      },
+      {
+        "name": "upload_offset",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "run_blobs",
+            "name": "upload_offset"
+          }
+        }
+      },
+      {
+        "name": "complete",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "run_blobs",
+            "name": "complete"
+          }
+        }
+      },
+      {
+        "name": "delete_after",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "run_blobs",
+            "name": "delete_after"
+          }
+        }
+      },
+      {
+        "name": "marked",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "run_blobs",
+            "name": "marked"
+          }
+        }
+      },
+      {
+        "name": "envelopes",
+        "ordinal": 9,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "run_blobs",
+            "name": "envelopes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "4fc121d77f83274fd8b17428836d8f2d24b1166413e460c5ea8748a49beb931d"
+}

@@ -48,6 +48,18 @@ Three implementations exist:
 
 A run ID holds 1 to 64 ASCII letters, digits, `-` or `_`, so it can't name a folder outside `runs/`. A sandboxed command can write the scratch folder and the parts of the stage the Orb's `writes` reach, and nothing else. Both belong to the device, not the workspace; a run that moves takes the scratch folder along as an archive (ADR 0013).
 
+## Run archives
+
+The scratch folder belongs to the device, and a run that moves carries it as run blobs (`docs/workspace-format/sync-v2.md` §35, ADR 0013). `orb_runtime::archive` packs and unpacks them:
+
+- **Base.** A base is a tar archive of the scratch folder compressed with zstd, plus an `index.json` holding each entry's path, kind, size, modification time (Unix seconds) and BLAKE3 hash. Paths start with `scratch/` or `undo/`. It is written between steps, between tool calls or while the run waits on the model, never during a step. A new base is due after 20 MiB of changed bytes (`changed_bytes` compares against the previous index) or 10 minutes, counted by `BaseSchedule`; a fake clock drives it in tests.
+- **Rebuildable folders.** `node_modules`, `.venv`, `target` and the default build caches (`__pycache__`, `.pytest_cache`, `.cache`, `.npm`, `.yarn`, `.pnpm-store`, `.turbo`, `.next`, `.gradle`) stay out of archives, along with any folder the run declares. `detect_rebuildable` finds them and records each one's relative path, nearest lockfile (`package-lock.json`, `uv.lock`, `requirements.txt`, `Cargo.lock` or the declared name) and rebuild command: `npm ci`, `uv sync`, `pip install -r requirements.txt`, `cargo build --locked` or the declared command. The destination recreates those folders with those commands after unpacking; build caches list an empty command and aren't restored.
+- **Delta.** A delta archive carries only files added or changed since a base's index, plus the `scratch/...` and `undo/...` deleted paths. `pack_delta` compares content hashes and link targets; `unpack` applies deletion before writing, so a destination can unpack a base into an empty folder and then its delta.
+- **Undo copies.** The run's undo folder (`.noura/undo/<run-id>/` in the workspace) travels under `undo/` in the same archive, so Undo run works on whichever device holds the run. The copies never sync as workspace files.
+- **Paths and symlinks.** Entries record symlinks as links, never following them, and the unpacker refuses any path with `..`, an absolute path, a backslash or NUL, a tar entry missing from its index, duplicate entries, an entry whose hash differs from the index, or a symlink whose target resolves outside the archive root. It checks every parent component is a real directory before writing and writes files through a temporary sibling and rename, so no archive entry writes through a symlink outside the destination.
+- **Hashes.** `check_hash` and `RunArchiveHashes` compare an archive's or browser state's BLAKE3 hash with the hash named by the run record before unpacking or importing. A mismatch is refused with `HashMismatch`.
+- **Run blobs and browser state.** A run blob's blob ID is the first 16 bytes of its archive's hash, so the run record's hash locates the blob; its key is wrapped per recipient card (`sync_key_envelope::v2::wrap_blob_for_cards`) and its ciphertext uses the attachment blob format. A browser's `StorageState` is serialized as JSON, hashed, encrypted under the Orb key and stored in the Orb's browser-state slot; a fresh profile imports it on the next run, and a browser that reports a cookie change exports again. A runner can pre-fetch a base archive for an active run an executor could take over; the switch that turns this on is ticket 31's. An archive above the plan's largest file fails to upload with `file_too_large`, and the run reports itself unable to move with that size.
+
 ## The policy
 
 `Policy::new(folders)` holds ADR 0011's table for one run:
@@ -361,7 +373,7 @@ The runtime research proposed `file://` pages from the workspace, with `Fetch` i
 
 A `StorageState` is a credential. Its `Debug` output shows counts only; keep it out of workspace files, logs and SQLite, and encrypt it before it leaves the device (ticket 30).
 
-When a tab submits a form (any `POST`) and a response within the next 60 seconds sets a cookie, before the tab loads another page, the controller sends `BrowserEvent::CookiesChanged` with the tab's host. Ticket 30 exports again then.
+When a tab submits a form (any `POST`) and a response within the next 60 seconds sets a cookie, before the tab loads another page, the controller sends `BrowserEvent::CookiesChanged` with the tab's host. The app exports the storage state and replaces the Orb's browser-state blob in the sync server's slot then, and again when the run ends while its lease is held. A fresh Orb profile on another device downloads the slot before its first browser call and imports it, so the Orb starts signed in.
 
 ### Crashes and idle time
 
