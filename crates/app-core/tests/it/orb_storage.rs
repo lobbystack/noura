@@ -426,8 +426,13 @@ fn an_orb_rewritten_in_place_never_leaves_the_list() {
             for round in 0..300 {
                 let text = original.replace("follow-ups.", &format!("follow-ups, take {round}."));
                 if round % 2 == 0 {
-                    *pending.lock().unwrap() = Some(text);
+                    // Hold the slot while truncating so the hook can't take
+                    // the text and write it before the truncate lands, which
+                    // would leave the file empty with nothing pending.
+                    let mut slot = pending.lock().unwrap();
+                    *slot = Some(text);
                     std::fs::write(&path, b"").unwrap();
+                    drop(slot);
                     // The hook lands the bytes when a read finds the file
                     // empty; if nothing reads it for a while, land them here.
                     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
