@@ -257,6 +257,44 @@ fn windows_aliases_round_trip_through_listing_and_checked_writes() {
 }
 
 #[test]
+fn windows_aliases_refuse_special_components_before_mapping() {
+    let (workspace, _app_data, engine) = engine();
+    engine.set_windows_sync_names(true);
+    let outside = tempdir().unwrap();
+    let source = outside.path().join("download.plain");
+    std::fs::write(&source, b"x").unwrap();
+    for path in [
+        "../outside.md",
+        "/etc/hosts",
+        "Notes/..",
+        "Notes/.",
+        ".noura/settings/.",
+        "Notes//Plan.md",
+        "Notes/\0bad.md",
+    ] {
+        for error in [
+            engine
+                .write_synced(path, b"x", &SyncedExpect::Absent)
+                .unwrap_err(),
+            engine
+                .write_synced_from(path, &source, &revision(b"x"), &SyncedExpect::Absent)
+                .unwrap_err(),
+            engine
+                .move_synced("Plan.md", path, &revision(b"x"))
+                .unwrap_err(),
+            engine.delete_synced(path, &revision(b"x")).unwrap_err(),
+            engine.read_synced(path).unwrap_err(),
+            engine.hash_synced(path).unwrap_err(),
+            engine.open_synced(path).unwrap_err(),
+        ] {
+            assert_eq!(error.code, "unsafe_path", "{path}");
+        }
+        assert_eq!(engine.synced_entry(path), local_core::SyncedEntry::Other);
+    }
+    assert!(!workspace.path().join("outside.md").exists());
+}
+
+#[test]
 fn a_write_creates_the_file_and_its_folders_on_disk_and_in_the_index() {
     let (workspace, _app_data, engine) = engine();
     let mut events = engine.subscribe();

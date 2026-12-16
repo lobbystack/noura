@@ -468,7 +468,9 @@ impl WorkspaceEngine {
     /// What the path `relative` holds, as [`Self::synced_listing`] would
     /// report it, for a caller that knows which path changed.
     pub fn synced_entry(&self, relative: &str) -> SyncedEntry {
-        let local = self.sync_local_path(relative);
+        let Ok(local) = self.sync_local_path_checked(relative, OPERATION) else {
+            return SyncedEntry::Other;
+        };
         let Ok(path) = resolve_for_write(&self.root, &local, OPERATION) else {
             return SyncedEntry::Other;
         };
@@ -491,7 +493,7 @@ impl WorkspaceEngine {
     /// there. A path that leaves the workspace or crosses a link fails, and
     /// a file that lives only in the cloud fails with `file_not_downloaded`.
     pub fn read_synced(&self, relative: &str) -> Result<Option<Vec<u8>>> {
-        let local = self.sync_local_path(relative);
+        let local = self.sync_local_path_checked(relative, OPERATION)?;
         let path = resolve_for_write(&self.root, &local, OPERATION)?;
         match std::fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.is_file() => {
@@ -516,7 +518,7 @@ impl WorkspaceEngine {
         bytes: &[u8],
         expected: &SyncedExpect,
     ) -> Result<()> {
-        let local = self.sync_local_path(relative);
+        let local = self.sync_local_path_checked(relative, OPERATION)?;
         let path = resolve_for_write(&self.root, &local, OPERATION)?;
         let _changes = self.hold_changes();
         let guard = self.write_lock(OPERATION)?;
@@ -545,7 +547,7 @@ impl WorkspaceEngine {
     /// disk, or `None` when nothing is there. The checks match
     /// [`Self::read_synced`]'s.
     pub fn hash_synced(&self, relative: &str) -> Result<Option<String>> {
-        let local = self.sync_local_path(relative);
+        let local = self.sync_local_path_checked(relative, OPERATION)?;
         let path = resolve_for_write(&self.root, &local, OPERATION)?;
         match std::fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.is_file() => {
@@ -564,7 +566,7 @@ impl WorkspaceEngine {
     /// there, so a caller can stream a large file. The checks match
     /// [`Self::read_synced`]'s.
     pub fn open_synced(&self, relative: &str) -> Result<Option<std::fs::File>> {
-        let local = self.sync_local_path(relative);
+        let local = self.sync_local_path_checked(relative, OPERATION)?;
         let path = resolve_for_write(&self.root, &local, OPERATION)?;
         match std::fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.is_file() => {
@@ -594,7 +596,7 @@ impl WorkspaceEngine {
         revision: &str,
         expected: &SyncedExpect,
     ) -> Result<()> {
-        let local = self.sync_local_path(relative);
+        let local = self.sync_local_path_checked(relative, OPERATION)?;
         let path = resolve_for_write(&self.root, &local, OPERATION)?;
         let _changes = self.hold_changes();
         let guard = self.write_lock(OPERATION)?;
@@ -642,8 +644,8 @@ impl WorkspaceEngine {
     /// itself after a case-only rename. Folders the move empties go too.
     /// The move is durable before this returns.
     pub fn move_synced(&self, from: &str, to: &str, expected_revision: &str) -> Result<()> {
-        let local_from = self.sync_local_path(from);
-        let local_to = self.sync_local_path(to);
+        let local_from = self.sync_local_path_checked(from, OPERATION)?;
+        let local_to = self.sync_local_path_checked(to, OPERATION)?;
         let source = resolve_for_write(&self.root, &local_from, OPERATION)?;
         let destination = resolve_for_write(&self.root, &local_to, OPERATION)?;
         let _changes = self.hold_changes();
@@ -669,7 +671,7 @@ impl WorkspaceEngine {
     /// `expected_revision`, and removes the folders that leaves empty. The
     /// removal is durable before this returns; the trash keeps the bytes.
     pub fn delete_synced(&self, relative: &str, expected_revision: &str) -> Result<()> {
-        let local = self.sync_local_path(relative);
+        let local = self.sync_local_path_checked(relative, OPERATION)?;
         let source = resolve_for_write(&self.root, &local, OPERATION)?;
         let _changes = self.hold_changes();
         let guard = self.write_lock(OPERATION)?;

@@ -416,6 +416,31 @@ impl WorkspaceEngine {
         }
     }
 
+    /// The local relative path for a canonical sync path checked against
+    /// the canonical path rules first, so the Windows alias never turns a
+    /// special component into an ordinary local name.
+    fn sync_local_path_checked(&self, canonical: &str, operation: &str) -> Result<String> {
+        if canonical.is_empty() {
+            return Err(CoreError::validation(
+                "empty_path",
+                "A relative path is required",
+                operation,
+            ));
+        }
+        if canonical.contains('\0')
+            || canonical
+                .split('/')
+                .any(|part| part.is_empty() || part == "." || part == "..")
+        {
+            return Err(CoreError::validation(
+                "unsafe_path",
+                "Path traversal and special path components are not accepted",
+                operation,
+            ));
+        }
+        Ok(self.sync_local_path(canonical))
+    }
+
     /// The canonical sync path for a local relative path. On POSIX this is
     /// `local` itself; on Windows it is `None` when the local name isn't a
     /// valid alias.
