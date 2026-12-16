@@ -162,6 +162,13 @@ pub struct FolderSyncScreen {
     /// Whether this device's account owns the workspace, so you can set
     /// it up again even when this device found nothing lost (§14).
     pub can_set_up_again: bool,
+    /// Whether this device's account owns the workspace and may delete its
+    /// synced copy from the server, while sync runs or stays off.
+    pub can_delete_remote: bool,
+    /// Whether this workspace's synced copy was deleted from the server.
+    pub deleted: bool,
+    /// Whether deleting the synced copy is running.
+    pub deleting_synced_copy: bool,
     /// The workspaces of your account that this empty folder can download
     /// instead of starting a new one.
     pub on_account: Vec<(Id, String)>,
@@ -206,6 +213,9 @@ impl FolderSyncScreen {
             deleted_away: Vec::new(),
             restore: restore_notice(status),
             can_set_up_again: status.owner,
+            can_delete_remote: status.owner,
+            deleted: false,
+            deleting_synced_copy: false,
             on_account: Vec::new(),
             last_error: None,
             last_success: status.last_success.map(local_time),
@@ -453,6 +463,9 @@ pub enum FolderSyncAction {
     ResetDevices,
     /// Close the workspace and start it over from this folder (§14).
     SetUpAgain,
+    /// Delete the workspace's synced copy from the server and stop syncing
+    /// it everywhere, leaving local files and the journal in place.
+    DeleteSyncedCopy,
 }
 
 /// Carries out what you do in the Workspace sync section and reports where

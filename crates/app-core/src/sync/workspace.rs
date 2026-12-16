@@ -73,6 +73,15 @@ use super::marks::{Mark, blob_wrap_key};
 use super::registry::Registry;
 use super::{DeviceCredentials, RemoteWorkspace, Secrets, SyncError, SyncService, random};
 
+/// Closes a workspace on the server, counting `not_found` as already closed.
+async fn close_workspace_copy(service: &mut SyncService, workspace: Id) -> Result<(), SyncError> {
+    match service.client().close_workspace(workspace).await {
+        Ok(()) => Ok(()),
+        Err(SyncError::Refused { code, .. }) if code == "not_found" => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 /// The longest a pull waits for new records (§15).
 pub const PULL_WAIT_SECONDS: u32 = 25;
 /// The re-seals per chain position that no newer epoch or policy change
@@ -646,6 +655,11 @@ impl WorkspaceSync {
             .of_folder(engine.root())
             .ok_or_else(|| SyncError::Invalid("this folder doesn't sync".into()))?
             .clone();
+        if entry.deleted {
+            return Err(SyncError::Invalid(
+                "this workspace's synced copy was deleted".into(),
+            ));
+        }
         if !entry.on {
             return Err(SyncError::Invalid("sync is off for this folder".into()));
         }
@@ -1211,12 +1225,57 @@ impl WorkspaceSync {
     /// with [`WorkspaceSync::turn_on_again`] continues the same remote
     /// workspace.
     pub fn turn_off(self, registry: &mut Registry) -> Result<(), SyncError> {
+        let owner = self.state.restore.owner;
         registry.update(
             &self.state.server,
             &self.state.account,
             &self.state.workspace,
-            |entry| entry.on = false,
+            |entry| {
+                entry.on = false;
+                entry.owner = owner;
+            },
         )
+    }
+
+    /// Deletes this workspace's synced copy from the server and marks its
+    /// registry entry deleted. It creates no replacement workspace, changes
+    /// no file in the folder or `.noura/sync/`, and leaves the caller to
+    /// drop this sync. A server `not_found` counts as already deleted.
+    pub async fn delete_synced(
+        &self,
+        service: &mut SyncService,
+        registry: &mut Registry,
+    ) -> Result<(), SyncError> {
+        close_workspace_copy(service, self.state.workspace).await?;
+        registry.update(
+            &self.state.server,
+            &self.state.account,
+            &self.state.workspace,
+            |entry| {
+                entry.deleted = true;
+                entry.on = false;
+                entry.paused = false;
+                entry.owner = true;
+            },
+        )?;
+        Ok(())
+    }
+
+    /// Deletes the synced copy of a folder whose sync you turned off, from
+    /// its registry entry alone. A server `not_found` counts as already
+    /// deleted.
+    pub async fn delete_turned_off(
+        service: &mut SyncService,
+        registry: &mut Registry,
+        entry: &crate::sync::registry::SyncedFolder,
+    ) -> Result<(), SyncError> {
+        close_workspace_copy(service, entry.workspace).await?;
+        registry.update(&entry.server, &entry.account, &entry.workspace, |entry| {
+            entry.deleted = true;
+            entry.on = false;
+            entry.paused = false;
+        })?;
+        Ok(())
     }
 
     /// Turns sync on again for a folder whose sync you turned off, as
@@ -1231,6 +1290,11 @@ impl WorkspaceSync {
             .of_folder(engine.root())
             .ok_or_else(|| SyncError::Invalid("this folder doesn't sync".into()))?
             .clone();
+        if entry.deleted {
+            return Err(SyncError::Invalid(
+                "this workspace's synced copy was deleted".into(),
+            ));
+        }
         registry.update(&entry.server, &entry.account, &entry.workspace, |e| {
             e.on = true
         })?;

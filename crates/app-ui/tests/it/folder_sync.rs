@@ -14,7 +14,10 @@ use app_core::folder_sync::{
 use app_core::{App, settings_section};
 use app_ui::NouraUi;
 use egui::accesskit::Role;
-use egui_kittest::{Harness, kittest::Queryable};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT, Queryable},
+};
 use support::FakePicker;
 
 /// A sync backend whose screen the test sets and that records what you do.
@@ -736,4 +739,178 @@ fn a_workspace_over_plan_says_where_changes_wait() {
         "This workspace is over its owner's plan. Your changes wait on this computer.",
     );
     harness.get_by_label("Film.mov: it's larger than this workspace's plan allows for one file");
+}
+
+#[test]
+fn an_owner_deletes_the_synced_copy_after_confirming() {
+    let app_data = tempfile::tempdir().unwrap();
+    let sync = Arc::new(FakeSync::default());
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        can_delete_remote: true,
+        last_success: Some("2026-10-24 14:05".into()),
+        ..FolderSyncScreen::default()
+    });
+    let mut harness = harness(app_data.path(), sync.clone());
+
+    harness
+        .get_by_role_and_label(Role::Button, "Delete synced copy")
+        .click();
+    support::idle(&mut harness);
+    assert!(sync.taken().is_empty(), "opening the dialog sends nothing");
+    harness.get_by_role_and_label(Role::Dialog, "Delete synced copy");
+    harness.get_by_label(
+        "This removes the workspace from Noura's servers and stops syncing it on every device. Files on your devices stay.",
+    );
+    assert_eq!(support::kit::focused(&harness).as_deref(), Some("Cancel"));
+
+    harness
+        .get_by_role_and_label(Role::Dialog, "Delete synced copy")
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click();
+    support::idle(&mut harness);
+    assert!(sync.taken().is_empty(), "Cancel sends nothing");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Delete synced copy")
+            .is_none()
+    );
+
+    harness
+        .get_by_role_and_label(Role::Button, "Delete synced copy")
+        .click();
+    support::idle(&mut harness);
+    harness.get_by_role_and_label(Role::Dialog, "Delete synced copy");
+    support::press(&mut harness, egui::Key::Escape);
+    assert!(sync.taken().is_empty(), "Escape sends nothing");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Delete synced copy")
+            .is_none()
+    );
+
+    harness
+        .get_by_role_and_label(Role::Button, "Delete synced copy")
+        .click();
+    support::idle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Dialog, "Delete synced copy")
+        .get_by_role_and_label(Role::Button, "Delete synced copy")
+        .click();
+    support::idle(&mut harness);
+    assert_eq!(sync.taken(), vec![FolderSyncAction::DeleteSyncedCopy]);
+}
+
+#[test]
+fn a_member_gets_no_control_to_delete_the_synced_copy() {
+    let app_data = tempfile::tempdir().unwrap();
+    let sync = Arc::new(FakeSync::default());
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        ..FolderSyncScreen::default()
+    });
+    let harness = harness(app_data.path(), sync);
+    assert!(
+        harness
+            .query_all_by_label("Delete synced copy")
+            .next()
+            .is_none()
+    );
+}
+
+#[test]
+fn an_owner_can_delete_the_synced_copy_after_turning_sync_off() {
+    let app_data = tempfile::tempdir().unwrap();
+    let sync = Arc::new(FakeSync::default());
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::Off,
+        can_delete_remote: true,
+        ..FolderSyncScreen::default()
+    });
+    let mut harness = harness(app_data.path(), sync.clone());
+    harness.get_by_label("This workspace doesn't sync.");
+    harness
+        .get_by_role_and_label(Role::Button, "Delete synced copy")
+        .click();
+    support::idle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Dialog, "Delete synced copy")
+        .get_by_role_and_label(Role::Button, "Delete synced copy")
+        .click();
+    support::idle(&mut harness);
+    assert_eq!(sync.taken(), vec![FolderSyncAction::DeleteSyncedCopy]);
+
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::Off,
+        deleted: true,
+        ..FolderSyncScreen::default()
+    });
+    support::idle(&mut harness);
+    harness.get_by_label("Synced copy deleted.");
+    assert!(
+        harness
+            .query_all_by_label("Delete synced copy")
+            .next()
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Start a new workspace")
+        .click();
+    support::idle(&mut harness);
+    assert_eq!(sync.taken(), vec![FolderSyncAction::TurnOn]);
+}
+
+#[test]
+fn a_deleted_synced_copy_shows_off_and_offers_a_new_workspace() {
+    let app_data = tempfile::tempdir().unwrap();
+    let sync = Arc::new(FakeSync::default());
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::Off,
+        deleted: true,
+        ..FolderSyncScreen::default()
+    });
+    let mut harness = harness(app_data.path(), sync.clone());
+    harness.get_by_label("Synced copy deleted.");
+    harness
+        .get_by_role_and_label(Role::Button, "Start a new workspace")
+        .click();
+    support::idle(&mut harness);
+    assert_eq!(sync.taken(), vec![FolderSyncAction::TurnOn]);
+}
+
+#[test]
+fn a_running_delete_says_so_and_disables_the_control() {
+    let app_data = tempfile::tempdir().unwrap();
+    let sync = Arc::new(FakeSync::default());
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        can_delete_remote: true,
+        busy: true,
+        deleting_synced_copy: true,
+        ..FolderSyncScreen::default()
+    });
+    let harness = harness(app_data.path(), sync);
+    harness.get_by_label("Deleting synced copy…");
+    let button = harness.get_by_role_and_label(Role::Button, "Delete synced copy");
+    assert!(button.accesskit_node().is_disabled());
+}
+
+#[test]
+fn a_failed_delete_shows_the_error_and_leaves_sync_on() {
+    let app_data = tempfile::tempdir().unwrap();
+    let sync = Arc::new(FakeSync::default());
+    let error = "Can't reach the sync server. Your synced copy wasn't deleted.";
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        can_delete_remote: true,
+        last_error: Some(error.into()),
+        ..FolderSyncScreen::default()
+    });
+    let harness = harness(app_data.path(), sync);
+    harness.get_by_role_and_label(Role::Alert, error);
+    harness.get_by_label("Sync is on");
+    assert!(
+        harness.query_by_label("Synced copy deleted.").is_none(),
+        "a failed delete doesn't show the deleted state"
+    );
 }

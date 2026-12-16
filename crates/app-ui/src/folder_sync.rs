@@ -81,13 +81,24 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
     let mut actions = Vec::new();
     let confirm_id = ui.make_persistent_id("folder-sync-set-up-again");
     let mut confirm = ui.data(|data| data.get_temp::<bool>(confirm_id).unwrap_or(false));
+    let delete_confirm_id = ui.make_persistent_id("folder-sync-delete-synced-copy");
+    let mut delete_confirm =
+        ui.data(|data| data.get_temp::<bool>(delete_confirm_id).unwrap_or(false));
+    let mut focus_delete_cancel = false;
     if let Some(error) = &screen.last_error {
         alert(ui, error);
     }
     if screen.busy {
         ui.horizontal(|ui| {
             ui.spinner();
-            description(ui, "Working…");
+            description(
+                ui,
+                if screen.deleting_synced_copy {
+                    "Deleting synced copy…"
+                } else {
+                    "Working…"
+                },
+            );
         });
     }
     if let Some(notice) = &screen.restore {
@@ -147,16 +158,28 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 });
             }
             group(ui, "Status", |ui| {
-                ui.label("This workspace doesn't sync.");
-                let turn_on = if screen.on_account.is_empty() {
-                    "Turn on sync"
+                if screen.deleted {
+                    ui.label("Synced copy deleted.");
                 } else {
+                    ui.label("This workspace doesn't sync.");
+                }
+                let turn_on = if screen.deleted || !screen.on_account.is_empty() {
                     "Start a new workspace"
+                } else {
+                    "Turn on sync"
                 };
                 if primary_button(ui, turn_on, !screen.busy).clicked() {
                     actions.push(FolderSyncAction::TurnOn);
                 }
             });
+            if screen.can_delete_remote && !screen.deleted {
+                group(ui, "Synced copy", |ui| {
+                    if btn(ui, "Delete synced copy", Variant::Destructive, !screen.busy) {
+                        delete_confirm = true;
+                        focus_delete_cancel = true;
+                    }
+                });
+            }
         }
         FolderSyncPhase::On | FolderSyncPhase::Paused if screen.ended.is_some() => {
             alert(ui, screen.ended.as_deref().unwrap_or_default());
@@ -398,6 +421,14 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     }
                 });
             }
+            if screen.can_delete_remote && !screen.deleted {
+                group(ui, "Synced copy", |ui| {
+                    if btn(ui, "Delete synced copy", Variant::Destructive, !screen.busy) {
+                        delete_confirm = true;
+                        focus_delete_cancel = true;
+                    }
+                });
+            }
             if screen.can_set_up_again && set_up_again(ui, screen.busy) {
                 confirm = true;
             }
@@ -454,10 +485,55 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
             confirm = false;
         }
     }
+    if delete_confirm {
+        let modal = crate::common::dialog(ui.ctx(), egui::Id::unique("sync-delete-synced-copy"))
+            .show(ui.ctx(), |ui| {
+                let builder = UiBuilder::new()
+                    .accessibility_role(Role::Dialog)
+                    .accessibility_label("Delete synced copy");
+                ui.bounded_scope(builder, |ui| {
+                    ui.set_width(380.0);
+                    crate::common::dialog_title(ui, "Delete synced copy?");
+                    description(
+                        ui,
+                        "This removes the workspace from Noura's servers and stops syncing it on every device. Files on your devices stay.",
+                    );
+                    let pressed = crate::common::dialog_footer(
+                        ui,
+                        vec![
+                            Btn::new("Cancel"),
+                            Btn::new("Delete synced copy")
+                                .variant(Variant::Destructive)
+                                .enabled(!screen.busy),
+                        ],
+                    );
+                    if focus_delete_cancel {
+                        pressed[0].request_focus();
+                    }
+                    if pressed[1].clicked() {
+                        actions.push(FolderSyncAction::DeleteSyncedCopy);
+                        delete_confirm = false;
+                    }
+                    if pressed[0].clicked() {
+                        delete_confirm = false;
+                    }
+                });
+            });
+        // Escape closes this question, not the Settings under it.
+        crate::escape::keep(ui.ctx(), modal.response.layer_id);
+        if modal.should_close() {
+            delete_confirm = false;
+        }
+    }
     if confirm {
         ui.data_mut(|data| data.insert_temp(confirm_id, true));
     } else {
         ui.data_mut(|data| data.remove::<bool>(confirm_id));
+    }
+    if delete_confirm {
+        ui.data_mut(|data| data.insert_temp(delete_confirm_id, true));
+    } else {
+        ui.data_mut(|data| data.remove::<bool>(delete_confirm_id));
     }
     for action in actions {
         app.folder_sync_action(action);

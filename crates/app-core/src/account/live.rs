@@ -382,11 +382,14 @@ impl FolderSyncBackend for LiveAccount {
     }
 
     fn act(&self, action: FolderSyncAction) {
-        self.shared
+        let mut shown = self
+            .shared
             .folder
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .busy = true;
+            .unwrap_or_else(PoisonError::into_inner);
+        shown.busy = true;
+        shown.deleting_synced_copy = matches!(action, FolderSyncAction::DeleteSyncedCopy);
+        drop(shown);
         self.send(Message::Folder(action));
     }
 
@@ -807,6 +810,9 @@ impl Driver {
                     self.folder
                         .act(action, self.service.as_mut(), &self.app_data)
                         .await;
+                    if self.folder.take_session_ended() {
+                        self.session_ended();
+                    }
                     if self.folder.take_reset_wanted() {
                         self.handle(AccountAction::StartReset).await;
                     }

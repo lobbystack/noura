@@ -141,6 +141,7 @@ mod sync_board_order;
 mod sync_checkpoints;
 mod sync_conflicts;
 mod sync_crashes;
+mod sync_delete;
 mod sync_desktop;
 mod sync_domains;
 mod sync_following;
