@@ -11,13 +11,13 @@
 	import { localeFromPath } from '$lib/i18n';
 	import { siteConfig } from '$lib/site-config';
 	import { cn } from '$lib/utils';
+	import Icon from '$lib/components/Icon.svelte';
 
 	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
 	import BookOpenIcon from '@lucide/svelte/icons/book-open';
 	import BriefcaseIcon from '@lucide/svelte/icons/briefcase';
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
 	import CheckSquareIcon from '@lucide/svelte/icons/check-square';
-	import CircleUserRoundIcon from '@lucide/svelte/icons/circle-user-round';
 	import CodeIcon from '@lucide/svelte/icons/code';
 	import CpuIcon from '@lucide/svelte/icons/cpu';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
@@ -750,7 +750,7 @@
 				title={t.account}
 				class="rounded-full"
 			>
-				<CircleUserRoundIcon class="size-5" />
+				<Icon name="account" size={22} class="size-[22px]" />
 			</Button>
 
 			<Button
