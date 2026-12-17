@@ -348,7 +348,7 @@ pub fn routes<B: Backend>() -> Router<AppState<B>> {
         .route("/v2/account/reset-code", post(reset_code::<B>))
         .route("/account", get(account_page::<B>))
         .route("/account/sign-in", get(sign_in_page))
-        .route("/account/sign-up", get(sign_up_page))
+        .route("/account/sign-up", get(sign_up_page::<B>))
         .route(
             "/account/email-link",
             get(email_link_page).post(email_link::<B>),
@@ -845,8 +845,21 @@ async fn sign_in_page() -> Response {
     html(StatusCode::OK, &pages::SignIn)
 }
 
-async fn sign_up_page() -> Response {
-    html(StatusCode::OK, &pages::SignUp)
+async fn sign_up_page<B: Backend>(State(state): State<AppState<B>>) -> Response {
+    let terms_url = state
+        .accounts
+        .merchant()
+        .map(|m| m.terms_en.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("https://noura.app/terms/");
+    let privacy_url = "https://noura.app/privacy/";
+    html(
+        StatusCode::OK,
+        &pages::SignUp {
+            terms_url,
+            privacy_url,
+        },
+    )
 }
 
 async fn account_page<B: Backend>(
@@ -1004,6 +1017,15 @@ async fn email_link<B: Backend>(
             "Enter an email address, such as you@example.com.",
         );
     };
+    if field(&body, "flow").as_deref() == Some("sign-up")
+        && field(&body, "terms").as_deref() != Some("yes")
+    {
+        return message(
+            StatusCode::BAD_REQUEST,
+            "Accept the terms",
+            "Agree to the Terms of Service and Privacy Policy to create an account.",
+        );
+    }
     if accounts.blocks(&email) {
         return refused_domain();
     }
@@ -1280,6 +1302,13 @@ async fn sign_up_start<B: Backend>(
         Ok(email) => email,
         Err(response) => return *response,
     };
+    if value["terms"].as_bool() != Some(true) {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "terms_required",
+            "Agree to the Terms of Service and Privacy Policy to create an account.",
+        );
+    }
     if accounts.blocks(&email) {
         return json_error(
             StatusCode::BAD_REQUEST,

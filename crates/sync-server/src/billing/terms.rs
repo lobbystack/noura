@@ -10,10 +10,6 @@ use super::{Merchant, PaidOrder};
 use crate::accounts::lang::Lang;
 use crate::accounts::plan::plan_name;
 
-/// The version of the consent text the upgrade page shows. Change it with
-/// the text.
-pub const CONSENT_VERSION: &str = "2026-11-27";
-
 /// The languages of one message: one, or French then English.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MailLang {

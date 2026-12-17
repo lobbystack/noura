@@ -131,6 +131,13 @@ async fn passkey(page: &Page, kind: &str, email: Option<&str>) {
         )
         .await;
     }
+    let _: bool = eval(
+        page,
+        &format!(
+            "(() => {{ const t = {form}.querySelector('input[name=terms]'); if (t) t.checked = true; }})(), true"
+        ),
+    )
+    .await;
     let _: bool = eval(page, &format!("{button}.click(), true")).await;
 }
 

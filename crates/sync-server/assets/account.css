@@ -174,7 +174,7 @@ label {
   color: var(--muted);
 }
 
-input:not(.period-radio) {
+input:not([type="checkbox"]):not([type="hidden"]):not(.period-radio) {
   width: 100%;
   height: 2.5rem;
   padding: 0 0.75rem;
@@ -187,9 +187,42 @@ input:not(.period-radio) {
   transition: box-shadow 100ms ease, background-color 100ms ease;
 }
 
-input:not(.period-radio):focus {
+input:not([type="checkbox"]):not([type="hidden"]):not(.period-radio):focus {
   outline: none;
   box-shadow: 0 0 0 2px var(--brand);
+}
+
+.terms-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  margin: 0.25rem 0 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.terms-check input[type="checkbox"] {
+  flex-shrink: 0;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0.125rem 0 0;
+  border-radius: 0.375rem;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
+.terms-check input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+
+.terms-check a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 button,
@@ -282,11 +315,6 @@ a.button.secondary:hover,
   margin: 0.75rem 0 0;
   font-size: 0.875rem;
   color: var(--muted);
-}
-
-.error {
-  color: var(--fg);
-  font-weight: 600;
 }
 
 [hidden] {
@@ -851,36 +879,6 @@ a.button.secondary:hover,
 .share-note td {
   padding: 0.375rem 0.75rem;
   border: 1px solid var(--border);
-}
-
-/* Consent boxes: checkbox beside its sentence. */
-label.check {
-  display: flex;
-  gap: 0.625rem;
-  align-items: flex-start;
-  color: var(--fg);
-  font-size: 0.875rem;
-  font-weight: 400;
-  line-height: 1.43;
-}
-
-label.check input {
-  width: auto;
-  height: auto;
-  padding: 0;
-  margin: 0.1875rem 0 0;
-  flex-shrink: 0;
-  box-shadow: none;
-  accent-color: var(--brand);
-}
-
-label.check input:focus {
-  box-shadow: none;
-}
-
-label.check input:focus-visible {
-  outline: 2px solid var(--fg);
-  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {

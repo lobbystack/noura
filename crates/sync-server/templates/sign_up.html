@@ -4,8 +4,13 @@
 <h1>Create an account</h1>
 <p>We email you a link that confirms your address.</p>
 <form method="post" action="/account/email-link" data-passkey="sign-up">
+<input type="hidden" name="flow" value="sign-up">
 <label for="email">Email</label>
 <input id="email" name="email" type="email" autocomplete="username webauthn" required>
+<label class="terms-check" for="terms">
+<input id="terms" name="terms" type="checkbox" value="yes" required>
+<span>I agree to the <a href="{{ terms_url }}" target="_blank" rel="noopener">Terms of Service</a> and <a href="{{ privacy_url }}" target="_blank" rel="noopener">Privacy Policy</a>.</span>
+</label>
 <button type="button" data-passkey-start hidden>Create a passkey</button>
 <button type="submit" class="link-button">Email me a sign-up link</button>
 <p class="status" data-status role="status"></p>

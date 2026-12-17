@@ -436,7 +436,7 @@ async fn held_passkey_link(site: &Site, outbox: &Outbox, key: &mut Passkey, emai
     let started = site
         .json(
             "/account/passkeys/sign-up/start",
-            json!({ "email": email }),
+            json!({ "email": email, "terms": true }),
             None,
         )
         .await;
@@ -602,7 +602,7 @@ async fn the_allowlist_admits_only_its_emails_and_answers_every_email_alike() {
         let started = site
             .json(
                 "/account/passkeys/sign-up/start",
-                json!({ "email": email }),
+                json!({ "email": email, "terms": true }),
                 None,
             )
             .await;
@@ -676,7 +676,7 @@ async fn a_passkey_signs_up_after_its_email_confirms_and_signs_in_again() {
     let started = site
         .json(
             "/account/passkeys/sign-up/start",
-            json!({ "email": "Bob@Example.com" }),
+            json!({ "email": "Bob@Example.com", "terms": true }),
             None,
         )
         .await
@@ -741,7 +741,7 @@ async fn start_passkey_sign_up(site: &Site, key: &mut Passkey, email: &str) -> R
     let started = site
         .json(
             "/account/passkeys/sign-up/start",
-            json!({ "email": email }),
+            json!({ "email": email, "terms": true }),
             None,
         )
         .await
@@ -853,7 +853,7 @@ async fn passkeys_carry_a_user_handle_and_no_account_id() {
     let started = site
         .json(
             "/account/passkeys/sign-up/start",
-            json!({ "email": "dana@example.com" }),
+            json!({ "email": "dana@example.com", "terms": true }),
             None,
         )
         .await
@@ -930,7 +930,7 @@ async fn passkeys_bind_to_the_public_origin() {
     let started = site
         .json(
             "/account/passkeys/sign-up/start",
-            json!({ "email": "dan@example.com" }),
+            json!({ "email": "dan@example.com", "terms": true }),
             None,
         )
         .await
@@ -960,7 +960,7 @@ async fn passkeys_bind_to_the_public_origin() {
     let missing = site
         .http
         .post(format!("{}/account/passkeys/sign-up/start", site.base))
-        .body(json!({ "email": "dan@example.com" }).to_string());
+        .body(json!({ "email": "dan@example.com", "terms": true }).to_string());
     assert_eq!(site.send(missing).await.status, StatusCode::FORBIDDEN);
     assert!(outbox.take().is_empty());
 }
@@ -1283,7 +1283,7 @@ async fn a_failed_send_leaves_no_usable_link() {
     let started = site
         .json(
             "/account/passkeys/sign-up/start",
-            json!({ "email": "gina@example.com" }),
+            json!({ "email": "gina@example.com", "terms": true }),
             None,
         )
         .await
@@ -1629,4 +1629,58 @@ async fn a_reset_code_goes_to_the_accounts_address() {
     let body = reply.bytes().await.expect("a body");
     let error = sync_protocol::messages::ErrorBody::from_bytes(&body).expect("an error");
     assert_eq!(error.code.as_str(), "reset_code_invalid");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sign_up_requires_accepting_terms_and_privacy() {
+    let outbox = Outbox::default();
+    let site = site("ada@example.com", Box::new(outbox.clone())).await;
+
+    let page = site.get("/account/sign-up", None).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("name=\"flow\" value=\"sign-up\""));
+    assert!(
+        page.body
+            .contains("name=\"terms\" type=\"checkbox\" value=\"yes\" required")
+    );
+    assert!(page.body.contains("https://noura.app/terms/"));
+    assert!(page.body.contains("https://noura.app/privacy/"));
+
+    // Email sign-up without terms=yes returns 400 and sends no mail.
+    let refused = site
+        .form(
+            "/account/email-link",
+            &[("email", "ada@example.com"), ("flow", "sign-up")],
+            None,
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+    assert!(refused.body.contains("Accept the terms"));
+    assert!(outbox.take().is_empty());
+
+    // Email sign-up with terms=yes succeeds and sends mail.
+    let accepted = site
+        .form(
+            "/account/email-link",
+            &[
+                ("email", "ada@example.com"),
+                ("flow", "sign-up"),
+                ("terms", "yes"),
+            ],
+            None,
+        )
+        .await;
+    assert_eq!(accepted.status, StatusCode::OK);
+    assert_eq!(outbox.take().len(), 1);
+
+    // Passkey sign-up without terms=true returns 400 terms_required.
+    let passkey_refused = site
+        .json(
+            "/account/passkeys/sign-up/start",
+            json!({ "email": "ada@example.com" }),
+            None,
+        )
+        .await;
+    assert_eq!(passkey_refused.status, StatusCode::BAD_REQUEST);
+    assert_eq!(passkey_refused.json()["error"], "terms_required");
 }

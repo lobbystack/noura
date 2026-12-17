@@ -8,7 +8,10 @@ pub struct SignIn;
 
 #[derive(Template)]
 #[template(path = "sign_up.html")]
-pub struct SignUp;
+pub struct SignUp<'a> {
+    pub terms_url: &'a str,
+    pub privacy_url: &'a str,
+}
 
 #[derive(Template)]
 #[template(path = "check_email.html")]
@@ -87,24 +90,6 @@ pub struct Upgrade<'a> {
     pub plan: &'a str,
     pub heading: &'a str,
     pub button: &'a str,
-}
-
-/// The step before the checkout: the plan's prices, its renewal terms and
-/// the two consents (§26, Consent).
-#[derive(Template)]
-#[template(path = "consent.html")]
-pub struct Consent<'a> {
-    pub lang: &'a str,
-    pub plan: &'a str,
-    pub heading: &'a str,
-    pub prices: &'a [String],
-    pub renewal: &'a str,
-    pub error: &'a str,
-    pub renewal_box: &'a str,
-    pub immediate_box: &'a str,
-    pub button: &'a str,
-    pub switch_to: &'a str,
-    pub switch_label: &'a str,
 }
 
 /// A question before a change to the plan: its lines, then one button per
