@@ -638,6 +638,10 @@ async fn an_upgrade_signs_in_then_opens_a_polar_checkout() {
     assert!(text.contains("of 100 MB used"));
     assert!(text.contains("/account/upgrade?plan=standard_year"));
     assert!(text.contains("/account/upgrade?plan=plus_year"));
+    assert!(text.contains("/account/upgrade?plan=plus_month"));
+    assert!(text.contains("period-switch"));
+    assert!(text.contains("Save 20%"));
+    assert!(text.contains("10 synced workspaces"));
     assert!(!text.contains("plus_100gb"));
     assert!(!text.contains("Manage billing"));
     assert!(text.contains("billing@example.com"), "the support email");
@@ -663,6 +667,9 @@ async fn an_upgrade_signs_in_then_opens_a_polar_checkout() {
     assert!(french.contains("Gratuit"));
     assert!(french.contains("utilisés sur 100 Mo"));
     assert!(french.contains("Passer à Plus"));
+    assert!(french.contains("Populaire"));
+    assert!(french.contains("-20 %"));
+    assert!(french.contains("10 espaces de travail synchronisés"));
     let french_consent = site
         .http
         .get(format!("{}/account/upgrade?plan=plus_year", site.base))

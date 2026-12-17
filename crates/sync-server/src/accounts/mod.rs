@@ -62,7 +62,7 @@ pub const SESSION_COOKIE: &str = "noura_session";
 /// only from the server's own files, and WebAssembly for account-web, so no
 /// inline script runs.
 pub const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; \
-     connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; \
+     connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; \
      base-uri 'none'; frame-ancestors 'none'";
 
 /// The largest body an account route reads.
@@ -923,6 +923,10 @@ async fn account_page<B: Backend>(
         refund: false,
     };
     let shown = section.as_ref().unwrap_or(&empty);
+    let has_both_periods = shown
+        .offers
+        .iter()
+        .any(|offer| offer.yearly_plan.is_some() && offer.monthly_plan.is_some());
     html(
         StatusCode::OK,
         &pages::Account {
@@ -957,6 +961,11 @@ async fn account_page<B: Backend>(
             notice: &shown.notice,
             over_plan: &shown.over_plan,
             offers: &shown.offers,
+            has_both_periods,
+            yearly_label: lang.pick("Yearly", "Annuel"),
+            yearly_save: lang.pick("Save 20%", "-20 %"),
+            monthly_label: lang.pick("Monthly", "Mensuel"),
+            currency_code: lang.pick("USD", "$ US"),
             manage: shown.manage,
             manage_label: lang.pick("Manage billing", "Gérer la facturation"),
             cancel: shown.cancel,
@@ -1675,24 +1684,45 @@ async fn add_finish<B: Backend>(
 
 const ACCOUNT_CSS: &str = include_str!("../../assets/account.css");
 const ACCOUNT_JS: &str = include_str!("../../assets/account.js");
+const MANROPE_LATIN_WOFF2: &[u8] =
+    include_bytes!("../../assets/fonts/manrope-latin-wght-normal.woff2");
+const MANROPE_LATIN_EXT_WOFF2: &[u8] =
+    include_bytes!("../../assets/fonts/manrope-latin-ext-wght-normal.woff2");
 
-/// `GET /account/assets/{file}`: the page style and module loader, which
-/// the server embeds, and the account-web build with its notices.
+/// `GET /account/assets/{file}`: the page style, fonts, and module loader,
+/// which the server embeds, and the account-web build with its notices.
 async fn asset<B: Backend>(State(state): State<AppState<B>>, Path(file): Path<String>) -> Response {
-    let reply = |content_type: &'static str, body: Vec<u8>| {
+    let reply_with_cache = |content_type: &'static str, cache: &'static str, body: Vec<u8>| {
         (
             StatusCode::OK,
             [
                 (CONTENT_TYPE, HeaderValue::from_static(content_type)),
-                (CACHE_CONTROL, HeaderValue::from_static("no-cache")),
+                (CACHE_CONTROL, HeaderValue::from_static(cache)),
             ],
             body,
         )
             .into_response()
     };
+    let reply = |content_type: &'static str, body: Vec<u8>| {
+        reply_with_cache(content_type, "no-cache", body)
+    };
     match file.as_str() {
         "account.css" => return reply("text/css; charset=utf-8", ACCOUNT_CSS.into()),
         "account.js" => return reply("text/javascript; charset=utf-8", ACCOUNT_JS.into()),
+        "manrope-latin-wght-normal.woff2" => {
+            return reply_with_cache(
+                "font/woff2",
+                "public, max-age=31536000, immutable",
+                MANROPE_LATIN_WOFF2.to_vec(),
+            );
+        }
+        "manrope-latin-ext-wght-normal.woff2" => {
+            return reply_with_cache(
+                "font/woff2",
+                "public, max-age=31536000, immutable",
+                MANROPE_LATIN_EXT_WOFF2.to_vec(),
+            );
+        }
         _ => {}
     }
     let found = BUILT_ASSETS.iter().find(|(name, _)| *name == file);

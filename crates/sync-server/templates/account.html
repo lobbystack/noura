@@ -77,9 +77,49 @@
 {% if !over_plan.is_empty() %}<p class="plan-callout">{{ over_plan }}</p>{% endif %}
 </div>
 {% if !offers.is_empty() %}
-<div class="plan-offers">
-{% for offer in offers %}<a class="button" href="/account/upgrade?plan={{ offer.0 }}">{{ offer.1 }}</a>
+<div class="plan-picker">
+{% if has_both_periods %}
+<input class="period-radio" type="radio" name="billing-period" id="period-year" checked>
+<input class="period-radio" type="radio" name="billing-period" id="period-month">
+<div class="period-switch" role="group" aria-label="{{ plan_heading }}">
+<label class="period-option" for="period-year">{{ yearly_label }} <span class="period-save">{{ yearly_save }}</span></label>
+<label class="period-option" for="period-month">{{ monthly_label }}</label>
+</div>
+{% endif %}
+<div class="plan-grid">
+{% for offer in offers %}
+<article class="offer-card{% if offer.featured %} featured{% endif %}">
+<div class="offer-header">
+<h3>{{ offer.name }}</h3>
+{% if !offer.badge.is_empty() %}<span class="offer-badge">{{ offer.badge }}</span>{% endif %}
+</div>
+{% if offer.yearly_plan.is_some() %}
+<div class="offer-price{% if offer.monthly_plan.is_some() %} offer-yearly{% endif %}">
+<div class="offer-amount"><strong>{{ offer.yearly_price }}</strong> <span class="offer-currency">{{ currency_code }}</span></div>
+<div class="offer-cadence">{{ offer.yearly_cadence }}</div>
+</div>
+{% endif %}
+{% if offer.monthly_plan.is_some() %}
+<div class="offer-price{% if offer.yearly_plan.is_some() %} offer-monthly{% endif %}">
+<div class="offer-amount"><strong>{{ offer.monthly_price }}</strong> <span class="offer-currency">{{ currency_code }}</span></div>
+<div class="offer-cadence">{{ offer.monthly_cadence }}</div>
+</div>
+{% endif %}
+<ul class="offer-features">
+{% for feature in offer.features %}<li>{{ feature }}</li>
 {% endfor %}
+</ul>
+<div class="offer-footer">
+{% if let Some(yearly_plan) = offer.yearly_plan %}
+<a class="button{% if !offer.featured %} secondary{% endif %}{% if offer.monthly_plan.is_some() %} offer-yearly{% endif %}" href="/account/upgrade?plan={{ yearly_plan }}">{{ offer.button_label }}</a>
+{% endif %}
+{% if let Some(monthly_plan) = offer.monthly_plan %}
+<a class="button{% if !offer.featured %} secondary{% endif %}{% if offer.yearly_plan.is_some() %} offer-monthly{% endif %}" href="/account/upgrade?plan={{ monthly_plan }}">{{ offer.button_label }}</a>
+{% endif %}
+</div>
+</article>
+{% endfor %}
+</div>
 </div>
 {% endif %}
 {% if manage || cancel || refund || withdraw %}

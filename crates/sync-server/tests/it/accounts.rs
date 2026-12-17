@@ -1515,6 +1515,7 @@ async fn the_pages_are_plain_forms_under_a_policy_that_blocks_inline_scripts() {
             "{policy}"
         );
         assert!(!policy.contains("unsafe-inline"), "{policy}");
+        assert!(policy.contains("font-src 'self'"), "{policy}");
         assert!(policy.contains("default-src 'none'"));
         assert_eq!(page.headers["x-content-type-options"], "nosniff");
         // Every script loads from a file; no element carries an inline
@@ -1547,7 +1548,12 @@ async fn the_pages_are_plain_forms_under_a_policy_that_blocks_inline_scripts() {
     ));
     assert!(sign_in.contains("<button type=\"button\" data-passkey-start hidden>"));
     assert!(sign_in.contains("<button type=\"submit\""));
-    for asset in ["account.css", "account.js"] {
+    for asset in [
+        "account.css",
+        "account.js",
+        "manrope-latin-wght-normal.woff2",
+        "manrope-latin-ext-wght-normal.woff2",
+    ] {
         let reply = site.get(&format!("/account/assets/{asset}"), None).await;
         assert_eq!(reply.status, StatusCode::OK, "{asset}");
         assert!(reply.headers.contains_key("content-security-policy"));

@@ -60,8 +60,13 @@ pub struct Account<'a> {
     pub notice: &'a str,
     /// The line about workspaces over plan, or empty.
     pub over_plan: &'a str,
-    /// The plans to upgrade to: plan ID and the button's label.
-    pub offers: &'a [(&'static str, String)],
+    /// The plans to upgrade to, rendered as pricing cards.
+    pub offers: &'a [super::plan::Offer],
+    pub has_both_periods: bool,
+    pub yearly_label: &'a str,
+    pub yearly_save: &'a str,
+    pub monthly_label: &'a str,
+    pub currency_code: &'a str,
     pub manage: bool,
     pub manage_label: &'a str,
     pub cancel: bool,
