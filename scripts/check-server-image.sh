@@ -7,6 +7,12 @@
 # of the compose project.
 #
 #   scripts/check-server-image.sh
+#
+# Optional BuildKit registry cache settings:
+#   NOURA_IMAGE_CACHE_FROM  Passed to `docker buildx build --cache-from`.
+#   NOURA_IMAGE_CACHE_TO    Passed to `docker buildx build --cache-to`.
+# When either is set, builds via `docker buildx build --load` using the build
+# context and Dockerfile from `.dokploy/docker-compose.sync-v2.yml`.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -27,7 +33,25 @@ cleanup() {
 trap cleanup EXIT
 
 compose config --quiet
-compose build
+if [ -n "${NOURA_IMAGE_CACHE_FROM:-}" ] || [ -n "${NOURA_IMAGE_CACHE_TO:-}" ]; then
+  build_json="$(compose config --format json)"
+  context="$(jq -r '.services["sync-server"].build.context' <<<"$build_json")"
+  dockerfile="$(jq -r '.services["sync-server"].build.dockerfile' <<<"$build_json")"
+  case "$dockerfile" in
+    /*) ;;
+    *) dockerfile="$context/$dockerfile" ;;
+  esac
+  buildx_args=(build --load -t "$image" -f "$dockerfile")
+  if [ -n "${NOURA_IMAGE_CACHE_FROM:-}" ]; then
+    buildx_args+=(--cache-from "$NOURA_IMAGE_CACHE_FROM")
+  fi
+  if [ -n "${NOURA_IMAGE_CACHE_TO:-}" ]; then
+    buildx_args+=(--cache-to "$NOURA_IMAGE_CACHE_TO")
+  fi
+  docker buildx "${buildx_args[@]}" "$context"
+else
+  compose build
+fi
 
 # Waits for the container $1 to pass its health check, as a user other than
 # root.

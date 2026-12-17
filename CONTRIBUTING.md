@@ -95,8 +95,8 @@ CI tests each change once, in its pull request, and spreads the tests over sever
 - **`tests (<platform>) / build`**: builds the workspace and its tests once per platform, then runs the doctests and the TypeScript author kit's tests. It optimizes the crypto crates and SQLite, as `.github/cargo-ci.toml` lists
 - **`tests (<platform>) / test (<m>/<n>)`**: runs that build's tests in shards, four on Linux and six on Windows, each with `cargo nextest run --partition slice:<m>/<n>`. `.github/workflows/rust-tests.yml` holds both jobs
 - **`tests (macos-latest) / lint, build and test`**: runs Clippy, the build, every test and the doctests in one job, since each macOS job waits for a macOS runner of its own, and those have run short since November 2026
-- **`lint`**: runs `cargo fmt` and Clippy on Linux, and Clippy on Windows
-- **`extras`**: runs the plugin host and the collaboration sandbox on Pulley, the editor's large note in release mode, and the macOS frame-time reports. On macOS it also builds, installs and launches the packages, which the `packages` job checks on Linux and Windows
+- **`lint`**: runs `cargo fmt` and Clippy on Linux, and Clippy on Windows when `rust` changes
+- **`extras`**: runs the plugin host and the collaboration sandbox on Pulley, the editor's large note in release mode, and (outside pull requests) the macOS frame-time reports. On macOS it also builds, installs and launches the packages when `packages` changes, which the `packages` job checks on Linux and Windows
 - **`CI passed`**: fails when any job failed and counts a skipped job as passing, so branch protection requires only this check
 
 Linux runs every crate's tests. macOS and Windows skip the crates in `LINUX_ONLY_TESTS` at the top of `rust-tests.yml`: `workspace-format`, `sync-protocol`, `sync-key-envelope`, `sync-store`, `account-web`, `plugin-sdk`, the plugins in `crates/plugins` and plugin-host's test plugins. A crate joins that list only when both hold:
@@ -106,9 +106,15 @@ Linux runs every crate's tests. macOS and Windows skip the crates in `LINUX_ONLY
 
 A new crate runs on every platform until you add it to the list.
 
-A pull request that changes only `apps/website/`, Markdown at the repository root, or `docs/` outside `docs/workspace-format/` and `docs/plugins/` skips the Rust jobs, since the Rust code reads those two folders. A pull request that leaves the website alone skips the website job. Both run when the pull request's base hasn't passed CI. `.github/scripts/ci-changes.sh` holds these rules.
+`.github/scripts/ci-changes.sh` scopes jobs across four paths — `rust`, `server`, `packages`, and `website` — plus `warm`:
 
-After a squash merge, CI on `main` skips the Rust and website jobs when a pull request's run already passed on the same tree, as it does when `main` hasn't moved since that run. It still publishes the server image, and it runs the build and extras jobs to refill the caches that pull requests restore. If `main` has moved, CI on `main` runs every job. To run every job on any branch, start the workflow from the **Actions** tab.
+- **`rust`**: desktop and shared Rust checks (skips `apps/website/`, root Markdown, `docs/` outside `docs/workspace-format/` and `docs/plugins/`, `.agents/`, `.claude/`, `.opencode/`, website config files, and server-only paths such as `crates/sync-server/`, `crates/account-web/`, `.dokploy/docker-compose.sync-v2.yml`, `.dokploy/docker-compose.noura-app.yml`, `scripts/check-server-image.sh`, and `scripts/build-account-web.sh`).
+- **`server`**: runs `lint` (on Linux), server/store/protocol checks, and `server-image` when `crates/sync-server/`, `crates/account-web/`, `crates/sync-store*`, `crates/sync-protocol/`, `crates/sync-key-envelope/`, `.dokploy/docker-compose.sync-v2.yml`, `Dockerfile*`, `scripts/check-server-image.sh`, `scripts/build-account-web.sh`, `scripts/sqlx-prepare.sh`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `deny.toml`, `.github/`, or `THIRD_PARTY_NOTICES.md` change.
+- **`packages`**: runs desktop packaging (`packages` and macOS packaging in `extras`) only when `apps/desktop/`, `crates/app-ui/`, `crates/app-core/src/`, `crates/local-core/src/`, `crates/editor-*`, `crates/plugin-*`, `crates/plugins/`, `crates/speech/`, `crates/orb-runtime/`, `crates/collab-sandbox/`, `assets/`, `scripts/package-desktop.sh`, `scripts/check-desktop-packages.sh`, or shared workspace/CI files change, so test-only and server-only pull requests skip installer builds.
+- **`website`**: runs when `apps/website/`, `package.json`, `bun.lock`, `prettier.config.js`, `.prettierignore`, or `.github/` change.
+- **`.dokploy/docker-compose.noura-app.yml`**: excluded from all four scopes so production image digest bumps run only `changes`, `secret-scan`, and `CI passed`.
+
+On a pull request, all four scopes run when the pull request's base hasn't passed CI. After a squash merge, CI on `main` skips `rust`, `packages`, and `website` when a pull request's run already passed on the same tree, as it does when `main` hasn't moved since that run. It sets `warm` only when `rust` files changed (to refill caches) and `server` only when server files changed (so non-server merges skip rebuilding `server-image`). If `main` has moved, CI on `main` runs every job. To run every job on any branch, start the workflow from the **Actions** tab.
 
 ## Share a build cache across worktrees
 
