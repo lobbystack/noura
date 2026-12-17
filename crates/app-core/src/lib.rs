@@ -267,13 +267,14 @@ pub use plugin_host::{
     AiOrbStart, AiOrbState, Avatar as PluginAvatar, CalendarMode, Check as PluginCheck, Choice,
     Color as PluginColor, Column, ColumnPress, EditableStyle, Event as PluginEvent, Field, Grant,
     HeadingLevel, HostKind, Icon as PluginIcon, ItemStatus, MessageAuthor, Move as PluginMove,
-    Naming as PluginNaming, PickerOption, SortOrder, Submission, Target, Value as InputValue, View,
-    ViewKind, ViewNode, VirtualRow, keys_from_label, keys_label,
+    Naming as PluginNaming, PickerOption, Platform as PluginPlatform, SortOrder, Submission,
+    Target, Value as InputValue, View, ViewKind, ViewNode, VirtualRow, keys_from_label, keys_label,
 };
 pub use plugin_inputs::{date_time_fields, date_time_value, date_value};
 pub use plugins::{
     CapabilityLine, PluginAction, PluginFrame, PluginInstall, PluginRow, PluginSource, PluginTool,
     PluginView, SHIPPED_PLUGINS, ShippedProblem, UpdateCheck, check_shipped_plugins,
+    shipped_plugin_platforms,
 };
 pub use preferences::{ACTUAL_SIZE, Appearance, LineWidth, Preferences, TextSize, ZOOM_LEVELS};
 pub use problems::Problem;

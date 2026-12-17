@@ -10,8 +10,12 @@
 //! that would run without asking, and warns that nobody reviewed a plugin
 //! from GitHub; its keyboard starts on Cancel.
 
-use crate::theme::{SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, margin};
-use app_core::{App, CapabilityLine, Grant, PluginAction, PluginRow, PluginSource, UpdateCheck};
+use crate::theme::{
+    SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, margin, margin_xy,
+};
+use app_core::{
+    App, CapabilityLine, Grant, PluginAction, PluginPlatform, PluginRow, PluginSource, UpdateCheck,
+};
 use egui::{
     Align, Frame, Id, Key, Layout, RichText, Spinner, Stroke, TextEdit, Ui, UiBuilder,
     accesskit::Role,
@@ -67,6 +71,103 @@ fn plugin_summary(row: &PluginRow) -> String {
 /// The icon a plugin shows: its page's, or a puzzle piece.
 fn plugin_icon(row: &PluginRow) -> icons::Icon {
     icons::of_kind(app_core::PageKind::of_plugin(&row.id)).unwrap_or(icons::PUZZLE_PIECE)
+}
+
+const PLATFORM_ICON_SIDE: f32 = 14.0;
+
+/// The icon for one target platform.
+fn platform_icon(platform: PluginPlatform) -> icons::Icon {
+    match platform {
+        PluginPlatform::Desktop => icons::DESKTOP,
+        PluginPlatform::Mobile => icons::MOBILE,
+        PluginPlatform::Web => icons::WEB,
+    }
+}
+
+/// The short display name for one target platform.
+fn platform_name(platform: PluginPlatform) -> &'static str {
+    match platform {
+        PluginPlatform::Desktop => "Desktop",
+        PluginPlatform::Mobile => "Mobile",
+        PluginPlatform::Web => "Web",
+    }
+}
+
+/// Accessible description of the platforms a plugin supports.
+fn platforms_label(platforms: &[PluginPlatform]) -> String {
+    if platforms == [PluginPlatform::Desktop] {
+        return "Desktop only".to_owned();
+    }
+    let names: Vec<&'static str> = platforms.iter().copied().map(platform_name).collect();
+    format!("Available on {}", names.join(", "))
+}
+
+/// Width of the compact platform icon strip for `platforms`.
+fn platform_strip_width(platforms: &[PluginPlatform]) -> f32 {
+    if platforms.is_empty() {
+        return 0.0;
+    }
+    let count = platforms.len() as f32;
+    let gaps = platforms.len().saturating_sub(1) as f32;
+    count * PLATFORM_ICON_SIDE + gaps * SPACE_4
+}
+
+/// Compact platform pills shown on a plugin's details header.
+fn platform_badges(ui: &mut Ui, platforms: &[PluginPlatform]) {
+    if platforms.is_empty() {
+        return;
+    }
+    let palette = Palette::of(ui.ctx());
+    let group_label = platforms_label(platforms);
+    let builder = UiBuilder::new()
+        .accessibility_role(Role::Group)
+        .accessibility_label(&group_label);
+    ui.bounded_scope(builder, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = SPACE_6; // half-step: between compact platform pills
+            let desktop_only = platforms == [PluginPlatform::Desktop];
+            for &platform in platforms {
+                let text = if desktop_only {
+                    "Desktop only"
+                } else {
+                    platform_name(platform)
+                };
+                Frame::new()
+                    .fill(palette.muted)
+                    .stroke(Stroke::new(1.0, palette.border))
+                    .corner_radius(radius(1.0))
+                    .inner_margin(margin_xy(SPACE_8, SPACE_4))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = SPACE_4;
+                            let (icon_rect, icon_response) = ui.allocate_exact_size(
+                                egui::vec2(PLATFORM_ICON_SIDE, PLATFORM_ICON_SIDE),
+                                egui::Sense::hover(),
+                            );
+                            icon_response.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    Role::Image,
+                                    true,
+                                    platform_name(platform),
+                                )
+                            });
+                            icons::paint(
+                                ui.painter(),
+                                platform_icon(platform),
+                                icon_rect,
+                                palette.muted_foreground,
+                                false,
+                            );
+                            ui.label(
+                                RichText::new(text)
+                                    .size(SUPPORTING_SIZE)
+                                    .color(palette.muted_foreground),
+                            );
+                        });
+                    });
+            }
+        });
+    });
 }
 
 /// What plugin details pages keep between frames: what plugin settings
@@ -146,23 +247,40 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_16;
         let width = ui.available_width() - 32.0 - 16.0;
-        // The name and the summary end 8 points before the chevron, cut
-        // short when the row is narrower than they are.
-        let room = (width - 40.0 - 16.0 - 16.0 - 8.0).max(0.0);
-        let line = |text: String, font: egui::FontId| {
+        let badges_width = platform_strip_width(&row.platforms);
+        let badges_reserved = if row.platforms.is_empty() {
+            0.0
+        } else {
+            badges_width + SPACE_8
+        };
+        // The name ends 8 points before the chevron; the summary ends 8
+        // points before the platform badges (or chevron when none).
+        let name_room = (width - 40.0 - 16.0 - 16.0 - 8.0).max(0.0);
+        let summary_room = (name_room - badges_reserved).max(0.0);
+        let line = |text: String, font: egui::FontId, max_width: f32| {
             egui::WidgetText::from(text).into_galley(
                 ui,
                 Some(egui::TextWrapMode::Truncate),
-                room,
+                max_width,
                 font,
             )
         };
-        let name = line(row.name.clone(), font(ui.ctx(), BODY_SIZE, Weight::Medium));
-        let summary = line(plugin_summary(row), egui::FontId::proportional(BODY_SIZE));
+        let name = line(
+            row.name.clone(),
+            font(ui.ctx(), BODY_SIZE, Weight::Medium),
+            name_room,
+        );
+        let summary = line(
+            plugin_summary(row),
+            egui::FontId::proportional(BODY_SIZE),
+            summary_room,
+        );
+        let summary_height = summary.size().y;
         let (rect, response) =
             ui.allocate_exact_size(egui::vec2(width, 44.0), egui::Sense::click());
         let label = format!("{} settings", row.name);
         response.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, &label));
+        let badge_top = rect.top() + 24.0 + ((summary_height - PLATFORM_ICON_SIDE) / 2.0).max(0.0);
         if ui.is_rect_visible(rect) {
             let painter = ui.painter();
             let icon = egui::Rect::from_center_size(
@@ -183,6 +301,23 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
                 summary,
                 palette.muted_foreground,
             );
+            if !row.platforms.is_empty() {
+                let badges_left = rect.right() - 16.0 - SPACE_8 - badges_width;
+                for (index, &platform) in row.platforms.iter().enumerate() {
+                    let x = badges_left + index as f32 * (PLATFORM_ICON_SIDE + SPACE_4);
+                    let badge_rect = egui::Rect::from_min_size(
+                        egui::pos2(x, badge_top),
+                        egui::vec2(PLATFORM_ICON_SIDE, PLATFORM_ICON_SIDE),
+                    );
+                    icons::paint(
+                        painter,
+                        platform_icon(platform),
+                        badge_rect,
+                        palette.muted_foreground,
+                        false,
+                    );
+                }
+            }
             let caret = egui::Rect::from_center_size(
                 egui::pos2(rect.right() - 8.0, rect.center().y),
                 egui::vec2(16.0, 16.0),
@@ -196,6 +331,34 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
             );
             if response.has_focus() {
                 crate::common::focus_ring(painter, rect.expand(2.0), radius(1.0), &palette);
+            }
+        }
+        if !row.platforms.is_empty() {
+            let badges_left = rect.right() - 16.0 - SPACE_8 - badges_width;
+            let badges_rect = egui::Rect::from_min_size(
+                egui::pos2(badges_left, badge_top),
+                egui::vec2(badges_width, PLATFORM_ICON_SIDE),
+            );
+            let group_label = platforms_label(&row.platforms);
+            let builder = UiBuilder::new()
+                .id_salt(("plugin-platforms", &row.id))
+                .max_rect(badges_rect)
+                .accessibility_role(Role::Group)
+                .accessibility_label(&group_label);
+            let mut group_ui = ui.new_child(builder);
+            group_ui.set_node_bounds(badges_rect);
+            for (index, &platform) in row.platforms.iter().enumerate() {
+                let x = badges_left + index as f32 * (PLATFORM_ICON_SIDE + SPACE_4);
+                let badge_rect = egui::Rect::from_min_size(
+                    egui::pos2(x, badges_rect.top()),
+                    egui::vec2(PLATFORM_ICON_SIDE, PLATFORM_ICON_SIDE),
+                );
+                let icon_builder = UiBuilder::new()
+                    .id_salt(("plugin-platform-icon", &row.id, index))
+                    .max_rect(badge_rect)
+                    .accessibility_role(Role::Image)
+                    .accessibility_label(platform_name(platform));
+                group_ui.new_child(icon_builder).set_node_bounds(badge_rect);
             }
         }
         open = response.clicked();
@@ -254,6 +417,7 @@ fn details_page(
                 Weight::Semibold,
             )));
             description(ui, &plugin_summary(row));
+            platform_badges(ui, &row.platforms);
         });
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             crate::common::switch(ui, &mut enabled, &row.name, workspace_open);

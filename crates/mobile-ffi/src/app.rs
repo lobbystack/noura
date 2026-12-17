@@ -1833,6 +1833,7 @@ fn core_sync_action(
         SyncAction::DismissRestore => Core::DismissRestore,
         SyncAction::ResetDevices => Core::ResetDevices,
         SyncAction::SetUpAgain => Core::SetUpAgain,
+        SyncAction::DeleteSyncedCopy => Core::DeleteSyncedCopy,
     })
 }
 

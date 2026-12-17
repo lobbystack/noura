@@ -294,3 +294,20 @@ fn no_plugin_takes_the_id_of_nouras_own_tools() {
     assert_eq!(code, InstallErrorCode::InvalidManifest);
     assert!(refused.contains("names Noura's own tools"), "{refused}");
 }
+
+#[test]
+fn a_manifest_accepts_desktop_mobile_and_web_platforms() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(
+        folder.path().join("plugin.toml"),
+        "id = \"everywhere\"\nname = \"Everywhere\"\nversion = \"0.1.0\"\n\
+         interface-version = \"0.1.0\"\nentry = \"plugin.wasm\"\n\
+         platforms = [\"desktop\", \"mobile\", \"web\"]\n",
+    )
+    .unwrap();
+    let manifest = read_manifest(folder.path()).unwrap();
+    assert_eq!(
+        manifest.platforms,
+        [Platform::Desktop, Platform::Mobile, Platform::Web]
+    );
+}

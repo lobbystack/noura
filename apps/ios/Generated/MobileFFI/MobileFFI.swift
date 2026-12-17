@@ -8910,6 +8910,7 @@ public struct PluginSnapshot: Equatable, Hashable {
     public var name: String
     public var version: String?
     public var folder: String?
+    public var platforms: [PluginPlatformSnapshot]
     public var installed: Bool
     public var shipped: Bool
     public var enabled: Bool
@@ -8925,11 +8926,12 @@ public struct PluginSnapshot: Equatable, Hashable {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, name: String, version: String?, folder: String?, installed: Bool, shipped: Bool, enabled: Bool, running: Bool, failed: Bool, problem: String?, approved: [CapabilityLineSnapshot], revoked: [CapabilityLineSnapshot], update: [CapabilityLineSnapshot], release: String?, newer: String?, updateCheck: UpdateCheckState?) {
+    public init(id: String, name: String, version: String?, folder: String?, platforms: [PluginPlatformSnapshot], installed: Bool, shipped: Bool, enabled: Bool, running: Bool, failed: Bool, problem: String?, approved: [CapabilityLineSnapshot], revoked: [CapabilityLineSnapshot], update: [CapabilityLineSnapshot], release: String?, newer: String?, updateCheck: UpdateCheckState?) {
         self.id = id
         self.name = name
         self.version = version
         self.folder = folder
+        self.platforms = platforms
         self.installed = installed
         self.shipped = shipped
         self.enabled = enabled
@@ -8964,6 +8966,7 @@ public struct FfiConverterTypePluginSnapshot: FfiConverterRustBuffer {
                 name: FfiConverterString.read(from: &buf), 
                 version: FfiConverterOptionString.read(from: &buf), 
                 folder: FfiConverterOptionString.read(from: &buf), 
+                platforms: FfiConverterSequenceTypePluginPlatformSnapshot.read(from: &buf), 
                 installed: FfiConverterBool.read(from: &buf), 
                 shipped: FfiConverterBool.read(from: &buf), 
                 enabled: FfiConverterBool.read(from: &buf), 
@@ -8984,6 +8987,7 @@ public struct FfiConverterTypePluginSnapshot: FfiConverterRustBuffer {
         FfiConverterString.write(value.name, into: &buf)
         FfiConverterOptionString.write(value.version, into: &buf)
         FfiConverterOptionString.write(value.folder, into: &buf)
+        FfiConverterSequenceTypePluginPlatformSnapshot.write(value.platforms, into: &buf)
         FfiConverterBool.write(value.installed, into: &buf)
         FfiConverterBool.write(value.shipped, into: &buf)
         FfiConverterBool.write(value.enabled, into: &buf)
@@ -10419,15 +10423,17 @@ public func FfiConverterTypeSettingsSnapshot_lift(_ buf: RustBuffer) throws -> S
 public struct ShippedPluginSnapshot: Equatable, Hashable {
     public var id: String
     public var name: String
+    public var platforms: [PluginPlatformSnapshot]
     public var installed: Bool
     public var enabled: Bool
     public var running: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, name: String, installed: Bool, enabled: Bool, running: Bool) {
+    public init(id: String, name: String, platforms: [PluginPlatformSnapshot], installed: Bool, enabled: Bool, running: Bool) {
         self.id = id
         self.name = name
+        self.platforms = platforms
         self.installed = installed
         self.enabled = enabled
         self.running = running
@@ -10451,6 +10457,7 @@ public struct FfiConverterTypeShippedPluginSnapshot: FfiConverterRustBuffer {
             try ShippedPluginSnapshot(
                 id: FfiConverterString.read(from: &buf), 
                 name: FfiConverterString.read(from: &buf), 
+                platforms: FfiConverterSequenceTypePluginPlatformSnapshot.read(from: &buf), 
                 installed: FfiConverterBool.read(from: &buf), 
                 enabled: FfiConverterBool.read(from: &buf), 
                 running: FfiConverterBool.read(from: &buf)
@@ -10460,6 +10467,7 @@ public struct FfiConverterTypeShippedPluginSnapshot: FfiConverterRustBuffer {
     public static func write(_ value: ShippedPluginSnapshot, into buf: inout [UInt8]) {
         FfiConverterString.write(value.id, into: &buf)
         FfiConverterString.write(value.name, into: &buf)
+        FfiConverterSequenceTypePluginPlatformSnapshot.write(value.platforms, into: &buf)
         FfiConverterBool.write(value.installed, into: &buf)
         FfiConverterBool.write(value.enabled, into: &buf)
         FfiConverterBool.write(value.running, into: &buf)
@@ -10877,6 +10885,9 @@ public struct SyncSnapshot: Equatable, Hashable {
     public var deletedAway: [String]
     public var restore: SyncRestoreSnapshot?
     public var canSetUpAgain: Bool
+    public var canDeleteRemote: Bool
+    public var deleted: Bool
+    public var deletingSyncedCopy: Bool
     public var onAccount: [SyncWorkspaceOptionSnapshot]
     public var lastError: String?
     public var lastSuccess: String?
@@ -10884,7 +10895,7 @@ public struct SyncSnapshot: Equatable, Hashable {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(phase: SyncPhase, pending: UInt32, conflicts: [SyncConflictSnapshot], stoppedNotes: [SyncStoppedNoteSnapshot], textReviews: [String], held: [SyncHeldSnapshot], heldRoots: [SyncHeldRootSnapshot], archived: [SyncArchivedSnapshot], unreadable: [String], removalHold: Bool, removalOverLimit: Bool, ended: String?, skipped: [String], attention: String?, usage: String?, overQuota: Bool, overPlan: String?, waitingForSpace: UInt32, deletedAway: [String], restore: SyncRestoreSnapshot?, canSetUpAgain: Bool, onAccount: [SyncWorkspaceOptionSnapshot], lastError: String?, lastSuccess: String?, busy: Bool) {
+    public init(phase: SyncPhase, pending: UInt32, conflicts: [SyncConflictSnapshot], stoppedNotes: [SyncStoppedNoteSnapshot], textReviews: [String], held: [SyncHeldSnapshot], heldRoots: [SyncHeldRootSnapshot], archived: [SyncArchivedSnapshot], unreadable: [String], removalHold: Bool, removalOverLimit: Bool, ended: String?, skipped: [String], attention: String?, usage: String?, overQuota: Bool, overPlan: String?, waitingForSpace: UInt32, deletedAway: [String], restore: SyncRestoreSnapshot?, canSetUpAgain: Bool, canDeleteRemote: Bool, deleted: Bool, deletingSyncedCopy: Bool, onAccount: [SyncWorkspaceOptionSnapshot], lastError: String?, lastSuccess: String?, busy: Bool) {
         self.phase = phase
         self.pending = pending
         self.conflicts = conflicts
@@ -10906,6 +10917,9 @@ public struct SyncSnapshot: Equatable, Hashable {
         self.deletedAway = deletedAway
         self.restore = restore
         self.canSetUpAgain = canSetUpAgain
+        self.canDeleteRemote = canDeleteRemote
+        self.deleted = deleted
+        self.deletingSyncedCopy = deletingSyncedCopy
         self.onAccount = onAccount
         self.lastError = lastError
         self.lastSuccess = lastSuccess
@@ -10949,6 +10963,9 @@ public struct FfiConverterTypeSyncSnapshot: FfiConverterRustBuffer {
                 deletedAway: FfiConverterSequenceString.read(from: &buf), 
                 restore: FfiConverterOptionTypeSyncRestoreSnapshot.read(from: &buf), 
                 canSetUpAgain: FfiConverterBool.read(from: &buf), 
+                canDeleteRemote: FfiConverterBool.read(from: &buf), 
+                deleted: FfiConverterBool.read(from: &buf), 
+                deletingSyncedCopy: FfiConverterBool.read(from: &buf), 
                 onAccount: FfiConverterSequenceTypeSyncWorkspaceOptionSnapshot.read(from: &buf), 
                 lastError: FfiConverterOptionString.read(from: &buf), 
                 lastSuccess: FfiConverterOptionString.read(from: &buf), 
@@ -10978,6 +10995,9 @@ public struct FfiConverterTypeSyncSnapshot: FfiConverterRustBuffer {
         FfiConverterSequenceString.write(value.deletedAway, into: &buf)
         FfiConverterOptionTypeSyncRestoreSnapshot.write(value.restore, into: &buf)
         FfiConverterBool.write(value.canSetUpAgain, into: &buf)
+        FfiConverterBool.write(value.canDeleteRemote, into: &buf)
+        FfiConverterBool.write(value.deleted, into: &buf)
+        FfiConverterBool.write(value.deletingSyncedCopy, into: &buf)
         FfiConverterSequenceTypeSyncWorkspaceOptionSnapshot.write(value.onAccount, into: &buf)
         FfiConverterOptionString.write(value.lastError, into: &buf)
         FfiConverterOptionString.write(value.lastSuccess, into: &buf)
@@ -14228,6 +14248,79 @@ public func FfiConverterTypePluginPlaceSnapshot_lift(_ buf: RustBuffer) throws -
 
 
 
+
+public enum PluginPlatformSnapshot: Equatable, Hashable {
+    
+    case desktop
+    case mobile
+    case web
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PluginPlatformSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginPlatformSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = PluginPlatformSnapshot
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginPlatformSnapshot {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .desktop
+        
+        case 2: return .mobile
+        
+        case 3: return .web
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PluginPlatformSnapshot, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .desktop:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .mobile:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .web:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginPlatformSnapshot_lift(_ buf: RustBuffer) throws -> PluginPlatformSnapshot {
+    return try FfiConverterTypePluginPlatformSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginPlatformSnapshot_lower(_ value: PluginPlatformSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginPlatformSnapshot.lower(value)
+}
+
+
+
 /**
  * One item of a run's thread.
  */
@@ -14506,6 +14599,7 @@ public enum SyncAction: Equatable, Hashable {
     case dismissRestore
     case resetDevices
     case setUpAgain
+    case deleteSyncedCopy
 
 
 
@@ -14572,6 +14666,8 @@ public struct FfiConverterTypeSyncAction: FfiConverterRustBuffer {
         case 17: return .resetDevices
         
         case 18: return .setUpAgain
+        
+        case 19: return .deleteSyncedCopy
         
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -14664,6 +14760,10 @@ public struct FfiConverterTypeSyncAction: FfiConverterRustBuffer {
         
         case .setUpAgain:
             writeInt(&buf, Int32(18))
+        
+        
+        case .deleteSyncedCopy:
+            writeInt(&buf, Int32(19))
         
         }
     }
@@ -17515,6 +17615,31 @@ fileprivate struct FfiConverterSequenceTypeChangeKind: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeChangeKind.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePluginPlatformSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [PluginPlatformSnapshot]
+
+    public static func write(_ value: [PluginPlatformSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePluginPlatformSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PluginPlatformSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PluginPlatformSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePluginPlatformSnapshot.read(from: &buf))
         }
         return seq
     }

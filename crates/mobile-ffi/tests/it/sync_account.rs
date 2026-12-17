@@ -821,3 +821,35 @@ fn tab_id_of(app: &MobileApp, path: &str) -> Option<u64> {
         .find(|tab| tab.relative_path.as_deref() == Some(path))
         .map(|tab| tab.id)
 }
+
+#[test]
+fn delete_synced_copy_removes_remote_copy_and_keeps_local_files() {
+    let server = TestServer::start();
+    let account = server.person("owner@example.com");
+    let phone = TestApp::launch();
+    signed_in_first_device(&phone, &server, account);
+
+    let initial = turn_on_workspace(&phone, "Garden");
+    assert!(initial.can_delete_remote);
+    assert!(!initial.deleted);
+
+    let root = phone.workspace_root();
+    let created = phone
+        .app
+        .create_named_note(String::new(), "KeepMe".into(), "Local note body".into())
+        .unwrap();
+    wait_sync(&phone.app, "note uploaded", |screen| {
+        screen.phase == SyncPhase::On && screen.pending == 0 && screen.last_success.is_some()
+    });
+
+    phone.app.sync_action(SyncAction::DeleteSyncedCopy).unwrap();
+    let deleted = wait_sync(&phone.app, "synced copy deleted", |screen| {
+        screen.phase == SyncPhase::Off && screen.deleted
+    });
+    assert!(!deleted.can_delete_remote);
+    assert!(!deleted.deleting_synced_copy);
+
+    let note_path = root.join(created.relative_path);
+    let content = std::fs::read_to_string(&note_path).expect("local file remains on disk");
+    assert!(content.contains("Local note body"), "{content}");
+}

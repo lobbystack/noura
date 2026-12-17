@@ -444,12 +444,20 @@ pub enum UpdateCheckState {
     Failed { message: String },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PluginPlatformSnapshot {
+    Desktop,
+    Mobile,
+    Web,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct PluginSnapshot {
     pub id: String,
     pub name: String,
     pub version: Option<String>,
     pub folder: Option<String>,
+    pub platforms: Vec<PluginPlatformSnapshot>,
     pub installed: bool,
     pub shipped: bool,
     pub enabled: bool,
@@ -469,6 +477,7 @@ pub struct PluginSnapshot {
 pub struct ShippedPluginSnapshot {
     pub id: String,
     pub name: String,
+    pub platforms: Vec<PluginPlatformSnapshot>,
     pub installed: bool,
     pub enabled: bool,
     pub running: bool,
@@ -973,6 +982,9 @@ pub struct SyncSnapshot {
     pub deleted_away: Vec<String>,
     pub restore: Option<SyncRestoreSnapshot>,
     pub can_set_up_again: bool,
+    pub can_delete_remote: bool,
+    pub deleted: bool,
+    pub deleting_synced_copy: bool,
     pub on_account: Vec<SyncWorkspaceOptionSnapshot>,
     pub last_error: Option<String>,
     pub last_success: Option<String>,
@@ -1031,6 +1043,7 @@ pub enum SyncAction {
     DismissRestore,
     ResetDevices,
     SetUpAgain,
+    DeleteSyncedCopy,
 }
 
 /// A UTF-16 splice applied to a text-mode note.
