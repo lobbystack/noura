@@ -549,7 +549,7 @@
 					class="-ml-1.5 size-11 shrink-0 translate-y-[0.5px]"
 					aria-hidden="true"
 				/>
-				<span>noura</span>
+				<span>Noura</span>
 			</a>
 
 			<NavigationMenu.Root
@@ -788,7 +788,7 @@
 								class="-ml-1.5 size-10 shrink-0 translate-y-[0.5px]"
 								aria-hidden="true"
 							/>
-							<span>noura</span>
+							<span>Noura</span>
 						</Sheet.Title>
 						<Sheet.Description class="sr-only">{t.menuDesc}</Sheet.Description>
 					</Sheet.Header>

@@ -116,7 +116,7 @@
 						class="-ml-1.5 size-11 shrink-0 translate-y-[0.5px]"
 						aria-hidden="true"
 					/>
-					<span>noura</span>
+					<span>Noura</span>
 				</span>
 				<p class="m-0 text-sm text-muted-foreground">{t.tagline}</p>
 			</div>
