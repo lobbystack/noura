@@ -30,6 +30,7 @@ pub mod registry;
 pub mod removal;
 pub mod reset;
 mod routes;
+pub mod run_blobs;
 pub mod shares;
 pub mod upkeep;
 pub mod workspace;

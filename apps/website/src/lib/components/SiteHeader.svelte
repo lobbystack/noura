@@ -8,7 +8,6 @@
 	import * as Sheet from '$lib/components/ui/sheet';
 	import { Button } from '$lib/components/ui/button';
 	import { Separator } from '$lib/components/ui/separator';
-	import Icon from '$lib/components/Icon.svelte';
 	import { localeFromPath } from '$lib/i18n';
 	import { siteConfig } from '$lib/site-config';
 	import { cn } from '$lib/utils';
@@ -18,6 +17,7 @@
 	import BriefcaseIcon from '@lucide/svelte/icons/briefcase';
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
 	import CheckSquareIcon from '@lucide/svelte/icons/check-square';
+	import CircleUserRoundIcon from '@lucide/svelte/icons/circle-user-round';
 	import CodeIcon from '@lucide/svelte/icons/code';
 	import CpuIcon from '@lucide/svelte/icons/cpu';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
@@ -97,10 +97,11 @@
 			blogDesc: 'Product comparisons, architecture notes, and workflow essays.',
 			about: 'About',
 			aboutDesc: 'Mission, local-first principles, and company details.',
-			github: 'Noura on GitHub',
+			account: 'Account',
 			download: 'Download',
 			openMenu: 'Open menu',
-			menuDesc: 'Browse Noura product features, solutions, resources, and pricing.',
+			menuDesc:
+				'Browse Noura product features, solutions, resources, and pricing.',
 			featuredHeading: 'Featured',
 		},
 		fr: {
@@ -115,7 +116,7 @@
 			blogDesc: 'Comparatifs, notes d’architecture et guides de travail.',
 			about: 'À propos',
 			aboutDesc: 'Mission, principes locaux et informations sur l’entreprise.',
-			github: 'Noura sur GitHub',
+			account: 'Compte',
 			download: 'Télécharger',
 			openMenu: 'Ouvrir le menu',
 			menuDesc:
@@ -534,23 +535,23 @@
 	<div
 		class="mx-auto flex h-[72px] max-w-[1040px] items-center justify-between gap-4 px-5 md:px-6"
 	>
-		<a
-			class="inline-flex items-center gap-0 text-[22px] leading-none font-extrabold tracking-[-0.045em] text-foreground no-underline"
-			href={paths.home}
-			aria-label={t.home}
-		>
-			<img
-				src={asset('/logo.png')}
-				alt=""
-				width="44"
-				height="44"
-				class="-ml-1.5 size-11 shrink-0 translate-y-[0.5px]"
-				aria-hidden="true"
-			/>
-			<span>noura</span>
-		</a>
+		<div class="flex items-center gap-6">
+			<a
+				class="inline-flex items-center gap-0 text-[22px] leading-none font-extrabold tracking-[-0.045em] text-foreground no-underline"
+				href={paths.home}
+				aria-label={t.home}
+			>
+				<img
+					src={asset('/logo.png')}
+					alt=""
+					width="44"
+					height="44"
+					class="-ml-1.5 size-11 shrink-0 translate-y-[0.5px]"
+					aria-hidden="true"
+				/>
+				<span>Noura</span>
+			</a>
 
-		<div class="flex items-center gap-1.5 lg:gap-2">
 			<NavigationMenu.Root
 				aria-label={t.nav}
 				class="hidden lg:flex"
@@ -562,7 +563,7 @@
 							{t.product}
 						</NavigationMenu.Trigger>
 						<NavigationMenu.Content
-							class="rounded-2xl border border-border bg-popover p-5 shadow-xl lg:left-1/2 lg:w-[780px] lg:-translate-x-[54%]"
+							class="rounded-2xl border border-border bg-popover p-5 shadow-xl lg:left-0 lg:w-[780px]"
 						>
 							<div class="grid grid-cols-4 gap-5">
 								{#each productColumns as col (col.heading)}
@@ -604,7 +605,7 @@
 							{t.solutions}
 						</NavigationMenu.Trigger>
 						<NavigationMenu.Content
-							class="rounded-2xl border border-border bg-popover p-5 shadow-xl lg:left-1/2 lg:w-[760px] lg:-translate-x-[64%]"
+							class="rounded-2xl border border-border bg-popover p-5 shadow-xl lg:-left-16 lg:w-[760px]"
 						>
 							<div class="grid grid-cols-[1fr_1fr_1fr_1.45fr] gap-5">
 								{#each solutionsColumns as col (col.heading)}
@@ -715,6 +716,18 @@
 
 					<NavigationMenu.Item>
 						<NavigationMenu.Link
+							href={siteConfig.githubUrl}
+							class={cn(
+								navigationMenuTriggerStyle(),
+								'rounded-full font-semibold no-underline',
+							)}
+						>
+							GitHub
+						</NavigationMenu.Link>
+					</NavigationMenu.Item>
+
+					<NavigationMenu.Item>
+						<NavigationMenu.Link
 							href={paths.pricing}
 							class={cn(
 								navigationMenuTriggerStyle(),
@@ -726,15 +739,18 @@
 					</NavigationMenu.Item>
 				</NavigationMenu.List>
 			</NavigationMenu.Root>
+		</div>
 
+		<div class="flex items-center gap-1.5 lg:gap-2">
 			<Button
 				variant="ghost"
 				size="icon"
-				href={siteConfig.githubUrl}
-				aria-label={t.github}
-				class="hidden rounded-full lg:inline-flex"
+				href={siteConfig.accountUrl}
+				aria-label={t.account}
+				title={t.account}
+				class="rounded-full"
 			>
-				<Icon name="github" size={20} />
+				<CircleUserRoundIcon class="size-5" />
 			</Button>
 
 			<Button
@@ -772,7 +788,7 @@
 								class="-ml-1.5 size-10 shrink-0 translate-y-[0.5px]"
 								aria-hidden="true"
 							/>
-							<span>noura</span>
+							<span>Noura</span>
 						</Sheet.Title>
 						<Sheet.Description class="sr-only">{t.menuDesc}</Sheet.Description>
 					</Sheet.Header>
@@ -847,6 +863,13 @@
 							</div>
 							<a
 								class="text-base font-bold text-foreground no-underline"
+								href={siteConfig.githubUrl}
+								onclick={() => (mobileOpen = false)}
+							>
+								GitHub
+							</a>
+							<a
+								class="text-base font-bold text-foreground no-underline"
 								href={paths.pricing}
 								onclick={() => (mobileOpen = false)}
 							>
@@ -854,10 +877,10 @@
 							</a>
 							<a
 								class="text-base font-bold text-foreground no-underline"
-								href={siteConfig.githubUrl}
+								href={siteConfig.accountUrl}
 								onclick={() => (mobileOpen = false)}
 							>
-								GitHub
+								{t.account}
 							</a>
 						</div>
 					</nav>

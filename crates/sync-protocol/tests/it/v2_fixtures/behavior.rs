@@ -171,6 +171,15 @@ fn chain_record(value: &Value) -> ChainRecord {
 pub fn run(kind: &str, case: &Value) -> Outcome {
     let expect = &case["expect"];
     match kind {
+        "orb_key" => same(
+            orb_key(&id_of(&case["workspace"]), case["orb_id"].as_str().unwrap()),
+            id_of(expect),
+        ),
+        "browser_state_consistent" => {
+            let body =
+                BrowserStateBody::from_bytes(&hex(&case["body"])).map_err(|e| e.to_string())?;
+            same(browser_state_consistent(&body), expect.as_bool().unwrap())
+        }
         // Padding.
         "padded_length" => {
             same(padme(u64_of(&case["framed"])), u64_of(&case["padme"]))?;
@@ -294,7 +303,11 @@ pub fn run(kind: &str, case: &Value) -> Outcome {
         }
         // X-Wing and the enrollment and recovery-proof verifiers run in
         // sync-key-envelope.
-        "hpke_card" | "enrollment" | "envelope_unwrap" | "recovery_proof_check" => Ok(()),
+        "hpke_card"
+        | "enrollment"
+        | "envelope_unwrap"
+        | "blob_envelope_unwrap"
+        | "recovery_proof_check" => Ok(()),
         "recovery_order" => {
             let chain = AccountChain::verify(&links(&case["links"]), &BTreeSet::new()).unwrap();
             let active = |seqno: u64| -> BTreeSet<Id> {

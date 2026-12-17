@@ -382,7 +382,7 @@ impl Executors {
                 std::fs::write(fixture.root.join(&path), bytes).unwrap();
             }
             let system = FakeSystem::new();
-            system.on_another_computer(SEEDS[me]);
+            system.on_another_computer(fixture.app_data.path(), SEEDS[me]);
             system.set_clock("2026-11-18T18:00:00Z", "America/Toronto");
             let mut app = fixture.app_with(system);
             app.set_ai_client(provider.clone());

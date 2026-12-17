@@ -33,6 +33,9 @@ pub struct AgentWorkspace {
     /// Keeps the index in step with the folder while the app isn't
     /// running.
     _watch: Option<Watch>,
+    /// This app data folder's credential profile, opened before any
+    /// credential item is read.
+    _profile_keys: Arc<local_core::ProfileKeys>,
 }
 
 /// Whether the plugins finished starting.
@@ -81,7 +84,12 @@ impl AgentWorkspace {
     /// of their own, so the workspace answers before their code loads;
     /// [`Self::plugin_tools`] and [`Self::call_plugin_tool`] wait for them.
     pub fn open(app_data: impl AsRef<Path>, folder: &Path) -> Result<Self, AppError> {
-        Self::open_with(app_data, folder, Arc::new(NoSystem))
+        Self::open_with_vault(
+            app_data,
+            folder,
+            Arc::new(NoSystem),
+            Arc::new(local_core::SystemVault),
+        )
     }
 
     /// [`Self::open`], with `system` for the clock plugins read.
@@ -90,7 +98,30 @@ impl AgentWorkspace {
         folder: &Path,
         system: Arc<dyn System>,
     ) -> Result<Self, AppError> {
+        let vault = system.credential_vault();
+        Self::open_with_vault(app_data, folder, system, vault)
+    }
+
+    fn open_with_vault(
+        app_data: impl AsRef<Path>,
+        folder: &Path,
+        system: Arc<dyn System>,
+        vault: Arc<dyn local_core::CredentialVault>,
+    ) -> Result<Self, AppError> {
         let app_data = app_data.as_ref();
+        let profile_keys = match local_core::ProfileKeys::open(app_data, vault.clone()) {
+            Ok(keys) => keys,
+            Err(error) => {
+                tracing::warn!(code = %error.code, "the profile of the app data folder couldn't be opened");
+                return Err(AppError::new(
+                    "profile_unavailable",
+                    "Noura couldn't open this app data folder's profile.",
+                ));
+            }
+        };
+        if let Err(error) = profile_keys.ensure_migrated() {
+            tracing::warn!(code = %error.code, "the credential migration didn't finish in MCP mode");
+        }
         let service = WorkspaceService::with_system(app_data, system.clone());
         let workspace = Arc::new(service.open_existing(folder)?);
         let watch = match Snapshot::of(workspace.engine(), workspace.root()) {
@@ -131,6 +162,7 @@ impl AgentWorkspace {
             plugins,
             started,
             _watch: watch,
+            _profile_keys: profile_keys,
         })
     }
 

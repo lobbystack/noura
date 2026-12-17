@@ -167,18 +167,21 @@ pub(crate) struct Usage {
 /// What a tool call may touch beyond what it returns, which decides what
 /// Noura does with it after a quit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Reach {
+pub enum Reach {
     /// It only reads this device's workspace, so running it again is
     /// harmless.
     Reads,
     /// It may change the workspace or reach past this device. Only its
     /// key in the run record says that it ran.
     Changes,
+    /// It reaches past this device and performs its effect once per
+    /// idempotency key, so a takeover may run it again with the same key.
+    Keyed,
 }
 
 /// Whether a call may run as it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Gate {
+pub enum Gate {
     /// It runs without asking.
     Runs,
     /// It waits for your answer first.
@@ -192,12 +195,16 @@ pub(crate) enum Gate {
 
 /// A tool call the model asked for, as the driver classified it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CallSpec {
+pub struct CallSpec {
     /// The model's ID for the call.
     pub(crate) id: String,
     /// It changes nothing, so it may run beside other such calls.
     pub(crate) read_only: bool,
     pub(crate) reach: Reach,
+    /// Its class is consequential: after an unkeyed started call with no
+    /// result, the model sees that it may have run and asks again before
+    /// it runs.
+    pub(crate) consequential: bool,
     pub(crate) gate: Gate,
     /// It asks you a question: once it and the other calls of its step
     /// settle, the run ends waiting for your answer.
@@ -206,7 +213,7 @@ pub(crate) struct CallSpec {
 
 /// What a resumed run's thread says about one of the last step's calls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Found {
+pub enum Found {
     /// Its result is in the chat.
     Settled,
     /// The run record says it ended, but its result never reached the
@@ -220,7 +227,7 @@ pub(crate) enum Found {
 
 /// Why a call's result is written without running it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Unrun {
+pub enum Unrun {
     /// You denied it, or the run stopped before it ran.
     Denied,
     /// It names no tool the run offers.
@@ -234,6 +241,8 @@ pub(crate) enum Unrun {
     /// It ran before a quit, as its key says, and only its result is
     /// missing.
     Finished,
+    /// It may have run before a takeover; the model sees so, with its key.
+    MaybeRan,
     /// Its Orb waits for review.
     Review,
 }
@@ -255,7 +264,7 @@ pub(crate) enum Ending {
 
 /// What happened, for the machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Event {
+pub enum Event {
     /// Begin, or take the run up after a quit.
     Start,
     /// The model's answer is in the chat, asking for these calls, in its
@@ -349,7 +358,7 @@ enum Phase {
 
 /// A run, as far as the machine needs it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct RunState {
+pub struct RunState {
     run: String,
     /// How many answers the run has had.
     step: u32,
@@ -430,6 +439,16 @@ impl RunState {
     /// What the run spent so far.
     pub(crate) fn spent(&self) -> Spent {
         self.spent
+    }
+
+    /// Whether two states agree apart from the transient clock reading.
+    #[cfg(feature = "test-hooks")]
+    pub fn equals_apart_from_transient(&self, other: &Self) -> bool {
+        let mut left = self.clone();
+        let mut right = other.clone();
+        left.clock = None;
+        right.clock = None;
+        left == right
     }
 
     /// The budget the run spent, if it spent one. Answers, tokens and money
@@ -599,10 +618,11 @@ fn start(state: &mut RunState, effects: &mut Vec<Effect>) {
         return;
     }
     // A call that may have changed something, and left no key, can't run
-    // again: the run ends there.
-    let stuck = found
-        .iter()
-        .any(|(spec, found)| *found == Found::Unsettled && spec.reach == Reach::Changes);
+    // again: the run ends there. A consequential call shows the model that
+    // it may have run before that happens.
+    let stuck = found.iter().any(|(spec, found)| {
+        *found == Found::Unsettled && spec.reach == Reach::Changes && !spec.consequential
+    });
     state.phase = Phase::Calling;
     for (spec, found) in found {
         let key = state.key(&spec.id);
@@ -613,6 +633,14 @@ fn start(state: &mut RunState, effects: &mut Vec<Effect>) {
                     call: spec.id.clone(),
                     key: key.clone(),
                     why: Unrun::Finished,
+                });
+                CallState::Done
+            }
+            Found::Unsettled if spec.reach == Reach::Changes && spec.consequential => {
+                effects.push(Effect::Settle {
+                    call: spec.id.clone(),
+                    key: key.clone(),
+                    why: Unrun::MaybeRan,
                 });
                 CallState::Done
             }
@@ -884,6 +912,7 @@ mod tests {
             id: id.to_owned(),
             read_only: true,
             reach: Reach::Reads,
+            consequential: false,
             gate: Gate::Runs,
             question: false,
         }
@@ -894,6 +923,7 @@ mod tests {
             id: id.to_owned(),
             read_only: false,
             reach: Reach::Changes,
+            consequential: false,
             gate,
             question: false,
         }
@@ -904,6 +934,7 @@ mod tests {
             id: id.to_owned(),
             read_only: false,
             reach: Reach::Reads,
+            consequential: false,
             gate: Gate::Runs,
             question: true,
         }

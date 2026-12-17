@@ -38,6 +38,7 @@ pub mod leases;
 mod plans;
 mod resets;
 mod retention;
+pub mod run_blobs;
 mod shares;
 pub use billing::*;
 pub use blobs::*;
@@ -49,6 +50,7 @@ pub use keys::*;
 pub use plans::*;
 pub use resets::*;
 pub use retention::*;
+pub use run_blobs::*;
 pub use shares::*;
 
 /// Declares one `#[tokio::test]` per conformance case. `$open` is an async

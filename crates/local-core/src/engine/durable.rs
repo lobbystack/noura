@@ -377,6 +377,7 @@ mod durability_tests {
 
         let (appended, synced) = durability_probe::record(|| {
             engine.append_chat_user_message(crate::AppendChatUserMessageInput {
+                epoch: None,
                 chat_id: chat.id.clone(),
                 run_id: "run_1".into(),
                 content: "Hello".into(),
@@ -399,6 +400,7 @@ mod durability_tests {
 
         let (begun, synced) = durability_probe::record(|| {
             engine.begin_chat_assistant(crate::BeginChatAssistantInput {
+                epoch: None,
                 chat_id: chat.id.clone(),
                 run_id: "run_1".into(),
                 provider_id: "local".into(),

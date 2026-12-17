@@ -40,6 +40,7 @@ const FILES: &[&str] = &[
     "sync-v2-share.json",
     "sync-v2-recovery.json",
     "sync-v2-leases.json",
+    "sync-v2-run-blobs.json",
 ];
 
 fn directory() -> PathBuf {
@@ -203,6 +204,9 @@ fn run_record(record: &Value, bytes: &[u8], keys: &Keys) -> Result<(), String> {
             "lease_body" => LeaseBody,
             "lease_request_body" => LeaseRequestBody,
             "lease_response" => LeaseResponse,
+            "blob_envelopes_body" => BlobEnvelopesBody,
+            "run_blob_info_body" => RunBlobInfoBody,
+            "browser_state_body" => BrowserStateBody,
             "invite_payload" => InvitePayload,
             "invite_context" => InviteContext,
             "kit_payload" => KitPayload,
@@ -275,6 +279,7 @@ fn run_record(record: &Value, bytes: &[u8], keys: &Keys) -> Result<(), String> {
         ];
         signed: [
             "run_lease" => RunLease,
+            "blob_envelope" => BlobEnvelope,
             "lease_request" => LeaseRequest,
             "enroll" => Enroll,
             "account_link" => AccountLink,

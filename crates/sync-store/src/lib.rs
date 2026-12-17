@@ -94,6 +94,7 @@ mod reset;
 pub mod restore;
 mod retention;
 pub mod rows;
+mod run_blobs;
 mod shares;
 
 #[cfg(feature = "conformance")]
@@ -118,13 +119,15 @@ use sync_protocol::messages::{
     server_error_status,
 };
 use sync_protocol::records::{
-    AccountHead, AccountLink, Card, MAX_COVERS, MAX_RECIPIENTS, OpClass, RecoveryProof, Ref, Signed,
+    AccountHead, AccountLink, BlobEnvelope, Card, MAX_COVERS, MAX_RECIPIENTS, OpClass,
+    RecoveryProof, Ref, Signed,
 };
 
 pub use accounts::{SIGN_IN_TOKEN_LEN, SignInToken};
 pub use blobs::{BlobCreation, BlobUpload, Recorded};
 pub use chains::SIGN_IN_TTL;
 pub use invitations::{INVITATION_TTL, InvitationCreation, MAX_INVITATIONS};
+pub use run_blobs::{RunBlobCreation, RunBlobRecorded, decode_envelopes, encode_envelopes};
 pub use shares::{MAX_SHARE_DAYS, MAX_SHARES, ShareCreation};
 use sync_protocol::types::{Digest, Id, SecretKey};
 
@@ -774,6 +777,81 @@ pub struct BlobRow {
     pub live_listings: u64,
 }
 
+/// A run blob's row (§35): the lease and account that own it, the device
+/// that uploads it, the blob envelope records that carry the key to its
+/// recipients, and how far its upload reached. Its bytes live in the blob
+/// store as segments, like an attachment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunBlobRow {
+    /// The workspace.
+    pub workspace: Id,
+    /// The blob ID.
+    pub blob: Id,
+    /// The lease whose holder owns it.
+    pub lease: Id,
+    /// The account whose devices may read it.
+    pub account: Id,
+    /// The device that created the upload.
+    pub device: Id,
+    /// The padded ciphertext length.
+    pub length: u64,
+    /// `ciphertext_digest`.
+    pub digest: Digest,
+    /// The bytes stored so far.
+    pub offset: u64,
+    /// Whether the upload completed and its digest matched.
+    pub complete: bool,
+    /// When the collector may take it, after the lease closes or the upload
+    /// times out.
+    pub delete_after: Option<u64>,
+    /// Whether the collector marked it.
+    pub marked: bool,
+    /// The signed blob envelopes, one per recipient card.
+    pub envelopes: Vec<Signed<BlobEnvelope>>,
+}
+
+/// A run blob's row with the hashes of its stored segments, in offset
+/// order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunBlobUpload {
+    /// The row.
+    pub row: RunBlobRow,
+    /// The segment hashes.
+    pub segments: Vec<Digest>,
+}
+
+/// A run blob the collector may take.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RunBlobToCollect {
+    /// Its workspace.
+    pub workspace: Id,
+    /// The blob.
+    pub blob: Id,
+}
+
+/// One Orb's browser-state row (§35): the account and device that own it,
+/// the blob's length, digest, key envelopes and ciphertext.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BrowserStateRow {
+    /// The workspace.
+    pub workspace: Id,
+    /// The account whose devices may read it.
+    pub account: Id,
+    /// The Orb key, `BLAKE3(tag(noura.run.orb.key) || workspace || orb_id)`
+    /// truncated to 16 bytes.
+    pub orb_key: Id,
+    /// The device that wrote it.
+    pub device: Id,
+    /// The padded ciphertext length.
+    pub length: u64,
+    /// `ciphertext_digest`.
+    pub digest: Digest,
+    /// The signed blob envelopes, one per recipient card.
+    pub envelopes: Vec<Signed<BlobEnvelope>>,
+    /// The blob ciphertext of §21.
+    pub data: Vec<u8>,
+}
+
 /// A share link's row (§24): what the server stores of it, which is the
 /// token's hash, the workspace, the domain, the creating device, the expiry
 /// and the signed padded snapshot.
@@ -1356,6 +1434,38 @@ pub trait ReadTxn: Send {
     fn web_session(
         &mut self,
         token_hash: Digest,
+    ) -> impl Future<Output = Result<Option<Id>>> + Send;
+    /// The run blob's row.
+    fn run_blob(
+        &mut self,
+        workspace: Id,
+        blob: Id,
+    ) -> impl Future<Output = Result<Option<RunBlobRow>>> + Send;
+    /// The hashes of a run blob's stored segments, in offset order.
+    fn run_blob_segments(
+        &mut self,
+        workspace: Id,
+        blob: Id,
+    ) -> impl Future<Output = Result<Vec<Digest>>> + Send;
+    /// The run blobs due for the collector at `now`: marked rows first,
+    /// then those whose time has come.
+    fn collectable_run_blobs(
+        &mut self,
+        now: u64,
+        limit: u32,
+    ) -> impl Future<Output = Result<Vec<RunBlobToCollect>>> + Send;
+    /// An Orb's browser-state row for the account, or none.
+    fn browser_state(
+        &mut self,
+        workspace: Id,
+        account: Id,
+        orb_key: Id,
+    ) -> impl Future<Output = Result<Option<BrowserStateRow>>> + Send;
+    /// Any account that holds a browser-state row for the Orb key.
+    fn browser_state_account(
+        &mut self,
+        workspace: Id,
+        orb_key: Id,
     ) -> impl Future<Output = Result<Option<Id>>> + Send;
     /// The blob's row.
     fn blob(
@@ -2063,6 +2173,55 @@ pub trait WriteTxn: ReadTxn {
     fn drop_lease(&mut self, instance: Id) -> impl Future<Output = Result<()>> + Send;
     /// Deletes the blob's row and its segment rows.
     fn delete_blob(&mut self, workspace: Id, blob: Id) -> impl Future<Output = Result<()>> + Send;
+    /// Stores a new run blob at offset 0 unless one exists under its
+    /// workspace and ID; returns whether it stored it.
+    fn insert_run_blob(
+        &mut self,
+        workspace: Id,
+        row: &RunBlobRow,
+    ) -> impl Future<Output = Result<bool>> + Send;
+    /// Records a run blob segment and moves its offset; when `complete`,
+    /// also sets `delete_after`.
+    #[allow(clippy::too_many_arguments)]
+    fn append_run_blob_segment(
+        &mut self,
+        workspace: Id,
+        blob: Id,
+        index: u64,
+        hash: Digest,
+        offset: u64,
+        complete: bool,
+        delete_after: Option<u64>,
+    ) -> impl Future<Output = Result<()>> + Send;
+    /// Deletes a run blob's row and its segment rows.
+    fn delete_run_blob(
+        &mut self,
+        workspace: Id,
+        blob: Id,
+    ) -> impl Future<Output = Result<()>> + Send;
+    /// Marks a run blob collected, freeing its usage.
+    fn mark_run_blob(&mut self, workspace: Id, blob: Id)
+    -> impl Future<Output = Result<()>> + Send;
+    /// Sets or clears when the collector may take a run blob.
+    fn set_run_blob_delete_after(
+        &mut self,
+        workspace: Id,
+        blob: Id,
+        delete_after: Option<u64>,
+    ) -> impl Future<Output = Result<()>> + Send;
+    /// Sets every run blob of a closing lease to expire at `delete_after`.
+    fn set_lease_run_blobs_expiry(
+        &mut self,
+        workspace: Id,
+        account: Id,
+        lease: Id,
+        delete_after: u64,
+    ) -> impl Future<Output = Result<()>> + Send;
+    /// Replaces the account's browser-state row for the Orb.
+    fn put_browser_state(
+        &mut self,
+        row: &BrowserStateRow,
+    ) -> impl Future<Output = Result<()>> + Send;
     /// Records that the operation at `seq` in `domain` lists the blob.
     fn insert_blob_listing(
         &mut self,

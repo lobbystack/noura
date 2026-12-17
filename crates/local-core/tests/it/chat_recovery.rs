@@ -41,6 +41,7 @@ fn chat_with_open_call(engine: &WorkspaceEngine) -> (String, MutationResult<Chat
     let chat = create_chat(engine, "Open call");
     let call = engine
         .begin_chat_tool_call(BeginChatToolCallInput {
+            epoch: None,
             chat_id: chat.value.id.clone(),
             run_id: "run_recovery".into(),
             tool_call_id: "call_recovery".into(),
@@ -56,6 +57,7 @@ fn append_result(engine: &WorkspaceEngine, chat_id: &str) -> MutationResult<Chat
     let revision = engine.read_chat(chat_id).unwrap().chat.revision;
     engine
         .append_chat_tool_result(AppendChatToolResultInput {
+            epoch: None,
             chat_id: chat_id.to_owned(),
             run_id: "run_recovery".into(),
             tool_call_id: "call_recovery".into(),
@@ -76,6 +78,7 @@ fn append_user(
     revision: String,
 ) -> local_core::Result<MutationResult<ChatMessage>> {
     engine.append_chat_user_message(AppendChatUserMessageInput {
+        epoch: None,
         chat_id: chat_id.to_owned(),
         run_id: "run_user".into(),
         content: "hello".into(),

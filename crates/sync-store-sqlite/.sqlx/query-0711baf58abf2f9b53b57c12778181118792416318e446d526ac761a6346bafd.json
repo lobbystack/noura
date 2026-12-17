@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO run_blobs\n             (workspace, blob, lease, account, device, length, digest, upload_offset, complete,\n              delete_after, marked, envelopes)\n             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, ?11)\n             ON CONFLICT (workspace, blob) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": []
+  },
+  "hash": "0711baf58abf2f9b53b57c12778181118792416318e446d526ac761a6346bafd"
+}

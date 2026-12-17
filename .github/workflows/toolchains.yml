@@ -19,6 +19,7 @@ on:
       - crates/orb-runtime/tests/it/sites.rs
       - crates/app-core/src/ai/browser.rs
       - crates/app-core/tests/it/browser_tools.rs
+      - crates/app-core/tests/it/browser_state.rs
       - crates/app-core/tests/it/support/browser.rs
       - crates/local-core/src/egress_proxy.rs
       - crates/local-core/src/egress_proxy/**
@@ -147,7 +148,9 @@ jobs:
         run: sudo apt-get install -y --no-install-recommends libasound2-dev libpulse-dev libxdo-dev
       - name: Run the browser tools' tests
         if: matrix.os == 'macos-latest' || matrix.os == 'ubuntu-latest'
-        run: 'cargo test --locked -p app-core --test it browser_tools:: -- --ignored --nocapture --test-threads=1'
+        run: |
+          cargo test --locked -p app-core --test it browser_tools:: -- --ignored --nocapture --test-threads=1
+          cargo test --locked -p app-core --test it browser_state:: -- --ignored --nocapture --test-threads=1
         env:
           NOURA_TOOLCHAIN_TEST_MANIFEST: ${{ runner.temp }}/manifest
           NOURA_BROWSER_TEST_CACHE: ${{ runner.temp }}/browser-cache

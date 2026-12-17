@@ -29,6 +29,18 @@ pub fn segment_key(workspace: &Id, blob: &Id, index: u64, hash: &Digest) -> Stri
     )
 }
 
+/// The object key of segment `index` of the run blob `blob`, whose hash is
+/// `hash`. Run blobs live under their own prefix so they never share an
+/// object with an attachment of the same ID.
+pub fn run_segment_key(workspace: &Id, blob: &Id, index: u64, hash: &Digest) -> String {
+    format!(
+        "run/{}/{}/{index:08}-{}",
+        to_hex(&workspace.0),
+        to_hex(&blob.0),
+        to_hex(&hash.0)
+    )
+}
+
 /// The BLAKE3 hash a segment key names, if the key has the form
 /// [`segment_key`] writes.
 pub fn key_hash(key: &str) -> Option<Digest> {
@@ -80,7 +92,13 @@ impl DiskStore {
     fn path(&self, key: &str) -> io::Result<PathBuf> {
         // Keys come from segment_key alone, or sit under the quarantine
         // prefix with a date; refuse anything else.
-        let parts = if key.starts_with("quarantine/") { 5 } else { 3 };
+        let parts = if key.starts_with("quarantine/") {
+            5
+        } else if key.starts_with("run/") {
+            4
+        } else {
+            3
+        };
         let valid = key.split('/').count() == parts
             && key.split('/').all(|part| {
                 !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')

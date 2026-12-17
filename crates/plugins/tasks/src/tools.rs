@@ -46,6 +46,7 @@ pub(crate) fn tools() -> Vec<Tool> {
 }"#
             .into(),
             effect: Some(ToolEffect::Read),
+        idempotency: None,
         },
         Tool {
             name: "create".into(),
@@ -66,6 +67,7 @@ pub(crate) fn tools() -> Vec<Tool> {
 }}"#
             ),
             effect: Some(ToolEffect::Change),
+        idempotency: None,
         },
         Tool {
             name: "update".into(),
@@ -87,6 +89,7 @@ pub(crate) fn tools() -> Vec<Tool> {
 }}"#
             ),
             effect: Some(ToolEffect::Change),
+        idempotency: None,
         },
         Tool {
             name: "complete".into(),
@@ -104,6 +107,7 @@ pub(crate) fn tools() -> Vec<Tool> {
 }"#
             .into(),
             effect: Some(ToolEffect::Change),
+        idempotency: None,
         },
     ]
 }

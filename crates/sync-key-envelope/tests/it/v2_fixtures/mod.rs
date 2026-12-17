@@ -27,6 +27,7 @@ mod policy;
 mod presence;
 mod profile;
 mod recovery;
+mod run_blobs;
 mod share;
 mod world;
 
@@ -55,6 +56,7 @@ fn fixtures() -> Vec<common::Fixture> {
         share::fixture(),
         recovery::fixture(),
         leases::fixture(),
+        run_blobs::fixture(),
     ]
     .into_iter()
     .map(with_restore_cases)

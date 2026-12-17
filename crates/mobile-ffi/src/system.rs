@@ -94,27 +94,20 @@ impl System for MobileSystem {
         self.config.locale.clone()
     }
 
-    fn credentials(&self) -> Arc<dyn app_core::CredentialStore> {
+    fn credential_vault(&self) -> Arc<dyn app_core::CredentialVault> {
         #[cfg(any(target_os = "ios", target_os = "android"))]
         {
-            Arc::new(local_core::SystemCredentials)
+            Arc::new(local_core::SystemVault)
         }
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         {
             // Host builds of this crate are test builds; keep them away
             // from the developer's login keychain.
-            Arc::new(app_core::MemoryCredentials::new())
+            Arc::new(app_core::MemoryVault::new())
         }
     }
 
-    fn device_secrets(&self) -> app_core::sync::Secrets {
-        #[cfg(any(target_os = "ios", target_os = "android"))]
-        {
-            Arc::new(app_core::sync::DeviceKeychain)
-        }
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        {
-            Arc::new(app_core::MemorySecrets::new())
-        }
+    fn credential_migration_lock_dir(&self) -> Option<std::path::PathBuf> {
+        Some(std::path::PathBuf::from(&self.config.app_data_path))
     }
 }

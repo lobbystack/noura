@@ -39,3 +39,10 @@ mod leases {
 
     sync_store::lease_tests!(open);
 }
+
+/// Run blobs and browser state (§35).
+mod run_blobs {
+    use super::open;
+
+    sync_store::run_blob_tests!(open);
+}

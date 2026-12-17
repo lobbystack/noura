@@ -68,6 +68,8 @@ mod questions;
 pub(crate) mod run;
 pub(crate) mod run_view;
 pub(crate) mod suggestions;
+pub(crate) use run::blobs::RunBlobSites;
+pub use run::blobs::{RunBlobError, RunBlobSite, RunBlobTransport};
 pub use run::lease::{LeaseError, LeaseSite, LeaseTransport};
 pub(crate) mod skills;
 mod tools;
@@ -268,6 +270,8 @@ struct Target {
     read_only: bool,
     /// What a plugin's tool says it does beyond answering.
     effect: Option<plugin_host::ToolEffect>,
+    /// Whether a plugin's tool performs its effect once per idempotency key.
+    idempotency: Option<plugin_host::ToolIdempotency>,
     /// The words the plugin's manifest gives its tool, when any.
     words: Option<plugin_host::ToolWord>,
     /// The hosts its plugin's network capability declares.
@@ -288,6 +292,10 @@ struct Record {
     settled: bool,
     /// What the run spent, as its machine last counted it.
     spent: run::machine::Spent,
+    /// The lease epoch the run is writing under.
+    epoch: u64,
+    /// The epoch that wrote each step, oldest first.
+    step_epochs: Vec<u64>,
 }
 
 /// A run: one message of yours and the answers and tool calls it led to,
@@ -377,6 +385,9 @@ struct Run {
     /// The sign-in or payment it waits for you to finish in its browser.
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     browser_wait: Option<browser::WaitState>,
+    /// The machine state after its latest event, for fencing tests.
+    #[cfg(feature = "test-hooks")]
+    live_machine: Option<run::machine::RunState>,
 }
 
 impl Run {
@@ -429,6 +440,8 @@ impl Run {
             stopping: false,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             browser_wait: None,
+            #[cfg(feature = "test-hooks")]
+            live_machine: None,
         }
     }
 
@@ -558,6 +571,13 @@ pub(crate) struct Ai {
     lease_sites: Mutex<Option<run::lease::LeaseSites>>,
     /// The leases of this device's runs.
     leases: Mutex<run::lease::Leases>,
+    /// Says where the open workspace's run blobs and browser state go, or
+    /// none while it doesn't sync.
+    #[cfg_attr(any(target_os = "ios", target_os = "android"), allow(dead_code))]
+    run_blob_sites: Mutex<Option<RunBlobSites>>,
+    /// The base archive schedule and index of this device's runs.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    run_archives: Mutex<HashMap<String, run::blobs::RunArchiveState>>,
     /// How long each rank among an Orb's executors waits before it takes
     /// a trigger's run.
     rank_wait: Mutex<std::time::Duration>,
@@ -650,10 +670,29 @@ impl Ai {
     /// The service, with provider settings in `app_data`,
     /// keys in `system`'s credential store and chats expiring by its
     /// clock.
+    #[cfg(test)]
     pub(crate) fn new(app_data: &Path, system: Arc<dyn System>) -> Arc<Self> {
-        let web = web::Web::new(app_data, system.credentials());
-        let store = AiFoundation::open_with(app_data.join(PROVIDERS_FILE), system.credentials())
-            .map_err(|error| {
+        let vault = system.credential_vault();
+        let keys = match local_core::ProfileKeys::open(app_data, vault.clone()) {
+            Ok(keys) => keys,
+            Err(error) => local_core::ProfileKeys::unavailable(app_data, vault, error),
+        };
+        if let Err(error) = keys.ensure_migrated() {
+            tracing::warn!(code = %error.code, "the credential migration didn't finish");
+        }
+        Self::new_with_keys(app_data, system, keys)
+    }
+
+    /// [`Self::new`] with the session's profile keys already opened.
+    pub(crate) fn new_with_keys(
+        app_data: &Path,
+        system: Arc<dyn System>,
+        profile_keys: Arc<local_core::ProfileKeys>,
+    ) -> Arc<Self> {
+        let credentials = profile_keys.credentials();
+        let web = web::Web::new(app_data, credentials.clone());
+        let store =
+            AiFoundation::open_with(app_data.join(PROVIDERS_FILE), credentials).map_err(|error| {
                 tracing::warn!(code = %error.code, "the AI settings can't be read");
                 AppError::new(
                     "ai_settings_unreadable",
@@ -661,7 +700,7 @@ impl Ai {
                  as they were.",
                 )
             });
-        let device_secrets = system.device_secrets();
+        let device_secrets = profile_keys.secrets();
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         let commands = commands::Commands::new(app_data, system.commands());
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -701,6 +740,9 @@ impl Ai {
             executor: Mutex::new(None),
             lease_sites: Mutex::new(None),
             leases: Mutex::new(run::lease::Leases::default()),
+            run_blob_sites: Mutex::new(None),
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            run_archives: Mutex::new(HashMap::new()),
             rank_wait: Mutex::new(orbs::triggers::RANK_WAIT),
             app_data: app_data.to_owned(),
             focus: Mutex::new(None),
@@ -858,6 +900,26 @@ impl Ai {
         std::mem::take(&mut *lock(&self.redraws))
     }
 
+    /// The lease epoch the run `id` writes under.
+    pub(crate) fn run_epoch(&self, id: &str) -> u64 {
+        lock(&self.state)
+            .runs
+            .get(id)
+            .and_then(|run| run.record.as_ref())
+            .map_or(0, |record| record.epoch)
+    }
+
+    /// Set the run `id`'s epoch in memory before a fenced checkpoint writes it.
+    pub(crate) fn set_run_epoch(&self, id: &str, epoch: u64) {
+        if let Some(record) = lock(&self.state)
+            .runs
+            .get_mut(id)
+            .and_then(|run| run.record.as_mut())
+        {
+            record.epoch = epoch;
+        }
+    }
+
     fn store(&self) -> Result<&AiFoundation, AppError> {
         self.store.as_ref().map_err(Clone::clone)
     }
@@ -981,7 +1043,10 @@ impl Ai {
                 model: provider.model,
                 endpoint: provider.endpoint,
                 enabled: provider.enabled,
-                has_key: provider.credential_ref.is_some(),
+                has_key: provider
+                    .credential_ref
+                    .as_deref()
+                    .is_some_and(|reference| store.has_credential(reference).unwrap_or(false)),
                 context_window: provider.context_window,
                 shown_models: provider.shown_models,
                 hidden_models: provider.hidden_models,
@@ -1659,7 +1724,15 @@ impl Ai {
             Some(run) => (run.chat.clone(), run.orb.is_none()),
             None => return,
         };
+        if !self.may_drive(id) {
+            lock(&self.state).runs.remove(id);
+            self.changed();
+            return;
+        }
+        let held = self.lease_epoch(id).unwrap_or(0);
+        self.set_run_epoch(id, held);
         let written = (|| {
+            self.checkpoint(id, engine, 0, None)?;
             let mut title = None;
             if let Ask::Message(message) = ask {
                 self.write_message(id, engine, &chat, &message)?;
@@ -1718,6 +1791,7 @@ impl Ai {
             chat_id: chat.to_owned(),
             run_id: id.to_owned(),
             content: message.to_owned(),
+            epoch: Some(self.run_epoch(id)),
             expected_chat_revision: revision,
         })?;
         if let Some(run) = lock(&self.state).runs.get_mut(id) {
@@ -1851,6 +1925,7 @@ impl Ai {
                 run_id: id.to_owned(),
                 summarizes_through_message_id: plan.through.clone(),
                 content: compact::summary_text(&summary),
+                epoch: Some(self.run_epoch(id)),
                 expected_chat_revision: read.chat.revision,
             });
             match appended {
@@ -2231,6 +2306,7 @@ fn write_result(
     content: &str,
     status: ChatMessageStatus,
     error_code: Option<String>,
+    epoch: u64,
 ) -> Result<(), CoreError> {
     let read = engine.read_chat(chat)?;
     engine.append_chat_tool_result(AppendChatToolResultInput {
@@ -2239,6 +2315,7 @@ fn write_result(
         tool_call_id: call.id.clone(),
         tool_name: call.name.clone(),
         content: content.to_owned(),
+        epoch: Some(epoch),
         expected_chat_revision: read.chat.revision,
     })?;
     let Some(message) = message else {
@@ -2300,6 +2377,8 @@ struct Answer {
     effort: Option<workspace_format::orb::Effort>,
     text: String,
     calls: Vec<AiToolCall>,
+    /// The lease epoch this answer and its calls are written under.
+    epoch: u64,
 }
 
 /// How a provider's answer ended.
@@ -2666,6 +2745,7 @@ fn answer_again(
         run_id: run.to_owned(),
         provider_id: answer.provider.clone(),
         model_id: answer.model.clone(),
+        epoch: Some(answer.epoch),
         expected_chat_revision: chat_revision.to_owned(),
     })?;
     engine.finish_chat_assistant(FinishChatAssistantInput {

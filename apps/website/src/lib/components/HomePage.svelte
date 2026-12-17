@@ -150,7 +150,7 @@ cargo run -p desktop`;
 						href={siteConfig.githubUrl}
 						class="h-12 rounded-full px-6 text-base font-bold"
 					>
-						<Icon name="github" size={18} />
+						<Icon name="github" size={20} class="size-5" />
 						<span>{copy.starGithub}</span>
 					</Button>
 				</div>

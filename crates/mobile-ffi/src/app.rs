@@ -18,7 +18,7 @@ use std::{
 use app_core::account::live::{LiveAccount, OpenBrowser};
 use app_core::{
     App, AppError, Appearance as CoreAppearance, LineWidth as CoreLineWidth, NoteChanges, OpenAs,
-    SearchQuery, System as CoreSystem, TextSize as CoreTextSize, Workspace, account::Id as CoreId,
+    SearchQuery, TextSize as CoreTextSize, Workspace, account::Id as CoreId,
 };
 use serde_json::Value;
 
@@ -181,8 +181,8 @@ impl MobileApp {
             message: format!("Noura couldn't create its app data folder: {}", error),
         })?;
         let system = Arc::new(MobileSystem::new(config.clone(), platform.clone()));
-        let secrets = system.device_secrets();
         let app = App::launch_with(&app_data, system);
+        let secrets = app.device_secrets();
         let browser = platform.clone();
         let open_browser: OpenBrowser = Arc::new(move |url: &str| {
             browser.open_auth_url(url.to_owned(), AUTH_CALLBACK_SCHEME.to_owned());

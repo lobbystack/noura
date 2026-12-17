@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE run_blobs SET upload_offset = ?3, complete = ?4,\n             delete_after = CASE WHEN ?4 = 1 THEN ?5 ELSE delete_after END\n             WHERE workspace = ?1 AND blob = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "2bf5166e1a745b9c3336b27f718d6256ce5b5e6c61617e36c51f44a0ad39e517"
+}

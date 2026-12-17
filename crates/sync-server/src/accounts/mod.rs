@@ -344,6 +344,7 @@ async fn reset_code<B: Backend>(
 /// The account routes.
 pub fn routes<B: Backend>() -> Router<AppState<B>> {
     Router::new()
+        .route("/", get(root_redirect))
         .route("/v2/account/reset-code", post(reset_code::<B>))
         .route("/account", get(account_page::<B>))
         .route("/account/sign-in", get(sign_in_page))
@@ -836,6 +837,10 @@ fn user_handle<B: Backend>(store: &Store<B>, account: Id) -> sync_store::Result<
     store.passkey_user_handle(account).map(Uuid::from_bytes)
 }
 
+async fn root_redirect() -> Response {
+    redirect("/account")
+}
+
 async fn sign_in_page() -> Response {
     html(StatusCode::OK, &pages::SignIn)
 }
@@ -879,10 +884,6 @@ async fn account_page<B: Backend>(
     {
         return failure(error);
     }
-    let signed_in_line = match lang {
-        lang::Lang::En => format!("You're signed in as {email}."),
-        lang::Lang::Fr => format!("Vous êtes connecté avec {email}."),
-    };
     let passkeys_line = match (lang, passkeys) {
         (lang::Lang::En, 1) => "You have 1 passkey.".to_owned(),
         (lang::Lang::En, n) => format!("You have {n} passkeys."),
@@ -904,11 +905,11 @@ async fn account_page<B: Backend>(
         }
         None => None,
     };
-    let contact = state
+    let support_email = state
         .accounts
         .merchant()
-        .map(crate::billing::Merchant::contact)
-        .unwrap_or_default();
+        .map(|m| m.email.as_str())
+        .unwrap_or("");
     let empty = plan::Section {
         plan_id: String::new(),
         plan_name: "",
@@ -927,16 +928,29 @@ async fn account_page<B: Backend>(
         &pages::Account {
             lang: lang.code(),
             title: lang.pick("Your account", "Votre compte"),
-            signed_in: &signed_in_line,
+            account_nav_label: lang.pick("Account", "Compte"),
+            billing_nav_label: lang.pick("Plan & billing", "Forfait et facturation"),
+            back_to_site_label: lang.pick("← Back to noura.app", "← Retour à noura.app"),
+            email_label: lang.pick("Email", "Courriel"),
+            email: &email,
+            passkeys_label: lang.pick("Passkeys", "Clés d\u{2019}accès"),
             passkeys,
             passkeys_line: &passkeys_line,
             add_passkey: lang.pick("Add a passkey", "Ajouter une clé d\u{2019}accès"),
+            devices_label: lang.pick("Devices", "Appareils"),
+            devices_desc: lang.pick(
+                "Link the Noura desktop app with a one-time code.",
+                "Liez l\u{2019}application de bureau Noura avec un code à usage unique.",
+            ),
             device_link: lang.pick("Sign in a device", "Connecter un appareil"),
+            support_label: lang.pick("Support", "Assistance"),
+            support_email,
+            email_us_label: lang.pick("Email us", "Nous écrire"),
             sign_out: lang.pick("Sign out", "Se déconnecter"),
             switch_to: lang.other().code(),
             switch_label: lang.switch_label(),
             billing: section.is_some(),
-            plan_heading: lang.pick("Plan", "Forfait"),
+            plan_heading: lang.pick("Plan & billing", "Forfait et facturation"),
             plan_id: &shown.plan_id,
             plan_name: shown.plan_name,
             usage: &shown.usage,
@@ -951,7 +965,6 @@ async fn account_page<B: Backend>(
             withdraw_label: lang.pick("Withdraw from contract here", "Se rétracter du contrat ici"),
             refund: shown.refund,
             refund_label: lang.pick("Refund last payment", "Rembourser le dernier paiement"),
-            contact: &contact,
         },
     )
 }

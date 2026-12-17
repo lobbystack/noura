@@ -100,6 +100,8 @@ pub use ai::orbs::panel::{
     ANYWHERE as RUNS_ANYWHERE, CapabilityChoice, OrbCapabilities, RunsOnPlace,
 };
 pub use ai::prompt::{RULES as AI_PROMPT_RULES, Rule as AiPromptRule};
+#[cfg(feature = "test-hooks")]
+pub use ai::run::machine::RunState;
 pub use ai::skills::SkillRow;
 pub use ai::waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind};
 pub use ai::{
@@ -115,7 +117,10 @@ pub use ai::{
 };
 #[cfg(feature = "test-hooks")]
 pub use ai::{AiRunStop, AiToolGate, TestPlace, estimate_tokens, trigger_run_id};
-pub use ai::{LeaseError, LeaseSite, LeaseTransport, copy, step_detail};
+pub use ai::{
+    LeaseError, LeaseSite, LeaseTransport, RunBlobError, RunBlobSite, RunBlobTransport, copy,
+    step_detail,
+};
 pub use app::{
     App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, LinkedNote, Notice,
     NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus, PluginPlace, Question,
@@ -163,7 +168,8 @@ pub use local_core::chatgpt::ChatGptEndpoints;
 #[cfg(feature = "test-hooks")]
 pub use local_core::chatgpt_fake;
 pub use local_core::{
-    AI_PROVIDER_KINDS, AiStreamer, CredentialStore, MemoryCredentials, MemorySecrets, RemoteImage,
+    AI_PROVIDER_KINDS, AiStreamer, CredentialStore, CredentialVault, MemoryCredentials,
+    MemorySecrets, MemoryVault, Profile, ProfileKeys, RemoteImage, ServiceKind, SyncCredentials,
 };
 pub use speech_kernel::{
     GlobalShortcut, MenuBarItems, NoNotifier, NoPaste, NotificationChosen, Notifier, SpeechDevices,

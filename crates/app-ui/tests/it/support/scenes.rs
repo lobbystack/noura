@@ -474,7 +474,7 @@ pub fn website(how: Draw, stage: Stage, answers: Answers) -> Option<Scene> {
     set_up_provider(stage.app_data());
     let stage = stage.on_launch(move |app| {
         app.set_ai_client(Arc::new(answers));
-        let probe = FakeProbe(Ok("noura 0.4.8".into()));
+        let probe = FakeProbe(Ok("noura 0.5.0".into()));
         app.set_mcp_server(Ok(MAC_PROGRAM.into()), Arc::new(probe));
     });
     Some(stage.draw(how))

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use app_core::App;
 use app_core::account::{
     AccountAction, AccountPhase, AccountScreen, Id, InvitationStage, InvitationView, RecoveryView,
-    SignedInView,
+    SIGN_IN_AGAIN, SignedInView,
 };
 use app_core::sync::recovery::KIT_WARNING;
 use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
@@ -88,7 +88,9 @@ pub(crate) fn section(
 ) {
     let screen = app.account();
     let mut actions = Vec::new();
-    if let Some(problem) = &screen.problem {
+    if let Some(problem) = &screen.problem
+        && problem != SIGN_IN_AGAIN
+    {
         alert(ui, problem);
     }
     if screen.busy {
@@ -455,6 +457,9 @@ fn signed_out(
         });
     }
     group(ui, "Sign in", |ui| {
+        if screen.problem.as_deref() == Some(SIGN_IN_AGAIN) {
+            ui.label(SIGN_IN_AGAIN);
+        }
         let ready = screen.server_problem.is_none() && !screen.server.trim().is_empty();
         if primary_button(ui, "Sign in with your browser", ready && !screen.busy).clicked() {
             actions.push(AccountAction::SignIn);

@@ -183,7 +183,8 @@ pub(crate) fn section_keywords(id: &str) -> &'static str {
         }
         settings_section::AI_TOOLS => "mcp claude cursor assistant model context protocol",
         settings_section::SYNC => {
-            "encryption recovery conflicts join devices invitations roles sharing access members people"
+            "encryption recovery conflicts join devices invitations roles sharing access members people \
+             delete synced copy server remove"
         }
         settings_section::ABOUT => "version license privacy terms",
         _ => "",

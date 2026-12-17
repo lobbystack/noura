@@ -640,9 +640,10 @@ async fn an_upgrade_signs_in_then_opens_a_polar_checkout() {
     assert!(text.contains("/account/upgrade?plan=plus_year"));
     assert!(!text.contains("plus_100gb"));
     assert!(!text.contains("Manage billing"));
+    assert!(text.contains("billing@example.com"), "the support email");
     assert!(
-        text.contains("Example Inc., 1 Example Street"),
-        "the merchant's contact"
+        !text.contains("1 Example Street"),
+        "street address must not appear on /account"
     );
 
     // French, from the browser or from the switch.
@@ -1048,7 +1049,7 @@ fn the_binary_refuses_a_partial_or_unknown_polar_setting() {
             ][..],
             "HTTPS",
         ),
-        (&full[..6], "NOURA_MERCHANT_PHONE"),
+        (&full[..5], "NOURA_MERCHANT_EMAIL"),
     ] {
         let output = std::process::Command::new(crate::support::BIN)
             .arg("serve")
@@ -1594,7 +1595,6 @@ async fn serve_sells_no_plans_before_the_accounts_are_grandfathered() {
         ("NOURA_MERCHANT_NAME", "Example Inc."),
         ("NOURA_MERCHANT_ADDRESS", "1 Example Street"),
         ("NOURA_MERCHANT_EMAIL", "billing@example.com"),
-        ("NOURA_MERCHANT_PHONE", "+1 418 555 0100"),
     ];
     let serve = || {
         let mut command = std::process::Command::new(crate::support::BIN);

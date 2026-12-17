@@ -1053,6 +1053,9 @@ interface ai {
     undone: bool,
     // The files Undo run left as they were, by path.
     kept: list<string>,
+    // Messages of epochs the run record doesn't list: stale messages from
+    // another device, which the UI folds into one line.
+    stale-messages: list<run-message>,
   }
 
   // A schedule trigger of an Orb, with when it next fires in the grant's
@@ -2515,6 +2518,15 @@ interface tools {
     spend,
   }
 
+  // Whether a tool can run more than once for one call with one effect.
+  enum idempotency {
+    // It can't: running it again may repeat its effect.
+    none,
+    // It receives each call's idempotency key and performs the effect once
+    // per key.
+    key,
+  }
+
   record tool {
     // Lowercase letters, digits, hyphens and underscores, starting with a
     // letter, and unique within the plugin.
@@ -2528,15 +2540,20 @@ interface tools {
     // What the tool does beyond answering. A tool without one counts as
     // `external`.
     effect: option<effect>,
+    // Whether the tool performs its effect once per idempotency key. A
+    // tool without one counts as `none`.
+    idempotency: option<idempotency>,
   }
 
   // The tools the plugin offers.
   tools: func() -> list<tool>;
 
   // Run the tool `name` with arguments, as JSON text, that matched its
-  // schema. The answer, or a message that says why the tool failed, goes
-  // back to the assistant.
-  call-tool: func(name: string, arguments: string) -> result<string, string>;
+  // schema, and the call's idempotency `key` when the tool declares
+  // `idempotency: key`. The answer, or a message that says why the tool
+  // failed, goes back to the assistant. A keyed tool performs the effect
+  // once per key and answers a repeated key as it answered the first.
+  call-tool: func(name: string, arguments: string, key: option<string>) -> result<string, string>;
 }
 
 // Objects of the types the plugin registered: Markdown files in the

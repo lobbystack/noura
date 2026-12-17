@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT device, length, digest, envelopes, data FROM browser_states\n             WHERE workspace = ?1 AND account = ?2 AND orb_key = ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "device",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "browser_states",
+            "name": "device"
+          }
+        }
+      },
+      {
+        "name": "length",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "browser_states",
+            "name": "length"
+          }
+        }
+      },
+      {
+        "name": "digest",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "browser_states",
+            "name": "digest"
+          }
+        }
+      },
+      {
+        "name": "envelopes",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "browser_states",
+            "name": "envelopes"
+          }
+        }
+      },
+      {
+        "name": "data",
+        "ordinal": 4,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "browser_states",
+            "name": "data"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "cd22a7816a56263de89818c32ecd7281a31abecf2f65b58832fe64cc54d4d78d"
+}

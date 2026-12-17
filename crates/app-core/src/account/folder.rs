@@ -124,6 +124,14 @@ pub(super) struct Folder {
     invited_waiting: usize,
     /// The new devices of your account that wait for approval.
     devices_waiting: usize,
+    /// Whether the folder's registry entry marks its synced copy deleted.
+    deleted: bool,
+    /// Whether the folder's registry entry remembers an owner account.
+    owner_cached: bool,
+    /// Whether the folder has a registry entry.
+    has_entry: bool,
+    /// The server refused this account as the workspace's owner.
+    owner_denied: bool,
 }
 
 /// What a failed round or action tells you in the Workspace sync section.
@@ -143,6 +151,22 @@ fn folder_message(error: &SyncError) -> String {
             "This folder copies a synced folder. Turn on sync to connect it.".into()
         }
         other => crate::account::problem_text(other),
+    }
+}
+
+/// What the Sync section says when deleting the synced copy fails.
+fn delete_message(error: &SyncError) -> String {
+    match error {
+        SyncError::Network(_) => {
+            "Can't reach the sync server. Your synced copy wasn't deleted.".into()
+        }
+        SyncError::Refused { code, status, .. } if code == "internal" || *status >= 500 => {
+            "Can't reach the sync server. Your synced copy wasn't deleted.".into()
+        }
+        SyncError::Refused { code, .. } if code == "forbidden" => {
+            "Only the workspace's owner can delete its synced copy.".into()
+        }
+        other => folder_message(other),
     }
 }
 
@@ -272,6 +296,7 @@ impl Folder {
                         path: a.path.clone(),
                     })
                     .collect();
+                screen.can_delete_remote = screen.can_set_up_again && !self.owner_denied;
                 screen
             }
             None if signed_in && self.account_lost.is_some() => FolderSyncScreen {
@@ -288,7 +313,12 @@ impl Folder {
             },
             None if signed_in => FolderSyncScreen {
                 phase: FolderSyncPhase::Off,
-                on_account: if self.holds_no_files() {
+                can_delete_remote: self.has_entry
+                    && self.owner_cached
+                    && !self.deleted
+                    && !self.owner_denied,
+                deleted: self.deleted,
+                on_account: if !self.deleted && self.holds_no_files() {
                     self.on_account.clone()
                 } else {
                     Vec::new()
@@ -345,45 +375,57 @@ impl Folder {
         self.rebuild = false;
         self.not_connected = false;
         self.account_lost = None;
+        self.deleted = false;
+        self.owner_cached = false;
+        self.has_entry = false;
+        self.owner_denied = false;
         self.heard = engine.as_ref().map(|engine| engine.subscribe());
         self.engine = engine;
         self.open(service, store, app_data);
     }
 
     fn open(&mut self, service: Option<&SyncService>, store: &Secrets, app_data: &Path) {
-        let (Some(engine), Some(service)) = (&self.engine, service) else {
+        let Some(engine) = self.engine.clone() else {
             return;
         };
-        if self.sync.is_some() {
-            return;
-        }
         let Ok(registry) = Registry::open(app_data) else {
             return;
         };
-        let Some(entry) = registry.of_folder(engine.root()) else {
-            // A copy of a synced folder carries the journal of this device.
-            let device = service.credentials().keys.device();
-            self.not_connected = crate::sync::workspace::rebuild::journal_workspace(
-                engine.root(),
-                &device,
-                &**store,
-            )
-            .is_some();
+        let Some(entry) = registry.of_folder(engine.root()).cloned() else {
+            self.has_entry = false;
+            self.deleted = false;
+            self.owner_cached = false;
+            if let Some(service) = service {
+                // A copy of a synced folder carries the journal of this device.
+                let device = service.credentials().keys.device();
+                self.not_connected = crate::sync::workspace::rebuild::journal_workspace(
+                    engine.root(),
+                    &device,
+                    &**store,
+                )
+                .is_some();
+            }
             return;
         };
-        if !entry.on {
+        self.has_entry = true;
+        self.deleted = entry.deleted;
+        self.owner_cached = entry.owner;
+        if entry.deleted || !entry.on || self.sync.is_some() {
             return;
         }
+        let Some(service) = service else {
+            return;
+        };
         match WorkspaceSync::open(
-            engine.clone(),
+            engine,
             service.credentials().clone(),
             store.clone(),
             &registry,
         ) {
-            Ok(sync) => self.sync = Some(sync),
+            Ok(sync) => self.connected(sync),
             Err(SyncError::Check("sync_restore_lost")) => {
                 self.account_lost = crate::sync::workspace::restore::lost_with_its_server(
-                    entry,
+                    &entry,
                     service.credentials(),
                     &**store,
                 )
@@ -396,6 +438,15 @@ impl Folder {
             Err(SyncError::Check("sync_folder_not_connected")) => self.not_connected = true,
             Err(error) => self.last_error = Some(folder_message(&error)),
         }
+    }
+
+    /// Takes a live sync and the facts its policy gives about this folder.
+    fn connected(&mut self, sync: WorkspaceSync) {
+        self.has_entry = true;
+        self.deleted = false;
+        self.owner_cached = sync.may_set_up_again();
+        self.owner_denied = false;
+        self.sync = Some(sync);
     }
 
     /// Whether the windows show the workspace in `folder`.
@@ -454,7 +505,7 @@ impl Folder {
         } else {
             WorkspaceSync::download(service, engine, workspace, &mut registry).await?
         };
-        self.sync = Some(sync);
+        self.connected(sync);
         self.last_error = None;
         self.not_connected = false;
         Ok(())
@@ -519,7 +570,7 @@ impl Folder {
         });
         let sync =
             WorkspaceSync::set_up_after_reset(service, engine, &mut registry, retired).await?;
-        self.sync = Some(sync);
+        self.connected(sync);
         self.reset_held = false;
         self.not_connected = false;
         self.account_lost = None;
@@ -585,7 +636,7 @@ impl Folder {
         {
             match WorkspaceSync::rebuild(service, engine, &mut registry).await {
                 Ok(sync) => {
-                    self.sync = Some(sync);
+                    self.connected(sync);
                     self.rebuild = false;
                 }
                 Err(error) => {
@@ -685,6 +736,24 @@ impl Folder {
                 self.text_problem = None;
             }
         }
+        if !self.owner_denied
+            && let Some(owner) = self.sync.as_ref().map(WorkspaceSync::may_set_up_again)
+        {
+            self.owner_cached = owner;
+            if let Ok(mut registry) = Registry::open(app_data)
+                && let Some(entry) = self
+                    .engine
+                    .as_ref()
+                    .and_then(|engine| registry.of_folder(engine.root()))
+                    .cloned()
+                && !entry.deleted
+                && entry.owner != owner
+            {
+                let _ = registry.update(&entry.server, &entry.account, &entry.workspace, |e| {
+                    e.owner = owner;
+                });
+            }
+        }
     }
 
     /// Carries out what you did in the section.
@@ -694,9 +763,33 @@ impl Folder {
         service: Option<&mut SyncService>,
         app_data: &Path,
     ) {
+        let deleting = matches!(action, FolderSyncAction::DeleteSyncedCopy);
         let result = self.try_act(action, service, app_data).await;
         if let Err(error) = result {
-            self.last_error = Some(folder_message(&error));
+            if error.code() == Some("unauthorized") {
+                self.session_ended = true;
+            }
+            if deleting {
+                if error.code() == Some("forbidden") {
+                    self.owner_denied = true;
+                    self.owner_cached = false;
+                    if let Ok(mut registry) = Registry::open(app_data)
+                        && let Some(entry) = self
+                            .engine
+                            .as_ref()
+                            .and_then(|engine| registry.of_folder(engine.root()))
+                            .cloned()
+                    {
+                        let _ =
+                            registry.update(&entry.server, &entry.account, &entry.workspace, |e| {
+                                e.owner = false;
+                            });
+                    }
+                }
+                self.last_error = Some(delete_message(&error));
+            } else {
+                self.last_error = Some(folder_message(&error));
+            }
         }
     }
 
@@ -716,6 +809,9 @@ impl Folder {
                 };
                 let known = registry.of_folder(engine.root()).cloned();
                 let sync = match known {
+                    Some(entry) if entry.deleted => {
+                        WorkspaceSync::turn_on_after_delete(service, engine, &mut registry).await?
+                    }
                     Some(entry)
                         if entry.server == service.client().base()
                             && entry.account == service.credentials().account =>
@@ -745,7 +841,7 @@ impl Folder {
                         WorkspaceSync::turn_on(service, engine, &name, &mut registry).await?
                     }
                 };
-                self.sync = Some(sync);
+                self.connected(sync);
                 self.last_error = None;
             }
             FolderSyncAction::DownloadHere(workspace) => {
@@ -758,18 +854,56 @@ impl Folder {
             }
             FolderSyncAction::TurnOff => {
                 if let Some(sync) = self.sync.take() {
+                    let owner = sync.may_set_up_again();
                     sync.turn_off(&mut registry)?;
+                    self.owner_cached = owner;
+                    self.has_entry = true;
+                    self.deleted = false;
                 }
+                self.last_error = None;
+            }
+            FolderSyncAction::DeleteSyncedCopy => {
+                let Some(engine) = self.engine.clone() else {
+                    return Err(SyncError::Invalid(
+                        "Sign in to delete this workspace's synced copy.".into(),
+                    ));
+                };
+                let Some(service) = service else {
+                    return Err(SyncError::Invalid(
+                        "Sign in to delete this workspace's synced copy.".into(),
+                    ));
+                };
+                if let Some(sync) = self.sync.as_ref() {
+                    sync.delete_synced(service, &mut registry).await?;
+                    self.sync = None;
+                    self.live = Live::default();
+                } else {
+                    let Some(entry) = registry.of_folder(engine.root()).cloned() else {
+                        return Err(SyncError::Invalid("This folder doesn't sync.".into()));
+                    };
+                    WorkspaceSync::delete_turned_off(service, &mut registry, &entry).await?;
+                    self.owner_cached = entry.owner;
+                }
+                self.has_entry = true;
+                self.deleted = true;
+                self.owner_denied = false;
+                self.rebuild = false;
+                self.reset_held = false;
+                self.account_lost = None;
+                self.not_connected = false;
+                self.text_problem = None;
                 self.last_error = None;
             }
             FolderSyncAction::Pause | FolderSyncAction::Resume => {
                 if let Some(sync) = self.sync.as_mut() {
                     sync.set_paused(&mut registry, action == FolderSyncAction::Pause)?;
+                    self.owner_cached = sync.may_set_up_again();
                 }
                 if action == FolderSyncAction::Resume
                     && let (Some(sync), Some(service)) = (self.sync.as_mut(), service)
                 {
                     sync.round(service, 0).await?;
+                    self.owner_cached = sync.may_set_up_again();
                 }
             }
             FolderSyncAction::Choose { rid, key } => {
@@ -837,7 +971,7 @@ impl Folder {
                     ));
                 };
                 let fresh = sync.set_up_again(service, &mut registry).await?;
-                self.sync = Some(fresh);
+                self.connected(fresh);
             }
             FolderSyncAction::Connect => {
                 let (Some(engine), Some(service)) = (self.engine.clone(), service) else {
@@ -857,7 +991,8 @@ impl Folder {
                     return Err(SyncError::Invalid("This folder doesn't sync.".into()));
                 };
                 registry.connect(&server, account, workspace, engine.root())?;
-                self.sync = Some(WorkspaceSync::rebuild(service, engine, &mut registry).await?);
+                let sync = WorkspaceSync::rebuild(service, engine, &mut registry).await?;
+                self.connected(sync);
                 self.reset_held = false;
                 self.not_connected = false;
                 self.last_error = None;

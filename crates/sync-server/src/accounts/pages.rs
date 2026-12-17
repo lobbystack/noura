@@ -32,11 +32,21 @@ pub struct Continue<'a> {
 pub struct Account<'a> {
     pub lang: &'a str,
     pub title: &'a str,
-    pub signed_in: &'a str,
+    pub account_nav_label: &'a str,
+    pub billing_nav_label: &'a str,
+    pub back_to_site_label: &'a str,
+    pub email_label: &'a str,
+    pub email: &'a str,
+    pub passkeys_label: &'a str,
     pub passkeys: usize,
     pub passkeys_line: &'a str,
     pub add_passkey: &'a str,
+    pub devices_label: &'a str,
+    pub devices_desc: &'a str,
     pub device_link: &'a str,
+    pub support_label: &'a str,
+    pub support_email: &'a str,
+    pub email_us_label: &'a str,
     pub sign_out: &'a str,
     pub switch_to: &'a str,
     pub switch_label: &'a str,
@@ -60,7 +70,6 @@ pub struct Account<'a> {
     pub withdraw_label: &'a str,
     pub refund: bool,
     pub refund_label: &'a str,
-    pub contact: &'a str,
 }
 
 /// The step between a link from elsewhere and the checkout: a refresh from

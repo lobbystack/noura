@@ -833,16 +833,44 @@ async fn checkpoint_until(
     prefix: &str,
     done: impl Fn(u64) -> bool,
 ) -> sync_protocol::records::Signed<sync_protocol::records::Checkpoint> {
+    let started = std::time::Instant::now();
+    let limit = app_core::patience(Duration::from_secs(60));
+    let panic_with = |reason: &str,
+                      i: usize,
+                      sync: &app_core::sync::workspace::WorkspaceSync|
+     -> ! {
+        panic!(
+            "checkpoint_until({prefix:?}) {reason} after {i} rounds in {:?}: latest={:?}, failures={:?}",
+            started.elapsed(),
+            sync.latest_checkpoint().map(|c| c.body.number),
+            sync.checkpoint_failures(),
+        );
+    };
     for i in 0..300 {
         if let Some(latest) = sync.latest_checkpoint()
             && done(latest.body.number)
         {
             return latest.clone();
         }
+        let elapsed = started.elapsed();
+        if elapsed >= limit {
+            panic_with("timed out", i, sync);
+        }
         folder.write(&format!("{prefix}{i}.md"), format!("# {i}\n").as_bytes());
-        sync.round(service, 0).await.expect("a round");
+        let remaining = limit.saturating_sub(elapsed);
+        match tokio::time::timeout(remaining, sync.round(service, 0)).await {
+            Ok(round) => {
+                round.expect("a round");
+            }
+            Err(_) => panic_with("timed out during round", i + 1, sync),
+        }
     }
-    panic!("no such checkpoint");
+    if let Some(latest) = sync.latest_checkpoint()
+        && done(latest.body.number)
+    {
+        return latest.clone();
+    }
+    panic_with("reached round limit", 300, sync);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

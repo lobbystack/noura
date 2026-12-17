@@ -1567,6 +1567,67 @@ impl WorkspaceSync {
         Ok(fresh)
     }
 
+    /// Turns sync on for a folder whose synced copy was deleted, as a new
+    /// workspace with a new ID, genesis and keys. The old journal's review
+    /// store moves aside through the archive, kept heads for the old
+    /// workspace are forgotten, and files under old restricted markers stay
+    /// held until you decide. It never reopens the deleted workspace and
+    /// creates no close request.
+    pub async fn turn_on_after_delete(
+        service: &mut SyncService,
+        engine: std::sync::Arc<local_core::WorkspaceEngine>,
+        registry: &mut crate::sync::registry::Registry,
+    ) -> Result<Self, SyncError> {
+        let entry = registry
+            .of_folder(engine.root())
+            .cloned()
+            .ok_or_else(|| SyncError::Invalid("this folder doesn't sync".into()))?;
+        let secrets = service.secrets();
+        let device = service.credentials().keys.device();
+        let journal = crate::sync::journal::Journal::open(engine.root(), &device, &*secrets).ok();
+        let old_state = journal.as_ref().and_then(|journal| {
+            super::saved::Saved::load(journal)
+                .ok()
+                .flatten()
+                .map(|(state, _)| state)
+        });
+        let name = old_state
+            .as_ref()
+            .map(|state| state.name.clone())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| {
+                engine
+                    .root()
+                    .file_name()
+                    .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+            });
+        let mut remote = service.create_workspace(&name).await?;
+        let (_, profile) = super::profile_of(service, &mut remote).await?;
+        let old_replica = old_state
+            .as_ref()
+            .map_or(entry.replica, |state| state.replica);
+        let archived = match &journal {
+            Some(journal) => Self::archive(journal, old_state.as_ref(), &old_replica)?,
+            None => Vec::new(),
+        };
+        drop(journal);
+        service.kept_heads_mut().forget_workspace(entry.workspace)?;
+        let server = service.client().base().to_owned();
+        let account = service.credentials().account;
+        let replica = registry.connect(&server, account, remote.workspace, engine.root())?;
+        let generation = service.client().restore_generation();
+        let mut fresh = Self::start(
+            service, engine, remote, server, replica, generation, &name, profile,
+        )?;
+        fresh.state.archived = archived;
+        fresh.hold_local_markers();
+        if let Some(old) = &old_state {
+            fresh.hold_old_roots(old);
+        }
+        fresh.save()?;
+        Ok(fresh)
+    }
+
     /// Set up sync again (§14): closes this workspace on the server, which
     /// answers `not_found` from then on, carries the review store over
     /// through the archive, and turns sync on for this folder as a new

@@ -1558,6 +1558,14 @@ async fn the_pages_are_plain_forms_under_a_policy_that_blocks_inline_scripts() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn root_redirects_to_account() {
+    let site = site("", Box::new(sync_server::accounts::NoMail)).await;
+    let reply = site.get("/", None).await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER);
+    assert_eq!(reply.headers["location"], "/account");
+}
+
 /// `POST /v2/account/reset-code` emails 8 characters of the device grant's
 /// alphabet to the account's address, and `POST /v2/account/reset` answers
 /// a wrong code with `reset_code_invalid` (§7).

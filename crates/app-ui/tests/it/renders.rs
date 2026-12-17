@@ -1856,6 +1856,7 @@ fn the_polish_screens_render() {
             app_core::folder_sync::FolderSyncScreen {
                 phase: app_core::folder_sync::FolderSyncPhase::On,
                 last_success: Some("2026-10-21 15:00".into()),
+                can_delete_remote: true,
                 ..app_core::folder_sync::FolderSyncScreen::default()
             },
         )));
@@ -1888,6 +1889,16 @@ fn the_polish_screens_render() {
         settle(&mut harness);
         leave(&mut harness);
         save(&mut harness, "polish-sync-settings", theme);
+
+        harness
+            .get_by_role_and_label(Role::Button, "Delete synced copy")
+            .click();
+        settle(&mut harness);
+        save(&mut harness, "polish-delete-synced-copy", theme);
+        harness
+            .get_by_role_and_label(Role::Button, "Cancel")
+            .click();
+        settle(&mut harness);
 
         harness
             .state_mut()

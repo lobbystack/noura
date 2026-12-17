@@ -1994,6 +1994,7 @@ mod tests {
             tool_name: None,
             error_code: None,
             summarizes_through_message_id: None,
+            epoch: None,
             properties: BTreeMap::new(),
         };
         let bytes = serialize_chat_message(&message).unwrap();
@@ -2306,6 +2307,7 @@ mod tests {
                 tool_name: None,
                 error_code: None,
                 summarizes_through_message_id: None,
+                epoch: None,
                 properties: BTreeMap::new(),
             };
             let bytes = serialize_chat_message(&message).unwrap();

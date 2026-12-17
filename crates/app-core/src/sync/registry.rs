@@ -38,6 +38,15 @@ pub struct SyncedFolder {
     /// so turning it on again continues the same remote workspace.
     #[serde(default = "on")]
     pub on: bool,
+    /// Whether this device's account owns the workspace, as far as it knows,
+    /// so Settings can offer to delete its synced copy after sync is off.
+    #[serde(default)]
+    pub owner: bool,
+    /// Whether the workspace's synced copy was deleted from the server. The
+    /// entry keeps its workspace, folder and replica so the folder is known
+    /// as a deleted copy and turning sync on starts a new workspace.
+    #[serde(default)]
+    pub deleted: bool,
 }
 
 fn on() -> bool {
@@ -123,6 +132,8 @@ impl Registry {
             replica,
             paused: false,
             on: true,
+            owner: false,
+            deleted: false,
         });
         self.save()?;
         Ok(replica)
@@ -203,5 +214,34 @@ mod tests {
         assert!(entry.paused, "a pause holds across relaunch");
         assert_eq!(entry.workspace, Id([3; 16]));
         assert!(reopened.of_folder(folder.path()).is_none());
+    }
+
+    #[test]
+    fn an_old_registry_entry_loads_without_owner_or_deleted() {
+        let data = tempfile::tempdir().unwrap();
+        let account = Id([1; 16]);
+        let workspace = Id([2; 16]);
+        let replica = Id([3; 16]);
+        let stored = serde_json::json!({
+            "folders": [{
+                "server": "https://sync.example",
+                "account": account.to_hex(),
+                "workspace": workspace.to_hex(),
+                "folder": "/tmp/Field notes",
+                "replica": replica.to_hex(),
+                "paused": false,
+                "on": true
+            }]
+        });
+        std::fs::write(
+            data.path().join(REGISTRY_FILE),
+            serde_json::to_vec(&stored).unwrap(),
+        )
+        .unwrap();
+        let registry = Registry::open(data.path()).unwrap();
+        let entry = &registry.folders()[0];
+        assert!(!entry.owner);
+        assert!(!entry.deleted);
+        assert!(entry.on);
     }
 }

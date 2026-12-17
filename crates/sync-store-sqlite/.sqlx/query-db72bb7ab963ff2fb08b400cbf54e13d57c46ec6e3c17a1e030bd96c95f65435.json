@@ -1,0 +1,40 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT CAST(\n                 COALESCE((SELECT SUM(usage_bytes) FROM domains WHERE workspace = ?1 AND deleted = 0), 0)\n                 + COALESCE((SELECT SUM(length) FROM run_blobs WHERE workspace = ?1 AND marked = 0), 0)\n                 + COALESCE((SELECT SUM(length) FROM browser_states WHERE workspace = ?1), 0)\n               AS BIGINT) AS \"usage!: i64\",\n               CAST(COALESCE((SELECT SUM(history_bytes) FROM domains WHERE workspace = ?1 AND deleted = 0), 0) AS BIGINT) AS \"history!: i64\",\n               (SELECT quota_pressure FROM workspaces\n                WHERE workspace = ?1 AND closed = 0) AS \"quota_pressure?: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "usage!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "history!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "quota_pressure?: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "workspaces",
+            "name": "quota_pressure"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "db72bb7ab963ff2fb08b400cbf54e13d57c46ec6e3c17a1e030bd96c95f65435"
+}

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT CAST(\n                 COALESCE((SELECT SUM(d.usage_bytes) FROM domains d JOIN workspaces w ON w.workspace = d.workspace\n                   WHERE w.owner = $1 AND w.closed = 0 AND d.deleted = FALSE), 0)\n                 + COALESCE((SELECT SUM(r.length) FROM run_blobs r JOIN workspaces w ON w.workspace = r.workspace\n                   WHERE w.owner = $1 AND w.closed = 0 AND r.marked = FALSE), 0)\n                 + COALESCE((SELECT SUM(b.length) FROM browser_states b JOIN workspaces w ON w.workspace = b.workspace\n                   WHERE w.owner = $1 AND w.closed = 0), 0)\n               AS BIGINT) AS \"usage!: i64\",\n               CAST(COALESCE((SELECT SUM(d.history_bytes) FROM domains d JOIN workspaces w ON w.workspace = d.workspace\n                 WHERE w.owner = $1 AND w.closed = 0 AND d.deleted = FALSE), 0) AS BIGINT) AS \"history!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "usage!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "history!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "f0bf9122e2cfb71d49828d45df381484f77edcc5f0cf95ab511ca278a6a1d4c5"
+}

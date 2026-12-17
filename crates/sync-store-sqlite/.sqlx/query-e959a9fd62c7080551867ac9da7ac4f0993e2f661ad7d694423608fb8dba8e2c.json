@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE run_blobs SET delete_after = ?3 WHERE workspace = ?1 AND blob = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "e959a9fd62c7080551867ac9da7ac4f0993e2f661ad7d694423608fb8dba8e2c"
+}

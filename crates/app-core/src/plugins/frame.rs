@@ -247,6 +247,7 @@ impl Plugins {
                     input_schema: tool.input_schema.clone(),
                     read_only: tool.read_only,
                     effect: tool.effect,
+                    idempotency: tool.idempotency,
                     words: self
                         .manifests
                         .get(id)

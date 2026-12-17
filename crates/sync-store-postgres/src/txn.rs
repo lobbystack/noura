@@ -15,14 +15,14 @@ use sync_store::rows::{
     id, int, invitation_row, lease_row, offer_row, removed_by, request_row, uint,
 };
 use sync_store::{
-    AccountPlanRow, ApprovalRequestRow, BillingMail, BlobRow, BlobToCollect, CeremonyKind,
-    CeremonyRow, ChainHeadRow, CheckpointProgress, CheckpointRow, ConsentRow, DeleteRow,
-    DeviceGrantRow, DomainHistory, DomainRow, ENTRY_OPERATION, EpochRow, Error, InvitationRow,
-    KeyRow, LeaseRow, LinkRow, LockPlan, OfferRow, OperationState, OperationWrite, OrderRow,
-    OverPlanRow, OwnedWorkspaceRow, PasskeyRow, PendingDomain, PendingPasskeyRow, PriceChangeRow,
-    PruneScan, PrunedEntry, QueuedMail, RawEntry, ReadTxn, RefundOwed, RemovedBy, Result,
-    RewrapRow, Session, SessionRow, ShareRow, SubscriptionState, WorkspaceRow, WorkspaceUsage,
-    WriteTxn,
+    AccountPlanRow, ApprovalRequestRow, BillingMail, BlobRow, BlobToCollect, BrowserStateRow,
+    CeremonyKind, CeremonyRow, ChainHeadRow, CheckpointProgress, CheckpointRow, ConsentRow,
+    DeleteRow, DeviceGrantRow, DomainHistory, DomainRow, ENTRY_OPERATION, EpochRow, Error,
+    InvitationRow, KeyRow, LeaseRow, LinkRow, LockPlan, OfferRow, OperationState, OperationWrite,
+    OrderRow, OverPlanRow, OwnedWorkspaceRow, PasskeyRow, PendingDomain, PendingPasskeyRow,
+    PriceChangeRow, PruneScan, PrunedEntry, QueuedMail, RawEntry, ReadTxn, RefundOwed, RemovedBy,
+    Result, RewrapRow, RunBlobRow, RunBlobToCollect, Session, SessionRow, ShareRow,
+    SubscriptionState, WorkspaceRow, WorkspaceUsage, WriteTxn, decode_envelopes, encode_envelopes,
 };
 
 /// One transaction: a read-only REPEATABLE READ snapshot for reads, or a
@@ -292,11 +292,14 @@ impl ReadTxn for PgTxn {
     async fn workspace_usage(&mut self, workspace: Id) -> Result<WorkspaceUsage> {
         let workspace = &workspace.0[..];
         let row = sqlx::query!(
-            r#"SELECT CAST(COALESCE(SUM(usage_bytes), 0) AS BIGINT) AS "usage!: i64",
-                      CAST(COALESCE(SUM(history_bytes), 0) AS BIGINT) AS "history!: i64",
-                      (SELECT quota_pressure FROM workspaces
-                       WHERE workspace = $1 AND closed = 0) AS "quota_pressure?: bool"
-             FROM domains WHERE workspace = $1 AND deleted = FALSE"#,
+            r#"SELECT CAST(
+                 COALESCE((SELECT SUM(usage_bytes) FROM domains WHERE workspace = $1 AND deleted = FALSE), 0)
+                 + COALESCE((SELECT SUM(length) FROM run_blobs WHERE workspace = $1 AND marked = FALSE), 0)
+                 + COALESCE((SELECT SUM(length) FROM browser_states WHERE workspace = $1), 0)
+               AS BIGINT) AS "usage!: i64",
+               CAST(COALESCE((SELECT SUM(history_bytes) FROM domains WHERE workspace = $1 AND deleted = FALSE), 0) AS BIGINT) AS "history!: i64",
+               (SELECT quota_pressure FROM workspaces
+                WHERE workspace = $1 AND closed = 0) AS "quota_pressure?: bool""#,
             workspace
         )
         .fetch_one(self.c())
@@ -2124,6 +2127,127 @@ impl ReadTxn for PgTxn {
         row.map(|r| id(r.account)).transpose()
     }
 
+    async fn run_blob(&mut self, workspace: Id, blob: Id) -> Result<Option<RunBlobRow>> {
+        let workspace_bytes = &workspace.0[..];
+        let blob_bytes = &blob.0[..];
+        let row = sqlx::query!(
+            "SELECT lease, account, device, length, digest, upload_offset, complete, delete_after,
+                    marked, envelopes
+             FROM run_blobs WHERE workspace = $1 AND blob = $2",
+            workspace_bytes,
+            blob_bytes
+        )
+        .fetch_optional(self.c())
+        .await
+        .map_err(db)?;
+        row.map(|r| {
+            Ok(RunBlobRow {
+                workspace,
+                blob,
+                lease: id(r.lease)?,
+                account: id(r.account)?,
+                device: id(r.device)?,
+                length: uint(r.length)?,
+                digest: digest(r.digest)?,
+                offset: uint(r.upload_offset)?,
+                complete: r.complete,
+                delete_after: r.delete_after.map(uint).transpose()?,
+                marked: r.marked,
+                envelopes: decode_envelopes(&r.envelopes)?,
+            })
+        })
+        .transpose()
+    }
+
+    async fn run_blob_segments(&mut self, workspace: Id, blob: Id) -> Result<Vec<Digest>> {
+        let workspace_bytes = &workspace.0[..];
+        let blob_bytes = &blob.0[..];
+        let rows = sqlx::query!(
+            "SELECT hash FROM run_blob_segments WHERE workspace = $1 AND blob = $2 ORDER BY idx",
+            workspace_bytes,
+            blob_bytes
+        )
+        .fetch_all(self.c())
+        .await
+        .map_err(db)?;
+        rows.into_iter().map(|r| digest(r.hash)).collect()
+    }
+
+    async fn collectable_run_blobs(
+        &mut self,
+        now: u64,
+        limit: u32,
+    ) -> Result<Vec<RunBlobToCollect>> {
+        let now = at_most(now);
+        let limit = i64::from(limit);
+        let rows = sqlx::query!(
+            "SELECT workspace, blob FROM run_blobs
+             WHERE marked = TRUE OR delete_after <= $1
+             ORDER BY marked DESC LIMIT $2",
+            now,
+            limit
+        )
+        .fetch_all(self.c())
+        .await
+        .map_err(db)?;
+        rows.into_iter()
+            .map(|r| {
+                Ok(RunBlobToCollect {
+                    workspace: id(r.workspace)?,
+                    blob: id(r.blob)?,
+                })
+            })
+            .collect()
+    }
+
+    async fn browser_state(
+        &mut self,
+        workspace: Id,
+        account: Id,
+        orb_key: Id,
+    ) -> Result<Option<BrowserStateRow>> {
+        let workspace_bytes = &workspace.0[..];
+        let account_bytes = &account.0[..];
+        let key_bytes = &orb_key.0[..];
+        let row = sqlx::query!(
+            "SELECT device, length, digest, envelopes, data FROM browser_states
+             WHERE workspace = $1 AND account = $2 AND orb_key = $3",
+            workspace_bytes,
+            account_bytes,
+            key_bytes
+        )
+        .fetch_optional(self.c())
+        .await
+        .map_err(db)?;
+        row.map(|r| {
+            Ok(BrowserStateRow {
+                workspace,
+                account,
+                orb_key,
+                device: id(r.device)?,
+                length: uint(r.length)?,
+                digest: digest(r.digest)?,
+                envelopes: decode_envelopes(&r.envelopes)?,
+                data: r.data,
+            })
+        })
+        .transpose()
+    }
+
+    async fn browser_state_account(&mut self, workspace: Id, orb_key: Id) -> Result<Option<Id>> {
+        let workspace_bytes = &workspace.0[..];
+        let key_bytes = &orb_key.0[..];
+        let row = sqlx::query!(
+            "SELECT account FROM browser_states WHERE workspace = $1 AND orb_key = $2 LIMIT 1",
+            workspace_bytes,
+            key_bytes
+        )
+        .fetch_optional(self.c())
+        .await
+        .map_err(db)?;
+        row.map(|r| id(r.account)).transpose()
+    }
+
     async fn blob(&mut self, workspace: Id, blob: Id) -> Result<Option<BlobRow>> {
         let workspace = &workspace.0[..];
         let blob_id = &blob.0[..];
@@ -2414,10 +2538,16 @@ impl ReadTxn for PgTxn {
     async fn account_usage(&mut self, account: Id) -> Result<(u64, u64)> {
         let account = &account.0[..];
         let row = sqlx::query!(
-            r#"SELECT CAST(COALESCE(SUM(d.usage_bytes), 0) AS BIGINT) AS "usage!: i64",
-                      CAST(COALESCE(SUM(d.history_bytes), 0) AS BIGINT) AS "history!: i64"
-               FROM domains d JOIN workspaces w ON w.workspace = d.workspace
-               WHERE w.owner = $1 AND w.closed = 0 AND d.deleted = FALSE"#,
+            r#"SELECT CAST(
+                 COALESCE((SELECT SUM(d.usage_bytes) FROM domains d JOIN workspaces w ON w.workspace = d.workspace
+                   WHERE w.owner = $1 AND w.closed = 0 AND d.deleted = FALSE), 0)
+                 + COALESCE((SELECT SUM(r.length) FROM run_blobs r JOIN workspaces w ON w.workspace = r.workspace
+                   WHERE w.owner = $1 AND w.closed = 0 AND r.marked = FALSE), 0)
+                 + COALESCE((SELECT SUM(b.length) FROM browser_states b JOIN workspaces w ON w.workspace = b.workspace
+                   WHERE w.owner = $1 AND w.closed = 0), 0)
+               AS BIGINT) AS "usage!: i64",
+               CAST(COALESCE((SELECT SUM(d.history_bytes) FROM domains d JOIN workspaces w ON w.workspace = d.workspace
+                 WHERE w.owner = $1 AND w.closed = 0 AND d.deleted = FALSE), 0) AS BIGINT) AS "history!: i64""#,
             account
         )
         .fetch_one(self.c())
@@ -4951,6 +5081,17 @@ impl WriteTxn for PgTxn {
             .execute(self.c())
             .await
             .map_err(db)?;
+        sqlx::query!("DELETE FROM browser_states WHERE workspace = $1", workspace)
+            .execute(self.c())
+            .await
+            .map_err(db)?;
+        sqlx::query!(
+            "UPDATE run_blobs SET delete_after = 0 WHERE workspace = $1",
+            workspace
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?;
         Ok(())
     }
 
@@ -5028,6 +5169,198 @@ impl WriteTxn for PgTxn {
             "DELETE FROM blobs WHERE workspace = $1 AND blob = $2",
             workspace,
             blob
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?;
+        Ok(())
+    }
+
+    async fn insert_run_blob(&mut self, workspace: Id, row: &RunBlobRow) -> Result<bool> {
+        let workspace_bytes = &workspace.0[..];
+        let blob = &row.blob.0[..];
+        let lease = &row.lease.0[..];
+        let account = &row.account.0[..];
+        let device = &row.device.0[..];
+        let length = int(row.length)?;
+        let digest = &row.digest.0[..];
+        let offset = int(row.offset)?;
+        let complete = row.complete;
+        let delete_after = row.delete_after.map(at_most);
+        let envelopes = encode_envelopes(&row.envelopes);
+        let inserted = sqlx::query!(
+            "INSERT INTO run_blobs
+             (workspace, blob, lease, account, device, length, digest, upload_offset, complete,
+              delete_after, marked, envelopes)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, FALSE, $11)
+             ON CONFLICT (workspace, blob) DO NOTHING",
+            workspace_bytes,
+            blob,
+            lease,
+            account,
+            device,
+            length,
+            digest,
+            offset,
+            complete,
+            delete_after,
+            envelopes
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?
+        .rows_affected();
+        Ok(inserted == 1)
+    }
+
+    async fn append_run_blob_segment(
+        &mut self,
+        workspace: Id,
+        blob: Id,
+        index: u64,
+        hash: Digest,
+        offset: u64,
+        complete: bool,
+        delete_after: Option<u64>,
+    ) -> Result<()> {
+        let workspace_bytes = &workspace.0[..];
+        let blob_bytes = &blob.0[..];
+        let index = int(index)?;
+        let hash_bytes = &hash.0[..];
+        let offset = int(offset)?;
+        let delete_after = delete_after.map(at_most);
+        sqlx::query!(
+            "INSERT INTO run_blob_segments (workspace, blob, idx, hash) VALUES ($1, $2, $3, $4)",
+            workspace_bytes,
+            blob_bytes,
+            index,
+            hash_bytes
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?;
+        sqlx::query!(
+            "UPDATE run_blobs SET upload_offset = $3, complete = $4,
+             delete_after = CASE WHEN $4 THEN $5 ELSE delete_after END
+             WHERE workspace = $1 AND blob = $2",
+            workspace_bytes,
+            blob_bytes,
+            offset,
+            complete,
+            delete_after
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?;
+        Ok(())
+    }
+
+    async fn delete_run_blob(&mut self, workspace: Id, blob: Id) -> Result<()> {
+        let workspace_bytes = &workspace.0[..];
+        let blob_bytes = &blob.0[..];
+        sqlx::query!(
+            "DELETE FROM run_blob_segments WHERE workspace = $1 AND blob = $2",
+            workspace_bytes,
+            blob_bytes
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?;
+        sqlx::query!(
+            "DELETE FROM run_blobs WHERE workspace = $1 AND blob = $2",
+            workspace_bytes,
+            blob_bytes
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?;
+        Ok(())
+    }
+
+    async fn mark_run_blob(&mut self, workspace: Id, blob: Id) -> Result<()> {
+        let workspace_bytes = &workspace.0[..];
+        let blob_bytes = &blob.0[..];
+        sqlx::query!(
+            "UPDATE run_blobs SET marked = TRUE WHERE workspace = $1 AND blob = $2",
+            workspace_bytes,
+            blob_bytes
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?;
+        Ok(())
+    }
+
+    async fn set_run_blob_delete_after(
+        &mut self,
+        workspace: Id,
+        blob: Id,
+        delete_after: Option<u64>,
+    ) -> Result<()> {
+        let workspace_bytes = &workspace.0[..];
+        let blob_bytes = &blob.0[..];
+        let delete_after = delete_after.map(at_most);
+        sqlx::query!(
+            "UPDATE run_blobs SET delete_after = $3 WHERE workspace = $1 AND blob = $2",
+            workspace_bytes,
+            blob_bytes,
+            delete_after
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?;
+        Ok(())
+    }
+
+    async fn set_lease_run_blobs_expiry(
+        &mut self,
+        workspace: Id,
+        account: Id,
+        lease: Id,
+        delete_after: u64,
+    ) -> Result<()> {
+        let workspace_bytes = &workspace.0[..];
+        let account_bytes = &account.0[..];
+        let lease_bytes = &lease.0[..];
+        let delete_after = at_most(delete_after);
+        sqlx::query!(
+            "UPDATE run_blobs SET delete_after = $4
+             WHERE workspace = $1 AND account = $2 AND lease = $3",
+            workspace_bytes,
+            account_bytes,
+            lease_bytes,
+            delete_after
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?;
+        Ok(())
+    }
+
+    async fn put_browser_state(&mut self, row: &BrowserStateRow) -> Result<()> {
+        let workspace = &row.workspace.0[..];
+        let account = &row.account.0[..];
+        let orb_key = &row.orb_key.0[..];
+        let device = &row.device.0[..];
+        let length = int(row.length)?;
+        let digest_bytes = &row.digest.0[..];
+        let envelopes = encode_envelopes(&row.envelopes);
+        let data = &row.data[..];
+        sqlx::query!(
+            "INSERT INTO browser_states
+             (workspace, account, orb_key, device, length, digest, envelopes, data)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT (workspace, account, orb_key) DO UPDATE SET
+               device = excluded.device, length = excluded.length, digest = excluded.digest,
+               envelopes = excluded.envelopes, data = excluded.data",
+            workspace,
+            account,
+            orb_key,
+            device,
+            length,
+            digest_bytes,
+            envelopes,
+            data
         )
         .execute(self.c())
         .await

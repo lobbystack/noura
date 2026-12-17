@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::ai::RunBlobSite;
 use local_core::egress_proxy::ProxyPass;
 use orb_runtime::browser::{
     Action, BrowserConfig, BrowserRun, Direction, OrbBrowser, PageError, PageInfo, PageTools,
@@ -34,6 +35,7 @@ use orb_runtime::browser::{
 use orb_runtime::toolchains::Tool;
 use plugin_host::{AiToolCall, AiToolDefinition, KERNEL_PLUGIN_ID};
 use serde_json::{Value, json};
+use sync_protocol::records::Card;
 use workspace_format::orb::{self, Orb};
 
 use super::{Ai, lock, tools::Settled};
@@ -288,6 +290,40 @@ pub(super) struct RunBrowser {
     refs: Mutex<HashMap<String, RefFacts>>,
     /// The active page as the last call left it.
     page: Mutex<Option<PageInfo>>,
+    /// The Orb whose browser state this run saves.
+    orb_id: String,
+    /// Where browser-state blobs travel, while the workspace syncs.
+    blob_site: Option<RunBlobSite>,
+    /// Active executor cards the envelopes wrap for.
+    recipients: Vec<Card>,
+    /// The task watching cookies for sign-ins.
+    watch: Mutex<Option<tokio::task::JoinHandle<()>>>,
+}
+
+impl Drop for RunBrowser {
+    fn drop(&mut self) {
+        if let Some(task) = lock(&self.watch).take() {
+            task.abort();
+        }
+    }
+}
+
+/// Writes one property of the run record `run`, if its file is there.
+fn write_run_property(
+    engine: &local_core::WorkspaceEngine,
+    run: &str,
+    hint: Option<&str>,
+    name: &str,
+    value: Value,
+) {
+    let written = engine.run_record_path(run, hint).and_then(|path| {
+        engine.update_run_record(run, Some(&path), |record| {
+            record.properties.insert(name.to_owned(), value);
+        })
+    });
+    if let Err(error) = written {
+        tracing::warn!(code = %error.code, "a run record missed its {name}");
+    }
 }
 
 /// Every run's browser on this device.
@@ -547,6 +583,11 @@ impl Ai {
             scratch: scratch.clone(),
             proxy_url: pass.as_ref().map(ProxyPass::proxy_url).unwrap_or_default(),
         };
+        let blob_site = self.run_blob_site();
+        let recipients = blob_site
+            .as_ref()
+            .map(|site| self.run_blob_recipients(site, &orb_id))
+            .unwrap_or_default();
         let host = lock(&self.browsers.host).clone();
         let (pages, browser): (Arc<dyn Pages>, Option<Arc<OrbBrowser>>) = match &host.pages {
             Some(make) => (make(&need)?, None),
@@ -591,6 +632,12 @@ impl Ai {
                         scratch: scratch.clone(),
                     }))
                     .map_err(|error| error.to_string())?;
+                // A fresh profile starts signed in to the Orb's saved sites.
+                if browser.version().is_none()
+                    && let Some(site) = blob_site.as_ref()
+                {
+                    self.load_browser_state(run, &orb_id, site, &browser);
+                }
                 (Arc::new(PageTools::new(browser.clone())), Some(browser))
             }
         };
@@ -602,9 +649,132 @@ impl Ai {
             scratch,
             refs: Mutex::new(HashMap::new()),
             page: Mutex::new(None),
+            orb_id: orb_id.clone(),
+            blob_site: blob_site.clone(),
+            recipients: recipients.clone(),
+            watch: Mutex::new(None),
         });
+        // Watch for sign-ins so the Orb's browser state follows them.
+        if let (Some(browser), Some(site)) = (&opened.browser, blob_site) {
+            let events = browser.events();
+            let watch_browser = browser.clone();
+            let engine = self.engine().ok();
+            let hint = self.record_path(run).and_then(|path| path);
+            let watch_run = run.to_owned();
+            let task = self.commands.runtime().spawn(async move {
+                let mut events = events;
+                loop {
+                    match events.recv().await {
+                        Ok(orb_runtime::browser::BrowserEvent::CookiesChanged { .. }) => {
+                            let Ok(state) = watch_browser.export_state().await else {
+                                continue;
+                            };
+                            let site = site.clone();
+                            let recipients = recipients.clone();
+                            let orb_id = orb_id.clone();
+                            let run = watch_run.clone();
+                            let engine = engine.clone();
+                            let hint = hint.clone();
+                            let _ = tokio::task::spawn_blocking(move || {
+                                if let Ok(hash) =
+                                    site.upload_browser_state(&orb_id, &state, &recipients)
+                                    && let Some(engine) = engine.as_ref()
+                                {
+                                    write_run_property(
+                                        engine,
+                                        &run,
+                                        hint.as_deref(),
+                                        "browser_state",
+                                        Value::String(hash),
+                                    );
+                                }
+                            })
+                            .await;
+                        }
+                        Ok(_) => {}
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    }
+                }
+            });
+            *lock(&opened.watch) = Some(task);
+        }
         lock(&self.browsers.runs).insert(run.to_owned(), opened.clone());
         Ok(opened)
+    }
+
+    /// Imports the Orb's saved browser state into a fresh profile on this
+    /// device, checking the run record's hash when one is recorded.
+    fn load_browser_state(
+        &self,
+        run: &str,
+        orb_id: &str,
+        site: &RunBlobSite,
+        browser: &Arc<OrbBrowser>,
+    ) {
+        let expected = self
+            .engine()
+            .ok()
+            .and_then(|engine| engine.read_object(run).ok())
+            .and_then(|object| workspace_format::orb::read_orb_run(&object).ok())
+            .and_then(|record| record.browser_state);
+        let downloaded = match site.download_browser_state(orb_id) {
+            Ok(Some(found)) => found,
+            Ok(None) => return,
+            Err(error) => {
+                tracing::debug!(%error, "a saved browser state didn't download");
+                return;
+            }
+        };
+        let (bytes, hash) = downloaded;
+        if let Some(expected) = &expected
+            && expected != &hash
+        {
+            tracing::warn!("a browser state's hash differs from the run record; leaving it out");
+            return;
+        }
+        let state: orb_runtime::browser::StorageState = match serde_json::from_slice(&bytes) {
+            Ok(state) => state,
+            Err(error) => {
+                tracing::warn!(%error, "a saved browser state didn't parse");
+                return;
+            }
+        };
+        match self
+            .commands
+            .runtime()
+            .block_on(browser.import_state(&state))
+        {
+            Ok(()) => {
+                if expected.as_deref() != Some(hash.as_str()) {
+                    self.set_run_record_field(run, "browser_state", Value::String(hash));
+                }
+            }
+            Err(error) => tracing::warn!(%error, "a saved browser state didn't import"),
+        }
+    }
+
+    /// Exports the Orb's browser state at the end of a run and saves it.
+    fn save_browser_state(&self, run: &str, found: &RunBrowser) {
+        let (Some(browser), Some(site)) = (&found.browser, &found.blob_site) else {
+            return;
+        };
+        if !browser.is_running() {
+            return;
+        }
+        let state = match self.commands.runtime().block_on(browser.export_state()) {
+            Ok(state) => state,
+            Err(error) => {
+                tracing::warn!(%error, "a run's browser state didn't export");
+                return;
+            }
+        };
+        match site.upload_browser_state(&found.orb_id, &state, &found.recipients) {
+            Ok(hash) => {
+                self.set_run_record_field(run, "browser_state", Value::String(hash));
+            }
+            Err(error) => tracing::warn!(%error, "a run's browser state didn't upload"),
+        }
     }
 
     /// At a step boundary of the run `run`: when its Orb's Chrome runs a
@@ -673,7 +843,9 @@ impl Ai {
     /// The run `run` ended: its browser's network pass closes. The Orb's
     /// Chrome stays open until it idles.
     pub(crate) fn end_browser(&self, run: &str) {
-        lock(&self.browsers.runs).remove(run);
+        if let Some(found) = lock(&self.browsers.runs).remove(run) {
+            self.save_browser_state(run, &found);
+        }
         self.close_pane(run);
         let ended = {
             let mut state = lock(&self.state);

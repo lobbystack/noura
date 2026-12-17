@@ -70,6 +70,8 @@ pub struct ChatMessage {
     pub tool_name: Option<String>,
     pub error_code: Option<String>,
     pub summarizes_through_message_id: Option<String>,
+    /// The write lease epoch that wrote the message, when a run wrote it.
+    pub epoch: Option<u64>,
     pub properties: BTreeMap<String, serde_json::Value>,
 }
 
@@ -111,6 +113,7 @@ pub struct AppendChatUserMessageInput {
     pub chat_id: String,
     pub run_id: String,
     pub content: String,
+    pub epoch: Option<u64>,
     pub expected_chat_revision: String,
 }
 
@@ -121,6 +124,7 @@ pub struct BeginChatAssistantInput {
     pub run_id: String,
     pub provider_id: String,
     pub model_id: String,
+    pub epoch: Option<u64>,
     pub expected_chat_revision: String,
 }
 
@@ -144,6 +148,7 @@ pub struct BeginChatToolCallInput {
     pub tool_call_id: String,
     pub tool_name: String,
     pub content: String,
+    pub epoch: Option<u64>,
     pub expected_chat_revision: String,
 }
 
@@ -167,6 +172,7 @@ pub struct AppendChatToolResultInput {
     pub tool_call_id: String,
     pub tool_name: String,
     pub content: String,
+    pub epoch: Option<u64>,
     pub expected_chat_revision: String,
 }
 
@@ -177,6 +183,7 @@ pub struct AppendChatContextSummaryInput {
     pub run_id: String,
     pub summarizes_through_message_id: String,
     pub content: String,
+    pub epoch: Option<u64>,
     pub expected_chat_revision: String,
 }
 
@@ -224,6 +231,10 @@ impl ChatMessage {
             &mut properties,
             "summarizes_through_message_id",
             &self.summarizes_through_message_id,
+        );
+        properties.insert(
+            "epoch".into(),
+            self.epoch.map_or(serde_json::Value::Null, Into::into),
         );
         WorkspaceObject {
             id: self.id.clone(),
@@ -318,6 +329,7 @@ pub(crate) fn parse_chat_message(relative_path: &str, bytes: &[u8]) -> Result<Ch
             "summarizes_through_message_id",
             "chat_message_parse",
         )?,
+        epoch: take_optional_epoch(&mut properties, "epoch", "chat_message_parse")?,
         properties,
     };
     validate_message_shape(&message, "chat_message_parse")?;
@@ -376,6 +388,10 @@ pub(crate) fn serialize_chat_message(message: &ChatMessage) -> Result<Vec<u8>> {
         "summarizes_through_message_id",
         &message.summarizes_through_message_id,
     );
+    fields.insert(
+        "epoch".into(),
+        message.epoch.map_or(serde_json::Value::Null, Into::into),
+    );
     fields.insert("created".into(), message.created.clone().into());
     fields.insert("updated".into(), message.updated.clone().into());
     let content = if matches!(
@@ -402,6 +418,7 @@ pub(crate) fn serialize_chat_message(message: &ChatMessage) -> Result<Vec<u8>> {
             "tool_name",
             "error_code",
             "summarizes_through_message_id",
+            "epoch",
             "created",
             "updated",
         ],
@@ -649,6 +666,21 @@ fn take_optional_u32(
         }),
     }
 }
+fn take_optional_epoch(
+    fields: &mut BTreeMap<String, serde_json::Value>,
+    key: &str,
+    operation: &str,
+) -> Result<Option<u64>> {
+    match fields.remove(key) {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(value) => value.as_u64().map(Some).ok_or_else(|| {
+            invalid(
+                &format!("{key} must be an unsigned integer or null"),
+                operation,
+            )
+        }),
+    }
+}
 fn take_timestamp(
     fields: &mut BTreeMap<String, serde_json::Value>,
     key: &str,
@@ -733,6 +765,7 @@ mod tests {
             tool_name: Some("workspace.search".into()),
             error_code: None,
             summarizes_through_message_id: None,
+            epoch: None,
             properties: BTreeMap::from([("future_field".into(), serde_json::json!(true))]),
         };
         let bytes = serialize_chat_message(&message).unwrap();
@@ -795,6 +828,7 @@ mod tests {
             tool_name: Some("workspace.search".into()),
             error_code: None,
             summarizes_through_message_id: None,
+            epoch: None,
             properties: BTreeMap::new(),
         };
         assert!(validate_message_shape(&message, "chat_test").is_err());

@@ -233,6 +233,7 @@ mod tests {
             tool_name: tool.then(|| "noura__read".to_owned()),
             error_code: None,
             summarizes_through_message_id: None,
+            epoch: None,
             properties: BTreeMap::new(),
         }
     }

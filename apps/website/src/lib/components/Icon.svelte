@@ -24,11 +24,17 @@
 		name,
 		size = 18,
 		filled = false,
-	}: { name: IconName; size?: number; filled?: boolean } = $props();
+		class: className = '',
+	}: {
+		name: IconName;
+		size?: number;
+		filled?: boolean;
+		class?: string;
+	} = $props();
 </script>
 
 <svg
-	class="icon"
+	class={className ? `icon ${className}` : 'icon'}
 	class:filled={filled || name === 'github'}
 	width={size}
 	height={size}

@@ -22,8 +22,8 @@ use super::share::Sharing;
 use super::{
     AccountAction, AccountBackend, AccountPhase, AccountScreen, AccountWorkspace, AlertEntry,
     ApprovalView, DeviceEntry, InvitationStage, InvitationView, KitReplacementView, KitView,
-    RecoveryView, RemovalView, RequestEntry, SignOutView, SignedInView, fingerprint, link_words,
-    policy_change_words, problem_text, short_id,
+    RecoveryView, RemovalView, RequestEntry, SIGN_IN_AGAIN, SignOutView, SignedInView, fingerprint,
+    link_words, policy_change_words, problem_text, short_id,
 };
 use crate::folder_sync::{FolderSyncAction, FolderSyncBackend, FolderSyncScreen};
 use crate::members::{MembersAction, MembersBackend, MembersScreen, role_name};
@@ -59,12 +59,17 @@ pub const DEFAULT_SERVER: &str = "https://sync.noura.app";
 #[derive(Serialize, Deserialize)]
 struct Remembered {
     server: String,
+    /// Set when migration found another profile already claimed this
+    /// folder's old sync device.
+    #[serde(default, rename = "signInAgain")]
+    sign_in_again: bool,
 }
 
 impl Default for Remembered {
     fn default() -> Self {
         Self {
             server: DEFAULT_SERVER.to_owned(),
+            sign_in_again: false,
         }
     }
 }
@@ -85,6 +90,9 @@ struct Shared {
     /// Where the open workspace's runs take their leases, while it syncs
     /// (sync-v2.md §34).
     lease_site: Mutex<Option<crate::LeaseSite>>,
+    /// Where the open workspace's run blobs and browser state go, while it
+    /// syncs (sync-v2.md §35).
+    run_blob_site: Mutex<Option<crate::RunBlobSite>>,
 }
 
 /// The share dialog as the windows see it, and the order of what you did
@@ -215,6 +223,7 @@ impl LiveAccount {
         let shared = Arc::new(Shared {
             screen: Mutex::new(AccountScreen {
                 server: remembered.server.clone(),
+                problem: remembered.sign_in_again.then(|| SIGN_IN_AGAIN.to_owned()),
                 ..AccountScreen::default()
             }),
             folder: Mutex::new(FolderSyncScreen::default()),
@@ -224,6 +233,7 @@ impl LiveAccount {
             interrupt: tokio::sync::Notify::new(),
             text: Arc::default(),
             lease_site: Mutex::new(None),
+            run_blob_site: Mutex::new(None),
         });
         let (sender, receiver) = channel();
         let actions = Arc::new(Mutex::new(sender));
@@ -251,6 +261,7 @@ impl LiveAccount {
             store,
             open_browser,
             server: remembered.server,
+            sign_in_again: remembered.sign_in_again,
             sign_in: None,
             candidate: None,
             service: None,
@@ -282,6 +293,7 @@ impl LiveAccount {
             held_out: BTreeSet::new(),
             owned: BTreeSet::new(),
             leases: None,
+            run_blobs: None,
         };
         let spawned = std::thread::Builder::new()
             .name("noura-sync-account".into())
@@ -388,11 +400,14 @@ impl FolderSyncBackend for LiveAccount {
     }
 
     fn act(&self, action: FolderSyncAction) {
-        self.shared
+        let mut shown = self
+            .shared
             .folder
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .busy = true;
+            .unwrap_or_else(PoisonError::into_inner);
+        shown.busy = true;
+        shown.deleting_synced_copy = matches!(action, FolderSyncAction::DeleteSyncedCopy);
+        drop(shown);
         self.send(Message::Folder(action));
     }
 
@@ -407,6 +422,14 @@ impl FolderSyncBackend for LiveAccount {
     fn lease_site(&self) -> Option<crate::LeaseSite> {
         self.shared
             .lease_site
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn run_blob_site(&self) -> Option<crate::RunBlobSite> {
+        self.shared
+            .run_blob_site
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
@@ -580,6 +603,7 @@ struct Driver {
     store: Secrets,
     open_browser: OpenBrowser,
     server: String,
+    sign_in_again: bool,
     sign_in: Option<PendingSignIn>,
     candidate: Option<Waiting>,
     service: Option<SyncService>,
@@ -640,6 +664,9 @@ struct Driver {
     /// The way the open workspace's runs reach their leases, kept while
     /// the server and session stay the same.
     leases: Option<Arc<crate::sync::leases::ServerLeases>>,
+    /// The way run blobs and browser state travel, kept while the server
+    /// and session stay the same.
+    run_blobs: Option<Arc<crate::sync::run_blobs::ServerRunBlobs>>,
 }
 
 /// What a failed action tells you.
@@ -813,6 +840,9 @@ impl Driver {
                     self.folder
                         .act(action, self.service.as_mut(), &self.app_data)
                         .await;
+                    if self.folder.take_session_ended() {
+                        self.session_ended();
+                    }
                     if self.folder.take_reset_wanted() {
                         self.handle(AccountAction::StartReset).await;
                     }
@@ -895,6 +925,12 @@ impl Driver {
                 .lease_site
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner) = site;
+            let blob_site = self.run_blob_site();
+            *self
+                .shared
+                .run_blob_site
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = blob_site;
         }
     }
 
@@ -923,6 +959,37 @@ impl Driver {
             keys: credentials.keys,
             devices,
             transport: leases,
+        })
+    }
+
+    /// Where the open workspace's run blobs and browser state go: its sync,
+    /// as this device's session reaches it, or none while it doesn't sync.
+    fn run_blob_site(&mut self) -> Option<crate::RunBlobSite> {
+        let service = self.service.as_mut()?;
+        let credentials = service.credentials().clone();
+        let base = service.client().base().to_owned();
+        let sync = self.folder.sync_mut()?;
+        let workspace = sync.workspace();
+        let cards = sync.account_cards(&credentials.account);
+        let blobs = match &self.run_blobs {
+            Some(blobs) if blobs.serves(&base, &credentials.session_token) => blobs.clone(),
+            _ => {
+                let blobs = crate::sync::run_blobs::ServerRunBlobs::new(
+                    &base,
+                    &credentials.session_token,
+                    &self.app_data,
+                )
+                .ok()?;
+                self.run_blobs = Some(blobs.clone());
+                blobs
+            }
+        };
+        Some(crate::RunBlobSite {
+            workspace,
+            account: credentials.account,
+            keys: credentials.keys,
+            cards,
+            transport: blobs,
         })
     }
 
@@ -996,6 +1063,7 @@ impl Driver {
     fn remember(&self) {
         let bytes = serde_json::to_vec(&Remembered {
             server: self.server.clone(),
+            sign_in_again: self.sign_in_again,
         })
         .unwrap_or_default();
         let _ = std::fs::create_dir_all(&self.app_data);
@@ -1021,7 +1089,10 @@ impl Driver {
         }
         let stored = match StoredDevice::load(&*self.store, &self.server) {
             Ok(Some(stored)) => stored,
-            Ok(None) => return,
+            Ok(None) => {
+                self.note_sign_in_again();
+                return;
+            }
             Err(error) => return self.fail(&error),
         };
         match stored.credentials() {
@@ -1083,9 +1154,35 @@ impl Driver {
         }
         self.wait_for_resets().await;
         self.reconnect = None;
+        self.clear_sign_in_again();
         self.shared.update(|screen| screen.reconnecting = false);
         self.reachable();
         Ok(())
+    }
+
+    /// Show "Sign in to sync again." when migration or the stored device
+    /// says this profile lost its old sync device.
+    fn note_sign_in_again(&mut self) {
+        let lost = self.store.migration_sync_lost()
+            || std::fs::read(self.app_data.join(ACCOUNT_FILE))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Remembered>(&bytes).ok())
+                .is_some_and(|remembered| remembered.sign_in_again);
+        if lost {
+            self.sign_in_again = true;
+            self.shared.update(|screen| {
+                if matches!(screen.phase, AccountPhase::SignedOut) && screen.problem.is_none() {
+                    screen.problem = Some(SIGN_IN_AGAIN.to_owned());
+                }
+            });
+        }
+    }
+
+    fn clear_sign_in_again(&mut self) {
+        if self.sign_in_again {
+            self.sign_in_again = false;
+            self.remember();
+        }
     }
 
     async fn open_workspaces(&mut self) -> Result<(), SyncError> {
@@ -2009,6 +2106,7 @@ impl Driver {
                     .sign_out(&mut self.workspaces, &kept, &*self.store)
                     .await?;
                 self.drop_service();
+                self.clear_sign_in_again();
                 self.shared.update(|screen| {
                     screen.busy = false;
                     screen.phase = AccountPhase::SignedOut;
