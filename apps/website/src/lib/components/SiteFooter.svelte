@@ -20,6 +20,7 @@
 			releases: 'Releases',
 			security: 'Security',
 			support: 'Support',
+			account: 'Account',
 			issue: 'Report an issue',
 			selfHosting: 'Self-hosting',
 			legal: 'Legal',
@@ -43,6 +44,7 @@
 			releases: 'Versions',
 			security: 'Sécurité',
 			support: 'Soutien',
+			account: 'Compte',
 			issue: 'Signaler un problème',
 			selfHosting: 'Auto-hébergement',
 			legal: 'Juridique',
@@ -169,6 +171,10 @@
 					<p class="m-0 mb-1 text-xs font-semibold text-muted-foreground">
 						{t.support}
 					</p>
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={siteConfig.accountUrl}>{t.account}</a
+					>
 					<a
 						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
 						href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a

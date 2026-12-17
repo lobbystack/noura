@@ -6,6 +6,7 @@ export interface SiteConfig {
 	releasesUrl: string;
 	/** The hosted sync service, with a trailing slash. */
 	syncUrl: string;
+	accountUrl: string;
 	selfHostingUrl: string;
 	/** Legal details shown in the policies. */
 	legal: {
@@ -72,6 +73,7 @@ export const siteConfig: SiteConfig = {
 	githubUrl,
 	releasesUrl: `${githubUrl}/releases`,
 	syncUrl: 'https://sync.noura.app/',
+	accountUrl: 'https://sync.noura.app/account',
 	selfHostingUrl: `${githubUrl}/blob/main/docs/self-hosting.md`,
 	legal: {
 		entity: 'Lobbystack Inc.',
