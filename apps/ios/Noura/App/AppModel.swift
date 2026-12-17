@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+#if canImport(WidgetKit)
+import WidgetKit
+#endif
 
 enum AppTab: Hashable {
     case inbox
@@ -128,6 +131,10 @@ final class AppModel {
     var pendingSettingsPage: String?
 
     @ObservationIgnored private var externalRefreshTask: Task<Void, Never>?
+    @ObservationIgnored private var isReconcilingPresentedChanges = false
+    @ObservationIgnored private lazy var filePresenterCoordinator = WorkspaceFilePresenterCoordinator { [weak self] _ in
+        await self?.reconcilePresentedChanges()
+    }
 
     init(store: any NouraStore) {
         self.store = store
@@ -140,8 +147,95 @@ final class AppModel {
         store.onChange = { [weak self] in
             self?.handleExternalChange()
         }
+        await ingestSharedInboxAndReconcile(triggerRefresh: false)
         await refreshAll()
+        updatePresentedDirectories()
+        filePresenterCoordinator.resume()
         isLoaded = true
+    }
+
+    func suspendFilePresentation() {
+        filePresenterCoordinator.suspend()
+    }
+
+    func resumeFilePresentation() {
+        updatePresentedDirectories()
+        filePresenterCoordinator.resume()
+    }
+
+    private func updatePresentedDirectories() {
+        let workspaceURL = store.activeWorkspaceRootPath.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        let sharedInboxURL = NouraAppGroup.sharedInboxDirectoryURL()
+        filePresenterCoordinator.updatePresentedDirectories(
+            workspaceRoot: workspaceURL,
+            sharedInbox: sharedInboxURL
+        )
+    }
+
+    private func reconcilePresentedChanges() async {
+        guard !isReconcilingPresentedChanges else { return }
+        isReconcilingPresentedChanges = true
+        defer { isReconcilingPresentedChanges = false }
+        await ingestSharedInboxAndReconcile(triggerRefresh: true)
+    }
+
+    /// Moves any canonical Markdown captures staged by the Share Extension into
+    /// the active workspace and runs `local-core` reconciliation when needed.
+    func ingestSharedInboxAndReconcile(triggerRefresh: Bool) async {
+        var didIngest = false
+        if let sharedInbox = NouraAppGroup.sharedInboxDirectoryURL() {
+            if let rootPath = store.activeWorkspaceRootPath {
+                let workspaceRoot = URL(fileURLWithPath: rootPath, isDirectory: true)
+                let ingested = (try? QuickCaptureInbox.ingest(from: sharedInbox, intoWorkspaceRoot: workspaceRoot)) ?? []
+                didIngest = !ingested.isEmpty
+            } else if store.isDemo {
+                didIngest = await ingestIntoDemoStore(from: sharedInbox)
+            }
+        }
+
+        if didIngest || triggerRefresh {
+            await store.backgroundRefresh()
+            if triggerRefresh {
+                await refreshContent()
+            }
+        }
+    }
+
+    private func ingestIntoDemoStore(from sharedInbox: URL) async -> Bool {
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: sharedInbox.path),
+              let items = try? fileManager.contentsOfDirectory(
+                at: sharedInbox,
+                includingPropertiesForKeys: [.isRegularFileKey],
+                options: [.skipsHiddenFiles]
+              ) else {
+            return false
+        }
+        let markdownFiles = items
+            .filter { $0.pathExtension.lowercased() == "md" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        guard !markdownFiles.isEmpty else { return false }
+
+        var ingestedAny = false
+        for fileURL in markdownFiles {
+            guard let raw = try? String(contentsOf: fileURL, encoding: .utf8) else { continue }
+            let title = (fileURL.lastPathComponent as NSString).deletingPathExtension
+            let body = stripFrontmatter(from: raw)
+            if (try? await store.createNote(parentID: nil, title: title, body: body)) != nil {
+                try? fileManager.removeItem(at: fileURL)
+                ingestedAny = true
+            }
+        }
+        return ingestedAny
+    }
+
+    private func stripFrontmatter(from text: String) -> String {
+        let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+        guard normalized.hasPrefix("---\n"),
+              let closingRange = normalized.range(of: "\n---\n", range: normalized.index(normalized.startIndex, offsetBy: 4)..<normalized.endIndex) else {
+            return normalized
+        }
+        return String(normalized[closingRange.upperBound...])
     }
 
     /// Coalesces kernel wakeups and external file changes into one refresh.
@@ -201,6 +295,8 @@ final class AppModel {
         self.orbs = orbs
         self.members = members
         refreshGeneration &+= 1
+        updatePresentedDirectories()
+        publishWidgetSnapshot()
     }
 
     /// Refreshes workspace content without re-reading the workspace list.
@@ -243,6 +339,75 @@ final class AppModel {
         self.orbs = orbs
         self.members = members
         refreshGeneration &+= 1
+        updatePresentedDirectories()
+        publishWidgetSnapshot()
+    }
+
+    private func publishWidgetSnapshot() {
+        let todaySummaries = collectTodayTaskSummaries()
+        let snapshot = WidgetWorkspaceSnapshot(
+            workspaceID: currentWorkspace?.id ?? "",
+            workspaceName: currentWorkspace?.name ?? "Noura",
+            todayTasks: todaySummaries,
+            openTaskCount: todaySummaries.count,
+            recentNoteTitle: recentNotes.first?.title,
+            recentNoteID: recentNotes.first?.id,
+            updatedAt: Date()
+        )
+        WidgetSnapshotStore.write(snapshot)
+        #if canImport(WidgetKit)
+        WidgetCenter.shared.reloadAllTimelines()
+        #endif
+    }
+
+    private func collectTodayTaskSummaries() -> [WidgetTaskSummary] {
+        if !tasks.isEmpty {
+            let calendar = Calendar.current
+            let todayStart = calendar.startOfDay(for: Date())
+            return tasks
+                .filter { !$0.done }
+                .filter { task in
+                    guard let due = task.due else { return false }
+                    return due < todayStart || calendar.isDateInToday(due)
+                }
+                .sorted { ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture) }
+                .map { task in
+                    let isOverdue = (task.due ?? .distantFuture) < todayStart
+                        && !calendar.isDateInToday(task.due ?? .distantFuture)
+                    return WidgetTaskSummary(
+                        id: task.id,
+                        title: task.title,
+                        dueText: DateText.dueLabel(task.due),
+                        isOverdue: isOverdue
+                    )
+                }
+        }
+
+        guard let tasksSection = pluginInboxSections.first(where: { $0.pluginID == "tasks" }),
+              case .loaded(let root) = tasksSection.view else {
+            return []
+        }
+
+        var items: [WidgetTaskSummary] = []
+        collectTaskItems(from: root, into: &items)
+        return items
+    }
+
+    private func collectTaskItems(from node: PluginViewNode, into output: inout [WidgetTaskSummary]) {
+        if case .item(let label, let detail, let checked, let warning, _, _, _, _) = node.kind,
+           checked != true {
+            output.append(
+                WidgetTaskSummary(
+                    id: node.id,
+                    title: label,
+                    dueText: detail,
+                    isOverdue: !(warning?.isEmpty ?? true)
+                )
+            )
+        }
+        for child in node.children {
+            collectTaskItems(from: child, into: &output)
+        }
     }
 
     // MARK: - Navigation
@@ -269,16 +434,62 @@ final class AppModel {
         sidebarSelection = .pluginsHub
     }
 
-    /// Handles `noura://` links used by Quick Capture shortcuts and tests.
-    /// Supported hosts: inbox, files, note/<id>, new, search?q=, plugins[/tasks|projects|calendar|ai],
-    /// settings.
+    /// Handles `noura://` links used by Quick Capture shortcuts, widgets, and tests.
+    /// Supported hosts: capture, workspace, inbox, files, note/<id>, new, search?q=,
+    /// plugins[/tasks|projects|calendar|ai], settings.
     @discardableResult
     func handle(url: URL) -> Bool {
         guard url.scheme?.lowercased() == "noura" else { return false }
         let host = url.host?.lowercased() ?? ""
         let parts = url.pathComponents.filter { $0 != "/" }
+        let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
 
         switch host {
+        case "capture":
+            let mode = queryItems.first { $0.name == "mode" }?.value?.lowercased()
+            if mode == "task" {
+                openPlugin(.tasks)
+                return true
+            }
+            let title = queryItems.first { $0.name == "title" }?.value?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let body = queryItems.first { $0.name == "body" }?.value ?? ""
+            selectedTab = .inbox
+            sidebarSelection = .inbox
+            Task { @MainActor in
+                let resolvedTitle = (title?.isEmpty == false) ? title! : "Untitled"
+                if let document = try? await createNote(parentID: nil, title: resolvedTitle, body: body) {
+                    pendingNoteID = document.id
+                }
+            }
+            return true
+        case "workspace":
+            selectedTab = .files
+            sidebarSelection = .files
+            guard let first = parts.first else {
+                return true
+            }
+            let lowerFirst = first.lowercased()
+            if lowerFirst == "inbox" {
+                selectedTab = .inbox
+                sidebarSelection = .inbox
+                return true
+            }
+            if lowerFirst == "files" {
+                applyWorkspaceSubpath(Array(parts.dropFirst()))
+                return true
+            }
+            let remaining = Array(parts.dropFirst())
+            if let match = workspaces.first(where: {
+                $0.id == first || $0.name.caseInsensitiveCompare(first) == .orderedSame
+            }), match.id != currentWorkspace?.id {
+                Task { @MainActor in
+                    try? await selectWorkspace(id: match.id)
+                    applyWorkspaceSubpath(remaining)
+                }
+            } else {
+                applyWorkspaceSubpath(remaining)
+            }
+            return true
         case "inbox":
             selectedTab = .inbox
             sidebarSelection = .inbox
@@ -350,6 +561,45 @@ final class AppModel {
             return true
         default:
             return false
+        }
+    }
+
+    private func applyWorkspaceSubpath(_ parts: [String]) {
+        guard let head = parts.first?.lowercased() else { return }
+        let tail = parts.dropFirst().joined(separator: "/")
+        switch head {
+        case "note":
+            if !tail.isEmpty {
+                selectedTab = .inbox
+                sidebarSelection = .inbox
+                pendingNoteID = tail
+            }
+        case "files":
+            selectedTab = .files
+            sidebarSelection = .files
+            if parts.count >= 3 {
+                let targetID = parts.dropFirst(2).joined(separator: "/")
+                switch parts[1].lowercased() {
+                case "folder": pendingFileRoute = .folder(targetID)
+                case "note": pendingFileRoute = .note(targetID)
+                case "attachment": pendingFileRoute = .attachment(targetID)
+                default: break
+                }
+            }
+        case "folder":
+            if !tail.isEmpty {
+                selectedTab = .files
+                sidebarSelection = .files
+                pendingFileRoute = .folder(tail)
+            }
+        case "attachment":
+            if !tail.isEmpty {
+                selectedTab = .files
+                sidebarSelection = .files
+                pendingFileRoute = .attachment(tail)
+            }
+        default:
+            break
         }
     }
 
@@ -609,9 +859,11 @@ final class AppModel {
         await refreshContent()
     }
 
-    /// Runs on return to the foreground and from `BGAppRefreshTask`: flush
-    /// notes, reconcile external files, and let sync run a round now.
+    /// Runs on return to the foreground and from `BGAppRefreshTask`: ingest
+    /// staged captures, flush notes, reconcile external files, and let sync run
+    /// a round now.
     func backgroundRefresh() async {
+        await ingestSharedInboxAndReconcile(triggerRefresh: false)
         await store.backgroundRefresh()
         await refreshAccountAndSync()
         await refreshContent()

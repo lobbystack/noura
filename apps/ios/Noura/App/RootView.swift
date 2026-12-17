@@ -18,9 +18,6 @@ struct RootView: View {
                 _ = app.handle(url: url)
             }
         }
-        .onOpenURL { url in
-            _ = app.handle(url: url)
-        }
     }
 
     /// Optional start route for UI checks, for example

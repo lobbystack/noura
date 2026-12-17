@@ -1,0 +1,226 @@
+import XCTest
+@testable import Noura
+
+@MainActor
+final class ExtensionsAndReconciliationTests: XCTestCase {
+    func testCanonicalMarkdownCaptureFormatAndSanitization() throws {
+        // ULID format: note_<26 lowercase Crockford base32 chars>, first char in 0..7.
+        let noteID = QuickCaptureWriter.generateNoteID()
+        XCTAssertTrue(noteID.hasPrefix("note_"))
+        let ulidPart = String(noteID.dropFirst("note_".count))
+        XCTAssertEqual(ulidPart.count, 26)
+        XCTAssertEqual(ulidPart, ulidPart.lowercased())
+        let allowed = CharacterSet(charactersIn: "0123456789abcdefghjkmnpqrstvwxyz")
+        XCTAssertTrue(ulidPart.unicodeScalars.allSatisfy { allowed.contains($0) })
+        if let first = ulidPart.first {
+            XCTAssertTrue("01234567".contains(first), "ULID timestamp overflow char: \(first)")
+        }
+
+        // Filename sanitization matches workspace-format::normalize_file_name.
+        XCTAssertEqual(QuickCaptureWriter.sanitizeFileName("..  /bad\\:name*?\"<>|.. "), "badname")
+        XCTAssertEqual(QuickCaptureWriter.sanitizeFileName("CON"), "CON_")
+        XCTAssertEqual(QuickCaptureWriter.sanitizeFileName("com1.md"), "com1_.md")
+        XCTAssertEqual(QuickCaptureWriter.sanitizeFileName("   ...   ", fallback: "Captured note"), "Captured note")
+        let overlong = String(repeating: "a", count: 250)
+        XCTAssertEqual(QuickCaptureWriter.sanitizeFileName(overlong).count, 200)
+
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("noura-capture-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let date = Date(timeIntervalSince1970: 1_797_473_700) // 2026-12-17T02:15:00Z
+        let pngBytes = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        let input = QuickCaptureInput(
+            title: "Shared: Design / Notes?",
+            text: "Key takeaways from the article.\r\nSecond line.",
+            url: URL(string: "https://noura.app/docs?a=1&b=2"),
+            source: "share-extension",
+            attachments: [
+                QuickCaptureAttachment(filename: "../diagram.png", data: pngBytes, isImage: true)
+            ],
+            createdAt: date
+        )
+
+        let first = try QuickCaptureWriter.writeCapture(
+            input,
+            toInboxDirectory: tempRoot,
+            coordinateWithFileCoordinator: false
+        )
+        XCTAssertEqual(first.filename, "Shared Design  Notes.md")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: first.noteURL.path))
+        XCTAssertEqual(first.attachmentURLs.count, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: first.attachmentURLs[0].path))
+        XCTAssertEqual(try Data(contentsOf: first.attachmentURLs[0]), pngBytes)
+
+        // Verify canonical frontmatter layout & LF body with no synthetic heading.
+        let written = try String(contentsOf: first.noteURL, encoding: .utf8)
+        XCTAssertFalse(written.contains("\r\n"))
+        let expectedFrontmatter = [
+            "---",
+            "id: \(first.objectID)",
+            "type: note",
+            "source: share-extension",
+            "url: https://noura.app/docs?a=1&b=2",
+            "created: 2026-12-17T02:15:00Z",
+            "updated: 2026-12-17T02:15:00Z",
+            "---"
+        ].joined(separator: "\n")
+        XCTAssertTrue(written.hasPrefix(expectedFrontmatter + "\n"), "Unexpected frontmatter:\n\(written)")
+        XCTAssertTrue(written.contains("[Shared: Design / Notes?](https://noura.app/docs?a=1&b=2)"))
+        XCTAssertTrue(written.contains("Key takeaways from the article.\nSecond line."))
+        XCTAssertTrue(written.contains("![diagram.png](Attachments/diagram.png)"))
+
+        // Second capture with the same title deduplicates instead of overwriting.
+        let second = try QuickCaptureWriter.writeCapture(
+            input,
+            toInboxDirectory: tempRoot,
+            coordinateWithFileCoordinator: false
+        )
+        XCTAssertEqual(second.filename, "Shared Design  Notes 2.md")
+        XCTAssertNotEqual(first.objectID, second.objectID)
+
+        // Zero SQLite files in the shared inbox directory.
+        let allFiles = FileManager.default.enumerator(at: tempRoot, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL } ?? []
+        XCTAssertFalse(allFiles.contains { $0.pathExtension.lowercased().contains("sqlite") })
+    }
+
+    #if MOBILE_FFI_ENABLED
+    func testQuickCaptureIngestionIntoLocalCoreWorkspace() async throws {
+        let store = try await FFINouraStore.launch()
+        let workspaceRootPath = try XCTUnwrap(store.activeWorkspaceRootPath)
+        let workspaceRoot = URL(fileURLWithPath: workspaceRootPath, isDirectory: true)
+
+        let stagedInbox = FileManager.default.temporaryDirectory
+            .appendingPathComponent("noura-staged-inbox-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: stagedInbox) }
+
+        let marker = "CaptureMarker\(UUID().uuidString.prefix(8))"
+        let title = "Captured \(marker)"
+        let pngBytes = Data([0x89, 0x50, 0x4E, 0x47, 0x01, 0x02, 0x03, 0x04])
+        let capture = try QuickCaptureWriter.writeCapture(
+            QuickCaptureInput(
+                title: title,
+                text: "Captured body containing \(marker).",
+                url: URL(string: "https://example.org/\(marker)"),
+                source: "share-extension",
+                attachments: [
+                    QuickCaptureAttachment(filename: "shot-\(marker).png", data: pngBytes, isImage: true)
+                ]
+            ),
+            toInboxDirectory: stagedInbox,
+            coordinateWithFileCoordinator: false
+        )
+
+        let ingestedPaths = try QuickCaptureInbox.ingest(
+            from: stagedInbox,
+            intoWorkspaceRoot: workspaceRoot
+        )
+        XCTAssertEqual(ingestedPaths.count, 1)
+        let ingestedPath = try XCTUnwrap(ingestedPaths.first)
+        XCTAssertTrue(ingestedPath.hasPrefix("Inbox/"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: capture.noteURL.path))
+
+        // Reconcile through local-core and verify the note + attachment appear in the workspace.
+        await store.backgroundRefresh()
+
+        let tree = await store.fileTree()
+        XCTAssertTrue(tree.contains { $0.id == ingestedPath && $0.kind == .note })
+        let attachmentRelativePath = "Inbox/Attachments/shot-\(marker).png"
+        XCTAssertTrue(tree.contains { $0.id == attachmentRelativePath && $0.kind == .image })
+
+        let loadedNote = await store.note(id: ingestedPath)
+        XCTAssertEqual(loadedNote?.title, title)
+        XCTAssertTrue(loadedNote?.body.contains(marker) == true)
+        XCTAssertTrue(loadedNote?.body.contains("![shot-\(marker).png](Attachments/shot-\(marker).png)") == true)
+
+        let loadedAttachment = await store.fileData(id: attachmentRelativePath)
+        XCTAssertEqual(loadedAttachment, pngBytes)
+
+        let searchGroups = await store.search(query: marker)
+        XCTAssertTrue(searchGroups.contains { group in
+            group.results.contains { $0.targetID == ingestedPath }
+        }, "local-core FTS5 search should index the ingested canonical capture note")
+
+        // Clean up ingested note and attachment from the workspace.
+        try await store.deleteFile(id: ingestedPath)
+        try await store.deleteFile(id: attachmentRelativePath)
+    }
+    #endif
+
+    func testDeepLinksCaptureAndWorkspace() async throws {
+        let suite = "NouraDeepLinkTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
+        let app = AppModel(store: store)
+        await app.start()
+        defer { app.suspendFilePresentation() }
+
+        XCTAssertFalse(app.handle(url: URL(string: "https://noura.app")!))
+
+        XCTAssertTrue(app.handle(url: URL(string: "noura://capture?mode=task")!))
+        XCTAssertEqual(app.selectedTab, .plugins)
+        XCTAssertEqual(app.sidebarSelection, .plugin(.tasks))
+
+        let initialCount = app.files.count
+        XCTAssertTrue(app.handle(url: URL(string: "noura://capture?title=Quick%20Idea&body=Hello")!))
+        XCTAssertEqual(app.selectedTab, .inbox)
+        for _ in 0..<20 where app.files.count == initialCount {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertTrue(app.files.contains { $0.title == "Quick Idea" })
+        XCTAssertNotNil(app.pendingNoteID)
+
+        XCTAssertTrue(app.handle(url: URL(string: "noura://workspace")!))
+        XCTAssertEqual(app.selectedTab, .files)
+
+        XCTAssertTrue(app.handle(url: URL(string: "noura://workspace/ws-field/note/f-field-note")!))
+        for _ in 0..<20 where app.currentWorkspace?.id != "ws-field" {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertEqual(app.currentWorkspace?.id, "ws-field")
+        XCTAssertEqual(app.pendingNoteID, "f-field-note")
+    }
+
+    func testFilePresenterDetectsExternalCoordinatedWrite() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("noura-presenter-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let reconciled = expectation(description: "NSFilePresenter triggers reconciliation")
+        reconciled.assertForOverFulfill = false
+        var observedURL: URL?
+
+        let coordinator = WorkspaceFilePresenterCoordinator(debounceNanoseconds: 20_000_000) { url in
+            observedURL = url
+            reconciled.fulfill()
+        }
+        coordinator.updatePresentedDirectories(workspaceRoot: directory, sharedInbox: nil)
+        coordinator.resume()
+        defer { coordinator.stop() }
+
+        let externalFile = directory.appendingPathComponent("External Capture.md")
+        var coordinationError: NSError?
+        var writeError: Error?
+        NSFileCoordinator(filePresenter: nil).coordinate(
+            writingItemAt: externalFile,
+            options: [.forReplacing],
+            error: &coordinationError
+        ) { coordinatedURL in
+            do {
+                try Data("# External\n".utf8).write(to: coordinatedURL, options: [.atomic])
+            } catch {
+                writeError = error
+            }
+        }
+        XCTAssertNil(coordinationError)
+        XCTAssertNil(writeError)
+
+        await fulfillment(of: [reconciled], timeout: 5.0)
+        XCTAssertNotNil(observedURL)
+    }
+}

@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.5.0"
     CURRENT_PROJECT_VERSION: "1"
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
     TARGETED_DEVICE_FAMILY: "1,2"
@@ -35,8 +35,21 @@ targets:
       - path: Noura/Resources/KernelPlugins
         type: folder
         buildPhase: resources
+      - path: Shared
+        excludes:
+          - "**/*.md"
       - path: Generated/MobileFFI/MobileFFI.swift
         group: Generated
+    entitlements:
+      path: Config/Noura.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.org.noura.shared
+    dependencies:
+      - target: NouraShareExtension
+        embed: true
+      - target: NouraWidgets
+        embed: true
     info:
       path: Config/Info.plist
       properties:
@@ -89,6 +102,72 @@ targets:
             fi
           fi
           exit 0
+  NouraShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: NouraShareExtension
+        excludes:
+          - "**/*.md"
+          - "Info.plist"
+      - path: Shared/AppGroup.swift
+      - path: Shared/QuickCaptureWriter.swift
+    entitlements:
+      path: Config/NouraShareExtension.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.org.noura.shared
+    info:
+      path: NouraShareExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Noura
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 5
+              NSExtensionActivationSupportsWebPageWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 10
+              NSExtensionActivationSupportsFileWithMaxCount: 10
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.noura.ios.share
+        PRODUCT_NAME: NouraShareExtension
+        SKIP_INSTALL: "YES"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+  NouraWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: NouraWidgets
+        excludes:
+          - "**/*.md"
+          - "Info.plist"
+      - path: Shared/AppGroup.swift
+      - path: Shared/WidgetSnapshot.swift
+    entitlements:
+      path: Config/NouraWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.org.noura.shared
+    info:
+      path: NouraWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Noura
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.noura.ios.widgets
+        PRODUCT_NAME: NouraWidgets
+        SKIP_INSTALL: "YES"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
   NouraTests:
     type: bundle.unit-test
     platform: iOS
@@ -125,6 +204,8 @@ schemes:
     build:
       targets:
         Noura: all
+        NouraShareExtension: all
+        NouraWidgets: all
         NouraTests: [test]
         NouraUITests: [test]
     run:

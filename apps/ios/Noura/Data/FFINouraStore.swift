@@ -109,6 +109,9 @@ private final class KernelBox: @unchecked Sendable {
 @MainActor
 final class FFINouraStore: NouraStore {
     let isDemo = false
+    var activeWorkspaceRootPath: String? {
+        snapshot?.workspace?.root
+    }
 
     /// Called on the main actor when the kernel reports a change.
     var onChange: (() -> Void)?

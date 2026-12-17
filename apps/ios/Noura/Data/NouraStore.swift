@@ -9,6 +9,7 @@ import Foundation
 @MainActor
 protocol NouraStore: AnyObject {
     var isDemo: Bool { get }
+    var activeWorkspaceRootPath: String? { get }
 
     /// Called on the main actor when the store changes outside the app's own
     /// calls, such as a kernel wakeup or an external file edit.
@@ -106,6 +107,8 @@ protocol NouraStore: AnyObject {
 }
 
 extension NouraStore {
+    var activeWorkspaceRootPath: String? { nil }
+
     func accountState() async -> AccountState { AccountState() }
     func performAccount(_ command: AccountCommand) async {}
     func openAuthPage(server: String) async {}

@@ -6,6 +6,7 @@ import SwiftUI
 struct NouraApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var model: AppModel?
+    @State private var pendingOpenURL: URL?
     @AppStorage("noura.appearance") private var appearance = "system"
 
     var body: some Scene {
@@ -21,11 +22,20 @@ struct NouraApp: App {
             .tint(Theme.brand)
             .preferredColorScheme(preferredScheme)
             .task { await bootstrap() }
+            .onOpenURL { url in
+                if let model, model.isLoaded {
+                    _ = model.handle(url: url)
+                } else {
+                    pendingOpenURL = url
+                }
+            }
             .onChange(of: scenePhase) { _, phase in
                 switch phase {
                 case .active:
+                    model?.resumeFilePresentation()
                     Task { await model?.backgroundRefresh() }
                 case .background:
+                    model?.suspendFilePresentation()
                     Task { await model?.flushForBackground() }
                     BackgroundSync.shared.schedule()
                 default:
@@ -42,7 +52,12 @@ struct NouraApp: App {
         guard model == nil else { return }
         let store = await StoreFactory.makeAsync()
         let created = AppModel(store: store)
+        await created.start()
         model = created
+        if let pendingOpenURL {
+            self.pendingOpenURL = nil
+            _ = created.handle(url: pendingOpenURL)
+        }
         await BackgroundSync.shared.configure {
             await created.backgroundRefresh()
         }

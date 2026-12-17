@@ -23,6 +23,20 @@
          </BuildActionEntry>
          <BuildActionEntry
             buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "229CC08EF2C8CCFC8F3DB606"
+               BuildableName = "NouraShareExtension.appex"
+               BlueprintName = "NouraShareExtension"
+               ReferencedContainer = "container:Noura.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
             buildForRunning = "NO"
             buildForProfiling = "NO"
             buildForArchiving = "NO"
@@ -46,6 +60,20 @@
                BlueprintIdentifier = "680B789DBFA512F10164A8F0"
                BuildableName = "NouraUITests.xctest"
                BlueprintName = "NouraUITests"
+               ReferencedContainer = "container:Noura.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "910C0FF3C69C7409BBB54B1B"
+               BuildableName = "NouraWidgets.appex"
+               BlueprintName = "NouraWidgets"
                ReferencedContainer = "container:Noura.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
