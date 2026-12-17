@@ -366,20 +366,14 @@ a.button.secondary:hover,
   transition: color 100ms ease, background-color 100ms ease;
 }
 
-.nav-link {
-  color: var(--fg);
-}
-
-.nav-link:hover {
-  background: var(--hover-bg);
-}
-
+.nav-link,
 .nav-site,
 .nav-lang,
 .nav-action {
   color: var(--muted);
 }
 
+.nav-link:hover,
 .nav-site:hover,
 .nav-lang:hover,
 .nav-action:hover {
@@ -405,6 +399,54 @@ a.button.secondary:hover,
   display: flex;
   flex-direction: column;
   gap: 2rem;
+}
+
+#profile,
+#billing {
+  scroll-margin-top: 2.5rem;
+}
+
+.account-shell #billing {
+  display: none;
+}
+
+.account-shell .nav-link[href="#profile"] {
+  background: var(--hover-bg);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.account-shell:has(#billing:target) #profile {
+  display: none;
+}
+
+.account-shell:has(#billing:target) #billing {
+  display: block;
+}
+
+.account-shell:has(#billing:target) .nav-link[href="#profile"] {
+  background: transparent;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.account-shell:has(#billing:target) .nav-link[href="#profile"]:hover {
+  background: var(--hover-bg);
+  color: var(--fg);
+}
+
+.account-shell:has(#billing:target) .nav-link[href="#billing"] {
+  background: var(--hover-bg);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.plan.settings-section > h2 {
+  margin: 0 0 1rem;
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.235;
+  letter-spacing: -0.02em;
 }
 
 .setting-list {
