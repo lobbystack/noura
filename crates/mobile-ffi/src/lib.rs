@@ -6,12 +6,14 @@
 //! all run through `app-core` and `local-core` exactly as on desktop.
 
 mod app;
+mod editor_surface;
 mod notifier;
 mod snapshot;
 mod system;
 mod types;
 
 pub use app::{MobileApp, MobileTextDocument};
+pub use editor_surface::*;
 pub use types::*;
 
 uniffi::setup_scaffolding!();

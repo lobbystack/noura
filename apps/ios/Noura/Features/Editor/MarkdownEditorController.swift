@@ -1,30 +1,69 @@
 import UIKit
 
-/// Owns the native Markdown text view for a note: formatting commands that
-/// respect the current selection, placeholder insertion, undo/redo, and the
+/// Target interface implemented by the active Markdown editor surface
+/// (`EditorMetalSurfaceView` when Metal is active).
+@MainActor
+protocol MarkdownEditorTarget: AnyObject {
+    var selectedRangeUTF16: NSRange { get }
+    func focusEditor()
+    func dismissEditorKeyboard()
+    func undoEdit()
+    func redoEdit()
+    func toggleBold()
+    func toggleItalic()
+    func toggleChecklist()
+    func setHeading(level: UInt8)
+    func insertWikiLink(title: String)
+    func insertMarkdownAttachment(name: String, path: String, isImage: Bool)
+}
+
+/// Owns the active Markdown editor surface for a note: formatting commands
+/// that respect the current selection, placeholder insertion, undo/redo, and the
 /// keyboard accessory bar (headings, bold, italic, checklist, link, attach,
 /// undo/redo, dismiss).
+@MainActor
 final class MarkdownEditorController {
     weak var textView: UITextView?
+    weak var metalTarget: (any MarkdownEditorTarget)?
     var onRequestLink: (() -> Void)?
     var onRequestAttach: (() -> Void)?
+
+    var selectedRange: NSRange? {
+        metalTarget?.selectedRangeUTF16 ?? textView?.selectedRange
+    }
 
     // MARK: - Focus and undo
 
     func focus() {
-        textView?.becomeFirstResponder()
+        if let metalTarget {
+            metalTarget.focusEditor()
+        } else {
+            textView?.becomeFirstResponder()
+        }
     }
 
     func dismissKeyboard() {
-        textView?.resignFirstResponder()
+        if let metalTarget {
+            metalTarget.dismissEditorKeyboard()
+        } else {
+            textView?.resignFirstResponder()
+        }
     }
 
     func undo() {
-        textView?.undoManager?.undo()
+        if let metalTarget {
+            metalTarget.undoEdit()
+        } else {
+            textView?.undoManager?.undo()
+        }
     }
 
     func redo() {
-        textView?.undoManager?.redo()
+        if let metalTarget {
+            metalTarget.redoEdit()
+        } else {
+            textView?.undoManager?.redo()
+        }
     }
 
     // MARK: - Formatting commands
@@ -32,6 +71,14 @@ final class MarkdownEditorController {
     /// Wraps the selection with Markdown markers, or inserts a selected
     /// placeholder so the next keystrokes replace it.
     func wrapSelection(prefix: String, suffix: String, placeholder: String) {
+        if let metalTarget {
+            if prefix == "**" && suffix == "**" {
+                metalTarget.toggleBold()
+            } else if prefix == "*" && suffix == "*" {
+                metalTarget.toggleItalic()
+            }
+            return
+        }
         guard let textView, textView.markedTextRange == nil else { return }
         let ns = (textView.text ?? "") as NSString
         let range = textView.selectedRange
@@ -56,6 +103,10 @@ final class MarkdownEditorController {
     }
 
     func toggleChecklist() {
+        if let metalTarget {
+            metalTarget.toggleChecklist()
+            return
+        }
         guard let textView, textView.markedTextRange == nil else { return }
         let ns = (textView.text ?? "") as NSString
         let range = textView.selectedRange
@@ -84,6 +135,17 @@ final class MarkdownEditorController {
     /// Replaces any Markdown heading marker on the current line with `prefix`.
     /// Pass an empty string to return the line to body text.
     func setHeadingPrefix(_ prefix: String) {
+        if let metalTarget {
+            let level: UInt8
+            switch prefix {
+            case "# ": level = 1
+            case "## ": level = 2
+            case "### ": level = 3
+            default: level = 0
+            }
+            metalTarget.setHeading(level: level)
+            return
+        }
         guard let textView, textView.markedTextRange == nil else { return }
         let ns = (textView.text ?? "") as NSString
         let range = textView.selectedRange
@@ -99,6 +161,10 @@ final class MarkdownEditorController {
     }
 
     func insertLink(title: String) {
+        if let metalTarget {
+            metalTarget.insertWikiLink(title: title)
+            return
+        }
         guard let textView, textView.markedTextRange == nil else { return }
         let ns = (textView.text ?? "") as NSString
         let range = textView.selectedRange
@@ -110,6 +176,10 @@ final class MarkdownEditorController {
 
     /// Inserts a Markdown image or link pointing at a workspace attachment.
     func insertAttachment(name: String, path: String, isImage: Bool) {
+        if let metalTarget {
+            metalTarget.insertMarkdownAttachment(name: name, path: path, isImage: isImage)
+            return
+        }
         guard let textView, textView.markedTextRange == nil else { return }
         let ns = (textView.text ?? "") as NSString
         let range = textView.selectedRange

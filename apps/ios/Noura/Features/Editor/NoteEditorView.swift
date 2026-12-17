@@ -307,7 +307,7 @@ struct NoteEditorView: View {
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 100_000_000)
             guard isLoaded, !notFound else { continue }
-            let selection = controller.textView?.selectedRange
+            let selection = controller.selectedRange
             let typing = Date().timeIntervalSince(lastTypingAt) < 1.5
             let update = await app.liveNotePoll(
                 id: noteID,
