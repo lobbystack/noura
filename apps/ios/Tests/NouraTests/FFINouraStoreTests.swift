@@ -75,10 +75,20 @@ final class FFINouraStoreTests: XCTestCase {
         XCTAssertLessThanOrEqual(inbox.recent.count, 5)
 
         // Settings/sync, plugins, and the empty Phase 4 surfaces.
-        _ = await store.syncStatus()
+        let syncState = await store.syncState()
+        XCTAssertFalse(syncState.canDeleteRemote)
+        XCTAssertFalse(syncState.deleted)
+        XCTAssertFalse(syncState.deletingSyncedCopy)
         let plugins = await store.plugins()
-        XCTAssertTrue(plugins.contains { $0.id == "tasks" && $0.availability == .available })
-        XCTAssertTrue(plugins.contains { $0.id == "dictation" && $0.availability == .desktopOnly })
+        let tasksPlugin = try XCTUnwrap(plugins.first { $0.id == "tasks" })
+        XCTAssertEqual(tasksPlugin.availability, .available)
+        XCTAssertEqual(tasksPlugin.platforms, [.desktop, .mobile])
+        let dictationPlugin = try XCTUnwrap(plugins.first { $0.id == "dictation" })
+        XCTAssertEqual(dictationPlugin.availability, .desktopOnly)
+        XCTAssertEqual(dictationPlugin.platforms, [.desktop])
+        let transcriptionPlugin = try XCTUnwrap(plugins.first { $0.id == "transcription" })
+        XCTAssertEqual(transcriptionPlugin.availability, .desktopOnly)
+        XCTAssertEqual(transcriptionPlugin.platforms, [.desktop])
         let tasks = await store.tasks()
         XCTAssertTrue(tasks.isEmpty)
         let threads = await store.threads()
@@ -123,6 +133,11 @@ final class FFINouraStoreTests: XCTestCase {
         XCTAssertEqual(restored.server, "https://sync.noura.app")
         XCTAssertNil(restored.serverProblem)
 
+        await store.performSync(.deleteSyncedCopy)
+        let afterDeleteSyncedCopy = await store.syncState()
+        XCTAssertFalse(afterDeleteSyncedCopy.canDeleteRemote)
+        XCTAssertFalse(afterDeleteSyncedCopy.summaryLabel.isEmpty)
+
         await store.backgroundRefresh()
         await store.flushForBackground()
         let after = await store.accountState()
@@ -148,7 +163,12 @@ final class FFINouraStoreTests: XCTestCase {
         var pages = await store.pluginPages()
         for _ in 0..<40 where !pages.contains(where: { $0.pluginID == "tasks" }) {
             try await Task.sleep(nanoseconds: 100_000_000)
-            await store.backgroundRefresh()
+            await store.performSync(.deleteSyncedCopy)
+        let afterDeleteSyncedCopy = await store.syncState()
+        XCTAssertFalse(afterDeleteSyncedCopy.canDeleteRemote)
+        XCTAssertFalse(afterDeleteSyncedCopy.summaryLabel.isEmpty)
+
+        await store.backgroundRefresh()
             pages = await store.pluginPages()
         }
         let tasksPage = try XCTUnwrap(pages.first(where: { $0.pluginID == "tasks" }))
@@ -166,7 +186,12 @@ final class FFINouraStoreTests: XCTestCase {
         var sections = await store.pluginInboxSections()
         for _ in 0..<30 where !sections.contains(where: { $0.pluginID == "calendar" }) {
             try await Task.sleep(nanoseconds: 100_000_000)
-            await store.backgroundRefresh()
+            await store.performSync(.deleteSyncedCopy)
+        let afterDeleteSyncedCopy = await store.syncState()
+        XCTAssertFalse(afterDeleteSyncedCopy.canDeleteRemote)
+        XCTAssertFalse(afterDeleteSyncedCopy.summaryLabel.isEmpty)
+
+        await store.backgroundRefresh()
             sections = await store.pluginInboxSections()
         }
         let inbox = try XCTUnwrap(sections.first(where: { $0.pluginID == "calendar" }))
@@ -178,7 +203,12 @@ final class FFINouraStoreTests: XCTestCase {
         let enabled = await store.setPluginEnabled(id: "ai", enabled: true)
         XCTAssertTrue(enabled)
         for _ in 0..<40 {
-            await store.backgroundRefresh()
+            await store.performSync(.deleteSyncedCopy)
+        let afterDeleteSyncedCopy = await store.syncState()
+        XCTAssertFalse(afterDeleteSyncedCopy.canDeleteRemote)
+        XCTAssertFalse(afterDeleteSyncedCopy.summaryLabel.isEmpty)
+
+        await store.backgroundRefresh()
             let next = await store.pluginPages()
             if next.contains(where: { $0.pluginID == "ai" }) { break }
             try await Task.sleep(nanoseconds: 100_000_000)

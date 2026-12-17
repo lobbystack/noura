@@ -565,6 +565,9 @@ struct SyncState: Hashable, Sendable {
     var deletedAway: [String] = []
     var restore: SyncRestoreView?
     var canSetUpAgain: Bool = false
+    var canDeleteRemote: Bool = false
+    var deleted: Bool = false
+    var deletingSyncedCopy: Bool = false
     var onAccount: [SyncWorkspaceOptionView] = []
     var lastError: String?
     var lastSuccess: String?
@@ -608,6 +611,7 @@ enum SyncCommand: Hashable, Sendable {
     case dismissRestore
     case resetDevices
     case setUpAgain
+    case deleteSyncedCopy
 }
 
 // MARK: - Live text collaboration

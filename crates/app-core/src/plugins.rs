@@ -140,6 +140,9 @@ pub struct PluginRow {
     pub version: Option<String>,
     /// The folder it was installed from.
     pub folder: Option<String>,
+    /// The platforms its manifest declares, in canonical order (`Desktop`,
+    /// `Mobile`, `Web`), or empty when no manifest is available locally.
+    pub platforms: Vec<plugin_host::Platform>,
     /// What it may use on this device: each capability, network host,
     /// command target and read-only tool it declares that you approved.
     pub approved: Vec<CapabilityLine>,
@@ -187,6 +190,20 @@ impl PluginRow {
             .chain(&self.revoked)
             .any(|line| line.name == "speech")
     }
+
+    /// Whether its manifest lists `platform`.
+    pub fn supports_platform(&self, platform: plugin_host::Platform) -> bool {
+        self.platforms.contains(&platform)
+    }
+
+    /// Whether its manifest lists only desktop.
+    pub fn is_desktop_only(&self) -> bool {
+        !self.platforms.is_empty()
+            && self
+                .platforms
+                .iter()
+                .all(|platform| *platform == plugin_host::Platform::Desktop)
+    }
 }
 
 /// Where checking GitHub for a newer release of a plugin stands.
@@ -214,6 +231,7 @@ pub struct PluginInstall {
     pub id: String,
     pub name: String,
     pub version: String,
+    pub platforms: Vec<plugin_host::Platform>,
     /// Every capability, network host, command target and read-only tool
     /// the manifest declares, in its order.
     pub capabilities: Vec<CapabilityLine>,
@@ -233,6 +251,7 @@ impl PluginInstall {
             id: String::new(),
             name: String::new(),
             version: String::new(),
+            platforms: Vec::new(),
             capabilities: Vec::new(),
             problem: Some(problem),
             candidate: None,
@@ -255,6 +274,7 @@ impl PluginInstall {
             id: manifest.id.clone(),
             name: manifest.name.clone(),
             version: manifest.version.to_string(),
+            platforms: canonical_platforms(&manifest.platforms),
             capabilities: lines(&manifest.capabilities),
             problem: None,
             candidate: Some(candidate),
@@ -285,6 +305,30 @@ pub const SHIPPED_PLUGINS: [(&str, &str); 6] = [
     ("tasks", "Tasks"),
     ("transcription", "Transcription"),
 ];
+
+const DESKTOP_AND_MOBILE: &[plugin_host::Platform] = &[
+    plugin_host::Platform::Desktop,
+    plugin_host::Platform::Mobile,
+];
+const DESKTOP_ONLY: &[plugin_host::Platform] = &[plugin_host::Platform::Desktop];
+
+/// The platforms declared by the shipped plugin `id`, or empty for unknown
+/// plugins.
+pub fn shipped_plugin_platforms(id: &str) -> &'static [plugin_host::Platform] {
+    match id {
+        "ai" | "calendar" | "projects" | "tasks" => DESKTOP_AND_MOBILE,
+        "dictation" | "transcription" => DESKTOP_ONLY,
+        _ => &[],
+    }
+}
+
+/// Deduplicate and order platforms canonically (`Desktop`, `Mobile`, `Web`).
+fn canonical_platforms(platforms: &[plugin_host::Platform]) -> Vec<plugin_host::Platform> {
+    let mut ordered: Vec<plugin_host::Platform> = platforms.to_vec();
+    ordered.sort();
+    ordered.dedup();
+    ordered
+}
 
 /// A plugin a package should ship and can't, and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1049,11 +1093,23 @@ impl Plugins {
                     _ => Vec::new(),
                 };
                 let running = self.running.get(id);
+                let shipped_name = SHIPPED_PLUGINS
+                    .iter()
+                    .find(|(shipped, _)| *shipped == id)
+                    .map(|(_, name)| (*name).to_owned());
+                let platforms = manifest.map_or_else(
+                    || shipped_plugin_platforms(id).to_vec(),
+                    |manifest| canonical_platforms(&manifest.platforms),
+                );
                 PluginRow {
                     id: id.clone(),
-                    name: manifest.map_or_else(|| id.clone(), |manifest| manifest.name.clone()),
+                    name: manifest.map_or_else(
+                        || shipped_name.unwrap_or_else(|| id.clone()),
+                        |manifest| manifest.name.clone(),
+                    ),
                     version: manifest.map(|manifest| manifest.version.to_string()),
                     folder: record.and_then(|record| record.folder.clone()),
+                    platforms,
                     release: record.and_then(|record| record.release.clone()),
                     newer: offer.map(|offer| offer.candidate.manifest().version.to_string()),
                     update_check: self.update_checks.get(id).cloned(),

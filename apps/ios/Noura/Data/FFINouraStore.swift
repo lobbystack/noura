@@ -776,12 +776,22 @@ final class FFINouraStore: NouraStore {
         var merged = catalog.map { plugin -> PluginInfo in
             var updated = plugin
             if let match = shipped.first(where: { $0.id == plugin.id }) {
+                let platforms = Self.mapPlatforms(match.platforms)
+                if !platforms.isEmpty {
+                    updated.platforms = platforms
+                    updated.availability = platforms.contains(.mobile) ? .available : .desktopOnly
+                }
                 updated.name = match.name
                 updated.installed = match.installed
                 updated.enabled = match.enabled
                 updated.running = match.running
             }
             if let row = rows.first(where: { $0.id == plugin.id }) {
+                let platforms = Self.mapPlatforms(row.platforms)
+                if !platforms.isEmpty {
+                    updated.platforms = platforms
+                    updated.availability = platforms.contains(.mobile) ? .available : .desktopOnly
+                }
                 updated.installed = row.installed
                 updated.enabled = row.enabled
                 updated.running = row.running
@@ -790,19 +800,53 @@ final class FFINouraStore: NouraStore {
             return updated
         }
         for match in shipped where !merged.contains(where: { $0.id == match.id }) {
+            let platforms = Self.mapPlatforms(match.platforms)
+            let availability: PluginAvailability = (platforms.isEmpty || platforms.contains(.mobile)) ? .available : .desktopOnly
             merged.append(
                 PluginInfo(
                     id: match.id,
                     name: match.name,
                     summary: "",
                     symbol: "puzzlepiece.extension",
-                    platforms: [.mobile],
-                    availability: .available,
-                    tint: "indigo"
+                    platforms: platforms,
+                    availability: availability,
+                    tint: "indigo",
+                    installed: match.installed,
+                    enabled: match.enabled,
+                    running: match.running
+                )
+            )
+        }
+        for row in rows where !merged.contains(where: { $0.id == row.id }) {
+            let platforms = Self.mapPlatforms(row.platforms)
+            let availability: PluginAvailability = (platforms.isEmpty || platforms.contains(.mobile)) ? .available : .desktopOnly
+            merged.append(
+                PluginInfo(
+                    id: row.id,
+                    name: row.name,
+                    summary: "",
+                    symbol: "puzzlepiece.extension",
+                    platforms: platforms,
+                    availability: availability,
+                    tint: "indigo",
+                    installed: row.installed,
+                    enabled: row.enabled,
+                    running: row.running,
+                    problem: row.problem
                 )
             )
         }
         return merged
+    }
+
+    private static func mapPlatforms(_ platforms: [PluginPlatformSnapshot]) -> [PluginPlatform] {
+        platforms.map { platform in
+            switch platform {
+            case .desktop: return .desktop
+            case .mobile: return .mobile
+            case .web: return .web
+            }
+        }
     }
 
     // Plugin pages (Tasks, Projects, Calendar) are driven by plugin views.
@@ -1919,6 +1963,7 @@ final class FFINouraStore: NouraStore {
         case .dismissRestore: return .dismissRestore
         case .resetDevices: return .resetDevices
         case .setUpAgain: return .setUpAgain
+        case .deleteSyncedCopy: return .deleteSyncedCopy
         }
     }
 
@@ -2119,6 +2164,9 @@ final class FFINouraStore: NouraStore {
             )
         }
         state.canSetUpAgain = snapshot.canSetUpAgain
+        state.canDeleteRemote = snapshot.canDeleteRemote
+        state.deleted = snapshot.deleted
+        state.deletingSyncedCopy = snapshot.deletingSyncedCopy
         state.onAccount = snapshot.onAccount.map {
             SyncWorkspaceOptionView(workspace: $0.workspace, name: $0.name)
         }

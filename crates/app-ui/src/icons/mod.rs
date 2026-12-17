@@ -85,6 +85,8 @@ icons! {
     SUN => SUN_REGULAR, SUN_FILL;
     MOON => MOON_REGULAR, MOON_FILL;
     DESKTOP => DESKTOP_REGULAR, DESKTOP_FILL;
+    MOBILE => DEVICE_MOBILE_REGULAR, DEVICE_MOBILE_FILL;
+    WEB => GLOBE_REGULAR, GLOBE_FILL;
     ARROW_UP_RIGHT => ARROW_UP_RIGHT_REGULAR, ARROW_UP_RIGHT_FILL;
     COPY => COPY_REGULAR, COPY_FILL;
     CHECK => CHECK_REGULAR, CHECK_FILL;
@@ -220,6 +222,8 @@ mod tests {
             SUN,
             MOON,
             DESKTOP,
+            MOBILE,
+            WEB,
             ARROW_UP_RIGHT,
             COPY,
             CHECK,

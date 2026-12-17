@@ -500,3 +500,47 @@ fn background_refresh_reconciles_external_file_changes() {
         "background refresh reconciles the workspace folder"
     );
 }
+
+#[test]
+fn plugins_and_shipped_plugins_expose_platform_availability() {
+    use mobile_ffi::PluginPlatformSnapshot;
+    let app = TestApp::launch();
+    app.workspace("Garden");
+
+    let shipped = app.app.shipped_plugins();
+    let tasks = shipped.iter().find(|p| p.id == "tasks").expect("tasks");
+    assert_eq!(
+        tasks.platforms,
+        [
+            PluginPlatformSnapshot::Desktop,
+            PluginPlatformSnapshot::Mobile
+        ]
+    );
+    let dictation = shipped
+        .iter()
+        .find(|p| p.id == "dictation")
+        .expect("dictation");
+    assert_eq!(dictation.platforms, [PluginPlatformSnapshot::Desktop]);
+    let transcription = shipped
+        .iter()
+        .find(|p| p.id == "transcription")
+        .expect("transcription");
+    assert_eq!(transcription.platforms, [PluginPlatformSnapshot::Desktop]);
+
+    let Some(probe) = built_plugin("probe_plugin.wasm") else {
+        return;
+    };
+    let plugins = app.root.path().join("plugins");
+    write_plugin(&plugins, "probe", "probe_plugin.wasm", &["views"], &probe);
+    app.app
+        .set_shipped_plugins(plugins.to_string_lossy().into_owned());
+    let rows = app.app.plugins();
+    let probe_row = rows.iter().find(|p| p.id == "probe").expect("probe row");
+    assert_eq!(
+        probe_row.platforms,
+        [
+            PluginPlatformSnapshot::Desktop,
+            PluginPlatformSnapshot::Mobile
+        ]
+    );
+}

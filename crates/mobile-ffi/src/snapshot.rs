@@ -328,6 +328,17 @@ pub(crate) fn inbox(app: &App) -> InboxSnapshot {
     }
 }
 
+fn plugin_platforms(platforms: &[app_core::PluginPlatform]) -> Vec<PluginPlatformSnapshot> {
+    platforms
+        .iter()
+        .map(|platform| match platform {
+            app_core::PluginPlatform::Desktop => PluginPlatformSnapshot::Desktop,
+            app_core::PluginPlatform::Mobile => PluginPlatformSnapshot::Mobile,
+            app_core::PluginPlatform::Web => PluginPlatformSnapshot::Web,
+        })
+        .collect()
+}
+
 pub(crate) fn plugin_row(row: &PluginRow) -> PluginSnapshot {
     let lines = |lines: &[app_core::CapabilityLine]| {
         lines
@@ -343,6 +354,7 @@ pub(crate) fn plugin_row(row: &PluginRow) -> PluginSnapshot {
         name: row.name.clone(),
         version: row.version.clone(),
         folder: row.folder.clone(),
+        platforms: plugin_platforms(&row.platforms),
         installed: row.installed,
         shipped: row.shipped,
         enabled: row.enabled,
@@ -376,9 +388,14 @@ pub(crate) fn shipped_plugins(app: &App) -> Vec<ShippedPluginSnapshot> {
         .iter()
         .map(|(id, name)| {
             let row = rows.iter().find(|row| row.id == *id);
+            let platforms = row.map_or_else(
+                || app_core::shipped_plugin_platforms(id),
+                |row| row.platforms.as_slice(),
+            );
             ShippedPluginSnapshot {
                 id: (*id).to_owned(),
                 name: (*name).to_owned(),
+                platforms: plugin_platforms(platforms),
                 installed: row.is_some_and(|row| row.installed),
                 enabled: row.is_some_and(|row| row.enabled),
                 running: row.is_some_and(|row| row.running),
@@ -828,6 +845,9 @@ pub(crate) fn sync_screen(app: &App) -> SyncSnapshot {
             to_review: restore.to_review.clone(),
         }),
         can_set_up_again: screen.can_set_up_again,
+        can_delete_remote: screen.can_delete_remote,
+        deleted: screen.deleted,
+        deleting_synced_copy: screen.deleting_synced_copy,
         on_account: screen
             .on_account
             .iter()

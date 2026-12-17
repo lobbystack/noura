@@ -195,6 +195,7 @@ fn approving_installs_the_plugin_on_this_device_and_changes_no_workspace_file() 
             name: "Hello".into(),
             version: Some("0.1.0".into()),
             folder: Some(folder.path().to_str().unwrap().to_owned()),
+            platforms: vec![app_core::PluginPlatform::Desktop],
             approved: hello_capabilities(),
             revoked: Vec::new(),
             installed: true,
@@ -367,6 +368,7 @@ fn a_fresh_device_shows_the_plugin_enabled_but_not_installed_and_runs_none_of_it
             name: "hello".into(),
             version: None,
             folder: None,
+            platforms: Vec::new(),
             approved: Vec::new(),
             revoked: Vec::new(),
             installed: false,
@@ -1120,4 +1122,76 @@ fn settings_lists_a_plugins_section() {
     app.open_settings_at(settings_section::PLUGINS);
 
     assert_eq!(app.settings().unwrap().section, settings_section::PLUGINS);
+}
+
+#[test]
+fn shipped_plugin_platforms_match_workspace_manifests() {
+    let plugins_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins");
+    for (id, _) in app_core::SHIPPED_PLUGINS {
+        let toml_text = std::fs::read_to_string(plugins_dir.join(id).join("plugin.toml")).unwrap();
+        let expected: Vec<app_core::PluginPlatform> = toml_text
+            .lines()
+            .find(|line| line.starts_with("platforms ="))
+            .map(|line| {
+                let mut platforms = Vec::new();
+                if line.contains("\"desktop\"") {
+                    platforms.push(app_core::PluginPlatform::Desktop);
+                }
+                if line.contains("\"mobile\"") {
+                    platforms.push(app_core::PluginPlatform::Mobile);
+                }
+                if line.contains("\"web\"") {
+                    platforms.push(app_core::PluginPlatform::Web);
+                }
+                platforms
+            })
+            .unwrap();
+        assert_eq!(
+            app_core::shipped_plugin_platforms(id),
+            expected.as_slice(),
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn plugin_rows_expose_supported_platforms_for_installed_and_shipped_plugins() {
+    let Some(hello) = plugins::built("hello_plugin") else {
+        return;
+    };
+    let fixture = Fixture::new(&[]);
+    let folder = PluginFolder::new(
+        "id = \"multi\"\nname = \"Multi\"\nversion = \"0.1.0\"\n\
+         interface-version = \"0.1.0\"\nentry = \"plugin.wasm\"\n\
+         platforms = [\"web\", \"desktop\", \"mobile\"]\n",
+        "plugin.wasm",
+        &hello,
+    );
+    let mut app = fixture.app();
+    plugins::install(&mut app, folder.path());
+
+    // Enable a desktop-only shipped plugin in the workspace manifest without
+    // installing it locally, as when syncing a workspace to mobile.
+    let manifest_path = fixture.root.join(".noura/workspace.yaml");
+    let text = std::fs::read_to_string(&manifest_path).unwrap();
+    let updated = format!("{text}enabled_plugins:\n  - dictation\n");
+    std::fs::write(&manifest_path, updated).unwrap();
+    app.rescan();
+
+    let rows = app.plugins();
+    let multi = row(&rows, "multi");
+    assert_eq!(
+        multi.platforms,
+        [
+            app_core::PluginPlatform::Desktop,
+            app_core::PluginPlatform::Mobile,
+            app_core::PluginPlatform::Web,
+        ]
+    );
+    assert!(!multi.is_desktop_only());
+
+    let dictation = row(&rows, "dictation");
+    assert_eq!(dictation.name, "Dictation");
+    assert_eq!(dictation.platforms, [app_core::PluginPlatform::Desktop]);
+    assert!(dictation.is_desktop_only());
 }

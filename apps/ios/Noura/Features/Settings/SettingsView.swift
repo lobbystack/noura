@@ -218,6 +218,7 @@ struct SyncSettingsView: View {
     @State private var invitationLink = ""
     @State private var showingKitImporter = false
     @State private var kitImport: RecoveryKitImport?
+    @State private var showingDeleteSyncedCopy = false
     @FocusState private var serverFocused: Bool
 
     var body: some View {
@@ -263,6 +264,14 @@ struct SyncSettingsView: View {
             RecoverKitSheet(path: item.path) { secret in
                 await app.performAccount(.recover(path: item.path, secret: secret))
             }
+        }
+        .alert("Delete synced copy?", isPresented: $showingDeleteSyncedCopy) {
+            Button("Delete synced copy", role: .destructive) {
+                Task { await app.performSync(.deleteSyncedCopy) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes the workspace from Noura's servers and stops syncing it on every device. Files on your devices stay.")
         }
         .onAppear {
             if !serverLoaded {
@@ -1130,6 +1139,19 @@ struct SyncSettingsView: View {
                     .foregroundStyle(.red)
                     .accessibilityIdentifier("sync-last-error")
             }
+            if sync.deletingSyncedCopy {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Deleting synced copy…")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } else if sync.phase == .off && sync.deleted {
+                Text("Synced copy deleted.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("sync-deleted-label")
+            }
             syncControls(sync)
         } header: {
             Text("Workspace sync")
@@ -1344,6 +1366,30 @@ struct SyncSettingsView: View {
                 }
             }
         }
+
+        if canDeleteRemote(sync) {
+            Section("Synced copy") {
+                Button(role: .destructive) {
+                    showingDeleteSyncedCopy = true
+                } label: {
+                    Label("Delete synced copy", systemImage: "trash")
+                }
+                .disabled(sync.busy)
+                .accessibilityIdentifier("sync-delete-synced-copy-button")
+            }
+        }
+    }
+
+    private func canDeleteRemote(_ sync: SyncState) -> Bool {
+        guard sync.canDeleteRemote && !sync.deleted else { return false }
+        switch sync.phase {
+        case .off:
+            return true
+        case .on, .paused:
+            return sync.ended == nil
+        case .unavailable, .unreachable, .notConnected, .accountLost:
+            return false
+        }
     }
 
     @ViewBuilder
@@ -1355,9 +1401,12 @@ struct SyncSettingsView: View {
             Button {
                 Task { await app.performSync(.turnOn) }
             } label: {
-                Label("Turn on sync", systemImage: "arrow.triangle.2.circlepath")
+                Label(
+                    (sync.deleted || !sync.onAccount.isEmpty) ? "Start a new workspace" : "Turn on sync",
+                    systemImage: "arrow.triangle.2.circlepath"
+                )
             }
-            .disabled(app.account.signedIn == nil)
+            .disabled(app.account.signedIn == nil || sync.busy)
             .accessibilityIdentifier("sync-turn-on-button")
         case .on:
             HStack {
@@ -1512,7 +1561,7 @@ private struct PluginSettingsRow: View {
                         .foregroundStyle(Theme.tint(named: "orange"))
                         .lineLimit(2)
                 } else if plugin.availability == .desktopOnly {
-                    Text(plugin.summary)
+                    Text(plugin.summary.isEmpty ? "Desktop only" : "Desktop only · \(plugin.summary)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -1523,6 +1572,17 @@ private struct PluginSettingsRow: View {
                 }
             }
             Spacer(minLength: 8)
+            if !plugin.platforms.isEmpty {
+                HStack(spacing: 5) {
+                    ForEach(plugin.platforms, id: \.self) { platform in
+                        Image(systemName: platform.symbol)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Color.primary.opacity(0.65))
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(platformLabel)
+            }
             if !app.store.isDemo && plugin.availability == .available && plugin.installed {
                 if updating {
                     ProgressView().controlSize(.small)
@@ -1534,20 +1594,6 @@ private struct PluginSettingsRow: View {
                     .labelsHidden()
                     .accessibilityLabel("\(plugin.name) enabled")
                 }
-            } else {
-                HStack(spacing: 5) {
-                    ForEach(PluginPlatform.allCases, id: \.self) { platform in
-                        Image(systemName: platform.symbol)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(
-                                plugin.platforms.contains(platform)
-                                    ? Color.primary.opacity(0.7)
-                                    : Color.secondary.opacity(0.25)
-                            )
-                    }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(platformLabel)
             }
         }
         .accessibilityElement(children: .combine)

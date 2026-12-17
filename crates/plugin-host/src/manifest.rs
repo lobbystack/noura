@@ -75,10 +75,11 @@ pub struct ToolWord {
 pub const MAX_TOOL_WORD_CHARS: usize = 60;
 
 /// Where a plugin runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Platform {
     Desktop,
     Mobile,
+    Web,
 }
 
 impl Platform {
@@ -254,6 +255,14 @@ impl Capability {
             Self::Notifications => "notifications",
             Self::Events { .. } => "events",
         }
+    }
+
+    /// Whether this capability is only available on desktop platforms.
+    pub fn is_desktop_only(&self) -> bool {
+        matches!(
+            self,
+            Self::GlobalShortcuts { .. } | Self::Paste | Self::MenuBarItems
+        )
     }
 
     /// What approving it lets the plugin do, in plain words.
@@ -658,6 +667,10 @@ struct RawCapability {
 
 impl RawManifest {
     fn check(self, text: &str) -> Result<PluginManifest, InstallError> {
+        self.check_for(text, Platform::current())
+    }
+
+    fn check_for(self, text: &str, current: Platform) -> Result<PluginManifest, InstallError> {
         let invalid = |span: Range<usize>, message: String| {
             located(InstallErrorCode::InvalidManifest, text, Some(span), message)
         };
@@ -735,12 +748,21 @@ impl RawManifest {
                 ),
             ));
         }
-        let platforms = platforms(&self.platforms, text)?;
+        let platforms = platforms(&self.platforms, text, current)?;
         let mut capabilities = Vec::with_capacity(self.capabilities.len());
         let mut tool_words = BTreeMap::new();
         for raw in self.capabilities {
             let span = raw.name.span();
             let capability = raw.check(text)?;
+            if !platforms.contains(&Platform::Desktop) && capability.is_desktop_only() {
+                return Err(invalid(
+                    span,
+                    format!(
+                        "The {} capability is only available on desktop.",
+                        capability.name()
+                    ),
+                ));
+            }
             if capabilities
                 .iter()
                 .any(|known: &Capability| known.name() == capability.name())
@@ -1098,12 +1120,14 @@ fn values(
 fn platforms(
     list: &Spanned<Vec<Spanned<String>>>,
     text: &str,
+    current: Platform,
 ) -> Result<Vec<Platform>, InstallError> {
     let mut platforms = Vec::new();
     for platform in list.get_ref() {
         let known = match platform.get_ref().as_str() {
             "desktop" => Platform::Desktop,
             "mobile" => Platform::Mobile,
+            "web" => Platform::Web,
             other => {
                 return Err(located(
                     InstallErrorCode::InvalidManifest,
@@ -1117,7 +1141,6 @@ fn platforms(
             platforms.push(known);
         }
     }
-    let current = Platform::current();
     if !platforms.contains(&current) {
         let (code, message) = match current {
             Platform::Desktop => (
@@ -1127,6 +1150,10 @@ fn platforms(
             Platform::Mobile => (
                 InstallErrorCode::MobileNotSupported,
                 "This plugin doesn't list mobile among its platforms, so it can't run here.",
+            ),
+            Platform::Web => (
+                InstallErrorCode::InvalidManifest,
+                "This plugin doesn't list web among its platforms, so it can't run here.",
             ),
         };
         return Err(located(code, text, Some(list.span()), message.to_owned()));
@@ -1355,4 +1382,46 @@ pub fn keys_from_label(text: &str) -> Option<String> {
     keys.push(key);
     let keys = keys.join("+");
     valid_keys(&keys).then_some(keys)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_for(text: &str, platform: Platform) -> Result<PluginManifest, InstallError> {
+        let raw: RawManifest = toml::from_str(text).expect("valid TOML");
+        raw.check_for(text, platform)
+    }
+
+    #[test]
+    fn mobile_only_manifest_rejects_desktop_only_capabilities_but_dual_platform_allows_them() {
+        let mobile_only = "\
+id = \"shortcut-only\"
+name = \"Shortcut only\"
+version = \"0.1.0\"
+interface-version = \"0.1.0\"
+entry = \"plugin.wasm\"
+platforms = [\"mobile\"]
+
+[[capabilities]]
+name = \"paste\"
+";
+        let err = parse_for(mobile_only, Platform::Mobile).unwrap_err();
+        assert_eq!(err.code, InstallErrorCode::InvalidManifest);
+        assert!(err.message.contains("desktop"), "{}", err.message);
+
+        let dual = "\
+id = \"shortcut-both\"
+name = \"Shortcut both\"
+version = \"0.1.0\"
+interface-version = \"0.1.0\"
+entry = \"plugin.wasm\"
+platforms = [\"desktop\", \"mobile\"]
+
+[[capabilities]]
+name = \"paste\"
+";
+        let manifest = parse_for(dual, Platform::Mobile).unwrap();
+        assert_eq!(manifest.platforms, [Platform::Desktop, Platform::Mobile]);
+    }
 }

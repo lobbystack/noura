@@ -446,3 +446,123 @@ fn a_plugin_rows_text_gives_way_before_its_chevron_in_a_narrow_window() {
         }
     }
 }
+
+#[test]
+fn settings_plugins_renders_platform_badges_and_accessible_labels() {
+    let Some(hello) = plugins::built("hello_plugin") else {
+        return;
+    };
+    let mut opened = opened(|app_data, parent| {
+        let desktop_folder = plugins::folder(parent, HELLO_MANIFEST, "hello_plugin.wasm", &hello);
+        install_and_enable(app_data, &desktop_folder, "hello");
+
+        let multi_manifest = "id = \"multi\"\nname = \"Multi\"\nversion = \"0.1.0\"\n\
+                              interface-version = \"0.1.0\"\nentry = \"multi.wasm\"\n\
+                              platforms = [\"desktop\", \"mobile\", \"web\"]\n";
+        let multi_dir = parent.join("multi");
+        std::fs::create_dir_all(&multi_dir).unwrap();
+        std::fs::write(multi_dir.join("plugin.toml"), multi_manifest).unwrap();
+        std::fs::write(multi_dir.join("multi.wasm"), &hello).unwrap();
+        install_and_enable(app_data, &multi_dir, "multi");
+    });
+    let harness = &mut opened.harness;
+    open_plugins_page(harness);
+
+    let settings = dialog(harness, "Settings");
+    let row_for = |button_label: &str| {
+        settings
+            .query_all(egui_kittest::kittest::By::new().role(Role::ListItem))
+            .find(|item| {
+                item.query_by_role_and_label(Role::Button, button_label)
+                    .is_some()
+            })
+            .unwrap_or_else(|| panic!("missing plugin row for {button_label}"))
+    };
+
+    for button in [
+        "Hello settings",
+        "Dictation settings",
+        "Transcription settings",
+    ] {
+        let badges = row_for(button).get_by_role_and_label(Role::Group, "Desktop only");
+        assert!(
+            badges
+                .query_by_role_and_label(Role::Image, "Desktop")
+                .is_some()
+        );
+        assert!(
+            badges
+                .query_by_role_and_label(Role::Image, "Mobile")
+                .is_none()
+        );
+    }
+
+    for button in ["Tasks settings", "Projects settings", "Calendar settings"] {
+        let badges =
+            row_for(button).get_by_role_and_label(Role::Group, "Available on Desktop, Mobile");
+        for label in ["Desktop", "Mobile"] {
+            assert!(
+                badges.query_by_role_and_label(Role::Image, label).is_some(),
+                "missing {label} badge on {button}"
+            );
+        }
+        assert!(badges.query_by_role_and_label(Role::Image, "Web").is_none());
+    }
+
+    let multi_badges = row_for("Multi settings")
+        .get_by_role_and_label(Role::Group, "Available on Desktop, Mobile, Web");
+    for label in ["Desktop", "Mobile", "Web"] {
+        assert!(
+            multi_badges
+                .query_by_role_and_label(Role::Image, label)
+                .is_some(),
+            "missing {label} platform badge"
+        );
+    }
+
+    // Open Multi's details page and verify its header platform badges read cleanly.
+    dialog(harness, "Settings")
+        .get_by_role_and_label(Role::Button, "Multi settings")
+        .scroll_to_me();
+    harness.run();
+    dialog(harness, "Settings")
+        .get_by_role_and_label(Role::Button, "Multi settings")
+        .click();
+    harness.run();
+    let details_badges = dialog(harness, "Settings")
+        .get_by_role_and_label(Role::Group, "Available on Desktop, Mobile, Web");
+    for label in ["Desktop", "Mobile", "Web"] {
+        assert!(
+            details_badges
+                .query_by_role_and_label(Role::Image, label)
+                .is_some(),
+            "missing {label} badge in details"
+        );
+    }
+
+    // Return to the list and open Hello's details page to verify Desktop only.
+    dialog(harness, "Settings")
+        .get_by_role_and_label(Role::Button, "Back to plugins")
+        .click();
+    harness.run();
+    dialog(harness, "Settings")
+        .get_by_role_and_label(Role::Button, "Hello settings")
+        .scroll_to_me();
+    harness.run();
+    dialog(harness, "Settings")
+        .get_by_role_and_label(Role::Button, "Hello settings")
+        .click();
+    harness.run();
+    let hello_details_badges =
+        dialog(harness, "Settings").get_by_role_and_label(Role::Group, "Desktop only");
+    assert!(
+        hello_details_badges
+            .query_by_role_and_label(Role::Image, "Desktop")
+            .is_some()
+    );
+    assert!(
+        labels(&hello_details_badges)
+            .iter()
+            .any(|label| label == "Desktop only")
+    );
+}
