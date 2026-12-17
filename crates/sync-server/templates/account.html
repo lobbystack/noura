@@ -2,33 +2,96 @@
 {% block lang %}{{ lang }}{% endblock %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
+<div class="account-shell">
+<aside class="account-nav">
+<div class="nav-brand">
+<svg class="brand-mark" viewBox="29 29 199 199" width="22" height="22" aria-hidden="true"><defs><linearGradient id="noura-nav-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b70fa"/><stop offset=".55" stop-color="#b9a3fb"/><stop offset="1" stop-color="#e2d3fc"/></linearGradient></defs><path fill="url(#noura-nav-g)" transform="translate(0 256) scale(.1 -.1)" d="M758 1986 c-87 -24 -166 -96 -205 -186 -47 -111 -211 -829 -220 -965 -12 -175 60 -267 207 -267 136 0 232 90 310 292 183 473 285 630 410 630 83 0 98 -53 93 -315 -6 -227 5 -295 59 -397 147 -277 560 -278 748 -3 82 120 92 279 16 266 -4 -1 -14 3 -21 9 -24 20 -73 -2 -145 -66 -107 -94 -174 -97 -225 -10 -38 66 -44 110 -46 316 -2 290 -34 415 -130 511 -139 139 -352 111 -545 -73 -45 -43 -84 -78 -87 -78 -3 0 2 26 10 58 52 200 -52 328 -229 278z"/></svg>
+<span>Noura</span>
+</div>
+<nav class="nav-links" aria-label="{{ title }}">
+<a class="nav-link" href="#profile">{{ account_nav_label }}</a>
+{% if billing %}<a class="nav-link" href="#billing">{{ billing_nav_label }}</a>{% endif %}
+</nav>
+<hr class="nav-divider">
+<div class="nav-footer">
+<a class="nav-site" href="https://noura.app">{{ back_to_site_label }}</a>
+<form class="nav-signout" method="post" action="/account/sign-out">
+<button type="submit" class="nav-action">{{ sign_out }}</button>
+</form>
+<a class="nav-lang" href="/account/language?to={{ switch_to }}&amp;back=/account" lang="{{ switch_to }}">{{ switch_label }}</a>
+</div>
+</aside>
+<div class="account-main">
+<section class="settings-section" id="profile">
 <h1>{{ title }}</h1>
-<p>{{ signed_in }}</p>
-<p data-passkey-count="{{ passkeys }}">{{ passkeys_line }}</p>
-<form data-passkey="add">
-<button type="button" data-passkey-start hidden>{{ add_passkey }}</button>
+<div class="setting-list">
+<div class="setting-row">
+<div class="setting-info">
+<div class="setting-name">{{ email_label }}</div>
+<div class="setting-desc">{{ email }}</div>
+</div>
+</div>
+<div class="setting-row">
+<div class="setting-info">
+<div class="setting-name">{{ passkeys_label }}</div>
+<p class="setting-desc" data-passkey-count="{{ passkeys }}">{{ passkeys_line }}</p>
+</div>
+<div class="setting-control">
+<form class="inline-form" data-passkey="add">
+<button type="button" class="secondary" data-passkey-start hidden>{{ add_passkey }}</button>
 <p class="status" data-status role="status"></p>
 </form>
+</div>
+</div>
+<div class="setting-row">
+<div class="setting-info">
+<div class="setting-name">{{ devices_label }}</div>
+<div class="setting-desc">{{ devices_desc }}</div>
+</div>
+<div class="setting-control">
+<a class="button secondary" href="/device">{{ device_link }}</a>
+</div>
+</div>
+{% if !support_email.is_empty() %}
+<div class="setting-row">
+<div class="setting-info">
+<div class="setting-name">{{ support_label }}</div>
+<div class="setting-desc">{{ support_email }}</div>
+</div>
+<div class="setting-control">
+<a class="button secondary" href="mailto:{{ support_email }}">{{ email_us_label }}</a>
+</div>
+</div>
+{% endif %}
+</div>
+</section>
 {% if billing %}
-<section class="plan">
+<section class="plan settings-section" id="billing">
 <h2>{{ plan_heading }}</h2>
-<p data-plan="{{ plan_id }}">{{ plan_name }}</p>
-<p>{{ usage }}</p>
-{% if !notice.is_empty() %}<p>{{ notice }}</p>{% endif %}
-{% if !over_plan.is_empty() %}<p>{{ over_plan }}</p>{% endif %}
-<div class="actions">
+<div class="plan-card">
+<div class="plan-summary">
+<span class="plan-badge" data-plan="{{ plan_id }}">{{ plan_name }}</span>
+<span class="plan-usage">{{ usage }}</span>
+</div>
+{% if !notice.is_empty() %}<p class="plan-callout">{{ notice }}</p>{% endif %}
+{% if !over_plan.is_empty() %}<p class="plan-callout">{{ over_plan }}</p>{% endif %}
+</div>
+{% if !offers.is_empty() %}
+<div class="plan-offers">
 {% for offer in offers %}<a class="button" href="/account/upgrade?plan={{ offer.0 }}">{{ offer.1 }}</a>
-{% endfor %}{% if manage %}<a class="button secondary" href="/account/billing">{{ manage_label }}</a>{% endif %}
+{% endfor %}
+</div>
+{% endif %}
+{% if manage || cancel || refund || withdraw %}
+<div class="plan-actions">
+{% if manage %}<a class="button secondary" href="/account/billing">{{ manage_label }}</a>{% endif %}
 {% if cancel %}<a class="button secondary" href="/account/cancel">{{ cancel_label }}</a>{% endif %}
 {% if refund %}<a class="button secondary" href="/account/refund">{{ refund_label }}</a>{% endif %}
 {% if withdraw %}<a class="button secondary" href="/account/withdraw">{{ withdraw_label }}</a>{% endif %}
 </div>
-<p class="aside">{{ contact }}</p>
+{% endif %}
 </section>
 {% endif %}
-<p><a href="/device">{{ device_link }}</a></p>
-<form method="post" action="/account/sign-out">
-<button type="submit" class="secondary">{{ sign_out }}</button>
-</form>
-<p class="aside"><a href="/account/language?to={{ switch_to }}&amp;back=/account" lang="{{ switch_to }}">{{ switch_label }}</a></p>
+</div>
+</div>
 {% endblock %}

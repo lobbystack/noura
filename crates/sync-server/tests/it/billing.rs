@@ -640,9 +640,10 @@ async fn an_upgrade_signs_in_then_opens_a_polar_checkout() {
     assert!(text.contains("/account/upgrade?plan=plus_year"));
     assert!(!text.contains("plus_100gb"));
     assert!(!text.contains("Manage billing"));
+    assert!(text.contains("billing@example.com"), "the support email");
     assert!(
-        text.contains("Example Inc., 1 Example Street"),
-        "the merchant's contact"
+        !text.contains("1 Example Street"),
+        "street address must not appear on /account"
     );
 
     // French, from the browser or from the switch.
