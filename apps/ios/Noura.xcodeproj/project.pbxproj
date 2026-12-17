@@ -12,9 +12,11 @@
 		2856E41427FE0569171CA9DD /* KernelPlugins in Resources */ = {isa = PBXBuildFile; fileRef = 04BAB9DC98572F335DF904D7 /* KernelPlugins */; };
 		29D9865B0726F454505CB00D /* FFINouraStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE65232EA4A730E9B02BC592 /* FFINouraStore.swift */; };
 		345C902BA0DD9411907D91C7 /* EditorHostView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7525C5A95A8324D32C974003 /* EditorHostView.swift */; };
+		36743B9B7CB9FFA9DC4472A6 /* MetalEditorHostTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4E687D908551DFBB5FF414B /* MetalEditorHostTests.swift */; };
 		41D6963917156F13E0332E09 /* DemoNouraStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 501932C85BFE01BC2C8C61BE /* DemoNouraStoreTests.swift */; };
 		42793E850D3E7D7B0C43EA87 /* FFINouraStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD8870B6E48B7E9532E83320 /* FFINouraStoreTests.swift */; };
 		4295828FF2065CE6C0FC33B8 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF4B662B2521897842E3FCCF /* Theme.swift */; };
+		42A30947F10706E7CB45326F /* MetalEditorHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7211ED074EE7808639255247 /* MetalEditorHost.swift */; };
 		52FDF1298154A8A1D7825D82 /* AuthSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A223C2A43B5ACD522B094CFB /* AuthSession.swift */; };
 		5B4871466A60BDB2715D5A95 /* MembersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB6B8E6D1923254C34EB4714 /* MembersView.swift */; };
 		62B4F8BF5548C33BC93EC47A /* NouraStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 476D504535EBB33C55F9553C /* NouraStore.swift */; };
@@ -87,6 +89,7 @@
 		6014E4F0D7A440FFAC366A79 /* TasksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksView.swift; sourceTree = "<group>"; };
 		6766BD4E0E18E184BC8E1F0E /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		6E4BB1FDBFE32769EA38CB71 /* MobileFFI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MobileFFI.swift; path = MobileFFI/MobileFFI.swift; sourceTree = "<group>"; };
+		7211ED074EE7808639255247 /* MetalEditorHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalEditorHost.swift; sourceTree = "<group>"; };
 		7359C0A95F26267A1C7694EF /* DemoNouraStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoNouraStore.swift; sourceTree = "<group>"; };
 		7525C5A95A8324D32C974003 /* EditorHostView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorHostView.swift; sourceTree = "<group>"; };
 		A15B1BDE0E9E1E0B3E645BB4 /* PluginViewRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginViewRenderer.swift; sourceTree = "<group>"; };
@@ -100,6 +103,7 @@
 		CE5BCD92E5ADA0F119ABF7D9 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		CF023908497BA850DF0DFC85 /* KernelFlowUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KernelFlowUITests.swift; sourceTree = "<group>"; };
 		D2B024B117E6BF3BE8FD3930 /* NouraTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = NouraTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		D4E687D908551DFBB5FF414B /* MetalEditorHostTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalEditorHostTests.swift; sourceTree = "<group>"; };
 		D93DC3F781E12BEF1C404FC4 /* DemoSeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoSeed.swift; sourceTree = "<group>"; };
 		D9683FA9B6A3C25B1B94F8BF /* Noura.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Noura.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E7F962FC7EC5B132FC3897C2 /* PluginViewHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginViewHost.swift; sourceTree = "<group>"; };
@@ -236,6 +240,7 @@
 			children = (
 				501932C85BFE01BC2C8C61BE /* DemoNouraStoreTests.swift */,
 				BD8870B6E48B7E9532E83320 /* FFINouraStoreTests.swift */,
+				D4E687D908551DFBB5FF414B /* MetalEditorHostTests.swift */,
 			);
 			path = NouraTests;
 			sourceTree = "<group>";
@@ -283,6 +288,7 @@
 			isa = PBXGroup;
 			children = (
 				7525C5A95A8324D32C974003 /* EditorHostView.swift */,
+				7211ED074EE7808639255247 /* MetalEditorHost.swift */,
 				4C9751BAEB52761A10A98E86 /* RustEditorHost.swift */,
 			);
 			path = EditorHost;
@@ -481,6 +487,7 @@
 				BEA3E67AC179B9A1F775B1E2 /* MarkdownEditorController.swift in Sources */,
 				C4D16385BA799A85B604D39E /* MarkdownTextView.swift in Sources */,
 				5B4871466A60BDB2715D5A95 /* MembersView.swift in Sources */,
+				42A30947F10706E7CB45326F /* MetalEditorHost.swift in Sources */,
 				D0518CD638ABD5BB27FE47EE /* MobileFFI.swift in Sources */,
 				13CF6CF1FE2C6F84764ABE36 /* Models.swift in Sources */,
 				6C090D07CFF9FE17328DC7A9 /* NoteEditorView.swift in Sources */,
@@ -515,6 +522,7 @@
 			files = (
 				41D6963917156F13E0332E09 /* DemoNouraStoreTests.swift in Sources */,
 				42793E850D3E7D7B0C43EA87 /* FFINouraStoreTests.swift in Sources */,
+				36743B9B7CB9FFA9DC4472A6 /* MetalEditorHostTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -541,6 +541,22 @@ fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterFloat: FfiConverterPrimitive {
+    typealias FfiType = Float
+    typealias SwiftType = Float
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Float {
+        return try lift(readFloat(&buf))
+    }
+
+    public static func write(_ value: Float, into buf: inout [UInt8]) {
+        writeFloat(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterBool : FfiConverter {
     typealias FfiType = Int8
     typealias SwiftType = Bool
@@ -2682,6 +2698,682 @@ public func FfiConverterTypeMobileApp_lift(_ handle: UInt64) throws -> MobileApp
 #endif
 @Sendable public func FfiConverterTypeMobileApp_lower(_ value: MobileApp) -> UInt64 {
     return FfiConverterTypeMobileApp.lower(value)
+}
+
+
+
+
+
+
+/**
+ * Hosts `editor-egui` on an iOS `CAMetalLayer` via `wgpu` + `egui-wgpu` and
+ * bridges UIKit touch and `UITextInput` events.
+ */
+public protocol MobileEditorSurfaceProtocol: AnyObject, Sendable {
+    
+    /**
+     * Merges an external/disk/collab version of the note into the live buffer.
+     */
+    func applyExternalText(text: String)  -> Bool
+    
+    func applyFormat(format: EditorFormatKind) 
+    
+    /**
+     * Attaches a `CAMetalLayer` pointer to `wgpu` Metal and `egui_wgpu`.
+     *
+     * Returns `Ok(true)` if Metal initialized, or `Ok(false)` when Metal is
+     * unavailable (e.g. headless CI) so the host can fall back cleanly.
+     *
+     * # Safety contract for `metal_layer_ptr`
+     *
+     * `metal_layer_ptr` must be `0` (returns `InvalidInput`) or a valid,
+     * non-null Objective-C `CAMetalLayer *` retained by the caller until
+     * [`Self::detach`] returns or this object is dropped.
+     */
+    func attachMetalLayer(metalLayerPtr: UInt64, widthPt: Float, heightPt: Float, scale: Float) throws  -> Bool
+    
+    func caretRectUtf16(utf16Offset: UInt32)  -> EditorRect
+    
+    func closestPositionUtf16(x: Float, y: Float)  -> UInt32
+    
+    func deleteBackward() 
+    
+    /**
+     * Tears down the `wgpu` Metal surface and renderer before the caller
+     * releases its `CAMetalLayer`.
+     */
+    func detach() 
+    
+    func hasText()  -> Bool
+    
+    func insertNewline(shift: Bool) 
+    
+    func insertText(text: String) 
+    
+    /**
+     * Returns whether a Metal `wgpu` surface is currently attached.
+     */
+    func isMetalAttached()  -> Bool
+    
+    func keyEvent(keyName: String, modifiers: EditorKeyModifiers)  -> Bool
+    
+    func markedRangeUtf16()  -> EditorTextRange?
+    
+    func moveLinesUtf16(utf16Offset: UInt32, lines: UInt32, backwards: Bool)  -> UInt32
+    
+    func pasteText(text: String) 
+    
+    func redo() 
+    
+    /**
+     * Runs one `editor-egui` frame and, when Metal is attached, draws and
+     * presents it to the `CAMetalLayer`.
+     */
+    func renderFrame()  -> EditorFrameResult
+    
+    func replaceUtf16Range(start: UInt32, end: UInt32, text: String) 
+    
+    /**
+     * Updates the surface size in points and display scale factor.
+     */
+    func resize(widthPt: Float, heightPt: Float, scale: Float) 
+    
+    /**
+     * Forwards a wheel/trackpad scroll delta in points.
+     */
+    func scrollDelta(dx: Float, dy: Float) 
+    
+    func selectedRangeUtf16()  -> EditorSelectionState
+    
+    func selectionRectsUtf16(start: UInt32, end: UInt32)  -> [EditorRect]
+    
+    func setDarkMode(darkMode: Bool) 
+    
+    func setFocused(focused: Bool) 
+    
+    func setMarkedText(markedText: String, selectedStartUtf16: UInt32, selectedLengthUtf16: UInt32) 
+    
+    func setReadonly(readonly: Bool) 
+    
+    func setSelectedRangeUtf16(anchor: UInt32, caret: UInt32, reveal: Bool) 
+    
+    /**
+     * Replaces the buffer text when `text` differs from the current contents.
+     * Returns `true` when the text actually changed.
+     */
+    func setText(text: String)  -> Bool
+    
+    func setTextSize(points: Float) 
+    
+    /**
+     * Exact note text in UTF-8. Unchanged notes remain byte-for-byte identical.
+     */
+    func text()  -> String
+    
+    func textInUtf16Range(start: UInt32, end: UInt32)  -> String
+    
+    func textSize()  -> Float
+    
+    /**
+     * Forwards a UIKit touch (and matching primary pointer events for egui
+     * widgets/scrolling).
+     */
+    func touchEvent(touchId: UInt64, phase: EditorTouchPhase, x: Float, y: Float, isPrimary: Bool) 
+    
+    /**
+     * Returns whether `(x, y)` hits an interactive Markdown element.
+     */
+    func touchesInteractiveElement(x: Float, y: Float)  -> Bool
+    
+    func undo() 
+    
+    func unmarkText() 
+    
+    func utf16Length()  -> UInt32
+    
+    /**
+     * Returns whether `editor-egui` owns the touch at `(x, y)` (checkbox,
+     * link, scrollbar, momentum scroll in flight, or armed list reorder).
+     */
+    func willConsumeTouch(x: Float, y: Float)  -> Bool
+    
+}
+/**
+ * Hosts `editor-egui` on an iOS `CAMetalLayer` via `wgpu` + `egui-wgpu` and
+ * bridges UIKit touch and `UITextInput` events.
+ */
+open class MobileEditorSurface: MobileEditorSurfaceProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_mobile_ffi_fn_clone_mobileeditorsurface(self.handle, $0) }
+    }
+    /**
+     * Creates an editor surface for a note. Metal is not initialized until
+     * [`Self::attach_metal_layer`] is called, so text and layout queries work
+     * even in headless tests or before the view enters a window.
+     */
+public convenience init(config: EditorSurfaceConfig) {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_constructor_mobileeditorsurface_new(
+        FfiConverterTypeEditorSurfaceConfig_lower(config),uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_mobile_ffi_fn_free_mobileeditorsurface(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * Merges an external/disk/collab version of the note into the live buffer.
+     */
+open func applyExternalText(text: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_apply_external_text(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+    
+open func applyFormat(format: EditorFormatKind)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_apply_format(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeEditorFormatKind_lower(format),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Attaches a `CAMetalLayer` pointer to `wgpu` Metal and `egui_wgpu`.
+     *
+     * Returns `Ok(true)` if Metal initialized, or `Ok(false)` when Metal is
+     * unavailable (e.g. headless CI) so the host can fall back cleanly.
+     *
+     * # Safety contract for `metal_layer_ptr`
+     *
+     * `metal_layer_ptr` must be `0` (returns `InvalidInput`) or a valid,
+     * non-null Objective-C `CAMetalLayer *` retained by the caller until
+     * [`Self::detach`] returns or this object is dropped.
+     */
+open func attachMetalLayer(metalLayerPtr: UInt64, widthPt: Float, heightPt: Float, scale: Float)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_attach_metal_layer(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(metalLayerPtr),
+        FfiConverterFloat.lower(widthPt),
+        FfiConverterFloat.lower(heightPt),
+        FfiConverterFloat.lower(scale),uniffiCallStatus
+    )
+})
+}
+    
+open func caretRectUtf16(utf16Offset: UInt32) -> EditorRect  {
+    return try!  FfiConverterTypeEditorRect_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_caret_rect_utf16(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(utf16Offset),uniffiCallStatus
+    )
+})
+}
+    
+open func closestPositionUtf16(x: Float, y: Float) -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_closest_position_utf16(
+            self.uniffiCloneHandle(),
+        FfiConverterFloat.lower(x),
+        FfiConverterFloat.lower(y),uniffiCallStatus
+    )
+})
+}
+    
+open func deleteBackward()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_delete_backward(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Tears down the `wgpu` Metal surface and renderer before the caller
+     * releases its `CAMetalLayer`.
+     */
+open func detach()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_detach(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+open func hasText() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_has_text(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func insertNewline(shift: Bool)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_insert_newline(
+            self.uniffiCloneHandle(),
+        FfiConverterBool.lower(shift),uniffiCallStatus
+    )
+}
+}
+    
+open func insertText(text: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_insert_text(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Returns whether a Metal `wgpu` surface is currently attached.
+     */
+open func isMetalAttached() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_is_metal_attached(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func keyEvent(keyName: String, modifiers: EditorKeyModifiers) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_key_event(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(keyName),
+        FfiConverterTypeEditorKeyModifiers_lower(modifiers),uniffiCallStatus
+    )
+})
+}
+    
+open func markedRangeUtf16() -> EditorTextRange?  {
+    return try!  FfiConverterOptionTypeEditorTextRange.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_marked_range_utf16(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func moveLinesUtf16(utf16Offset: UInt32, lines: UInt32, backwards: Bool) -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_move_lines_utf16(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(utf16Offset),
+        FfiConverterUInt32.lower(lines),
+        FfiConverterBool.lower(backwards),uniffiCallStatus
+    )
+})
+}
+    
+open func pasteText(text: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_paste_text(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+}
+}
+    
+open func redo()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_redo(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Runs one `editor-egui` frame and, when Metal is attached, draws and
+     * presents it to the `CAMetalLayer`.
+     */
+open func renderFrame() -> EditorFrameResult  {
+    return try!  FfiConverterTypeEditorFrameResult_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_render_frame(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func replaceUtf16Range(start: UInt32, end: UInt32, text: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_replace_utf16_range(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(start),
+        FfiConverterUInt32.lower(end),
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Updates the surface size in points and display scale factor.
+     */
+open func resize(widthPt: Float, heightPt: Float, scale: Float)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_resize(
+            self.uniffiCloneHandle(),
+        FfiConverterFloat.lower(widthPt),
+        FfiConverterFloat.lower(heightPt),
+        FfiConverterFloat.lower(scale),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Forwards a wheel/trackpad scroll delta in points.
+     */
+open func scrollDelta(dx: Float, dy: Float)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_scroll_delta(
+            self.uniffiCloneHandle(),
+        FfiConverterFloat.lower(dx),
+        FfiConverterFloat.lower(dy),uniffiCallStatus
+    )
+}
+}
+    
+open func selectedRangeUtf16() -> EditorSelectionState  {
+    return try!  FfiConverterTypeEditorSelectionState_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_selected_range_utf16(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func selectionRectsUtf16(start: UInt32, end: UInt32) -> [EditorRect]  {
+    return try!  FfiConverterSequenceTypeEditorRect.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_selection_rects_utf16(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(start),
+        FfiConverterUInt32.lower(end),uniffiCallStatus
+    )
+})
+}
+    
+open func setDarkMode(darkMode: Bool)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_set_dark_mode(
+            self.uniffiCloneHandle(),
+        FfiConverterBool.lower(darkMode),uniffiCallStatus
+    )
+}
+}
+    
+open func setFocused(focused: Bool)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_set_focused(
+            self.uniffiCloneHandle(),
+        FfiConverterBool.lower(focused),uniffiCallStatus
+    )
+}
+}
+    
+open func setMarkedText(markedText: String, selectedStartUtf16: UInt32, selectedLengthUtf16: UInt32)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_set_marked_text(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(markedText),
+        FfiConverterUInt32.lower(selectedStartUtf16),
+        FfiConverterUInt32.lower(selectedLengthUtf16),uniffiCallStatus
+    )
+}
+}
+    
+open func setReadonly(readonly: Bool)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_set_readonly(
+            self.uniffiCloneHandle(),
+        FfiConverterBool.lower(readonly),uniffiCallStatus
+    )
+}
+}
+    
+open func setSelectedRangeUtf16(anchor: UInt32, caret: UInt32, reveal: Bool)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_set_selected_range_utf16(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(anchor),
+        FfiConverterUInt32.lower(caret),
+        FfiConverterBool.lower(reveal),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Replaces the buffer text when `text` differs from the current contents.
+     * Returns `true` when the text actually changed.
+     */
+open func setText(text: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_set_text(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+    
+open func setTextSize(points: Float)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_set_text_size(
+            self.uniffiCloneHandle(),
+        FfiConverterFloat.lower(points),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Exact note text in UTF-8. Unchanged notes remain byte-for-byte identical.
+     */
+open func text() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_text(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func textInUtf16Range(start: UInt32, end: UInt32) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_text_in_utf16_range(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(start),
+        FfiConverterUInt32.lower(end),uniffiCallStatus
+    )
+})
+}
+    
+open func textSize() -> Float  {
+    return try!  FfiConverterFloat.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_text_size(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Forwards a UIKit touch (and matching primary pointer events for egui
+     * widgets/scrolling).
+     */
+open func touchEvent(touchId: UInt64, phase: EditorTouchPhase, x: Float, y: Float, isPrimary: Bool)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_touch_event(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(touchId),
+        FfiConverterTypeEditorTouchPhase_lower(phase),
+        FfiConverterFloat.lower(x),
+        FfiConverterFloat.lower(y),
+        FfiConverterBool.lower(isPrimary),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Returns whether `(x, y)` hits an interactive Markdown element.
+     */
+open func touchesInteractiveElement(x: Float, y: Float) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_touches_interactive_element(
+            self.uniffiCloneHandle(),
+        FfiConverterFloat.lower(x),
+        FfiConverterFloat.lower(y),uniffiCallStatus
+    )
+})
+}
+    
+open func undo()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_undo(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+open func unmarkText()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_unmark_text(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+open func utf16Length() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_utf16_length(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Returns whether `editor-egui` owns the touch at `(x, y)` (checkbox,
+     * link, scrollbar, momentum scroll in flight, or armed list reorder).
+     */
+open func willConsumeTouch(x: Float, y: Float) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileeditorsurface_will_consume_touch(
+            self.uniffiCloneHandle(),
+        FfiConverterFloat.lower(x),
+        FfiConverterFloat.lower(y),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMobileEditorSurface: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = MobileEditorSurface
+
+    public static func lift(_ handle: UInt64) throws -> MobileEditorSurface {
+        return MobileEditorSurface(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: MobileEditorSurface) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MobileEditorSurface {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: MobileEditorSurface, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMobileEditorSurface_lift(_ handle: UInt64) throws -> MobileEditorSurface {
+    return try FfiConverterTypeMobileEditorSurface.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMobileEditorSurface_lower(_ value: MobileEditorSurface) -> UInt64 {
+    return FfiConverterTypeMobileEditorSurface.lower(value)
 }
 
 
@@ -5086,6 +5778,467 @@ public func FfiConverterTypeDeleteOutcome_lift(_ buf: RustBuffer) throws -> Dele
 #endif
 @Sendable public func FfiConverterTypeDeleteOutcome_lower(_ value: DeleteOutcome) -> RustBuffer {
     return FfiConverterTypeDeleteOutcome.lower(value)
+}
+
+
+/**
+ * Summary returned after rendering or stepping one editor frame.
+ */
+public struct EditorFrameResult: Equatable, Hashable {
+    public var rendered: Bool
+    public var textUpdated: Bool
+    public var selectionUpdated: Bool
+    public var scrollUpdated: Bool
+    public var needsRepaint: Bool
+    public var selection: EditorSelectionState
+    public var marked: EditorTextRange?
+    public var openedLinks: [EditorOpenedLink]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(rendered: Bool, textUpdated: Bool, selectionUpdated: Bool, scrollUpdated: Bool, needsRepaint: Bool, selection: EditorSelectionState, marked: EditorTextRange?, openedLinks: [EditorOpenedLink]) {
+        self.rendered = rendered
+        self.textUpdated = textUpdated
+        self.selectionUpdated = selectionUpdated
+        self.scrollUpdated = scrollUpdated
+        self.needsRepaint = needsRepaint
+        self.selection = selection
+        self.marked = marked
+        self.openedLinks = openedLinks
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EditorFrameResult: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEditorFrameResult: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EditorFrameResult {
+        return
+            try EditorFrameResult(
+                rendered: FfiConverterBool.read(from: &buf), 
+                textUpdated: FfiConverterBool.read(from: &buf), 
+                selectionUpdated: FfiConverterBool.read(from: &buf), 
+                scrollUpdated: FfiConverterBool.read(from: &buf), 
+                needsRepaint: FfiConverterBool.read(from: &buf), 
+                selection: FfiConverterTypeEditorSelectionState.read(from: &buf), 
+                marked: FfiConverterOptionTypeEditorTextRange.read(from: &buf), 
+                openedLinks: FfiConverterSequenceTypeEditorOpenedLink.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EditorFrameResult, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.rendered, into: &buf)
+        FfiConverterBool.write(value.textUpdated, into: &buf)
+        FfiConverterBool.write(value.selectionUpdated, into: &buf)
+        FfiConverterBool.write(value.scrollUpdated, into: &buf)
+        FfiConverterBool.write(value.needsRepaint, into: &buf)
+        FfiConverterTypeEditorSelectionState.write(value.selection, into: &buf)
+        FfiConverterOptionTypeEditorTextRange.write(value.marked, into: &buf)
+        FfiConverterSequenceTypeEditorOpenedLink.write(value.openedLinks, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditorFrameResult_lift(_ buf: RustBuffer) throws -> EditorFrameResult {
+    return try FfiConverterTypeEditorFrameResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeEditorFrameResult_lower(_ value: EditorFrameResult) -> RustBuffer {
+    return FfiConverterTypeEditorFrameResult.lower(value)
+}
+
+
+/**
+ * Hardware keyboard modifiers.
+ */
+public struct EditorKeyModifiers: Equatable, Hashable {
+    public var alt: Bool
+    public var ctrl: Bool
+    public var shift: Bool
+    public var command: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(alt: Bool, ctrl: Bool, shift: Bool, command: Bool) {
+        self.alt = alt
+        self.ctrl = ctrl
+        self.shift = shift
+        self.command = command
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EditorKeyModifiers: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEditorKeyModifiers: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EditorKeyModifiers {
+        return
+            try EditorKeyModifiers(
+                alt: FfiConverterBool.read(from: &buf), 
+                ctrl: FfiConverterBool.read(from: &buf), 
+                shift: FfiConverterBool.read(from: &buf), 
+                command: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EditorKeyModifiers, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.alt, into: &buf)
+        FfiConverterBool.write(value.ctrl, into: &buf)
+        FfiConverterBool.write(value.shift, into: &buf)
+        FfiConverterBool.write(value.command, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditorKeyModifiers_lift(_ buf: RustBuffer) throws -> EditorKeyModifiers {
+    return try FfiConverterTypeEditorKeyModifiers.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeEditorKeyModifiers_lower(_ value: EditorKeyModifiers) -> RustBuffer {
+    return FfiConverterTypeEditorKeyModifiers.lower(value)
+}
+
+
+/**
+ * A link tapped inside the note.
+ */
+public struct EditorOpenedLink: Equatable, Hashable {
+    public var url: String
+    public var wikilink: Bool
+    public var newTab: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(url: String, wikilink: Bool, newTab: Bool) {
+        self.url = url
+        self.wikilink = wikilink
+        self.newTab = newTab
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EditorOpenedLink: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEditorOpenedLink: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EditorOpenedLink {
+        return
+            try EditorOpenedLink(
+                url: FfiConverterString.read(from: &buf), 
+                wikilink: FfiConverterBool.read(from: &buf), 
+                newTab: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EditorOpenedLink, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.url, into: &buf)
+        FfiConverterBool.write(value.wikilink, into: &buf)
+        FfiConverterBool.write(value.newTab, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditorOpenedLink_lift(_ buf: RustBuffer) throws -> EditorOpenedLink {
+    return try FfiConverterTypeEditorOpenedLink.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeEditorOpenedLink_lower(_ value: EditorOpenedLink) -> RustBuffer {
+    return FfiConverterTypeEditorOpenedLink.lower(value)
+}
+
+
+/**
+ * Rectangle in view point coordinates.
+ */
+public struct EditorRect: Equatable, Hashable {
+    public var x: Float
+    public var y: Float
+    public var width: Float
+    public var height: Float
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(x: Float, y: Float, width: Float, height: Float) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EditorRect: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEditorRect: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EditorRect {
+        return
+            try EditorRect(
+                x: FfiConverterFloat.read(from: &buf), 
+                y: FfiConverterFloat.read(from: &buf), 
+                width: FfiConverterFloat.read(from: &buf), 
+                height: FfiConverterFloat.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EditorRect, into buf: inout [UInt8]) {
+        FfiConverterFloat.write(value.x, into: &buf)
+        FfiConverterFloat.write(value.y, into: &buf)
+        FfiConverterFloat.write(value.width, into: &buf)
+        FfiConverterFloat.write(value.height, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditorRect_lift(_ buf: RustBuffer) throws -> EditorRect {
+    return try FfiConverterTypeEditorRect.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeEditorRect_lower(_ value: EditorRect) -> RustBuffer {
+    return FfiConverterTypeEditorRect.lower(value)
+}
+
+
+/**
+ * Selection endpoints in UTF-16 code units.
+ */
+public struct EditorSelectionState: Equatable, Hashable {
+    public var anchor: UInt32
+    public var caret: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(anchor: UInt32, caret: UInt32) {
+        self.anchor = anchor
+        self.caret = caret
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EditorSelectionState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEditorSelectionState: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EditorSelectionState {
+        return
+            try EditorSelectionState(
+                anchor: FfiConverterUInt32.read(from: &buf), 
+                caret: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EditorSelectionState, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.anchor, into: &buf)
+        FfiConverterUInt32.write(value.caret, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditorSelectionState_lift(_ buf: RustBuffer) throws -> EditorSelectionState {
+    return try FfiConverterTypeEditorSelectionState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeEditorSelectionState_lower(_ value: EditorSelectionState) -> RustBuffer {
+    return FfiConverterTypeEditorSelectionState.lower(value)
+}
+
+
+/**
+ * Configuration for creating a [`MobileEditorSurface`].
+ */
+public struct EditorSurfaceConfig: Equatable, Hashable {
+    public var noteId: String
+    public var initialText: String
+    /**
+     * File extension (`"md"` for Markdown live preview, `"txt"` for source).
+     */
+    public var ext: String
+    public var readonly: Bool
+    public var darkMode: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(noteId: String, initialText: String, 
+        /**
+         * File extension (`"md"` for Markdown live preview, `"txt"` for source).
+         */ext: String, readonly: Bool, darkMode: Bool) {
+        self.noteId = noteId
+        self.initialText = initialText
+        self.ext = ext
+        self.readonly = readonly
+        self.darkMode = darkMode
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EditorSurfaceConfig: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEditorSurfaceConfig: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EditorSurfaceConfig {
+        return
+            try EditorSurfaceConfig(
+                noteId: FfiConverterString.read(from: &buf), 
+                initialText: FfiConverterString.read(from: &buf), 
+                ext: FfiConverterString.read(from: &buf), 
+                readonly: FfiConverterBool.read(from: &buf), 
+                darkMode: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EditorSurfaceConfig, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.noteId, into: &buf)
+        FfiConverterString.write(value.initialText, into: &buf)
+        FfiConverterString.write(value.ext, into: &buf)
+        FfiConverterBool.write(value.readonly, into: &buf)
+        FfiConverterBool.write(value.darkMode, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditorSurfaceConfig_lift(_ buf: RustBuffer) throws -> EditorSurfaceConfig {
+    return try FfiConverterTypeEditorSurfaceConfig.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeEditorSurfaceConfig_lower(_ value: EditorSurfaceConfig) -> RustBuffer {
+    return FfiConverterTypeEditorSurfaceConfig.lower(value)
+}
+
+
+/**
+ * A UTF-16 code unit range (`start <= end`).
+ */
+public struct EditorTextRange: Equatable, Hashable {
+    public var start: UInt32
+    public var end: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(start: UInt32, end: UInt32) {
+        self.start = start
+        self.end = end
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EditorTextRange: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEditorTextRange: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EditorTextRange {
+        return
+            try EditorTextRange(
+                start: FfiConverterUInt32.read(from: &buf), 
+                end: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EditorTextRange, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.start, into: &buf)
+        FfiConverterUInt32.write(value.end, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditorTextRange_lift(_ buf: RustBuffer) throws -> EditorTextRange {
+    return try FfiConverterTypeEditorTextRange.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeEditorTextRange_lower(_ value: EditorTextRange) -> RustBuffer {
+    return FfiConverterTypeEditorTextRange.lower(value)
 }
 
 
@@ -12435,6 +13588,245 @@ public func FfiConverterTypeChangeKind_lift(_ buf: RustBuffer) throws -> ChangeK
 
 
 /**
+ * Formatting actions triggered from the keyboard accessory bar or shortcuts.
+ */
+
+public enum EditorFormatKind: Equatable, Hashable {
+    
+    case bold
+    case italic
+    case underline
+    case strikethrough
+    case code
+    case link
+    case bulletList
+    case numberedList
+    case checkList
+    case blockQuote
+    case heading(level: UInt8
+    )
+    case toggleTaskLine
+    case indent
+    case outdent
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension EditorFormatKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEditorFormatKind: FfiConverterRustBuffer {
+    typealias SwiftType = EditorFormatKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EditorFormatKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .bold
+        
+        case 2: return .italic
+        
+        case 3: return .underline
+        
+        case 4: return .strikethrough
+        
+        case 5: return .code
+        
+        case 6: return .link
+        
+        case 7: return .bulletList
+        
+        case 8: return .numberedList
+        
+        case 9: return .checkList
+        
+        case 10: return .blockQuote
+        
+        case 11: return .heading(level: try FfiConverterUInt8.read(from: &buf)
+        )
+        
+        case 12: return .toggleTaskLine
+        
+        case 13: return .indent
+        
+        case 14: return .outdent
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: EditorFormatKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .bold:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .italic:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .underline:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .strikethrough:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .code:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .link:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .bulletList:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .numberedList:
+            writeInt(&buf, Int32(8))
+        
+        
+        case .checkList:
+            writeInt(&buf, Int32(9))
+        
+        
+        case .blockQuote:
+            writeInt(&buf, Int32(10))
+        
+        
+        case let .heading(level):
+            writeInt(&buf, Int32(11))
+            FfiConverterUInt8.write(level, into: &buf)
+            
+        
+        case .toggleTaskLine:
+            writeInt(&buf, Int32(12))
+        
+        
+        case .indent:
+            writeInt(&buf, Int32(13))
+        
+        
+        case .outdent:
+            writeInt(&buf, Int32(14))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditorFormatKind_lift(_ buf: RustBuffer) throws -> EditorFormatKind {
+    return try FfiConverterTypeEditorFormatKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeEditorFormatKind_lower(_ value: EditorFormatKind) -> RustBuffer {
+    return FfiConverterTypeEditorFormatKind.lower(value)
+}
+
+
+
+/**
+ * UIKit touch phases mapped to `egui::TouchPhase`.
+ */
+
+public enum EditorTouchPhase: Equatable, Hashable {
+    
+    case began
+    case moved
+    case ended
+    case cancelled
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension EditorTouchPhase: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEditorTouchPhase: FfiConverterRustBuffer {
+    typealias SwiftType = EditorTouchPhase
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EditorTouchPhase {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .began
+        
+        case 2: return .moved
+        
+        case 3: return .ended
+        
+        case 4: return .cancelled
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: EditorTouchPhase, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .began:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .moved:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .ended:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .cancelled:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEditorTouchPhase_lift(_ buf: RustBuffer) throws -> EditorTouchPhase {
+    return try FfiConverterTypeEditorTouchPhase.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeEditorTouchPhase_lower(_ value: EditorTouchPhase) -> RustBuffer {
+    return FfiConverterTypeEditorTouchPhase.lower(value)
+}
+
+
+
+/**
  * A folder or file in the file tree.
  */
 
@@ -15340,6 +16732,30 @@ fileprivate struct FfiConverterOptionTypeConfirmationPrompt: FfiConverterRustBuf
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeEditorTextRange: FfiConverterRustBuffer {
+    typealias SwiftType = EditorTextRange?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeEditorTextRange.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeEditorTextRange.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeErrorInfo: FfiConverterRustBuffer {
     typealias SwiftType = ErrorInfo?
 
@@ -16065,6 +17481,56 @@ fileprivate struct FfiConverterSequenceTypeCapabilityLineSnapshot: FfiConverterR
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeCapabilityLineSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeEditorOpenedLink: FfiConverterRustBuffer {
+    typealias SwiftType = [EditorOpenedLink]
+
+    public static func write(_ value: [EditorOpenedLink], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeEditorOpenedLink.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [EditorOpenedLink] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [EditorOpenedLink]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeEditorOpenedLink.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeEditorRect: FfiConverterRustBuffer {
+    typealias SwiftType = [EditorRect]
+
+    public static func write(_ value: [EditorRect], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeEditorRect.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [EditorRect] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [EditorRect]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeEditorRect.read(from: &buf))
         }
         return seq
     }
@@ -17888,6 +19354,120 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobiletextdocument_undo() != 30367) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_apply_external_text() != 51523) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_apply_format() != 32950) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_attach_metal_layer() != 39589) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_caret_rect_utf16() != 9299) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_closest_position_utf16() != 61404) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_delete_backward() != 60443) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_detach() != 4392) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_has_text() != 48007) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_insert_newline() != 25034) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_insert_text() != 21851) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_is_metal_attached() != 28297) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_key_event() != 5504) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_marked_range_utf16() != 3373) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_move_lines_utf16() != 65429) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_paste_text() != 50509) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_redo() != 7818) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_render_frame() != 61805) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_replace_utf16_range() != 30953) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_resize() != 30013) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_scroll_delta() != 4432) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_selected_range_utf16() != 30557) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_selection_rects_utf16() != 40441) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_set_dark_mode() != 11568) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_set_focused() != 44226) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_set_marked_text() != 41410) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_set_readonly() != 31815) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_set_selected_range_utf16() != 17901) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_set_text() != 19) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_set_text_size() != 63501) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_text() != 57074) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_text_in_utf16_range() != 56732) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_text_size() != 4001) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_touch_event() != 15545) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_touches_interactive_element() != 47626) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_undo() != 53672) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_unmark_text() != 61601) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_utf16_length() != 17774) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileeditorsurface_will_consume_touch() != 62504) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_applistener_on_change() != 29927) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -17907,6 +19487,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_constructor_mobileapp_launch() != 15119) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_constructor_mobileeditorsurface_new() != 34155) {
         return InitializationResult.apiChecksumMismatch
     }
 
