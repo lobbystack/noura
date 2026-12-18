@@ -29,14 +29,14 @@ Plugins extend a workspace through declared `noura:plugin` interfaces:
 
 Noura ships six signed first-party plugins compiled against the same `noura:plugin` interface as community plugins. Because they ship with the desktop binary, Noura installs them at launch with their declared capabilities approved, while honoring any grant you later revoke. New workspaces turn on `calendar`, `dictation`, `projects`, `tasks`, and `transcription` by default; `ai` stays off until you enable it.
 
-| Plugin | What it adds | Where settings live |
-| --- | --- | --- |
-| **AI** | AI chat, Orbs, provider connections, web search, and skills | **Settings > Plugins > AI** |
-| **Tasks** | Task views, properties panel, and AI/MCP task tools | None (stored in task files) |
-| **Projects** | Project boards, lists, folder file tabs, and AI/MCP project tools | None (stored in project files) |
-| **Calendar** | Month, week, and day views, calendars, and events | None (stored in calendar/event files) |
-| **Dictation** | Local voice-to-text, global shortcut, custom words, and paste settings | **Settings > Plugins > Dictation** |
-| **Transcription** | Mic and system audio meeting capture, transcripts, and summaries | **Settings > Plugins > Transcription** |
+| Plugin | What it adds |
+| --- | --- |
+| **AI** | AI chat, Orbs, provider connections, web search, and skills |
+| **Tasks** | Task views, properties panel, and AI/MCP task tools |
+| **Projects** | Project boards, lists, folder file tabs, and AI/MCP project tools |
+| **Calendar** | Month, week, and day views, calendars, and events |
+| **Dictation** | Local voice-to-text, global shortcut, custom words, and paste settings |
+| **Transcription** | Mic and system audio meeting capture, transcripts, and summaries |
 
 Every plugin’s settings live on its own page inside **Settings > Plugins**. Select any row in the list to open its settings, permissions, version details, and uninstall controls.
 
