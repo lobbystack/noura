@@ -32,7 +32,6 @@
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
-	import WrenchIcon from '@lucide/svelte/icons/wrench';
 
 	interface NavGroup {
 		key: string;
@@ -58,16 +57,15 @@
 		'guide/notes-and-markdown': NotebookPenIcon,
 		'guide/search-and-files': SearchIcon,
 		'guide/tasks-projects-calendar': CalendarCheckIcon,
-		'guide/plugins': PuzzleIcon,
 		'guide/ai-and-orbs': SparklesIcon,
 		'guide/dictation-and-transcription': MicIcon,
 		'guide/encrypted-sync': LockIcon,
 		'guide/troubleshooting': LifeBuoyIcon,
+		'plugins/overview': PuzzleIcon,
+		'plugins/build': FileCodeIcon,
+		'plugins/capabilities-and-interfaces': LayersIcon,
 		'self-hosting/overview': ServerIcon,
 		'self-hosting/configuration': SlidersHorizontalIcon,
-		'developers/plugins-quickstart': FileCodeIcon,
-		'developers/plugins-rust': WrenchIcon,
-		'developers/capabilities-and-interfaces': LayersIcon,
 		'developers/mcp-server': PlugIcon,
 		'developers/workspace-format': BracesIcon,
 		'developers/architecture-and-security': ShieldCheckIcon,
@@ -89,6 +87,12 @@
 			label: group.label,
 			items: group.items,
 		})),
+	);
+
+	const pluginsItems = $derived(
+		tabs
+			.find((tab) => tab.id === 'plugins')
+			?.groups.flatMap((group) => group.items) ?? [],
 	);
 
 	const selfHostingItems = $derived(
@@ -243,6 +247,23 @@
 						{@render collapsibleGroup(group, onSelect)}
 					{/each}
 				</div>
+			</div>
+		{/if}
+
+		{#if pluginsItems.length > 0}
+			<div class="flex flex-col gap-1">
+				<p
+					class="m-0 pb-1 text-[11.5px] font-semibold tracking-[0.04em] text-muted-foreground uppercase"
+				>
+					Plugins
+				</p>
+				<ul class="m-0 flex list-none flex-col gap-0.5 p-0">
+					{#each pluginsItems as item (item.href)}
+						<li>
+							{@render pageLink(item.href, item.navLabel, item.slug, onSelect)}
+						</li>
+					{/each}
+				</ul>
 			</div>
 		{/if}
 

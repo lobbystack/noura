@@ -26,7 +26,7 @@ Every record stays on your computer in readable files that remain useful outside
 
 Built-in workflows run as WebAssembly components on the same `noura:plugin` capability boundary as third-party plugins. Tasks, Projects, Calendar, Dictation, Transcription, and AI compile to sandboxed components inside Wasmtime, with no direct filesystem, OS, or credential access.
 
-Each workspace lists its active plugins under `enabled_plugins` in `.noura/workspace.yaml`. New workspaces turn on `calendar`, `dictation`, `projects`, `tasks`, and `transcription` by default, while `ai` stays off until you enable it. Capability approvals live in your device’s app data folder rather than inside the workspace, so another member editing a synced folder can’t grant permissions on your computer. Turning a plugin off hides its views and stops its tools while leaving its Markdown files intact. See [Plugins](/docs/guide/plugins/) to manage or install plugins, including custom plugins written in TypeScript or Rust.
+Each workspace lists its active plugins under `enabled_plugins` in `.noura/workspace.yaml`. New workspaces turn on `calendar`, `dictation`, `projects`, `tasks`, and `transcription` by default, while `ai` stays off until you enable it. Capability approvals live in your device’s app data folder rather than inside the workspace, so another member editing a synced folder can’t grant permissions on your computer. Turning a plugin off hides its views and stops its tools while leaving its Markdown files intact. See [Plugins Overview](/docs/plugins/overview/) to manage or install plugins, including custom plugins written in TypeScript or Rust.
 
 ## Built for humans and AI
 
@@ -48,4 +48,4 @@ Member devices encrypt every file before upload and keep every decryption key; t
 - [How Workspaces Work](/docs/getting-started/how-workspaces-work/): learn what lives in `.noura/`, how IDs survive moves, and how Noura resolves external edits.
 - [Tasks, Projects, and Calendar](/docs/guide/tasks-projects-calendar/): manage tasks, project boards, and dated events in plain Markdown files.
 - [Encrypted Sync](/docs/guide/encrypted-sync/): compare hosted plans, configure devices, and manage recovery kits.
-- [Plugins Quickstart](/docs/developers/plugins-quickstart/): build and test your own WebAssembly plugin.
+- [Build a Plugin](/docs/plugins/build/): build and test your own WebAssembly plugin.

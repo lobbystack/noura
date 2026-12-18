@@ -35,12 +35,12 @@ For clients such as Claude Desktop or Cursor that read a `mcpServers` JSON map, 
 
 ```json
 {
-  "mcpServers": {
-    "noura": {
-      "command": "/Applications/Noura.app/Contents/MacOS/noura",
-      "args": ["mcp", "--workspace", "/path/to/your_workspace"]
-    }
-  }
+	"mcpServers": {
+		"noura": {
+			"command": "/Applications/Noura.app/Contents/MacOS/noura",
+			"args": ["mcp", "--workspace", "/path/to/your_workspace"]
+		}
+	}
 }
 ```
 
@@ -74,4 +74,4 @@ If a plugin declares a tool whose full name matches a kernel tool, the kernel to
 
 MCP writes follow the same path rules as the desktop app and refuse `.noura`, traversal paths, symlinks in mutation targets, and reserved filenames such as `AGENTS.md`. Errors return JSON with stable `code` and `message` fields, including `tool_stopped` if a worker exits before answering.
 
-Learn how plugin tools declare schemas and effects in [Capabilities and Interfaces](/docs/developers/capabilities-and-interfaces/), and review the security boundary in [Architecture and Security](/docs/developers/architecture-and-security/).
+Learn how plugin tools declare schemas and effects in [Capabilities and Interfaces](/docs/plugins/capabilities-and-interfaces/), and review the security boundary in [Architecture and Security](/docs/developers/architecture-and-security/).

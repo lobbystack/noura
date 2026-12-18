@@ -8,13 +8,13 @@
 	import FileCodeIcon from '@lucide/svelte/icons/file-code';
 	import FolderTreeIcon from '@lucide/svelte/icons/folder-tree';
 	import LayersIcon from '@lucide/svelte/icons/layers';
-	import LifeBuoyIcon from '@lucide/svelte/icons/life-buoy';
+	import LockIcon from '@lucide/svelte/icons/lock';
 	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
 	import PlugIcon from '@lucide/svelte/icons/plug';
+	import PuzzleIcon from '@lucide/svelte/icons/puzzle';
 	import RocketIcon from '@lucide/svelte/icons/rocket';
 	import ServerIcon from '@lucide/svelte/icons/server';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
-	import WrenchIcon from '@lucide/svelte/icons/wrench';
 
 	interface LandingCard {
 		title: string;
@@ -45,31 +45,27 @@
 			icon: FolderTreeIcon,
 		},
 		{
-			title: 'Notes & Markdown',
-			description: 'Write with the live editor, links, tables, and callouts.',
-			href: '/docs/guide/notes-and-markdown/',
-			icon: NotebookPenIcon,
+			title: 'Plugins',
+			description:
+				'Enable built-in workflows, install plugins, and manage permissions.',
+			href: '/docs/plugins/overview/',
+			icon: PuzzleIcon,
 		},
 	];
 
 	const buildCards: ReadonlyArray<LandingCard> = [
 		{
-			title: 'Self-Hosting Server',
-			description: 'Deploy the MIT sync server on SQLite or PostgreSQL.',
-			href: '/docs/self-hosting/overview/',
-			icon: ServerIcon,
-		},
-		{
-			title: 'TypeScript Plugins',
-			description: 'Create and test a WebAssembly plugin with the author kit.',
-			href: '/docs/developers/plugins-quickstart/',
+			title: 'Build a Plugin',
+			description:
+				'Create, test, and package a WebAssembly plugin in TypeScript or Rust.',
+			href: '/docs/plugins/build/',
 			icon: FileCodeIcon,
 		},
 		{
-			title: 'Rust Plugins',
-			description: 'Compile a plugin crate to WebAssembly with plugin-sdk.',
-			href: '/docs/developers/plugins-rust/',
-			icon: WrenchIcon,
+			title: 'Capabilities & Interfaces',
+			description: 'Plugin permissions, runtime limits, and WIT interfaces.',
+			href: '/docs/plugins/capabilities-and-interfaces/',
+			icon: LayersIcon,
 		},
 		{
 			title: 'MCP Server',
@@ -77,14 +73,27 @@
 			href: '/docs/developers/mcp-server/',
 			icon: PlugIcon,
 		},
+		{
+			title: 'Self-Hosting Server',
+			description: 'Deploy the MIT sync server on SQLite or PostgreSQL.',
+			href: '/docs/self-hosting/overview/',
+			icon: ServerIcon,
+		},
 	];
 
 	const quickLinkCards: ReadonlyArray<LandingCard> = [
 		{
-			title: 'Capabilities Reference',
-			description: 'Plugin permissions, runtime limits, and WIT interfaces.',
-			href: '/docs/developers/capabilities-and-interfaces/',
-			icon: LayersIcon,
+			title: 'Notes & Markdown',
+			description: 'Write with the live editor, links, tables, and callouts.',
+			href: '/docs/guide/notes-and-markdown/',
+			icon: NotebookPenIcon,
+		},
+		{
+			title: 'Encrypted Sync',
+			description:
+				'Sync across devices with end-to-end encryption and shared roles.',
+			href: '/docs/guide/encrypted-sync/',
+			icon: LockIcon,
 		},
 		{
 			title: 'Workspace Format',
@@ -97,12 +106,6 @@
 			description: 'Crate boundaries, sandboxing, and the threat model.',
 			href: '/docs/developers/architecture-and-security/',
 			icon: ShieldCheckIcon,
-		},
-		{
-			title: 'Troubleshooting',
-			description: 'Fix sync conflicts, rebuild indexes, and collect logs.',
-			href: '/docs/guide/troubleshooting/',
-			icon: LifeBuoyIcon,
 		},
 	];
 </script>
@@ -189,12 +192,6 @@
 				Tasks, Projects &amp; Calendar
 			</a>,
 			<a
-				href="/docs/guide/encrypted-sync/"
-				class="font-medium text-brand underline decoration-brand/35 underline-offset-3 transition-colors hover:decoration-brand"
-			>
-				Encrypted Sync
-			</a>,
-			<a
 				href="/docs/guide/ai-and-orbs/"
 				class="font-medium text-brand underline decoration-brand/35 underline-offset-3 transition-colors hover:decoration-brand"
 			>
@@ -205,12 +202,18 @@
 				class="font-medium text-brand underline decoration-brand/35 underline-offset-3 transition-colors hover:decoration-brand"
 			>
 				Dictation &amp; Transcription
-			</a>, and
+			</a>,
 			<a
 				href="/docs/getting-started/keyboard-shortcuts/"
 				class="font-medium text-brand underline decoration-brand/35 underline-offset-3 transition-colors hover:decoration-brand"
 			>
 				Keyboard Shortcuts
+			</a>, and
+			<a
+				href="/docs/guide/troubleshooting/"
+				class="font-medium text-brand underline decoration-brand/35 underline-offset-3 transition-colors hover:decoration-brand"
+			>
+				Troubleshooting
 			</a>.
 		</p>
 	</section>

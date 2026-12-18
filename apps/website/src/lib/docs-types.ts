@@ -1,5 +1,5 @@
 export type DocTab =
-	'getting-started' | 'guide' | 'self-hosting' | 'developers';
+	'getting-started' | 'guide' | 'plugins' | 'self-hosting' | 'developers';
 
 export type ContentType =
 	| 'Landing'
@@ -32,6 +32,12 @@ export const DOC_TABS: ReadonlyArray<DocTabInfo> = [
 			'Notes, tasks, projects, calendar, voice, AI, and device settings.',
 	},
 	{
+		id: 'plugins',
+		label: 'Plugins',
+		basePath: '/docs/plugins/overview/',
+		description: 'Understand, manage, and build sandboxed WebAssembly plugins.',
+	},
+	{
 		id: 'self-hosting',
 		label: 'Self-Hosting',
 		basePath: '/docs/self-hosting/overview/',
@@ -40,9 +46,9 @@ export const DOC_TABS: ReadonlyArray<DocTabInfo> = [
 	{
 		id: 'developers',
 		label: 'Developers',
-		basePath: '/docs/developers/plugins-quickstart/',
+		basePath: '/docs/developers/mcp-server/',
 		description:
-			'Build WebAssembly plugins, connect MCP clients, and read the file format.',
+			'Connect MCP clients, read the file format, and review architecture.',
 	},
 ];
 
@@ -52,8 +58,9 @@ export const POPULAR_DOC_SLUGS: ReadonlyArray<string> = [
 	'getting-started/quickstart',
 	'guide/notes-and-markdown',
 	'guide/ai-and-orbs',
+	'plugins/overview',
+	'plugins/build',
 	'self-hosting/overview',
-	'developers/plugins-quickstart',
 	'developers/mcp-server',
 ];
 

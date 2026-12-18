@@ -73,6 +73,6 @@ Any workspace object carrying a `due`, `date`, or `start` property appears on th
 
 Read these guides to configure plugin controls, inspect schemas, or connect AI workflows.
 
-- Learn how plugin permissions and updates work in [Managing Plugins](/docs/guide/plugins/).
+- Learn how plugin permissions and updates work in [Plugins Overview](/docs/plugins/overview/).
 - Read the schema definitions in [Workspace Format](/docs/developers/workspace-format/).
 - Extract tasks from meeting notes using [AI Chat and Orbs](/docs/guide/ai-and-orbs/) or [Dictation and Meeting Transcription](/docs/guide/dictation-and-transcription/).

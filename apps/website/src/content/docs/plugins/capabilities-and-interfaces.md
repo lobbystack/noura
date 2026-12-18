@@ -2,7 +2,7 @@
 title: Capabilities and Interfaces
 navLabel: Capabilities & Interfaces
 description: Reference for plugin capabilities, runtime limits, WIT interfaces, tool effects, and approval rules.
-tab: developers
+tab: plugins
 group: Plugins
 order: 3
 contentType: Reference
@@ -21,7 +21,7 @@ Add one `[[capabilities]]` entry per capability your plugin calls or exports. Ca
 | `views` | none | Add rail pages and open pages or objects after user actions. | `view`, `navigation` |
 | `network` | `hosts` | Send HTTPS requests to explicitly approved hosts. | `network` |
 | `commands` | optional `targets` | Offer palette commands and call other plugins’ listed commands. | `commands`, `command-calls` |
-| `inbox-sections` | none | Add sections to the Inbox view. | `inbox` |
+| `inbox-sections` | none | Export inbox sections through the `inbox` interface. | `inbox` |
 | `settings` | none | Add a page under **Settings > Plugins**. | `settings` |
 | `tools` | optional `read-only`, `words` | Expose tools to Noura’s AI chats and connected MCP clients. | `tools` |
 | `ai` | none | Chat through configured providers, complete one-off prompts, and manage Orbs. | `ai` |
@@ -61,7 +61,7 @@ Plugins export these objects so Noura can render UI or invoke callbacks:
 
 - [commands](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/commands.md): palette commands and cross-plugin actions.
 - [config-events](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/config-events.md): external setting change notifications (no capability required).
-- [inbox](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/inbox.md): sections rendered on the Inbox page.
+- [inbox](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/inbox.md): inbox sections declared by plugins with the `inbox-sections` capability.
 - [kernel-events](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/kernel-events.md): shortcuts, menu bar clicks, notification actions, and microphone events.
 - [object-types](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/object-types.md): object schemas and properties panels.
 - [settings](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/settings.md): the plugin’s page under **Settings > Plugins**.
@@ -110,4 +110,4 @@ Store plugin settings through `config` rather than creating files among user not
 
 The interface version appears in every module name, such as `noura:plugin/workspace@0.1.0`, and matches `interface-version` in `plugin.toml`. Future interface releases keep older versions running so existing compiled plugins continue working without modification.
 
-To build your first plugin, start with [Build a TypeScript Plugin](/docs/developers/plugins-quickstart/) or [Build a Rust Plugin](/docs/developers/plugins-rust/).
+To understand how Noura manages plugins and permissions, read [Plugins Overview](/docs/plugins/overview/). To build your first plugin in TypeScript or Rust, follow [Build a Plugin](/docs/plugins/build/).

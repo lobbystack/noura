@@ -104,5 +104,5 @@ Check credentials and local configuration when AI chat or external tools can’t
 Use these guides to review workspace storage, plugin permissions, and recovery controls.
 
 - Learn how workspaces separate canonical files from local indexes in [How Workspaces Work](/docs/getting-started/how-workspaces-work/).
-- Review plugin permission controls in [Managing Plugins](/docs/guide/plugins/).
+- Review plugin permission controls in [Plugins Overview](/docs/plugins/overview/).
 - Manage recovery kits and devices in [Encrypted Sync and Sharing](/docs/guide/encrypted-sync/).

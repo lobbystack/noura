@@ -1,31 +1,46 @@
 ---
-title: Managing Plugins
-navLabel: Plugins
-description: Enable built-in plugins per workspace, install custom WebAssembly plugins from a folder or GitHub, and review or revoke permissions.
-tab: guide
-group: Planning & Workflows
-order: 4
-contentType: How-to
+title: Plugins Overview
+navLabel: Overview
+description: Understand how Noura’s sandboxed WebAssembly plugins work, manage built-in and third-party plugins, and control per-device permissions.
+tab: plugins
+group: Plugins
+order: 1
+contentType: Conceptual
 ---
 
-Every built-in workflow in Noura beyond plain files and the Markdown editor runs as a WebAssembly plugin inside Wasmtime. You control which plugins each workspace enables, inspect every capability before third-party code runs, and revoke permissions at any time from **Settings > Plugins**.
+Noura keeps plain files and the Markdown editor inside a small Rust core. Every workflow beyond that core runs as an optional, replaceable WebAssembly plugin inside Wasmtime, on one shared `noura:plugin` capability boundary. You choose which plugins each workspace enables, inspect every capability before third-party code runs, and revoke permissions at any time from **Settings > Plugins**.
+
+## How the plugin system works
+
+Files, search, the live Markdown editor, PDF and image viewers, and **Settings** always run in Noura’s Rust core. Built-in and third-party plugins compile to WebAssembly components that run inside Wasmtime with no direct access to your filesystem, OS credentials, or network.
+
+Plugins extend a workspace through declared `noura:plugin` interfaces:
+
+- Pages and sidebar sections in the navigation rail and sidebar
+- Custom object types with validated frontmatter schemas and properties panels
+- Palette commands and cross-plugin command calls
+- Settings pages under **Settings > Plugins**
+- Tools exposed to Noura’s AI chats and connected MCP clients
+- Speech capture and local transcription through the kernel speech service
+- Global keyboard shortcuts, menu bar or tray items, and OS notifications
+- Named events that trigger matching Orbs
 
 ## Built-in plugins
 
-Noura ships six signed first-party plugins compiled against the same `noura:plugin` interface as community plugins. Because they ship with the desktop binary, Noura installs them at launch with their declared capabilities approved, while honoring any grant you later revoke.
+Noura ships six signed first-party plugins compiled against the same `noura:plugin` interface as community plugins. Because they ship with the desktop binary, Noura installs them at launch with their declared capabilities approved, while honoring any grant you later revoke. New workspaces turn on `calendar`, `dictation`, `projects`, `tasks`, and `transcription` by default; `ai` stays off until you enable it.
 
 | Plugin | What it adds | Where settings live |
 | --- | --- | --- |
 | **AI** | AI chat, Orbs, provider connections, web search, and skills | **Settings > Plugins > AI** |
-| **Tasks** | Task views, Inbox **Due today**, properties panel, and AI/MCP task tools | None (stored in task files) |
+| **Tasks** | Task views, properties panel, and AI/MCP task tools | None (stored in task files) |
 | **Projects** | Project boards, lists, folder file tabs, and AI/MCP project tools | None (stored in project files) |
-| **Calendar** | Month, week, and day views, calendars, events, and **Next 7 days** | None (stored in calendar/event files) |
+| **Calendar** | Month, week, and day views, calendars, and events | None (stored in calendar/event files) |
 | **Dictation** | Local voice-to-text, global shortcut, custom words, and paste settings | **Settings > Plugins > Dictation** |
 | **Transcription** | Mic and system audio meeting capture, transcripts, and summaries | **Settings > Plugins > Transcription** |
 
-Every plugin’s settings live on its own page inside **Settings > Plugins**. Click any row in the list to open its settings, permissions, version details, and uninstall controls.
+Every plugin’s settings live on its own page inside **Settings > Plugins**. Select any row in the list to open its settings, permissions, version details, and uninstall controls.
 
-## Turn plugins on or off
+## Enable or disable plugins per workspace
 
 Enabled plugins are listed in `.noura/workspace.yaml` under `enabled_plugins`, which syncs with the workspace across devices.
 
@@ -36,7 +51,7 @@ When you open a workspace, Noura stops plugins from the previous workspace and s
 
 ## Install a third-party plugin
 
-You can install plugins either from a local build folder while developing or from a GitHub release URL.
+You can install plugins from a local build folder during development or from a GitHub release URL.
 
 ### Install from a folder
 
@@ -50,7 +65,7 @@ Folder installs run in development mode. Whenever you rebuild the component in t
 
 1. Open **Settings > Plugins**.
 2. Paste the release URL (such as `https://github.com/owner/plugin/releases/tag/v1.0.0`) into the **Release address** field.
-3. Click **Install from GitHub…** and wait for the download to finish.
+3. Click **Install from GitHub…** and wait for the download to finish. Noura downloads one `.noura-plugin.zip` asset up to `10 MB`.
 4. Read the unreviewed-plugin warning and inspect each requested capability before clicking **Install**.
 
 > [!WARNING] Noura doesn’t review third-party plugins hosted on GitHub. Install a release only if you trust its author, and pay close attention to `network` hosts and `tools` listed under **Run without asking**.
@@ -71,7 +86,7 @@ A read-only tool runs during chat without prompting only when you approved it in
 
 Each plugin runs on its own thread inside Wasmtime with strict runtime limits, so a broken plugin can’t freeze the window or reach your filesystem directly.
 
-- **Memory and time**: 256 MiB of memory per plugin, 1s of plugin CPU work per call, and 120s total call wall time.
+- **Memory and time**: `256 MiB` of memory per plugin, `1s` of plugin CPU work per call, and `120s` total call wall time.
 - **No direct OS access**: WASI imports trap. Plugins reach files, speech, AI, shortcuts, and the network only through approved `noura:plugin` host calls.
 - **No secret access**: API keys and sync credentials stay in your operating system credential store and never cross into a plugin.
 - **Protected folders**: Plugins can’t write under `.noura`, `.git`, `node_modules`, or `target`.
@@ -87,8 +102,6 @@ Uninstalling removes a plugin’s compiled component and device approvals while 
 
 ## Next steps
 
-Use these guides to build custom components, inspect permissions, or configure built-in plugins.
-
-- Build your first plugin in [Plugin Quickstart](/docs/developers/plugins-quickstart/) or [Build Plugins in Rust](/docs/developers/plugins-rust/).
-- Review all 15 capabilities in [Capabilities and Interfaces](/docs/developers/capabilities-and-interfaces/).
+- Follow [Build a Plugin](/docs/plugins/build/) to create, test, and package a plugin in TypeScript or Rust.
+- Read [Capabilities and Interfaces](/docs/plugins/capabilities-and-interfaces/) for the full list of capabilities, WIT interfaces, tool effects, and limits.
 - Configure built-in workflows in [AI Chat and Orbs](/docs/guide/ai-and-orbs/) and [Dictation and Meeting Transcription](/docs/guide/dictation-and-transcription/).

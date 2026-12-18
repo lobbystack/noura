@@ -43,7 +43,7 @@ When Noura opens a workspace with no tabs open, you land on the **Inbox**. It gr
 
 Every new workspace turns on `calendar`, `dictation`, `projects`, `tasks`, and `transcription` out of the box. The `ai` plugin starts turned off so Noura never sends workspace content to an AI provider before you choose one.
 
-Open **Settings** (<kbd>⌘,</kbd> on macOS, <kbd>Ctrl+,</kbd> on Windows and Linux) and select **Plugins** to turn built-in workflows on or off for the current folder. Turning a plugin off hides its views while leaving its Markdown files intact. See [Plugins](/docs/guide/plugins/) for details.
+Open **Settings** (<kbd>⌘,</kbd> on macOS, <kbd>Ctrl+,</kbd> on Windows and Linux) and select **Plugins** to turn built-in workflows on or off for the current folder. Turning a plugin off hides its views while leaving its Markdown files intact. See [Plugins Overview](/docs/plugins/overview/) for details.
 
 ## Write your first note
 
