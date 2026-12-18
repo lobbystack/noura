@@ -59,9 +59,9 @@
 				</span>
 				<Badge
 					variant="secondary"
-					class="rounded-full px-2.5 py-0.5 text-[11px] font-bold tracking-wider text-brand uppercase"
+					class="rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold text-brand"
 				>
-					DOCS
+					Docs
 				</Badge>
 			</a>
 		</div>

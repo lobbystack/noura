@@ -9,28 +9,18 @@
 	import { cn } from '$lib/utils';
 
 	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
-	import BookOpenIcon from '@lucide/svelte/icons/book-open';
 	import BracesIcon from '@lucide/svelte/icons/braces';
 	import CalendarCheckIcon from '@lucide/svelte/icons/calendar-check';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import CompassIcon from '@lucide/svelte/icons/compass';
-	import FileCodeIcon from '@lucide/svelte/icons/file-code';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
-	import FolderTreeIcon from '@lucide/svelte/icons/folder-tree';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
-	import KeyboardIcon from '@lucide/svelte/icons/keyboard';
-	import LayersIcon from '@lucide/svelte/icons/layers';
 	import LifeBuoyIcon from '@lucide/svelte/icons/life-buoy';
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import MicIcon from '@lucide/svelte/icons/mic';
 	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
 	import PlugIcon from '@lucide/svelte/icons/plug';
-	import PuzzleIcon from '@lucide/svelte/icons/puzzle';
-	import RocketIcon from '@lucide/svelte/icons/rocket';
 	import SearchIcon from '@lucide/svelte/icons/search';
-	import ServerIcon from '@lucide/svelte/icons/server';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
-	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 
 	interface NavGroup {
@@ -50,10 +40,6 @@
 	} = $props();
 
 	const pageIcons: Record<string, Component> = {
-		'getting-started/what-is-noura': BookOpenIcon,
-		'getting-started/quickstart': RocketIcon,
-		'getting-started/how-workspaces-work': FolderTreeIcon,
-		'getting-started/keyboard-shortcuts': KeyboardIcon,
 		'guide/notes-and-markdown': NotebookPenIcon,
 		'guide/search-and-files': SearchIcon,
 		'guide/tasks-projects-calendar': CalendarCheckIcon,
@@ -61,11 +47,6 @@
 		'guide/dictation-and-transcription': MicIcon,
 		'guide/encrypted-sync': LockIcon,
 		'guide/troubleshooting': LifeBuoyIcon,
-		'plugins/overview': PuzzleIcon,
-		'plugins/build': FileCodeIcon,
-		'plugins/capabilities-and-interfaces': LayersIcon,
-		'self-hosting/overview': ServerIcon,
-		'self-hosting/configuration': SlidersHorizontalIcon,
 		'developers/mcp-server': PlugIcon,
 		'developers/workspace-format': BracesIcon,
 		'developers/architecture-and-security': ShieldCheckIcon,
@@ -113,15 +94,6 @@
 
 	const allCollapsibleGroups = $derived<NavGroup[]>([
 		...guideGroups,
-		...(selfHostingItems.length > 0
-			? [
-					{
-						key: 'self-hosting',
-						label: 'Self-Hosting',
-						items: selfHostingItems,
-					},
-				]
-			: []),
 		...developerGroups,
 	]);
 
@@ -158,10 +130,11 @@
 	label: string,
 	slug: string | null,
 	onSelect?: () => void,
+	showIcon = false,
 )}
 	{@const active = normalizedPath === href}
 	{@const ItemIcon =
-		slug === null ? CompassIcon : (pageIcons[slug] ?? FileTextIcon)}
+		showIcon && slug !== null ? (pageIcons[slug] ?? FileTextIcon) : null}
 	<a
 		{href}
 		onclick={onSelect}
@@ -173,12 +146,14 @@
 				: 'font-normal text-muted-foreground hover:text-foreground',
 		)}
 	>
-		<ItemIcon
-			class={cn(
-				'size-4 shrink-0',
-				active ? 'text-brand' : 'text-muted-foreground/75',
-			)}
-		/>
+		{#if ItemIcon}
+			<ItemIcon
+				class={cn(
+					'size-4 shrink-0',
+					active ? 'text-brand' : 'text-muted-foreground/75',
+				)}
+			/>
+		{/if}
 		<span class="min-w-0 leading-snug">{label}</span>
 	</a>
 {/snippet}
@@ -191,7 +166,7 @@
 		class="flex flex-col"
 	>
 		<Collapsible.Trigger
-			class="flex w-full cursor-pointer items-center justify-between gap-2 py-1.5 text-left text-[13.5px] font-medium text-foreground transition-colors hover:text-brand"
+			class="flex w-full cursor-pointer items-center justify-between gap-2 py-1.5 text-left text-[13.5px] font-normal text-muted-foreground transition-colors hover:text-foreground"
 		>
 			<span class="truncate">{group.label}</span>
 			<ChevronRightIcon
@@ -202,12 +177,16 @@
 			/>
 		</Collapsible.Trigger>
 		<Collapsible.Content>
-			<ul
-				class="m-0 ml-1 flex list-none flex-col gap-0.5 border-l border-border/70 py-1 pl-3"
-			>
+			<ul class="m-0 flex list-none flex-col gap-0.5 py-0.5 pl-2.5">
 				{#each group.items as item (item.href)}
 					<li>
-						{@render pageLink(item.href, item.navLabel, item.slug, onSelect)}
+						{@render pageLink(
+							item.href,
+							item.navLabel,
+							item.slug,
+							onSelect,
+							true,
+						)}
 					</li>
 				{/each}
 			</ul>
@@ -219,7 +198,7 @@
 	<nav class="flex flex-col gap-6" aria-label="Documentation navigation">
 		<div class="flex flex-col gap-1">
 			<p
-				class="m-0 pb-1 text-[11.5px] font-semibold tracking-[0.04em] text-muted-foreground uppercase"
+				class="m-0 pb-1 text-[14px] leading-snug font-semibold text-foreground"
 			>
 				Introduction
 			</p>
@@ -238,7 +217,7 @@
 		{#if guideGroups.length > 0}
 			<div class="flex flex-col gap-1">
 				<p
-					class="m-0 pb-1 text-[11.5px] font-semibold tracking-[0.04em] text-muted-foreground uppercase"
+					class="m-0 pb-1 text-[14px] leading-snug font-semibold text-foreground"
 				>
 					Using Noura
 				</p>
@@ -253,7 +232,7 @@
 		{#if pluginsItems.length > 0}
 			<div class="flex flex-col gap-1">
 				<p
-					class="m-0 pb-1 text-[11.5px] font-semibold tracking-[0.04em] text-muted-foreground uppercase"
+					class="m-0 pb-1 text-[14px] leading-snug font-semibold text-foreground"
 				>
 					Plugins
 				</p>
@@ -268,22 +247,26 @@
 		{/if}
 
 		{#if selfHostingItems.length > 0}
-			<div class="flex flex-col gap-0.5">
-				{@render collapsibleGroup(
-					{
-						key: 'self-hosting',
-						label: 'Self-Hosting',
-						items: selfHostingItems,
-					},
-					onSelect,
-				)}
+			<div class="flex flex-col gap-1">
+				<p
+					class="m-0 pb-1 text-[14px] leading-snug font-semibold text-foreground"
+				>
+					Self-Hosting
+				</p>
+				<ul class="m-0 flex list-none flex-col gap-0.5 p-0">
+					{#each selfHostingItems as item (item.href)}
+						<li>
+							{@render pageLink(item.href, item.navLabel, item.slug, onSelect)}
+						</li>
+					{/each}
+				</ul>
 			</div>
 		{/if}
 
 		{#if developerGroups.length > 0}
 			<div class="flex flex-col gap-1">
 				<p
-					class="m-0 pb-1 text-[11.5px] font-semibold tracking-[0.04em] text-muted-foreground uppercase"
+					class="m-0 pb-1 text-[14px] leading-snug font-semibold text-foreground"
 				>
 					Developers
 				</p>
