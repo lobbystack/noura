@@ -8,7 +8,7 @@ order: 3
 contentType: Reference
 ---
 
-Every Noura plugin declares its permissions as `[[capabilities]]` tables inside `plugin.toml`. Users approve each capability, network host, command target, and read-only tool on every device before any plugin code runs, and `crates/plugin-host` checks those grants on every import and export call. The `clock`, `config`, `config-events`, `types`, and `ui` interfaces require no capability.
+Every Noura plugin declares its permissions as `[[capabilities]]` tables inside `plugin.toml`. Users approve each capability, network host, command target, and read-only tool on every device before any plugin code runs, and `crates/plugin-host` checks those grants on every import and export call. The `clock`, `config`, `config-events`, `types`, and `ui` interfaces need no capability.
 
 ## Capability reference
 
@@ -19,9 +19,9 @@ Add one `[[capabilities]]` entry per capability your plugin calls or exports. Ca
 | `workspace-read` | none | Read files, folders, and managed objects. | `workspace` |
 | `object-types` | none | Register custom object types with properties panels and manage their files. | `object-types`, `objects` |
 | `views` | none | Add rail pages and open pages or objects after user actions. | `view`, `navigation` |
-| `network` | `hosts` | Send HTTPS requests to explicitly approved hosts. | `network` |
+| `network` | `hosts` | Send HTTPS requests to approved hosts. | `network` |
 | `commands` | optional `targets` | Offer palette commands and call other plugins’ listed commands. | `commands`, `command-calls` |
-| `inbox-sections` | none | Export inbox sections through the `inbox` interface. | `inbox` |
+| `inbox-sections` | none | Add sections through the `inbox` interface. | `inbox` |
 | `settings` | none | Add a page under **Settings > Plugins**. | `settings` |
 | `tools` | optional `read-only`, `words` | Expose tools to Noura’s AI chats and connected MCP clients. | `tools` |
 | `ai` | none | Chat through configured providers, complete one-off prompts, and manage Orbs. | `ai` |
@@ -34,7 +34,7 @@ Add one `[[capabilities]]` entry per capability your plugin calls or exports. Ca
 
 ## Imports, exports, and type interfaces
 
-Each interface in `noura:plugin@0.1.0` has a specification page with a CI-verified example in the repository.
+Each interface in `noura:plugin@0.1.0` has a reference page and a CI-checked example in the repository.
 
 ### Host imports
 
@@ -61,7 +61,7 @@ Plugins export these objects so Noura can render UI or invoke callbacks:
 
 - [commands](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/commands.md): palette commands and cross-plugin actions.
 - [config-events](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/config-events.md): external setting change notifications (no capability required).
-- [inbox](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/inbox.md): inbox sections declared by plugins with the `inbox-sections` capability.
+- [inbox](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/inbox.md): sections declared by plugins with the `inbox-sections` capability.
 - [kernel-events](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/kernel-events.md): shortcuts, menu bar clicks, notification actions, and microphone events.
 - [object-types](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/object-types.md): object schemas and properties panels.
 - [settings](https://github.com/lobbystack/noura/blob/main/docs/plugins/interfaces/settings.md): the plugin’s page under **Settings > Plugins**.
@@ -91,7 +91,7 @@ Each tool declares an `effect` that determines when an AI run asks for confirmat
 
 Under `[[capabilities]]` for `tools`, you can also declare display text in `words` with `ask`, `doing`, and `done` lines (1 to 60 characters, single line, optional `{field}` placeholders from top-level string arguments). Noura refuses manifests with longer lines, newlines, unknown tool names, or `words` attached to any other capability.
 
-For external actions that support safe retries, set `idempotency: 'key'` on the tool definition. Noura supplies a 64-hex BLAKE3 key derived from the run ID, step, and call ID so a resumed call executes its effect once. Without `idempotency: 'key'`, a run interrupted after starting tells the model the call may have run and asks before retrying.
+For external actions that support safe retries, set `idempotency: 'key'` on the tool definition. Noura supplies a 64-hex BLAKE3 key derived from the run ID, step, and call ID so a resumed call runs its effect once. Without `idempotency: 'key'`, a run interrupted after starting tells the model the call may have run and asks before retrying.
 
 ## Sandbox limits and errors
 
@@ -106,8 +106,8 @@ Every plugin call runs on its own thread under strict runtime limits.
 
 ## Plugin settings and interface versioning
 
-Store plugin settings through `config` rather than creating files among user notes. Workspace settings live at `.noura/settings/<plugin-id>.yaml` and sync with the workspace; device settings live at `plugin-settings/<plugin-id>.yaml` in app data and never leave the device. Each file is capped at `1 MiB`, sorts keys deterministically, and uses revision-checked atomic writes so concurrent edits fail with `settings-changed` instead of overwriting silently.
+Store plugin settings through `config` rather than creating files among user notes. Workspace settings live at `.noura/settings/<plugin-id>.yaml` and sync with the workspace; device settings live at `plugin-settings/<plugin-id>.yaml` in app data and never leave the device. Each file is capped at `1 MiB`, sorts keys deterministically, and uses revision-checked atomic writes so concurrent edits fail with `settings-changed` instead of silently overwriting each other.
 
-The interface version appears in every module name, such as `noura:plugin/workspace@0.1.0`, and matches `interface-version` in `plugin.toml`. Future interface releases keep older versions running so existing compiled plugins continue working without modification.
+The interface version appears in every module name, such as `noura:plugin/workspace@0.1.0`, and matches `interface-version` in `plugin.toml`. Future interface releases keep older versions running so existing compiled plugins keep working without changes.
 
 To understand how Noura manages plugins and permissions, read [Plugins Overview](/docs/plugins/overview/). To build your first plugin in TypeScript or Rust, follow [Build a Plugin](/docs/plugins/build/).

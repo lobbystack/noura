@@ -18,8 +18,6 @@ New workspaces enable Calendar by default in `.noura/workspace.yaml`. To toggle 
 2. Toggle **Calendar** on for the current workspace.
 3. Close Settings to open the **Calendar** page from the left navigation rail.
 
-Calendar also adds a **Next 7 days** section to the **Inbox**, listing up to 5 upcoming deadlines and events with a button to jump directly to the full Calendar page.
-
 ## Switch between Month, Week, and Day views
 
 Use the view switcher in the Calendar header to pick how much time appears on screen:

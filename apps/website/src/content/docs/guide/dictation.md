@@ -8,13 +8,13 @@ order: 7
 contentType: How-to
 ---
 
-The **Dictation** plugin transcribes speech from your microphone through Noura’s native speech engine (`crates/speech`) and inserts text into whichever app has focus. Raw audio never leaves your computer, and dictation runs fully offline once you download a model. Speech models and dictation preferences stay in your device’s app data folder (`plugin-settings/dictation.yaml`), so they apply consistently across every workspace and never sync.
+The **Dictation** plugin transcribes speech from your microphone through Noura’s native speech engine (`crates/speech`) and inserts text into whichever app has focus. Raw audio never leaves your computer, and dictation runs fully offline once you download a model. Speech models and dictation preferences stay in your device’s app data folder (`plugin-settings/dictation.yaml`), so they apply across every workspace and never sync.
 
 ## Download a local speech model
 
 Noura bundles a catalog of 64 commercially licensed speech recognition models (`mit`, `apache-2.0`, `cc-by-4.0`, and `cc-by-sa-4.0`), plus `silero-vad-v6.2` for voice activity detection on non-streaming models. Models downloaded for Dictation are shared with **Meeting Transcription**.
 
-1. Open **Settings > Plugins** and select **Dictation** (toggle it on if it is off).
+1. Open **Settings > Plugins** and select **Dictation** (toggle it on if it’s off).
 2. Under **Models**, pick your language from the dropdown in the top right to display accuracy grades (A through F) for that language.
 3. Use **Search models**, **Live preview**, or **Translates** to filter the catalog.
 4. Click the download button beside a model, then select it once it moves under **On this computer**.
@@ -23,7 +23,7 @@ Noura bundles a catalog of 64 commercially licensed speech recognition models (`
 | --- | --- | --- | --- | --- |
 | **Parakeet Ultra** | `cc-by-4.0` | 740 MB | 2.3s | Recommended default; 25 languages, Grade A in English |
 | **Parakeet Unified English 0.6B** | `cc-by-4.0` | 731 MB | 2.1s | English only; supports **Live preview** streaming |
-| **Parakeet TDT-CTC 110M** | `cc-by-4.0` | 135 MB | 0.6s | English only; lightweight and fast on laptops |
+| **Parakeet TDT-CTC 110M** | `cc-by-4.0` | 135 MB | 0.6s | English only; small and fast on laptops |
 | **Moonshine Streaming Tiny** | `mit` | 50 MB | 0.5s | English only; **Live preview** streaming |
 | **Canary 180M Flash** | `cc-by-4.0` | 218 MB | 1.4s | 4 languages; supports translation |
 | **Canary 1B v2** | `cc-by-4.0` | 1.1 GB | 3.6s | 25 languages; supports translation |

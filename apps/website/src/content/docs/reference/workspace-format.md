@@ -8,11 +8,11 @@ order: 1
 contentType: Reference
 ---
 
-A Noura workspace is an ordinary folder containing `.noura/workspace.yaml`. Markdown files with valid managed frontmatter become typed workspace objects; every other file remains a normal file that external editors, Git, and scripts can modify freely. `crates/workspace-format` is the single authoritative parser and canonical serializer, verified against shared fixtures.
+A Noura workspace is an ordinary folder containing `.noura/workspace.yaml`. Markdown files with valid managed frontmatter become typed workspace objects; every other file stays a normal file that external editors, Git, and scripts can edit freely. `crates/workspace-format` is the single parser and serializer for this format, checked against shared fixtures.
 
 ## Workspace manifest
 
-`.noura/workspace.yaml` holds workspace identity and enabled modules, keeping the workspace root reserved for your content.
+`.noura/workspace.yaml` holds workspace identity and enabled modules, so the workspace root holds only your files.
 
 ```yaml
 id: workspace_01k00000000000000000000000
@@ -49,23 +49,23 @@ updated: 2026-08-27T18:00:00Z
 Summarize user-visible changes.
 ```
 
-An object’s title is its filename without `.md`, except chats, which keep a `title` frontmatter key. When a file has no `id`, it stays unmanaged until adopted. Files with malformed frontmatter stay untouched and searchable as raw text; duplicate IDs stay untouched and halt ID-addressed mutations with `identity_conflict` until resolved.
+An object’s title is its filename without `.md`, except chats, which keep a `title` frontmatter key. When a file has no `id`, it stays unmanaged until adopted. Files with malformed frontmatter stay untouched and searchable as raw text; duplicate IDs stay untouched and stop ID-addressed mutations with `identity_conflict` until resolved.
 
-When saving over an existing file, Noura rewrites only what changed. Unchanged frontmatter keeps its exact bytes and comments, and unchanged bodies keep their bytes and line endings. Byte-order marks and missing trailing newlines stay preserved too. When a registered type’s properties change, its frontmatter serializes in schema order followed by unknown keys sorted alphabetically.
+When saving over an existing file, Noura rewrites only what changed. Unchanged frontmatter keeps its exact bytes and comments, and unchanged bodies keep their bytes and line endings. Byte-order marks and missing trailing newlines stay as they were. When a registered type’s properties change, its frontmatter serializes in schema order followed by unknown keys sorted alphabetically.
 
 New objects default to pluralized capitalized folders such as `Notes/Title.md` or `Tasks/Title.md` (Projects use `Projects/Title/Title.md`). Sanitizers strip path separators, control characters, leading or trailing dots, and characters forbidden on macOS or Windows, cap names at 200 characters, and append `_` to Windows device names such as `CON` or `NUL`.
 
 ## Links, revisions, and metadata
 
-Wiki links use `[[Title]]`, `[[Folder/Title]]`, `[[Title#Heading|label]]`, `[[Title#^block]]`, and `![[Title]]` embeds, both in note bodies and in property values. Moving or renaming an object updates incoming links by matching its stable ID even when renamed outside Noura. Backlinks come solely from the derived SQLite index; unlinked mentions read at most 1,000 files and return at most 200 matches.
+Wiki links use `[[Title]]`, `[[Folder/Title]]`, `[[Title#Heading|label]]`, `[[Title#^block]]`, and `![[Title]]` embeds, both in note bodies and in property values. Moving or renaming an object updates incoming links by matching its stable ID even when renamed outside Noura. Backlinks come only from the derived SQLite index; unlinked mentions read at most 1,000 files and return at most 200 matches.
 
-Every mutation checks the BLAKE3 hash of the current file bytes as the content revision, preventing silent overwrites of external edits.
+Every mutation checks the BLAKE3 hash of the current file bytes as the content revision, so external edits aren’t overwritten silently.
 
 | Path | Syncs | Purpose |
 | --- | --- | --- |
 | `.noura/workspace.yaml` | Local | Workspace ID, format version, `enabled_plugins`, and `ignore`. |
 | `.noura/settings/<plugin-id>.yaml` | Yes | Workspace-scoped plugin settings (and kernel `noura.yaml`). |
-| `.noura/grants/` and `.noura/approvals/` | Yes | Signed Orb grants and per-call approval records. |
+| `.noura/grants/` and `.noura/approvals/` | Yes | Signed Orb grants and per-call approvals. |
 | `.noura/history/` | No | Displaced Markdown and raw-editor snapshots from conflict recovery. |
 | `.noura/chat-mutations/` | No | Two-file atomic write intents for chat updates. |
 | `.noura/undo/<run-id>/` | No | Local undo copies pruned after 30 days or above `500 MB`. |
@@ -97,6 +97,6 @@ Sync protocol v2 was signed off on 2026-10-21 and replaces the unsupported legac
 | Hashing and KDF | BLAKE3 (`hash`, `keyed_hash`, `derive_key`) | `blake3` |
 | Live text bodies | `yrs` update format v1 (with surrogate-pair patch) | `yrs` |
 
-The server stores ciphertext, random `rid` identifiers, cleartext delete flags, padded lengths, membership policy records, and routing metadata, never object types, filenames, or plaintext bodies. Clients detect dropped, reordered, replayed, or forked records and rollbacks.
+The server stores ciphertext, random `rid` identifiers, cleartext delete flags, padded lengths, membership policy changes, and routing metadata. It never stores object types, filenames, or plaintext bodies. Clients detect dropped, reordered, replayed, or forked entries and rollbacks.
 
-Read the complete specifications in [docs/workspace-format/v1.md](https://github.com/lobbystack/noura/blob/main/docs/workspace-format/v1.md) and [docs/workspace-format/sync-v2.md](https://github.com/lobbystack/noura/blob/main/docs/workspace-format/sync-v2.md), plus the shared test vectors in [docs/workspace-format/fixtures/](https://github.com/lobbystack/noura/tree/main/docs/workspace-format/fixtures).
+Read the full specifications in [docs/workspace-format/v1.md](https://github.com/lobbystack/noura/blob/main/docs/workspace-format/v1.md) and [docs/workspace-format/sync-v2.md](https://github.com/lobbystack/noura/blob/main/docs/workspace-format/sync-v2.md), plus the shared test vectors in [docs/workspace-format/fixtures/](https://github.com/lobbystack/noura/tree/main/docs/workspace-format/fixtures).

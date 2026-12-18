@@ -8,16 +8,13 @@ order: 1
 contentType: How-to
 ---
 
-Noura opens Markdown files in a live preview editor that hides formatting markers until your caret, selection, or active find match touches them. Your files stay standard Markdown on disk, and unchanged notes remain byte-for-byte identical when you open and close them.
+Noura opens Markdown files in a live preview editor that hides formatting markers until your caret, selection, or active find match touches them. Files stay standard Markdown on disk, and opening and closing a note without editing it leaves the file byte-for-byte identical.
 
 ## Format text with the toolbar or shortcuts
 
 The formatting toolbar sits above every editable Markdown note, and a smaller toolbar appears over selected text. Each button matches a keyboard shortcut listed in [Keyboard shortcuts](/docs/guide/keyboard-shortcuts/).
 
-- **Paragraph style**: switch between **Text**, **Heading 1**, **Heading 2**, and **Heading 3**.
-- **Inline styles**: toggle **Bold** (`**text**`), **Italic** (`*text*`), **Underline** (`<u>text</u>`), and **Strikethrough** (`~~text~~`).
-- **Links, code, and blocks**: insert a **Link**, **Quote**, **Inline code**, **Bulleted list**, **Numbered list**, or **Checklist**.
-- **History and search**: trigger **Undo**, **Redo**, or **Find** from the end of the toolbar.
+Use the toolbar to switch paragraph styles (**Text**, **Heading 1**, **Heading 2**, **Heading 3**) and toggle **Bold** (`**text**`), **Italic** (`*text*`), **Underline** (`<u>text</u>`), or **Strikethrough** (`~~text~~`). You can also insert a **Link**, **Quote**, **Inline code**, **Bulleted list**, **Numbered list**, or **Checklist**, and use **Undo**, **Redo**, or **Find** at the end of the toolbar.
 
 ## Supported Markdown syntax
 
@@ -69,7 +66,7 @@ Press <kbd>⌘F</kbd> or <kbd>Ctrl+F</kbd> (or click the magnifying glass on the
 
 ## Handle autosave and edit conflicts
 
-Autosave starts `300 ms` after you pause typing, or every 2 seconds if you type continuously. Press <kbd>⌘S</kbd> or <kbd>Ctrl+S</kbd> to save immediately. Untouched line endings, any byte-order mark, and whether the file ends with a newline stay preserved on save.
+Autosave starts `300 ms` after you pause typing, or every 2 seconds if you type continuously. Press <kbd>⌘S</kbd> or <kbd>Ctrl+S</kbd> to save immediately. Noura preserves existing line endings, any byte-order mark, and whether the file ends with a newline.
 
 When another app modifies the file while it’s open in Noura:
 

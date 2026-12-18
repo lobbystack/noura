@@ -8,7 +8,7 @@ order: 2
 contentType: Tutorial
 ---
 
-A Noura plugin is a WebAssembly component built against `noura:plugin@0.1.0`. Whether you write it in TypeScript or Rust, it runs inside the same Wasmtime sandbox, obeys the same resource limits, and accesses workspace files, AI, speech, or the network only through capabilities declared in `plugin.toml` and approved on each device.
+A Noura plugin is a WebAssembly component built against `noura:plugin@0.1.0`. Plugins in TypeScript and Rust run inside the same Wasmtime sandbox under the same resource limits. They reach workspace files, AI, speech, and the network only through capabilities declared in `plugin.toml` and approved on each device.
 
 ## Shared plugin contract
 
@@ -29,7 +29,7 @@ name = "workspace-read"
 name = "views"
 ```
 
-Keep these rules in mind when editing `plugin.toml`:
+When editing `plugin.toml`:
 
 - Use lowercase letters, digits, and hyphens for `id`, starting with a letter. The IDs `folders`, `notes`, and `sync` are reserved for Noura itself.
 - Keep `entry` ending in `.wasm`, inside the plugin folder, and outside `src/`. The build refuses to overwrite a file at `entry` that isn’t already a WebAssembly component.
@@ -37,7 +37,7 @@ Keep these rules in mind when editing `plugin.toml`:
 
 ## TypeScript vs Rust
 
-Pick whichever language fits your workflow. Both compile to the same component interface and install the same way in Noura.
+Pick whichever language you prefer. Both compile to the same component interface and install the same way in Noura.
 
 | Aspect | TypeScript | Rust |
 | --- | --- | --- |
@@ -62,7 +62,7 @@ The TypeScript author kit lives in `sdk/typescript` and requires Node `22.20` or
 
 ### Create a project
 
-Build the kit once, then scaffold a plugin directory outside the repository. The folder name becomes the plugin ID.
+Build the kit once, then create a plugin folder outside the repository. The folder name becomes the plugin ID.
 
 ```sh
 git clone https://github.com/lobbystack/noura
@@ -228,7 +228,7 @@ cp target/wasm32-wasip2/release/word_count.wasm dist/plugin.wasm
 
 ## Install and reload in Noura
 
-Open **Settings > Plugins** in Noura, choose **Install from folder…**, and select your plugin directory (`~/word-count` or `word-count`). Noura displays every requested capability before executing any plugin code. After you approve them, the plugin’s page appears in the rail and reloads automatically each time `dist/plugin.wasm` updates, keeping open pages intact. If a new build adds a capability or read-only tool, it waits in **Settings > Plugins** until you approve the change.
+Open **Settings > Plugins** in Noura, choose **Install from folder…**, and select your plugin directory (`~/word-count` or `word-count`). Noura shows every requested capability before running any plugin code. After you approve them, the plugin’s page appears in the rail and reloads each time `dist/plugin.wasm` updates without closing open pages. If a new build adds a capability or read-only tool, it waits in **Settings > Plugins** until you approve the change.
 
 ## Package for GitHub releases
 

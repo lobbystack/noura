@@ -23,7 +23,7 @@ Pick SQLite for a single server or PostgreSQL when you want horizontal scaling a
 
 ## Run with Docker
 
-The container image bundles the static `sync-server` binary and the `account-web` WebAssembly module required for passkey ceremonies and share links. Build it from the repository root and mount a persistent volume at `/data`.
+The container image bundles the static `sync-server` binary and the `account-web` WebAssembly module needed for passkey ceremonies and share links. Build it from the repository root and mount a persistent volume at `/data`.
 
 ```sh
 docker build -f crates/sync-server/Dockerfile -t noura-sync-server .
@@ -76,7 +76,7 @@ Every command honors `NOURA_DATA_DIR`, `NOURA_DATABASE_URL`, and `NOURA_LISTEN`,
 | `mark-restored` | Advances the restore generation after a PostgreSQL restore or manual copy. |
 | `blobs migrate-to-s3` | Copies disk blob segments to S3, verifies each hash, and deletes local copies. |
 | `billing grandfather --plan PLAN` | Assigns existing accounts a kept plan before turning on billing. |
-| `billing announce-price` | Records a price change at least 30 days ahead and queues subscriber notices. |
+| `billing announce-price` | Schedules a price change at least 30 days ahead and queues subscriber notices. |
 | `version` | Prints the binary version and linked libraries. |
 
 ## Back up and restore
@@ -101,6 +101,6 @@ During a restore check, objects missing from the database move under a `quaranti
 
 Point your orchestrator at `sync-server healthcheck` or `GET /v2/ready` to verify that the store can commit writes. `GET /v2/ready` needs no session, has no rate limit, performs a real write at most once every `2s`, and returns HTTP 200 when healthy. `GET /v2/limits` reads from memory only and confirms that the process is alive without testing the database.
 
-Run the server under a supervisor that restarts it on exit. It terminates with an error if the database advances to another restore generation or if the SQLite writer stops. Daily logs live under `logs/` in the data directory for 14 days and record route templates, request IDs, and status codes only. Each log stops accepting request lines at `64 MiB`, then continues logging warnings and errors up to `128 MiB`.
+Run the server under a supervisor that restarts it on exit. It terminates with an error if the database advances to another restore generation or if the SQLite writer stops. Daily logs live under `logs/` in the data directory for 14 days and log only route templates, request IDs, and status codes. Each log stops accepting request lines at `64 MiB`, then continues logging warnings and errors up to `128 MiB`.
 
-Next, review every environment variable in [Server Configuration](/docs/self-hosting/configuration/). The full canonical operator manual also lives in [docs/self-hosting.md](https://github.com/lobbystack/noura/blob/main/docs/self-hosting.md), and the wire protocol sits in [docs/workspace-format/sync-v2.md](https://github.com/lobbystack/noura/blob/main/docs/workspace-format/sync-v2.md).
+Next, review every environment variable in [Server Configuration](/docs/self-hosting/configuration/). The full operator manual also lives in [docs/self-hosting.md](https://github.com/lobbystack/noura/blob/main/docs/self-hosting.md), and the wire protocol is in [docs/workspace-format/sync-v2.md](https://github.com/lobbystack/noura/blob/main/docs/workspace-format/sync-v2.md).

@@ -8,24 +8,24 @@ order: 3
 contentType: Troubleshooting
 ---
 
-When Noura hits a snag, your ordinary workspace files stay intact on disk. Use this page to resolve sync conflicts, rebuild a stale search index, check local diagnostic logs, verify packaged installs with `--smoke`, and fix common plugin, AI, or speech problems.
+If Noura runs into trouble, your workspace files stay on disk. Here’s how to resolve sync conflicts, rebuild a stale search index, collect redacted diagnostic logs, run `--smoke`, and fix common plugin, AI, or speech issues.
 
 ## Resolve sync conflicts and recovery prompts
 
 Noura never overwrites diverging edits silently. Open **Settings > Sync** to review every item waiting for a decision:
 
-- **Conflicts**: when two devices edit the same non-text file or frontmatter field, Noura displays **Keep:** buttons for each branch. Choose the version you want to keep.
+- **Conflicts**: when two devices edit the same non-text file or frontmatter field, Noura shows **Keep:** buttons for each branch. Pick the version you want.
 - **Versions to check**: if a local file differs from the synced copy when connecting a folder, pick **Keep the synced version**, **Keep this computer’s version**, or **Keep both**.
 - **Notes waiting for you**: when a collaborator’s edit prevents a text note from merging, or a rename moves it outside a restricted folder, click **Keep the last good version**.
 - **Deleted on another device while this one was away**: choose **Delete** to accept the removal or **Keep** to restore the file.
 - **Workspace full / Plan limit**: delete files or free space when **Workspace full** appears, or click **Manage billing** in **Settings > Account** after a failed payment.
-- **Sync stopped / Chain mismatch**: if a server was restored from an older backup, **Settings > Account** displays **Reset devices** or **Set up sync again** in **Settings > Sync**. Confirming **Set up sync again** closes the workspace on the server for all members while leaving files on every computer; you then re-invite members.
+- **Sync stopped / Chain mismatch**: if a server was restored from an older backup, use **Reset devices** in **Settings > Account** or **Set up sync again** in **Settings > Sync**. Confirming **Set up sync again** closes the workspace on the server for all members while leaving files on every computer; you then invite members again.
 
 > [!IMPORTANT] If you lose your recovery kit and see **This kit can’t recover your account**, a server restore predates your kit’s devices. Run **Reset devices** and verify with an owner or admin in any shared workspace.
 
 ## Rebuild a stale or missing search index
 
-Because `index.sqlite` is strictly a derived cache, you can safely delete it whenever search results look stale or out of sync with disk.
+Because `index.sqlite` is a derived cache, you can safely delete it whenever search results look stale or out of sync with disk.
 
 1. Quit Noura (and stop any external MCP server pointing at the workspace).
 2. Locate the workspace’s `index.sqlite` (and any `index.sqlite-wal` or `index.sqlite-shm` files beside it) inside your device’s local app data folder:
@@ -68,7 +68,7 @@ noura --smoke
 & "C:\Program Files\Noura\Noura.exe" --smoke
 ```
 
-The command prints which shipped plugins initialized and whether the collaboration sandbox passed, then exits with status `0` (or fails with a clear error message and exits within 120s if no window draws).
+The command prints which shipped plugins initialized and whether the collaboration sandbox passed, then exits with status `0` (or prints an error and exits within 120s if no window draws).
 
 ## Fix plugin and watcher issues
 
@@ -77,12 +77,12 @@ When a plugin fails or external edits stop appearing right away, check these cau
 - **Plugin stopped after failures**: if a plugin traps, exceeds 256 MiB of memory, or times out three times in a short window, Noura stops it until you open its page under **Settings > Plugins** and click **Try again**, or restart Noura.
 - **Not installed on this computer**: a synced workspace enabled a plugin that this device hasn’t installed yet. Install the plugin on this machine or toggle it off for the workspace.
 - **Capability refused (`capability-not-declared`)**: open the plugin’s page in **Settings > Plugins** and check **Revoked permissions** to restore any needed grant.
-- **Linux file watcher stopped**: if Linux hits its `inotify` watch limit, Noura falls back to periodic rescans automatically. Raise `fs.inotify.max_user_watches` in your system configuration for immediate reloads.
+- **Linux file watcher stopped**: if Linux hits its `inotify` watch limit, Noura falls back to periodic rescans. Raise `fs.inotify.max_user_watches` in your system configuration for immediate reloads.
 - **Unreadable folder or file**: check OS file permissions on the affected path. Noura keeps going and logs `unreadable_folder` or `unreadable_file` in diagnostics.
 
 ## Fix speech, shortcut, and paste problems
 
-Voice and global shortcut problems almost always trace back to missing models, OS permissions, or Wayland compositor rules:
+Voice and global shortcut problems usually come down to missing models, OS permissions, or Wayland compositor rules:
 
 - **Dictation won’t start**: open **Settings > Plugins > Dictation** and verify at least one model appears selected under **On this computer**.
 - **Shortcut refused or ignored**: in **Settings > Plugins > Dictation > Shortcuts**, look for **These keys didn’t register. Choose others.** and pick a key combination not claimed by your OS.
@@ -94,14 +94,12 @@ Voice and global shortcut problems almost always trace back to missing models, O
 
 Check credentials and local configuration when AI chat or external tools can’t connect:
 
-- **Authentication or billing error**: provider errors appear as one plain sentence with the error code logged locally. Re-save your key in **Settings > Plugins > AI**, or check your provider credit balance and ChatGPT Plus/Pro plan status.
+- **Authentication or billing error**: provider errors appear as one plain sentence, with the error code in your local logs. Re-save your key in **Settings > Plugins > AI**, or check your provider credit balance and ChatGPT Plus/Pro plan status.
 - **Ollama unreachable**: confirm Ollama is running locally and accepts requests at `http://localhost:11434/v1/` (or update **Address** under **Local or custom**).
 - **Orb paused**: editing an Orb’s allowed tools or triggers outside Noura’s controls pauses it until you approve the diff in the review dialog.
 - **MCP connection failed**: open **Settings > External tools** and click **Test connection** to verify the `noura mcp` binary path and `--workspace` directory argument.
 
 ## Next steps
-
-Use these guides to review workspace storage, plugin permissions, and recovery controls.
 
 - Learn how workspaces separate canonical files from local indexes in [How Workspaces Work](/docs/getting-started/how-workspaces-work/).
 - Review plugin permission controls in [Plugins Overview](/docs/plugins/overview/).

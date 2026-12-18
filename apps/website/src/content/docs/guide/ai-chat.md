@@ -66,7 +66,7 @@ Click the Orb name pill at the top of a thread to open its side panel. From ther
 
 ## Approval modes in chat
 
-Noura’s kernel evaluates every tool call before execution based on what the tool declares and what the call touches, never on what the model writes.
+Noura’s kernel checks every tool call before it runs using what the tool declares and what the call touches, rather than what the model writes.
 
 | Call class | Auto (default) | Ask | Full access |
 | --- | --- | --- | --- |
@@ -74,11 +74,11 @@ Noura’s kernel evaluates every tool call before execution based on what the to
 | **Reversible change** | Runs | Asks | Runs |
 | **Consequential** (delete, outside scope, new host, instruction surface, external, undeclared, spend) | Asks | Asks | Runs, except **spend**, which asks |
 
-When an action requires confirmation, the approval sheet (or the **Waiting for you** list on **Home** and in the **Inbox**) focuses **Deny** first. Click **Allow** to approve once, or open its menu to choose **Allow for this run**, **Allow for 1 hour**, **Allow today**, or **Always allow** (when an Orb file can store the site or grant).
+When an action requires confirmation, the approval sheet (or the **Waiting for you** list on **AI > Home** and on the **Files** home page) focuses **Deny** first. Click **Allow** to approve once, or open its menu to choose **Allow for this run**, **Allow for 1 hour**, **Allow today**, or **Always allow** (when an Orb file can store the site or grant).
 
 ## Next steps
 
-Automate repeated workflows with file-defined Orbs or connect external desktop AI clients.
+Automate recurring tasks with file-defined Orbs, or connect external desktop AI clients.
 
 - Create scheduled and event-driven routines in [Orbs](/docs/guide/orbs/).
 - Connect external assistants over stdio with [MCP Server](/docs/guide/mcp-server/).

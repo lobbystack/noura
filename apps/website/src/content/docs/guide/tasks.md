@@ -8,7 +8,7 @@ order: 4
 contentType: How-to
 ---
 
-The **Tasks** plugin ships with Noura as a built-in WebAssembly plugin that stores every task as an ordinary Markdown file in your workspace. Each task carries a stable object ID and validated YAML frontmatter, so moving or renaming a file never breaks links to projects or source notes.
+The **Tasks** plugin ships with Noura as a built-in WebAssembly plugin and saves each task as a Markdown file in your workspace. Every task has a stable `id` in its YAML frontmatter, so moving or renaming the file won’t break links to projects or source notes.
 
 ## Enable Tasks for a workspace
 
@@ -22,9 +22,9 @@ Turning Tasks off hides its page and stops its tools while leaving every task `.
 
 ## Create a task
 
-Click **New task** in the Tasks page heading, or press <kbd>⌘K</kbd> on macOS (<kbd>Ctrl+K</kbd> on Windows and Linux) outside a note and run **New task**. Either action opens the on-demand **New task name** field so there is no permanent input sitting at the top of the list when you are reading or checking items off. Type the task name and press <kbd>↩</kbd> / <kbd>Enter</kbd> to save it as a Markdown file under `Tasks/` (or inside a lowercase `tasks/` folder if one already exists).
+Click **New task** in the Tasks page heading, or press <kbd>⌘K</kbd> on macOS (<kbd>Ctrl+K</kbd> on Windows and Linux) outside a note and run **New task**. In the **New task name** field, type a name and press <kbd>↩</kbd> / <kbd>Enter</kbd>. Noura saves the task as a Markdown file under `Tasks/` (or inside a lowercase `tasks/` folder if one already exists).
 
-You can also add a task due today directly from the **Inbox** under **Due today**. When AI chat or the MCP server is enabled, assistants can call the Tasks plugin’s `list`, `create`, `update`, and `complete` tools, and other plugins can invoke its `create`, `update`, `complete`, `reopen`, and `list` commands.
+When AI chat or the MCP server is enabled, assistants can call the Tasks plugin’s `list`, `create`, `update`, and `complete` tools, and other plugins can call its `create`, `update`, `complete`, `reopen`, and `list` commands.
 
 ## Browse views and filter tasks
 
@@ -42,16 +42,16 @@ Click **Filters** in the page heading to narrow the current view. You can combin
 
 ## Edit details and subtasks
 
-Select any task row to open its details in the right pane beside the list. Every edit writes directly to that task’s Markdown file using revision checks, so concurrent edits made outside Noura fail with a refresh notice instead of overwriting newer text.
+Select any task row to open its details in the right pane beside the list. Every edit writes straight to the task’s Markdown file and checks its revision first. If another app changed the file, Noura asks you to refresh instead of overwriting the newer version.
 
 - **Top row**: edit **Due date**, **Status**, and **Priority** side by side, or open **More** for **Open in editor** and **Move to Trash**.
 - **Title and description**: edit the task title (its filename without `.md`) and body notes in place.
-- **Subtasks**: check off, rename, remove, or click **Add subtask** to manage checklist items. Subtasks are stored as the final run of `- [ ]` and `- [x]` lines at the end of the task’s Markdown body so the file stays readable in any text editor.
+- **Subtasks**: check off, rename, remove, or click **Add subtask** to manage checklist items. Subtasks are saved as the final block of `- [ ]` and `- [x]` lines at the end of the task’s Markdown body, so the file stays readable in any text editor.
 - **Project and assignee**: link the task to a project or assign it to a person.
 
 ## Task Markdown file format
 
-Task files carry `id`, `type: task`, timestamps, and validated frontmatter properties.
+Task files include `id`, `type: task`, timestamps, and these frontmatter properties:
 
 ```markdown
 ---

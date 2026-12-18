@@ -35,7 +35,7 @@
 		{
 			title: 'What is Noura',
 			description:
-				'Start with simple notes, bring six tools into one folder, and extend them with plugins.',
+				'See how Noura keeps notes, tasks, projects, calendar, voice, and AI in one folder with optional plugins.',
 			href: '/docs/getting-started/what-is-noura/',
 			icon: BookOpenIcon,
 		},
@@ -48,13 +48,13 @@
 		{
 			title: 'How Workspaces Work',
 			description:
-				'Learn what lives in .noura/, how IDs survive moves, and how conflicts merge.',
+				'What lives in .noura/, how IDs survive moves, and how Noura handles external edits.',
 			href: '/docs/getting-started/how-workspaces-work/',
 			icon: FolderTreeIcon,
 		},
 		{
 			title: 'Keyboard Shortcuts',
-			description: 'Check default shortcuts across macOS, Windows, and Linux.',
+			description: 'Default shortcuts for macOS, Windows, and Linux.',
 			href: '/docs/guide/keyboard-shortcuts/',
 			icon: TerminalIcon,
 		},
@@ -70,7 +70,7 @@
 		{
 			title: 'Files & Search',
 			description:
-				'Search names and full text, ignore folders, and view PDFs and images.',
+				'Search file names and full text, ignore folders, and view PDFs and images.',
 			href: '/docs/guide/files-and-search/',
 			icon: SearchIcon,
 		},
@@ -91,7 +91,7 @@
 		{
 			title: 'Calendar',
 			description:
-				'Plan events and view dated tasks across month, week, and day views.',
+				'Schedule events and see dated tasks by month, week, or day.',
 			href: '/docs/guide/calendar/',
 			icon: CalendarIcon,
 		},
@@ -122,7 +122,7 @@
 		{
 			title: 'Plugins Overview',
 			description:
-				'Enable built-in workflows, install plugins, and manage permissions.',
+				'Turn on built-in plugins, install more, and manage permissions.',
 			href: '/docs/plugins/overview/',
 			icon: PuzzleIcon,
 		},
@@ -215,16 +215,16 @@
 			class="flex flex-col gap-3 text-base leading-relaxed text-muted-foreground"
 		>
 			<p class="m-0">
-				Noura is an open-source, local-first workspace for humans and AI. Your
-				notes, tasks, projects, calendars, dictation, meeting transcripts, and
-				AI chats live as ordinary files on your computer under the MIT license.
+				Noura is an open-source, MIT-licensed desktop workspace for humans and
+				AI. Your notes, tasks, projects, calendar events, transcripts, and chats
+				sit as ordinary files in a folder on your computer.
 			</p>
 			<p class="m-0">
-				Start locally with no account, turn on built-in plugins for Tasks,
-				Projects, Calendar, Voice, and AI per folder, or connect external AI
-				tools over MCP. When you want cross-device sync or collaboration, turn
-				on optional end-to-end encrypted sync using Noura’s hosted service or
-				your own self-hosted server.
+				Use it locally without an account. Turn on built-in plugins per folder
+				for Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI,
+				or connect external AI clients over MCP. If you want to sync across
+				devices or share a folder, add end-to-end encrypted sync through Noura’s
+				hosted service or your own server.
 			</p>
 			<p class="m-0">
 				Every page is also available as Markdown for agents, listed in

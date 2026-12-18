@@ -60,7 +60,7 @@ Manage sync state without risking your local files:
 - **Turn off sync / Leave workspace**: stops syncing on this device while keeping every file on disk.
 - **Delete synced copy**: available to owners in **Settings > Sync**. Deletes ciphertext from the server and stops syncing everywhere while leaving local files untouched.
 
-If you drop below your plan’s workspace limit after a downgrade or failed payment, over-plan workspaces become read-only until you click **Keep synced** or update billing in **Manage billing**.
+If you exceed your plan’s workspace limit after a downgrade or failed payment, extra workspaces become read-only until you click **Keep synced** or update billing in **Manage billing**.
 
 ## Next steps
 

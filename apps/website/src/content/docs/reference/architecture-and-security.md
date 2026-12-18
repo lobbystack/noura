@@ -8,11 +8,11 @@ order: 2
 contentType: Conceptual
 ---
 
-Noura keeps files on disk as the only canonical state, treats SQLite strictly as a rebuildable cache, and places workflows inside sandboxed WebAssembly plugins whenever possible. Local features never depend on cloud services, and every adapter (desktop UI, plugins, and MCP) routes through shared Rust services.
+Noura keeps files on disk as the only canonical state, treats SQLite as a rebuildable cache, and puts features inside sandboxed WebAssembly plugins whenever the sandbox allows. Local features never depend on cloud services, and the desktop UI, plugins, and MCP server all call shared Rust services.
 
 ## Crate boundaries
 
-Each workspace crate owns one explicit responsibility so UI code never carries business logic and sync servers never touch plaintext.
+Each workspace crate has one job, so UI code carries no business logic and the sync server never sees plaintext.
 
 | Crate | Responsibility |
 | --- | --- |
@@ -55,7 +55,7 @@ Each app data folder maintains a `profile.json` holding a stable 26-character ba
 
 ## Trust boundaries and threat model
 
-Noura treats workspace files, frontmatter, web results, AI outputs, plugin payloads, and MCP arguments as untrusted input. Out of scope: malware running as your OS user, someone using your unlocked machine, and local resource exhaustion.
+Noura treats workspace files, frontmatter, web results, AI outputs, plugin payloads, and MCP arguments as untrusted input. Malware running as your OS user, someone using your unlocked machine, and local resource exhaustion are out of scope.
 
 | Boundary | Shipped control |
 | --- | --- |
@@ -72,7 +72,7 @@ Noura treats workspace files, frontmatter, web results, AI outputs, plugin paylo
 
 ## Known limitations
 
-Current builds have documented limits you should understand when assessing risk:
+Current builds have these known limits:
 
 - Prompt injection: no language model reliably refuses hostile instructions. Approval classes, tainted-run checks, signed grants, sandboxing, and undo logs bound damage, and workspace-text matching is heuristic over plaintext.
 - Local symlink races: mutation paths check symlinks before writing, though another local process could race a parent folder swap.

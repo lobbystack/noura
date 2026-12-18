@@ -8,7 +8,7 @@ order: 13
 contentType: How-to
 ---
 
-Once end-to-end encrypted sync is enabled for a workspace (see [Encrypted Sync](/docs/guide/encrypted-sync/)), owners and admins can invite collaborators, restrict sensitive subfolders with separate encryption keys, and publish expiring read-only note links. Hosted plans allow up to 4 members per workspace on Free and up to 20 members on Standard and Plus; self-hosting removes those plan ceilings.
+Once end-to-end encrypted sync is enabled for a workspace (see [Encrypted Sync](/docs/guide/encrypted-sync/)), owners and admins can invite collaborators, restrict sensitive subfolders with separate encryption keys, and publish expiring read-only note links. Hosted plans allow up to 4 members per workspace on Free and up to 20 members on Standard and Plus; self-hosting removes those limits.
 
 ## Member roles
 

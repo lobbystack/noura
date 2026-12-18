@@ -1,20 +1,20 @@
 ---
 title: Plugins Overview
 navLabel: Overview
-description: Understand how Noura’s sandboxed WebAssembly plugins work, manage built-in and third-party plugins, and control per-device permissions.
+description: How Noura’s sandboxed WebAssembly plugins work, how to manage built-in and third-party plugins, and how per-device permissions apply.
 tab: plugins
 group: Plugins
 order: 1
 contentType: Conceptual
 ---
 
-A tiny Rust core. Everything else is a plugin. Files and the Markdown editor live in the core; Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI all ship as optional, replaceable WebAssembly plugins on the exact same capability boundary as community plugins.
+Noura keeps files and the Markdown editor in a small Rust core. Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI ship as optional, replaceable WebAssembly plugins on the same capability boundary as community plugins.
 
 ## How the plugin system works
 
-Turning a plugin on equips both you with native desktop views and your AI with approval-checked tools for that folder. Built-in and third-party plugins compile to WebAssembly components inside Wasmtime with no direct access to your filesystem, OS credentials, or network. You choose which plugins each workspace enables, inspect every capability before third-party code runs, and revoke permissions at any time from **Settings > Plugins**.
+When you turn a plugin on, it can add desktop views for you and approval-checked tools for AI chats in that workspace. Built-in and third-party plugins compile to WebAssembly components and run inside Wasmtime without direct access to your filesystem, OS credentials, or network. You choose which plugins each workspace enables, review every requested capability before third-party code runs, and revoke grants at any time in **Settings > Plugins**.
 
-Plugins extend a workspace through declared `noura:plugin` interfaces:
+Plugins use declared `noura:plugin` interfaces to add:
 
 - Pages and sidebar sections in the navigation rail and sidebar
 - Custom object types with validated frontmatter schemas and properties panels
@@ -27,7 +27,7 @@ Plugins extend a workspace through declared `noura:plugin` interfaces:
 
 ## Built-in plugins
 
-Noura ships six signed first-party plugins compiled against the same `noura:plugin` interface as community plugins. Because they ship with the desktop binary, Noura installs them at launch with their declared capabilities approved, while honoring any grant you later revoke. New workspaces turn on `calendar`, `dictation`, `projects`, `tasks`, and `transcription` by default; `ai` stays off until you enable it.
+Noura ships six signed first-party plugins compiled against the same `noura:plugin` interface as community plugins. Because they ship with the desktop binary, Noura installs them at launch with their declared capabilities approved, and it keeps any grant you later revoke turned off. New workspaces turn on `calendar`, `dictation`, `projects`, `tasks`, and `transcription` by default; `ai` stays off until you enable it.
 
 | Plugin | What it adds |
 | --- | --- |
@@ -74,24 +74,21 @@ Folder installs run in development mode. Whenever you rebuild the component in t
 
 Capability approvals live in your device’s app data folder, never inside the synced workspace. Another member can’t grant a plugin permission on your computer by editing a workspace file.
 
-Open a plugin’s page under **Settings > Plugins** to manage its grants:
+Open a plugin’s page under **Settings > Plugins** to manage its grants.
 
-- **Permissions**: Lists every approved capability, network host, command target, and read-only tool. Click **Revoke** beside any row to withdraw that grant immediately.
-- **Revoked permissions**: Lists withdrawn grants with an **Allow** button to restore them later.
-- **Pending update / Update available**: For GitHub releases, click **Check for updates**. If a newer release asks for no new capabilities, click **Install version…**. If it adds capabilities or marks a new tool read-only, Noura pauses and shows **Allow and install** alongside **Keep version…**.
+**Permissions** lists every approved capability, network host, command target, and read-only tool. Click **Revoke** beside any row to withdraw that grant immediately. **Revoked permissions** lists withdrawn grants with an **Allow** button to restore them later.
+
+For GitHub releases, click **Check for updates** under **Pending update** or **Update available**. If a newer release asks for no new capabilities, click **Install version…**. If it adds capabilities or marks a new tool read-only, Noura pauses and shows **Allow and install** alongside **Keep version…**.
 
 A read-only tool runs during chat without prompting only when you approved it in **Permissions**. If a plugin crashes or hits a timeout three times in a short window, Noura stops it until you click **Try again** on its page or restart the app.
 
 ## Sandbox boundaries and data storage
 
-Each plugin runs on its own thread inside Wasmtime with strict runtime limits, so a broken plugin can’t freeze the window or reach your filesystem directly.
+Each plugin runs on its own thread inside Wasmtime with `256 MiB` of memory, `1s` of plugin CPU work per call, and `120s` total call wall time, so a broken plugin can’t freeze the window or reach your filesystem directly.
 
-- **Memory and time**: `256 MiB` of memory per plugin, `1s` of plugin CPU work per call, and `120s` total call wall time.
-- **No direct OS access**: WASI imports trap. Plugins reach files, speech, AI, shortcuts, and the network only through approved `noura:plugin` host calls.
-- **No secret access**: API keys and sync credentials stay in your operating system credential store and never cross into a plugin.
-- **Protected folders**: Plugins can’t write under `.noura`, `.git`, `node_modules`, or `target`.
+WASI imports trap, so plugins reach files, speech, AI, shortcuts, and the network only through approved `noura:plugin` host calls. API keys and sync credentials stay in your operating system credential store and never cross into a plugin. Plugins also can’t write under `.noura`, `.git`, `node_modules`, or `target`.
 
-Durable plugin objects live as Markdown files in your workspace. Plugin settings use Noura’s scoped config API: workspace settings save to `.noura/settings/<plugin-id>.yaml` (and sync), while device settings save to `plugin-settings/<plugin-id>.yaml` in your local app data folder (and never sync).
+Durable plugin objects live as Markdown files in your workspace. Plugin settings use Noura’s scoped config API. Workspace settings save to `.noura/settings/<plugin-id>.yaml` and sync with the workspace; device settings save to `plugin-settings/<plugin-id>.yaml` in your local app data folder and never sync.
 
 ## Uninstall a plugin
 
@@ -104,4 +101,4 @@ Uninstalling removes a plugin’s compiled component and device approvals while 
 
 - Follow [Build a Plugin](/docs/plugins/build/) to create, test, and package a plugin in TypeScript or Rust.
 - Read [Capabilities and Interfaces](/docs/plugins/capabilities-and-interfaces/) for the full list of capabilities, WIT interfaces, tool effects, and limits.
-- Configure built-in workflows in [AI Chat and Providers](/docs/guide/ai-chat/), [Orbs](/docs/guide/orbs/), [Dictation](/docs/guide/dictation/), and [Meeting Transcription](/docs/guide/meeting-transcription/).
+- Configure built-in plugins in [AI Chat and Providers](/docs/guide/ai-chat/), [Orbs](/docs/guide/orbs/), [Dictation](/docs/guide/dictation/), and [Meeting Transcription](/docs/guide/meeting-transcription/).

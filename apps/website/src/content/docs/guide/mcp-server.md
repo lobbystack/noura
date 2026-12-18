@@ -8,7 +8,7 @@ order: 11
 contentType: How-to
 ---
 
-Noura ships a built-in Model Context Protocol (MCP) server over stdio for one workspace at a time. The desktop binary (`noura mcp`) and the standalone `noura-mcp` binary share the exact same implementation in `crates/mcp-server`, exposing 7 kernel tools plus every enabled plugin’s approved tools. Every write uses `app-core` and reaches disk durably before the tool responds.
+Noura ships a built-in Model Context Protocol (MCP) server over stdio for one workspace at a time. The desktop binary (`noura mcp`) and the standalone `noura-mcp` binary share the same implementation in `crates/mcp-server`, exposing 7 kernel tools plus every enabled plugin’s approved tools. Every write uses `app-core` and writes durably to disk before the tool responds.
 
 ## Command and flags
 
@@ -19,7 +19,7 @@ noura mcp --workspace /path/to/your_workspace
 noura-mcp --workspace /path/to/your_workspace --app-data /path/to/your_app_data
 ```
 
-Stdout carries MCP protocol frames exclusively; warnings, errors, and `RUST_LOG` diagnostics (defaulting to `warn`) go to stderr so clients record them in their logs.
+Stdout carries MCP protocol frames exclusively; warnings, errors, and `RUST_LOG` diagnostics (defaulting to `warn`) go to stderr so clients capture them in their logs.
 
 Check the binary path you point clients at:
 
@@ -68,7 +68,7 @@ If a plugin declares a tool whose full name matches a kernel tool, the kernel to
 
 ## Revisions, errors, and safety
 
-`notes.update` enforces optimistic concurrency through `expected_revision`, the BLAKE3 hash returned by `workspace.read`. If another app edited the note in the meantime, the update fails without overwriting your changes.
+`notes.update` checks `expected_revision` (the BLAKE3 hash returned by `workspace.read`). If another app edited the note first, the update fails instead of overwriting those changes.
 
 > [!WARNING] Connecting an external MCP client grants that app permission to read and modify the workspace immediately without per-call confirmation prompts. Connect only apps you trust.
 

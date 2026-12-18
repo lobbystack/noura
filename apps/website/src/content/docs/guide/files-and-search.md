@@ -8,7 +8,7 @@ order: 2
 contentType: How-to
 ---
 
-Search file names, file contents, and commands from one dialog. You also get a keyboard-driven file tree, a docked side panel, `.gitignore` exclusions, and built-in PDF and image viewers.
+One dialog searches file names, file contents, and commands. The workspace window includes a keyboard-driven file tree, a docked side panel, `.gitignore` exclusions, and built-in PDF and image viewers.
 
 ## Search files, contents, and commands
 
@@ -21,7 +21,7 @@ Press <kbd>⌘K</kbd> on macOS or <kbd>Ctrl+K</kbd> on Windows and Linux (outsid
 
 Name search matches every typed word’s letters in order, ignoring case and accents. Exact names rank first, followed by prefix matches, other name matches, and path matches (folders and extensions included).
 
-Full-text search treats your input as plain text, never query syntax. Every word must match, partial words match the start of a word, and accents don’t matter. Results load 50 per page, with title matches ahead of body-only matches.
+Full-text search treats your input as plain text rather than query syntax. Every word must match, partial words match the start of a word, and accents don’t matter. Results load 50 per page, with title matches ahead of body-only matches.
 
 ## Filter content searches
 
@@ -81,4 +81,4 @@ Open `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, `.bmp`, and `.avif` files
 - Images open scaled to fit the tab without enlarging past their own size. Zoom from `5%` to `1600%` with <kbd>⌘+</kbd>/<kbd>⌘-</kbd>/<kbd>⌘0</kbd> (or `Ctrl` equivalents), pinch, or Command/Ctrl-scroll. Interface zoom leaves an image’s on-screen size unchanged.
 - Press <kbd>⌘C</kbd> / <kbd>Ctrl+C</kbd> while focused, or right-click **Copy image**, to copy the decoded pixels. The context menu also offers **Copy path** and your platform’s reveal command.
 
-If Noura finds workspace issues such as duplicate IDs or unreadable files, it lists them on the **Inbox** page under **Needs attention**. See [Troubleshooting](/docs/reference/troubleshooting/) if a file fails to open or index.
+If Noura finds workspace issues such as duplicate IDs or unreadable files, it lists them on the **Files** home page under **Needs attention**. See [Troubleshooting](/docs/reference/troubleshooting/) if a file fails to open or index.

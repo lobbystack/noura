@@ -47,7 +47,7 @@ These shortcuts work across the window unless an open dialog or text field handl
 
 ## Search dialog
 
-Use these keys while focus stays in the search field.
+Use these keys while focus is in the search field.
 
 | Action | macOS | Windows and Linux |
 | --- | --- | --- |
@@ -144,4 +144,4 @@ These shortcuts work when a PDF tab is open and no other text field has keyboard
 | Copy selected text | <kbd>⌘C</kbd> | <kbd>Ctrl+C</kbd> |
 | Clear selection | <kbd>⎋</kbd> | <kbd>Escape</kbd> |
 
-In the PDF find box, press <kbd>↩</kbd> / <kbd>Enter</kbd> to move to the next match and <kbd>⇧↩</kbd> / <kbd>Shift+Enter</kbd> to move back.
+In the PDF find box, press <kbd>↩</kbd> / <kbd>Enter</kbd> to move to the next match and <kbd>⇧↩</kbd> / <kbd>Shift+Enter</kbd> to move to the previous match.

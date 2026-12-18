@@ -8,7 +8,7 @@ order: 5
 contentType: How-to
 ---
 
-The **Projects** plugin groups related tasks, an overview note, and supporting files inside a single folder in your workspace. It never copies task files into a separate board database. Every board move calls the **Tasks** plugin’s `update` command to update that task’s Markdown file directly on disk.
+The **Projects** plugin groups related tasks, an overview note, and supporting files inside one workspace folder. Moving a card on a board calls the **Tasks** plugin’s `update` command and updates that task’s Markdown file directly on disk.
 
 ## Enable Projects for a workspace
 
@@ -32,7 +32,7 @@ Choose a project status from the picker at the top of the project page:
 - **Completed**
 - **Cancelled**
 
-Status badges map to fixed colors so you can scan active work in the sidebar quickly: `Active` uses blue, `On hold` uses orange, `Completed` uses green, `Cancelled` uses red, and `Planned` uses gray.
+Each status has a fixed sidebar badge color: `Active` is blue, `On hold` is orange, `Completed` is green, `Cancelled` is red, and `Planned` is gray.
 
 ## Switch between Board, List, and Files
 
@@ -44,9 +44,9 @@ Select any project in the sidebar to open its full-page workspace, then switch b
 | **List** | Every task linked to the project, showing its status, priority, assignee, and due date. |
 | **Files** | Every note, PDF, image, and attachment sitting inside the project’s folder. |
 
-To add a task directly from a project view, use the project’s task creation button, which opens the **New task name** field and links the new task file to the current project automatically.
+To add a task from inside a project, click the project’s task button to open **New task name**. Noura links the new task file to that project automatically.
 
-When you open a project’s `.md` overview file directly in the Markdown editor, Noura shows a lightweight inspector panel beside the note so you can check or change its status without leaving your writing. Deleting a project asks for confirmation first, and every change writes against the file’s BLAKE3 revision to prevent silent overwrites.
+When you open a project’s `.md` overview file in the Markdown editor, a small panel appears beside the note so you can check or change its status while you write. Deleting a project asks for confirmation first, and every edit checks the file’s BLAKE3 revision so outside changes aren’t overwritten.
 
 ## How Projects connects to existing tasks
 
@@ -54,11 +54,11 @@ Any task file whose `project` frontmatter property references a project (for exa
 
 - Dragging a card between columns on **Board** updates that task’s `status` and `kanban_order` directly in its `.md` file.
 - Renaming or moving a project folder preserves its stable `id`, and Noura updates incoming `[[...]]` links so linked tasks stay attached.
-- Because the **Files** tab reflects the real folder on disk, any meeting note, PDF, or asset you save under `Projects/<name>/` appears immediately with no manual attachment step.
+- Because the **Files** tab reflects the real folder on disk, any meeting note, PDF, or asset you save under `Projects/<name>/` appears there automatically.
 
 ## Project Markdown file format
 
-A project’s overview file uses `type: project` and a single validated `status` property followed by your freeform Markdown notes.
+A project’s overview file uses `type: project` and a `status` property above your Markdown notes.
 
 ```markdown
 ---

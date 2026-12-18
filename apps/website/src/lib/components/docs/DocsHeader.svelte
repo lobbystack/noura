@@ -2,7 +2,7 @@
 	import { asset, resolve } from '$app/paths';
 	import { Badge } from '$lib/components/ui/badge';
 	import { Button } from '$lib/components/ui/button';
-	import { Kbd, KbdGroup } from '$lib/components/ui/kbd';
+	import { Kbd } from '$lib/components/ui/kbd';
 
 	import MenuIcon from '$lib/components/icons/menu.svelte';
 	import MoonIcon from '$lib/components/icons/moon.svelte';
@@ -77,10 +77,12 @@
 					<SearchIcon data-icon="inline-start" />
 					<span class="hidden md:inline">Search</span>
 				</span>
-				<KbdGroup class="hidden md:inline-flex" aria-hidden="true">
-					<Kbd class="rounded-full bg-background text-xs text-brand">⌘</Kbd>
-					<Kbd class="rounded-full bg-background text-xs text-brand">K</Kbd>
-				</KbdGroup>
+				<Kbd
+					class="hidden rounded-full bg-background px-2 text-xs text-brand md:inline-flex"
+					aria-hidden="true"
+				>
+					⌘K
+				</Kbd>
 			</Button>
 
 			<Button
