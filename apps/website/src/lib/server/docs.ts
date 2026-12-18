@@ -340,6 +340,8 @@ function toPlainText(markdown: string): string {
 		.replace(/^\s*>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*/gim, '')
 		.replace(/^\s*>\s?/gm, '')
 		.replace(/^\s*#{1,6}\s+/gm, '')
+		.replace(/^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*(?::?-{2,}:?\s*)?$/gm, ' ')
+		.replace(/\|/g, ' ')
 		.replace(/^\s*[-*+]\s+/gm, '')
 		.replace(/^\s*\d+\.\s+/gm, '')
 		.replace(/[*_~]+/g, '')

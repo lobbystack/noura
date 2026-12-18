@@ -462,6 +462,9 @@
 		border-bottom: 1px solid var(--border);
 		vertical-align: top;
 	}
+	.docs-prose td code {
+		white-space: nowrap;
+	}
 	.docs-prose tbody tr:last-child td {
 		border-bottom: 0;
 	}
