@@ -13,8 +13,8 @@
 	import { siteConfig } from '$lib/site-config';
 	import { solutionPages, type SolutionDetailData } from '$lib/solution-pages';
 
-	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
-	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
+	import ArrowLeftIcon from '$lib/components/icons/arrow-left.svelte';
+	import ArrowUpRightIcon from '$lib/components/icons/arrow-up-right.svelte';
 
 	let {
 		locale,

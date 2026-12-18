@@ -1,12 +1,12 @@
 import type { Component } from 'svelte';
 import type { Locale } from '$lib/i18n';
 
-import Code2Icon from '@lucide/svelte/icons/code-2';
-import FileTextIcon from '@lucide/svelte/icons/file-text';
-import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
-import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
-import PuzzleIcon from '@lucide/svelte/icons/puzzle';
-import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
+import Code2Icon from '$lib/components/icons/code-2.svelte';
+import FileTextIcon from '$lib/components/icons/file-text.svelte';
+import FolderOpenIcon from '$lib/components/icons/folder-open.svelte';
+import HardDriveIcon from '$lib/components/icons/hard-drive.svelte';
+import PuzzleIcon from '$lib/components/icons/puzzle.svelte';
+import SlidersHorizontalIcon from '$lib/components/icons/sliders-horizontal.svelte';
 
 export interface AboutPrinciple {
 	title: string;

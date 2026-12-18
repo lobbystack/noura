@@ -8,20 +8,20 @@
 	import { siteConfig } from '$lib/site-config';
 	import { cn } from '$lib/utils';
 
-	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
-	import BracesIcon from '@lucide/svelte/icons/braces';
-	import CalendarCheckIcon from '@lucide/svelte/icons/calendar-check';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import FileTextIcon from '@lucide/svelte/icons/file-text';
-	import GlobeIcon from '@lucide/svelte/icons/globe';
-	import LifeBuoyIcon from '@lucide/svelte/icons/life-buoy';
-	import LockIcon from '@lucide/svelte/icons/lock';
-	import MicIcon from '@lucide/svelte/icons/mic';
-	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
-	import PlugIcon from '@lucide/svelte/icons/plug';
-	import SearchIcon from '@lucide/svelte/icons/search';
-	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
-	import SparklesIcon from '@lucide/svelte/icons/sparkles';
+	import ArrowUpRightIcon from '$lib/components/icons/arrow-up-right.svelte';
+	import BracesIcon from '$lib/components/icons/braces.svelte';
+	import CalendarCheckIcon from '$lib/components/icons/calendar-check.svelte';
+	import ChevronRightIcon from '$lib/components/icons/chevron-right.svelte';
+	import FileTextIcon from '$lib/components/icons/file-text.svelte';
+	import GlobeIcon from '$lib/components/icons/globe.svelte';
+	import LifeBuoyIcon from '$lib/components/icons/life-buoy.svelte';
+	import LockIcon from '$lib/components/icons/lock.svelte';
+	import MicIcon from '$lib/components/icons/mic.svelte';
+	import NotebookPenIcon from '$lib/components/icons/notebook-pen.svelte';
+	import PlugIcon from '$lib/components/icons/plug.svelte';
+	import SearchIcon from '$lib/components/icons/search.svelte';
+	import ShieldCheckIcon from '$lib/components/icons/shield-check.svelte';
+	import SparklesIcon from '$lib/components/icons/sparkles.svelte';
 
 	interface NavGroup {
 		key: string;

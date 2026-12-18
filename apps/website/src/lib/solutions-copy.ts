@@ -6,11 +6,11 @@ import type { Component } from 'svelte';
 import type { PartName } from '$lib/components/AppPart.svelte';
 import type { Locale } from '$lib/i18n';
 
-import BookOpenIcon from '@lucide/svelte/icons/book-open';
-import BriefcaseIcon from '@lucide/svelte/icons/briefcase';
-import CodeIcon from '@lucide/svelte/icons/code';
-import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
-import TerminalIcon from '@lucide/svelte/icons/terminal';
+import BookOpenIcon from '$lib/components/icons/book-open.svelte';
+import BriefcaseIcon from '$lib/components/icons/briefcase.svelte';
+import CodeIcon from '$lib/components/icons/code.svelte';
+import StickyNoteIcon from '$lib/components/icons/sticky-note.svelte';
+import TerminalIcon from '$lib/components/icons/terminal.svelte';
 
 export type AudienceId =
 	'students' | 'small-business' | 'solo' | 'developers' | 'linux';

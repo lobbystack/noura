@@ -5,11 +5,11 @@
 	import * as Card from '$lib/components/ui/card';
 	import type { RenderedDoc } from '$lib/docs-types';
 
-	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
-	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
-	import CheckIcon from '@lucide/svelte/icons/check';
-	import CopyIcon from '@lucide/svelte/icons/copy';
-	import FileCodeIcon from '@lucide/svelte/icons/file-code';
+	import ArrowLeftIcon from '$lib/components/icons/arrow-left.svelte';
+	import ArrowRightIcon from '$lib/components/icons/arrow-right.svelte';
+	import CheckIcon from '$lib/components/icons/check.svelte';
+	import CopyIcon from '$lib/components/icons/copy.svelte';
+	import FileCodeIcon from '$lib/components/icons/file-code.svelte';
 
 	let {
 		doc,

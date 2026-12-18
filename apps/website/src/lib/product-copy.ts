@@ -7,16 +7,16 @@ import type { PartName } from '$lib/components/AppPart.svelte';
 import type { Locale } from '$lib/i18n';
 import type { ProductSlug } from '$lib/product-pages';
 
-import CalendarIcon from '@lucide/svelte/icons/calendar';
-import CheckSquareIcon from '@lucide/svelte/icons/check-square';
-import CodeIcon from '@lucide/svelte/icons/code';
-import CpuIcon from '@lucide/svelte/icons/cpu';
-import MicIcon from '@lucide/svelte/icons/mic';
-import PlugIcon from '@lucide/svelte/icons/plug';
-import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
-import SearchIcon from '@lucide/svelte/icons/search';
-import MessageSquareIcon from '@lucide/svelte/icons/message-square';
-import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
+import CalendarIcon from '$lib/components/icons/calendar.svelte';
+import CheckSquareIcon from '$lib/components/icons/check-square.svelte';
+import CodeIcon from '$lib/components/icons/code.svelte';
+import CpuIcon from '$lib/components/icons/cpu.svelte';
+import MicIcon from '$lib/components/icons/mic.svelte';
+import PlugIcon from '$lib/components/icons/plug.svelte';
+import RefreshCwIcon from '$lib/components/icons/refresh-cw.svelte';
+import SearchIcon from '$lib/components/icons/search.svelte';
+import MessageSquareIcon from '$lib/components/icons/message-square.svelte';
+import StickyNoteIcon from '$lib/components/icons/sticky-note.svelte';
 
 export interface ProductAnchor {
 	id: string;

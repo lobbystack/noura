@@ -14,9 +14,9 @@
 	import type { AudienceId, SolutionsCopy } from '$lib/solutions-copy';
 	import { siteConfig } from '$lib/site-config';
 
-	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
-	import CheckIcon from '@lucide/svelte/icons/check';
-	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
+	import ArrowUpRightIcon from '$lib/components/icons/arrow-up-right.svelte';
+	import CheckIcon from '$lib/components/icons/check.svelte';
+	import ShieldCheckIcon from '$lib/components/icons/shield-check.svelte';
 
 	let {
 		locale,

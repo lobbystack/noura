@@ -2,12 +2,12 @@ import type { Component } from 'svelte';
 import type { PartName } from '$lib/components/AppPart.svelte';
 import type { Locale } from '$lib/i18n';
 
-import Code2Icon from '@lucide/svelte/icons/code-2';
-import EyeOffIcon from '@lucide/svelte/icons/eye-off';
-import FileTextIcon from '@lucide/svelte/icons/file-text';
-import LaptopIcon from '@lucide/svelte/icons/laptop';
-import LockIcon from '@lucide/svelte/icons/lock';
-import WifiOffIcon from '@lucide/svelte/icons/wifi-off';
+import Code2Icon from '$lib/components/icons/code-2.svelte';
+import EyeOffIcon from '$lib/components/icons/eye-off.svelte';
+import FileTextIcon from '$lib/components/icons/file-text.svelte';
+import LaptopIcon from '$lib/components/icons/laptop.svelte';
+import LockIcon from '$lib/components/icons/lock.svelte';
+import WifiOffIcon from '$lib/components/icons/wifi-off.svelte';
 
 export interface HomeCopy {
 	title: string;

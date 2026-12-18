@@ -4,10 +4,10 @@
 	import { onMount } from 'svelte';
 	import * as Tabs from '$lib/components/ui/tabs';
 	import type { Locale } from '$lib/i18n';
-	import CalendarIcon from '@lucide/svelte/icons/calendar';
-	import CheckSquareIcon from '@lucide/svelte/icons/check-square';
-	import FileTextIcon from '@lucide/svelte/icons/file-text';
-	import MessageSquareIcon from '@lucide/svelte/icons/message-square';
+	import CalendarIcon from '$lib/components/icons/calendar.svelte';
+	import CheckSquareIcon from '$lib/components/icons/check-square.svelte';
+	import FileTextIcon from '$lib/components/icons/file-text.svelte';
+	import MessageSquareIcon from '$lib/components/icons/message-square.svelte';
 
 	let { locale = 'en' }: { locale?: Locale } = $props();
 

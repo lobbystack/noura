@@ -14,7 +14,6 @@
 	"devDependencies": {
 		"@fontsource-variable/manrope": "^5.2.8",
 		"@internationalized/date": "^3.12.0",
-		"@lucide/svelte": "^1.94.0",
 		"@sveltejs/adapter-static": "^3.0.10",
 		"@sveltejs/kit": "^2.63.0",
 		"@sveltejs/vite-plugin-svelte": "^7.1.2",
@@ -34,6 +33,7 @@
 		"yaml": "^2.9.1"
 	},
 	"dependencies": {
+		"heroicons": "2.2.0",
 		"posthog-js": "^1.462.0"
 	}
 }

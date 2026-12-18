@@ -18,9 +18,9 @@
 	} from '$lib/seo';
 	import { siteConfig } from '$lib/site-config';
 
-	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
-	import CheckIcon from '@lucide/svelte/icons/check';
-	import CopyIcon from '@lucide/svelte/icons/copy';
+	import ArrowUpRightIcon from '$lib/components/icons/arrow-up-right.svelte';
+	import CheckIcon from '$lib/components/icons/check.svelte';
+	import CopyIcon from '$lib/components/icons/copy.svelte';
 
 	let {
 		locale,

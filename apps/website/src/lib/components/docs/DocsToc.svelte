@@ -3,9 +3,9 @@
 	import type { DocHeading } from '$lib/docs-types';
 	import { cn } from '$lib/utils';
 
-	import CheckIcon from '@lucide/svelte/icons/check';
-	import CopyIcon from '@lucide/svelte/icons/copy';
-	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
+	import CheckIcon from '$lib/components/icons/check.svelte';
+	import CopyIcon from '$lib/components/icons/copy.svelte';
+	import ExternalLinkIcon from '$lib/components/icons/external-link.svelte';
 
 	let {
 		headings,

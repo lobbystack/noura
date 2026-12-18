@@ -3,18 +3,18 @@
 	import { resolve } from '$app/paths';
 	import * as Card from '$lib/components/ui/card';
 
-	import BookOpenIcon from '@lucide/svelte/icons/book-open';
-	import BracesIcon from '@lucide/svelte/icons/braces';
-	import FileCodeIcon from '@lucide/svelte/icons/file-code';
-	import FolderTreeIcon from '@lucide/svelte/icons/folder-tree';
-	import LayersIcon from '@lucide/svelte/icons/layers';
-	import LockIcon from '@lucide/svelte/icons/lock';
-	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
-	import PlugIcon from '@lucide/svelte/icons/plug';
-	import PuzzleIcon from '@lucide/svelte/icons/puzzle';
-	import RocketIcon from '@lucide/svelte/icons/rocket';
-	import ServerIcon from '@lucide/svelte/icons/server';
-	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
+	import BookOpenIcon from '$lib/components/icons/book-open.svelte';
+	import BracesIcon from '$lib/components/icons/braces.svelte';
+	import FileCodeIcon from '$lib/components/icons/file-code.svelte';
+	import FolderTreeIcon from '$lib/components/icons/folder-tree.svelte';
+	import LayersIcon from '$lib/components/icons/layers.svelte';
+	import LockIcon from '$lib/components/icons/lock.svelte';
+	import NotebookPenIcon from '$lib/components/icons/notebook-pen.svelte';
+	import PlugIcon from '$lib/components/icons/plug.svelte';
+	import PuzzleIcon from '$lib/components/icons/puzzle.svelte';
+	import RocketIcon from '$lib/components/icons/rocket.svelte';
+	import ServerIcon from '$lib/components/icons/server.svelte';
+	import ShieldCheckIcon from '$lib/components/icons/shield-check.svelte';
 
 	interface LandingCard {
 		title: string;

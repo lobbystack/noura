@@ -4,10 +4,10 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Kbd, KbdGroup } from '$lib/components/ui/kbd';
 
-	import MenuIcon from '@lucide/svelte/icons/menu';
-	import MoonIcon from '@lucide/svelte/icons/moon';
-	import SearchIcon from '@lucide/svelte/icons/search';
-	import SunIcon from '@lucide/svelte/icons/sun';
+	import MenuIcon from '$lib/components/icons/menu.svelte';
+	import MoonIcon from '$lib/components/icons/moon.svelte';
+	import SearchIcon from '$lib/components/icons/search.svelte';
+	import SunIcon from '$lib/components/icons/sun.svelte';
 
 	let {
 		isDark,

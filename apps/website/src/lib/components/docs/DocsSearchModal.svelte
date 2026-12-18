@@ -7,10 +7,10 @@
 	import type { SearchEntry } from '$lib/docs-types';
 	import { cn } from '$lib/utils';
 
-	import CornerDownLeftIcon from '@lucide/svelte/icons/corner-down-left';
-	import FileTextIcon from '@lucide/svelte/icons/file-text';
-	import SearchIcon from '@lucide/svelte/icons/search';
-	import XIcon from '@lucide/svelte/icons/x';
+	import CornerDownLeftIcon from '$lib/components/icons/corner-down-left.svelte';
+	import FileTextIcon from '$lib/components/icons/file-text.svelte';
+	import SearchIcon from '$lib/components/icons/search.svelte';
+	import XIcon from '$lib/components/icons/x.svelte';
 
 	let {
 		open = $bindable(false),

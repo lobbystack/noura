@@ -5,13 +5,13 @@
 	import type { Locale } from '$lib/i18n';
 	import { cn } from '$lib/utils';
 
-	import CalendarIcon from '@lucide/svelte/icons/calendar';
-	import CheckSquareIcon from '@lucide/svelte/icons/check-square';
-	import KanbanIcon from '@lucide/svelte/icons/kanban';
-	import MicIcon from '@lucide/svelte/icons/mic';
-	import RadioIcon from '@lucide/svelte/icons/radio';
-	import MessageSquareIcon from '@lucide/svelte/icons/message-square';
-	import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
+	import CalendarIcon from '$lib/components/icons/calendar.svelte';
+	import CheckSquareIcon from '$lib/components/icons/check-square.svelte';
+	import KanbanIcon from '$lib/components/icons/kanban.svelte';
+	import MicIcon from '$lib/components/icons/mic.svelte';
+	import RadioIcon from '$lib/components/icons/radio.svelte';
+	import MessageSquareIcon from '$lib/components/icons/message-square.svelte';
+	import StickyNoteIcon from '$lib/components/icons/sticky-note.svelte';
 
 	let { locale = 'en' }: { locale?: Locale } = $props();
 
