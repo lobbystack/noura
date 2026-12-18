@@ -216,16 +216,15 @@
 		>
 			<p class="m-0">
 				Noura is an open-source, MIT-licensed desktop workspace for humans and
-				AI. Your notes, tasks, projects, calendar events, transcripts, and chats
-				sit as ordinary files in a folder on your computer.
+				AI. Your notes, tasks, projects, calendar, voice, and AI all live in one
+				folder on your computer as plain Markdown files you own.
 			</p>
 			<p class="m-0">
-				Use it locally without an account. Tasks, Projects, Calendar, Dictation,
-				and Meeting Transcription start turned on as plugins for new folders,
-				and you can turn on AI, toggle any plugin per folder, or connect
-				external AI clients over MCP. If you want to sync across devices or
-				share a folder, add end-to-end encrypted sync through Noura’s hosted
-				service or your own server.
+				Everything beyond files and the editor is a plugin. Keep what you use,
+				turn off what you don’t, build your own, or connect external AI clients
+				over MCP. When you want to sync across devices or collaborate, add
+				optional end-to-end encrypted sync through Noura’s hosted service or
+				your own server.
 			</p>
 			<p class="m-0">
 				Every page is also available as Markdown for agents, listed in
