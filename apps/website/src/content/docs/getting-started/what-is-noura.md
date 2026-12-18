@@ -1,14 +1,14 @@
 ---
 title: What is Noura
 navLabel: What is Noura
-description: Learn how Noura keeps notes, tasks, projects, calendar, voice, and AI in one ordinary folder you own, with optional plugins.
+description: Learn how Noura keeps notes, tasks, projects, calendar, voice, and AI in one ordinary folder you own, where everything is a plugin.
 tab: getting-started
 group: Start Here
 order: 2
 contentType: Conceptual
 ---
 
-Noura is an open-source, MIT-licensed desktop workspace for humans and AI. Open any folder on your computer and start writing notes in Markdown right away. When you want more, turn on Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI as plugins for that folder.
+Noura is an open-source, MIT-licensed desktop workspace for humans and AI. Open any folder on your computer and start writing notes in Markdown right away. New workspaces start with Tasks, Projects, Calendar, Dictation, and Meeting Transcription enabled as plugins, and you can turn on AI or toggle any plugin per folder.
 
 Most people keep those jobs in separate apps: notes in one place, tasks and a project board in another, plus a calendar, a dictation tool, and a meeting transcription app. Each keeps its own account and database, so an AI assistant can’t see across them. Noura puts all six in one folder on your computer, giving your notes, deadlines, transcripts, and AI the same files to work from.
 

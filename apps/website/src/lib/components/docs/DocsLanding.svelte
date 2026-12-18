@@ -220,11 +220,12 @@
 				sit as ordinary files in a folder on your computer.
 			</p>
 			<p class="m-0">
-				Use it locally without an account. Turn on built-in plugins per folder
-				for Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI,
-				or connect external AI clients over MCP. If you want to sync across
-				devices or share a folder, add end-to-end encrypted sync through Noura’s
-				hosted service or your own server.
+				Use it locally without an account. Tasks, Projects, Calendar, Dictation,
+				and Meeting Transcription start turned on as plugins for new folders,
+				and you can turn on AI, toggle any plugin per folder, or connect
+				external AI clients over MCP. If you want to sync across devices or
+				share a folder, add end-to-end encrypted sync through Noura’s hosted
+				service or your own server.
 			</p>
 			<p class="m-0">
 				Every page is also available as Markdown for agents, listed in

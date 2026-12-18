@@ -8,7 +8,7 @@ order: 1
 contentType: Landing
 ---
 
-Noura is an open-source, local-first desktop workspace that keeps your notes, tasks, projects, calendar events, transcripts, and chats as ordinary files in one folder. Start with the Markdown editor and turn on the plugins you want for each workspace.
+Noura is an open-source, local-first desktop workspace that keeps your notes, tasks, projects, calendar events, transcripts, and chats as ordinary files in one folder. Start writing in Markdown right away, and keep or toggle the plugins you want for each workspace.
 
 ## Get Started
 
