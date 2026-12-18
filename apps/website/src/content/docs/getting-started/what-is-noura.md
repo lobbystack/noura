@@ -8,29 +8,40 @@ order: 2
 contentType: Conceptual
 ---
 
-Noura is an open-source, MIT-licensed desktop workspace for humans and AI. Open any folder on your computer and start writing notes in Markdown right away. Notes, tasks, projects, calendar, dictation, meeting transcription, and AI all live together in that same folder, as plain Markdown files you own.
+Noura is an open-source, MIT-licensed desktop workspace for humans and AI. Open any folder on your computer and start writing notes in Markdown right away. Closed-source, closed-format workspaces lock your personal second brain or company knowledge inside proprietary clouds and databases. Noura keeps all of it as plain Markdown files in one folder you own.
 
-Everything beyond files and the editor is a plugin. Keep what you use, turn off what you don’t, replace built-in plugins with your own, or install new ones from the community. Because every tool reads and writes the same local folder, your notes, deadlines, transcripts, and AI all share the same context instead of sitting in separate apps.
+Everything beyond files and the editor is a plugin. Noura ships with six built-in plugins for Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI. Toggle them per folder, install community plugins, or add custom ones so one app can grow to cover what you or your company need, such as Pomodoro timers, team chat, calls, CRMs, or internal tools. Every plugin stores its data as plain Markdown in the same folder.
+
+Because everything is Markdown and AI reads and writes Markdown well, AI can manage your entire personal second brain or company directly in one folder. It can create and assign tasks, write and update documentation, organize projects, save things you want it to remember, and help build new plugins for your workspace.
 
 > [!NOTE] To try Noura, follow [Install and Start](/docs/getting-started/quickstart/) to open your first folder. For details on the folder layout and `.noura/`, see [How Workspaces Work](/docs/getting-started/how-workspaces-work/).
 
 ## One folder, files you own
 
-Every note, task, project, event, transcript, and chat sits on your computer as a plain file that stays readable outside Noura. You don’t need an account or an internet connection to work locally, and you can open, back up, version in Git, or edit those files in any other app.
+Your personal second brain or company workspace lives on disk as plain files that stay readable outside Noura. Every note, task, project, event, transcript, chat, and plugin record sits in the same folder. You don’t need an account or an internet connection to work locally, and you can back up, version in Git, or edit those files in any other app.
 
 A save only finishes once the updated bytes are written to disk. Local search indexes stay outside your workspace folder, so if you delete them, Noura rebuilds them from your files on the next open. Stable object IDs keep links working after moves and renames. The public [Workspace Format](/docs/reference/workspace-format/) covers the folder layout and rules in full.
 
 ## Built on plugins
 
-Noura keeps a small core for files and the Markdown editor. Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI ship as optional, replaceable plugins under the same capability limits as community plugins.
+Noura keeps a small core for files and the Markdown editor. Everything else is a WebAssembly plugin under the same capability limits. Six built-in plugins ship today for Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI, and each one is optional and replaceable per workspace.
+
+Because every feature beyond files and the editor lives in plugins, Noura can expand to fit how you or your company work. Install community plugins, write your own in TypeScript or Rust, or ask an Orb to help build a new plugin for your workspace. Plugins can add Pomodoro timers, team chat, calls, CRMs, or custom internal tools. Every plugin stores its durable state as Markdown in the same folder.
 
 You can change what’s turned on per folder in **Settings > Plugins** without touching a terminal. Turning a plugin on adds its views to the app and makes its tools available to AI under your approval rules. The active list is saved under `enabled_plugins` in `.noura/workspace.yaml`. New workspaces enable `calendar`, `dictation`, `projects`, `tasks`, and `transcription` by default, while `ai` stays off until you turn it on.
 
-Permission approvals stay in your device’s app data folder, never inside the workspace itself, so someone else editing a synced folder can’t grant permissions on your computer. Turning a plugin off hides its views and stops its tools, and leaves its files on disk. See [Plugins Overview](/docs/plugins/overview/) to manage or install plugins, or [Build a Plugin](/docs/plugins/build/) to write one in TypeScript or Rust.
+Permission approvals stay in your device’s app data folder, never inside the workspace itself, so someone else editing a synced folder can’t grant permissions on your computer. Turning a plugin off hides its views and stops its tools, while leaving its files on disk. See [Plugins Overview](/docs/plugins/overview/) to manage or install plugins, or [Build a Plugin](/docs/plugins/build/) to create one in TypeScript or Rust.
 
 ## Humans and AI in the same folder
 
-Because your notes, tasks, projects, dates, and transcripts live in one folder, AI can read and act on them directly without you copying text between tabs. Turning on the **AI** plugin adds workspace chat and **Orbs** (AI routines stored as Markdown files with declared tools, an approval mode, and optional schedule or event triggers such as `transcription.finished`).
+AI models read, edit, and write plain Markdown reliably. Because every note, task, project, document, transcript, and plugin in Noura stores its state as Markdown in a single folder, AI can manage your entire personal second brain or company workspace directly in that folder. In chat or through automated routines, AI can:
+
+- Create, update, and assign tasks alongside your notes and meeting transcripts
+- Write and update documentation and organize projects across folders
+- Save facts, decisions, and preferences you want it to remember in plain Markdown files
+- Help customize Noura by building new plugins for your workspace
+
+Turning on the **AI** plugin adds workspace chat and **Orbs**. Orbs are AI routines stored as Markdown files with declared tools, an approval mode, and optional schedule or event triggers such as `transcription.finished`. Alongside running recurring routines across your folder, Orbs can help you build new plugins tailored to your workspace.
 
 You can add API keys for any of the 303 text-capable providers bundled from `models.dev`, sign in with a ChatGPT Plus or Pro plan, or run local models offline through Ollama or an OpenAI-compatible server. API keys stay in your operating system’s credential store, never in workspace files, indexes, logs, or sync snapshots.
 

@@ -8,13 +8,15 @@ order: 1
 contentType: Landing
 ---
 
-Noura is an open-source, local-first desktop workspace that brings notes, tasks, projects, calendar, voice, and AI into one folder of plain Markdown files you own. Everything beyond files and the editor is a plugin, so you can keep what you use, turn off what you don’t, or build your own.
+Noura is the open, MIT-licensed desktop workspace for humans and AI. Keep your personal second brain or company knowledge as plain Markdown files in one folder you own. Because everything is Markdown, AI can manage that folder directly to create and assign tasks, write documentation, organize projects, and save what you want it to remember.
+
+Everything beyond files and the editor is a plugin. Noura ships with six built-in plugins for Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI, and grows through community, custom, or Orb-built plugins for tools such as Pomodoro timers, team chat, calls, or CRMs.
 
 ## Get Started
 
 Start here to install Noura and see how a workspace folder works.
 
-- [What is Noura](/docs/getting-started/what-is-noura/): how plain files, a small Rust core, WebAssembly plugins, AI, and encrypted sync fit together.
+- [What is Noura](/docs/getting-started/what-is-noura/): how one plain-Markdown folder, a small Rust core, WebAssembly plugins, Markdown-native AI, and encrypted sync form an open brain for your life or company.
 - [Install and start](/docs/getting-started/quickstart/): download Noura for macOS, Windows, or Linux, open a folder, and write your first note.
 - [How workspaces work](/docs/getting-started/how-workspaces-work/): what lives in `.noura/`, what stays on your device, and how Noura handles moves and external edits.
 
@@ -31,7 +33,7 @@ Guides for notes, files, planning, voice, AI, Orbs, MCP, sync, and sharing.
 - [Dictation](/docs/guide/dictation/): download local speech models and dictate into Noura or any desktop app offline.
 - [Meeting transcription](/docs/guide/meeting-transcription/): record microphone and system audio locally and save transcripts and summaries as Markdown files.
 - [AI chat and providers](/docs/guide/ai-chat/): connect cloud providers, ChatGPT Plus or Pro, or Ollama to chat with your workspace.
-- [Orbs](/docs/guide/orbs/): define scheduled or event-driven AI routines in Markdown with signed grants and Rule of Two protections.
+- [Orbs](/docs/guide/orbs/): define scheduled or event-driven AI routines in Markdown to manage tasks, docs, memory, and new plugins under signed grants and Rule of Two protections.
 - [MCP server](/docs/guide/mcp-server/): connect external AI tools over stdio with the Model Context Protocol.
 - [Encrypted sync](/docs/guide/encrypted-sync/): sync workspaces with end-to-end encryption, compare hosted plans, and manage recovery kits.
 - [Sharing and permissions](/docs/guide/sharing-and-permissions/): invite members, assign roles, restrict subfolders, and share expiring read-only note links.
@@ -50,8 +52,8 @@ Files, search, the Markdown editor, and the PDF and image viewers always run in 
 
 Build WebAssembly plugins, run your own sync server, or check the format specs and troubleshooting guide.
 
-- [Plugins overview](/docs/plugins/overview/): how sandboxed plugins work and how permissions are managed.
-- [Build a plugin](/docs/plugins/build/): write, test, and package a WebAssembly plugin in TypeScript or Rust.
+- [Plugins overview](/docs/plugins/overview/): how built-in, community, and custom WebAssembly plugins expand Noura in Markdown, and how per-device permissions work.
+- [Build a plugin](/docs/plugins/build/): write, test, and package a WebAssembly plugin in TypeScript or Rust, or use Orbs to help customize plugins for your workspace.
 - [Capabilities and interfaces](/docs/plugins/capabilities-and-interfaces/): the permissions plugins declare and the host APIs they call.
 - [Self-hosting overview](/docs/self-hosting/overview/): run the MIT-licensed sync server for your devices or team.
 - [Server configuration](/docs/self-hosting/configuration/): environment variables, storage options, and deployment checks.

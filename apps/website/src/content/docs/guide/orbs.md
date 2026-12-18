@@ -10,6 +10,8 @@ contentType: How-to
 
 An **Orb** is an AI routine defined as a Markdown file in your workspace. It declares the tools it may call, an approval mode, and optional schedule or event triggers. Orbs live under `Orbs/<title>/<title>.md` (`type: orb`) beside `Memory.md`, `Heartbeat.md`, and run logs under `Runs/YYYY-MM-DD/orb-run_<ulid>.md`.
 
+Because every note, task, project, and plugin record in a Noura folder is plain Markdown, Orbs can manage your personal second brain or company workspace directly. Run scheduled, event-driven, or on-demand Orbs to create and assign tasks, write and update documentation, organize projects, and save facts in `Memory.md`. Alongside running routines across your folder, Orbs can also help you customize Noura by creating new plugins for your workspace. Install and review any generated plugin in **Settings > Plugins** (see [Build a Plugin](/docs/plugins/build/)).
+
 ## Create and run an Orb
 
 Enable the **AI** plugin in **Settings > Plugins** and configure at least one provider before running Orbs (see [AI Chat and Providers](/docs/guide/ai-chat/)). Run any Orb manually from the prompt box on **AI > Home**, on a cron schedule, or when a plugin emits an event such as `transcription.finished`.

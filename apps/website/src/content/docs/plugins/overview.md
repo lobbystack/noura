@@ -8,7 +8,9 @@ order: 1
 contentType: Conceptual
 ---
 
-Noura keeps files and the Markdown editor in a small Rust core. Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI ship as optional, replaceable WebAssembly plugins on the same capability boundary as community plugins.
+Noura keeps files and the Markdown editor in a small Rust core. Everything else is a WebAssembly plugin on the same capability boundary. The six built-in plugins (Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI) are what ship out of the box today, and every one is optional and replaceable per workspace.
+
+Because every feature beyond files and the editor is a plugin, one app can expand to cover whatever you or your company need. Community and custom plugins can add Pomodoro timers, team chat, calls, CRMs, or internal company tools. Every plugin stores its durable state as plain Markdown in the same folder. You can write plugins yourself in TypeScript or Rust, or use [Orbs](/docs/guide/orbs/) to help build new plugins for your workspace.
 
 ## How the plugin system works
 

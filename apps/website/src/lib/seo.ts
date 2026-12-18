@@ -94,8 +94,8 @@ export function softwareApplicationSchema(
 		sameAs: [siteConfig.githubUrl],
 		description:
 			locale === 'fr'
-				? 'Espace de travail libre et local pour notes Markdown, tâches, projets, calendrier, dictée vocale, transcription et IA, assemblé à partir d’extensions WebAssembly.'
-				: 'Open-source, local-first desktop workspace for Markdown notes, tasks, projects, calendar, dictation, meeting transcription, and AI, built from WebAssembly plugins.',
+				? 'Espace de travail local et libre en Markdown ordinaire pour les humains et l’IA. Livré avec des extensions intégrées pour tâches, projets, calendrier, dictée, transcription et IA, et extensible par d’autres extensions ou des Orbs dans un seul dossier à vous.'
+				: 'Open-source, local-first plain Markdown workspace for humans and AI. Ships with built-in plugins for tasks, projects, calendar, dictation, meeting transcription, and AI, and extends with custom or Orb-built plugins in one folder you own.',
 		publisher: { '@id': `${siteConfig.marketingUrl}#organization` },
 		offers: [
 			{

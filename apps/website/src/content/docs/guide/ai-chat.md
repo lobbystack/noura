@@ -8,7 +8,9 @@ order: 9
 contentType: How-to
 ---
 
-The **AI** plugin adds workspace chat and **Orbs** to Noura. Connect an API key from over 300 text-capable providers bundled from `models.dev`, sign in with a ChatGPT Plus or Pro plan, or run local models offline through Ollama or an OpenAI-compatible server. API keys stay inside your operating system credential store, and Noura’s kernel checks every tool call outside the plugin sandbox.
+The **AI** plugin adds workspace chat and **Orbs** to Noura. Because your entire personal second brain or company workspace lives as plain Markdown in one folder, AI works in the format it handles best. Right inside that folder, AI can create and assign tasks, write and update documentation, organize projects, save things you want it to remember, and help customize Noura with new plugins.
+
+Connect an API key from over 300 text-capable providers bundled from `models.dev`, sign in with a ChatGPT Plus or Pro plan, or run local models offline through Ollama or an OpenAI-compatible server. API keys stay inside your operating system credential store, and Noura’s kernel checks every tool call outside the plugin sandbox.
 
 ## Enable the AI plugin
 

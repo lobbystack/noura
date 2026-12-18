@@ -35,7 +35,7 @@
 		{
 			title: 'What is Noura',
 			description:
-				'See how Noura keeps notes, tasks, projects, calendar, voice, and AI in one folder with optional plugins.',
+				'The open Markdown brain for your life or company, built on plugins so AI can manage everything in one folder.',
 			href: '/docs/getting-started/what-is-noura/',
 			icon: BookOpenIcon,
 		},
@@ -105,7 +105,7 @@
 		{
 			title: 'AI & Orbs',
 			description:
-				'Connect providers or Ollama, run Markdown Orbs, and review tool approvals.',
+				'Let AI manage tasks, docs, memory, and custom plugins across your Markdown folder with tool approvals.',
 			href: '/docs/guide/ai-chat/',
 			icon: OrbIcon,
 		},
@@ -122,14 +122,14 @@
 		{
 			title: 'Plugins Overview',
 			description:
-				'Turn on built-in plugins, install more, and manage permissions.',
+				'Everything beyond files and the editor is a plugin. Manage built-in, community, or custom plugins per folder.',
 			href: '/docs/plugins/overview/',
 			icon: PuzzleIcon,
 		},
 		{
 			title: 'Build a Plugin',
 			description:
-				'Create, test, and package a WebAssembly plugin in TypeScript or Rust.',
+				'Extend Noura with new Markdown tools in TypeScript or Rust, or build plugins with Orbs.',
 			href: '/docs/plugins/build/',
 			icon: FileCodeIcon,
 		},
@@ -215,16 +215,20 @@
 			class="flex flex-col gap-3 text-base leading-relaxed text-muted-foreground"
 		>
 			<p class="m-0">
-				Noura is an open-source, MIT-licensed desktop workspace for humans and
-				AI. Your notes, tasks, projects, calendar, voice, and AI all live in one
-				folder on your computer as plain Markdown files you own.
+				Noura is the open, MIT-licensed workspace for humans and AI. Keep your
+				personal second brain or company knowledge as plain Markdown files in
+				one folder you own. Because everything is Markdown, AI can manage that
+				folder directly to create and assign tasks, write docs, organize
+				projects, and save what you want it to remember.
 			</p>
 			<p class="m-0">
-				Everything beyond files and the editor is a plugin. Keep what you use,
-				turn off what you don’t, build your own, or connect external AI clients
-				over MCP. When you want to sync across devices or collaborate, add
-				optional end-to-end encrypted sync through Noura’s hosted service or
-				your own server.
+				Everything beyond files and the editor is a plugin. Noura ships with six
+				built-in plugins (Tasks, Projects, Calendar, Dictation, Meeting
+				Transcription, and AI), and you can expand it with community, custom, or
+				Orb-built plugins for tools such as Pomodoro timers, team chat, calls,
+				or CRMs. Connect external AI clients over MCP, or turn on optional
+				end-to-end encrypted sync through Noura’s hosted service or your own
+				server.
 			</p>
 			<p class="m-0">
 				Every page is also available as Markdown for agents, listed in
