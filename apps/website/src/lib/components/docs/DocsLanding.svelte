@@ -35,7 +35,7 @@
 		{
 			title: 'What is Noura',
 			description:
-				'See how plain files, a small Rust core, plugins, AI, and encrypted sync fit together.',
+				'Start with simple notes, bring six tools into one folder, and extend them with plugins.',
 			href: '/docs/getting-started/what-is-noura/',
 			icon: BookOpenIcon,
 		},
@@ -220,11 +220,11 @@
 				AI chats live as ordinary files on your computer under the MIT license.
 			</p>
 			<p class="m-0">
-				Start locally with no account, enable built-in WebAssembly plugins per
-				workspace, and connect AI providers or the MCP server when you want
-				them. When you need cross-device sync or collaboration, turn on optional
-				end-to-end encrypted sync using Noura’s hosted service or your own
-				self-hosted server.
+				Start locally with no account, turn on built-in plugins for Tasks,
+				Projects, Calendar, Voice, and AI per folder, or connect external AI
+				tools over MCP. When you want cross-device sync or collaboration, turn
+				on optional end-to-end encrypted sync using Noura’s hosted service or
+				your own self-hosted server.
 			</p>
 			<p class="m-0">
 				Every page is also available as Markdown for agents, listed in

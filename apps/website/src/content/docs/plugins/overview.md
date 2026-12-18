@@ -8,11 +8,11 @@ order: 1
 contentType: Conceptual
 ---
 
-Noura keeps plain files and the Markdown editor inside a small Rust core. Every workflow beyond that core runs as an optional, replaceable WebAssembly plugin inside Wasmtime, on one shared `noura:plugin` capability boundary. You choose which plugins each workspace enables, inspect every capability before third-party code runs, and revoke permissions at any time from **Settings > Plugins**.
+A tiny Rust core. Everything else is a plugin. Files and the Markdown editor live in the core; Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI all ship as optional, replaceable WebAssembly plugins on the exact same capability boundary as community plugins.
 
 ## How the plugin system works
 
-Files, search, the live Markdown editor, PDF and image viewers, and **Settings** always run in Noura’s Rust core. Built-in and third-party plugins compile to WebAssembly components that run inside Wasmtime with no direct access to your filesystem, OS credentials, or network.
+Turning a plugin on equips both you with native desktop views and your AI with approval-checked tools for that folder. Built-in and third-party plugins compile to WebAssembly components inside Wasmtime with no direct access to your filesystem, OS credentials, or network. You choose which plugins each workspace enables, inspect every capability before third-party code runs, and revoke permissions at any time from **Settings > Plugins**.
 
 Plugins extend a workspace through declared `noura:plugin` interfaces:
 

@@ -1,38 +1,38 @@
 ---
 title: What is Noura
 navLabel: What is Noura
-description: Understand how Noura combines plain Markdown files, a small Rust core, WebAssembly plugins, local and connected AI, and optional end-to-end encrypted sync.
+description: Learn how Noura brings notes, tasks, projects, calendar, voice, and AI together in one ordinary folder you own, with everything built as optional plugins.
 tab: getting-started
 group: Start Here
 order: 2
 contentType: Conceptual
 ---
 
-Noura is an open-source, MIT-licensed, local-first workspace for humans and AI where notes, tasks, projects, calendars, transcripts, and AI chats live as ordinary files in a folder you own.
+Noura is an open-source, MIT-licensed desktop workspace for humans and AI. Open any folder on your computer and start writing notes right away. When you want more, turn on Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI as plugins for that folder.
 
-A small Rust core handles files, search, the live Markdown editor, PDF and image viewing, and Settings. Built-in workflows ship as optional WebAssembly plugins running inside a Wasmtime sandbox, so each workspace turns on only what it needs.
+Most people split their work across six separate apps: one for notes, another for tasks, a project board, a calendar, a dictation tool, and a meeting recorder. Each one keeps its own account and database, leaving AI blind across tabs. Noura puts all six in one ordinary folder you own, so your notes, deadlines, transcripts, and AI share the same context.
 
 > [!NOTE] Ready to try Noura? Follow [Install and Start](/docs/getting-started/quickstart/) to open your first folder, or read [How Workspaces Work](/docs/getting-started/how-workspaces-work/) for the folder layout and `.noura/` rules.
 
-## Plain files you own
+## One folder, files you own
 
-Every record stays on your computer in readable files that remain useful outside Noura.
+Every note, task, project, event, transcript, and chat lives on your computer as a readable file that stays useful outside Noura.
 
-- **User control**: Local use needs no account or internet connection. You can inspect, back up, version in Git, or edit your files in another editor at any time.
-- **Durable files first**: A save succeeds only after the updated bytes reach disk. Local SQLite search indexes (`index.sqlite`) and caches stay outside your workspace in the app data folder, and Noura rebuilds them from disk whenever you delete them.
-- **Transparent format**: Managed Markdown files include frontmatter `id` and `type` fields so links keep working after moves and renames. The public [Workspace Format](/docs/reference/workspace-format/) specification defines the manifest, frontmatter, link, and settings rules.
+- **Local first**: Working on your computer needs no account or internet connection. You can open, back up, version in Git, or edit your files in another app at any time.
+- **Files always win**: A save finishes only after the updated bytes reach disk. Local search indexes stay outside your workspace folder and rebuild from your files whenever you delete them.
+- **Open and documented**: Stable object IDs keep links working after moves and renames. Read the full public [Workspace Format](/docs/reference/workspace-format/) specification for the folder layout and rules.
 
-## A small core with replaceable plugins
+## Everything is a plugin
 
-Built-in workflows run as WebAssembly components on the same `noura:plugin` capability boundary as third-party plugins. Tasks, Projects, Calendar, Dictation, Transcription, and AI compile to sandboxed components inside Wasmtime, with no direct filesystem, OS, or credential access.
+Noura keeps a tiny core for files and the visual Markdown editor. Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI all ship as optional, replaceable plugins built on the same capability boundary as community plugins.
 
-Each workspace lists its active plugins under `enabled_plugins` in `.noura/workspace.yaml`. New workspaces turn on `calendar`, `dictation`, `projects`, `tasks`, and `transcription` by default, while `ai` stays off until you enable it. Capability approvals live in your device’s app data folder rather than inside the workspace, so another member editing a synced folder can’t grant permissions on your computer. Turning a plugin off hides its views and stops its tools while leaving its Markdown files intact. See [Plugins Overview](/docs/plugins/overview/) to manage or install plugins, including custom plugins written in TypeScript or Rust.
+You don’t need a terminal or code to customize a workspace. Flipping a switch in **Settings > Plugins** equips both you with native views and your AI with approval-checked tools for that folder. Each workspace stores its active list under `enabled_plugins` in `.noura/workspace.yaml`. New workspaces turn on `calendar`, `dictation`, `projects`, `tasks`, and `transcription` by default, while `ai` stays off until you enable it. Capability approvals live in your device’s app data folder rather than inside the workspace, so another member editing a synced folder can’t grant permissions on your computer. Turning a plugin off hides its views and stops its tools while leaving its files intact. See [Plugins Overview](/docs/plugins/overview/) to manage or install plugins, or [Build a Plugin](/docs/plugins/build/) to write your own in TypeScript or Rust.
 
-## Built for humans and AI
+## Built for humans and AI together
 
-Enabling the **AI** plugin adds workspace chat and **Orbs**, which are AI routines defined as Markdown files with declared tools, an approval mode, and optional schedule or event triggers such as `transcription.finished`.
+Because your notes, tasks, projects, dates, and transcripts sit in one folder, AI works directly with your context instead of waiting for you to copy and paste between tabs. Enabling the **AI** plugin adds workspace chat and **Orbs**, which are AI routines defined as Markdown files with declared tools, an approval mode, and optional schedule or event triggers such as `transcription.finished`.
 
-You can connect API keys for any of the 303 text-capable providers bundled from `models.dev`, sign in with a ChatGPT Plus or Pro plan, or run local models offline through Ollama or an OpenAI-compatible server. Noura stores API keys in your operating system credential store and keeps them out of workspace files, SQLite indexes, logs, and sync snapshots.
+You can connect API keys for any of the 303 text-capable providers bundled from `models.dev`, sign in with a ChatGPT Plus or Pro plan, or run local models offline through Ollama or an OpenAI-compatible server. Noura stores API keys in your operating system credential store and keeps them out of workspace files, indexes, logs, and sync snapshots.
 
 Noura’s kernel evaluates every tool call outside the plugin sandbox. Chats start in **Auto**, which runs reads and reversible edits while pausing for consequential actions; **Ask** prompts before every change. Taint tracking labels untrusted outputs from sources such as `web`, `member`, `plugin`, `mcp`, `command`, `download`, and `browser` and pauses before outbound calls that carry workspace text. For external AI clients, Noura includes a built-in Model Context Protocol (MCP) server over stdio (`noura mcp` and `noura-mcp`) that exposes 7 kernel tools plus approved tools from enabled plugins for one workspace at a time. Because external MCP clients act without per-call prompts, connect only apps you trust. Read [AI Chat and Providers](/docs/guide/ai-chat/), [Orbs](/docs/guide/orbs/), and [MCP Server](/docs/guide/mcp-server/) for details.
 
