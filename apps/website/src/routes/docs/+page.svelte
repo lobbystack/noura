@@ -28,9 +28,5 @@
 <SeoHead {title} {description} {canonical} {schemas} />
 
 <main id="main" class="min-w-0 flex-1">
-	<DocsLanding
-		doc={data.doc}
-		tabs={data.tabs}
-		popularGuides={data.popularGuides}
-	/>
+	<DocsLanding />
 </main>

@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { Dialog } from 'bits-ui';
 	import { Badge } from '$lib/components/ui/badge';
+	import { Button } from '$lib/components/ui/button';
+	import * as Dialog from '$lib/components/ui/dialog';
+	import { Kbd, KbdGroup } from '$lib/components/ui/kbd';
 	import type { SearchEntry } from '$lib/docs-types';
 	import { cn } from '$lib/utils';
 
@@ -185,160 +187,153 @@
 </script>
 
 <Dialog.Root bind:open>
-	<Dialog.Portal>
-		<Dialog.Overlay
-			class="fixed inset-0 z-50 bg-foreground/25 backdrop-blur-[2px] data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
-		/>
-		<Dialog.Content
-			class="fixed top-[14vh] left-1/2 z-50 w-[min(92vw,620px)] -translate-x-1/2 overflow-hidden rounded-[12px] border border-border bg-popover text-popover-foreground shadow-2xl outline-none"
-		>
-			<Dialog.Title class="sr-only">Search documentation</Dialog.Title>
-			<Dialog.Description class="sr-only">
-				Type to search across titles, headings, and page text.
-			</Dialog.Description>
+	<Dialog.Content
+		showCloseButton={false}
+		class="top-[14vh] flex max-w-[calc(100%-2rem)] translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl border border-border p-0 shadow-2xl ring-0 sm:max-w-[620px]"
+	>
+		<Dialog.Title class="sr-only">Search documentation</Dialog.Title>
+		<Dialog.Description class="sr-only">
+			Type to search across titles, headings, and page text.
+		</Dialog.Description>
 
-			<div class="flex items-center gap-2.5 border-b border-border px-4 py-3">
-				<SearchIcon class="size-4 shrink-0 text-muted-foreground" />
-				<input
-					bind:this={inputEl}
-					bind:value={query}
-					type="search"
-					placeholder="Search documentation…"
-					onkeydown={handleInputKeydown}
-					class="w-full bg-transparent text-[15px] text-foreground placeholder:text-muted-foreground focus:outline-none"
-					aria-label="Search documentation"
-				/>
-				<Dialog.Close
-					aria-label="Close search"
-					class="inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-				>
-					<XIcon class="size-4" />
-				</Dialog.Close>
-			</div>
+		<div class="flex items-center gap-2.5 border-b border-border/80 px-4 py-3">
+			<SearchIcon class="size-4 shrink-0 text-muted-foreground" />
+			<input
+				bind:this={inputEl}
+				bind:value={query}
+				type="search"
+				placeholder="Search documentation"
+				onkeydown={handleInputKeydown}
+				class="w-full bg-transparent text-[15px] text-foreground placeholder:text-muted-foreground focus:outline-none"
+				aria-label="Search documentation"
+			/>
+			<Dialog.Close>
+				{#snippet child({ props })}
+					<Button
+						{...props}
+						variant="ghost"
+						size="icon-sm"
+						class="shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+						aria-label="Close search"
+					>
+						<XIcon />
+					</Button>
+				{/snippet}
+			</Dialog.Close>
+		</div>
 
-			<div class="max-h-[55vh] overflow-y-auto p-2">
-				{#if loading}
-					<p class="m-0 px-3 py-8 text-center text-sm text-muted-foreground">
-						Loading search index…
+		<div class="max-h-[55vh] overflow-y-auto p-2">
+			{#if loading}
+				<p class="m-0 px-3 py-8 text-center text-sm text-muted-foreground">
+					Loading search index…
+				</p>
+			{:else if loadError}
+				<p class="m-0 px-3 py-8 text-center text-sm text-muted-foreground">
+					Search could not load. Reload the page and try again.
+				</p>
+			{:else if results.length === 0}
+				<div class="flex flex-col gap-1 px-3 py-10 text-center">
+					<p class="m-0 text-sm font-semibold text-foreground">
+						No matching pages
 					</p>
-				{:else if loadError}
-					<p class="m-0 px-3 py-8 text-center text-sm text-muted-foreground">
-						Search could not load. Reload the page and try again.
+					<p class="m-0 text-xs text-muted-foreground">
+						Try a shorter term or browse the sidebar.
 					</p>
-				{:else if results.length === 0}
-					<div class="px-3 py-10 text-center">
-						<p class="m-0 text-sm font-semibold text-foreground">
-							No matching pages
-						</p>
-						<p class="m-0 mt-1 text-xs text-muted-foreground">
-							Try a shorter term or browse the sidebar sections.
-						</p>
-					</div>
-				{:else}
-					<ul class="m-0 flex list-none flex-col gap-0.5 p-0" role="listbox">
-						{#each results as result, index (result.entry.href)}
-							{@const active = index === selectedIndex}
-							<li role="option" aria-selected={active}>
-								<button
-									type="button"
-									onmouseenter={() => (selectedIndex = index)}
-									onclick={() => selectResult(result)}
+				</div>
+			{:else}
+				<ul class="m-0 flex list-none flex-col gap-0.5 p-0" role="listbox">
+					{#each results as result, index (result.entry.href)}
+						{@const active = index === selectedIndex}
+						<li role="option" aria-selected={active}>
+							<button
+								type="button"
+								onmouseenter={() => (selectedIndex = index)}
+								onclick={() => selectResult(result)}
+								class={cn(
+									'flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors',
+									active
+										? 'bg-secondary text-foreground'
+										: 'text-foreground hover:bg-muted/70',
+								)}
+							>
+								<span
 									class={cn(
-										'flex w-full items-start gap-3 rounded-[8px] px-3 py-2.5 text-left transition-colors',
-										active
-											? 'bg-secondary text-foreground'
-											: 'text-foreground hover:bg-muted',
+										'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-background',
+										active ? 'text-brand' : 'text-muted-foreground',
 									)}
 								>
-									<span
-										class={cn(
-											'mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-[6px] border border-border bg-background',
-											active ? 'text-brand' : 'text-muted-foreground',
-										)}
-									>
-										<FileTextIcon class="size-3.5" />
-									</span>
-									<span class="flex min-w-0 flex-1 flex-col gap-1">
-										<span class="flex flex-wrap items-center gap-2">
-											<span class="truncate text-[14px] font-semibold">
-												{#each splitHighlight(result.entry.title, highlightTerm) as part, i (i)}
-													{#if part.hit}
-														<mark
-															class="rounded-[3px] bg-brand/20 px-0.5 text-foreground"
-															>{part.text}</mark
-														>
-													{:else}
-														{part.text}
-													{/if}
-												{/each}
-											</span>
-											<Badge
-												variant="outline"
-												class="rounded-[6px] px-1.5 py-0 text-[10.5px] font-medium text-muted-foreground"
-											>
-												{result.entry.tabLabel}
-											</Badge>
+									<FileTextIcon class="size-4" />
+								</span>
+								<span class="flex min-w-0 flex-1 flex-col gap-1">
+									<span class="flex flex-wrap items-center gap-2">
+										<span class="truncate text-[14px] font-semibold">
+											{#each splitHighlight(result.entry.title, highlightTerm) as part, i (i)}
+												{#if part.hit}
+													<mark
+														class="rounded-sm bg-brand/20 px-0.5 text-foreground"
+														>{part.text}</mark
+													>
+												{:else}
+													{part.text}
+												{/if}
+											{/each}
 										</span>
-										{#if result.snippet}
-											<span
-												class="line-clamp-2 text-[12.5px] leading-snug text-muted-foreground"
-											>
-												{#each splitHighlight(result.snippet, highlightTerm) as part, i (i)}
-													{#if part.hit}
-														<mark
-															class="rounded-[3px] bg-brand/15 px-0.5 text-foreground"
-															>{part.text}</mark
-														>
-													{:else}
-														{part.text}
-													{/if}
-												{/each}
-											</span>
-										{/if}
+										<Badge
+											variant="secondary"
+											class="rounded-full px-2 py-0 text-[10.5px] font-medium text-muted-foreground"
+										>
+											{result.entry.tabLabel}
+										</Badge>
 									</span>
-									{#if active}
-										<CornerDownLeftIcon
-											class="mt-1.5 size-3.5 shrink-0 text-brand"
-										/>
+									{#if result.snippet}
+										<span
+											class="line-clamp-2 text-[12.5px] leading-snug text-muted-foreground"
+										>
+											{#each splitHighlight(result.snippet, highlightTerm) as part, i (i)}
+												{#if part.hit}
+													<mark
+														class="rounded-sm bg-brand/15 px-0.5 text-foreground"
+														>{part.text}</mark
+													>
+												{:else}
+													{part.text}
+												{/if}
+											{/each}
+										</span>
 									{/if}
-								</button>
-							</li>
-						{/each}
-					</ul>
-				{/if}
-			</div>
+								</span>
+								{#if active}
+									<CornerDownLeftIcon
+										class="mt-2 size-3.5 shrink-0 text-brand"
+									/>
+								{/if}
+							</button>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</div>
 
-			<div
-				class="flex items-center justify-between border-t border-border bg-card px-4 py-2 text-[11.5px] text-muted-foreground"
-			>
-				<div class="flex items-center gap-3">
-					<span class="inline-flex items-center gap-1">
-						<kbd
-							class="rounded-[4px] border border-border bg-background px-1 py-0.5 font-sans text-[10px]"
-							>↑</kbd
-						>
-						<kbd
-							class="rounded-[4px] border border-border bg-background px-1 py-0.5 font-sans text-[10px]"
-							>↓</kbd
-						>
-						<span>Navigate</span>
-					</span>
-					<span class="inline-flex items-center gap-1">
-						<kbd
-							class="rounded-[4px] border border-border bg-background px-1 py-0.5 font-sans text-[10px]"
-							>↵</kbd
-						>
-						<span>Open</span>
-					</span>
-				</div>
-				<span class="inline-flex items-center gap-1">
-					<kbd
-						class="rounded-[4px] border border-border bg-background px-1 py-0.5 font-sans text-[10px]"
-						>Esc</kbd
-					>
-					<span>Close</span>
+		<div
+			class="flex items-center justify-between border-t border-border/80 bg-card/60 px-4 py-2.5 text-[11.5px] text-muted-foreground"
+		>
+			<div class="flex items-center gap-4">
+				<span class="inline-flex items-center gap-1.5">
+					<KbdGroup>
+						<Kbd class="border border-border bg-background text-[10px]">↑</Kbd>
+						<Kbd class="border border-border bg-background text-[10px]">↓</Kbd>
+					</KbdGroup>
+					<span>Navigate</span>
+				</span>
+				<span class="inline-flex items-center gap-1.5">
+					<Kbd class="border border-border bg-background text-[10px]">↵</Kbd>
+					<span>Open</span>
 				</span>
 			</div>
-		</Dialog.Content>
-	</Dialog.Portal>
+			<span class="inline-flex items-center gap-1.5">
+				<Kbd class="border border-border bg-background text-[10px]">Esc</Kbd>
+				<span>Close</span>
+			</span>
+		</div>
+	</Dialog.Content>
 </Dialog.Root>

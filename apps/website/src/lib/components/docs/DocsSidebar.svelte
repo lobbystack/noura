@@ -1,168 +1,354 @@
 <script lang="ts">
+	import type { Component } from 'svelte';
+	import { resolve } from '$app/paths';
+	import * as Collapsible from '$lib/components/ui/collapsible';
 	import * as Sheet from '$lib/components/ui/sheet';
-	import { Separator } from '$lib/components/ui/separator';
-	import type { DocTab, TabNav } from '$lib/docs-types';
+	import Icon from '$lib/components/Icon.svelte';
+	import type { SidebarItem, TabNav } from '$lib/docs-types';
+	import { siteConfig } from '$lib/site-config';
 	import { cn } from '$lib/utils';
+
+	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
+	import BracesIcon from '@lucide/svelte/icons/braces';
+	import CalendarCheckIcon from '@lucide/svelte/icons/calendar-check';
+	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
+	import CompassIcon from '@lucide/svelte/icons/compass';
+	import FileCodeIcon from '@lucide/svelte/icons/file-code';
+	import FileTextIcon from '@lucide/svelte/icons/file-text';
+	import FolderTreeIcon from '@lucide/svelte/icons/folder-tree';
+	import GlobeIcon from '@lucide/svelte/icons/globe';
+	import KeyboardIcon from '@lucide/svelte/icons/keyboard';
+	import LayersIcon from '@lucide/svelte/icons/layers';
+	import LifeBuoyIcon from '@lucide/svelte/icons/life-buoy';
+	import LockIcon from '@lucide/svelte/icons/lock';
+	import MicIcon from '@lucide/svelte/icons/mic';
+	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
+	import PlugIcon from '@lucide/svelte/icons/plug';
+	import PuzzleIcon from '@lucide/svelte/icons/puzzle';
+	import RocketIcon from '@lucide/svelte/icons/rocket';
+	import SearchIcon from '@lucide/svelte/icons/search';
+	import ServerIcon from '@lucide/svelte/icons/server';
+	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
+	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
+	import SparklesIcon from '@lucide/svelte/icons/sparkles';
+	import WrenchIcon from '@lucide/svelte/icons/wrench';
+
+	interface NavGroup {
+		key: string;
+		label: string;
+		items: SidebarItem[];
+	}
 
 	let {
 		tabs,
-		activeTab,
 		currentPath,
 		mobileOpen = $bindable(false),
 	}: {
 		tabs: ReadonlyArray<TabNav>;
-		activeTab: DocTab | null;
 		currentPath: string;
 		mobileOpen?: boolean;
 	} = $props();
+
+	const pageIcons: Record<string, Component> = {
+		'getting-started/quickstart': RocketIcon,
+		'getting-started/how-workspaces-work': FolderTreeIcon,
+		'getting-started/keyboard-shortcuts': KeyboardIcon,
+		'guide/notes-and-markdown': NotebookPenIcon,
+		'guide/search-and-files': SearchIcon,
+		'guide/tasks-projects-calendar': CalendarCheckIcon,
+		'guide/plugins': PuzzleIcon,
+		'guide/ai-and-orbs': SparklesIcon,
+		'guide/dictation-and-transcription': MicIcon,
+		'guide/encrypted-sync': LockIcon,
+		'guide/troubleshooting': LifeBuoyIcon,
+		'self-hosting/overview': ServerIcon,
+		'self-hosting/configuration': SlidersHorizontalIcon,
+		'developers/plugins-quickstart': FileCodeIcon,
+		'developers/plugins-rust': WrenchIcon,
+		'developers/capabilities-and-interfaces': LayersIcon,
+		'developers/mcp-server': PlugIcon,
+		'developers/workspace-format': BracesIcon,
+		'developers/architecture-and-security': ShieldCheckIcon,
+	};
 
 	const normalizedPath = $derived(
 		currentPath.endsWith('/') ? currentPath : `${currentPath}/`,
 	);
 
-	const desktopTab = $derived(tabs.find((tab) => tab.id === activeTab) ?? null);
-
-	const visibleDesktopTabs = $derived(
-		desktopTab && desktopTab.groups.length > 0
-			? [desktopTab]
-			: tabs.filter((tab) => tab.groups.length > 0),
+	const introItems = $derived(
+		tabs
+			.find((tab) => tab.id === 'getting-started')
+			?.groups.flatMap((group) => group.items) ?? [],
 	);
+
+	const guideGroups = $derived<NavGroup[]>(
+		(tabs.find((tab) => tab.id === 'guide')?.groups ?? []).map((group) => ({
+			key: `guide:${group.label}`,
+			label: group.label,
+			items: group.items,
+		})),
+	);
+
+	const selfHostingItems = $derived(
+		tabs
+			.find((tab) => tab.id === 'self-hosting')
+			?.groups.flatMap((group) => group.items) ?? [],
+	);
+
+	const developerGroups = $derived<NavGroup[]>(
+		(tabs.find((tab) => tab.id === 'developers')?.groups ?? []).map(
+			(group) => ({
+				key: `developers:${group.label}`,
+				label: group.label,
+				items: group.items,
+			}),
+		),
+	);
+
+	const allCollapsibleGroups = $derived<NavGroup[]>([
+		...guideGroups,
+		...(selfHostingItems.length > 0
+			? [
+					{
+						key: 'self-hosting',
+						label: 'Self-Hosting',
+						items: selfHostingItems,
+					},
+				]
+			: []),
+		...developerGroups,
+	]);
+
+	const activeGroupKey = $derived(
+		allCollapsibleGroups.find((group) =>
+			group.items.some((item) => item.href === normalizedPath),
+		)?.key ?? (normalizedPath === '/docs/' ? 'guide:Core Workspace' : null),
+	);
+
+	let groupOverrides = $state<Record<string, boolean>>({});
+	let lastPath = '';
+
+	$effect(() => {
+		const path = normalizedPath;
+		if (path !== lastPath) {
+			lastPath = path;
+			if (activeGroupKey) {
+				groupOverrides[activeGroupKey] = true;
+			}
+		}
+	});
+
+	function isGroupOpen(key: string): boolean {
+		return groupOverrides[key] ?? key === activeGroupKey;
+	}
+
+	function setGroupOpen(key: string, open: boolean) {
+		groupOverrides[key] = open;
+	}
 </script>
 
-{#snippet navLinks(list: ReadonlyArray<TabNav>, onSelect?: () => void)}
-	<div class="flex flex-col gap-6">
-		{#each list as tab (tab.id)}
-			{#if tab.groups.length > 0}
-				<div class="flex flex-col gap-4">
-					{#if list.length > 1}
-						<a
-							href={tab.href}
-							onclick={onSelect}
-							class="text-[12px] font-bold tracking-[0.04em] text-brand uppercase no-underline hover:underline"
-						>
-							{tab.label}
-						</a>
-					{/if}
-					{#each tab.groups as group (group.label)}
-						<div class="flex flex-col gap-1">
-							<p
-								class="m-0 px-2.5 pb-1 text-[12px] font-semibold text-foreground"
-							>
-								{group.label}
-							</p>
-							<ul class="m-0 flex list-none flex-col gap-0.5 p-0">
-								{#each group.items as item (item.href)}
-									{@const active = normalizedPath === item.href}
-									<li>
-										<a
-											href={item.href}
-											onclick={onSelect}
-											aria-current={active ? 'page' : undefined}
-											class={cn(
-												'block rounded-[6px] px-2.5 py-1.5 text-[13.5px] leading-snug no-underline transition-colors',
-												active
-													? 'bg-secondary font-semibold text-brand'
-													: 'font-normal text-muted-foreground hover:bg-muted hover:text-foreground',
-											)}
-										>
-											{item.navLabel}
-										</a>
-									</li>
-								{/each}
-							</ul>
-						</div>
-					{/each}
-				</div>
-			{/if}
-		{/each}
-	</div>
+{#snippet pageLink(
+	href: string,
+	label: string,
+	slug: string | null,
+	onSelect?: () => void,
+)}
+	{@const active = normalizedPath === href}
+	{@const ItemIcon =
+		slug === null ? CompassIcon : (pageIcons[slug] ?? FileTextIcon)}
+	<a
+		{href}
+		onclick={onSelect}
+		aria-current={active ? 'page' : undefined}
+		class={cn(
+			'flex items-center gap-2.5 py-1.5 text-[13.5px] leading-snug no-underline transition-colors',
+			active
+				? 'font-medium text-brand'
+				: 'font-normal text-muted-foreground hover:text-foreground',
+		)}
+	>
+		<ItemIcon
+			class={cn(
+				'size-4 shrink-0',
+				active ? 'text-brand' : 'text-muted-foreground/75',
+			)}
+		/>
+		<span class="truncate">{label}</span>
+	</a>
 {/snippet}
 
-<aside
-	class="hidden w-[256px] shrink-0 border-r border-border lg:block"
-	aria-label="Documentation sidebar"
->
-	<div
-		class="sticky top-14 max-h-[calc(100vh-3.5rem)] overflow-y-auto px-4 py-7"
+{#snippet collapsibleGroup(group: NavGroup, onSelect?: () => void)}
+	{@const open = isGroupOpen(group.key)}
+	<Collapsible.Root
+		{open}
+		onOpenChange={(next) => setGroupOpen(group.key, next)}
+		class="flex flex-col"
 	>
-		{#if visibleDesktopTabs.length > 0}
-			{@render navLinks(visibleDesktopTabs)}
-		{:else}
-			<div class="flex flex-col gap-2 px-2.5">
-				<p class="m-0 text-[12px] font-semibold text-foreground">Sections</p>
-				<ul class="m-0 flex list-none flex-col gap-0.5 p-0">
-					{#each tabs as tab (tab.id)}
-						<li>
-							<a
-								href={tab.href}
-								class="block rounded-[6px] px-2.5 py-1.5 text-[13.5px] text-muted-foreground no-underline transition-colors hover:bg-muted hover:text-foreground"
-							>
-								{tab.label}
-							</a>
-						</li>
+		<Collapsible.Trigger
+			class="flex w-full cursor-pointer items-center justify-between gap-2 py-1.5 text-left text-[13.5px] font-medium text-foreground transition-colors hover:text-brand"
+		>
+			<span class="truncate">{group.label}</span>
+			<ChevronRightIcon
+				class={cn(
+					'size-3.5 shrink-0 text-muted-foreground transition-transform duration-150',
+					open && 'rotate-90',
+				)}
+			/>
+		</Collapsible.Trigger>
+		<Collapsible.Content>
+			<ul
+				class="m-0 ml-1 flex list-none flex-col gap-0.5 border-l border-border/70 py-1 pl-3"
+			>
+				{#each group.items as item (item.href)}
+					<li>
+						{@render pageLink(item.href, item.navLabel, item.slug, onSelect)}
+					</li>
+				{/each}
+			</ul>
+		</Collapsible.Content>
+	</Collapsible.Root>
+{/snippet}
+
+{#snippet tree(onSelect?: () => void)}
+	<nav class="flex flex-col gap-6" aria-label="Documentation navigation">
+		<div class="flex flex-col gap-1">
+			<p
+				class="m-0 pb-1 text-[11.5px] font-semibold tracking-[0.04em] text-muted-foreground uppercase"
+			>
+				Introduction
+			</p>
+			<ul class="m-0 flex list-none flex-col gap-0.5 p-0">
+				<li>
+					{@render pageLink(resolve('/docs/'), 'Overview', null, onSelect)}
+				</li>
+				{#each introItems as item (item.href)}
+					<li>
+						{@render pageLink(item.href, item.navLabel, item.slug, onSelect)}
+					</li>
+				{/each}
+			</ul>
+		</div>
+
+		{#if guideGroups.length > 0}
+			<div class="flex flex-col gap-1">
+				<p
+					class="m-0 pb-1 text-[11.5px] font-semibold tracking-[0.04em] text-muted-foreground uppercase"
+				>
+					Using Noura
+				</p>
+				<div class="flex flex-col gap-0.5">
+					{#each guideGroups as group (group.key)}
+						{@render collapsibleGroup(group, onSelect)}
 					{/each}
-				</ul>
+				</div>
 			</div>
 		{/if}
 
-		<Separator class="my-6" />
-
-		<nav class="flex flex-col gap-1 px-2.5" aria-label="Quick links">
-			<a
-				href="/docs/"
-				class={cn(
-					'rounded-[6px] py-1 text-[13px] no-underline transition-colors',
-					normalizedPath === '/docs/'
-						? 'font-semibold text-brand'
-						: 'text-muted-foreground hover:text-foreground',
+		{#if selfHostingItems.length > 0}
+			<div class="flex flex-col gap-0.5">
+				{@render collapsibleGroup(
+					{
+						key: 'self-hosting',
+						label: 'Self-Hosting',
+						items: selfHostingItems,
+					},
+					onSelect,
 				)}
-			>
-				All docs
-			</a>
-			<a
-				href="/"
-				class="rounded-[6px] py-1 text-[13px] text-muted-foreground no-underline transition-colors hover:text-foreground"
-			>
-				noura.app
-			</a>
-		</nav>
+			</div>
+		{/if}
+
+		{#if developerGroups.length > 0}
+			<div class="flex flex-col gap-1">
+				<p
+					class="m-0 pb-1 text-[11.5px] font-semibold tracking-[0.04em] text-muted-foreground uppercase"
+				>
+					Developers
+				</p>
+				<div class="flex flex-col gap-0.5">
+					{#each developerGroups as group (group.key)}
+						{@render collapsibleGroup(group, onSelect)}
+					{/each}
+				</div>
+			</div>
+		{/if}
+	</nav>
+{/snippet}
+
+{#snippet quickLinks(onSelect?: () => void)}
+	<nav class="flex flex-col gap-0.5" aria-label="Quick links">
+		<a
+			href={resolve('/llms.txt')}
+			onclick={onSelect}
+			class="flex items-center justify-between gap-2 py-1.5 text-[13px] text-muted-foreground no-underline transition-colors hover:text-foreground"
+		>
+			<span class="inline-flex items-center gap-2.5 truncate">
+				<FileTextIcon class="size-4 shrink-0 text-muted-foreground/75" />
+				<span>LLMs.txt</span>
+			</span>
+			<ArrowUpRightIcon class="size-3.5 shrink-0 text-muted-foreground/70" />
+		</a>
+		<a
+			href={siteConfig.githubUrl}
+			target="_blank"
+			rel="noopener noreferrer"
+			onclick={onSelect}
+			class="flex items-center justify-between gap-2 py-1.5 text-[13px] text-muted-foreground no-underline transition-colors hover:text-foreground"
+		>
+			<span class="inline-flex items-center gap-2.5 truncate">
+				<Icon name="github" size={15} class="shrink-0 text-muted-foreground" />
+				<span>GitHub</span>
+			</span>
+			<ArrowUpRightIcon class="size-3.5 shrink-0 text-muted-foreground/70" />
+		</a>
+		<a
+			href={resolve('/')}
+			onclick={onSelect}
+			class="flex items-center justify-between gap-2 py-1.5 text-[13px] text-muted-foreground no-underline transition-colors hover:text-foreground"
+		>
+			<span class="inline-flex items-center gap-2.5 truncate">
+				<GlobeIcon class="size-4 shrink-0 text-muted-foreground/75" />
+				<span>noura.app</span>
+			</span>
+			<ArrowUpRightIcon class="size-3.5 shrink-0 text-muted-foreground/70" />
+		</a>
+	</nav>
+{/snippet}
+
+<aside
+	class="hidden w-[256px] shrink-0 lg:block"
+	aria-label="Documentation sidebar"
+>
+	<div class="sticky top-16 flex h-[calc(100vh-4rem)] flex-col">
+		<div class="min-h-0 flex-1 overflow-y-auto px-5 pt-8 pb-8">
+			{@render tree()}
+		</div>
+		<div class="relative shrink-0 px-5 pt-3 pb-5">
+			<div
+				class="pointer-events-none absolute inset-x-0 -top-8 h-8 bg-gradient-to-t from-background via-background to-transparent"
+				aria-hidden="true"
+			></div>
+			{@render quickLinks()}
+		</div>
 	</div>
 </aside>
 
 <Sheet.Root bind:open={mobileOpen}>
-	<Sheet.Content side="left" class="w-80 overflow-y-auto p-0">
-		<Sheet.Header class="border-b border-border px-5 py-4">
-			<Sheet.Title class="text-base font-bold tracking-tight">
+	<Sheet.Content side="left" class="flex w-80 flex-col gap-0 p-0">
+		<Sheet.Header class="border-b border-border/70 px-5 py-4">
+			<Sheet.Title class="text-base font-semibold tracking-tight">
 				Documentation
 			</Sheet.Title>
 			<Sheet.Description class="sr-only">
-				Browse documentation sections and guides.
+				Browse documentation sections and quick links.
 			</Sheet.Description>
 		</Sheet.Header>
 
-		<nav class="flex flex-col gap-5 px-4 py-5" aria-label="Mobile docs menu">
-			<div class="flex flex-col gap-1">
-				{#each tabs as tab (tab.id)}
-					{@const tabActive = activeTab === tab.id}
-					<a
-						href={tab.href}
-						onclick={() => (mobileOpen = false)}
-						class={cn(
-							'rounded-[6px] px-2.5 py-1.5 text-[14px] no-underline transition-colors',
-							tabActive
-								? 'bg-secondary font-semibold text-brand'
-								: 'font-medium text-foreground hover:bg-muted',
-						)}
-					>
-						{tab.label}
-					</a>
-				{/each}
-			</div>
+		<div class="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+			{@render tree(() => (mobileOpen = false))}
+		</div>
 
-			{#if tabs.some((tab) => tab.groups.length > 0)}
-				<Separator />
-				{@render navLinks(tabs, () => (mobileOpen = false))}
-			{/if}
-		</nav>
+		<div class="relative shrink-0 border-t border-border/70 px-5 py-4">
+			{@render quickLinks(() => (mobileOpen = false))}
+		</div>
 	</Sheet.Content>
 </Sheet.Root>

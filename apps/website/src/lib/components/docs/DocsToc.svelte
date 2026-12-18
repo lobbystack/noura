@@ -47,7 +47,7 @@
 				}
 			},
 			{
-				rootMargin: '-72px 0px -65% 0px',
+				rootMargin: '-80px 0px -65% 0px',
 				threshold: [0, 1],
 			},
 		);
@@ -75,14 +75,14 @@
 
 <aside class="hidden w-[220px] shrink-0 xl:block" aria-label="On this page">
 	<div
-		class="sticky top-14 flex max-h-[calc(100vh-3.5rem)] flex-col gap-5 overflow-y-auto px-4 py-8"
+		class="sticky top-16 flex max-h-[calc(100vh-4rem)] flex-col gap-5 overflow-y-auto px-4 py-9"
 	>
 		{#if headings.length > 0}
 			<div class="flex flex-col gap-2.5">
 				<p class="m-0 text-[12px] font-semibold text-foreground">
 					On this page
 				</p>
-				<nav class="border-l border-border" aria-label="Page headings">
+				<nav class="border-l border-border/80" aria-label="Page headings">
 					<ul class="m-0 flex list-none flex-col gap-0.5 p-0">
 						{#each headings as heading (heading.id)}
 							{@const active = activeId === heading.id}
@@ -90,11 +90,11 @@
 								<a
 									href={`#${heading.id}`}
 									class={cn(
-										'-ml-px block border-l-2 py-1 text-[12.5px] leading-snug no-underline transition-colors',
+										'-ml-px block border-l-[1.5px] py-1 text-[12.5px] leading-snug no-underline transition-colors',
 										heading.depth === 3 ? 'pl-5' : 'pl-3',
 										active
-											? 'border-brand font-semibold text-brand'
-											: 'border-transparent text-muted-foreground hover:border-foreground/25 hover:text-foreground',
+											? 'border-brand font-medium text-brand'
+											: 'border-transparent text-muted-foreground hover:border-border hover:text-foreground',
 									)}
 								>
 									{heading.text}
@@ -104,7 +104,7 @@
 					</ul>
 				</nav>
 			</div>
-			<Separator />
+			<Separator class="bg-border/80" />
 		{/if}
 
 		<div class="flex flex-col gap-2">

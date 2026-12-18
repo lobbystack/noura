@@ -4,7 +4,7 @@
 	import DocsHeader from '$lib/components/docs/DocsHeader.svelte';
 	import DocsSearchModal from '$lib/components/docs/DocsSearchModal.svelte';
 	import DocsSidebar from '$lib/components/docs/DocsSidebar.svelte';
-	import { DOC_THEME_STORAGE_KEY, type DocTab } from '$lib/docs-types';
+	import { DOC_THEME_STORAGE_KEY } from '$lib/docs-types';
 
 	let { data, children } = $props();
 
@@ -16,10 +16,6 @@
 		page.url.pathname.endsWith('/')
 			? page.url.pathname
 			: `${page.url.pathname}/`,
-	);
-	const isLanding = $derived(normalizedPath === '/docs/');
-	const activeTab = $derived<DocTab | null>(
-		(page.data.doc?.tab as DocTab | undefined) ?? null,
 	);
 
 	function applyTheme(dark: boolean) {
@@ -47,11 +43,7 @@
 		} catch {
 			stored = null;
 		}
-		if (stored === 'dark' || stored === 'light') {
-			applyTheme(stored === 'dark');
-		} else {
-			applyTheme(window.matchMedia('(prefers-color-scheme: dark)').matches);
-		}
+		applyTheme(stored === 'dark');
 
 		const onClick = async (event: MouseEvent) => {
 			const target = event.target;
@@ -100,24 +92,20 @@
 
 <svelte:head>
 	<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-	{@html `<script>(function(){try{if(!location.pathname.startsWith('/docs'))return;var s=localStorage.getItem('${DOC_THEME_STORAGE_KEY}');var d=s==='dark'||(!s&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);}catch(e){}})();<\/script>`}
+	{@html `<script>(function(){try{if(!location.pathname.startsWith('/docs'))return;var d=localStorage.getItem('${DOC_THEME_STORAGE_KEY}')==='dark';document.documentElement.classList.toggle('dark',d);}catch(e){}})();<\/script>`}
 </svelte:head>
 
 <div class="min-h-screen bg-background text-foreground">
 	<DocsHeader
-		tabs={data.tabs}
-		{activeTab}
 		{isDark}
-		{isLanding}
 		onOpenSearch={() => (searchOpen = true)}
 		onToggleTheme={toggleTheme}
 		onOpenMobileNav={() => (mobileOpen = true)}
 	/>
 
-	<div class="mx-auto flex max-w-[1440px]">
+	<div class="mx-auto flex max-w-[1380px]">
 		<DocsSidebar
 			tabs={data.tabs}
-			{activeTab}
 			currentPath={normalizedPath}
 			bind:mobileOpen
 		/>

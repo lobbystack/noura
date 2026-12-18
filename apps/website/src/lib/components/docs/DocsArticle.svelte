@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { Badge } from '$lib/components/ui/badge';
+	import * as Breadcrumb from '$lib/components/ui/breadcrumb';
 	import { Button } from '$lib/components/ui/button';
+	import * as Card from '$lib/components/ui/card';
 	import type { RenderedDoc } from '$lib/docs-types';
 
 	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
 	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 	import CheckIcon from '@lucide/svelte/icons/check';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import FileCodeIcon from '@lucide/svelte/icons/file-code';
 
@@ -36,32 +37,36 @@
 <article
 	class="mx-auto w-full max-w-[740px] min-w-0 px-5 py-8 md:px-10 md:py-10"
 >
-	<nav
-		class="mb-4 flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted-foreground"
-		aria-label="Breadcrumb"
-	>
-		{#each doc.breadcrumbs as crumb, index (crumb.href + crumb.label)}
-			{#if index > 0}
-				<ChevronRightIcon class="size-3.5 shrink-0 opacity-60" />
-			{/if}
-			<a
-				href={crumb.href}
-				class="no-underline transition-colors hover:text-foreground"
-			>
-				{crumb.label}
-			</a>
-		{/each}
-	</nav>
+	<Breadcrumb.Root class="mb-5">
+		<Breadcrumb.List class="text-[12.5px]">
+			{#each doc.breadcrumbs as crumb, index (crumb.href + crumb.label)}
+				{#if index > 0}
+					<Breadcrumb.Separator />
+				{/if}
+				<Breadcrumb.Item>
+					{#if index === doc.breadcrumbs.length - 1}
+						<Breadcrumb.Page class="font-medium text-muted-foreground">
+							{crumb.label}
+						</Breadcrumb.Page>
+					{:else}
+						<Breadcrumb.Link href={crumb.href} class="no-underline">
+							{crumb.label}
+						</Breadcrumb.Link>
+					{/if}
+				</Breadcrumb.Item>
+			{/each}
+		</Breadcrumb.List>
+	</Breadcrumb.Root>
 
-	<header class="mb-8 flex flex-col gap-4 border-b border-border pb-6">
-		<div class="flex flex-wrap items-center gap-2">
+	<header class="mb-8 flex flex-col gap-4 border-b border-border/80 pb-6">
+		<div class="flex flex-wrap items-center gap-2.5">
 			<Badge
 				variant="secondary"
-				class="rounded-[6px] px-2 py-0.5 text-[11px] font-semibold text-brand"
+				class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-brand"
 			>
 				{doc.contentType}
 			</Badge>
-			<span class="text-[12px] text-muted-foreground">
+			<span class="text-[12.5px] text-muted-foreground">
 				{doc.readingMinutes} min read
 			</span>
 		</div>
@@ -82,7 +87,7 @@
 			<Button
 				variant="outline"
 				size="sm"
-				class="h-7 rounded-[6px] px-2.5 text-[12px]"
+				class="h-8 rounded-full px-3.5 text-[12.5px] font-medium"
 				onclick={copyMarkdown}
 			>
 				{#if copied}
@@ -95,12 +100,12 @@
 			</Button>
 
 			<Button
-				variant="ghost"
+				variant="outline"
 				size="sm"
 				href={doc.rawHref}
 				target="_blank"
 				rel="noopener noreferrer"
-				class="h-7 rounded-[6px] px-2.5 text-[12px] text-muted-foreground"
+				class="h-8 rounded-full px-3.5 text-[12.5px] font-medium"
 			>
 				<FileCodeIcon data-icon="inline-start" />
 				<span>View Markdown</span>
@@ -115,46 +120,54 @@
 
 	{#if doc.prev || doc.next}
 		<nav
-			class="mt-12 grid gap-3 border-t border-border pt-6 sm:grid-cols-2"
+			class="mt-12 grid gap-3 border-t border-border/80 pt-6 sm:grid-cols-2"
 			aria-label="Adjacent documentation pages"
 		>
 			{#if doc.prev}
-				<a
-					href={doc.prev.href}
-					class="group flex flex-col gap-1 rounded-[10px] border border-border bg-card px-4 py-3.5 no-underline transition-colors hover:border-brand/40 hover:bg-secondary/50"
-				>
-					<span
-						class="inline-flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground"
+				<a href={doc.prev.href} class="group block no-underline">
+					<Card.Root
+						size="sm"
+						class="h-full rounded-2xl border border-border/80 bg-background px-5 py-4 shadow-none transition-colors group-hover:border-brand/35 group-hover:bg-card/50"
 					>
-						<ArrowLeftIcon class="size-3.5" />
-						Previous
-					</span>
-					<span
-						class="text-[14px] font-semibold text-foreground group-hover:text-brand"
-					>
-						{doc.prev.navLabel}
-					</span>
+						<Card.Header class="gap-1 p-0">
+							<Card.Description
+								class="inline-flex items-center gap-1.5 text-[12px] font-medium"
+							>
+								<ArrowLeftIcon class="size-3.5" />
+								Previous
+							</Card.Description>
+							<Card.Title
+								class="text-[14.5px] font-semibold text-foreground transition-colors group-hover:text-brand"
+							>
+								{doc.prev.navLabel}
+							</Card.Title>
+						</Card.Header>
+					</Card.Root>
 				</a>
 			{:else}
 				<div class="hidden sm:block"></div>
 			{/if}
 
 			{#if doc.next}
-				<a
-					href={doc.next.href}
-					class="group flex flex-col items-end gap-1 rounded-[10px] border border-border bg-card px-4 py-3.5 text-right no-underline transition-colors hover:border-brand/40 hover:bg-secondary/50"
-				>
-					<span
-						class="inline-flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground"
+				<a href={doc.next.href} class="group block no-underline">
+					<Card.Root
+						size="sm"
+						class="h-full rounded-2xl border border-border/80 bg-background px-5 py-4 text-right shadow-none transition-colors group-hover:border-brand/35 group-hover:bg-card/50"
 					>
-						Next
-						<ArrowRightIcon class="size-3.5" />
-					</span>
-					<span
-						class="text-[14px] font-semibold text-foreground group-hover:text-brand"
-					>
-						{doc.next.navLabel}
-					</span>
+						<Card.Header class="justify-items-end gap-1 p-0">
+							<Card.Description
+								class="inline-flex items-center justify-end gap-1.5 text-[12px] font-medium"
+							>
+								Next
+								<ArrowRightIcon class="size-3.5" />
+							</Card.Description>
+							<Card.Title
+								class="text-[14.5px] font-semibold text-foreground transition-colors group-hover:text-brand"
+							>
+								{doc.next.navLabel}
+							</Card.Title>
+						</Card.Header>
+					</Card.Root>
 				</a>
 			{/if}
 		</nav>

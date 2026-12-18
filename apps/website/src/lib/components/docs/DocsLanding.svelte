@@ -1,183 +1,189 @@
 <script lang="ts">
 	import type { Component } from 'svelte';
-	import { Badge } from '$lib/components/ui/badge';
-	import { Button } from '$lib/components/ui/button';
-	import type {
-		DocTab,
-		PopularGuide,
-		RenderedDoc,
-		TabNav,
-	} from '$lib/docs-types';
+	import * as Card from '$lib/components/ui/card';
 
-	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
-	import BookOpenIcon from '@lucide/svelte/icons/book-open';
-	import CodeIcon from '@lucide/svelte/icons/code';
+	import BracesIcon from '@lucide/svelte/icons/braces';
+	import CalendarCheckIcon from '@lucide/svelte/icons/calendar-check';
+	import FileCodeIcon from '@lucide/svelte/icons/file-code';
+	import LayersIcon from '@lucide/svelte/icons/layers';
+	import LifeBuoyIcon from '@lucide/svelte/icons/life-buoy';
+	import LockIcon from '@lucide/svelte/icons/lock';
+	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
+	import PlugIcon from '@lucide/svelte/icons/plug';
 	import RocketIcon from '@lucide/svelte/icons/rocket';
 	import ServerIcon from '@lucide/svelte/icons/server';
+	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
+	import WrenchIcon from '@lucide/svelte/icons/wrench';
 
-	let {
-		doc,
-		tabs,
-		popularGuides,
-	}: {
-		doc: RenderedDoc | null;
-		tabs: ReadonlyArray<TabNav>;
-		popularGuides: ReadonlyArray<PopularGuide>;
-	} = $props();
+	interface LandingCard {
+		title: string;
+		description: string;
+		href: string;
+		icon: Component;
+	}
 
-	const trackIcons: Record<DocTab, Component> = {
-		'getting-started': RocketIcon,
-		guide: BookOpenIcon,
-		'self-hosting': ServerIcon,
-		developers: CodeIcon,
-	};
+	const getStartedCards: ReadonlyArray<LandingCard> = [
+		{
+			title: 'Quickstart',
+			description: 'Install Noura and open your first folder as a workspace.',
+			href: '/docs/getting-started/quickstart/',
+			icon: RocketIcon,
+		},
+		{
+			title: 'Notes & Markdown',
+			description: 'Write with the live editor, links, tables, and callouts.',
+			href: '/docs/guide/notes-and-markdown/',
+			icon: NotebookPenIcon,
+		},
+		{
+			title: 'Tasks, Projects & Calendar',
+			description: 'Track tasks, boards, and due dates in plain files.',
+			href: '/docs/guide/tasks-projects-calendar/',
+			icon: CalendarCheckIcon,
+		},
+		{
+			title: 'Encrypted Sync',
+			description: 'Sync across devices with end-to-end encryption.',
+			href: '/docs/guide/encrypted-sync/',
+			icon: LockIcon,
+		},
+	];
 
-	const quickstartHref = $derived(
-		tabs.find((tab) => tab.id === 'getting-started')?.href ?? '/docs/',
-	);
-	const developerHref = $derived(
-		tabs.find((tab) => tab.id === 'developers')?.href ?? '/docs/',
-	);
-	const title = $derived(doc?.title ?? 'Noura Documentation');
-	const description = $derived(
-		doc?.description ||
-			'Guides for using Noura, running your own encrypted sync server, and building WebAssembly plugins.',
-	);
+	const buildCards: ReadonlyArray<LandingCard> = [
+		{
+			title: 'Self-Hosting Server',
+			description: 'Deploy the MIT sync server on SQLite or PostgreSQL.',
+			href: '/docs/self-hosting/overview/',
+			icon: ServerIcon,
+		},
+		{
+			title: 'TypeScript Plugins',
+			description: 'Create and test a WebAssembly plugin with the author kit.',
+			href: '/docs/developers/plugins-quickstart/',
+			icon: FileCodeIcon,
+		},
+		{
+			title: 'Rust Plugins',
+			description: 'Compile a plugin crate to WebAssembly with plugin-sdk.',
+			href: '/docs/developers/plugins-rust/',
+			icon: WrenchIcon,
+		},
+		{
+			title: 'MCP Server',
+			description: 'Connect desktop AI clients to your workspace over stdio.',
+			href: '/docs/developers/mcp-server/',
+			icon: PlugIcon,
+		},
+	];
+
+	const quickLinkCards: ReadonlyArray<LandingCard> = [
+		{
+			title: 'Capabilities Reference',
+			description: 'Plugin permissions, runtime limits, and WIT interfaces.',
+			href: '/docs/developers/capabilities-and-interfaces/',
+			icon: LayersIcon,
+		},
+		{
+			title: 'Workspace Format',
+			description: 'Layout of v1 folders, Markdown files, and sync v2.',
+			href: '/docs/developers/workspace-format/',
+			icon: BracesIcon,
+		},
+		{
+			title: 'Architecture & Security',
+			description: 'Crate boundaries, sandboxing, and the threat model.',
+			href: '/docs/developers/architecture-and-security/',
+			icon: ShieldCheckIcon,
+		},
+		{
+			title: 'Troubleshooting',
+			description: 'Fix sync conflicts, rebuild indexes, and collect logs.',
+			href: '/docs/guide/troubleshooting/',
+			icon: LifeBuoyIcon,
+		},
+	];
 </script>
 
-<div class="mx-auto w-full max-w-[920px] px-5 py-10 md:px-10 md:py-14">
-	<header class="flex flex-col gap-5 pb-10">
-		<div class="flex flex-col gap-3">
-			<h1
-				class="m-0 text-[clamp(30px,4vw,42px)] leading-[1.1] font-bold tracking-[-0.035em] text-balance text-foreground"
-			>
-				{title}
-			</h1>
-			<p
-				class="m-0 max-w-[640px] text-[17px] leading-[1.55] text-muted-foreground"
-			>
-				{description}
-			</p>
-		</div>
-
-		<div class="flex flex-wrap items-center gap-3">
-			<Button
-				href={quickstartHref}
-				class="h-9 rounded-[8px] px-4 text-[13.5px] font-semibold"
-			>
-				Quickstart
-				<ArrowRightIcon data-icon="inline-end" />
-			</Button>
-			<Button
-				href={developerHref}
-				variant="outline"
-				class="h-9 rounded-[8px] px-4 text-[13.5px] font-medium"
-			>
-				Build a plugin
-			</Button>
-		</div>
-	</header>
-
-	<section class="pb-10" aria-labelledby="docs-tracks-heading">
-		<h2
-			id="docs-tracks-heading"
-			class="m-0 mb-4 text-[14px] font-semibold text-foreground"
-		>
-			Browse by topic
-		</h2>
-		<div class="grid gap-4 sm:grid-cols-2">
-			{#each tabs as tab (tab.id)}
-				{@const TrackIcon = trackIcons[tab.id]}
-				{@const docCount = tab.groups.reduce(
-					(total, group) => total + group.items.length,
-					0,
-				)}
-				<a
-					href={tab.href}
-					class="group flex flex-col gap-3 rounded-[12px] border border-border bg-card p-5 no-underline transition-colors hover:border-brand/40 hover:bg-secondary/40"
+{#snippet cardGrid(cards: ReadonlyArray<LandingCard>)}
+	<div class="grid gap-4 sm:grid-cols-2">
+		{#each cards as card (card.href)}
+			{@const CardIcon = card.icon}
+			<a href={card.href} class="group block no-underline">
+				<Card.Root
+					size="sm"
+					class="h-full flex-row items-start gap-4 rounded-2xl border border-border/80 bg-background p-5 shadow-none transition-colors group-hover:border-brand/35 group-hover:bg-card/50"
 				>
-					<div class="flex items-center justify-between gap-3">
-						<span
-							class="flex size-9 items-center justify-center rounded-[8px] border border-border bg-background text-brand"
+					<CardIcon
+						class="mt-0.5 size-6 shrink-0 text-brand"
+						strokeWidth={1.75}
+					/>
+					<Card.Header class="min-w-0 flex-1 gap-1 p-0">
+						<Card.Title
+							class="text-[15px] leading-snug font-semibold text-foreground transition-colors group-hover:text-brand"
 						>
-							<TrackIcon class="size-4" />
-						</span>
-						{#if docCount > 0}
-							<span class="text-[12px] text-muted-foreground">
-								{docCount}
-								{docCount === 1 ? 'page' : 'pages'}
-							</span>
-						{/if}
-					</div>
-					<div class="flex flex-col gap-1">
-						<h3
-							class="m-0 flex items-center gap-1.5 text-[16px] font-semibold text-foreground group-hover:text-brand"
-						>
-							<span>{tab.label}</span>
-							<ArrowRightIcon
-								class="size-3.5 opacity-0 transition-all group-hover:translate-x-0.5 group-hover:opacity-100"
-							/>
-						</h3>
-						<p class="m-0 text-[13.5px] leading-relaxed text-muted-foreground">
-							{tab.description}
-						</p>
-					</div>
-				</a>
-			{/each}
-		</div>
+							{card.title}
+						</Card.Title>
+						<Card.Description class="text-[13.5px] leading-relaxed">
+							{card.description}
+						</Card.Description>
+					</Card.Header>
+				</Card.Root>
+			</a>
+		{/each}
+	</div>
+{/snippet}
+
+<div
+	class="mx-auto flex w-full max-w-[880px] flex-col gap-10 px-5 py-10 md:px-10 md:py-12"
+>
+	<section class="flex flex-col gap-4" aria-labelledby="get-started-heading">
+		<h1
+			id="get-started-heading"
+			class="m-0 text-[22px] leading-tight font-semibold tracking-tight text-foreground"
+		>
+			Get Started with Noura
+		</h1>
+		{@render cardGrid(getStartedCards)}
+		<p class="m-0 text-[13.5px] leading-relaxed text-muted-foreground">
+			Also explore
+			<a
+				href="/docs/guide/ai-and-orbs/"
+				class="font-medium text-brand underline decoration-brand/35 underline-offset-3 transition-colors hover:decoration-brand"
+			>
+				AI &amp; Orbs
+			</a>,
+			<a
+				href="/docs/guide/dictation-and-transcription/"
+				class="font-medium text-brand underline decoration-brand/35 underline-offset-3 transition-colors hover:decoration-brand"
+			>
+				Dictation &amp; Transcription
+			</a>, and
+			<a
+				href="/docs/getting-started/keyboard-shortcuts/"
+				class="font-medium text-brand underline decoration-brand/35 underline-offset-3 transition-colors hover:decoration-brand"
+			>
+				Keyboard Shortcuts
+			</a>.
+		</p>
 	</section>
 
-	{#if popularGuides.length > 0}
-		<section
-			class="border-t border-border pt-10 pb-10"
-			aria-labelledby="popular-guides-heading"
+	<section class="flex flex-col gap-4" aria-labelledby="build-heading">
+		<h2
+			id="build-heading"
+			class="m-0 text-[22px] leading-tight font-semibold tracking-tight text-foreground"
 		>
-			<h2
-				id="popular-guides-heading"
-				class="m-0 mb-4 text-[14px] font-semibold text-foreground"
-			>
-				Popular guides
-			</h2>
-			<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-				{#each popularGuides as guide (guide.href)}
-					<a
-						href={guide.href}
-						class="group flex flex-col justify-between gap-3 rounded-[10px] border border-border bg-background p-4 no-underline transition-colors hover:border-brand/40 hover:bg-card"
-					>
-						<div class="flex flex-col gap-1.5">
-							<div class="flex items-center gap-2">
-								<Badge
-									variant="secondary"
-									class="rounded-[6px] px-1.5 py-0.5 text-[10.5px] font-semibold text-brand"
-								>
-									{guide.tabLabel}
-								</Badge>
-							</div>
-							<h3
-								class="m-0 text-[14.5px] leading-snug font-semibold text-foreground group-hover:text-brand"
-							>
-								{guide.title}
-							</h3>
-							{#if guide.description}
-								<p
-									class="m-0 line-clamp-2 text-[12.5px] leading-relaxed text-muted-foreground"
-								>
-									{guide.description}
-								</p>
-							{/if}
-						</div>
-					</a>
-				{/each}
-			</div>
-		</section>
-	{/if}
+			Build &amp; Self-Host
+		</h2>
+		{@render cardGrid(buildCards)}
+	</section>
 
-	{#if doc?.html}
-		<section class="border-t border-border pt-10">
-			<div class="docs-prose max-w-[740px]">
-				<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-				{@html doc.html}
-			</div>
-		</section>
-	{/if}
+	<section class="flex flex-col gap-4" aria-labelledby="quick-links-heading">
+		<h2
+			id="quick-links-heading"
+			class="m-0 text-[22px] leading-tight font-semibold tracking-tight text-foreground"
+		>
+			Quick Links
+		</h2>
+		{@render cardGrid(quickLinkCards)}
+	</section>
 </div>
