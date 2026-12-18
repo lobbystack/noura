@@ -57,7 +57,7 @@
 	let {
 		svg,
 		size,
-		strokeWidth = 1.65,
+		strokeWidth = 1.5,
 		class: className,
 		...rest
 	}: HeroIconProps & { svg: string } = $props();

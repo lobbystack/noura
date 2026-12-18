@@ -38,7 +38,7 @@
 	class="mx-auto w-full max-w-[740px] min-w-0 px-5 py-8 md:px-10 md:py-10"
 >
 	<Breadcrumb.Root class="mb-5">
-		<Breadcrumb.List class="text-[12.5px]">
+		<Breadcrumb.List class="text-xs">
 			{#each doc.breadcrumbs as crumb, index (crumb.href + crumb.label)}
 				{#if index > 0}
 					<Breadcrumb.Separator />
@@ -62,23 +62,23 @@
 		<div class="flex flex-wrap items-center gap-2.5">
 			<Badge
 				variant="secondary"
-				class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-brand"
+				class="rounded-full px-2.5 py-0.5 text-xs font-semibold text-brand"
 			>
 				{doc.contentType}
 			</Badge>
-			<span class="text-[12.5px] text-muted-foreground">
+			<span class="text-xs text-muted-foreground">
 				{doc.readingMinutes} min read
 			</span>
 		</div>
 
 		<h1
-			class="m-0 text-[clamp(28px,3.6vw,38px)] leading-[1.12] font-bold tracking-[-0.03em] text-balance text-foreground"
+			class="m-0 text-3xl leading-tight font-bold tracking-tight text-balance text-foreground md:text-4xl"
 		>
 			{doc.title}
 		</h1>
 
 		{#if doc.description}
-			<p class="m-0 text-[16.5px] leading-[1.55] text-muted-foreground">
+			<p class="m-0 text-base leading-relaxed text-muted-foreground">
 				{doc.description}
 			</p>
 		{/if}
@@ -87,7 +87,7 @@
 			<Button
 				variant="outline"
 				size="sm"
-				class="h-8 rounded-full px-3.5 text-[12.5px] font-medium"
+				class="h-8 rounded-full px-3.5 text-sm font-medium"
 				onclick={copyMarkdown}
 			>
 				{#if copied}
@@ -105,7 +105,7 @@
 				href={doc.rawHref}
 				target="_blank"
 				rel="noopener noreferrer"
-				class="h-8 rounded-full px-3.5 text-[12.5px] font-medium"
+				class="h-8 rounded-full px-3.5 text-sm font-medium"
 			>
 				<FileCodeIcon data-icon="inline-start" />
 				<span>View Markdown</span>
@@ -131,13 +131,13 @@
 					>
 						<Card.Header class="gap-1 p-0">
 							<Card.Description
-								class="inline-flex items-center gap-1.5 text-[12px] font-medium"
+								class="inline-flex items-center gap-1.5 text-xs font-medium"
 							>
 								<ArrowLeftIcon class="size-3.5" />
 								Previous
 							</Card.Description>
 							<Card.Title
-								class="text-[14.5px] font-semibold text-foreground transition-colors group-hover:text-brand"
+								class="text-base font-semibold text-foreground transition-colors group-hover:text-brand"
 							>
 								{doc.prev.navLabel}
 							</Card.Title>
@@ -156,13 +156,13 @@
 					>
 						<Card.Header class="justify-items-end gap-1 p-0">
 							<Card.Description
-								class="inline-flex items-center justify-end gap-1.5 text-[12px] font-medium"
+								class="inline-flex items-center justify-end gap-1.5 text-xs font-medium"
 							>
 								Next
 								<ArrowRightIcon class="size-3.5" />
 							</Card.Description>
 							<Card.Title
-								class="text-[14.5px] font-semibold text-foreground transition-colors group-hover:text-brand"
+								class="text-base font-semibold text-foreground transition-colors group-hover:text-brand"
 							>
 								{doc.next.navLabel}
 							</Card.Title>

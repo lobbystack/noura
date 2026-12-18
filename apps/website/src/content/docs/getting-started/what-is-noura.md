@@ -10,7 +10,7 @@ contentType: Conceptual
 
 Noura is an open-source, MIT-licensed, local-first workspace for humans and AI where notes, tasks, projects, calendars, transcripts, and AI chats live as ordinary files in a folder you own.
 
-A small Rust core handles files, search, the live Markdown editor, PDF and image viewing, Settings, and Inbox. Built-in workflows ship as optional WebAssembly plugins running inside a Wasmtime sandbox, so each workspace turns on only what it needs.
+A small Rust core handles files, search, the live Markdown editor, PDF and image viewing, and Settings. Built-in workflows ship as optional WebAssembly plugins running inside a Wasmtime sandbox, so each workspace turns on only what it needs.
 
 > [!NOTE] Ready to try Noura? Follow [Install and Start](/docs/getting-started/quickstart/) to open your first folder, or read [How Workspaces Work](/docs/getting-started/how-workspaces-work/) for the folder layout and `.noura/` rules.
 

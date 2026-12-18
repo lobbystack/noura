@@ -333,7 +333,6 @@ cargo run -p desktop`;
 					>
 						<ProofIcon
 							class="mt-1 size-8 text-[#978eff] transition-transform duration-300 ease-out group-hover:scale-105"
-							strokeWidth={1.65}
 						/>
 						<div class="flex flex-col gap-2">
 							<h3

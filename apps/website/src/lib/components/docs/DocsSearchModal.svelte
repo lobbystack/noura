@@ -204,7 +204,7 @@
 				type="search"
 				placeholder="Search documentation"
 				onkeydown={handleInputKeydown}
-				class="w-full bg-transparent text-[15px] text-foreground placeholder:text-muted-foreground focus:outline-none"
+				class="w-full bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none"
 				aria-label="Search documentation"
 			/>
 			<Dialog.Close>
@@ -266,7 +266,7 @@
 								</span>
 								<span class="flex min-w-0 flex-1 flex-col gap-1">
 									<span class="flex flex-wrap items-center gap-2">
-										<span class="truncate text-[14px] font-semibold">
+										<span class="truncate text-sm font-semibold">
 											{#each splitHighlight(result.entry.title, highlightTerm) as part, i (i)}
 												{#if part.hit}
 													<mark
@@ -280,14 +280,14 @@
 										</span>
 										<Badge
 											variant="secondary"
-											class="rounded-full px-2 py-0 text-[10.5px] font-medium text-muted-foreground"
+											class="rounded-full px-2 py-0 text-xs font-medium text-muted-foreground"
 										>
 											{result.entry.tabLabel}
 										</Badge>
 									</span>
 									{#if result.snippet}
 										<span
-											class="line-clamp-2 text-[12.5px] leading-snug text-muted-foreground"
+											class="line-clamp-2 text-xs leading-snug text-muted-foreground"
 										>
 											{#each splitHighlight(result.snippet, highlightTerm) as part, i (i)}
 												{#if part.hit}
@@ -315,23 +315,23 @@
 		</div>
 
 		<div
-			class="flex items-center justify-between border-t border-border/80 bg-card/60 px-4 py-2.5 text-[11.5px] text-muted-foreground"
+			class="flex items-center justify-between border-t border-border/80 bg-card/60 px-4 py-2.5 text-xs text-muted-foreground"
 		>
 			<div class="flex items-center gap-4">
 				<span class="inline-flex items-center gap-1.5">
 					<KbdGroup>
-						<Kbd class="border border-border bg-background text-[10px]">↑</Kbd>
-						<Kbd class="border border-border bg-background text-[10px]">↓</Kbd>
+						<Kbd class="border border-border bg-background text-xs">↑</Kbd>
+						<Kbd class="border border-border bg-background text-xs">↓</Kbd>
 					</KbdGroup>
 					<span>Navigate</span>
 				</span>
 				<span class="inline-flex items-center gap-1.5">
-					<Kbd class="border border-border bg-background text-[10px]">↵</Kbd>
+					<Kbd class="border border-border bg-background text-xs">↵</Kbd>
 					<span>Open</span>
 				</span>
 			</div>
 			<span class="inline-flex items-center gap-1.5">
-				<Kbd class="border border-border bg-background text-[10px]">Esc</Kbd>
+				<Kbd class="border border-border bg-background text-xs">Esc</Kbd>
 				<span>Close</span>
 			</span>
 		</div>

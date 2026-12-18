@@ -140,7 +140,7 @@
 		onclick={onSelect}
 		aria-current={active ? 'page' : undefined}
 		class={cn(
-			'flex items-center gap-2.5 py-1.5 text-[13.5px] leading-snug no-underline transition-colors',
+			'flex items-center gap-2.5 py-1.5 text-sm leading-snug no-underline transition-colors',
 			active
 				? 'font-medium text-brand'
 				: 'font-normal text-muted-foreground hover:text-foreground',
@@ -166,7 +166,7 @@
 		class="flex flex-col"
 	>
 		<Collapsible.Trigger
-			class="flex w-full cursor-pointer items-center justify-between gap-2 py-1.5 text-left text-[13.5px] font-normal text-muted-foreground transition-colors hover:text-foreground"
+			class="flex w-full cursor-pointer items-center justify-between gap-2 py-1.5 text-left text-sm font-normal text-muted-foreground transition-colors hover:text-foreground"
 		>
 			<span class="truncate">{group.label}</span>
 			<ChevronRightIcon
@@ -197,9 +197,7 @@
 {#snippet tree(onSelect?: () => void)}
 	<nav class="flex flex-col gap-6" aria-label="Documentation navigation">
 		<div class="flex flex-col gap-1">
-			<p
-				class="m-0 pb-1 text-[14px] leading-snug font-semibold text-foreground"
-			>
+			<p class="m-0 pb-1 text-sm leading-snug font-semibold text-foreground">
 				Introduction
 			</p>
 			<ul class="m-0 flex list-none flex-col gap-0.5 p-0">
@@ -216,9 +214,7 @@
 
 		{#if guideGroups.length > 0}
 			<div class="flex flex-col gap-1">
-				<p
-					class="m-0 pb-1 text-[14px] leading-snug font-semibold text-foreground"
-				>
+				<p class="m-0 pb-1 text-sm leading-snug font-semibold text-foreground">
 					Using Noura
 				</p>
 				<div class="flex flex-col gap-0.5">
@@ -231,9 +227,7 @@
 
 		{#if pluginsItems.length > 0}
 			<div class="flex flex-col gap-1">
-				<p
-					class="m-0 pb-1 text-[14px] leading-snug font-semibold text-foreground"
-				>
+				<p class="m-0 pb-1 text-sm leading-snug font-semibold text-foreground">
 					Plugins
 				</p>
 				<ul class="m-0 flex list-none flex-col gap-0.5 p-0">
@@ -248,9 +242,7 @@
 
 		{#if selfHostingItems.length > 0}
 			<div class="flex flex-col gap-1">
-				<p
-					class="m-0 pb-1 text-[14px] leading-snug font-semibold text-foreground"
-				>
+				<p class="m-0 pb-1 text-sm leading-snug font-semibold text-foreground">
 					Self-Hosting
 				</p>
 				<ul class="m-0 flex list-none flex-col gap-0.5 p-0">
@@ -265,9 +257,7 @@
 
 		{#if developerGroups.length > 0}
 			<div class="flex flex-col gap-1">
-				<p
-					class="m-0 pb-1 text-[14px] leading-snug font-semibold text-foreground"
-				>
+				<p class="m-0 pb-1 text-sm leading-snug font-semibold text-foreground">
 					Developers
 				</p>
 				<div class="flex flex-col gap-0.5">
@@ -285,7 +275,7 @@
 		<a
 			href={resolve('/llms.txt')}
 			onclick={onSelect}
-			class="flex items-center justify-between gap-2 py-1.5 text-[13px] text-muted-foreground no-underline transition-colors hover:text-foreground"
+			class="flex items-center justify-between gap-2 py-1.5 text-sm text-muted-foreground no-underline transition-colors hover:text-foreground"
 		>
 			<span class="inline-flex items-center gap-2.5 truncate">
 				<FileTextIcon class="size-4 shrink-0 text-muted-foreground/75" />
@@ -298,10 +288,10 @@
 			target="_blank"
 			rel="noopener noreferrer"
 			onclick={onSelect}
-			class="flex items-center justify-between gap-2 py-1.5 text-[13px] text-muted-foreground no-underline transition-colors hover:text-foreground"
+			class="flex items-center justify-between gap-2 py-1.5 text-sm text-muted-foreground no-underline transition-colors hover:text-foreground"
 		>
 			<span class="inline-flex items-center gap-2.5 truncate">
-				<Icon name="github" size={15} class="shrink-0 text-muted-foreground" />
+				<Icon name="github" size={16} class="shrink-0 text-muted-foreground" />
 				<span>GitHub</span>
 			</span>
 			<ArrowUpRightIcon class="size-3.5 shrink-0 text-muted-foreground/70" />
@@ -309,7 +299,7 @@
 		<a
 			href={resolve('/')}
 			onclick={onSelect}
-			class="flex items-center justify-between gap-2 py-1.5 text-[13px] text-muted-foreground no-underline transition-colors hover:text-foreground"
+			class="flex items-center justify-between gap-2 py-1.5 text-sm text-muted-foreground no-underline transition-colors hover:text-foreground"
 		>
 			<span class="inline-flex items-center gap-2.5 truncate">
 				<GlobeIcon class="size-4 shrink-0 text-muted-foreground/75" />

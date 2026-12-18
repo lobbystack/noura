@@ -114,13 +114,13 @@
 	--color-card: var(--card);
 	--color-foreground: var(--foreground);
 	--color-background: var(--background);
-	--radius-sm: calc(var(--radius) * 0.6);
-	--radius-md: calc(var(--radius) * 0.8);
-	--radius-lg: var(--radius);
-	--radius-xl: calc(var(--radius) * 1.4);
-	--radius-2xl: calc(var(--radius) * 1.8);
-	--radius-3xl: calc(var(--radius) * 2.2);
-	--radius-4xl: calc(var(--radius) * 2.6);
+	--radius-sm: 0.5rem;
+	--radius-md: 0.625rem;
+	--radius-lg: 0.75rem;
+	--radius-xl: 1rem;
+	--radius-2xl: 1.25rem;
+	--radius-3xl: 1.5rem;
+	--radius-4xl: 2rem;
 }
 
 @layer base {
@@ -202,8 +202,8 @@
 	.docs-prose {
 		max-width: 740px;
 		color: var(--foreground);
-		font-size: 15.5px;
-		line-height: 1.72;
+		font-size: 1rem;
+		line-height: 1.7;
 	}
 	.docs-prose > :first-child {
 		margin-top: 0;
@@ -215,7 +215,7 @@
 		position: relative;
 		margin: 2.35rem 0 0.85rem;
 		padding-top: 0.25rem;
-		font-size: 1.45rem;
+		font-size: 1.5rem;
 		line-height: 1.25;
 		font-weight: 700;
 		letter-spacing: -0.025em;
@@ -224,7 +224,7 @@
 	.docs-prose h3 {
 		position: relative;
 		margin: 1.75rem 0 0.65rem;
-		font-size: 1.15rem;
+		font-size: 1.25rem;
 		line-height: 1.32;
 		font-weight: 650;
 		letter-spacing: -0.015em;
@@ -327,7 +327,7 @@
 		background: var(--card);
 		color: var(--foreground);
 		font-family: 'Manrope Variable', sans-serif;
-		font-size: 0.78em;
+		font-size: 0.75rem;
 		font-weight: 600;
 		line-height: 1.35;
 		vertical-align: 0.04em;
@@ -361,7 +361,7 @@
 		color: var(--muted-foreground);
 		font-family:
 			ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-		font-size: 11.5px;
+		font-size: 0.75rem;
 		font-weight: 600;
 		letter-spacing: 0.02em;
 	}
@@ -374,7 +374,7 @@
 		border-radius: 9999px;
 		background: transparent;
 		color: var(--muted-foreground);
-		font-size: 11.5px;
+		font-size: 0.75rem;
 		font-weight: 550;
 		line-height: 1;
 		cursor: pointer;
@@ -414,7 +414,7 @@
 		font-family:
 			ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
 			monospace;
-		font-size: 13px;
+		font-size: 0.875rem;
 		line-height: 1.62;
 	}
 	.docs-prose .docs-code-body pre code {
@@ -445,7 +445,7 @@
 		width: 100%;
 		margin: 0;
 		border-collapse: collapse;
-		font-size: 13.75px;
+		font-size: 0.875rem;
 		line-height: 1.5;
 	}
 	.docs-prose th {
@@ -463,7 +463,7 @@
 		vertical-align: top;
 	}
 	.docs-prose td code {
-		white-space: nowrap;
+		overflow-wrap: break-word;
 	}
 	.docs-prose tbody tr:last-child td {
 		border-bottom: 0;
@@ -478,7 +478,7 @@
 			color-mix(in srgb, var(--callout-accent) 28%, var(--border));
 		border-radius: 1rem;
 		background: color-mix(in srgb, var(--callout-accent) 6%, var(--background));
-		font-size: 14.5px;
+		font-size: 0.875rem;
 		line-height: 1.6;
 	}
 	.docs-prose .docs-callout-note {
@@ -511,7 +511,7 @@
 		gap: 0.45rem;
 		margin-bottom: 0.35rem;
 		color: var(--callout-accent);
-		font-size: 13px;
+		font-size: 0.875rem;
 		font-weight: 700;
 		letter-spacing: 0.01em;
 	}

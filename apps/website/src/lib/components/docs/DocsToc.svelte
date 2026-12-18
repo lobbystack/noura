@@ -79,9 +79,7 @@
 	>
 		{#if headings.length > 0}
 			<div class="flex flex-col gap-2.5">
-				<p class="m-0 text-[12px] font-semibold text-foreground">
-					On this page
-				</p>
+				<p class="m-0 text-xs font-semibold text-foreground">On this page</p>
 				<nav class="border-l border-border/80" aria-label="Page headings">
 					<ul class="m-0 flex list-none flex-col gap-0.5 p-0">
 						{#each headings as heading (heading.id)}
@@ -90,7 +88,7 @@
 								<a
 									href={`#${heading.id}`}
 									class={cn(
-										'-ml-px block border-l-[1.5px] py-1 text-[12.5px] leading-snug no-underline transition-colors',
+										'-ml-px block border-l-[1.5px] py-1 text-xs leading-snug no-underline transition-colors',
 										heading.depth === 3 ? 'pl-5' : 'pl-3',
 										active
 											? 'border-brand font-medium text-brand'
@@ -112,7 +110,7 @@
 				href={githubEditUrl}
 				target="_blank"
 				rel="noopener noreferrer"
-				class="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground no-underline transition-colors hover:text-foreground"
+				class="inline-flex items-center gap-1.5 text-xs text-muted-foreground no-underline transition-colors hover:text-foreground"
 			>
 				<ExternalLinkIcon class="size-3.5 shrink-0" />
 				<span>Edit on GitHub</span>
@@ -120,7 +118,7 @@
 			<button
 				type="button"
 				onclick={copyMarkdown}
-				class="inline-flex items-center gap-1.5 text-left text-[12.5px] text-muted-foreground transition-colors hover:text-foreground"
+				class="inline-flex items-center gap-1.5 text-left text-xs text-muted-foreground transition-colors hover:text-foreground"
 			>
 				{#if copied}
 					<CheckIcon class="size-3.5 shrink-0 text-brand" />

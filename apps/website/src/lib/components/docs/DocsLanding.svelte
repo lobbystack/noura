@@ -119,17 +119,14 @@
 					size="sm"
 					class="h-full flex-row items-start gap-4 rounded-2xl border border-border/80 bg-background p-5 shadow-none transition-colors group-hover:border-brand/35 group-hover:bg-card/50"
 				>
-					<CardIcon
-						class="mt-0.5 size-6 shrink-0 text-brand"
-						strokeWidth={1.75}
-					/>
+					<CardIcon class="mt-0.5 size-6 shrink-0 text-brand" />
 					<Card.Header class="min-w-0 flex-1 gap-1 p-0">
 						<Card.Title
-							class="text-[15px] leading-snug font-semibold text-foreground transition-colors group-hover:text-brand"
+							class="text-base leading-snug font-semibold text-foreground transition-colors group-hover:text-brand"
 						>
 							{card.title}
 						</Card.Title>
-						<Card.Description class="text-[13.5px] leading-relaxed">
+						<Card.Description class="text-sm leading-relaxed">
 							{card.description}
 						</Card.Description>
 					</Card.Header>
@@ -144,12 +141,12 @@
 >
 	<header class="flex flex-col gap-4">
 		<h1
-			class="m-0 border-b border-border/70 pb-4 text-[28px] leading-tight font-semibold tracking-tight text-foreground md:text-[32px]"
+			class="m-0 border-b border-border/70 pb-4 text-3xl leading-tight font-semibold tracking-tight text-foreground md:text-4xl"
 		>
 			Noura Documentation
 		</h1>
 		<div
-			class="flex flex-col gap-3 text-[15px] leading-[1.65] text-muted-foreground"
+			class="flex flex-col gap-3 text-base leading-relaxed text-muted-foreground"
 		>
 			<p class="m-0">
 				Noura is an open-source, local-first workspace for humans and AI. Your
@@ -178,12 +175,12 @@
 	<section class="flex flex-col gap-4" aria-labelledby="get-started-heading">
 		<h2
 			id="get-started-heading"
-			class="m-0 text-[22px] leading-tight font-semibold tracking-tight text-foreground"
+			class="m-0 text-2xl leading-tight font-semibold tracking-tight text-foreground"
 		>
 			Get Familiar with Noura
 		</h2>
 		{@render cardGrid(getStartedCards)}
-		<p class="m-0 text-[13.5px] leading-relaxed text-muted-foreground">
+		<p class="m-0 text-sm leading-relaxed text-muted-foreground">
 			Also explore
 			<a
 				href="/docs/guide/tasks-projects-calendar/"
@@ -221,7 +218,7 @@
 	<section class="flex flex-col gap-4" aria-labelledby="build-heading">
 		<h2
 			id="build-heading"
-			class="m-0 text-[22px] leading-tight font-semibold tracking-tight text-foreground"
+			class="m-0 text-2xl leading-tight font-semibold tracking-tight text-foreground"
 		>
 			Build &amp; Self-Host
 		</h2>
@@ -231,7 +228,7 @@
 	<section class="flex flex-col gap-4" aria-labelledby="quick-links-heading">
 		<h2
 			id="quick-links-heading"
-			class="m-0 text-[22px] leading-tight font-semibold tracking-tight text-foreground"
+			class="m-0 text-2xl leading-tight font-semibold tracking-tight text-foreground"
 		>
 			Quick Links
 		</h2>

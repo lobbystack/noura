@@ -45,7 +45,7 @@
 				aria-label="Noura Docs home"
 			>
 				<span
-					class="inline-flex items-center gap-0 text-[20px] leading-none font-extrabold tracking-[-0.045em]"
+					class="inline-flex items-center gap-0 text-xl leading-none font-extrabold tracking-[-0.045em]"
 				>
 					<img
 						src={asset('/logo.png')}
@@ -59,7 +59,7 @@
 				</span>
 				<Badge
 					variant="secondary"
-					class="rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold text-brand"
+					class="rounded-full px-2.5 py-0.5 text-xs font-semibold text-brand"
 				>
 					Docs
 				</Badge>
@@ -71,15 +71,15 @@
 				variant="ghost"
 				onclick={onOpenSearch}
 				aria-label="Search documentation"
-				class="size-9 rounded-full bg-muted/70 px-0 text-[13.5px] font-normal text-muted-foreground hover:bg-muted hover:text-foreground md:w-52 md:justify-between md:px-4 lg:w-60"
+				class="size-9 rounded-full bg-muted/70 px-0 text-sm font-normal text-muted-foreground hover:bg-muted hover:text-foreground md:w-52 md:justify-between md:px-4 lg:w-60"
 			>
 				<span class="inline-flex items-center gap-2">
 					<SearchIcon data-icon="inline-start" />
 					<span class="hidden md:inline">Search</span>
 				</span>
 				<KbdGroup class="hidden md:inline-flex" aria-hidden="true">
-					<Kbd class="rounded-full bg-background text-[11px] text-brand">⌘</Kbd>
-					<Kbd class="rounded-full bg-background text-[11px] text-brand">K</Kbd>
+					<Kbd class="rounded-full bg-background text-xs text-brand">⌘</Kbd>
+					<Kbd class="rounded-full bg-background text-xs text-brand">K</Kbd>
 				</KbdGroup>
 			</Button>
 
@@ -99,7 +99,7 @@
 
 			<Button
 				href={resolve('/#download')}
-				class="hidden h-9 rounded-full px-4 text-[13.5px] font-semibold sm:inline-flex"
+				class="hidden h-9 rounded-full px-4 text-sm font-semibold sm:inline-flex"
 			>
 				Download
 			</Button>
