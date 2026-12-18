@@ -42,12 +42,12 @@ Every plugin’s settings live on its own page inside **Settings > Plugins**. Se
 
 ## Enable or disable plugins per workspace
 
-Enabled plugins are listed in `.noura/workspace.yaml` under `enabled_plugins`, which syncs with the workspace across devices.
+Enabled plugins are listed in `.noura/workspace.yaml` under `enabled_plugins`. That manifest stays local to your computer rather than syncing through Noura Sync, though a folder copied or versioned in Git keeps its list.
 
 1. Open **Settings > Plugins**.
 2. Flip the switch next to any installed plugin.
 
-When you open a workspace, Noura stops plugins from the previous workspace and starts only those listed in `enabled_plugins` that are installed and approved on your computer. If a synced workspace enables a plugin you haven’t installed on this device, the plugin appears in **Settings > Plugins** labeled **Not installed on this computer** and runs no code.
+When you open a workspace, Noura stops plugins from the previous workspace and starts only those listed in `enabled_plugins` that are installed and approved on your computer. If a workspace lists a plugin you haven’t installed on this device, it appears in **Settings > Plugins** labeled **Not installed on this computer** and runs no code.
 
 ## Install a third-party plugin
 
@@ -65,7 +65,7 @@ Folder installs run in development mode. Whenever you rebuild the component in t
 
 1. Open **Settings > Plugins**.
 2. Paste the release URL (such as `https://github.com/owner/plugin/releases/tag/v1.0.0`) into the **Release address** field.
-3. Click **Install from GitHub…** and wait for the download to finish. Noura downloads one `.noura-plugin.zip` asset up to `10 MB`.
+3. Click **Install from GitHub…** and wait for the download to finish. Noura downloads one `.noura-plugin.zip` asset up to `10 MiB`.
 4. Read the unreviewed-plugin warning and inspect each requested capability before clicking **Install**.
 
 > [!WARNING] Noura doesn’t review third-party plugins hosted on GitHub. Install a release only if you trust its author, and pay close attention to `network` hosts and `tools` listed under **Run without asking**.
@@ -80,7 +80,7 @@ Open a plugin’s page under **Settings > Plugins** to manage its grants.
 
 For GitHub releases, click **Check for updates** under **Pending update** or **Update available**. If a newer release asks for no new capabilities, click **Install version…**. If it adds capabilities or marks a new tool read-only, Noura pauses and shows **Allow and install** alongside **Keep version…**.
 
-A read-only tool runs during chat without prompting only when you approved it in **Permissions**. If a plugin crashes or hits a timeout three times in a short window, Noura stops it until you click **Try again** on its page or restart the app.
+A read-only tool runs during chat without prompting only when you approved it in **Permissions**. If a plugin crashes or hits a timeout three times within a minute, Noura stops it until you click **Try again** on its page or restart the app.
 
 ## Sandbox boundaries and data storage
 

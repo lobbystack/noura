@@ -197,7 +197,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Can I keep large PDFs in a synced workspace?',
 				answer:
-					'Free and Standard plans support files up to 25 MB, and Plus supports individual files up to 200 MB.',
+					'Free and Standard plans support files up to 5 MB, and Plus supports individual files up to 200 MB.',
 			},
 			{
 				question: 'What if I edit a file elsewhere while Noura is open?',

@@ -22,7 +22,7 @@ Workspace metadata goes under `.noura/`, keeping the root of your folder clean f
 
 | Path | Purpose | Syncs |
 | --- | --- | --- |
-| `.noura/workspace.yaml` | Workspace manifest (`id`, `format_version`, `created`, `updated`, `enabled_plugins`, `ignore`) | Local per replica (manifest changes merge via sync rules) |
+| `.noura/workspace.yaml` | Workspace manifest (`id`, `format_version`, `created`, `updated`, `enabled_plugins`, `ignore`) | Local |
 | `.noura/settings/` | Workspace plugin settings such as `calendar.yaml` and `transcription.yaml`, plus `noura.yaml` | Yes |
 | `.noura/grants/` and `.noura/approvals/` | Signed Orb grants and single tool-call approvals | Yes |
 | `.noura/history/<object-id>/` | Snapshots kept when reconciling external edits on managed objects | No |

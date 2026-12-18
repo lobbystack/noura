@@ -74,8 +74,8 @@ The command prints which shipped plugins initialized and whether the collaborati
 
 When a plugin fails or external edits stop appearing right away, check these causes:
 
-- **Plugin stopped after failures**: if a plugin traps, exceeds 256 MiB of memory, or times out three times in a short window, Noura stops it until you open its page under **Settings > Plugins** and click **Try again**, or restart Noura.
-- **Not installed on this computer**: a synced workspace enabled a plugin that this device hasn’t installed yet. Install the plugin on this machine or toggle it off for the workspace.
+- **Plugin stopped after failures**: if a plugin traps, exceeds 256 MiB of memory, or times out three times within a minute, Noura stops it until you open its page under **Settings > Plugins** and click **Try again**, or restart Noura.
+- **Not installed on this computer**: the workspace’s `.noura/workspace.yaml` lists a plugin that this device hasn’t installed yet. Install the plugin on this machine or toggle it off for the workspace.
 - **Capability refused (`capability-not-declared`)**: open the plugin’s page in **Settings > Plugins** and check **Revoked permissions** to restore any needed grant.
 - **Linux file watcher stopped**: if Linux hits its `inotify` watch limit, Noura falls back to periodic rescans. Raise `fs.inotify.max_user_watches` in your system configuration for immediate reloads.
 - **Unreadable folder or file**: check OS file permissions on the affected path. Noura keeps going and logs `unreadable_folder` or `unreadable_file` in diagnostics.

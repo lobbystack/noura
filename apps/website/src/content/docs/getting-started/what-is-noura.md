@@ -10,7 +10,7 @@ contentType: Conceptual
 
 Noura is an open-source, MIT-licensed desktop workspace for humans and AI. Open any folder on your computer and start writing notes in Markdown right away. New workspaces start with Tasks, Projects, Calendar, Dictation, and Meeting Transcription enabled as plugins, and you can turn on AI or toggle any plugin per folder.
 
-Most people keep those jobs in separate apps: notes in one place, tasks and a project board in another, plus a calendar, a dictation tool, and a meeting transcription app. Each keeps its own account and database, so an AI assistant can’t see across them. Noura puts all six in one folder on your computer, giving your notes, deadlines, transcripts, and AI the same files to work from.
+Most people juggle separate apps for all of this: one for notes, another for tasks and projects, a calendar, a dictation tool, and a meeting recorder. Each has its own account and database, so AI can’t see across them. Noura keeps everything in one folder on your computer, so your notes, deadlines, transcripts, and AI all work from the same files.
 
 > [!NOTE] To try Noura, follow [Install and Start](/docs/getting-started/quickstart/) to open your first folder. For details on the folder layout and `.noura/`, see [How Workspaces Work](/docs/getting-started/how-workspaces-work/).
 

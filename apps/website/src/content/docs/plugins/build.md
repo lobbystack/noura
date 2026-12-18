@@ -242,7 +242,7 @@ In a Rust plugin project, zip the manifest and component directly:
 zip word-count-0.1.0.noura-plugin.zip plugin.toml dist/plugin.wasm
 ```
 
-Attach the archive to a GitHub release so users can paste the release URL under **Install from GitHub…** in **Settings > Plugins**. Noura downloads one `.noura-plugin.zip` asset up to `10 MB`, rejects archives containing symlinks, traversal paths, or duplicate entries, and compiles the WebAssembly component locally on each device.
+Attach the archive to a GitHub release so users can paste the release URL under **Install from GitHub…** in **Settings > Plugins**. Noura downloads one `.noura-plugin.zip` asset up to `10 MiB`, rejects archives containing symlinks, traversal paths, or duplicate entries, and compiles the WebAssembly component locally on each device.
 
 ## Next steps
 
