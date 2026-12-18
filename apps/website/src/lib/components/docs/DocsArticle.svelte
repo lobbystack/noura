@@ -9,7 +9,6 @@
 	import ArrowRightIcon from '$lib/components/icons/arrow-right.svelte';
 	import CheckIcon from '$lib/components/icons/check.svelte';
 	import CopyIcon from '$lib/components/icons/copy.svelte';
-	import FileCodeIcon from '$lib/components/icons/file-code.svelte';
 
 	let {
 		doc,
@@ -97,18 +96,6 @@
 					<CopyIcon data-icon="inline-start" />
 					<span>Copy as Markdown</span>
 				{/if}
-			</Button>
-
-			<Button
-				variant="outline"
-				size="sm"
-				href={doc.rawHref}
-				target="_blank"
-				rel="noopener noreferrer"
-				class="h-8 rounded-full px-3.5 text-sm font-medium"
-			>
-				<FileCodeIcon data-icon="inline-start" />
-				<span>View Markdown</span>
 			</Button>
 		</div>
 	</header>
