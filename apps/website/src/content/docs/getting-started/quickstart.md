@@ -4,14 +4,13 @@ navLabel: Install and Start
 description: Download Noura for macOS, Windows, or Linux, open a folder as a workspace, and write your first note.
 tab: getting-started
 group: Start Here
-order: 2
+order: 3
 contentType: Tutorial
 ---
 
 You can install Noura from a prebuilt desktop package, pick any folder as your workspace, and start writing in Markdown right away. No account or internet connection is required for local use.
 
-> [!NOTE]
-> Noura is an early alpha release. Keep regular backups of important workspace folders.
+> [!NOTE] Noura is an early alpha release. Keep regular backups of important workspace folders.
 
 ## Download and install
 

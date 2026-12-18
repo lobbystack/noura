@@ -9,6 +9,7 @@
 	import { cn } from '$lib/utils';
 
 	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
+	import BookOpenIcon from '@lucide/svelte/icons/book-open';
 	import BracesIcon from '@lucide/svelte/icons/braces';
 	import CalendarCheckIcon from '@lucide/svelte/icons/calendar-check';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
@@ -50,6 +51,7 @@
 	} = $props();
 
 	const pageIcons: Record<string, Component> = {
+		'getting-started/what-is-noura': BookOpenIcon,
 		'getting-started/quickstart': RocketIcon,
 		'getting-started/how-workspaces-work': FolderTreeIcon,
 		'getting-started/keyboard-shortcuts': KeyboardIcon,
@@ -173,7 +175,7 @@
 				active ? 'text-brand' : 'text-muted-foreground/75',
 			)}
 		/>
-		<span class="truncate">{label}</span>
+		<span class="min-w-0 leading-snug">{label}</span>
 	</a>
 {/snippet}
 
@@ -315,11 +317,13 @@
 {/snippet}
 
 <aside
-	class="hidden w-[256px] shrink-0 lg:block"
+	class="hidden w-[276px] shrink-0 lg:block"
 	aria-label="Documentation sidebar"
 >
 	<div class="sticky top-16 flex h-[calc(100vh-4rem)] flex-col">
-		<div class="min-h-0 flex-1 overflow-y-auto px-5 pt-8 pb-8">
+		<div
+			class="min-h-0 flex-1 overflow-y-auto px-5 pt-8 pb-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+		>
 			{@render tree()}
 		</div>
 		<div class="relative shrink-0 px-5 pt-3 pb-5">

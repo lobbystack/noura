@@ -1,13 +1,14 @@
 <script lang="ts">
 	import type { Component } from 'svelte';
+	import { resolve } from '$app/paths';
 	import * as Card from '$lib/components/ui/card';
 
+	import BookOpenIcon from '@lucide/svelte/icons/book-open';
 	import BracesIcon from '@lucide/svelte/icons/braces';
-	import CalendarCheckIcon from '@lucide/svelte/icons/calendar-check';
 	import FileCodeIcon from '@lucide/svelte/icons/file-code';
+	import FolderTreeIcon from '@lucide/svelte/icons/folder-tree';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import LifeBuoyIcon from '@lucide/svelte/icons/life-buoy';
-	import LockIcon from '@lucide/svelte/icons/lock';
 	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
 	import PlugIcon from '@lucide/svelte/icons/plug';
 	import RocketIcon from '@lucide/svelte/icons/rocket';
@@ -24,28 +25,30 @@
 
 	const getStartedCards: ReadonlyArray<LandingCard> = [
 		{
-			title: 'Quickstart',
-			description: 'Install Noura and open your first folder as a workspace.',
+			title: 'What is Noura',
+			description:
+				'See how plain files, a small Rust core, plugins, AI, and encrypted sync fit together.',
+			href: '/docs/getting-started/what-is-noura/',
+			icon: BookOpenIcon,
+		},
+		{
+			title: 'Install and Start',
+			description: 'Download Noura, open your first folder, and write a note.',
 			href: '/docs/getting-started/quickstart/',
 			icon: RocketIcon,
+		},
+		{
+			title: 'How Workspaces Work',
+			description:
+				'Learn what lives in .noura/, how IDs survive moves, and how conflicts merge.',
+			href: '/docs/getting-started/how-workspaces-work/',
+			icon: FolderTreeIcon,
 		},
 		{
 			title: 'Notes & Markdown',
 			description: 'Write with the live editor, links, tables, and callouts.',
 			href: '/docs/guide/notes-and-markdown/',
 			icon: NotebookPenIcon,
-		},
-		{
-			title: 'Tasks, Projects & Calendar',
-			description: 'Track tasks, boards, and due dates in plain files.',
-			href: '/docs/guide/tasks-projects-calendar/',
-			icon: CalendarCheckIcon,
-		},
-		{
-			title: 'Encrypted Sync',
-			description: 'Sync across devices with end-to-end encryption.',
-			href: '/docs/guide/encrypted-sync/',
-			icon: LockIcon,
 		},
 	];
 
@@ -136,16 +139,61 @@
 <div
 	class="mx-auto flex w-full max-w-[880px] flex-col gap-10 px-5 py-10 md:px-10 md:py-12"
 >
-	<section class="flex flex-col gap-4" aria-labelledby="get-started-heading">
+	<header class="flex flex-col gap-4">
 		<h1
+			class="m-0 border-b border-border/70 pb-4 text-[28px] leading-tight font-semibold tracking-tight text-foreground md:text-[32px]"
+		>
+			Noura Documentation
+		</h1>
+		<div
+			class="flex flex-col gap-3 text-[15px] leading-[1.65] text-muted-foreground"
+		>
+			<p class="m-0">
+				Noura is an open-source, local-first workspace for humans and AI. Your
+				notes, tasks, projects, calendars, dictation, meeting transcripts, and
+				AI chats live as ordinary files on your computer under the MIT license.
+			</p>
+			<p class="m-0">
+				Start locally with no account, enable built-in WebAssembly plugins per
+				workspace, and connect AI providers or the MCP server when you want
+				them. When you need cross-device sync or collaboration, turn on optional
+				end-to-end encrypted sync using Noura’s hosted service or your own
+				self-hosted server.
+			</p>
+			<p class="m-0">
+				Every page is also available as Markdown for agents, listed in
+				<a
+					href={resolve('/llms.txt')}
+					class="font-medium text-brand underline decoration-brand/35 underline-offset-3 transition-colors hover:decoration-brand"
+				>
+					LLMs.txt
+				</a>.
+			</p>
+		</div>
+	</header>
+
+	<section class="flex flex-col gap-4" aria-labelledby="get-started-heading">
+		<h2
 			id="get-started-heading"
 			class="m-0 text-[22px] leading-tight font-semibold tracking-tight text-foreground"
 		>
-			Get Started with Noura
-		</h1>
+			Get Familiar with Noura
+		</h2>
 		{@render cardGrid(getStartedCards)}
 		<p class="m-0 text-[13.5px] leading-relaxed text-muted-foreground">
 			Also explore
+			<a
+				href="/docs/guide/tasks-projects-calendar/"
+				class="font-medium text-brand underline decoration-brand/35 underline-offset-3 transition-colors hover:decoration-brand"
+			>
+				Tasks, Projects &amp; Calendar
+			</a>,
+			<a
+				href="/docs/guide/encrypted-sync/"
+				class="font-medium text-brand underline decoration-brand/35 underline-offset-3 transition-colors hover:decoration-brand"
+			>
+				Encrypted Sync
+			</a>,
 			<a
 				href="/docs/guide/ai-and-orbs/"
 				class="font-medium text-brand underline decoration-brand/35 underline-offset-3 transition-colors hover:decoration-brand"

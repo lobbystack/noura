@@ -4,7 +4,7 @@ navLabel: How Workspaces Work
 description: Learn how Noura stores your data in ordinary folders, separates local indexes from files, tracks identity across moves, and resolves external edits.
 tab: getting-started
 group: Start Here
-order: 3
+order: 4
 contentType: Conceptual
 ---
 
@@ -56,6 +56,7 @@ due: 2026-09-04
 created: 2026-08-27T18:00:00Z
 updated: 2026-08-27T18:00:00Z
 ---
+
 Summarize user-visible changes.
 ```
 
@@ -65,8 +66,7 @@ Summarize user-visible changes.
 - New objects default to capitalized plural folders (`Notes/`, `Tasks/`, `Projects/<title>/<title>.md`, `Meetings/<title>/`, `Calendars/`, `Events/`, and `Chats/`). If a lowercase folder such as `notes/` already exists, Noura writes into it instead of creating a duplicate folder.
 - Backlinks and unlinked mentions come from the index, never from hidden fields written into your notes.
 
-> [!TIP]
-> If you turn off a plugin such as Tasks or Calendar, its files remain valid managed Markdown with all of their properties intact.
+> [!TIP] If you turn off a plugin such as Tasks or Calendar, its files remain valid managed Markdown with all of their properties intact.
 
 ## Ignored files and hidden folders
 

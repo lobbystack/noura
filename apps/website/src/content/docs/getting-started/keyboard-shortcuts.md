@@ -4,14 +4,13 @@ navLabel: Keyboard Shortcuts
 description: Reference every default keyboard shortcut in Noura across macOS, Windows, and Linux.
 tab: getting-started
 group: Start Here
-order: 4
+order: 5
 contentType: Reference
 ---
 
 Use these default shortcuts to navigate Noura, manage tabs, search your workspace, format Markdown notes, and read PDFs. Open `Settings > Keyboard shortcuts` inside the app to view the exact bindings for your operating system.
 
-> [!NOTE]
-> Pressing <kbd>⌘K</kbd> or <kbd>Ctrl+K</kbd> inserts a link while the caret is inside a Markdown note. Everywhere else, it opens **Search…**.
+> [!NOTE] Pressing <kbd>⌘K</kbd> or <kbd>Ctrl+K</kbd> inserts a link while the caret is inside a Markdown note. Everywhere else, it opens **Search…**.
 
 ## Anywhere
 
@@ -89,14 +88,14 @@ Use these keys when keyboard focus is on the tab bar or the left rail.
 
 Standard editing keys work inside text fields across Noura.
 
-| Action | macOS | Windows and Linux |
-| --- | --- | --- |
-| Undo | <kbd>⌘Z</kbd> | <kbd>Ctrl+Z</kbd> |
-| Redo | <kbd>⇧⌘Z</kbd> | <kbd>Ctrl+Shift+Z</kbd> or <kbd>Ctrl+Y</kbd> |
-| Cut | <kbd>⌘X</kbd> | <kbd>Ctrl+X</kbd> |
-| Copy | <kbd>⌘C</kbd> | <kbd>Ctrl+C</kbd> |
-| Paste | <kbd>⌘V</kbd> | <kbd>Ctrl+V</kbd> |
-| Select All | <kbd>⌘A</kbd> | <kbd>Ctrl+A</kbd> |
+| Action     | macOS          | Windows and Linux                            |
+| ---------- | -------------- | -------------------------------------------- |
+| Undo       | <kbd>⌘Z</kbd>  | <kbd>Ctrl+Z</kbd>                            |
+| Redo       | <kbd>⇧⌘Z</kbd> | <kbd>Ctrl+Shift+Z</kbd> or <kbd>Ctrl+Y</kbd> |
+| Cut        | <kbd>⌘X</kbd>  | <kbd>Ctrl+X</kbd>                            |
+| Copy       | <kbd>⌘C</kbd>  | <kbd>Ctrl+C</kbd>                            |
+| Paste      | <kbd>⌘V</kbd>  | <kbd>Ctrl+V</kbd>                            |
+| Select All | <kbd>⌘A</kbd>  | <kbd>Ctrl+A</kbd>                            |
 
 ## Notes
 
