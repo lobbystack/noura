@@ -3,6 +3,7 @@
 	import { asset } from '$app/paths';
 	import { page } from '$app/state';
 	import { trackPageview } from '$lib/analytics';
+	import { isDocsPath } from '$lib/docs-types';
 	import { alternates, langTag } from '$lib/i18n';
 	import { siteConfig } from '$lib/site-config';
 	import './global.css';
@@ -11,6 +12,7 @@
 
 	let { children } = $props();
 
+	const onDocs = $derived(isDocsPath(page.url.pathname));
 	const versions = $derived(alternates(page.url.pathname));
 	const absolute = (path: string) =>
 		new URL(path, siteConfig.marketingUrl).href;
@@ -18,6 +20,9 @@
 	let lastTracked = '';
 	afterNavigate(({ to }) => {
 		if (!to) return;
+		if (!isDocsPath(to.url.pathname)) {
+			document.documentElement.classList.remove('dark');
+		}
 		const key = `${to.url.pathname}${to.url.search}`;
 		if (key === lastTracked) return;
 		lastTracked = key;
@@ -35,6 +40,10 @@
 	{/if}
 </svelte:head>
 
-<SiteHeader />
+{#if !onDocs}
+	<SiteHeader />
+{/if}
 {@render children()}
-<SiteFooter />
+{#if !onDocs}
+	<SiteFooter />
+{/if}

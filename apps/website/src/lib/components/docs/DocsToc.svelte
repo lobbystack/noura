@@ -1,0 +1,135 @@
+<script lang="ts">
+	import { Separator } from '$lib/components/ui/separator';
+	import type { DocHeading } from '$lib/docs-types';
+	import { cn } from '$lib/utils';
+
+	import CheckIcon from '@lucide/svelte/icons/check';
+	import CopyIcon from '@lucide/svelte/icons/copy';
+	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
+
+	let {
+		headings,
+		githubEditUrl,
+		rawMarkdown,
+	}: {
+		headings: ReadonlyArray<DocHeading>;
+		githubEditUrl: string;
+		rawMarkdown: string;
+	} = $props();
+
+	let activeId = $state('');
+	let copied = $state(false);
+	let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+	$effect(() => {
+		const list = headings;
+		activeId = list[0]?.id ?? '';
+		if (list.length === 0 || typeof IntersectionObserver === 'undefined') {
+			return;
+		}
+
+		const elements = list
+			.map((heading) => document.getElementById(heading.id))
+			.filter((el): el is HTMLElement => el !== null);
+
+		if (elements.length === 0) return;
+
+		const visible = new Set<string>();
+		const observer = new IntersectionObserver(
+			(entries) => {
+				for (const entry of entries) {
+					if (entry.isIntersecting) visible.add(entry.target.id);
+					else visible.delete(entry.target.id);
+				}
+				const firstVisible = list.find((heading) => visible.has(heading.id));
+				if (firstVisible) {
+					activeId = firstVisible.id;
+				}
+			},
+			{
+				rootMargin: '-72px 0px -65% 0px',
+				threshold: [0, 1],
+			},
+		);
+
+		for (const el of elements) observer.observe(el);
+
+		return () => {
+			observer.disconnect();
+		};
+	});
+
+	async function copyMarkdown() {
+		try {
+			await navigator.clipboard.writeText(rawMarkdown);
+			copied = true;
+			clearTimeout(copyTimer);
+			copyTimer = setTimeout(() => {
+				copied = false;
+			}, 1800);
+		} catch {
+			copied = false;
+		}
+	}
+</script>
+
+<aside class="hidden w-[220px] shrink-0 xl:block" aria-label="On this page">
+	<div
+		class="sticky top-14 flex max-h-[calc(100vh-3.5rem)] flex-col gap-5 overflow-y-auto px-4 py-8"
+	>
+		{#if headings.length > 0}
+			<div class="flex flex-col gap-2.5">
+				<p class="m-0 text-[12px] font-semibold text-foreground">
+					On this page
+				</p>
+				<nav class="border-l border-border" aria-label="Page headings">
+					<ul class="m-0 flex list-none flex-col gap-0.5 p-0">
+						{#each headings as heading (heading.id)}
+							{@const active = activeId === heading.id}
+							<li>
+								<a
+									href={`#${heading.id}`}
+									class={cn(
+										'-ml-px block border-l-2 py-1 text-[12.5px] leading-snug no-underline transition-colors',
+										heading.depth === 3 ? 'pl-5' : 'pl-3',
+										active
+											? 'border-brand font-semibold text-brand'
+											: 'border-transparent text-muted-foreground hover:border-foreground/25 hover:text-foreground',
+									)}
+								>
+									{heading.text}
+								</a>
+							</li>
+						{/each}
+					</ul>
+				</nav>
+			</div>
+			<Separator />
+		{/if}
+
+		<div class="flex flex-col gap-2">
+			<a
+				href={githubEditUrl}
+				target="_blank"
+				rel="noopener noreferrer"
+				class="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground no-underline transition-colors hover:text-foreground"
+			>
+				<ExternalLinkIcon class="size-3.5 shrink-0" />
+				<span>Edit on GitHub</span>
+			</a>
+			<button
+				type="button"
+				onclick={copyMarkdown}
+				class="inline-flex items-center gap-1.5 text-left text-[12.5px] text-muted-foreground transition-colors hover:text-foreground"
+			>
+				{#if copied}
+					<CheckIcon class="size-3.5 shrink-0 text-brand" />
+					<span class="text-brand">Copied Markdown</span>
+				{:else}
+					<CopyIcon class="size-3.5 shrink-0" />
+					<span>Copy as Markdown</span>
+				{/if}
+			</button>
+		</div>
+	</div>
+</aside>

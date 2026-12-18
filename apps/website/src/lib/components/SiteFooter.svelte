@@ -17,6 +17,7 @@
 			pricing: 'Pricing',
 			blog: 'Blog',
 			about: 'About',
+			docs: 'Documentation',
 			releases: 'Releases',
 			security: 'Security',
 			support: 'Support',
@@ -41,6 +42,7 @@
 			pricing: 'Tarifs',
 			blog: 'Blogue',
 			about: 'À propos',
+			docs: 'Documentation',
 			releases: 'Versions',
 			security: 'Sécurité',
 			support: 'Soutien',
@@ -69,6 +71,8 @@
 					pricing: resolve('/fr/pricing/'),
 					blog: resolve('/fr/blog/'),
 					about: resolve('/fr/about/'),
+					docs: resolve('/docs/'),
+					selfHosting: page.data.docsLinks?.selfHosting ?? resolve('/docs/'),
 					terms: resolve('/fr/terms/'),
 					refunds: resolve('/fr/terms/#refunds'),
 					privacy: resolve('/fr/privacy/'),
@@ -80,6 +84,8 @@
 					pricing: resolve('/pricing/'),
 					blog: resolve('/blog/'),
 					about: resolve('/about/'),
+					docs: resolve('/docs/'),
+					selfHosting: page.data.docsLinks?.selfHosting ?? resolve('/docs/'),
 					terms: resolve('/terms/'),
 					refunds: resolve('/terms/#refunds'),
 					privacy: resolve('/privacy/'),
@@ -148,6 +154,10 @@
 					>
 					<a
 						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={links.docs}>{t.docs}</a
+					>
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
 						href={locale === 'fr'
 							? resolve('/fr/#download')
 							: resolve('/#download')}>{t.download}</a
@@ -191,7 +201,7 @@
 					>
 					<a
 						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
-						href={siteConfig.selfHostingUrl}>{t.selfHosting}</a
+						href={links.selfHosting}>{t.selfHosting}</a
 					>
 				</nav>
 

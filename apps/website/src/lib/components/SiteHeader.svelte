@@ -93,6 +93,8 @@
 			solutions: 'Solutions',
 			pricing: 'Pricing',
 			resources: 'Resources',
+			docs: 'Docs',
+			docsDesc: 'Guides, self-hosting, plugins, and workspace format.',
 			blog: 'Blog',
 			blogDesc: 'Product comparisons, architecture notes, and workflow essays.',
 			about: 'About',
@@ -112,6 +114,8 @@
 			solutions: 'Solutions',
 			pricing: 'Tarifs',
 			resources: 'Ressources',
+			docs: 'Documentation',
+			docsDesc: 'Guides, auto-hébergement, extensions et format de fichiers.',
 			blog: 'Blogue',
 			blogDesc: 'Comparatifs, notes d’architecture et guides de travail.',
 			about: 'À propos',
@@ -493,6 +497,12 @@
 	);
 
 	const resourceItems = $derived([
+		{
+			label: t.docs,
+			description: t.docsDesc,
+			href: resolve('/docs/'),
+			icon: FileTextIcon,
+		},
 		{
 			label: t.blog,
 			description: t.blogDesc,

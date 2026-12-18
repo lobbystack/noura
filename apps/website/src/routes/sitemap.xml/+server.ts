@@ -1,5 +1,6 @@
 import { langTag, translatedPaths } from '$lib/i18n';
 import { SITE_UPDATED_ISO } from '$lib/seo';
+import { getAllDocs } from '$lib/server/docs';
 import { latestRelease } from '$lib/server/release';
 import { siteConfig } from '$lib/site-config';
 import type { RequestHandler } from './$types';
@@ -27,6 +28,15 @@ function urlEntry(
 	].join('\n');
 }
 
+function singleUrlEntry(loc: string, lastmod: string): string {
+	return [
+		'\t<url>',
+		`\t\t<loc>${loc}</loc>`,
+		`\t\t<lastmod>${lastmod}</lastmod>`,
+		'\t</url>',
+	].join('\n');
+}
+
 export const GET: RequestHandler = async () => {
 	const release = await latestRelease();
 	const homeDate =
@@ -49,11 +59,20 @@ export const GET: RequestHandler = async () => {
 		];
 	});
 
+	const docPaths = new Set<string>(['/docs/']);
+	for (const doc of getAllDocs()) {
+		docPaths.add(doc.href);
+	}
+	const docEntries = [...docPaths].map((path) =>
+		singleUrlEntry(abs(path), SITE_UPDATED_ISO),
+	);
+
 	const xml = [
 		'<?xml version="1.0" encoding="UTF-8"?>',
 		'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"',
 		'\txmlns:xhtml="http://www.w3.org/1999/xhtml">',
 		...entries,
+		...docEntries,
 		'</urlset>',
 		'',
 	].join('\n');
