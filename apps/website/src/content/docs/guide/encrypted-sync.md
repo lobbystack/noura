@@ -1,10 +1,10 @@
 ---
-title: Encrypted Sync and Sharing
-navLabel: Encrypted sync
-description: Enable end-to-end encrypted sync, compare hosted plan limits, invite up to 20 members, share read-only note links, and manage recovery kits.
+title: Encrypted Sync
+navLabel: Encrypted Sync
+description: Enable end-to-end encrypted sync, compare hosted plans, link additional devices, export recovery kits, and manage sync state safely.
 tab: guide
-group: Sync & Recovery
-order: 7
+group: Sync & Sharing
+order: 12
 contentType: How-to
 ---
 
@@ -51,61 +51,21 @@ To recover on a fresh computer, open **Settings > Account** while signed out, fi
 
 If you lose both every device and your recovery kit, click **Reset devices** and enter the emailed reset code (valid for 10 minutes). In shared workspaces, another owner or admin must verify your new device code over a trusted channel before your account rejoins that workspace.
 
-## Invite members and manage roles
-
-Workspace owners and admins can invite collaborators up to the plan’s member limit (4 on Free, 20 on Standard and Plus).
-
-| Role | What they can do |
-| --- | --- |
-| **Owner** | Full control, transfer ownership, delete synced copy, manage members, invitations, and restricted folders |
-| **Admin** | Invite and remove lower roles, manage members and restricted folders, accept device resets |
-| **Editor** | Read and edit workspace files and create share links |
-| **Viewer** | Read synced workspace files |
-
-To invite someone:
-
-1. Open **Settings > Sync** and scroll to **People**.
-2. Enter **Your name** (shown to the invitee) and click **Invite an admin**, **Invite an editor**, or **Invite a viewer**.
-3. Copy the invitation link and send it over a channel you trust. Links expire in 7 days.
-4. When your collaborator accepts in **Settings > Account > Join a workspace**, a pending request appears under **New members** on the device that sent the invite.
-5. Compare the verification code over a trusted channel (such as a phone call or in person) and click **Codes match**.
-
-To remove a collaborator, click **Remove** next to their name. Noura rotates the workspace key so the removed account can’t decrypt future edits, though they keep copies already stored on their devices.
-
-### Restrict access to a subfolder
-
-Owners and admins can limit sensitive subfolders to selected members under **Settings > Sync > People > Restricted folders**.
-
-1. Type the workspace-relative folder path into **Folder to restrict** and click **Restrict**.
-2. Grant specific members **Can view** or **Can edit**.
-
-Removing access rotates that subfolder’s encryption key so future edits stay unreadable to the removed member.
-
-## Share a read-only note link
-
-You can publish a snapshot of a single note without requiring the reader to create an account.
-
-1. Open the note and open the share dialog.
-2. Adjust the expiry slider from 1 day to 30 days.
-3. Click **Copy link**.
-
-Anyone with the link can read that note’s text as it stood when you created or updated the link; images aren’t shared. Use **Update** next to an existing link to push newer edits, or **Revoke** to cut off access immediately. **All links in this workspace** lets you audit and revoke active links created on any device.
-
 ## Pause sync, remove a device, or delete the synced copy
 
 Manage sync state without risking your local files:
 
-- **Pause sync / Resume sync**: Temporarily halt uploads and downloads in **Settings > Sync**.
-- **Remove a device**: In **Settings > Account > Devices**, click **Remove** (or **Revoke** for a recovery device). Noura rotates keys for future changes, and warns if a workspace hits its 512-device limit.
-- **Turn off sync / Leave workspace**: Stops syncing on this device while keeping every file on disk.
-- **Delete synced copy**: Available to owners in **Settings > Sync**. Deletes ciphertext from the server and stops syncing everywhere while leaving local files untouched.
+- **Pause sync / Resume sync**: temporarily halt uploads and downloads in **Settings > Sync**.
+- **Remove a device**: in **Settings > Account > Devices**, click **Remove** (or **Revoke** for a recovery device). Noura rotates keys for future changes, and warns if a workspace hits its 512-device limit.
+- **Turn off sync / Leave workspace**: stops syncing on this device while keeping every file on disk.
+- **Delete synced copy**: available to owners in **Settings > Sync**. Deletes ciphertext from the server and stops syncing everywhere while leaving local files untouched.
 
 If you drop below your plan’s workspace limit after a downgrade or failed payment, over-plan workspaces become read-only until you click **Keep synced** or update billing in **Manage billing**.
 
 ## Next steps
 
-Troubleshoot sync issues, host your own server, or inspect the underlying sync records below.
+Invite collaborators, troubleshoot sync prompts, or run your own sync server.
 
-- Resolve conflicts, held versions, and restore notices in [Troubleshooting](/docs/guide/troubleshooting/).
-- Deploy your own sync server with [Self-Hosting Overview](/docs/self-hosting/overview/) and [Sync Server Configuration](/docs/self-hosting/configuration/).
-- Learn how Noura tracks file formats and sync records in [Workspace Format](/docs/developers/workspace-format/).
+- Manage member roles, restricted subfolders, and note links in [Sharing and Permissions](/docs/guide/sharing-and-permissions/).
+- Resolve conflicts, held versions, and restore notices in [Troubleshooting](/docs/reference/troubleshooting/).
+- Deploy your own sync server with [Self-Hosting Overview](/docs/self-hosting/overview/) and [Server Configuration](/docs/self-hosting/configuration/).

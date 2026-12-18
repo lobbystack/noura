@@ -90,6 +90,6 @@ You can edit workspace files in any other editor while Noura is open. Noura watc
 
 Explore how files map to editing, search, and encrypted synchronization:
 
-- [Search and files](/docs/guide/search-and-files/): manage files, ignore patterns, and filter search results.
+- [Files and search](/docs/guide/files-and-search/): manage files, ignore patterns, and filter search results.
 - [Encrypted sync](/docs/guide/encrypted-sync/): share workspaces safely across devices and people.
-- [Workspace format](/docs/developers/workspace-format/): read the complete technical specification.
+- [Workspace format](/docs/reference/workspace-format/): read the complete technical specification.

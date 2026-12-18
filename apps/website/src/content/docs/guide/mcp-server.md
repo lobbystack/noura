@@ -1,10 +1,10 @@
 ---
 title: MCP Server
 navLabel: MCP Server
-description: Connect Claude Desktop, Cursor, or another MCP client to a Noura workspace over stdio.
-tab: developers
-group: Integrations
-order: 4
+description: Connect external desktop AI clients to a Noura workspace over stdio using the built-in Model Context Protocol server.
+tab: guide
+group: AI & Orbs
+order: 11
 contentType: How-to
 ---
 
@@ -29,7 +29,7 @@ Check the binary path you point clients at:
 
 ## Configure an MCP client
 
-Open **Settings > AI tools** in Noura to copy a prefilled configuration for your installed executable and run **Test connection**. The probe launches the command exactly as an MCP client does and reports the server name and version.
+Open **Settings > External tools** in Noura to copy a prefilled configuration for your installed executable and run **Test connection**. The probe launches the command exactly as an MCP client does and reports the server name and version.
 
 For clients such as Claude Desktop or Cursor that read a `mcpServers` JSON map, add an entry like this:
 
@@ -74,4 +74,4 @@ If a plugin declares a tool whose full name matches a kernel tool, the kernel to
 
 MCP writes follow the same path rules as the desktop app and refuse `.noura`, traversal paths, symlinks in mutation targets, and reserved filenames such as `AGENTS.md`. Errors return JSON with stable `code` and `message` fields, including `tool_stopped` if a worker exits before answering.
 
-Learn how plugin tools declare schemas and effects in [Capabilities and Interfaces](/docs/plugins/capabilities-and-interfaces/), and review the security boundary in [Architecture and Security](/docs/developers/architecture-and-security/).
+Learn how plugin tools declare schemas and effects in [Capabilities and Interfaces](/docs/plugins/capabilities-and-interfaces/), and review the security boundary in [Architecture and Security](/docs/reference/architecture-and-security/).

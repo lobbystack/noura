@@ -2,9 +2,9 @@
 title: Keyboard shortcuts
 navLabel: Keyboard Shortcuts
 description: Reference every default keyboard shortcut in Noura across macOS, Windows, and Linux.
-tab: getting-started
-group: Start Here
-order: 5
+tab: guide
+group: Notes & Files
+order: 3
 contentType: Reference
 ---
 
@@ -31,7 +31,7 @@ These shortcuts work across the window unless an open dialog or text field handl
 | Close window | <kbd>⇧⌘W</kbd> | <kbd>Ctrl+Shift+W</kbd> |
 | Next tab | <kbd>⇧⌘]</kbd>, <kbd>⌃⇥</kbd>, or <kbd>⌥⌘→</kbd> | <kbd>Ctrl+Shift+]</kbd>, <kbd>Ctrl+Tab</kbd>, or <kbd>Ctrl+Page Down</kbd> |
 | Previous tab | <kbd>⇧⌘[</kbd>, <kbd>⌃⇧⇥</kbd>, or <kbd>⌥⌘←</kbd> | <kbd>Ctrl+Shift+[</kbd>, <kbd>Ctrl+Shift+Tab</kbd>, or <kbd>Ctrl+Page Up</kbd> |
-| Go to tab 1 to 8 | <kbd>⌘1–8</kbd> | <kbd>Ctrl+1–8</kbd> |
+| Go to tab 1 to 8 | <kbd>⌘1</kbd> to <kbd>⌘8</kbd> | <kbd>Ctrl+1</kbd> to <kbd>Ctrl+8</kbd> |
 | Go to the last tab | <kbd>⌘9</kbd> | <kbd>Ctrl+9</kbd> |
 | Back | <kbd>⌘[</kbd> | <kbd>Ctrl+[</kbd> or <kbd>Alt+Left</kbd> |
 | Forward | <kbd>⌘]</kbd> | <kbd>Ctrl+]</kbd> or <kbd>Alt+Right</kbd> |
@@ -69,7 +69,7 @@ These keys apply when a row in the file tree has keyboard focus.
 | Rename | <kbd>↩</kbd> or <kbd>F2</kbd> | <kbd>F2</kbd> |
 | Move to the trash | <kbd>⌦</kbd> or <kbd>⌘⌫</kbd> | <kbd>Delete</kbd> or <kbd>Ctrl+Backspace</kbd> |
 | Show an item’s menu | <kbd>⇧F10</kbd> or <kbd>Menu</kbd> | <kbd>Shift+F10</kbd> or <kbd>Menu</kbd> |
-| Jump to a name by typing it | `A–Z` | `A–Z` |
+| Jump to a name by typing it | `A` to `Z` | `A` to `Z` |
 
 ## Tabs and rail pages
 

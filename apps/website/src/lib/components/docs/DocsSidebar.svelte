@@ -9,19 +9,22 @@
 	import { cn } from '$lib/utils';
 
 	import ArrowUpRightIcon from '$lib/components/icons/arrow-up-right.svelte';
-	import BracesIcon from '$lib/components/icons/braces.svelte';
-	import CalendarCheckIcon from '$lib/components/icons/calendar-check.svelte';
+	import CalendarIcon from '$lib/components/icons/calendar.svelte';
+	import CheckSquareIcon from '$lib/components/icons/check-square.svelte';
 	import ChevronRightIcon from '$lib/components/icons/chevron-right.svelte';
 	import FileTextIcon from '$lib/components/icons/file-text.svelte';
 	import GlobeIcon from '$lib/components/icons/globe.svelte';
-	import LifeBuoyIcon from '$lib/components/icons/life-buoy.svelte';
+	import KanbanIcon from '$lib/components/icons/kanban.svelte';
 	import LockIcon from '$lib/components/icons/lock.svelte';
+	import MessageSquareIcon from '$lib/components/icons/message-square.svelte';
 	import MicIcon from '$lib/components/icons/mic.svelte';
 	import NotebookPenIcon from '$lib/components/icons/notebook-pen.svelte';
 	import PlugIcon from '$lib/components/icons/plug.svelte';
+	import RadioIcon from '$lib/components/icons/radio.svelte';
 	import SearchIcon from '$lib/components/icons/search.svelte';
-	import ShieldCheckIcon from '$lib/components/icons/shield-check.svelte';
 	import SparklesIcon from '$lib/components/icons/sparkles.svelte';
+	import TerminalIcon from '$lib/components/icons/terminal.svelte';
+	import UsersIcon from '$lib/components/icons/users.svelte';
 
 	interface NavGroup {
 		key: string;
@@ -41,15 +44,18 @@
 
 	const pageIcons: Record<string, Component> = {
 		'guide/notes-and-markdown': NotebookPenIcon,
-		'guide/search-and-files': SearchIcon,
-		'guide/tasks-projects-calendar': CalendarCheckIcon,
-		'guide/ai-and-orbs': SparklesIcon,
-		'guide/dictation-and-transcription': MicIcon,
+		'guide/files-and-search': SearchIcon,
+		'guide/keyboard-shortcuts': TerminalIcon,
+		'guide/tasks': CheckSquareIcon,
+		'guide/projects': KanbanIcon,
+		'guide/calendar': CalendarIcon,
+		'guide/dictation': MicIcon,
+		'guide/meeting-transcription': RadioIcon,
+		'guide/ai-chat': MessageSquareIcon,
+		'guide/orbs': SparklesIcon,
+		'guide/mcp-server': PlugIcon,
 		'guide/encrypted-sync': LockIcon,
-		'guide/troubleshooting': LifeBuoyIcon,
-		'developers/mcp-server': PlugIcon,
-		'developers/workspace-format': BracesIcon,
-		'developers/architecture-and-security': ShieldCheckIcon,
+		'guide/sharing-and-permissions': UsersIcon,
 	};
 
 	const normalizedPath = $derived(
@@ -82,25 +88,16 @@
 			?.groups.flatMap((group) => group.items) ?? [],
 	);
 
-	const developerGroups = $derived<NavGroup[]>(
-		(tabs.find((tab) => tab.id === 'developers')?.groups ?? []).map(
-			(group) => ({
-				key: `developers:${group.label}`,
-				label: group.label,
-				items: group.items,
-			}),
-		),
+	const referenceItems = $derived(
+		tabs
+			.find((tab) => tab.id === 'reference')
+			?.groups.flatMap((group) => group.items) ?? [],
 	);
 
-	const allCollapsibleGroups = $derived<NavGroup[]>([
-		...guideGroups,
-		...developerGroups,
-	]);
-
 	const activeGroupKey = $derived(
-		allCollapsibleGroups.find((group) =>
+		guideGroups.find((group) =>
 			group.items.some((item) => item.href === normalizedPath),
-		)?.key ?? (normalizedPath === '/docs/' ? 'guide:Core Workspace' : null),
+		)?.key ?? (normalizedPath === '/docs/' ? 'guide:Notes & Files' : null),
 	);
 
 	let groupOverrides = $state<Record<string, boolean>>({});
@@ -198,7 +195,7 @@
 	<nav class="flex flex-col gap-6" aria-label="Documentation navigation">
 		<div class="flex flex-col gap-1">
 			<p class="m-0 pb-1 text-sm leading-snug font-semibold text-foreground">
-				Introduction
+				Get Started
 			</p>
 			<ul class="m-0 flex list-none flex-col gap-0.5 p-0">
 				<li>
@@ -255,16 +252,18 @@
 			</div>
 		{/if}
 
-		{#if developerGroups.length > 0}
+		{#if referenceItems.length > 0}
 			<div class="flex flex-col gap-1">
 				<p class="m-0 pb-1 text-sm leading-snug font-semibold text-foreground">
-					Developers
+					Reference &amp; Help
 				</p>
-				<div class="flex flex-col gap-0.5">
-					{#each developerGroups as group (group.key)}
-						{@render collapsibleGroup(group, onSelect)}
+				<ul class="m-0 flex list-none flex-col gap-0.5 p-0">
+					{#each referenceItems as item (item.href)}
+						<li>
+							{@render pageLink(item.href, item.navLabel, item.slug, onSelect)}
+						</li>
 					{/each}
-				</div>
+				</ul>
 			</div>
 		{/if}
 	</nav>

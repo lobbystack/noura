@@ -76,4 +76,4 @@ Continue with these guides to get more out of your workspace:
 
 - [How workspaces work](/docs/getting-started/how-workspaces-work/): understand `.noura/`, local indexes, and conflict handling.
 - [Notes and Markdown](/docs/guide/notes-and-markdown/): explore links, embeds, callouts, tables, and editor preferences.
-- [Keyboard shortcuts](/docs/getting-started/keyboard-shortcuts/): keep the default keymap close at hand.
+- [Keyboard shortcuts](/docs/guide/keyboard-shortcuts/): keep the default keymap close at hand.

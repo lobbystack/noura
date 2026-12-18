@@ -5,16 +5,24 @@
 
 	import BookOpenIcon from '$lib/components/icons/book-open.svelte';
 	import BracesIcon from '$lib/components/icons/braces.svelte';
+	import CalendarIcon from '$lib/components/icons/calendar.svelte';
+	import CheckSquareIcon from '$lib/components/icons/check-square.svelte';
 	import FileCodeIcon from '$lib/components/icons/file-code.svelte';
 	import FolderTreeIcon from '$lib/components/icons/folder-tree.svelte';
+	import KanbanIcon from '$lib/components/icons/kanban.svelte';
 	import LayersIcon from '$lib/components/icons/layers.svelte';
+	import LifeBuoyIcon from '$lib/components/icons/life-buoy.svelte';
 	import LockIcon from '$lib/components/icons/lock.svelte';
+	import MicIcon from '$lib/components/icons/mic.svelte';
 	import NotebookPenIcon from '$lib/components/icons/notebook-pen.svelte';
 	import PlugIcon from '$lib/components/icons/plug.svelte';
 	import PuzzleIcon from '$lib/components/icons/puzzle.svelte';
 	import RocketIcon from '$lib/components/icons/rocket.svelte';
+	import SearchIcon from '$lib/components/icons/search.svelte';
 	import ServerIcon from '$lib/components/icons/server.svelte';
 	import ShieldCheckIcon from '$lib/components/icons/shield-check.svelte';
+	import SparklesIcon from '$lib/components/icons/sparkles.svelte';
+	import TerminalIcon from '$lib/components/icons/terminal.svelte';
 
 	interface LandingCard {
 		title: string;
@@ -45,15 +53,79 @@
 			icon: FolderTreeIcon,
 		},
 		{
-			title: 'Plugins',
+			title: 'Keyboard Shortcuts',
+			description: 'Check default shortcuts across macOS, Windows, and Linux.',
+			href: '/docs/guide/keyboard-shortcuts/',
+			icon: TerminalIcon,
+		},
+	];
+
+	const exploreCards: ReadonlyArray<LandingCard> = [
+		{
+			title: 'Notes & Markdown',
+			description: 'Write with the live editor, links, tables, and callouts.',
+			href: '/docs/guide/notes-and-markdown/',
+			icon: NotebookPenIcon,
+		},
+		{
+			title: 'Files & Search',
+			description:
+				'Search names and full text, ignore folders, and view PDFs and images.',
+			href: '/docs/guide/files-and-search/',
+			icon: SearchIcon,
+		},
+		{
+			title: 'Tasks',
+			description:
+				'Capture tasks, filter views, and edit subtasks stored in Markdown.',
+			href: '/docs/guide/tasks/',
+			icon: CheckSquareIcon,
+		},
+		{
+			title: 'Projects',
+			description:
+				'Group existing tasks and files into boards, lists, and project folders.',
+			href: '/docs/guide/projects/',
+			icon: KanbanIcon,
+		},
+		{
+			title: 'Calendar',
+			description:
+				'Plan events and view dated tasks across month, week, and day views.',
+			href: '/docs/guide/calendar/',
+			icon: CalendarIcon,
+		},
+		{
+			title: 'Voice',
+			description:
+				'Download local speech models to dictate and transcribe meetings offline.',
+			href: '/docs/guide/dictation/',
+			icon: MicIcon,
+		},
+		{
+			title: 'AI & Orbs',
+			description:
+				'Connect providers or Ollama, run Markdown Orbs, and review tool approvals.',
+			href: '/docs/guide/ai-chat/',
+			icon: SparklesIcon,
+		},
+		{
+			title: 'Sync & Sharing',
+			description:
+				'Sync with end-to-end encryption, invite members, and share note links.',
+			href: '/docs/guide/encrypted-sync/',
+			icon: LockIcon,
+		},
+	];
+
+	const pluginsAndSelfHostingCards: ReadonlyArray<LandingCard> = [
+		{
+			title: 'Plugins Overview',
 			description:
 				'Enable built-in workflows, install plugins, and manage permissions.',
 			href: '/docs/plugins/overview/',
 			icon: PuzzleIcon,
 		},
-	];
-
-	const buildCards: ReadonlyArray<LandingCard> = [
 		{
 			title: 'Build a Plugin',
 			description:
@@ -62,50 +134,44 @@
 			icon: FileCodeIcon,
 		},
 		{
+			title: 'Self-Hosting',
+			description: 'Deploy the MIT sync server on SQLite or PostgreSQL.',
+			href: '/docs/self-hosting/overview/',
+			icon: ServerIcon,
+		},
+		{
+			title: 'MCP Server',
+			description: 'Connect desktop AI clients to your workspace over stdio.',
+			href: '/docs/guide/mcp-server/',
+			icon: PlugIcon,
+		},
+	];
+
+	const referenceCards: ReadonlyArray<LandingCard> = [
+		{
 			title: 'Capabilities & Interfaces',
 			description: 'Plugin permissions, runtime limits, and WIT interfaces.',
 			href: '/docs/plugins/capabilities-and-interfaces/',
 			icon: LayersIcon,
 		},
 		{
-			title: 'MCP Server',
-			description: 'Connect desktop AI clients to your workspace over stdio.',
-			href: '/docs/developers/mcp-server/',
-			icon: PlugIcon,
-		},
-		{
-			title: 'Self-Hosting Server',
-			description: 'Deploy the MIT sync server on SQLite or PostgreSQL.',
-			href: '/docs/self-hosting/overview/',
-			icon: ServerIcon,
-		},
-	];
-
-	const quickLinkCards: ReadonlyArray<LandingCard> = [
-		{
-			title: 'Notes & Markdown',
-			description: 'Write with the live editor, links, tables, and callouts.',
-			href: '/docs/guide/notes-and-markdown/',
-			icon: NotebookPenIcon,
-		},
-		{
-			title: 'Encrypted Sync',
-			description:
-				'Sync across devices with end-to-end encryption and shared roles.',
-			href: '/docs/guide/encrypted-sync/',
-			icon: LockIcon,
-		},
-		{
 			title: 'Workspace Format',
 			description: 'Layout of v1 folders, Markdown files, and sync v2.',
-			href: '/docs/developers/workspace-format/',
+			href: '/docs/reference/workspace-format/',
 			icon: BracesIcon,
 		},
 		{
 			title: 'Architecture & Security',
 			description: 'Crate boundaries, sandboxing, and the threat model.',
-			href: '/docs/developers/architecture-and-security/',
+			href: '/docs/reference/architecture-and-security/',
 			icon: ShieldCheckIcon,
+		},
+		{
+			title: 'Troubleshooting',
+			description:
+				'Fix sync conflicts, stale indexes, diagnostics, and plugin errors.',
+			href: '/docs/reference/troubleshooting/',
+			icon: LifeBuoyIcon,
 		},
 	];
 </script>
@@ -177,61 +243,41 @@
 			id="get-started-heading"
 			class="m-0 text-2xl leading-tight font-semibold tracking-tight text-foreground"
 		>
-			Get Familiar with Noura
+			Get Started
 		</h2>
 		{@render cardGrid(getStartedCards)}
-		<p class="m-0 text-sm leading-relaxed text-muted-foreground">
-			Also explore
-			<a
-				href="/docs/guide/tasks-projects-calendar/"
-				class="font-medium text-brand underline decoration-brand/35 underline-offset-3 transition-colors hover:decoration-brand"
-			>
-				Tasks, Projects &amp; Calendar
-			</a>,
-			<a
-				href="/docs/guide/ai-and-orbs/"
-				class="font-medium text-brand underline decoration-brand/35 underline-offset-3 transition-colors hover:decoration-brand"
-			>
-				AI &amp; Orbs
-			</a>,
-			<a
-				href="/docs/guide/dictation-and-transcription/"
-				class="font-medium text-brand underline decoration-brand/35 underline-offset-3 transition-colors hover:decoration-brand"
-			>
-				Dictation &amp; Transcription
-			</a>,
-			<a
-				href="/docs/getting-started/keyboard-shortcuts/"
-				class="font-medium text-brand underline decoration-brand/35 underline-offset-3 transition-colors hover:decoration-brand"
-			>
-				Keyboard Shortcuts
-			</a>, and
-			<a
-				href="/docs/guide/troubleshooting/"
-				class="font-medium text-brand underline decoration-brand/35 underline-offset-3 transition-colors hover:decoration-brand"
-			>
-				Troubleshooting
-			</a>.
-		</p>
 	</section>
 
-	<section class="flex flex-col gap-4" aria-labelledby="build-heading">
+	<section class="flex flex-col gap-4" aria-labelledby="explore-heading">
 		<h2
-			id="build-heading"
+			id="explore-heading"
 			class="m-0 text-2xl leading-tight font-semibold tracking-tight text-foreground"
 		>
-			Build &amp; Self-Host
+			Explore Noura
 		</h2>
-		{@render cardGrid(buildCards)}
+		{@render cardGrid(exploreCards)}
 	</section>
 
-	<section class="flex flex-col gap-4" aria-labelledby="quick-links-heading">
+	<section
+		class="flex flex-col gap-4"
+		aria-labelledby="plugins-self-hosting-heading"
+	>
 		<h2
-			id="quick-links-heading"
+			id="plugins-self-hosting-heading"
 			class="m-0 text-2xl leading-tight font-semibold tracking-tight text-foreground"
 		>
-			Quick Links
+			Plugins &amp; Self-Hosting
 		</h2>
-		{@render cardGrid(quickLinkCards)}
+		{@render cardGrid(pluginsAndSelfHostingCards)}
+	</section>
+
+	<section class="flex flex-col gap-4" aria-labelledby="reference-heading">
+		<h2
+			id="reference-heading"
+			class="m-0 text-2xl leading-tight font-semibold tracking-tight text-foreground"
+		>
+			Reference &amp; Help
+		</h2>
+		{@render cardGrid(referenceCards)}
 	</section>
 </div>

@@ -3,7 +3,7 @@ title: Self-Hosting Overview
 navLabel: Overview
 description: Deploy the MIT-licensed sync server with Docker, Dokploy, or the standalone binary on SQLite or PostgreSQL.
 tab: self-hosting
-group: Deployment
+group: Self-Hosting
 order: 1
 contentType: How-to
 ---

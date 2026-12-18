@@ -1,5 +1,5 @@
 export type DocTab =
-	'getting-started' | 'guide' | 'plugins' | 'self-hosting' | 'developers';
+	'getting-started' | 'guide' | 'plugins' | 'self-hosting' | 'reference';
 
 export type ContentType =
 	| 'Landing'
@@ -19,17 +19,17 @@ export interface DocTabInfo {
 export const DOC_TABS: ReadonlyArray<DocTabInfo> = [
 	{
 		id: 'getting-started',
-		label: 'Getting Started',
-		basePath: '/docs/getting-started/quickstart/',
+		label: 'Get Started',
+		basePath: '/docs/getting-started/what-is-noura/',
 		description:
-			'Install Noura, open your first folder, and set up optional sync.',
+			'Install Noura, open your first folder, and understand the workspace model.',
 	},
 	{
 		id: 'guide',
 		label: 'Using Noura',
 		basePath: '/docs/guide/notes-and-markdown/',
 		description:
-			'Notes, tasks, projects, calendar, voice, AI, and device settings.',
+			'Notes, files, tasks, projects, calendar, voice, AI, Orbs, sync, and sharing.',
 	},
 	{
 		id: 'plugins',
@@ -44,11 +44,11 @@ export const DOC_TABS: ReadonlyArray<DocTabInfo> = [
 		description: 'Run your own encrypted sync server on SQLite or PostgreSQL.',
 	},
 	{
-		id: 'developers',
-		label: 'Developers',
-		basePath: '/docs/developers/mcp-server/',
+		id: 'reference',
+		label: 'Reference & Help',
+		basePath: '/docs/reference/workspace-format/',
 		description:
-			'Connect MCP clients, read the file format, and review architecture.',
+			'Workspace format specification, architecture, security, and troubleshooting.',
 	},
 ];
 
@@ -57,11 +57,10 @@ export const DOC_THEME_STORAGE_KEY = 'noura-docs-theme';
 export const POPULAR_DOC_SLUGS: ReadonlyArray<string> = [
 	'getting-started/quickstart',
 	'guide/notes-and-markdown',
-	'guide/ai-and-orbs',
+	'guide/tasks',
+	'guide/ai-chat',
 	'plugins/overview',
-	'plugins/build',
 	'self-hosting/overview',
-	'developers/mcp-server',
 ];
 
 export interface DocHeading {

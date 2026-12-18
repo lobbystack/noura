@@ -1,9 +1,9 @@
 ---
 title: Write notes and Markdown
-navLabel: Notes and Markdown
+navLabel: Notes & Markdown
 description: Use the live Markdown editor, formatting toolbar, links, embeds, callouts, tables, find and replace, and conflict recovery.
 tab: guide
-group: Core Workspace
+group: Notes & Files
 order: 1
 contentType: How-to
 ---
@@ -12,7 +12,7 @@ Noura opens Markdown files in a live preview editor that hides formatting marker
 
 ## Format text with the toolbar or shortcuts
 
-The formatting toolbar sits above every editable Markdown note, and a smaller toolbar appears over selected text. Each button matches a keyboard shortcut listed in [Keyboard shortcuts](/docs/getting-started/keyboard-shortcuts/).
+The formatting toolbar sits above every editable Markdown note, and a smaller toolbar appears over selected text. Each button matches a keyboard shortcut listed in [Keyboard shortcuts](/docs/guide/keyboard-shortcuts/).
 
 - **Paragraph style**: switch between **Text**, **Heading 1**, **Heading 2**, and **Heading 3**.
 - **Inline styles**: toggle **Bold** (`**text**`), **Italic** (`*text*`), **Underline** (`<u>text</u>`), and **Strikethrough** (`~~text~~`).

@@ -104,4 +104,4 @@ Uninstalling removes a plugin’s compiled component and device approvals while 
 
 - Follow [Build a Plugin](/docs/plugins/build/) to create, test, and package a plugin in TypeScript or Rust.
 - Read [Capabilities and Interfaces](/docs/plugins/capabilities-and-interfaces/) for the full list of capabilities, WIT interfaces, tool effects, and limits.
-- Configure built-in workflows in [AI Chat and Orbs](/docs/guide/ai-and-orbs/) and [Dictation and Meeting Transcription](/docs/guide/dictation-and-transcription/).
+- Configure built-in workflows in [AI Chat and Providers](/docs/guide/ai-chat/), [Orbs](/docs/guide/orbs/), [Dictation](/docs/guide/dictation/), and [Meeting Transcription](/docs/guide/meeting-transcription/).

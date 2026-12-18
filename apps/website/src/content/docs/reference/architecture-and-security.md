@@ -2,9 +2,9 @@
 title: Architecture and Security
 navLabel: Architecture & Security
 description: How Noura separates core crates, sandboxed plugins, AI runtimes, and encrypted sync, plus its threat model.
-tab: developers
-group: Internals
-order: 6
+tab: reference
+group: Reference & Help
+order: 2
 contentType: Conceptual
 ---
 

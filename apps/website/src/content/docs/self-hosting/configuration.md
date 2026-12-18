@@ -1,9 +1,9 @@
 ---
 title: Server Configuration
-navLabel: Configuration
+navLabel: Server Configuration
 description: Reference for sync-server environment variables, S3 storage, email transports, rate limits, and optional Polar billing.
 tab: self-hosting
-group: Configuration
+group: Self-Hosting
 order: 2
 contentType: Reference
 ---

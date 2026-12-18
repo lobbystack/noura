@@ -2,9 +2,9 @@
 title: Workspace Format
 navLabel: Workspace Format
 description: Overview of the file-backed v1 workspace layout, managed Markdown, metadata folders, and sync protocol v2.
-tab: developers
-group: Internals
-order: 5
+tab: reference
+group: Reference & Help
+order: 1
 contentType: Reference
 ---
 
@@ -45,6 +45,7 @@ due: 2026-09-04
 created: 2026-08-27T18:00:00Z
 updated: 2026-08-27T18:00:00Z
 ---
+
 Summarize user-visible changes.
 ```
 

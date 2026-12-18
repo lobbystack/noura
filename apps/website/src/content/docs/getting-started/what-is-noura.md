@@ -20,7 +20,7 @@ Every record stays on your computer in readable files that remain useful outside
 
 - **User control**: Local use needs no account or internet connection. You can inspect, back up, version in Git, or edit your files in another editor at any time.
 - **Durable files first**: A save succeeds only after the updated bytes reach disk. Local SQLite search indexes (`index.sqlite`) and caches stay outside your workspace in the app data folder, and Noura rebuilds them from disk whenever you delete them.
-- **Transparent format**: Managed Markdown files include frontmatter `id` and `type` fields so links keep working after moves and renames. The public [Workspace Format](/docs/developers/workspace-format/) specification defines the manifest, frontmatter, link, and settings rules.
+- **Transparent format**: Managed Markdown files include frontmatter `id` and `type` fields so links keep working after moves and renames. The public [Workspace Format](/docs/reference/workspace-format/) specification defines the manifest, frontmatter, link, and settings rules.
 
 ## A small core with replaceable plugins
 
@@ -34,7 +34,7 @@ Enabling the **AI** plugin adds workspace chat and **Orbs**, which are AI routin
 
 You can connect API keys for any of the 303 text-capable providers bundled from `models.dev`, sign in with a ChatGPT Plus or Pro plan, or run local models offline through Ollama or an OpenAI-compatible server. Noura stores API keys in your operating system credential store and keeps them out of workspace files, SQLite indexes, logs, and sync snapshots.
 
-Noura’s kernel evaluates every tool call outside the plugin sandbox. Chats start in **Auto**, which runs reads and reversible edits while pausing for consequential actions; **Ask** prompts before every change. Taint tracking labels untrusted outputs from sources such as `web`, `member`, `plugin`, `mcp`, `command`, `download`, and `browser` and pauses before outbound calls that carry workspace text. For external AI clients, Noura includes a built-in Model Context Protocol (MCP) server over stdio (`noura mcp` and `noura-mcp`) that exposes 7 kernel tools plus approved tools from enabled plugins for one workspace at a time. Because external MCP clients act without per-call prompts, connect only apps you trust. Read [AI Chat and Orbs](/docs/guide/ai-and-orbs/) and [MCP Server](/docs/developers/mcp-server/) for details.
+Noura’s kernel evaluates every tool call outside the plugin sandbox. Chats start in **Auto**, which runs reads and reversible edits while pausing for consequential actions; **Ask** prompts before every change. Taint tracking labels untrusted outputs from sources such as `web`, `member`, `plugin`, `mcp`, `command`, `download`, and `browser` and pauses before outbound calls that carry workspace text. For external AI clients, Noura includes a built-in Model Context Protocol (MCP) server over stdio (`noura mcp` and `noura-mcp`) that exposes 7 kernel tools plus approved tools from enabled plugins for one workspace at a time. Because external MCP clients act without per-call prompts, connect only apps you trust. Read [AI Chat and Providers](/docs/guide/ai-chat/), [Orbs](/docs/guide/orbs/), and [MCP Server](/docs/guide/mcp-server/) for details.
 
 ## Optional encrypted sync
 
@@ -46,6 +46,6 @@ Member devices encrypt every file before upload and keep every decryption key; t
 
 - [Install and Start](/docs/getting-started/quickstart/): download Noura, open a folder, and write your first note.
 - [How Workspaces Work](/docs/getting-started/how-workspaces-work/): learn what lives in `.noura/`, how IDs survive moves, and how Noura resolves external edits.
-- [Tasks, Projects, and Calendar](/docs/guide/tasks-projects-calendar/): manage tasks, project boards, and dated events in plain Markdown files.
+- [Tasks](/docs/guide/tasks/), [Projects](/docs/guide/projects/), and [Calendar](/docs/guide/calendar/): manage tasks, project boards, and dated events in plain Markdown files.
 - [Encrypted Sync](/docs/guide/encrypted-sync/): compare hosted plans, configure devices, and manage recovery kits.
 - [Build a Plugin](/docs/plugins/build/): build and test your own WebAssembly plugin.
