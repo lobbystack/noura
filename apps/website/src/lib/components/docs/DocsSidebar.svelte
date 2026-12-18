@@ -19,10 +19,10 @@
 	import MessageSquareIcon from '$lib/components/icons/message-square.svelte';
 	import MicIcon from '$lib/components/icons/mic.svelte';
 	import NotebookPenIcon from '$lib/components/icons/notebook-pen.svelte';
+	import OrbIcon from '$lib/components/icons/orb.svelte';
 	import PlugIcon from '$lib/components/icons/plug.svelte';
 	import RadioIcon from '$lib/components/icons/radio.svelte';
 	import SearchIcon from '$lib/components/icons/search.svelte';
-	import SparklesIcon from '$lib/components/icons/sparkles.svelte';
 	import TerminalIcon from '$lib/components/icons/terminal.svelte';
 	import UsersIcon from '$lib/components/icons/users.svelte';
 
@@ -52,7 +52,7 @@
 		'guide/dictation': MicIcon,
 		'guide/meeting-transcription': RadioIcon,
 		'guide/ai-chat': MessageSquareIcon,
-		'guide/orbs': SparklesIcon,
+		'guide/orbs': OrbIcon,
 		'guide/mcp-server': PlugIcon,
 		'guide/encrypted-sync': LockIcon,
 		'guide/sharing-and-permissions': UsersIcon,

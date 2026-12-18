@@ -15,13 +15,13 @@
 	import LockIcon from '$lib/components/icons/lock.svelte';
 	import MicIcon from '$lib/components/icons/mic.svelte';
 	import NotebookPenIcon from '$lib/components/icons/notebook-pen.svelte';
+	import OrbIcon from '$lib/components/icons/orb.svelte';
 	import PlugIcon from '$lib/components/icons/plug.svelte';
 	import PuzzleIcon from '$lib/components/icons/puzzle.svelte';
 	import RocketIcon from '$lib/components/icons/rocket.svelte';
 	import SearchIcon from '$lib/components/icons/search.svelte';
 	import ServerIcon from '$lib/components/icons/server.svelte';
 	import ShieldCheckIcon from '$lib/components/icons/shield-check.svelte';
-	import SparklesIcon from '$lib/components/icons/sparkles.svelte';
 	import TerminalIcon from '$lib/components/icons/terminal.svelte';
 
 	interface LandingCard {
@@ -107,7 +107,7 @@
 			description:
 				'Connect providers or Ollama, run Markdown Orbs, and review tool approvals.',
 			href: '/docs/guide/ai-chat/',
-			icon: SparklesIcon,
+			icon: OrbIcon,
 		},
 		{
 			title: 'Sync & Sharing',
