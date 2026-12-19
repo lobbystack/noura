@@ -1,7 +1,23 @@
 import type { Locale } from '$lib/i18n';
+import { post as mcpPost } from './blog-posts/connect-claude-cursor-local-llms-to-markdown-via-mcp';
+import { post as meetingTranscriptionPost } from './blog-posts/free-offline-meeting-transcription-macos-windows-linux';
+import { post as rustRewritePost } from './blog-posts/rewriting-from-typescript-and-tauri-to-rust-and-egui';
+import { post as ruleOfTwoPost } from './blog-posts/sandboxing-ai-agents-with-the-rule-of-two';
+import { post as selfHostSyncPost } from './blog-posts/self-host-end-to-end-encrypted-markdown-sync';
+import { post as sqliteCachePost } from './blog-posts/sqlite-is-a-disposable-cache-not-our-database';
+import { post as teamCostsPost } from './blog-posts/what-a-10-person-team-pays-for-notes-tasks-ai-meetings-2026';
+import { post as wasmPluginPost } from './blog-posts/why-every-feature-is-a-webassembly-plugin';
 
 export const blogSlugs = [
 	'interoperable-context-needs-more-than-local-notes',
+	'connect-claude-cursor-local-llms-to-markdown-via-mcp',
+	'why-every-feature-is-a-webassembly-plugin',
+	'rewriting-from-typescript-and-tauri-to-rust-and-egui',
+	'sqlite-is-a-disposable-cache-not-our-database',
+	'sandboxing-ai-agents-with-the-rule-of-two',
+	'free-offline-meeting-transcription-macos-windows-linux',
+	'self-host-end-to-end-encrypted-markdown-sync',
+	'what-a-10-person-team-pays-for-notes-tasks-ai-meetings-2026',
 	'noura-vs-obsidian',
 	'noura-vs-notion',
 	'noura-vs-clickup',
@@ -375,6 +391,15 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 			],
 		},
 	},
+	'connect-claude-cursor-local-llms-to-markdown-via-mcp': mcpPost,
+	'why-every-feature-is-a-webassembly-plugin': wasmPluginPost,
+	'rewriting-from-typescript-and-tauri-to-rust-and-egui': rustRewritePost,
+	'sqlite-is-a-disposable-cache-not-our-database': sqliteCachePost,
+	'sandboxing-ai-agents-with-the-rule-of-two': ruleOfTwoPost,
+	'free-offline-meeting-transcription-macos-windows-linux':
+		meetingTranscriptionPost,
+	'self-host-end-to-end-encrypted-markdown-sync': selfHostSyncPost,
+	'what-a-10-person-team-pays-for-notes-tasks-ai-meetings-2026': teamCostsPost,
 	'noura-vs-obsidian': {
 		en: {
 			slug: 'noura-vs-obsidian',
