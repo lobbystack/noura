@@ -77,7 +77,7 @@ export const post: Record<Locale, BlogPost> = {
 				heading: 'Set up Transcription and capture a meeting',
 				paragraphs: [
 					'New workspaces enable Transcription by default. Open Settings > Plugins > Transcription, confirm the toggle is on, download your preferred model, and select it once it moves under On this computer.',
-					'When another application turns on your microphone, Noura can show a notification offering to start recording. It never starts recording on its own, so you stay in control of every session. Start and stop from the menu bar using Start Transcription and Stop Transcription, from the command palette using New Transcription, or with the global shortcut Ctrl+Alt+T.',
+					'When another application turns on your microphone, Noura can show a notification offering to start recording. It never starts recording on its own. Start and stop from the menu bar using Start Transcription and Stop Transcription, from the command palette using New Transcription, or with the global shortcut Ctrl+Alt+T.',
 					'After you stop, Noura writes a Markdown meeting note and transcript under Meetings/<title>/ by default, or inside the linked project’s folder if you select the project folder rule. Workspace options save to .noura/settings/transcription.yaml and sync across your devices:',
 				],
 				bullets: [
@@ -130,7 +130,7 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'os-permissions-and-linux',
 				heading: 'Operating system permissions and Linux Wayland notes',
 				paragraphs: [
-					'Capturing microphone and system audio needs OS permission on desktop. On macOS, grant Microphone access when Noura prompts on your first capture. If you also use Dictation to paste text into other apps, macOS prompts for Accessibility access separately.',
+					'On macOS, grant Microphone access when Noura prompts on your first capture. If you also use Dictation to paste text into other apps, macOS prompts for Accessibility access separately.',
 					'On Linux, system audio capture reads from your sound server’s default monitor source. Make sure the monitor source matches the output device carrying your call audio if you switch between headphones and speakers.',
 					'Under Wayland, apps cannot monitor global keys directly. Noura registers Ctrl+Alt+T through the desktop’s GlobalShortcuts portal and asks once to confirm. On desktops without that portal, bind noura --shortcut transcription/transcription inside your desktop shortcut settings.',
 				],
@@ -298,7 +298,7 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'os-permissions-and-linux',
 				heading: 'Permissions système et notes Linux Wayland',
 				paragraphs: [
-					'La capture du microphone et de l’audio système exige quelques autorisations système. Sur macOS, accordez l’accès au microphone lorsque Noura le demande lors de la première session. Si vous utilisez aussi Dictée pour coller du texte dans d’autres applications, macOS demande l’autorisation Accessibilité séparément.',
+					'Sur macOS, accordez l’accès au microphone lorsque Noura le demande lors de la première session. Si vous utilisez aussi Dictée pour coller du texte dans d’autres applications, macOS demande l’autorisation Accessibilité séparément.',
 					'Sur Linux, la capture de l’audio système lit la source de contrôle (monitor) par défaut de votre serveur de son. Si vous passez d’un casque à des haut-parleurs, vérifiez que cette source suit bien le périphérique de sortie actif.',
 					'Sous Wayland, les applications ne peuvent pas écouter les touches globales directement. Noura enregistre Ctrl+Alt+T via le portail GlobalShortcuts du bureau et vous demande confirmation une seule fois. Si votre bureau ne propose pas ce portail, associez la commande noura --shortcut transcription/transcription dans vos réglages de raccourcis clavier.',
 				],

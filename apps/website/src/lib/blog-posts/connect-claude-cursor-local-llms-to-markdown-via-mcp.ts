@@ -14,7 +14,7 @@ export const post: Record<Locale, BlogPost> = {
 		publishedLabel: 'December 19, 2026',
 		readingTime: '7 min read',
 		author: 'Noura Team',
-		lead: 'In our essay on interoperable context, we argued that local notes leave most of your work behind cloud APIs when tasks, calendars, and transcripts live elsewhere. This guide covers the setup: connect Claude Desktop, Cursor, or any MCP client to your Noura folder over local stdio, and run Ollama or your own API keys inside Noura without handing workspace data to a cloud connector.',
+		lead: 'Local notes only get an AI so far if your tasks, calendar, and transcripts still sit behind cloud APIs. Noura keeps all of them in one Markdown folder and exposes them to Claude Desktop, Cursor, or any MCP client over local stdio, while letting you run Ollama or your own API keys inside Noura with no cloud connector in the middle.',
 		heroVisual: {
 			src: '/screens/ai.webp',
 			alt: 'Noura AI interface working directly alongside plain Markdown files inside a local workspace',
@@ -136,7 +136,7 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'safety-boundaries-and-errors',
 				heading: 'Safety limits before you connect an external client',
 				paragraphs: [
-					'Connecting an external MCP client lets that app read and edit your selected workspace immediately, with no per-call confirmation prompt from Noura. Connect only clients you trust with that folder, and test new setups against a copy of your workspace first if you want a margin of safety.',
+					'Connecting an external MCP client lets that app read and edit your selected workspace immediately, with no per-call confirmation prompt from Noura. Connect only clients you trust with that folder, and test new setups on a copy of your workspace first.',
 					'Even with an external client connected, Noura still enforces disk boundaries on every call. It blocks access to .noura, rejects path traversal, refuses symlinks on mutation targets, and protects reserved filenames such as AGENTS.md.',
 					'Failed calls return JSON with stable code and message fields, including id_or_path_required, plugin_disabled, plugin_not_installed, and tool_stopped if a worker exits before replying. If you prefer per-action approval prompts or taint tracking before data leaves the folder, run Orbs inside Noura instead using Ask or Auto mode.',
 				],
@@ -192,7 +192,7 @@ export const post: Record<Locale, BlogPost> = {
 		publishedLabel: '19 décembre 2026',
 		readingTime: '7 min de lecture',
 		author: 'L’équipe Noura',
-		lead: 'Dans notre essai sur le contexte interopérable, nous expliquions pourquoi des notes locales ne suffisent pas tant que tâches, calendrier et transcriptions restent derrière des API infonuagiques. Ce guide couvre la mise en place : relier Claude Desktop, Cursor ou tout client MCP à votre dossier Noura en stdio local, et utiliser Ollama ou vos propres clés API dans Noura sans connecteur externe.',
+		lead: 'Des notes locales ne mènent pas loin une IA si vos tâches, votre calendrier et vos transcriptions restent derrière des API infonuagiques. Noura rassemble le tout dans un dossier Markdown et l’expose à Claude Desktop, Cursor ou tout client MCP en stdio local, tout en vous laissant utiliser Ollama ou vos propres clés API dans Noura sans connecteur externe.',
 		heroVisual: {
 			src: '/screens/ai.webp',
 			alt: 'Interface IA de Noura travaillant directement sur des fichiers Markdown dans un dossier local',

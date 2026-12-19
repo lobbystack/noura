@@ -28,7 +28,7 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'files-win-when-indexes-disagree',
 				heading: 'Files on disk stay the only source of truth',
 				paragraphs: [
-					'Local apps run into trouble when a SQLite database quietly becomes a second copy of the truth. A Git branch switch, an external editor save, or a crash leaves a row pointing at text that no longer matches the file on disk. Once users have to guess whether the database or the folder is right, they lose trust in both.',
+					'Local apps run into trouble when a SQLite database becomes a second copy of the truth. A Git branch switch, an external editor save, or a crash leaves a row pointing at text that no longer matches the file on disk. Once users have to guess whether the database or the folder is right, they lose trust in both.',
 					'Noura enforces a strict rule across crates/local-core: workspace files win whenever a file and a derived index disagree. SQLite never syncs between devices, never stores durable data on its own, and never replaces reading canonical bytes from disk.',
 					'Plugins follow the same boundary. Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI write durable state as Markdown and ordinary files inside the workspace folder instead of keeping private database tables.',
 				],
@@ -104,7 +104,7 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'byte-preservation-and-revision-checks',
 				heading: 'Preserving unchanged notes and external edits',
 				paragraphs: [
-					'Treating the folder as primary means Noura has to share it politely with VS Code, Neovim, Git, and command-line scripts. Opening, displaying, and closing an unchanged Markdown note leaves the file byte-for-byte identical, keeping line endings, frontmatter spacing, and any byte-order mark intact.',
+					'Because the folder comes first, Noura has to share it cleanly with VS Code, Neovim, Git, and command-line scripts. Opening, displaying, and closing an unchanged Markdown note leaves the file byte-for-byte identical, keeping line endings, frontmatter spacing, and any byte-order mark intact.',
 					'Stable object IDs live inside the file rather than being derived from the file path. Moving or renaming a note across folders in Noura or with git mv preserves its identity instead of creating a new item and stranding old references.',
 					'Writes, moves, and deletes accept an expected_revision argument containing the file’s streaming BLAKE3 hash from when it was read. Right before committing a temporary file, atomic_write_checked_with hashes the destination file on disk again. If an external editor saved new bytes in the meantime, Noura aborts the rename and returns a revision_conflict error carrying currentRevision.',
 				],
@@ -136,8 +136,8 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'tradeoffs-and-recovery',
 				heading: 'What this architecture costs and how edge cases behave',
 				paragraphs: [
-					'Keeping files canonical carries real costs. Rebuilding a large folder into index.sqlite.next takes more work than querying an internal database that never leaves SQLite, and directory fsync calls add disk latency on Unix filesystems. On saves, re-hashing the destination before renaming trades extra I/O for catching last-millisecond edits from other tools.',
-					'Edge cases on real user folders also need explicit rules instead of silent guesses. Cloud-synced placeholder files such as iCloud dataless files cannot be read or hashed without blocking on a download, so Noura keeps their row and marks them as not downloaded. If two files end up carrying the same stable ID, Noura omits both from the object index rather than picking one arbitrarily.',
+					'Rebuilding a large folder into index.sqlite.next takes more work than querying an internal database that never leaves SQLite, and directory fsync calls add disk latency on Unix filesystems. On saves, re-hashing the destination before renaming trades extra I/O for catching last-millisecond edits from other tools.',
+					'Real folders also hit filesystem edge cases that need explicit rules. Cloud-synced placeholder files such as iCloud dataless files cannot be read or hashed without blocking on a download, so Noura keeps their row and marks them as not downloaded. If two files end up carrying the same stable ID, Noura omits both from the object index rather than picking one arbitrarily.',
 					'When a folder cannot be read or Linux hits an inotify watch limit, Noura logs the diagnostic and continues scanning readable paths on a periodic rescan. And whenever a local index looks out of date, deleting index.sqlite resets the cache without putting any note, task, or chat at risk.',
 				],
 			},
@@ -309,8 +309,8 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'tradeoffs-and-recovery',
 				heading: 'Coût de cette architecture et gestion des cas limites',
 				paragraphs: [
-					'Garder les fichiers comme vérité première a un prix réel. Reconstruire un grand dossier dans index.sqlite.next demande plus de travail qu’interroger une base interne fermée, et les appels fsync sur les dossiers ajoutent de la latence sous Unix. Recalculer le hachage avant le renommage ajoute aussi des lectures disque pour repérer une édition externe de dernière seconde.',
-					'Les dossiers réels exigent des règles claires plutôt que des suppositions. Les fichiers en attente de téléchargement, comme les fichiers iCloud sans contenu local, ne peuvent pas être lus ni hachés sans bloquer l’application : Noura conserve leur ligne et les signale comme non téléchargés. Si deux fichiers partagent le même identifiant stable, Noura écarte les deux de l’index au lieu de trancher au hasard.',
+					'Reconstruire un grand dossier dans index.sqlite.next demande plus de travail qu’interroger une base interne fermée, et les appels fsync sur les dossiers ajoutent de la latence sous Unix. Recalculer le hachage avant le renommage ajoute aussi des lectures disque pour repérer une édition externe de dernière seconde.',
+					'Les dossiers réels posent aussi des cas particuliers. Les fichiers en attente de téléchargement, comme les fichiers iCloud sans contenu local, ne peuvent pas être lus ni hachés sans bloquer l’application : Noura conserve leur ligne et les signale comme non téléchargés. Si deux fichiers partagent le même identifiant stable, Noura écarte les deux de l’index au lieu de trancher au hasard.',
 					'Si un dossier est illisible ou si Linux atteint la limite inotify, Noura consigne le diagnostic et poursuit le balayage périodique sur les chemins accessibles. Et si un index local paraît incohérent, supprimer index.sqlite remet le cache à zéro sans mettre en danger vos notes, tâches ou conversations.',
 				],
 			},

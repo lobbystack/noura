@@ -91,7 +91,7 @@ export const post: Record<Locale, BlogPost> = {
 				paragraphs: [
 					'The Docker image builds both the static Rust binary and the WebAssembly account-web module used for passkeys and the encrypted share viewer. Start it with a persistent volume mounted at /data and place a TLS reverse proxy in front.',
 					'If you deploy with Dokploy, the repository ships .dokploy/docker-compose.sync-v2.yml with no hardcoded secrets or hostnames. It leaves port 8080 unexposed so Traefik connects over the internal network, sets NOURA_TRUSTED_PROXY_HEADER to x-real-ip for per-IP sign-in limits, raises ulimits nofile to 4096 above the 1,024 connection cap, and waits 40 seconds on shutdown. Set your environment variables in Dokploy and enable HTTPS on your domain.',
-					'Operators who prefer bare metal can compile sync-server directly with cargo build -p sync-server --release or use the x86_64-unknown-linux-musl static binary CI builds, paired with scripts/build-account-web.sh and NOURA_ACCOUNT_WEB_DIR. Unlike the container entrypoint, bare-metal runs require calling sync-server migrate before sync-server serve.',
+					'If you prefer bare metal, compile sync-server directly with cargo build -p sync-server --release or use the x86_64-unknown-linux-musl static binary CI builds, paired with scripts/build-account-web.sh and NOURA_ACCOUNT_WEB_DIR. Unlike the container entrypoint, bare-metal runs require calling sync-server migrate before sync-server serve.',
 				],
 				example: {
 					beforeTitle: 'Build and run the Docker container',

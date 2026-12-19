@@ -120,7 +120,7 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'what-browsers-used-to-give-us-for-free',
 				heading: 'What was harder without a browser',
 				paragraphs: [
-					'Leaving a WebView behind also means losing decades of quiet browser engineering. Every capability people take for granted in HTML and CSS had to be built or integrated deliberately in Rust:',
+					'Dropping a WebView also means giving up decades of browser work. Everything HTML and CSS handle out of the box had to be built or wired up in Rust:',
 				],
 				bullets: [
 					'Text editing and font fallback: building a custom Markdown editor in immediate mode meant handling shaping, Unicode line breaking, grapheme segmentation, selection, and reveal rules ourselves in editor-core and editor-egui, while keeping unchanged notes byte-for-byte identical through open, display, and close. Even symbols like Command and Shift in the command palette needed system font fallback because egui’s bundled fonts omit them.',
@@ -299,7 +299,7 @@ export const post: Record<Locale, BlogPost> = {
 				id: 'what-browsers-used-to-give-us-for-free',
 				heading: 'Ce qui a été plus difficile sans navigateur',
 				paragraphs: [
-					'Quitter une WebView signifie aussi renoncer à des décennies d’outillage intégré au navigateur. Tout ce qui paraît aller de soi en HTML et CSS a dû être pris en charge explicitement en Rust :',
+					'Quitter une WebView, c’est aussi renoncer à des décennies de travail déjà fait par les navigateurs. Tout ce que HTML et CSS gèrent par défaut a dû être écrit ou branché en Rust :',
 				],
 				bullets: [
 					'Édition de texte et polices de secours : concevoir un éditeur Markdown sur mesure en mode immédiat a exigé de gérer la mise en forme, la césure Unicode, la segmentation de graphèmes, la sélection et le masquage de syntaxe dans editor-core et editor-egui, tout en laissant toute note inchangée identique octet pour octet entre l’ouverture et la fermeture. Même des symboles comme Commande et Maj dans la palette ont nécessité un repli vers les polices système, car celles livrées avec egui ne les contiennent pas.',
