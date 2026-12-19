@@ -1,6 +1,7 @@
 import type { Locale } from '$lib/i18n';
 
 export const blogSlugs = [
+	'interoperable-context-needs-more-than-local-notes',
 	'noura-vs-obsidian',
 	'noura-vs-notion',
 	'noura-vs-clickup',
@@ -106,6 +107,274 @@ export const blogIndexCopy: Record<Locale, BlogIndexCopy> = {
 };
 
 export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
+	'interoperable-context-needs-more-than-local-notes': {
+		en: {
+			slug: 'interoperable-context-needs-more-than-local-notes',
+			title: 'Interoperable context needs more than local notes',
+			metaTitle: 'Interoperable context needs more than local notes | Noura',
+			description:
+				'OpenAI, Notion, Microsoft, and NVIDIA called for interoperable context, and Obsidian pushed back with local files. Your whole workspace belongs in one folder.',
+			category: 'Opinion',
+			publishedAt: '2026-12-19',
+			updatedAt: '2026-12-19',
+			publishedLabel: 'December 19, 2026',
+			readingTime: '5 min read',
+			author: 'Noura Team',
+			lead: 'Two open letters titled Interoperable Context landed a day apart in December 2026. On December 7, OpenAI, Notion, Microsoft, and NVIDIA called for portable context across AI tools. On December 8, Obsidian CEO Steph Ango published interoperable.md to argue that APIs between third-party clouds are permissioned access, and that real interoperability lives in files on your drive. We agree with interoperable.md, and we think the argument has to cover the rest of your workspace too.',
+			heroVisual: {
+				src: '/screens/ai.webp',
+				alt: 'Noura AI chat and Orbs working directly on plain Markdown files inside a local workspace folder',
+				caption:
+					'In Noura, AI chat, Orbs, notes, tasks, and calendar all read and write plain Markdown files in one folder on your computer.',
+				width: 2400,
+				height: 1560,
+			},
+			sections: [
+				{
+					id: 'the-catch-in-the-first-letter',
+					heading: 'The catch inside the first letter',
+					paragraphs: [
+						'Early in interoperable-context.org, the authors define what context means for an AI agent: "our habits and preferences, the sources we trust, how we work, what a good email looks like".',
+						'Two paragraphs later, the letter carves out an exception: "Not all data needs to be interoperable: users and platforms may reasonably expect conversation histories, memories, personalization, and other internal states to be kept private within an agent or host platform, and providers may need to protect proprietary model and system information."',
+						'Read those two passages side by side. Standards like MCP and AGENTS.md let agents pass documents and instructions between apps, while the accumulated memory of how you actually work stays fenced inside each host platform.',
+						'Steph Ango put the problem in plain terms on December 8 at interoperable.md: "When your data is stored by a third party, connecting two apps through a proprietary API is not interoperability. It\'s permissioned access."',
+						'When your work sits on a vendor server, moving it depends on an active login, an approved integration, and terms of service that can change whenever the vendor wants. Real interoperability already exists on your disk in plain text, Markdown, JSON, CSV, and SQLite. Any local tool or agent can read a folder offline without an account or an API key.',
+					],
+				},
+				{
+					id: 'notes-alone-are-not-enough',
+					heading: 'Local notes solve only part of the problem',
+					paragraphs: [
+						'That response is right, and it stops too early.',
+						'Most people who keep their notes in local Markdown still run the rest of their life or company across separate cloud tools. Tasks live in one app, calendar lives in another, and project boards, meeting transcripts, voice notes, and AI chat histories each sit in their own service. Look at the supporter list on interoperable-context.org: cloud drives, task trackers, dictation apps, meeting recorders, and team wikis all promising to connect over APIs.',
+						'When only your notes sit on disk, an AI agent looking at your folder sees a slice of your work. To see what is due today, turn a meeting transcript into tasks, check your week, or recall what you discussed with an agent yesterday, you are back to gluing together OAuth tokens and cloud connectors across five services. Your notes are local, while the rest of your context stays behind permissioned APIs.',
+					],
+					example: {
+						beforeTitle: 'Local notes beside five cloud silos',
+						beforeCode: [
+							'Notes: local Markdown folder',
+							'Tasks: cloud task tracker behind OAuth',
+							'Calendar: hosted calendar API',
+							'Meetings: cloud recorder and transcript silo',
+							'AI chats and memory: locked inside each chat host',
+						].join('\n'),
+						afterTitle: 'One Markdown folder for the whole workspace',
+						afterPoints: [
+							'Notes, tasks, projects, calendar, and transcripts stay as plain Markdown files on disk.',
+							'AI chat history and Orb memory live in the same folder instead of a host cloud.',
+							'Any local tool, script, or agent can read and update the folder offline with no API key.',
+						],
+					},
+				},
+				{
+					id: 'whole-workspace-in-one-folder',
+					heading: 'Putting the whole workspace in one folder',
+					paragraphs: [
+						'That gap is why we are making Noura. Noura is an open-source, MIT-licensed desktop workspace where everything stays as ordinary Markdown and plain files inside one folder on your computer. Open any folder and start writing notes in the Markdown editor right away.',
+						'Beyond files, search, and the editor, everything in Noura is a WebAssembly plugin you can turn on per folder. Six built-in plugins ship today: Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI (chat and Orbs). Anyone can write new plugins with the SDK, or have an Orb help build one, for whatever else a personal setup or company needs.',
+						'Every plugin stores its durable state as plain Markdown in the same folder. Delete Noura\'s local SQLite search index at any time, and Noura rebuilds the same state from your files. Because AI models read and write Markdown reliably, keeping all of your work in one local Markdown folder changes how agents operate:',
+					],
+					bullets: [
+						'Noura AI chat and Orbs can read a meeting transcript, create and assign tasks, update project docs, and save memory right inside the folder.',
+						'External agents like Claude or Cursor can work on the same workspace through noura mcp or by reading the folder directly on disk, offline and without a vendor API.',
+						'Your AI chat history and saved memory live as files in your folder too, instead of staying locked inside a host platform.',
+					],
+					figure: {
+						src: '/screens/files.webp',
+						alt: 'Noura desktop app showing a plain Markdown workspace folder beside an open note',
+						caption:
+							'Every note, task, project brief, calendar entry, transcript, and AI chat lives as an ordinary file inside one folder you own.',
+						width: 2400,
+						height: 1560,
+					},
+				},
+				{
+					id: 'sync-and-open-source',
+					heading: 'Sync and open source have to hold up too',
+					paragraphs: [
+						'There is one honest reason people keep drifting back to cloud platforms: they want their workspace on more than one device and shared with teammates.',
+						'Local ownership should hold up when you turn sync on. In Noura, sync is optional and end-to-end encrypted before bytes leave your device. Both the desktop app and the sync server are open source under the MIT license, so you can work offline forever with no account, self-host the sync server on SQLite or PostgreSQL, or use hosted encrypted sync.',
+						'We also want to be upfront about where Noura is today: native Rust desktop builds ship now for macOS, Windows, and Linux in 0.6.0, while mobile apps are still ahead on the roadmap.',
+					],
+				},
+				{
+					id: 'own-the-folder',
+					heading: 'Own the whole folder',
+					paragraphs: [
+						'You should be able to copy your personal second brain or company workspace to an external drive, commit it to Git, open any file in another editor ten years from now, or point a new AI model at the whole folder tomorrow without asking a platform for permission.',
+						'Download Noura free for macOS, Windows, or Linux at noura.app, open a folder on your computer, and keep your notes, tasks, calendar, transcripts, and AI context in one place you own.',
+					],
+				},
+			],
+			takeaways: [
+				'The December 7 Interoperable Context letter leaves conversation histories, memories, and personalization inside each host platform.',
+				'Keeping notes in local Markdown helps, yet tasks, calendars, transcripts, and AI chats stay trapped in cloud silos when they live in separate apps.',
+				'Noura puts notes, tasks, projects, calendar, meeting transcripts, and AI inside one local Markdown folder under the MIT license, with optional end-to-end encrypted sync.',
+			],
+			relatedLinks: [
+				{ label: 'Explore AI and Orbs', href: '/product/ai/' },
+				{ label: 'Explore Tasks', href: '/product/tasks/' },
+				{ label: 'See sync plans', href: '/pricing/' },
+			],
+			faqs: [
+				{
+					question:
+						'What is the difference between interoperable-context.org and interoperable.md?',
+					answer:
+						'The December 7, 2026 letter at interoperable-context.org calls for shared protocols like MCP and AGENTS.md while carving out conversation histories, memories, and personalization as private to each host platform. The December 8 response at interoperable.md argues that APIs over vendor-held data are permissioned access, and that real interoperability relies on local open files you own.',
+				},
+				{
+					question: 'Can external AI agents work directly on a Noura workspace?',
+					answer:
+						'Yes. External tools can connect through noura mcp over the same Rust services Noura uses, or read and edit the plain Markdown files directly in your folder offline without cloud API keys or logins.',
+				},
+				{
+					question: 'Where does Noura store tasks, calendar entries, and AI chats?',
+					answer:
+						'Every plugin stores its durable state as plain Markdown and ordinary files inside your workspace folder. The local SQLite search index is disposable and rebuilds from disk if deleted.',
+				},
+				{
+					question: 'Does Noura require cloud sync or an account?',
+					answer:
+						'No. The MIT desktop app works offline forever with no account. Optional end-to-end encrypted sync is available through hosted plans starting with a free 100 MB tier, or by self-hosting the MIT sync server on SQLite or PostgreSQL.',
+				},
+			],
+		},
+		fr: {
+			slug: 'interoperable-context-needs-more-than-local-notes',
+			title: 'Un contexte interopérable demande plus que des notes locales',
+			metaTitle: 'Un contexte interopérable demande plus que des notes | Noura',
+			description:
+				'OpenAI, Notion, Microsoft et NVIDIA prônent un contexte interopérable, et Obsidian répond par des fichiers locaux. Tout votre espace mérite un seul dossier.',
+			category: 'Opinion',
+			publishedAt: '2026-12-19',
+			updatedAt: '2026-12-19',
+			publishedLabel: '19 décembre 2026',
+			readingTime: '5 min de lecture',
+			author: 'L’équipe Noura',
+			lead: 'Deux lettres ouvertes intitulées Interoperable Context sont parues à un jour d’intervalle en décembre 2026. Le 7 décembre, OpenAI, Notion, Microsoft et NVIDIA ont appelé à rendre le contexte portable entre outils d’IA. Le 8 décembre, le PDG d’Obsidian, Steph Ango, a publié interoperable.md pour rappeler que des API entre nuages tiers restent un accès soumis à permission, et que la vraie interopérabilité passe par des fichiers sur votre disque. Nous sommes d’accord avec interoperable.md, et nous pensons que ce principe doit couvrir tout le reste de votre espace de travail.',
+			heroVisual: {
+				src: '/screens/ai.webp',
+				alt: 'Le chat IA et les Orbs de Noura travaillant directement sur des fichiers Markdown dans un dossier local',
+				caption:
+					'Dans Noura, le chat IA, les Orbs, les notes, les tâches et le calendrier lisent et écrivent tous des fichiers Markdown ordinaires dans un seul dossier.',
+				width: 2400,
+				height: 1560,
+			},
+			sections: [
+				{
+					id: 'the-catch-in-the-first-letter',
+					heading: 'La réserve cachée dans la première lettre',
+					paragraphs: [
+						'Au début d’interoperable-context.org, les auteurs définissent le contexte d’un agent IA : « nos habitudes et nos préférences, les sources auxquelles nous faisons confiance, notre façon de travailler, ce à quoi ressemble un bon courriel ».',
+						'Deux paragraphes plus loin, la lettre ajoute une exception : « Toutes les données n’ont pas besoin d’être interopérables : les utilisateurs et les plateformes peuvent raisonnablement s’attendre à ce que les historiques de conversation, les mémoires, la personnalisation et d’autres états internes restent privés au sein d’un agent ou d’une plateforme hôte, et les fournisseurs peuvent devoir protéger les informations propriétaires de leurs modèles et de leurs systèmes. »',
+						'Lisez ces deux passages côte à côte. Des normes comme MCP et AGENTS.md permettent aux agents de s’échanger des documents et des consignes, pendant que la mémoire accumulée sur votre façon de travailler reste enfermée dans chaque plateforme hôte.',
+						'Le 8 décembre, Steph Ango a résumé le problème sur interoperable.md : « Lorsque vos données sont stockées par un tiers, relier deux applications par une API propriétaire n’est pas de l’interopérabilité. C’est un accès soumis à permission. »',
+						'Tant que votre travail repose sur le serveur d’un fournisseur, le déplacer dépend d’une session active, d’une intégration autorisée et de conditions d’utilisation modifiables à tout moment. La vraie interopérabilité existe déjà sur votre disque en texte brut, Markdown, JSON, CSV et SQLite. N’importe quel outil ou agent local peut lire un dossier hors ligne, sans compte ni clé API.',
+					],
+				},
+				{
+					id: 'notes-alone-are-not-enough',
+					heading: 'Les notes locales ne règlent qu’une partie du problème',
+					paragraphs: [
+						'Cette réponse vise juste, mais s’arrête trop tôt.',
+						'La plupart des personnes qui gardent leurs notes en Markdown local gèrent encore le reste de leur vie ou de leur entreprise dans des services infonuagiques séparés. Les tâches sont dans une application, le calendrier dans une autre, et les tableaux de projet, transcriptions de réunions, notes vocales et historiques de chat IA restent éparpillés ailleurs. Regardez les signataires d’interoperable-context.org : disques en ligne, gestionnaires de tâches, outils de dictée, enregistreurs de réunions et wikis d’équipe qui promettent tous de se parler par API.',
+						'Quand seules vos notes sont sur votre disque, un agent IA qui lit votre dossier ne voit qu’une fraction de votre travail. Pour consulter ce qui arrive à échéance aujourd’hui, transformer une transcription de réunion en tâches, vérifier votre semaine ou retrouver ce que vous avez dit à un agent la veille, il faut encore relier des jetons OAuth et des connecteurs entre cinq services. Vos notes sont locales, pendant que le reste de votre contexte demeure derrière des API soumises à permission.',
+					],
+					example: {
+						beforeTitle: 'Notes locales à côté de cinq silos en ligne',
+						beforeCode: [
+							'Notes : dossier Markdown local',
+							'Tâches : outil en ligne derrière OAuth',
+							'Calendrier : API d’agenda hébergée',
+							'Réunions : enregistreur et transcriptions dans le nuage',
+							'Chats et mémoire IA : enfermés dans chaque service de chat',
+						].join('\n'),
+						afterTitle: 'Un seul dossier Markdown pour tout l’espace',
+						afterPoints: [
+							'Notes, tâches, projets, calendrier et transcriptions restent en fichiers Markdown sur disque.',
+							'L’historique de chat IA et la mémoire des Orbs vivent dans le même dossier.',
+							'N’importe quel outil, script ou agent local lit et modifie le dossier hors ligne sans clé API.',
+						],
+					},
+				},
+				{
+					id: 'whole-workspace-in-one-folder',
+					heading: 'Réunir tout l’espace de travail dans un seul dossier',
+					paragraphs: [
+						'C’est pour combler cet écart que nous faisons Noura. Noura est un espace de travail de bureau libre sous licence MIT où tout reste sous forme de fichiers Markdown et de fichiers ordinaires dans un seul dossier sur votre ordinateur. Ouvrez n’importe quel dossier et commencez tout de suite à écrire dans l’éditeur Markdown.',
+						'Au-delà des fichiers, de la recherche et de l’éditeur, tout dans Noura fonctionne sous forme d’extensions WebAssembly activables dossier par dossier. Six extensions intégrées sont incluses aujourd’hui : Tâches, Projets, Calendrier, Dictée, Transcription de réunions et IA (chat et Orbs). N’importe qui peut en créer d’autres avec le SDK, ou demander à un Orb d’aider à en bâtir une selon ses besoins personnels ou ceux de son entreprise.',
+						'Chaque extension enregistre son état durable en Markdown ordinaire dans le même dossier. Supprimez l’index de recherche SQLite local à tout moment : Noura reconstruit exactement le même état à partir de vos fichiers. Comme les modèles d’IA lisent et écrivent très bien le Markdown, regrouper tout votre travail dans un seul dossier change concrètement ce que les agents peuvent faire :',
+					],
+					bullets: [
+						'Le chat IA et les Orbs de Noura lisent une transcription de réunion, créent et assignent des tâches, mettent à jour la documentation et enregistrent de la mémoire dans le dossier.',
+						'Des agents externes comme Claude ou Cursor travaillent sur le même espace via noura mcp ou en lisant directement le dossier sur disque, hors ligne et sans API propriétaire.',
+						'Votre historique de chat IA et votre mémoire enregistrée restent aussi sous forme de fichiers dans votre dossier, au lieu de rester enfermés dans une plateforme hôte.',
+					],
+					figure: {
+						src: '/screens/files.webp',
+						alt: 'L’application Noura affichant un dossier de fichiers Markdown à côté d’une note ouverte',
+						caption:
+							'Chaque note, tâche, fiche de projet, entrée de calendrier, transcription et conversation IA vit comme un fichier ordinaire dans un seul dossier à vous.',
+						width: 2400,
+						height: 1560,
+					},
+				},
+				{
+					id: 'sync-and-open-source',
+					heading: 'La synchronisation et le code libre doivent suivre',
+					paragraphs: [
+						'Une bonne raison pousse encore beaucoup de gens vers le nuage : ils veulent retrouver leur espace sur plusieurs appareils et le partager avec leur équipe.',
+						'La maîtrise locale doit tenir même quand on active la synchronisation. Dans Noura, la synchronisation reste optionnelle et chiffrée de bout en bout avant qu’un seul octet ne quitte votre appareil. L’application de bureau et le serveur de synchronisation sont tous deux libres sous licence MIT : vous pouvez travailler hors ligne pour toujours sans compte, auto-héberger le serveur sur SQLite ou PostgreSQL, ou choisir la synchronisation hébergée chiffrée.',
+						'Nous tenons aussi à rester transparents sur l’avancement actuel : les versions de bureau natives en Rust sont offertes dès maintenant sur macOS, Windows et Linux en 0.6.0, et les applications mobiles suivent sur la feuille de route.',
+					],
+				},
+				{
+					id: 'own-the-folder',
+					heading: 'Possédez le dossier entier',
+					paragraphs: [
+						'Vous devriez pouvoir copier votre deuxième cerveau personnel ou l’espace de votre entreprise sur un disque externe, le suivre dans Git, ouvrir chaque fichier dans un autre éditeur dans dix ans, ou pointer un nouveau modèle d’IA vers tout le dossier demain sans demander la permission à une plateforme.',
+						'Téléchargez Noura gratuitement pour macOS, Windows ou Linux sur noura.app, ouvrez un dossier sur votre ordinateur et gardez vos notes, tâches, calendrier, transcriptions et contexte IA au même endroit.',
+					],
+				},
+			],
+			takeaways: [
+				'La lettre Interoperable Context du 7 décembre garde les historiques de conversation, les mémoires et la personnalisation enfermés dans chaque plateforme hôte.',
+				'Garder ses notes en Markdown local aide déjà, mais les tâches, le calendrier, les transcriptions et les chats IA restent en silos tant qu’ils vivent dans des applications séparées.',
+				'Noura rassemble notes, tâches, projets, calendrier, transcriptions et IA dans un seul dossier Markdown sous licence MIT, avec synchronisation chiffrée de bout en bout en option.',
+			],
+			relatedLinks: [
+				{ label: 'Découvrir l’IA et les Orbs', href: '/fr/product/ai/' },
+				{ label: 'Découvrir Tâches', href: '/fr/product/tasks/' },
+				{ label: 'Voir les tarifs', href: '/fr/pricing/' },
+			],
+			faqs: [
+				{
+					question:
+						'Quelle est la différence entre interoperable-context.org et interoperable.md ?',
+					answer:
+						'La lettre du 7 décembre 2026 sur interoperable-context.org met de l’avant des protocoles partagés comme MCP et AGENTS.md tout en réservant à chaque plateforme hôte les historiques de conversation, mémoires et paramètres personnels. La réponse du 8 décembre sur interoperable.md soutient que des API sur des données hébergées par un tiers restent un accès soumis à permission, et que la vraie interopérabilité repose sur des fichiers locaux ouverts.',
+				},
+				{
+					question:
+						'Des agents IA externes peuvent-ils travailler directement sur un espace Noura ?',
+					answer:
+						'Oui. Des outils externes peuvent se connecter via noura mcp sur les mêmes services Rust que Noura, ou lire et modifier directement les fichiers Markdown du dossier hors ligne, sans clé API ni session infonuagique.',
+				},
+				{
+					question:
+						'Où Noura range-t-il les tâches, les événements de calendrier et les chats IA ?',
+					answer:
+						'Chaque extension stocke son état durable en Markdown et en fichiers ordinaires dans le dossier de votre espace. L’index de recherche SQLite local est jetable et se reconstruit depuis le disque s’il est supprimé.',
+				},
+				{
+					question: 'Faut-il un compte ou une synchronisation en ligne pour utiliser Noura ?',
+					answer:
+						'Non. L’application de bureau sous licence MIT fonctionne hors ligne sans compte. Une synchronisation chiffrée de bout en bout optionnelle est offerte à partir d’un forfait Gratuit de 100 Mo, ou en auto-hébergeant le serveur MIT sur SQLite ou PostgreSQL.',
+				},
+			],
+		},
+	},
 	'noura-vs-obsidian': {
 		en: {
 			slug: 'noura-vs-obsidian',
