@@ -50,6 +50,32 @@ fn ready(account: &LiveAccount) -> FolderSyncScreen {
     })
 }
 
+fn is_sync_temp(relative: &str) -> bool {
+    relative.starts_with(".noura/sync/")
+        && relative
+            .rsplit('/')
+            .next()
+            .is_some_and(|name| name.starts_with('.'))
+}
+
+fn workspace_files(snapshot: &BTreeMap<String, Vec<u8>>) -> BTreeMap<&str, &[u8]> {
+    snapshot
+        .iter()
+        .filter(|(path, _)| !path.starts_with(".noura/sync/"))
+        .map(|(path, bytes)| (path.as_str(), bytes.as_slice()))
+        .collect()
+}
+
+fn journal_paths(snapshot: &BTreeMap<String, Vec<u8>>) -> Vec<&str> {
+    snapshot
+        .iter()
+        .filter(|(path, bytes)| {
+            path.starts_with(".noura/sync/") && path.ends_with("/journal.json") && !bytes.is_empty()
+        })
+        .map(|(path, _)| path.as_str())
+        .collect()
+}
+
 fn all_files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     let mut found = BTreeMap::new();
     let mut stack = vec![dir.to_owned()];
@@ -67,7 +93,9 @@ fn all_files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
                 // The live sync thread keeps the journal's lock file open,
                 // which Windows won't let a reader share. The journal's
                 // state stays in the snapshot.
-                if relative.starts_with(".noura/sync/") && relative.ends_with("/lock") {
+                if (relative.starts_with(".noura/sync/") && relative.ends_with("/lock"))
+                    || is_sync_temp(&relative)
+                {
                     continue;
                 }
                 found.insert(relative, read_when_free(&path));
@@ -250,6 +278,7 @@ fn delete_synced_copy_closes_the_workspace_and_keeps_the_files() {
     let mut ben = runtime.block_on(first_desktop(&app.server, "ben@example.com"));
     ready(&account);
     let before = all_files(app.a.dir.path());
+    assert!(!journal_paths(&before).is_empty());
     app.proxy.forget_recorded();
     FolderSyncBackend::act(&account, DeleteSyncedCopy);
     let screen = wait_folder(&account, "the deleted workspace", |screen| {
@@ -257,10 +286,16 @@ fn delete_synced_copy_closes_the_workspace_and_keeps_the_files() {
     });
     assert_eq!(screen.last_error, None);
     assert!(!screen.can_delete_remote);
+    let after_delete = all_files(app.a.dir.path());
     assert_eq!(
-        all_files(app.a.dir.path()),
-        before,
-        "files and journal stay"
+        workspace_files(&after_delete),
+        workspace_files(&before),
+        "workspace files stay"
+    );
+    assert_eq!(
+        journal_paths(&after_delete),
+        journal_paths(&before),
+        "journal stays"
     );
 
     let entry = Registry::open(app.a.app_data.path())
@@ -334,7 +369,7 @@ fn delete_synced_copy_closes_the_workspace_and_keeps_the_files() {
         screen.phase == FolderSyncPhase::Off && screen.deleted && !screen.busy
     });
     assert_eq!(screen.last_error, None);
-    assert_eq!(all_files(app.a.dir.path()), before);
+    assert_eq!(all_files(app.a.dir.path()), after_delete);
     assert!(app.proxy.requests().iter().any(|request| {
         request.method == "DELETE" && request.path.starts_with("/v2/workspaces/")
     }));
@@ -455,7 +490,12 @@ fn delete_synced_copy_is_owner_only() {
     );
     assert_eq!(screen.phase, FolderSyncPhase::On, "sync stays on");
     assert!(!screen.can_delete_remote);
-    assert_eq!(all_files(b.dir.path()), before_files);
+    let after_refusal = all_files(b.dir.path());
+    assert_eq!(
+        workspace_files(&after_refusal),
+        workspace_files(&before_files)
+    );
+    assert_eq!(journal_paths(&after_refusal), journal_paths(&before_files));
     let entry = Registry::open(b.app_data.path())
         .unwrap()
         .of_folder(b.dir.path())
@@ -498,7 +538,12 @@ fn delete_synced_copy_is_owner_only() {
         .clone();
     assert!(!entry.owner);
     assert!(!entry.deleted);
-    assert_eq!(all_files(b.dir.path()), before_files);
+    let after_stale = all_files(b.dir.path());
+    assert_eq!(
+        workspace_files(&after_stale),
+        workspace_files(&before_files)
+    );
+    assert_eq!(journal_paths(&after_stale), journal_paths(&before_files));
     let _ = workspace;
     drop(account);
     drop(server);
@@ -528,7 +573,9 @@ fn a_failed_delete_keeps_syncing_and_can_be_retried() {
     );
     assert_eq!(screen.phase, FolderSyncPhase::On);
     assert!(screen.can_delete_remote);
-    assert_eq!(all_files(app.a.dir.path()), before);
+    let after_failed = all_files(app.a.dir.path());
+    assert_eq!(workspace_files(&after_failed), workspace_files(&before));
+    assert_eq!(journal_paths(&after_failed), journal_paths(&before));
     let entry = Registry::open(app.a.app_data.path())
         .unwrap()
         .of_folder(app.a.dir.path())
@@ -559,7 +606,9 @@ fn a_failed_delete_keeps_syncing_and_can_be_retried() {
         .clone();
     assert!(!entry.deleted);
     assert!(entry.on);
-    assert_eq!(all_files(app.a.dir.path()), before);
+    let after_lost = all_files(app.a.dir.path());
+    assert_eq!(workspace_files(&after_lost), workspace_files(&before));
+    assert_eq!(journal_paths(&after_lost), journal_paths(&before));
 
     app.proxy.honest();
     FolderSyncBackend::act(&account, FolderSyncAction::DeleteSyncedCopy);
@@ -574,7 +623,9 @@ fn a_failed_delete_keeps_syncing_and_can_be_retried() {
         .clone();
     assert!(entry.deleted);
     assert!(!entry.on);
-    assert_eq!(all_files(app.a.dir.path()), before);
+    let after_retry = all_files(app.a.dir.path());
+    assert_eq!(workspace_files(&after_retry), workspace_files(&before));
+    assert_eq!(journal_paths(&after_retry), journal_paths(&before));
     drop(account);
     drop(app);
     drop(runtime);

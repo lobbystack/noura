@@ -161,8 +161,13 @@ const LAUNCHER: &str = "com.canonical.Unity.LauncherEntry";
 const LAUNCHER_PATH: &str = "/org/noura/desktop/launcher";
 
 /// The desktop file the launcher shows Noura by, as the packages install
-/// it.
-const LAUNCHER_APP: &str = "application://noura.desktop";
+/// it. Inside Flatpak, `FLATPAK_ID` names the sandboxed desktop file.
+fn launcher_app_uri(flatpak_id: Option<&str>) -> String {
+    match flatpak_id.map(str::trim).filter(|id| !id.is_empty()) {
+        Some(id) => format!("application://{id}.desktop"),
+        None => "application://noura.desktop".to_owned(),
+    }
+}
 
 /// Tell the launcher to show `count`, or no count at zero.
 async fn launcher_count(connection: &mut Option<zbus::Connection>, count: u32) -> zbus::Result<()> {
@@ -178,13 +183,14 @@ async fn launcher_count(connection: &mut Option<zbus::Connection>, count: u32) -
         std::collections::HashMap::new();
     properties.insert("count", i64::from(count).into());
     properties.insert("count-visible", (count > 0).into());
+    let app_uri = launcher_app_uri(std::env::var("FLATPAK_ID").ok().as_deref());
     connection
         .emit_signal(
             None::<&str>,
             LAUNCHER_PATH,
             LAUNCHER,
             "Update",
-            &(LAUNCHER_APP, properties),
+            &(app_uri.as_str(), properties),
         )
         .await
 }
@@ -403,12 +409,22 @@ impl Notifications {
 
 #[cfg(test)]
 mod tests {
-    use super::trigger;
+    use super::{launcher_app_uri, trigger};
 
     #[test]
     fn keys_become_xdg_triggers() {
         assert_eq!(trigger("Ctrl+Space"), "CTRL+space");
         assert_eq!(trigger("Ctrl+Alt+D"), "CTRL+ALT+d");
         assert_eq!(trigger("Shift+Cmd+F5"), "SHIFT+LOGO+F5");
+    }
+
+    #[test]
+    fn launcher_app_uri_uses_flatpak_id_when_present() {
+        assert_eq!(launcher_app_uri(None), "application://noura.desktop");
+        assert_eq!(launcher_app_uri(Some("")), "application://noura.desktop");
+        assert_eq!(
+            launcher_app_uri(Some(" app.noura.Noura ")),
+            "application://app.noura.Noura.desktop"
+        );
     }
 }

@@ -121,6 +121,15 @@ pub fn builder(position: Option<Pos2>) -> ViewportBuilder {
     builder_with_size(position, None)
 }
 
+/// The Flatpak application ID, when running inside a Flatpak sandbox.
+#[cfg(any(target_os = "linux", test))]
+fn flatpak_app_id(env_val: Option<&str>) -> Option<String> {
+    env_val
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
 /// A window's frame: its title, size and, for a new window, its place.
 pub fn builder_with_size(position: Option<Pos2>, size: Option<Vec2>) -> ViewportBuilder {
     let size = window_size(size);
@@ -138,7 +147,13 @@ pub fn builder_with_size(position: Option<Pos2>, size: Option<Vec2>) -> Viewport
     // On Linux the window has no frame: Noura's title bar row carries the
     // window's buttons, as GNOME's own apps' header bars do.
     #[cfg(target_os = "linux")]
-    let builder = builder.with_decorations(false);
+    let builder = {
+        let builder = builder.with_decorations(false);
+        match flatpak_app_id(std::env::var("FLATPAK_ID").ok().as_deref()) {
+            Some(id) => builder.with_app_id(id),
+            None => builder,
+        }
+    };
     match position {
         Some(position) => builder.with_position(position),
         None => builder,
@@ -2188,5 +2203,16 @@ mod tests {
         if cfg!(target_os = "macos") {
             assert_eq!(*icon(), egui::IconData::default());
         }
+    }
+
+    #[test]
+    fn flatpak_app_id_trims_and_skips_empty_values() {
+        assert_eq!(flatpak_app_id(None), None);
+        assert_eq!(flatpak_app_id(Some("")), None);
+        assert_eq!(flatpak_app_id(Some("   ")), None);
+        assert_eq!(
+            flatpak_app_id(Some(" app.noura.Noura ")),
+            Some("app.noura.Noura".to_owned())
+        );
     }
 }
