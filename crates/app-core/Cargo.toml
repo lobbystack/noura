@@ -16,9 +16,9 @@ parakeet-tests = ["speech/transcribe"]
 
 [dependencies]
 # Text mode: each note's document, its verdicts and its writers' allowances.
-collab-sandbox = { version = "0.6.0", path = "../collab-sandbox" }
+collab-sandbox = { version = "0.6.1", path = "../collab-sandbox" }
 # The editor's side of a text-mode note's document.
-editor-core = { version = "0.6.0", path = "../editor-core" }
+editor-core = { version = "0.6.1", path = "../editor-core" }
 # Finds the workspace's names in log lines for Copy diagnostics.
 aho-corasick.workspace = true
 atomic-write-file.workspace = true
@@ -33,20 +33,20 @@ hayro.workspace = true
 # computer's clock in its time zone for the Inbox's greeting.
 jiff.workspace = true
 jsonschema.workspace = true
-local-core = { version = "0.6.0", path = "../local-core" }
+local-core = { version = "0.6.1", path = "../local-core" }
 # Speech for plugins. The transcribe.cpp engine comes with the desktop app,
 # so app-core's own builds compile no C++.
-speech = { version = "0.6.0", path = "../speech", default-features = false, features = ["download"] }
+speech = { version = "0.6.1", path = "../speech", default-features = false, features = ["download"] }
 parking_lot.workspace = true
 # tus `Upload-Metadata` values for blob uploads (sync-v2.md §21).
 base64.workspace = true
 nucleo-matcher.workspace = true
-plugin-host = { version = "0.6.0", path = "../plugin-host" }
+plugin-host = { version = "0.6.1", path = "../plugin-host" }
 # The sync service's HTTP client for the v2 API.
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sync-key-envelope = { version = "0.6.0", path = "../sync-key-envelope" }
+sync-key-envelope = { version = "0.6.1", path = "../sync-key-envelope" }
 sync-protocol = { version = "0.2.0", path = "../sync-protocol", features = ["plugin-settings", "leases"] }
 # The locale calendar grids name months, weekdays and times in.
 sys-locale.workspace = true
@@ -70,7 +70,7 @@ unicode-normalization.workspace = true
 uuid.workspace = true
 # The workspace format's date and date-time rules, which plugin input
 # values follow.
-workspace-format = { version = "0.6.0", path = "../workspace-format" }
+workspace-format = { version = "0.6.1", path = "../workspace-format" }
 # Wipes a PDF's password from memory once the PDF opens or refuses it.
 zeroize.workspace = true
 # Reads embedded thumbnails and first-page text from Office/ODF archives.
@@ -79,7 +79,7 @@ zip.workspace = true
 # Runs an Orb's commands in the sandbox, with the stage and toolchains
 # (ADR 0011). Phones run no commands.
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
-orb-runtime = { version = "0.6.0", path = "../orb-runtime" }
+orb-runtime = { version = "0.6.1", path = "../orb-runtime" }
 
 # The trusted roots commands read on macOS, where the sandbox keeps them
 # from the system's trust service, plus QuickLook thumbnails for the Files
@@ -98,7 +98,7 @@ axum = { workspace = true, features = ["ws"] }
 # The fake AI provider streams what each test tells it to.
 futures.workspace = true
 # The tests record which folders each change syncs.
-local-core = { version = "0.6.0", path = "../local-core", features = ["durability-probe"] }
+local-core = { version = "0.6.1", path = "../local-core", features = ["durability-probe"] }
 # Search treats arbitrary typed text as plain words.
 proptest.workspace = true
 # The tests stop the index from accepting writes.
@@ -107,12 +107,12 @@ sqlx = { workspace = true, features = ["postgres"] }
 serde_yaml_ng.workspace = true
 # The sync tests run the real server in-process, on SQLite and on a
 # throwaway PostgreSQL cluster.
-sync-server = { version = "0.6.0", path = "../sync-server" }
-sync-store = { version = "0.6.0", path = "../sync-store", features = ["conformance"] }
-sync-store-postgres = { version = "0.6.0", path = "../sync-store-postgres", features = ["testing"] }
-sync-store-sqlite = { version = "0.6.0", path = "../sync-store-sqlite" }
+sync-server = { version = "0.6.1", path = "../sync-server" }
+sync-store = { version = "0.6.1", path = "../sync-store", features = ["conformance"] }
+sync-store-postgres = { version = "0.6.1", path = "../sync-store-postgres", features = ["testing"] }
+sync-store-sqlite = { version = "0.6.1", path = "../sync-store-sqlite" }
 # Fake sandboxes and the probe, for the command tests.
-orb-runtime = { version = "0.6.0", path = "../orb-runtime" }
+orb-runtime = { version = "0.6.1", path = "../orb-runtime" }
 tempfile.workspace = true
 tokio.workspace = true
 tokio-tungstenite = { workspace = true, features = ["connect"] }
