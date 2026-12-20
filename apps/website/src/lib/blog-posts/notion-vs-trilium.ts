@@ -148,23 +148,12 @@ export const post: Record<Locale, BlogPost> = {
 					'Looking closely at both options explains why people bounce back and forth between them. Notion gives you calm daily views for notes, tasks, projects, and schedules, then puts your entire knowledge base inside a closed cloud database with per-seat billing. TriliumNext gives you open-source self-hosting and zero subscription fees, then asks you to live inside a single SQLite file, tolerate a dated utilitarian UI, and maintain JavaScript scripts just to keep a to-do list.',
 					'Neither tool lets you keep plain Markdown files in a normal folder while still giving you a calm native desktop workspace for everyday tasks, projects, calendar, and AI.',
 				],
-				example: {
-					beforeTitle: 'What you give up with each choice',
-					beforeCode: [
-						'Notion:',
-						'  + Polished tasks, boards, and zero-ops setup',
-						'  - Vendor holds keys, cloud AI over notes, $10-$20/seat/mo, messy exports',
-						'',
-						'TriliumNext:',
-						'  + AGPL-3.0 self-hosted Docker sync and deep tree cloning',
-						'  - Locked in document.db SQLite, JS hacks for tasks, dated UI, no iOS app',
-					].join('\n'),
-					afterTitle: 'What Noura puts in one local folder',
-					afterPoints: [
-						'Plain Markdown files on disk with a disposable SQLite search cache you can delete and rebuild anytime.',
-						'Calm native Rust + egui desktop app with built-in Tasks, Projects, Calendar, Dictation, and Meeting Transcription.',
-						'MIT open-source client and official E2EE sync server, plus hosted plans priced per account instead of per seat.',
-					],
+				diagram: {
+					src: '/blog/diagrams/notion-vs-trilium-gap-en.webp',
+					alt: 'Three-column comparison of trade-offs across Notion, TriliumNext, and Noura',
+					caption: 'Notion trades ownership for convenience, TriliumNext trades ergonomics and file portability for self-hosting, and Noura keeps plain files with built-in workflows.',
+					width: 1840,
+					height: 820,
 				},
 			},
 			{
@@ -427,23 +416,12 @@ export const post: Record<Locale, BlogPost> = {
 					'En regardant les deux produits de près, on comprend vite pourquoi tant d’utilisateurs oscillent entre les deux. Notion offre des vues quotidiennes agréables pour les notes, les tâches, les projets et l’agenda, mais enferme toute votre mémoire dans une base infonuagique fermée facturée par siège. TriliumNext offre l’auto-hébergement libre à 0 $ de licence, mais vous enferme dans un seul fichier SQLite, impose une interface utilitaire vieillissante et demande des scripts JavaScript pour suivre des tâches.',
 					'Aucun des deux ne laisse vos données dans un dossier de fichiers Markdown ordinaires tout en offrant une application de bureau calme pour les tâches, les projets, le calendrier et l’IA.',
 				],
-				example: {
-					beforeTitle: 'Ce que vous cédez avec chaque choix',
-					beforeCode: [
-						'Notion :',
-						'  + Tâches, tableaux et mise en route immédiate',
-						'  - Clés chez l’éditeur, IA dans le nuage, 10 à 20 $/siège/mois, exports fragiles',
-						'',
-						'TriliumNext :',
-						'  + Synchro Docker libre AGPL-3.0 et clonage dans l’arbre',
-						'  - Tout dans document.db (SQLite), bricolage JS pour les tâches, UI datée, pas d’app iOS',
-					].join('\n'),
-					afterTitle: 'Ce que Noura réunit dans un seul dossier local',
-					afterPoints: [
-						'Fichiers Markdown ordinaires sur disque, avec un index SQLite jetable reconstructible à tout moment.',
-						'Application de bureau native en Rust et egui, calme et rapide, avec Tâches, Projets, Calendrier, Dictée et Transcription inclus.',
-						'Client et serveur de synchronisation chiffrée de bout en bout libres sous licence MIT, ou forfaits hébergés facturés par compte.',
-					],
+				diagram: {
+					src: '/blog/diagrams/notion-vs-trilium-gap-fr.webp',
+					alt: 'Comparatif en trois colonnes des compromis entre Notion, TriliumNext et Noura',
+					caption: 'Notion cède la maîtrise des données pour le confort, TriliumNext cède l’ergonomie et les fichiers simples, et Noura réunit les deux en local.',
+					width: 1840,
+					height: 820,
 				},
 			},
 			{

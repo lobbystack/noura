@@ -33,23 +33,12 @@ export const post: Record<Locale, BlogPost> = {
 					'Trilium Notes takes the database route. In June 2025, original creator @zadam transferred the zadam/trilium repository to TriliumNext/Trilium, which is now the active official continuation under AGPL-3.0. Every note, revision, attribute, relation, and attachment in TriliumNext lives inside one SQLite file named document.db.',
 					'Putting everything in SQLite lets TriliumNext build features that plain folders struggle with, such as placing the exact same note in three places in your tree without duplicating it or running custom queries over promoted attributes. The trade-off hits as soon as you want to use external tools: you cannot grep your notes directly from a shell, edit them in another text editor, or review clean Git diffs without exporting first.',
 				],
-				example: {
-					beforeTitle: 'Where your notes live on disk',
-					beforeCode: [
-						'Obsidian vault:',
-						'  vault/projects/q1-roadmap.md   (plain Markdown, git-diffable)',
-						'  vault/daily/2026-12-20.md',
-						'',
-						'TriliumNext data directory:',
-						'  trilium-data/document.db       (single SQLite database)',
-						'  trilium-data/backup/           (scheduled DB snapshots)',
-					].join('\n'),
-					afterTitle: 'What that choice changes day to day',
-					afterPoints: [
-						'Obsidian lets any editor, script, backup tool, or local coding agent read and edit your files directly.',
-						'TriliumNext supports note cloning, subtree hoisting, and attribute inheritance inside its own tree without duplicating text.',
-						'TriliumNext requires Markdown or HTML export before external tools can read individual notes.',
-					],
+				diagram: {
+					src: '/blog/diagrams/obsidian-vs-trilium-storage-en.webp',
+					alt: 'Comparison of an Obsidian vault storing plain Markdown files versus TriliumNext storing all notes in a single document.db SQLite database',
+					caption: 'Obsidian writes readable Markdown files to disk. TriliumNext stores every note inside document.db and keeps scheduled snapshots under backup/.',
+					width: 1840,
+					height: 820,
 				},
 			},
 			{
@@ -313,23 +302,12 @@ export const post: Record<Locale, BlogPost> = {
 					'Trilium Notes fait le choix inverse. En juin 2025, son créateur @zadam a transféré le dépôt zadam/trilium vers TriliumNext/Trilium, qui porte désormais le développement officiel sous licence AGPL-3.0. Dans TriliumNext, chaque note, révision, attribut, relation et pièce jointe vit dans un seul fichier SQLite appelé document.db.',
 					'Centraliser les données dans SQLite autorise des fonctions difficiles à reproduire dans de simples dossiers, comme afficher exactement la même note sous trois branches sans la dupliquer ou exécuter des requêtes sur des attributs promus. Le revers apparaît dès qu’un autre outil doit toucher vos notes : impossible d’utiliser grep depuis un terminal, d’éditer un fichier dans un autre éditeur ou de lire un diff Git propre sans passer par une exportation.',
 				],
-				example: {
-					beforeTitle: 'Comment vos notes sont stockées sur disque',
-					beforeCode: [
-						'Coffre Obsidian :',
-						'  coffre/projets/feuille-de-route.md  (Markdown brut, suivi Git)',
-						'  coffre/journal/2026-12-20.md',
-						'',
-						'Dossier de données TriliumNext :',
-						'  trilium-data/document.db            (base SQLite unique)',
-						'  trilium-data/backup/                (sauvegardes de la base)',
-					].join('\n'),
-					afterTitle: 'Ce que cela change au quotidien',
-					afterPoints: [
-						'Obsidian laisse n’importe quel éditeur, script, outil de sauvegarde ou agent local lire et modifier directement vos fichiers.',
-						'TriliumNext gère le clonage de notes, le hissage de sous-arbres et l’héritage d’attributs dans son arbre interne sans copier le texte.',
-						'TriliumNext impose une exportation Markdown ou HTML avant qu’un outil externe puisse lire vos notes séparément.',
-					],
+				diagram: {
+					src: '/blog/diagrams/obsidian-vs-trilium-storage-fr.webp',
+					alt: 'Comparatif entre un coffre Obsidian en fichiers Markdown bruts et le dossier TriliumNext utilisant une base SQLite unique document.db',
+					caption: 'Obsidian écrit des fichiers Markdown lisibles sur disque. TriliumNext regroupe toutes vos notes dans document.db avec des sauvegardes dans backup/.',
+					width: 1840,
+					height: 820,
 				},
 			},
 			{

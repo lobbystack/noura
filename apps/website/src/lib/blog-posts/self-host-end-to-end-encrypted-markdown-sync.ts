@@ -93,24 +93,12 @@ export const post: Record<Locale, BlogPost> = {
 					'If you deploy with Dokploy, the repository ships .dokploy/docker-compose.sync-v2.yml with no hardcoded secrets or hostnames. It leaves port 8080 unexposed so Traefik connects over the internal network, sets NOURA_TRUSTED_PROXY_HEADER to x-real-ip for per-IP sign-in limits, raises ulimits nofile to 4096 above the 1,024 connection cap, and waits 40 seconds on shutdown. Set your environment variables in Dokploy and enable HTTPS on your domain.',
 					'If you prefer bare metal, compile sync-server directly with cargo build -p sync-server --release or use the x86_64-unknown-linux-musl static binary CI builds, paired with scripts/build-account-web.sh and NOURA_ACCOUNT_WEB_DIR. Unlike the container entrypoint, bare-metal runs require calling sync-server migrate before sync-server serve.',
 				],
-				example: {
-					beforeTitle: 'Build and run the Docker container',
-					beforeCode: [
-						'docker build -f crates/sync-server/Dockerfile -t noura-sync-server .',
-						'docker run -d --name noura-sync \\',
-						'  -v noura-data:/data -p 8080:8080 \\',
-						'  -e NOURA_PUBLIC_ORIGIN=https://sync.example.com \\',
-						'  -e NOURA_ALLOWED_EMAILS=you@example.com \\',
-						'  -e NOURA_SMTP_URL=smtp://user:your_smtp_password_here@mail.example.com \\',
-						'  noura-sync-server',
-					].join('\n'),
-					afterTitle: 'What the container image handles at startup',
-					afterPoints: [
-						'Runs as unprivileged user noura (UID 10001). On hosts that mount volumes as root, the entrypoint transfers /data ownership to noura and drops root privileges.',
-						'Runs sync-server migrate automatically before sync-server serve so an empty volume initializes on first boot.',
-						'Sets NOURA_ACCOUNT_WEB_DIR to /usr/share/noura/account-web so passkey sign-in and share viewing work immediately.',
-						'Configures a built-in health check running sync-server healthcheck every 10 seconds; allow at least 40 seconds stop grace time for the 30-second drain.',
-					],
+				diagram: {
+					src: '/blog/diagrams/docker-self-host-en.webp',
+					alt: 'Docker build and run commands for noura-sync-server alongside the four automatic startup steps: unprivileged UID 10001 user, migrations, account-web, and healthchecks',
+					caption: 'The container image drops root privileges after setting volume ownership, runs database migrations before serve, and exposes a built-in healthcheck every 10 seconds.',
+					width: 1840,
+					height: 860,
 				},
 			},
 			{
@@ -265,24 +253,12 @@ export const post: Record<Locale, BlogPost> = {
 					'Sur Dokploy, le dépôt inclut .dokploy/docker-compose.sync-v2.yml sans secret ni nom d’hôte codé en dur. Le port 8080 reste interne pour que Traefik s’y connecte, NOURA_TRUSTED_PROXY_HEADER vaut x-real-ip pour les limites de connexion par IP, ulimits nofile monte à 4096 au-delà du plafond de 1 024 connexions et le délai d’arrêt atteint 40 secondes. Renseignez vos variables dans Dokploy puis activez HTTPS sur votre domaine.',
 					'Sur serveur nu, compilez avec cargo build -p sync-server --release ou utilisez le binaire statique x86_64-unknown-linux-musl produit en CI, accompagné de scripts/build-account-web.sh et de NOURA_ACCOUNT_WEB_DIR. Hors conteneur, lancez sync-server migrate avant sync-server serve.',
 				],
-				example: {
-					beforeTitle: 'Construire et lancer le conteneur Docker',
-					beforeCode: [
-						'docker build -f crates/sync-server/Dockerfile -t noura-sync-server .',
-						'docker run -d --name noura-sync \\',
-						'  -v noura-data:/data -p 8080:8080 \\',
-						'  -e NOURA_PUBLIC_ORIGIN=https://sync.example.com \\',
-						'  -e NOURA_ALLOWED_EMAILS=you@example.com \\',
-						'  -e NOURA_SMTP_URL=smtp://user:your_smtp_password_here@mail.example.com \\',
-						'  noura-sync-server',
-					].join('\n'),
-					afterTitle: 'Ce que l’image Docker gère au démarrage',
-					afterPoints: [
-						'S’exécute sous l’utilisateur sans privilège noura (UID 10001). Si l’hôte monte /data en root, le script cède la propriété à noura avant d’abandonner les privilèges.',
-						'Lance automatiquement sync-server migrate avant sync-server serve afin d’initialiser un volume vierge dès le premier démarrage.',
-						'Définit NOURA_ACCOUNT_WEB_DIR sur /usr/share/noura/account-web pour que les clés d’accès et le partage fonctionnent immédiatement.',
-						'Intègre un contrôle de santé exécutant sync-server healthcheck toutes les 10 secondes ; prévoyez 40 secondes d’arrêt pour laisser le drainage de 30 secondes se terminer.',
-					],
+				diagram: {
+					src: '/blog/diagrams/docker-self-host-fr.webp',
+					alt: 'Commandes Docker build et run pour noura-sync-server accompagnées des quatre étapes automatiques au démarrage : utilisateur noura, migrations, account-web et sonde de santé',
+					caption: 'L’image cède la propriété du volume puis quitte root, lance les migrations avant serve et intègre une sonde de santé toutes les 10 secondes.',
+					width: 1840,
+					height: 860,
 				},
 			},
 			{

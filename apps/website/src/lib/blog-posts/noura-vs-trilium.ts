@@ -33,20 +33,12 @@ export const post: Record<Locale, BlogPost> = {
 					'Those graph features rely on keeping every note, HTML body, relation, and attachment inside one SQLite file called document.db. That choice makes cloning a note under three parent folders easy inside TriliumNext, while cutting the same notes off from the rest of your computer. You cannot edit live notes in VS Code or Neovim, track changes line by line in Git, or let another local tool read the folder directly. Exporting creates a one-time snapshot you have to re-export after later edits.',
 					'In Noura, every note, task, project brief, calendar entry, transcript, and AI conversation lives as an ordinary Markdown file inside one folder on your disk. Unchanged files remain byte-for-byte identical when opened and closed, and stable object IDs stay intact when you move or rename a file in Noura or in Finder. Noura keeps a local SQLite search index strictly outside the workspace as a disposable cache: delete it and Noura rebuilds the exact same state from your files.',
 				],
-				example: {
-					beforeTitle: 'How TriliumNext stores data and task workflows',
-					beforeCode: [
-						'Storage:   ~/.local/share/trilium-data/document.db (SQLite + HTML)',
-						'Edits:     Inside TriliumNext desktop or web UI only',
-						'Tasks:     Custom note template + promoted attributes (#dueDate)',
-						'Queries:   JavaScript backend/frontend script attached to a note',
-					].join('\n'),
-					afterTitle: 'How Noura structures the same workspace',
-					afterPoints: [
-						'Every note, task, project, and transcript sits as plain Markdown in one ordinary folder.',
-						'SQLite index.sqlite sits outside the folder as a rebuildable cache that regenerates from disk.',
-						'Tasks, Projects, Calendar, and Transcription run as built-in WebAssembly plugins with zero scripting.',
-					],
+				diagram: {
+					src: '/blog/diagrams/noura-vs-trilium-storage-en.webp',
+					alt: 'Comparison of TriliumNext storing HTML notes and scripts in document.db versus Noura storing plain Markdown with an external rebuildable index.sqlite cache',
+					caption: 'TriliumNext centers on document.db and custom JS scripts. Noura stores ordinary Markdown in your folder and keeps index.sqlite outside as a disposable cache.',
+					width: 1840,
+					height: 820,
 				},
 				figure: {
 					src: '/screens/files.webp',
@@ -281,20 +273,12 @@ export const post: Record<Locale, BlogPost> = {
 					'Cette souplesse repose sur un choix précis : toutes les notes HTML, les relations et les pièces jointes vivent dans une seule base SQLite appelée document.db. Cloner une note dans trois branches devient simple dans TriliumNext, mais vos textes restent coupés du reste de votre ordinateur. Impossible de modifier une note en direct dans VS Code ou Neovim, de suivre vos changements ligne par ligne dans Git ou de laisser un autre outil local lire le dossier. L’export crée une copie ponctuelle qu’il faut refaire après chaque modification.',
 					'Dans Noura, chaque note, tâche, fiche de projet, entrée de calendrier, transcription et conversation IA vit en fichier Markdown ordinaire dans un seul dossier sur votre disque. Les fichiers inchangés restent identiques octet pour octet à l’ouverture et à la fermeture, et des identifiants stables survivent aux déplacements et renommages. Noura maintient bien un index SQLite pour la recherche, mais en dehors de l’espace de travail comme simple cache jetable : supprimez-le et l’application reconstruit exactement le même état depuis vos fichiers.',
 				],
-				example: {
-					beforeTitle: 'Stockage et suivi de tâches dans TriliumNext',
-					beforeCode: [
-						'Stockage : ~/.local/share/trilium-data/document.db (SQLite + HTML)',
-						'Édition :  Uniquement via l’app ou l’interface web TriliumNext',
-						'Tâches :   Modèle de note + attributs promus (#dueDate)',
-						'Vues :     Script JavaScript attaché à une note',
-					].join('\n'),
-					afterTitle: 'Le même espace de travail dans Noura',
-					afterPoints: [
-						'Chaque note, tâche, projet et transcription reste un fichier Markdown lisible dans un dossier.',
-						'L’index index.sqlite reste hors du dossier comme simple cache reconstruit depuis vos fichiers.',
-						'Tâches, Projets, Calendrier et Transcription fonctionnent d’emblée en extensions WebAssembly sans coder.',
-					],
+				diagram: {
+					src: '/blog/diagrams/noura-vs-trilium-storage-fr.webp',
+					alt: 'Comparatif entre le stockage SQLite HTML de TriliumNext et le dossier Markdown de Noura accompagné de son cache index.sqlite externe',
+					caption: 'TriliumNext repose sur document.db et des scripts JavaScript. Noura range vos données en Markdown dans un dossier et garde index.sqlite dehors comme cache jetable.',
+					width: 1840,
+					height: 820,
 				},
 				figure: {
 					src: '/screens/files.webp',

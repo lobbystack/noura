@@ -33,22 +33,12 @@ export const post: Record<Locale, BlogPost> = {
 					'Moving the canonical store into SQLite unlocks typed properties, tags-as-classes, and faster structured queries inside Logseq. It also breaks the plain-file guarantees many people came for. Syncing a live binary SQLite file over Syncthing, Git, or iCloud risks lock conflicts and database corruption, and plenty of users do not want years of notes trapped inside one binary file. Logseq added Markdown Mirror to project database graphs back to disk, yet Markdown Mirror runs as a one-way export: external edits get overwritten by the database, and large graphs hit lag and CPU spikes while mirroring. Legacy Markdown plugins broke during the DB rewrite too, wearing down users who had already sat through years of beta releases.',
 					'Noura takes the opposite rule. Every note, task, project, calendar item, meeting transcript, and AI chat lives as an ordinary Markdown or workspace file inside one folder on your computer. Noura still uses SQLite locally (index.sqlite) for instant full-text search and filtered views, and treats that file purely as a disposable cache outside your canonical state. Delete index.sqlite at any time and Noura rebuilds the exact same workspace from disk. Unchanged files remain byte-for-byte identical, and external edits from Git, Syncthing, or another editor reconcile cleanly through BLAKE3 revision checks.',
 				],
-				example: {
-					beforeTitle: 'Logseq 2.0 DB with Markdown Mirror',
-					beforeCode: [
-						'Canonical store: graph.sqlite (single binary DB)',
-						'Syncthing / Git / iCloud: unsafe on live SQLite files',
-						'Markdown Mirror: one-way projection to mirror/markdown/',
-						'Edit a mirrored .md file in VS Code:',
-						'  -> Logseq DB overwrites your external edit',
-						'Legacy Markdown plugins: broken in DB mode',
-					].join('\n'),
-					afterTitle: 'Noura plain folder with disposable index',
-					afterPoints: [
-						'Canonical store is plain Markdown and ordinary files inside one folder you own.',
-						'Delete index.sqlite anytime and Noura rebuilds the same workspace from disk.',
-						'Edit any note in VS Code, Neovim, or Git without losing changes; revision checks protect concurrent writes.',
-					],
+				diagram: {
+					src: '/blog/diagrams/noura-vs-logseq-sqlite-shift-en.webp',
+					alt: 'Flow comparison between Logseq 2.0 DB mode with a one-way Markdown Mirror versus Noura with canonical Markdown files and a disposable index.sqlite cache',
+					caption: 'In Logseq 2.0 DB mode, graph.sqlite owns the data and overwrites edits to the Markdown Mirror. In Noura, disk files win and index.sqlite only caches search.',
+					width: 1840,
+					height: 860,
 				},
 				figure: {
 					src: '/screens/files.webp',
@@ -280,22 +270,12 @@ export const post: Record<Locale, BlogPost> = {
 					'Placer la source de vérité dans SQLite permet des propriétés typées, des étiquettes utilisées comme classes et des requêtes structurées rapides. En contrepartie, cela rompt le contrat des fichiers simples. Synchroniser un fichier SQLite actif avec Syncthing, Git ou iCloud expose aux conflits de verrous et à la corruption d’un fichier unique, et beaucoup d’utilisateurs refusent d’enfermer des années de notes dans une seule base binaire. Logseq a ajouté Markdown Mirror pour projeter le graphe sur disque, mais cette projection reste à sens unique : toute modification externe est écrasée par la base, et les gros graphes subissent des latences et des pics CPU. Les anciens modules Markdown ont aussi cassé lors du passage au mode DB, après des années de versions bêta.',
 					'Noura suit la règle inverse. Chaque note, tâche, projet, entrée de calendrier, transcription de réunion et conversation IA réside comme fichier Markdown ou fichier ordinaire dans un seul dossier sur votre poste. Noura emploie aussi SQLite localement (index.sqlite) pour la recherche plein texte et les vues filtrées, mais cet index demeure un cache jetable hors de vos fichiers canoniques. Supprimez index.sqlite à tout moment : Noura reconstruit exactement le même espace à partir du disque. Les notes inchangées restent identiques octet pour octet, et les modifications externes via Git, Syncthing ou un autre éditeur se réconcilient proprement grâce aux contrôles de révision BLAKE3.',
 				],
-				example: {
-					beforeTitle: 'Logseq 2.0 DB avec Markdown Mirror',
-					beforeCode: [
-						'Source canonique : graph.sqlite (base binaire unique)',
-						'Syncthing / Git / iCloud : risqués sur un fichier SQLite actif',
-						'Markdown Mirror : export à sens unique vers mirror/markdown/',
-						'Modifier un .md miroir dans VS Code :',
-						'  -> Logseq DB écrase votre modification externe',
-						'Anciennes extensions Markdown : cassées en mode DB',
-					].join('\n'),
-					afterTitle: 'Dossier simple Noura avec index jetable',
-					afterPoints: [
-						'La source canonique reste un dossier ordinaire de fichiers Markdown qui vous appartient.',
-						'Supprimez index.sqlite quand vous voulez : Noura reconstruit l’espace depuis le disque.',
-						'Éditez vos notes dans VS Code, Neovim ou Git sans écrasement silencieux grâce aux contrôles de révision.',
-					],
+				diagram: {
+					src: '/blog/diagrams/noura-vs-logseq-sqlite-shift-fr.webp',
+					alt: 'Comparatif de flux entre le mode Logseq 2.0 DB avec miroir à sens unique et Noura avec fichiers Markdown canoniques et index jetable',
+					caption: 'En mode DB de Logseq 2.0, graph.sqlite prime et écrase les modifications du miroir. Dans Noura, le disque fait foi et index.sqlite reste un simple cache.',
+					width: 1840,
+					height: 860,
 				},
 				figure: {
 					src: '/screens/files.webp',
