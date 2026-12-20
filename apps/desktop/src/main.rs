@@ -18,7 +18,7 @@
 mod badge;
 mod dock;
 mod file_drag;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 mod graphics;
 mod instance;
 mod licenses;
@@ -321,6 +321,8 @@ fn run_app(smoke: Option<String>, shortcut: Option<String>) -> eframe::Result {
         renderer: eframe::Renderer::Wgpu,
         #[cfg(target_os = "windows")]
         wgpu_options: graphics::configuration(eframe::wgpu::Backends::from_env()),
+        #[cfg(target_os = "macos")]
+        wgpu_options: graphics::wgpu_options(),
         viewport: windows::builder(None),
         event_loop_builder: Some(Box::new(configure_event_loop)),
         ..Default::default()

@@ -274,10 +274,9 @@ impl App {
         commands
     }
 
-    /// Actions for the sidebar's New menu: kernel Note first when a workspace
-    /// is open, followed by every enabled plugin's palette `new-*` command
-    /// ordered by rail page order (then remaining plugins without a rail page).
-    pub fn create_actions(&self) -> Vec<CreateAction> {
+    /// Every available action for the sidebar's New menu, ordered by page
+    /// order (including hidden actions), for Settings.
+    pub fn all_create_actions(&self) -> Vec<CreateAction> {
         if !self.has_workspace() {
             return Vec::new();
         }
@@ -287,8 +286,7 @@ impl App {
             icon: CreateIcon::Note,
         }];
         let rail_plugins: Vec<String> = self
-            .rail
-            .ordered()
+            .all_pages()
             .into_iter()
             .filter_map(|page| split_page_id(&page.id).map(|(plugin, _)| plugin.to_owned()))
             .collect();
@@ -319,6 +317,50 @@ impl App {
         plugin_actions.sort_by_key(|(rank, _)| *rank);
         actions.extend(plugin_actions.into_iter().map(|(_, action)| action));
         actions
+    }
+
+    /// Actions shown in the sidebar's New menu. Falls back to every available
+    /// action if all of them were hidden so the menu is never empty.
+    pub fn create_actions(&self) -> Vec<CreateAction> {
+        let all = self.all_create_actions();
+        let visible: Vec<CreateAction> = all
+            .iter()
+            .filter(|action| self.is_create_action_visible(&action.command_id))
+            .cloned()
+            .collect();
+        if visible.is_empty() { all } else { visible }
+    }
+
+    /// Whether `command_id` is enabled in the sidebar's New menu.
+    pub fn is_create_action_visible(&self, command_id: &str) -> bool {
+        !self.hidden_new_actions.iter().any(|id| id == command_id)
+    }
+
+    /// Show or hide `command_id` in the sidebar's New menu. Keeps at least
+    /// one visible action so the menu always remains usable.
+    pub fn set_create_action_visible(&mut self, command_id: &str, visible: bool) {
+        let changed = if visible {
+            let before = self.hidden_new_actions.len();
+            self.hidden_new_actions.retain(|id| id != command_id);
+            self.hidden_new_actions.len() != before
+        } else if self.hidden_new_actions.iter().any(|id| id == command_id) {
+            false
+        } else {
+            let visible_count = self
+                .all_create_actions()
+                .into_iter()
+                .filter(|action| self.is_create_action_visible(&action.command_id))
+                .count();
+            if visible_count <= 1 {
+                return;
+            }
+            self.hidden_new_actions.push(command_id.to_owned());
+            true
+        };
+        if changed {
+            self.listeners.emit(Change::Commands);
+            self.sync_workspace_ui();
+        }
     }
 
     /// Add a command that does `run`. Fails when another command has its

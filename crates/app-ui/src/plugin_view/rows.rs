@@ -25,16 +25,18 @@ use app_core::{
     PluginMove, SortOrder, Target, ViewKind, ViewNode,
 };
 use egui::{
-    Align2, Color32, Event, EventFilter, FontId, Id, Key, Modifiers, Pos2, Rect, Response, Sense,
-    Shape, Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText,
+    Align2, Color32, CursorIcon, Event, EventFilter, FontId, Id, Key, LayerId, Modifiers, Order,
+    PointerButton, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextWrapMode, Theme, Ui,
+    UiBuilder, WidgetInfo, WidgetText,
     accesskit::{Action, HasPopup, Role, SortDirection},
     pos2, vec2,
 };
 
-use super::{Kit, drag, menu};
+use super::{Kit, menu};
 use crate::common::{NodeBounds, mix};
 use crate::theme::{
-    BODY_SIZE, HAIRLINE, ICON_SMALL, Palette, SPACE_16, SUPPORTING_SIZE, control_sm_radius,
+    BODY_SIZE, HAIRLINE, ICON_SMALL, Palette, SPACE_16, SUPPORTING_SIZE, anim_time,
+    control_sm_radius, surface_shadow,
 };
 
 /// The height of a row and of a table's header.
@@ -318,6 +320,54 @@ struct OpenMenu {
     /// below its row.
     at: Option<Pos2>,
     focus_first: bool,
+}
+
+/// Live drag state stored in egui memory while reordering a list, matching
+/// the rail's in-place drag interaction.
+#[derive(Clone, Debug, Default)]
+struct ListDrag {
+    item_id: String,
+    label: String,
+    from: usize,
+    target: usize,
+    pointer_offset_y: f32,
+    current_y: f32,
+}
+
+fn list_drag_id(list_id: Id) -> Id {
+    list_id.with("list-drag")
+}
+
+fn reorder_offset_id(row_id: Id) -> Id {
+    row_id.with("reorder-offset")
+}
+
+fn reorder_offset(index: usize, from: usize, target: usize, pitch: f32) -> f32 {
+    if from < target && index > from && index <= target {
+        -pitch
+    } else if target < from && index >= target && index < from {
+        pitch
+    } else {
+        0.0
+    }
+}
+
+fn target_index(current_center_y: f32, first_center_y: f32, pitch: f32, count: usize) -> usize {
+    let max_index = count.saturating_sub(1) as f32;
+    ((current_center_y - first_center_y) / pitch)
+        .round()
+        .clamp(0.0, max_index) as usize
+}
+
+fn set_visual_bounds(ctx: &egui::Context, id: Id, rect: Rect) {
+    ctx.accesskit_node_builder(id, |node| {
+        node.set_bounds(egui::accesskit::Rect {
+            x0: rect.min.x.into(),
+            y0: rect.min.y.into(),
+            x1: rect.max.x.into(),
+            y1: rect.max.y.into(),
+        });
+    });
 }
 
 /// A list's label, whether you can drag its items, the item the plugin
@@ -653,16 +703,27 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
     let selected_index = state.selected.as_ref().map(|(_, index)| *index);
 
     let palette = Palette::of(ui.ctx());
-    let dragging = reorder.then(|| drag::dragging(ui, list_id)).flatten();
+    let sidebar = matches!(kit.place, super::Place::Sidebar(_));
     let selected_id = state.selected.as_ref().map(|(id, _)| id.clone());
-    let mut drawn = Vec::with_capacity(indices.len());
-    let mut clicked = None;
-    let mut double_clicked = None;
-    let mut right_clicked = None;
-    let mut more_clicked = None;
-    let mut gained = None;
-    let mut chosen = None;
-    let mut menu_closed = false;
+    let drag_id = list_drag_id(list_id);
+    let mut active_drag = if reorder {
+        if let Source::Nodes(nodes) = source {
+            ui.ctx()
+                .data(|data| data.get_temp::<ListDrag>(drag_id))
+                .and_then(|mut active| {
+                    active.from = nodes.iter().position(|node| node.id == active.item_id)?;
+                    Some(active)
+                })
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    // Pass 1: allocate interactions and collect responses for all drawn rows.
+    let mut interacted: Vec<(usize, &Row, Id, Rect, Response, bool)> =
+        Vec::with_capacity(rows_by_index.len());
     for (index, row) in &rows_by_index {
         let index = *index;
         let id = row_id(&row.id);
@@ -681,9 +742,6 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
         }
         let response = ui.interact(rect, id, sense);
         kit.anchor(&row.id, rect, false);
-        if reorder {
-            drag::start(&response, list_id, &row.id, &row.label);
-        }
         let spoken = row.spoken();
         response.widget_info(|| WidgetInfo::labeled(role, true, spoken.as_str()));
         let detail = row.detail.clone();
@@ -700,75 +758,244 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
                 node.set_has_popup(HasPopup::Menu);
             }
         });
-        if let Some(columns) = columns {
-            cells(ui, rect, id, row, columns, &palette);
-        }
-        // The background goes first, so the checkbox and a name field show
-        // on a selected or hovered row.
-        let lifted = dragging
-            .as_ref()
-            .is_some_and(|dragged| dragged.item == row.id);
-        let sidebar = matches!(kit.place, super::Place::Sidebar(_));
-        paint_row(
-            ui,
-            rect,
-            &response,
-            row,
-            (is_selected, sidebar, lifted),
-            columns.is_some(),
-            &palette,
-        );
-        if let Some(checked) = row.checked {
-            let flip = Some(index) == toggle;
-            if checkbox(ui, rect, id, row, checked, &palette) || flip {
-                kit.events.push(PluginEvent::Checked(PluginCheck {
-                    node: list.id.clone(),
-                    item: row.id.clone(),
-                    checked: !checked,
-                }));
+        interacted.push((index, row, id, rect, response, is_selected));
+    }
+
+    // Start, update, cancel, or commit an in-place reorder drag.
+    if active_drag.is_none() && reorder && count > 1 {
+        for (index, row, _, rect, response, _) in &interacted {
+            if response.drag_started_by(PointerButton::Primary) {
+                let origin = ui.input(|input| {
+                    input
+                        .pointer
+                        .press_origin()
+                        .or_else(|| input.pointer.interact_pos())
+                        .or_else(|| input.pointer.latest_pos())
+                });
+                let pointer_offset_y = origin.map_or(ROW_HEIGHT * 0.5, |pos| pos.y - rect.min.y);
+                active_drag = Some(ListDrag {
+                    item_id: row.id.clone(),
+                    label: row.label.clone(),
+                    from: *index,
+                    target: *index,
+                    pointer_offset_y,
+                    current_y: rect.min.y,
+                });
+                break;
             }
         }
-        match (&row.avatar, row.color, row.checked) {
-            (Some(avatar), _, None) => {
-                if ui.is_rect_visible(rect) {
-                    super::avatar::paint(
-                        ui,
-                        pos2(rect.left() + 17.0, rect.center().y),
-                        super::avatar::SMALL,
-                        avatar,
-                        Some(&row.label),
-                    );
+    }
+
+    let mut committed_drag: Option<ListDrag> = None;
+    if let Some(mut active) = active_drag.take() {
+        let escaped = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+        if !escaped {
+            let pointer = ui.input(|input| {
+                input
+                    .pointer
+                    .interact_pos()
+                    .or_else(|| input.pointer.latest_pos())
+            });
+            let min_y = area.top();
+            let max_y = area.top() + count.saturating_sub(1) as f32 * ROW_HEIGHT;
+            let first_center_y = area.top() + ROW_HEIGHT * 0.5;
+            if let Some(pointer) = pointer {
+                active.current_y = (pointer.y - active.pointer_offset_y).clamp(min_y, max_y);
+                active.target = target_index(
+                    active.current_y + ROW_HEIGHT * 0.5,
+                    first_center_y,
+                    ROW_HEIGHT,
+                    count,
+                );
+            }
+            let released =
+                ui.input(|input| input.pointer.primary_released() || !input.pointer.primary_down());
+            if released {
+                if active.target != active.from {
+                    kit.events.push(PluginEvent::Moved(PluginMove {
+                        node: list.id.clone(),
+                        item: active.item_id.clone(),
+                        to: list.id.clone(),
+                        position: to_u32(active.target),
+                    }));
+                    committed_drag = Some(active);
+                }
+            } else {
+                active_drag = Some(active);
+            }
+        }
+    }
+
+    if let Some(active) = &active_drag {
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(drag_id, active.clone()));
+        crate::escape::keep(ui.ctx(), ui.layer_id());
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+    } else if reorder {
+        ui.ctx()
+            .data_mut(|data| data.remove_temp::<ListDrag>(drag_id));
+    }
+
+    let time = anim_time(ui.ctx(), 0.14);
+
+    // Pass 2: paint rows with animated sibling shifts, handle inline controls
+    // and events, and save the dragged row to paint elevated on top.
+    let mut drawn = Vec::with_capacity(indices.len());
+    let mut clicked = None;
+    let mut double_clicked = None;
+    let mut right_clicked = None;
+    let mut more_clicked = None;
+    let mut gained = None;
+    let mut chosen = None;
+    let mut menu_closed = false;
+    let mut dragged_paint: Option<(&Row, Id, Response, bool, Rect)> = None;
+
+    for (index, row, id, rect, response, is_selected) in interacted {
+        let (paint_rect, skip_in_slot, interactive) = if let Some(active) = &active_drag {
+            if index == active.from {
+                ui.ctx()
+                    .animate_value_with_time(reorder_offset_id(id), 0.0, 0.0);
+                let dragged_rect = Rect::from_min_size(
+                    pos2(area.left(), active.current_y),
+                    vec2(area.width(), ROW_HEIGHT),
+                );
+                set_visual_bounds(ui.ctx(), id, dragged_rect);
+                dragged_paint = Some((row, id, response.clone(), is_selected, dragged_rect));
+                (dragged_rect, true, false)
+            } else {
+                let desired = reorder_offset(index, active.from, active.target, ROW_HEIGHT);
+                let offset = ui
+                    .ctx()
+                    .animate_value_with_time(reorder_offset_id(id), desired, time);
+                let shifted = rect.translate(vec2(0.0, offset));
+                if offset != 0.0 {
+                    set_visual_bounds(ui.ctx(), id, shifted);
+                }
+                (shifted, false, false)
+            }
+        } else if let Some(committed) = &committed_drag {
+            let shifted = if index == committed.from {
+                Rect::from_min_size(
+                    pos2(
+                        area.left(),
+                        area.top() + committed.target as f32 * ROW_HEIGHT,
+                    ),
+                    vec2(area.width(), ROW_HEIGHT),
+                )
+            } else {
+                let offset = reorder_offset(index, committed.from, committed.target, ROW_HEIGHT);
+                rect.translate(vec2(0.0, offset))
+            };
+            if shifted != rect {
+                set_visual_bounds(ui.ctx(), id, shifted);
+            }
+            ui.ctx()
+                .animate_value_with_time(reorder_offset_id(id), 0.0, 0.0);
+            (shifted, false, false)
+        } else if reorder {
+            let offset = ui
+                .ctx()
+                .animate_value_with_time(reorder_offset_id(id), 0.0, time);
+            let shifted = rect.translate(vec2(0.0, offset));
+            if offset != 0.0 {
+                set_visual_bounds(ui.ctx(), id, shifted);
+            }
+            (shifted, false, true)
+        } else {
+            (rect, false, true)
+        };
+
+        if !skip_in_slot {
+            if let Some(columns) = columns {
+                cells(ui, paint_rect, id, row, columns, &palette);
+            }
+            paint_row_with(
+                ui,
+                ui.painter(),
+                paint_rect,
+                &response,
+                row,
+                (is_selected, sidebar, false, interactive),
+                columns.is_some(),
+                &palette,
+            );
+            if let Some(checked) = row.checked {
+                let flip = Some(index) == toggle;
+                if checkbox(ui, paint_rect, id, row, checked, &palette) || (interactive && flip) {
+                    kit.events.push(PluginEvent::Checked(PluginCheck {
+                        node: list.id.clone(),
+                        item: row.id.clone(),
+                        checked: !checked,
+                    }));
                 }
             }
-            (None, Some(color), None) => dot(ui, rect, color),
-            _ => {}
-        }
-        if let Some(field) = row.name_field {
-            name_field_in(ui, rect, row, field, kit);
-        }
-        // A list item's menu also opens from a button at the row's end,
-        // which shows while you point at the row, its row has the keyboard,
-        // or its menu is open.
-        if let Some(menu_node) = row
-            .menu
-            .filter(|_| columns.is_none() && row.name_field.is_none())
-        {
-            let open = state.menu.as_ref().is_some_and(|open| open.row == row.id);
-            if open || response.has_focus() || ui.rect_contains_pointer(rect) {
-                let sidebar = matches!(kit.place, super::Place::Sidebar(_));
-                if let Some(at) = more_button(ui, rect, id, menu_node, sidebar, &palette) {
+            match (&row.avatar, row.color, row.checked) {
+                (Some(avatar), _, None) => {
+                    if ui.is_rect_visible(paint_rect) {
+                        super::avatar::paint(
+                            ui,
+                            pos2(paint_rect.left() + 17.0, paint_rect.center().y),
+                            super::avatar::SMALL,
+                            avatar,
+                            Some(&row.label),
+                        );
+                    }
+                }
+                (None, Some(color), None) => dot(ui, paint_rect, color),
+                _ => {}
+            }
+            if let Some(field) = row.name_field {
+                name_field_in(ui, paint_rect, row, field, kit);
+            }
+            if interactive
+                && !sidebar
+                && let Some(menu_node) = row
+                    .menu
+                    .filter(|_| columns.is_none() && row.name_field.is_none())
+            {
+                let open = state.menu.as_ref().is_some_and(|open| open.row == row.id);
+                if (open || response.has_focus() || ui.rect_contains_pointer(paint_rect))
+                    && let Some(at) = more_button(ui, paint_rect, id, menu_node, sidebar, &palette)
+                {
                     more_clicked = Some((index, Some(at)));
                 }
             }
         }
-        if response.clicked() {
-            clicked = Some(index);
-        }
-        if response.double_clicked() {
-            double_clicked = Some(index);
-        }
-        if response.secondary_clicked() {
-            right_clicked = Some((index, ui.input(|input| input.pointer.interact_pos())));
+
+        if interactive {
+            if reorder && response.has_focus() {
+                let step = ui.input_mut(|input| {
+                    if input.consume_key(Modifiers::ALT, Key::ArrowUp) {
+                        Some(-1isize)
+                    } else if input.consume_key(Modifiers::ALT, Key::ArrowDown) {
+                        Some(1isize)
+                    } else {
+                        None
+                    }
+                });
+                if let Some(step) = step {
+                    let next = index
+                        .saturating_add_signed(step)
+                        .min(count.saturating_sub(1));
+                    if next != index {
+                        kit.events.push(PluginEvent::Moved(PluginMove {
+                            node: list.id.clone(),
+                            item: row.id.clone(),
+                            to: list.id.clone(),
+                            position: to_u32(next),
+                        }));
+                    }
+                }
+            }
+            if response.clicked() {
+                clicked = Some(index);
+            }
+            if response.double_clicked() {
+                double_clicked = Some(index);
+            }
+            if response.secondary_clicked() {
+                right_clicked = Some((index, ui.input(|input| input.pointer.interact_pos())));
+            }
         }
         if response.gained_focus() {
             gained = Some(index);
@@ -795,6 +1022,36 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
         }
         drawn.push((id, index));
     }
+
+    // Paint the dragged row elevated above its siblings, and announce where it
+    // will land when its target position changes.
+    if let Some(active) = &active_drag {
+        if let Some((row, _, response, is_selected, dragged_rect)) = dragged_paint {
+            paint_dragged_row(
+                ui,
+                dragged_rect,
+                &response,
+                row,
+                is_selected,
+                sidebar,
+                &palette,
+            );
+        }
+        if active.target != active.from {
+            let label = format!("{} goes to position {}", active.label, active.target + 1);
+            let status_rect = Rect::from_min_size(
+                pos2(area.left(), area.top() + active.target as f32 * ROW_HEIGHT),
+                vec2(area.width(), 2.0),
+            );
+            let builder = UiBuilder::new()
+                .id_salt("drop-indicator")
+                .max_rect(status_rect)
+                .accessibility_role(Role::Status)
+                .accessibility_label(label);
+            ui.new_child(builder).set_node_bounds(status_rect);
+        }
+    }
+
     state.drawn = drawn;
     if menu_closed || chosen.is_some() {
         state.menu = None;
@@ -816,9 +1073,6 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
     }
     if let Some(item) = chosen {
         kit.events.push(PluginEvent::Chosen(item));
-    }
-    if reorder && let Source::Nodes(nodes) = source {
-        drop_in_list(ui, kit, list, nodes, area, dragging.as_deref());
     }
 
     // Pointer and focus changes, then what the keys asked for.
@@ -887,49 +1141,95 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
     ui.data_mut(|data| data.insert_temp(list_id, state));
 }
 
-/// While an item of the reorderable list `list` is dragged, the line where
-/// it would land, and on release the move event, unless it would land
-/// where it is.
-fn drop_in_list(
-    ui: &mut Ui,
-    kit: &mut Kit,
-    list: &ViewNode,
-    nodes: &[ViewNode],
-    area: Rect,
-    dragged: Option<&drag::Dragged>,
+/// Paint the dragged row on a foreground layer with elevation shadow and border,
+/// matching the rail's drag preview.
+fn paint_dragged_row(
+    ui: &Ui,
+    rect: Rect,
+    response: &Response,
+    row: &Row,
+    selected: bool,
+    sidebar: bool,
+    palette: &Palette,
 ) {
-    let Some(dragged) = dragged else {
-        return;
-    };
-    drag::follow_pointer(ui, dragged);
-    let Some(from) = nodes.iter().position(|node| node.id == dragged.item) else {
-        return;
-    };
-    let Some(pointer) = drag::pointer(ui)
-        .filter(|pointer| area.expand2(vec2(0.0, ROW_HEIGHT / 2.0)).contains(*pointer))
-    else {
-        return;
-    };
-    // The gap between rows nearest the pointer, then where the item lands
-    // once it has left its own place.
-    let gap = ((pointer.y - area.top()) / ROW_HEIGHT)
-        .round()
-        .clamp(0.0, nodes.len() as f32) as usize;
-    let position = if gap > from { gap - 1 } else { gap };
-    if position == from {
+    if !ui.is_rect_visible(rect) {
         return;
     }
-    let line = pos2(area.left(), area.top() + gap as f32 * ROW_HEIGHT);
-    let label = format!("{} goes to position {}", dragged.label, position + 1);
-    drag::indicator(ui, line, area.width(), &label);
-    if drag::released(ui) {
-        drag::finish(ui);
-        kit.events.push(PluginEvent::Moved(PluginMove {
-            node: list.id.clone(),
-            item: dragged.item.clone(),
-            to: list.id.clone(),
-            position: to_u32(position),
-        }));
+    let painter = ui.ctx().layer_painter(LayerId::new(
+        Order::Foreground,
+        Id::unique("plugin-list-drag"),
+    ));
+    let inner = rect.shrink2(vec2(if sidebar { 0.0 } else { 2.0 }, 1.0));
+    let corner = control_sm_radius();
+    let dark = ui.ctx().theme() == Theme::Dark;
+    let fill = if dark {
+        palette.sidebar_accent
+    } else {
+        palette.surface
+    };
+    painter.add(surface_shadow(dark).as_shape(inner, corner));
+    painter.rect(
+        inner,
+        corner,
+        fill,
+        Stroke::new(HAIRLINE, palette.border),
+        StrokeKind::Inside,
+    );
+    paint_row_with(
+        ui,
+        &painter,
+        rect,
+        response,
+        row,
+        (selected, sidebar, true, false),
+        false,
+        palette,
+    );
+    if let Some(checked) = row.checked {
+        let size = 16.0;
+        let center = pos2(rect.left() + 10.0 + size / 2.0, rect.center().y);
+        let box_rect = Rect::from_center_size(center, vec2(size, size));
+        let color = row
+            .color
+            .map(|color| crate::theme::plugin_color(ui.ctx(), color));
+        let corner = control_sm_radius();
+        if checked {
+            let base = color.unwrap_or(palette.brand);
+            painter.rect_filled(box_rect, corner, base);
+            let points = vec![
+                box_rect.left_center() + vec2(3.5, 0.0),
+                box_rect.center_bottom() + vec2(-1.0, -4.0),
+                box_rect.right_top() + vec2(-3.5, 4.0),
+            ];
+            let mark = if color.is_some() {
+                crate::theme::contrast_ink(base)
+            } else {
+                palette.primary_foreground
+            };
+            painter.add(Shape::line(points, Stroke::new(1.6, mark)));
+        } else {
+            painter.rect(
+                box_rect,
+                corner,
+                palette.control,
+                Stroke::new(HAIRLINE, color.unwrap_or(palette.border)),
+                StrokeKind::Inside,
+            );
+        }
+    } else if let Some(avatar) = &row.avatar {
+        super::avatar::paint(
+            ui,
+            pos2(rect.left() + 17.0, rect.center().y),
+            super::avatar::SMALL,
+            avatar,
+            Some(&row.label),
+        );
+    } else if let Some(color) = row.color {
+        painter.circle_filled(
+            pos2(rect.left() + 17.0, rect.center().y),
+            4.5,
+            crate::theme::plugin_color(ui.ctx(), color),
+        );
     }
 }
 
@@ -1068,15 +1368,6 @@ pub(super) fn paint_checkbox_box(
     }
 }
 
-/// The dot at an item's end that says how it stands.
-fn status_dot(ui: &Ui, center: Pos2, status: &ItemStatus) {
-    ui.painter().circle_filled(
-        center,
-        4.0,
-        crate::theme::plugin_color(ui.ctx(), status.color),
-    );
-}
-
 /// The dot in `color` before the label of an item without a checkbox,
 /// where a checkbox would sit.
 fn dot(ui: &Ui, rect: Rect, color: PluginColor) {
@@ -1187,51 +1478,52 @@ fn label_and_detail(room: f32, label: f32, detail: Option<f32>) -> (f32, Option<
 /// it is the selected row, and whether it sits in the sidebar, where rows
 /// are the legacy sidebar's small pills: 12 px text, and medium while
 /// selected, with a count at the end.
-fn paint_row(
+#[allow(clippy::too_many_arguments)]
+fn paint_row_with(
     ui: &Ui,
+    painter: &egui::Painter,
     rect: Rect,
     response: &Response,
     row: &Row,
-    (selected, sidebar, lifted): (bool, bool, bool),
+    (selected, sidebar, elevated, interactive): (bool, bool, bool, bool),
     table: bool,
     palette: &Palette,
 ) {
     if !ui.is_rect_visible(rect) {
         return;
     }
-    let painter = ui.painter();
     let inner = rect.shrink2(vec2(if sidebar { 0.0 } else { 2.0 }, 1.0));
-    let menu_room = if row.menu.is_some() && !table {
+    let menu_room = if row.menu.is_some() && !table && !sidebar {
         crate::theme::SPACE_24 + crate::theme::spacing(ui.ctx()).gap_inline
     } else {
         crate::theme::SPACE_0
     };
     let corner = control_sm_radius();
-    let pressed = !lifted && response.is_pointer_button_down_on();
-    let hovered = !lifted && response.hovered();
+    let pressed = interactive && response.is_pointer_button_down_on();
+    let hovered = interactive && response.hovered();
     let base = if sidebar {
         palette.sidebar_accent
     } else {
         palette.accent
     };
-    if lifted {
-        painter.rect_filled(inner, corner, palette.muted.gamma_multiply(0.45));
-    } else if selected {
-        let fill = if pressed {
-            mix(base, palette.foreground, 0.06)
+    if !elevated {
+        if selected {
+            let fill = if pressed {
+                mix(base, palette.foreground, 0.06)
+            } else if hovered {
+                mix(base, palette.foreground, 0.03)
+            } else {
+                base
+            };
+            painter.rect_filled(inner, corner, fill);
+        } else if pressed {
+            painter.rect_filled(inner, corner, mix(base, palette.foreground, 0.05));
         } else if hovered {
-            mix(base, palette.foreground, 0.03)
-        } else {
-            base
-        };
-        painter.rect_filled(inner, corner, fill);
-    } else if pressed {
-        painter.rect_filled(inner, corner, mix(base, palette.foreground, 0.05));
-    } else if hovered {
-        painter.rect_filled(inner, corner, base.gamma_multiply(0.55));
-    }
-    if response.has_focus() {
-        crate::common::focus_ring(painter, inner, corner, palette);
+            painter.rect_filled(inner, corner, base.gamma_multiply(0.55));
+        }
+        if response.has_focus() {
+            crate::common::focus_ring(painter, inner, corner, palette);
+        }
     }
     if sidebar && !table && row.name_field.is_none() {
         let weight = if selected {
@@ -1268,7 +1560,11 @@ fn paint_row(
         painter.galley(at.min, label, palette.foreground);
         let mut end = inner.right() - inset - menu_room;
         if let Some(status) = &row.status {
-            status_dot(ui, pos2(end - 4.0, rect.center().y), status);
+            painter.circle_filled(
+                pos2(end - 4.0, rect.center().y),
+                4.0,
+                crate::theme::plugin_color(ui.ctx(), status.color),
+            );
             end -= 16.0;
         }
         if let Some(count) = count {
@@ -1315,9 +1611,7 @@ fn paint_row(
     // A colored checkbox shows or hides something, as a calendar's does,
     // so only an uncolored one marks its item done.
     let done = row.checked == Some(true) && row.color.is_none();
-    let color = if lifted {
-        palette.muted_foreground.gamma_multiply(0.5)
-    } else if done {
+    let color = if done {
         palette.muted_foreground
     } else {
         palette.foreground
@@ -1337,27 +1631,21 @@ fn paint_row(
     // overdue date does, and the detail before that.
     let mut end = inner.right() - 8.0 - menu_room;
     if let Some(status) = &row.status {
-        status_dot(ui, pos2(end - 4.0, rect.center().y), status);
+        painter.circle_filled(
+            pos2(end - 4.0, rect.center().y),
+            4.0,
+            crate::theme::plugin_color(ui.ctx(), status.color),
+        );
         end -= 16.0;
     }
     if let Some(warning) = warning {
         let at = Align2::RIGHT_CENTER.anchor_size(pos2(end, rect.center().y), warning.size());
         end = at.left() - 8.0;
-        let warning_color = if lifted {
-            palette.destructive.gamma_multiply(0.5)
-        } else {
-            palette.destructive
-        };
-        painter.galley(at.min, warning, warning_color);
+        painter.galley(at.min, warning, palette.destructive);
     }
     if let Some(detail) = detail {
         let at = Align2::RIGHT_CENTER.anchor_size(pos2(end, rect.center().y), detail.size());
-        let detail_color = if lifted {
-            palette.muted_foreground.gamma_multiply(0.5)
-        } else {
-            palette.muted_foreground
-        };
-        painter.galley(at.min, detail, detail_color);
+        painter.galley(at.min, detail, palette.muted_foreground);
     }
 }
 

@@ -53,6 +53,26 @@ pub fn prefer_sans(db: &mut fontdb::Database, faces: impl IntoIterator<Item = &'
     }
     if let Some(family) = family {
         db.set_sans_serif_family(family.clone());
-        db.set_serif_family(family);
+        let serif = [
+            "New York",
+            "Georgia",
+            "Charter",
+            "Iowan Old Style",
+            "Times New Roman",
+            "DejaVu Serif",
+            "Liberation Serif",
+            "Noto Serif",
+        ]
+        .into_iter()
+        .find_map(|candidate| {
+            db.faces().find_map(|face| {
+                face.families
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case(candidate))
+                    .map(|(name, _)| name.clone())
+            })
+        })
+        .unwrap_or(family);
+        db.set_serif_family(serif);
     }
 }

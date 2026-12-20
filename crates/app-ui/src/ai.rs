@@ -60,8 +60,31 @@ pub(crate) struct AiSettingsView {
     models_open: BTreeSet<String>,
     /// Each provider's models, read again once its row changes.
     models: HashMap<String, Listed>,
+    /// Cached provider snapshot, rebuilt only when `app.ai_version()` moves.
+    cached: Option<CachedProviders>,
     /// Why the last change to a model didn't go in.
     models_problem: Option<String>,
+}
+
+/// Provider rows, choices, and ChatGPT status cached by `app.ai_version()`.
+struct CachedProviders {
+    version: u64,
+    rows: Vec<AiProviderRow>,
+    choices: Vec<AiProviderChoice>,
+    chatgpt: ChatGptStatus,
+}
+
+fn cached_providers<'a>(app: &App, slot: &'a mut Option<CachedProviders>) -> &'a CachedProviders {
+    let version = app.ai_version();
+    if slot.as_ref().is_none_or(|cached| cached.version != version) {
+        *slot = Some(CachedProviders {
+            version,
+            rows: app.ai_providers(),
+            choices: app.ai_provider_choices(),
+            chatgpt: app.chatgpt_status(),
+        });
+    }
+    slot.as_ref().expect("provider cache was populated")
 }
 
 /// One provider's models as the Models list last read them.
@@ -340,10 +363,26 @@ fn providers_and_models(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
         alert(ui, &problem);
         return;
     }
-    let rows = app.ai_providers();
-    providers(ui, app, view, &rows);
-    // Read again: a key saved above adds a provider.
-    let rows = app.ai_providers();
+    let _ = cached_providers(app, &mut view.cached);
+    let snapshot = view.cached.take().expect("provider cache was populated");
+    providers(
+        ui,
+        app,
+        view,
+        &snapshot.rows,
+        &snapshot.choices,
+        &snapshot.chatgpt,
+    );
+    if view.cached.is_none() && app.ai_version() == snapshot.version {
+        view.cached = Some(snapshot);
+    }
+    // Re-check version: a key saved above increments ai_version().
+    let _ = cached_providers(app, &mut view.cached);
+    let rows = view
+        .cached
+        .as_ref()
+        .map(|cached| cached.rows.clone())
+        .unwrap_or_default();
     if !rows.is_empty() {
         ui.add_space(SECTION_GAP);
         models(ui, app, view, &rows);
@@ -352,9 +391,14 @@ fn providers_and_models(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
 
 /// The Providers part: Search providers, then the catalog's providers,
 /// then Local or custom.
-fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiProviderRow]) {
-    let choices = app.ai_provider_choices();
-    let chatgpt = app.chatgpt_status();
+fn providers(
+    ui: &mut Ui,
+    app: &mut App,
+    view: &mut AiSettingsView,
+    rows: &[AiProviderRow],
+    choices: &[AiProviderChoice],
+    chatgpt: &ChatGptStatus,
+) {
     if chatgpt.first_sign_in {
         plan_notice(ui, app);
     }
@@ -367,7 +411,7 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiPr
     search_field(ui, &mut view.search, "Search providers");
     let mut toggled = None;
     let mut connect = None;
-    let shown = shown_choices(&choices, &view.search);
+    let shown = shown_choices(choices, &view.search);
     // Your ChatGPT plan shows under OpenAI.
     let custom_rows: Vec<&AiProviderRow> = rows
         .iter()
@@ -409,7 +453,7 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiPr
                         toggled = Some(row);
                     }
                     if open && choice.id == "openai" {
-                        chatgpt_plan(ui, app, &chatgpt);
+                        chatgpt_plan(ui, app, chatgpt);
                     }
                     if open {
                         let mut remove = false;
@@ -1103,6 +1147,8 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
                 )
                 .accessible_name(url);
             response.context_menu(|ui| {
+                ui.set_width(120.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
                 if crate::common::menu_item(ui, None, "Copy", None, false, true).clicked() {
                     ui.ctx().copy_text(url.clone());
                     ui.close();
@@ -1135,6 +1181,8 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
                 response.on_hover_text(url)
             };
             response.context_menu(|ui| {
+                ui.set_width(120.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
                 if crate::common::menu_item(ui, None, "Copy", None, false, true).clicked() {
                     ui.ctx().copy_text(url.clone());
                     ui.close();

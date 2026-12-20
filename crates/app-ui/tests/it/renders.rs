@@ -646,6 +646,11 @@ fn the_calendar_sidebar_renders_with_and_without_files() {
             .get_by_role_and_label(Role::Button, "Settings")
             .click();
         settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::Navigation, "Settings sections")
+            .get_by_role_and_label(Role::Button, "Interface")
+            .click();
+        settle(&mut harness);
         let switch = harness.query_by_role_and_label(Role::Switch, "Files in plugin sidebars");
         let Some(switch) = switch else {
             continue;

@@ -54,6 +54,7 @@ impl BufferExt for glyphon::Buffer {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FontFamily {
     Sans,
+    Serif,
     Mono,
     Icons,
 }
@@ -62,6 +63,7 @@ impl FontFamily {
     pub(crate) fn glyphon_cache_family(self) -> GlyphonFontFamily {
         match self {
             FontFamily::Sans => GlyphonFontFamily::SansSerif,
+            FontFamily::Serif => GlyphonFontFamily::Serif,
             FontFamily::Mono => GlyphonFontFamily::Monospace,
             // No icon fonts ship with the editor: icon spans shape with the
             // text fonts the embedding app supplies.
@@ -72,6 +74,7 @@ impl FontFamily {
     pub(crate) fn glyphon_family(self) -> glyphon::Family<'static> {
         match self {
             FontFamily::Sans => glyphon::Family::SansSerif,
+            FontFamily::Serif => glyphon::Family::Serif,
             FontFamily::Mono => glyphon::Family::Monospace,
             FontFamily::Icons => glyphon::Family::Monospace,
         }

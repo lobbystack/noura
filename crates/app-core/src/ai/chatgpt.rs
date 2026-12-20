@@ -58,20 +58,12 @@ pub(super) struct Flow {
 
 impl Ai {
     pub(crate) fn chatgpt_status(&self) -> ChatGptStatus {
+        let signed_in = self
+            .provider_rows()
+            .iter()
+            .any(|row| row.id == CHATGPT_PROVIDER && row.has_key);
         let mut flow = lock(&self.chatgpt);
         let store = self.store().ok();
-        let signed_in = store.is_some_and(|store| {
-            store
-                .list_providers()
-                .unwrap_or_default()
-                .iter()
-                .any(|provider| {
-                    provider.id == CHATGPT_PROVIDER
-                        && provider.credential_ref.as_deref().is_some_and(|reference| {
-                            store.has_credential(reference).unwrap_or(false)
-                        })
-                })
-        });
         let email = if signed_in {
             flow.email
                 .get_or_insert_with(|| {

@@ -119,7 +119,7 @@ fn create(input: &Map<String, Value>) -> Result<Object, String> {
     objects::create(&NewObject {
         object_type: TASK.to_owned(),
         title: title.to_owned(),
-        path: None,
+        path: crate::settings::default_task_path(title),
         body,
         properties: Value::Object(set).to_string(),
     })

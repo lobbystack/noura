@@ -282,6 +282,8 @@ pub struct App {
     /// Waiting for you as the AI service and the files last showed it,
     /// so drawing it reads no file.
     waiting: std::sync::Mutex<Option<waiting::Seen>>,
+    /// The tray/menu bar menu as `waiting_versions()` last showed it.
+    tray_menu: std::sync::Mutex<Option<notices::TrayMenuSeen>>,
     /// The versions the Orbs' notifications last followed.
     notices_seen: Option<waiting::Versions>,
     /// How many times running plugins ran code that may write files, as
@@ -313,6 +315,9 @@ pub struct App {
     /// Tabs open in the right side panel, using disjoint tab IDs (`1 << 32`+).
     side_tabs: Tabs,
     rail: Rail,
+    hidden_rail_pages: Vec<String>,
+    hidden_new_actions: Vec<String>,
+    new_note_location: crate::NewNoteLocation,
     layout: Layout,
     layouts: LayoutStore,
     /// This device's appearance, text size and zoom.
@@ -454,6 +459,7 @@ impl App {
             plugins_seen: 0,
             ai_seen: 0,
             waiting: std::sync::Mutex::default(),
+            tray_menu: std::sync::Mutex::default(),
             notices_seen: None,
             plugin_acts_seen: 0,
             types_seen: 0,
@@ -470,6 +476,9 @@ impl App {
             tabs: Tabs::default(),
             side_tabs: Tabs::with_start_id(1 << 32),
             rail: Rail::default(),
+            hidden_rail_pages: Vec::new(),
+            hidden_new_actions: Vec::new(),
+            new_note_location: crate::NewNoteLocation::default(),
             layout: Layout::default(),
             layouts: LayoutStore::new(&session.app_data),
             preferences: Preferences::default(),
@@ -561,6 +570,9 @@ impl App {
         window.recent = current.recent;
         window.gallery = current.gallery;
         window.rail = self.rail.clone();
+        window.hidden_rail_pages = self.hidden_rail_pages.clone();
+        window.hidden_new_actions = self.hidden_new_actions.clone();
+        window.new_note_location = self.new_note_location.clone();
         window.layout = self.layout.clone();
         window.preferences = self.preferences;
         window.preferences_seen = self.preferences_seen;
@@ -1091,15 +1103,33 @@ impl App {
         }
     }
 
-    /// Show the rail order another window gave the workspace.
+    /// Show the rail order and UI choices another window gave the workspace.
     fn poll_rail(&mut self) -> bool {
-        let Some((version, order)) = self.session.rail_since(self.rail_seen) else {
+        let Some((version, ui)) = self.session.rail_since(self.rail_seen) else {
             return false;
         };
         self.rail_seen = version;
-        self.rail.set_saved_order(order);
+        self.rail.set_saved_order(ui.rail_order);
+        self.hidden_rail_pages = ui.hidden_rail_pages;
+        self.hidden_new_actions = ui.hidden_new_actions;
+        self.new_note_location = ui.new_note_location;
         self.listeners.emit(Change::Rail);
+        self.listeners.emit(Change::Commands);
         true
+    }
+
+    pub(super) fn sync_workspace_ui(&mut self) {
+        self.rail_seen = self.session.set_workspace_ui(
+            self.key,
+            self.opening,
+            crate::session::WorkspaceUiState {
+                rail_order: self.rail.saved_order().to_vec(),
+                hidden_rail_pages: self.hidden_rail_pages.clone(),
+                hidden_new_actions: self.hidden_new_actions.clone(),
+                new_note_location: self.new_note_location.clone(),
+            },
+        );
+        self.save_view();
     }
 
     /// Read the recent list again after another window changed it.
@@ -1167,6 +1197,9 @@ impl App {
         self.recent = opened.snapshot.recent;
         self.gallery = opened.snapshot.gallery;
         self.rail.set_saved_order(adopted.view.rail_order);
+        self.hidden_rail_pages = adopted.view.hidden_rail_pages;
+        self.hidden_new_actions = adopted.view.hidden_new_actions;
+        self.new_note_location = adopted.view.new_note_location;
         self.forget_plugin_pages();
         self.listeners.emit(Change::Rail);
         let mut windows = adopted.view.windows.into_iter();

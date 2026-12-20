@@ -223,3 +223,61 @@ pub(crate) fn skill_of(path: &str, on: &[String]) -> bool {
     };
     !file.is_empty() && on.iter().any(|known| known == name)
 }
+
+/// A lightweight metadata hash of `.agents/skills` under `root` so the UI
+/// can detect external skill edits without reading or hashing file contents.
+pub(crate) fn stamp(root: &std::path::Path) -> u64 {
+    use std::hash::{Hash, Hasher};
+
+    let skills_root = root.join(SKILLS_FOLDER);
+    if !std::fs::symlink_metadata(&skills_root).is_ok_and(|meta| meta.is_dir()) {
+        return 0;
+    }
+    let mut entries: Vec<(String, bool, u64, u128)> = Vec::new();
+    collect_stamp_entries(&skills_root, "", &mut entries);
+    entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    entries.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn collect_stamp_entries(
+    dir: &std::path::Path,
+    prefix: &str,
+    out: &mut Vec<(String, bool, u64, u128)>,
+) {
+    let Ok(read_dir) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in read_dir.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let relative = if prefix.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        let is_dir = meta.is_dir();
+        let modified_nanos = meta
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |duration| duration.as_nanos());
+        out.push((relative.clone(), is_dir, meta.len(), modified_nanos));
+        if is_dir {
+            collect_stamp_entries(&path, &relative, out);
+        }
+    }
+}

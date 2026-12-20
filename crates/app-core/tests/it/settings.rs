@@ -100,6 +100,7 @@ fn settings_lists_its_sections_under_this_computer_workspace_and_app() {
                 "This computer".to_owned(),
                 vec![
                     "General".to_owned(),
+                    "Interface".to_owned(),
                     "Editor".to_owned(),
                     "Keyboard shortcuts".to_owned(),
                     "Account".to_owned()
@@ -459,4 +460,93 @@ fn plugins_shows_one_plugin_s_details_until_you_go_back_or_leave() {
     app.select_settings_section(settings_section::ABOUT);
     app.select_settings_section(settings_section::PLUGINS);
     assert_eq!(app.settings().unwrap().plugin_details, None);
+}
+
+#[test]
+fn interface_and_editor_preferences_persist_and_keep_defaults_safe() {
+    let fixture = Fixture::new(&[("Notes/Seed.md", b"seed")]);
+    let mut app = fixture.app();
+
+    // Editor font and file extensions persist across app instances.
+    app.set_editor_font(app_core::EditorFont::Serif);
+    app.set_show_file_extensions(true);
+    assert_eq!(app.preferences().editor_font, app_core::EditorFont::Serif);
+    assert!(app.preferences().show_file_extensions);
+
+    // Files stays visible in the rail even if hidden is requested.
+    app.set_rail_page_visible(app_core::FILES_PAGE, false);
+    assert!(app.is_rail_page_visible(app_core::FILES_PAGE));
+
+    // At least one New menu action stays visible.
+    let only = app.all_create_actions();
+    assert_eq!(only.len(), 1);
+    app.set_create_action_visible(&only[0].command_id, false);
+    assert!(app.is_create_action_visible(&only[0].command_id));
+
+    // New note location persists and falls back cleanly if the folder disappears.
+    app.set_new_note_location(app_core::NewNoteLocation::Folder("Notes".into()));
+    app.new_note(None);
+    let created = app
+        .active_tab()
+        .and_then(|tab| tab.file().map(|f| f.relative_path.clone()));
+    assert!(
+        created.as_deref().is_some_and(|p| p.starts_with("Notes/")),
+        "expected note under Notes/, got {created:?}"
+    );
+    app.set_new_note_location(app_core::NewNoteLocation::Folder("Missing".into()));
+    app.new_note(None);
+    let fallback = app
+        .active_tab()
+        .and_then(|tab| tab.file().map(|f| f.relative_path.clone()));
+    assert!(
+        fallback.as_deref().is_some_and(|p| !p.contains('/')),
+        "expected fallback to root, got {fallback:?}"
+    );
+    app.set_new_note_location(app_core::NewNoteLocation::WorkspaceRoot);
+
+    let reloaded = fixture.app();
+    assert_eq!(
+        reloaded.preferences().editor_font,
+        app_core::EditorFont::Serif
+    );
+    assert!(reloaded.preferences().show_file_extensions);
+}
+
+#[test]
+fn ai_provider_cache_invalidates_on_save_remove_key_and_remove_provider() {
+    let fixture = Fixture::new(&[]);
+    let mut app = fixture.app();
+    let v0 = app.ai_version();
+    assert!(app.ai_providers().is_empty());
+    assert!(!app.chatgpt_status().signed_in);
+
+    let id = app
+        .save_ai_provider(app_core::AiProviderInput {
+            id: None,
+            name: "Anthropic".to_owned(),
+            kind: "anthropic".to_owned(),
+            model: "claude-sonnet-5-5".to_owned(),
+            endpoint: None,
+            enabled: true,
+            key: Some("sk-ant-test".to_owned()),
+            context_window: None,
+            shown_models: None,
+            hidden_models: None,
+        })
+        .unwrap();
+    let v1 = app.ai_version();
+    assert!(v1 > v0, "save_ai_provider should bump ai_version");
+    let rows = app.ai_providers();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].has_key);
+
+    app.remove_ai_provider_key(&id).unwrap();
+    let v2 = app.ai_version();
+    assert!(v2 > v1, "remove_ai_provider_key should bump ai_version");
+    assert!(!app.ai_providers()[0].has_key);
+
+    app.remove_ai_provider(&id).unwrap();
+    let v3 = app.ai_version();
+    assert!(v3 > v2, "remove_ai_provider should bump ai_version");
+    assert!(app.ai_providers().is_empty());
 }

@@ -414,10 +414,11 @@ pub(crate) fn show(
         && let Some(view) = plugin_view
     {
         let palette = Palette::of(ui.ctx());
+        let max_width = (ui.available_width() - 260.0).clamp(220.0, 420.0);
         Panel::right(("note-properties", tab))
             .resizable(true)
-            .default_size(PROPERTIES_WIDTH)
-            .size_range(220.0..=420.0)
+            .default_size(PROPERTIES_WIDTH.min(max_width))
+            .size_range(220.0..=max_width)
             .frame(Frame::new().fill(palette.sidebar))
             .show(ui, |ui| {
                 ui.set_panel_bounds();
@@ -1043,6 +1044,11 @@ fn body(ui: &mut Ui, app: &mut App, note: &mut OpenNote, tab: TabId) {
         .map_or(available.width(), |points| points.min(available.width()));
     note.editor.edit.renderer.layout.max_width = width;
     note.editor.set_text_size(preferences.text_size.points());
+    note.editor.set_font(match preferences.editor_font {
+        app_core::EditorFont::Sans => editor_egui::EditorFont::Sans,
+        app_core::EditorFont::Serif => editor_egui::EditorFont::Serif,
+        app_core::EditorFont::Mono => editor_egui::EditorFont::Mono,
+    });
     let left = available.left() + (available.width() - width) / 2.0;
     let rect = egui::Rect::from_min_size(
         egui::pos2(left, available.top()),

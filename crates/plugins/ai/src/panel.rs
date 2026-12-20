@@ -49,7 +49,7 @@ const RUNS_SHOWN: u32 = 8;
 /// How many models the model picker's Recent lists.
 const RECENT_MODELS: usize = 5;
 
-fn no_changes() -> OrbChanges {
+pub(crate) fn no_changes() -> OrbChanges {
     OrbChanges {
         title: None,
         instructions: None,

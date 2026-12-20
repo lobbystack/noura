@@ -191,11 +191,13 @@ fn paint_panel_icon(painter: &egui::Painter, center: egui::Pos2, color: egui::Co
 }
 
 /// Draw the docked full-height right side panel.
-pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
+pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui, end_reach: f32, left_width: f32) {
     let palette = Palette::of(ui.ctx());
     let width = state.app.layout().side_panel_width;
     let viewport_width = ui.ctx().viewport_rect().width();
-    let max_width = (viewport_width * 0.65).clamp(SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_MAX_WIDTH);
+    let max_width = (viewport_width - left_width - crate::workspace::MIN_CENTER_WIDTH)
+        .min(viewport_width * 0.65)
+        .clamp(SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_MAX_WIDTH);
     let panel = Panel::right("side-panel")
         .resizable(true)
         .default_size(width.min(max_width))
@@ -406,7 +408,7 @@ fn add_button(ui: &mut Ui, app: &mut App) {
     );
     let response = response.on_hover_text("New side tab");
     let pages: Vec<(String, String)> = app
-        .rail()
+        .all_pages()
         .into_iter()
         .map(|page| (page.id.clone(), page.title.clone()))
         .collect();
@@ -587,6 +589,7 @@ fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
             .map(|file| file.relative_path.clone());
         let mut open_path = None;
         let mut toggle_folder = None;
+        let show_extensions = state.app.preferences().show_file_extensions;
         let rows = state.app.side_files();
         if rows.is_empty() {
             muted(ui, if filtering { "No matches" } else { "No files" });
@@ -603,7 +606,8 @@ fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
                 .show_rows(ui, BROWSER_ROW_HEIGHT, rows.len(), |ui, range| {
                     for row in &rows[range] {
                         let selected = active_path.as_deref() == Some(row.relative_path.as_str());
-                        if draw_browser_row(ui, row, selected, &palette).clicked() {
+                        if draw_browser_row(ui, row, selected, show_extensions, &palette).clicked()
+                        {
                             if row.kind == EntryKind::Folder {
                                 toggle_folder = Some(row.relative_path.clone());
                             } else {
@@ -622,12 +626,25 @@ fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
     });
 }
 
-fn draw_browser_row(ui: &mut Ui, row: &SideFileRow, selected: bool, palette: &Palette) -> Response {
+fn draw_browser_row(
+    ui: &mut Ui,
+    row: &SideFileRow,
+    selected: bool,
+    show_extensions: bool,
+    palette: &Palette,
+) -> Response {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(vec2(width, BROWSER_ROW_HEIGHT), Sense::click());
+    let name = if show_extensions && row.kind == EntryKind::File {
+        row.relative_path
+            .rsplit_once('/')
+            .map_or(row.relative_path.as_str(), |(_, name)| name)
+    } else {
+        row.name.as_str()
+    };
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_role(Role::TreeItem);
-        node.set_label(row.name.clone());
+        node.set_label(name.to_owned());
         node.set_level(row.depth);
         if row.kind == EntryKind::Folder {
             node.set_expanded(row.expanded);
@@ -685,7 +702,7 @@ fn draw_browser_row(ui: &mut Ui, row: &SideFileRow, selected: bool, palette: &Pa
         palette.muted_foreground
     };
     let mut job = egui::text::LayoutJob::single_section(
-        row.name.clone(),
+        name.to_owned(),
         egui::TextFormat {
             font_id: FontId::proportional(SIDEBAR_SIZE),
             color: text_color,
@@ -723,20 +740,44 @@ fn empty(state: &mut NouraUi, ui: &mut Ui) {
             "Open a page",
             None,
             Some(|ui: &mut Ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(SPACE_8, SPACE_8);
-                    for (id, title) in &pages {
-                        if Btn::new(title)
-                            .icon(page_icon(id))
-                            .variant(Variant::Outline)
-                            .size(Size::Sm)
-                            .show(ui)
-                            .clicked()
-                        {
-                            open_page = Some(id.clone());
+                let gap = SPACE_8;
+                let max_row_width = ui.available_width().max(0.0);
+                let mut rows: Vec<(Vec<(&str, &str)>, f32)> = Vec::new();
+                for (id, title) in &pages {
+                    let width = Btn::new(title)
+                        .icon(page_icon(id))
+                        .variant(Variant::Outline)
+                        .size(Size::Sm)
+                        .measure(ui);
+                    match rows.last_mut() {
+                        Some((items, row_width)) if *row_width + gap + width <= max_row_width => {
+                            *row_width += gap + width;
+                            items.push((id.as_str(), title.as_str()));
                         }
+                        _ => rows.push((vec![(id.as_str(), title.as_str())], width)),
                     }
-                });
+                }
+                ui.spacing_mut().item_spacing = vec2(gap, gap);
+                for (items, row_width) in rows {
+                    ui.allocate_ui_with_layout(
+                        vec2(row_width.min(max_row_width), crate::theme::ROW_HEIGHT),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.spacing_mut().item_spacing.x = gap;
+                            for (id, title) in items {
+                                if Btn::new(title)
+                                    .icon(page_icon(id))
+                                    .variant(Variant::Outline)
+                                    .size(Size::Sm)
+                                    .show(ui)
+                                    .clicked()
+                                {
+                                    open_page = Some(id.to_owned());
+                                }
+                            }
+                        },
+                    );
+                }
             }),
         );
     });

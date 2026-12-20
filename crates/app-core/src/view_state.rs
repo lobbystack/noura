@@ -16,10 +16,40 @@ use crate::store::JsonStore;
 /// The view state format this version writes.
 const VERSION: u64 = 2;
 
+/// Where a new note is created when no folder is chosen explicitly.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum NewNoteLocation {
+    #[default]
+    CurrentFolder,
+    WorkspaceRoot,
+    Folder(String),
+}
+
+impl NewNoteLocation {
+    fn key(&self) -> String {
+        match self {
+            Self::CurrentFolder => "current".to_owned(),
+            Self::WorkspaceRoot => "root".to_owned(),
+            Self::Folder(path) => format!("folder:{path}"),
+        }
+    }
+
+    fn from_value(value: &Value) -> Self {
+        match value.as_str() {
+            Some("root") => Self::WorkspaceRoot,
+            Some(raw) => match raw.strip_prefix("folder:") {
+                Some(path) if !path.is_empty() => Self::Folder(path.to_owned()),
+                _ => Self::CurrentFolder,
+            },
+            None => Self::CurrentFolder,
+        }
+    }
+}
+
 /// A workspace's saved view state: its windows, in the order they opened,
-/// and the rail order they share. Anything Noura can't read comes back
-/// empty, and windows and tabs it can't read drop out one by one: view
-/// state is a convenience, never workspace data.
+/// and the rail order and UI choices they share. Anything Noura can't read
+/// comes back empty, and windows and tabs it can't read drop out one by one:
+/// view state is a convenience, never workspace data.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(from = "Saved", into = "Saved")]
 pub(crate) struct StoredView {
@@ -27,6 +57,12 @@ pub(crate) struct StoredView {
     /// The rail's page IDs in the order you gave them. Empty until you
     /// move a page.
     pub(crate) rail_order: Vec<String>,
+    /// Page IDs hidden from the rail.
+    pub(crate) hidden_rail_pages: Vec<String>,
+    /// Command IDs hidden from the sidebar's New menu.
+    pub(crate) hidden_new_actions: Vec<String>,
+    /// Where new notes go when no folder is passed explicitly.
+    pub(crate) new_note_location: NewNoteLocation,
 }
 
 /// One window's saved view state.
@@ -116,6 +152,9 @@ struct Saved {
     version: Value,
     windows: Vec<Value>,
     rail_order: Vec<Value>,
+    hidden_rail_pages: Vec<Value>,
+    hidden_new_actions: Vec<Value>,
+    new_note_location: Value,
 }
 
 /// One window's shape in the file.
@@ -143,6 +182,9 @@ impl From<Saved> for StoredView {
                 .map(StoredWindow::from)
                 .collect(),
             rail_order: strings(saved.rail_order),
+            hidden_rail_pages: strings(saved.hidden_rail_pages),
+            hidden_new_actions: strings(saved.hidden_new_actions),
+            new_note_location: NewNoteLocation::from_value(&saved.new_note_location),
         }
     }
 }
@@ -186,6 +228,9 @@ impl From<StoredView> for Saved {
                 .filter_map(|window| serde_json::to_value(window).ok())
                 .collect(),
             rail_order: values(view.rail_order),
+            hidden_rail_pages: values(view.hidden_rail_pages),
+            hidden_new_actions: values(view.hidden_new_actions),
+            new_note_location: view.new_note_location.key().into(),
         }
     }
 }

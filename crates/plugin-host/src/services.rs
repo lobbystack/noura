@@ -255,6 +255,41 @@ pub trait WorkspaceObjects: Send + Sync {
             "Noura can't move folders here.".to_owned(),
         ))
     }
+
+    /// Create an empty folder at `folder`, along with any parent folders it
+    /// needs.
+    fn create_folder(&self, _folder: &WorkspacePath) -> Result<(), ServiceError> {
+        Err(ServiceError::Failed(
+            "Noura can't create folders here.".to_owned(),
+        ))
+    }
+
+    /// Rename or move `from` to `to`. Allows empty folders; every file inside
+    /// `from` must be an object whose type `may_write` accepts, and `from`
+    /// may hold no nested folder.
+    fn rename_folder(
+        &self,
+        _from: &WorkspacePath,
+        _to: &WorkspacePath,
+        _may_write: &dyn Fn(&str) -> bool,
+    ) -> Result<(), ServiceError> {
+        Err(ServiceError::Failed(
+            "Noura can't rename folders here.".to_owned(),
+        ))
+    }
+
+    /// Move `folder` to the trash. Allows empty folders; every file inside
+    /// `folder` must be an object whose type `may_write` accepts, and
+    /// `folder` may hold no nested folder.
+    fn delete_folder(
+        &self,
+        _folder: &WorkspacePath,
+        _may_write: &dyn Fn(&str) -> bool,
+    ) -> Result<(), ServiceError> {
+        Err(ServiceError::Failed(
+            "Noura can't delete folders here.".to_owned(),
+        ))
+    }
 }
 
 /// The instant now and this device's time zone, as a plugin reads them.

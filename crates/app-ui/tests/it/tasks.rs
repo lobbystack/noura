@@ -257,7 +257,16 @@ fn the_sidebar_lists_the_views_projects_and_folders_with_open_counts() {
         labels(projects.get_all_by_role(Role::ListBoxOption)),
         ["Garden"]
     );
-    assert_eq!(count(&harness, "Folders", "tasks"), Some("2".into()));
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ListBox, "Folders")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ListBox, "My lists")
+            .is_some()
+    );
     // The file tree shows under the section only with Files in every
     // sidebar on; it's off at first.
     assert!(

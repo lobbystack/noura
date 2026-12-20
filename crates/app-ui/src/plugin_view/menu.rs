@@ -41,11 +41,32 @@ pub(super) fn show(
     let ViewKind::Menu { label } = &menu.kind else {
         return Outcome::Closed;
     };
+    let label_font = font(ui.ctx(), crate::theme::BODY_SIZE, Weight::Regular);
+    let widest_label = menu
+        .children
+        .iter()
+        .filter_map(|item| match &item.kind {
+            ViewKind::MenuItem { label, .. } => Some(
+                ui.painter()
+                    .layout_no_wrap(
+                        label.clone(),
+                        label_font.clone(),
+                        egui::Color32::PLACEHOLDER,
+                    )
+                    .size()
+                    .x,
+            ),
+            _ => None,
+        })
+        .fold(0.0_f32, f32::max);
+    let inner_width = (widest_label + 44.0).ceil().clamp(160.0, 260.0);
+    let popup_width = inner_width + SPACE_8;
     let mut open = true;
     let mut chosen = None;
     let mut popup = Popup::from_response(response)
         .id(response.id.with("menu"))
         .kind(PopupKind::Menu)
+        .width(popup_width)
         .layout(Layout::top_down_justified(Align::Min))
         .style(crate::theme::menu_style)
         .frame(popover_frame(ui.ctx()))
@@ -55,7 +76,8 @@ pub(super) fn show(
         popup = popup.at_position(at);
     }
     popup.show(|ui| {
-        ui.set_min_width(180.0);
+        ui.set_width(inner_width);
+        ui.spacing_mut().item_spacing.y = 0.0;
         let mut first = true;
         for item in &menu.children {
             match &item.kind {

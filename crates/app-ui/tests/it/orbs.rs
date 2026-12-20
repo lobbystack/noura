@@ -828,3 +828,103 @@ fn default_orb_panel_creates_scheduled_routine() {
     settle(harness);
     wait_until(harness, |harness| orbs(harness).len() == 2);
 }
+
+#[test]
+fn right_clicking_orbs_opens_context_menus() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    harness
+        .state_mut()
+        .app_mut()
+        .create_orb("Meetings")
+        .unwrap();
+    wait_until(harness, |harness| orbs(harness) == ["Noura", "Meetings"]);
+
+    // Default Orb menu: Settings, New orb, New chat.
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, "Noura")
+        .click_secondary();
+    settle(harness);
+    let default_menu = harness.get_by_label("Orb options");
+    default_menu.get_by_role_and_label(Role::MenuItem, "Settings");
+    default_menu.get_by_role_and_label(Role::MenuItem, "New orb");
+    default_menu.get_by_role_and_label(Role::MenuItem, "New chat");
+    press(harness, Key::Escape);
+    settle(harness);
+
+    // Custom Orb: Settings opens its panel.
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, "Meetings")
+        .click_secondary();
+    settle(harness);
+    harness
+        .get_by_label("Orb options")
+        .get_by_role_and_label(Role::MenuItem, "Settings")
+        .click();
+    settle(harness);
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Complementary, "Meetings")
+            .is_some()
+    });
+
+    // Pause and Resume toggle state.
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, "Meetings")
+        .click_secondary();
+    settle(harness);
+    harness
+        .get_by_label("Orb options")
+        .get_by_role_and_label(Role::MenuItem, "Pause")
+        .click();
+    wait_until(harness, |harness| {
+        orbs(harness) == ["Noura", "Meetings, Paused"]
+    });
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, "Meetings, Paused")
+        .click_secondary();
+    settle(harness);
+    harness
+        .get_by_label("Orb options")
+        .get_by_role_and_label(Role::MenuItem, "Resume")
+        .click();
+    wait_until(harness, |harness| orbs(harness) == ["Noura", "Meetings"]);
+
+    // Rename edits inline.
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, "Meetings")
+        .click_secondary();
+    settle(harness);
+    harness
+        .get_by_label("Orb options")
+        .get_by_role_and_label(Role::MenuItem, "Rename")
+        .click();
+    settle(harness);
+    let field = harness.get_by_role_and_label(Role::TextInput, "Orb name");
+    assert!(field.is_focused());
+    field.type_text(" Notes");
+    settle(harness);
+    press(harness, Key::Enter);
+    wait_until(harness, |harness| {
+        orbs(harness) == ["Noura", "Meetings Notes"]
+    });
+
+    // Delete removes the Orb.
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, "Meetings Notes")
+        .click_secondary();
+    settle(harness);
+    harness
+        .get_by_label("Orb options")
+        .get_by_role_and_label(Role::MenuItem, "Delete")
+        .click();
+    wait_until(harness, |harness| orbs(harness) == ["Noura"]);
+}

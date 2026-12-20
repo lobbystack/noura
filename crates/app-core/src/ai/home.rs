@@ -129,6 +129,69 @@ impl Ai {
         })
     }
 
+    /// The runs currently under way, without scanning providers, chats,
+    /// suggestions, schedules, or finished runs.
+    pub(crate) fn running_orbs(&self) -> Result<Vec<RunRow>, ServiceError> {
+        let engine = self.engine()?;
+        let records = orbs::runs(&engine, None).map_err(service_error)?;
+        let active: Vec<&OrbRun> = records
+            .iter()
+            .filter(|record| record.status == RunStatus::Running)
+            .collect();
+        if active.is_empty() {
+            return Ok(Vec::new());
+        }
+        let here = self.executor_value();
+        let platform = self.system.platform();
+        let needs_titles = active
+            .iter()
+            .any(|record| record.title.as_deref().is_none_or(|t| t.trim().is_empty()));
+        let titles = needs_titles.then(|| Titles::read(&engine));
+        Ok(active
+            .into_iter()
+            .map(|record| {
+                let title = record
+                    .title
+                    .clone()
+                    .filter(|title| !title.trim().is_empty())
+                    .unwrap_or_else(|| {
+                        titles
+                            .as_ref()
+                            .map(|titles| titles.of(record))
+                            .unwrap_or_else(|| orbs::DEFAULT_ORB_TITLE.to_owned())
+                    });
+                let location = self.run_location(&record.id).or_else(|| {
+                    let ours = match (&record.executor, here.as_str()) {
+                        (None, _) => true,
+                        (Some(executor), Some(here)) => executor == here,
+                        (Some(_), None) => false,
+                    };
+                    ours.then_some(Location::ThisDevice(platform))
+                });
+                let step = lock(&self.state)
+                    .runs
+                    .get(&record.id)
+                    .and_then(|run| run.step.clone());
+                RunRow {
+                    id: record.id.clone(),
+                    orb: record.orb_id.clone(),
+                    thread: record.chat_id.clone(),
+                    title,
+                    status: record.status,
+                    quiet: record.quiet,
+                    step,
+                    location,
+                    started: record.started.clone().unwrap_or_default(),
+                    finished: record.finished.clone(),
+                    changed_files: 0,
+                    sources: 0,
+                    duration: String::new(),
+                    undone: false,
+                }
+            })
+            .collect())
+    }
+
     /// How many things wait for you, with `waiting_runs` runs that reached
     /// a limit, as Home found them.
     fn count_waiting(&self, waiting_runs: u32) -> u32 {

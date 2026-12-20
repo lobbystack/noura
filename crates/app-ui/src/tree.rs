@@ -397,6 +397,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
     let mut drawn = Vec::new();
     let menu = view.menu.clone();
     let rename = &mut view.rename;
+    let show_extensions = app.preferences().show_file_extensions;
     let mut row_ui = |ui: &mut Ui, index: usize, rect: Rect| {
         let row = &rows[index];
         let id = row_id(&row.relative_path);
@@ -408,6 +409,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
                 .is_some_and(|field| field.relative_path == row.relative_path),
             drop_target: drop_target.as_deref() == Some(row.relative_path.as_str()),
             dragged: dragging.as_deref() == Some(row.relative_path.as_str()),
+            show_extensions,
         };
         let response = draw_row(ui, rect, id, row, &state, &palette);
         // A double-click keeps the preview tab the first click opened; avoid
@@ -1001,6 +1003,17 @@ struct RowState {
     /// A drag would drop into this folder.
     drop_target: bool,
     dragged: bool,
+    show_extensions: bool,
+}
+
+fn display_name(row: &TreeRow, show_extensions: bool) -> &str {
+    if show_extensions && row.kind == EntryKind::File {
+        row.relative_path
+            .rsplit_once('/')
+            .map_or(row.relative_path.as_str(), |(_, name)| name)
+    } else {
+        row.name.as_str()
+    }
 }
 
 /// One row at `rect`.
@@ -1017,8 +1030,9 @@ fn draw_row(
     } else {
         Sense::CLICK | Sense::DRAG
     };
+    let name = display_name(row, state.show_extensions);
     let mut response = ui.interact(rect, id, sense);
-    response.widget_info(|| WidgetInfo::labeled(Role::TreeItem, true, &row.name));
+    response.widget_info(|| WidgetInfo::labeled(Role::TreeItem, true, name));
     let description = row_description(row, state.drop_target);
     ui.ctx().accesskit_node_builder(id, |node| {
         node.add_action(Action::Focus);
@@ -1098,7 +1112,7 @@ fn draw_row(
     }
     let text_left = left + ICON_SMALL + SPACE_8;
     let width = (right - text_left).max(0.0);
-    let galley = WidgetText::from(row.name.as_str()).into_galley(
+    let galley = WidgetText::from(name).into_galley(
         ui,
         Some(TextWrapMode::Truncate),
         width,

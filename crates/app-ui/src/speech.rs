@@ -588,15 +588,19 @@ fn title_row(ui: &mut Ui, app: &mut App) -> Option<Result<(), app_core::AppError
                 .gap(SPACE_4)
                 .width(180.0)
                 .show(|ui| {
-                    ui.set_min_width(180.0);
+                    ui.set_width(172.0);
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    for (code, name) in SPEECH_LANGUAGES {
-                        let on = code == language;
-                        if common::menu_item(ui, None, name, None, on, true).clicked() {
-                            chosen = Some(code);
-                            ui.close();
-                        }
-                    }
+                    egui::ScrollArea::vertical()
+                        .max_height(300.0)
+                        .show(ui, |ui| {
+                            for (code, name) in SPEECH_LANGUAGES {
+                                let on = code == language;
+                                if common::menu_item(ui, None, name, None, on, true).clicked() {
+                                    chosen = Some(code);
+                                    ui.close();
+                                }
+                            }
+                        });
                 });
         });
     });

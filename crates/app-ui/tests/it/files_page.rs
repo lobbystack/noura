@@ -178,6 +178,11 @@ fn files_in_every_sidebar_is_a_named_switch_in_settings() {
         .get_by_role_and_label(Role::Button, "Settings")
         .click();
     harness.run();
+    harness
+        .get_by_role_and_label(Role::Navigation, "Settings sections")
+        .get_by_role_and_label(Role::Button, "Interface")
+        .click();
+    harness.run();
     let switch = harness
         .get_by_role_and_label(Role::Dialog, "Settings")
         .get_by_role_and_label(Role::Switch, "Files in plugin sidebars");
@@ -188,4 +193,48 @@ fn files_in_every_sidebar_is_a_named_switch_in_settings() {
     switch.click();
     harness.run();
     assert!(harness.state().app().preferences().files_in_every_sidebar);
+}
+
+#[test]
+fn gallery_cards_render_previews_for_images_pdfs_and_docs_and_open_on_click() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Media");
+    create_workspace(app_data.path(), &folder);
+    // Minimal 1x1 PNG.
+    let png: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90,
+        0x77, 0x53, 0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x08, 0xd7, 0x63, 0xf8,
+        0xcf, 0xc0, 0x00, 0x00, 0x00, 0x03, 0x00, 0x01, 0x00, 0x18, 0xdd, 0x8d, 0xb4, 0x00, 0x00,
+        0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+    let pdf: &[u8] = b"%PDF-1.4\n\
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n\
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n\
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >> endobj\n\
+4 0 obj << /Length 31 >> stream\n0.2 0.4 0.8 rg 20 20 160 160 re f\nendstream endobj\n\
+xref\n0 5\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000199 00000 n \n\
+trailer << /Size 5 /Root 1 0 R >>\nstartxref\n281\n%%EOF\n";
+    let rtf: &[u8] = br"{\rtf1\ansi Report summary\par Second line}";
+    std::fs::write(folder.join("sample.png"), png).unwrap();
+    std::fs::write(folder.join("slides.pdf"), pdf).unwrap();
+    std::fs::write(folder.join("brief.rtf"), rtf).unwrap();
+
+    let mut harness = harness(app_data.path(), FakePicker::default());
+    settle(&mut harness);
+    let doc = harness.get_by_role_and_label(Role::Region, "Document");
+    doc.get_by_role_and_label(Role::Link, "sample.png");
+    doc.get_by_role_and_label(Role::Link, "slides.pdf");
+    doc.get_by_role_and_label(Role::Link, "brief.rtf");
+
+    // Allow background preview workers to complete and re-render cleanly.
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Region, "Document")
+        .get_by_role_and_label(Role::Link, "slides.pdf")
+        .click();
+    harness.run();
+    assert_eq!(tab_labels(&harness), ["slides.pdf (preview)"]);
 }

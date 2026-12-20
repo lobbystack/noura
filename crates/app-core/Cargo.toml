@@ -73,6 +73,8 @@ uuid.workspace = true
 workspace-format = { version = "0.6.0", path = "../workspace-format" }
 # Wipes a PDF's password from memory once the PDF opens or refuses it.
 zeroize.workspace = true
+# Reads embedded thumbnails and first-page text from Office/ODF archives.
+zip.workspace = true
 
 # Runs an Orb's commands in the sandbox, with the stage and toolchains
 # (ADR 0011). Phones run no commands.
@@ -80,8 +82,12 @@ zeroize.workspace = true
 orb-runtime = { version = "0.6.0", path = "../orb-runtime" }
 
 # The trusted roots commands read on macOS, where the sandbox keeps them
-# from the system's trust service.
+# from the system's trust service, plus QuickLook thumbnails for the Files
+# gallery.
 [target.'cfg(target_os = "macos")'.dependencies]
+block2.workspace = true
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSURL", "NSString", "NSError"] }
 rustls-native-certs = "0.8"
 
 [dev-dependencies]
@@ -116,8 +122,6 @@ tracing-subscriber.workspace = true
 wat = "1.262.0"
 # Compresses fixture archives for the run archive tests.
 zstd.workspace = true
-# Writes plugin release archives for the install tests.
-zip.workspace = true
 
 # The scale tests read a thread's name without allocating.
 [target.'cfg(unix)'.dev-dependencies]

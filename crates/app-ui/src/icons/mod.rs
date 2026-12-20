@@ -60,6 +60,7 @@ icons! {
     PROJECTS => VIEW_COLUMNS;
     SEARCH => MAGNIFYING_GLASS;
     SETTINGS => COG_6_TOOTH;
+    INTERFACE => VIEW_COLUMNS;
     FOLDER => FOLDER;
     FOLDER_OPEN => FOLDER_OPEN;
     NOTE => DOCUMENT_TEXT;
@@ -95,7 +96,6 @@ icons! {
     SEND => PAPER_AIRPLANE;
     MORE => ELLIPSIS_HORIZONTAL;
     TRASH => TRASH;
-    FOLDER_PLUS => FOLDER_PLUS;
     STOP => STOP;
     SPINNER => ARROW_PATH;
     BACK => ARROW_LEFT;
@@ -242,7 +242,6 @@ mod tests {
             SEND,
             MORE,
             TRASH,
-            FOLDER_PLUS,
             STOP,
             SPINNER,
             BACK,

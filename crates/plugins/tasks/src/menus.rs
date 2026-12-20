@@ -132,7 +132,7 @@ pub(crate) fn rename_task(id: &str, name: &str) -> Result<(), String> {
 }
 
 /// Why `name` can't name a task's file, as the file tree says it.
-fn refused(name: &str) -> Option<&'static str> {
+pub(crate) fn refused(name: &str) -> Option<&'static str> {
     const FORBIDDEN: [char; 9] = ['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
     if name.contains(FORBIDDEN) {
         Some("Names can't contain \\ / : * ? \" < > or |.")

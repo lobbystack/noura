@@ -41,6 +41,60 @@ pub(crate) struct OrbsSettingsView {
     stop_problem: Option<String>,
     /// The Add runner pairing dialog, while it's open.
     runner_flow: Option<RunnerFlow>,
+    /// Cached workspace Orbs settings so scrolling doesn't re-read or hash skills.
+    cached: Option<CachedOrbsSettings>,
+    /// Last scroll or pointer motion, used to avoid metadata checks mid-scroll.
+    last_motion: Option<std::time::Instant>,
+}
+
+struct CachedOrbsSettings {
+    workspace: Option<String>,
+    listing_version: u64,
+    ai_version: u64,
+    skills_stamp: u64,
+    skills: Vec<SkillRow>,
+    keep_running: bool,
+    suggestions: bool,
+    runners: Vec<String>,
+}
+
+fn cached_orbs_settings<'a>(
+    app: &App,
+    slot: &'a mut Option<CachedOrbsSettings>,
+    in_motion: bool,
+) -> &'a CachedOrbsSettings {
+    let workspace = app.workspace().map(|ws| ws.id().to_owned());
+    let listing_version = app.listing_version();
+    let ai_version = app.ai_version();
+    let mut skills_stamp = None;
+    let fresh = slot.as_ref().is_some_and(|cached| {
+        if cached.workspace != workspace
+            || cached.listing_version != listing_version
+            || cached.ai_version != ai_version
+        {
+            return false;
+        }
+        if in_motion {
+            return true;
+        }
+        let stamp = app.skills_stamp();
+        skills_stamp = Some(stamp);
+        stamp == cached.skills_stamp
+    });
+    if !fresh {
+        let skills_stamp = skills_stamp.unwrap_or_else(|| app.skills_stamp());
+        *slot = Some(CachedOrbsSettings {
+            workspace,
+            listing_version,
+            ai_version,
+            skills_stamp,
+            skills: app.skills(),
+            keep_running: app.orbs_keep_running_on(),
+            suggestions: app.ai_suggestions_on(),
+            runners: app.orbs_runners(),
+        });
+    }
+    slot.as_ref().expect("orbs settings cache was populated")
 }
 
 #[derive(Default)]
@@ -51,8 +105,35 @@ struct RunnerFlow {
 /// The Orbs part of the AI plugin's page: Keep running, Skills, then
 /// Suggestions and Stop all Orbs.
 pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
-    keep_running(ui, app, view);
-    let skills = app.skills();
+    let (focused_now, moving_now) = ui.input(|i| {
+        let focused = i
+            .events
+            .iter()
+            .any(|event| matches!(event, egui::Event::WindowFocused(true)));
+        let moving = i
+            .events
+            .iter()
+            .any(|event| matches!(event, egui::Event::MouseWheel { .. }))
+            || i.smooth_scroll_delta != egui::Vec2::ZERO
+            || i.pointer.delta() != egui::Vec2::ZERO
+            || i.pointer.any_down();
+        (focused, moving)
+    });
+    if focused_now {
+        view.last_motion = None;
+    } else if moving_now {
+        view.last_motion = Some(std::time::Instant::now());
+    }
+    let in_motion = view
+        .last_motion
+        .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(250));
+    let _ = cached_orbs_settings(app, &mut view.cached, in_motion);
+    let snapshot = view
+        .cached
+        .take()
+        .expect("orbs settings cache was populated");
+    let mut invalidated = keep_running(ui, app, view, snapshot.keep_running, &snapshot.runners);
+    let skills = &snapshot.skills;
     let mut flipped: Option<(String, bool)> = None;
     let mut opened: Option<String> = None;
     crate::settings::card_group(ui, SKILLS, |ui| {
@@ -71,14 +152,9 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
             row(ui, skill, &mut flipped, &mut opened);
         }
     });
-    if let Some((name, on)) = flipped {
-        view.problem = app.set_skill_on(&name, on).err().map(|error| error.message);
-    }
-    if let Some(name) = opened {
-        view.problem = app.open_skill(&name).err().map(|error| error.message);
-    }
     let mut stop = false;
-    let mut suggestions = app.ai_suggestions_on();
+    let mut suggestions = snapshot.suggestions;
+    let mut suggestions_changed = false;
     section_card(ui.ctx())
         .inner_margin(margin(SPACE_16))
         .show(ui, |ui| {
@@ -90,10 +166,11 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
             ui.horizontal(|ui| {
                 field_label(ui, "Suggestions");
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if switch(ui, &mut suggestions, "Suggestions", true).changed()
-                        && let Err(error) = app.set_ai_suggestions(suggestions)
-                    {
-                        view.stop_problem = Some(error.message);
+                    if switch(ui, &mut suggestions, "Suggestions", true).changed() {
+                        suggestions_changed = true;
+                        if let Err(error) = app.set_ai_suggestions(suggestions) {
+                            view.stop_problem = Some(error.message);
+                        }
                     }
                 });
             });
@@ -102,21 +179,43 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
                 .show(ui)
                 .clicked();
         });
+    invalidated |= suggestions_changed;
+    if let Some((name, on)) = flipped {
+        view.problem = app.set_skill_on(&name, on).err().map(|error| error.message);
+        invalidated = true;
+    }
+    if let Some(name) = opened {
+        view.problem = app.open_skill(&name).err().map(|error| error.message);
+    }
     if stop {
         view.stop_problem = app.stop_all_orbs().err().map(|error| error.message);
+        invalidated = true;
+    }
+    if !invalidated
+        && view.cached.is_none()
+        && app.listing_version() == snapshot.listing_version
+        && app.ai_version() == snapshot.ai_version
+    {
+        view.cached = Some(snapshot);
     }
     runner_dialog(ui, app, view);
 }
 
 /// Keep running: the Keep Orbs running switch with its one disclosure, or
 /// See plans without the paid plan, then Runners with Add runner.
-fn keep_running(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
+fn keep_running(
+    ui: &mut Ui,
+    app: &mut App,
+    view: &mut OrbsSettingsView,
+    keep_running_on: bool,
+    runners: &[String],
+) -> bool {
     let paid = app.plan_paid();
-    let mut on = app.orbs_keep_running_on();
+    let mut on = keep_running_on;
     let mut see_plans = false;
     let mut add_runner = false;
     let mut problem = None;
-    let runners = app.orbs_runners();
+    let mut toggled = false;
     crate::settings::card_group(ui, KEEP_GROUP, |ui| {
         let palette = Palette::of(ui.ctx());
         ui.horizontal_top(|ui| {
@@ -143,6 +242,7 @@ fn keep_running(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                 if paid {
                     if switch(ui, &mut on, KEEP_RUNNING, true).changed() {
+                        toggled = true;
                         problem = app
                             .set_orbs_keep_running(on)
                             .err()
@@ -183,6 +283,7 @@ fn keep_running(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
     if add_runner {
         view.runner_flow = Some(RunnerFlow::default());
     }
+    toggled
 }
 
 /// The Add runner pairing dialog: paste the link the runner prints, check

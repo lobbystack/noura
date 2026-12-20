@@ -1,7 +1,7 @@
 //! The chooser: shown when no workspace is open, and when the last
 //! workspace can't open. It is the legacy onboarding: an icon tile, a
-//! title and a line, Open folder…, the recent workspaces and New
-//! workspace…, centered in the window.
+//! title and a line, Open folder… and the recent workspaces, centered in
+//! the window.
 
 use app_core::RecentWorkspace;
 use egui::{
@@ -11,7 +11,7 @@ use egui::{
 use crate::theme::{HAIRLINE, SPACE_0, SPACE_4, SPACE_8, SPACE_16, card_radius, control_sm_radius};
 use crate::{
     NouraUi,
-    common::{self, Btn, NodeBounds, Size, Variant},
+    common::{self, Btn, NodeBounds, Variant},
     icons,
     theme::{BODY_SIZE, ICON, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, Weight, font},
 };
@@ -135,21 +135,6 @@ fn contents(state: &mut NouraUi, ui: &mut Ui, problem: Option<&str>) {
             }
         });
         ui.add_space(SPACE_8);
-    }
-
-    ui.separator();
-    ui.add_space(SPACE_8);
-    let mut create = false;
-    ui.vertical_centered(|ui| {
-        create = Btn::new("New workspace\u{2026}")
-            .variant(Variant::Ghost)
-            .size(Size::Sm)
-            .enabled(!busy)
-            .show(ui)
-            .clicked();
-    });
-    if create {
-        state.pick_and_create();
     }
 }
 

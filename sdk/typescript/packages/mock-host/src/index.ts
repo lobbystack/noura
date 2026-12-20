@@ -708,6 +708,38 @@ export class MockHost {
 							return false;
 						}
 					}),
+				createFolder: (folder: string) => {
+					if (!this.declares('object-types')) {
+						refused('object-types');
+					}
+					workspace().createFolder(folder);
+				},
+				renameFolder: (source: string, destination: string) => {
+					if (!this.declares('object-types')) {
+						refused('object-types');
+					}
+					workspace().renameFolder(source, destination, (objectType) => {
+						try {
+							objectsToWrite(objectType);
+							return true;
+						} catch {
+							return false;
+						}
+					});
+				},
+				deleteFolder: (folder: string) => {
+					if (!this.declares('object-types')) {
+						refused('object-types');
+					}
+					workspace().deleteFolder(folder, (objectType) => {
+						try {
+							objectsToWrite(objectType);
+							return true;
+						} catch {
+							return false;
+						}
+					});
+				},
 				delete: (id: string, revision: string) =>
 					objectsToWriteFor(id).delete(id, revision),
 			},

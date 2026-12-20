@@ -10,6 +10,11 @@ use crate::{
 };
 
 impl App {
+    /// Counts changes to AI providers, keys, prompts, and ChatGPT status.
+    pub fn ai_version(&self) -> u64 {
+        self.session.ai.version()
+    }
+
     /// The AI providers set up on this device, with whether each has a
     /// key.
     pub fn ai_providers(&self) -> Vec<AiProviderRow> {

@@ -59,7 +59,7 @@ pub(crate) fn render() -> Vec<Node> {
     };
     let mut due: Vec<_> = all
         .into_iter()
-        .filter(|task| views::holds(&Choice::Today, task, &now))
+        .filter(|task| views::holds(&Choice::Today, task, &now, ""))
         .collect();
     views::order(&mut due, &now);
     let shown = &due[..due.len().min(MOST_SHOWN)];
@@ -150,7 +150,7 @@ fn add(name: &str) {
     let created = objects::create(&NewObject {
         object_type: TASK.to_owned(),
         title: name.to_owned(),
-        path: None,
+        path: crate::settings::default_task_path(name),
         body: String::new(),
         properties: json!({ "due": today.to_string() }).to_string(),
     });

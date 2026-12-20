@@ -112,6 +112,8 @@ pub(crate) struct Session {
     pub(crate) link_files: LinkFiles,
     /// The remote images notes asked for, which every window shares.
     pub(crate) remote_images: Arc<RemoteImages>,
+    /// Asynchronous thumbnail previews for the Files home gallery.
+    pub(crate) gallery_previews: Arc<crate::gallery_previews::GalleryPreviews>,
     state: Mutex<State>,
     /// Locked apart from `state`, so a plugin call never blocks a window
     /// that only reads the session. It takes its lock for one operation
@@ -160,9 +162,13 @@ struct State {
     /// Items that moved, with the engine's change counts right after the
     /// move, until a listing that counts it shows it.
     pending_moves: Vec<(ChangeCounts, String, String)>,
-    /// The rail order the open workspace's windows share.
+    /// The rail order and per-workspace UI choices the open workspace's
+    /// windows share.
     rail_order: Vec<String>,
-    /// Counts the changes to the rail order.
+    hidden_rail_pages: Vec<String>,
+    hidden_new_actions: Vec<String>,
+    new_note_location: crate::view_state::NewNoteLocation,
+    /// Counts the changes to the rail order or per-workspace UI choices.
     rail: u64,
     /// Counts the changes to the recent list.
     recents: u64,
@@ -200,6 +206,15 @@ struct Window {
     view: StoredWindow,
     /// Whether the window shows notes, which a departure waits for.
     has_notes: bool,
+}
+
+/// Rail order and per-workspace UI customization shared across windows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct WorkspaceUiState {
+    pub(crate) rail_order: Vec<String>,
+    pub(crate) hidden_rail_pages: Vec<String>,
+    pub(crate) hidden_new_actions: Vec<String>,
+    pub(crate) new_note_location: crate::view_state::NewNoteLocation,
 }
 
 /// What a window needs once it opened a workspace.
@@ -334,7 +349,14 @@ impl Session {
                 ai,
                 profile_keys,
             };
-            Self::with(app_data, system, rescans, services)
+            let gallery_previews = Arc::new(crate::gallery_previews::GalleryPreviews::new());
+            let woken = session.clone();
+            gallery_previews.set_wake(Arc::new(move || {
+                if let Some(session) = woken.upgrade() {
+                    session.wake_all();
+                }
+            }));
+            Self::with(app_data, system, rescans, services, gallery_previews)
         })
     }
 
@@ -343,6 +365,7 @@ impl Session {
         system: Arc<dyn System>,
         rescans: Rescans,
         services: Services,
+        gallery_previews: Arc<crate::gallery_previews::GalleryPreviews>,
     ) -> Self {
         let Services {
             writes,
@@ -361,6 +384,7 @@ impl Session {
             rescans,
             link_files: LinkFiles::default(),
             remote_images: Arc::default(),
+            gallery_previews,
             state: Mutex::new(State {
                 workspace: None,
                 opening: 0,
@@ -374,6 +398,9 @@ impl Session {
                 moves: VecDeque::new(),
                 pending_moves: Vec::new(),
                 rail_order: Vec::new(),
+                hidden_rail_pages: Vec::new(),
+                hidden_new_actions: Vec::new(),
+                new_note_location: crate::view_state::NewNoteLocation::default(),
                 rail: 0,
                 recents: 0,
                 preferences: None,
@@ -636,6 +663,7 @@ impl Session {
         state.listing += 1;
         state.tree = Some(tree.clone());
         self.link_files.list(index);
+        self.gallery_previews.clear();
         state.problems.clone_from(&snapshot.problems);
         state.recent.clone_from(&snapshot.recent);
         state.gallery.clone_from(&snapshot.gallery);
@@ -647,6 +675,11 @@ impl Session {
         let engine = workspace.shared_engine();
         state.workspace = Some(workspace);
         state.rail_order.clone_from(&view.rail_order);
+        state.hidden_rail_pages.clone_from(&view.hidden_rail_pages);
+        state
+            .hidden_new_actions
+            .clone_from(&view.hidden_new_actions);
+        state.new_note_location = view.new_note_location.clone();
         state.rail += 1;
         state.recents += 1;
         let closing: Vec<Listeners> = state
@@ -820,6 +853,7 @@ impl Session {
         if !update.counts.is_before(state.counts) {
             state.listing += 1;
             self.link_files.list(index);
+            self.gallery_previews.clear();
             state.tree = Some(update.tree);
             state.problems = problems;
             state.recent = update.snapshot.recent;
@@ -874,13 +908,22 @@ impl Session {
         })
     }
 
-    /// The window `key` reordered the rail. Returns the order's version.
-    pub(crate) fn set_rail_order(&self, key: WindowKey, opening: u64, order: Vec<String>) -> u64 {
+    /// The window `key` changed the rail order or per-workspace UI choices.
+    /// Returns the version.
+    pub(crate) fn set_workspace_ui(
+        &self,
+        key: WindowKey,
+        opening: u64,
+        ui: WorkspaceUiState,
+    ) -> u64 {
         let mut state = self.lock();
         if opening != state.opening {
             return state.rail;
         }
-        state.rail_order = order;
+        state.rail_order = ui.rail_order;
+        state.hidden_rail_pages = ui.hidden_rail_pages;
+        state.hidden_new_actions = ui.hidden_new_actions;
+        state.new_note_location = ui.new_note_location;
         state.rail += 1;
         let rail = state.rail;
         let others = state.others(key);
@@ -889,10 +932,21 @@ impl Session {
         rail
     }
 
-    /// The rail order and its version, when it is newer than `seen`.
-    pub(crate) fn rail_since(&self, seen: u64) -> Option<(u64, Vec<String>)> {
+    /// The rail order and per-workspace UI choices and their version, when
+    /// newer than `seen`.
+    pub(crate) fn rail_since(&self, seen: u64) -> Option<(u64, WorkspaceUiState)> {
         let state = self.lock();
-        (state.rail > seen).then(|| (state.rail, state.rail_order.clone()))
+        (state.rail > seen).then(|| {
+            (
+                state.rail,
+                WorkspaceUiState {
+                    rail_order: state.rail_order.clone(),
+                    hidden_rail_pages: state.hidden_rail_pages.clone(),
+                    hidden_new_actions: state.hidden_new_actions.clone(),
+                    new_note_location: state.new_note_location.clone(),
+                },
+            )
+        })
     }
 
     /// The window `key` changed the recent list. Returns the list's
@@ -1111,6 +1165,9 @@ impl State {
                 .map(|window| window.view.clone())
                 .collect(),
             rail_order: self.rail_order.clone(),
+            hidden_rail_pages: self.hidden_rail_pages.clone(),
+            hidden_new_actions: self.hidden_new_actions.clone(),
+            new_note_location: self.new_note_location.clone(),
         };
         let id = workspace.id().to_owned();
         self.views.save(&id, view);

@@ -98,6 +98,9 @@ pub(crate) fn row_places(row: Rect, start: f32, zone_end: Option<f32>) -> RowPla
     }
 }
 
+/// Minimum width reserved for the center pane when sizing side panels.
+pub(crate) const MIN_CENTER_WIDTH: f32 = 360.0;
+
 pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
     let (_, end_reach) = controls_reach(state);
@@ -105,10 +108,16 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
     // `side_panel::show` does not draw a 1-frame Show side panel button in the
     // shrunk title bar during the same frame.
     let side_panel_shown = state.app.layout().side_panel_shown;
+    let left_width = RAIL_WIDTH
+        + if state.app.layout().sidebar_shown {
+            sidebar_width(state, ui)
+        } else {
+            0.0
+        };
     // The side panel keeps the window's whole height, and its own bar
     // carries the title bar row on to the window's end.
     if side_panel_shown {
-        crate::side_panel::show(state, ui, end_reach);
+        crate::side_panel::show(state, ui, end_reach, left_width);
     }
     let row = title_bar(state, ui);
     Panel::left("rail")
@@ -316,10 +325,12 @@ fn trash_dialog(state: &mut NouraUi, ui: &mut Ui) {
 fn sidebar(state: &mut NouraUi, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
     let width = state.app.layout().sidebar_width;
+    let max_width =
+        (ui.available_width() - MIN_CENTER_WIDTH).clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
     let panel = Panel::left(SIDEBAR_ID)
         .resizable(true)
-        .default_size(width)
-        .size_range(SIDEBAR_MIN_WIDTH..=SIDEBAR_MAX_WIDTH)
+        .default_size(width.min(max_width))
+        .size_range(SIDEBAR_MIN_WIDTH..=max_width)
         // Draw the divider inside the sidebar's filled frame rather than in
         // egui's outer margin, where a translucent border would sit over the
         // viewport clear color.
@@ -482,7 +493,7 @@ fn sidebar_toggle_button(ui: &mut Ui, app: &mut app_core::App, rect: Rect) {
     }
 }
 
-fn create_action_icon(icon: CreateIcon) -> crate::icons::Icon {
+pub(crate) fn create_action_icon(icon: CreateIcon) -> crate::icons::Icon {
     match icon {
         CreateIcon::Note => crate::icons::NOTE,
         CreateIcon::Task => crate::icons::TASKS,
@@ -665,7 +676,6 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
     let mut open = None;
     let mut remove = None;
     let mut pick = false;
-    let mut create = false;
     let label = format!("Workspace: {name}");
     let palette = Palette::of(ui.ctx());
     let roles = crate::theme::spacing(ui.ctx());
@@ -823,19 +833,6 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
                 pick = true;
                 ui.close();
             }
-            if common::menu_item(
-                ui,
-                Some(crate::icons::FOLDER_PLUS),
-                "New workspace\u{2026}",
-                None,
-                false,
-                !busy,
-            )
-            .clicked()
-            {
-                create = true;
-                ui.close();
-            }
             if remove.is_some() {
                 ui.close();
             }
@@ -849,9 +846,6 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
     }
     if pick {
         state.pick_and_open();
-    }
-    if create {
-        state.pick_and_create();
     }
 }
 
@@ -872,7 +866,9 @@ fn page_content(state: &mut NouraUi, ui: &mut Ui, content: &TabContent, is_inbox
             )));
             muted(ui, &file.relative_path);
         }
-        TabContent::Page { .. } if is_inbox => inbox::show(ui, &mut state.app, pass),
+        TabContent::Page { .. } if is_inbox => {
+            inbox::show(ui, &mut state.app, &mut state.gallery, pass)
+        }
         TabContent::Page { title, page_id } => {
             if let Some(run) = crate::browser_pane::run_of_page(page_id) {
                 crate::browser_pane::larger(ui, &mut state.app, run);
@@ -925,9 +921,9 @@ fn content(state: &mut NouraUi, ui: &mut Ui) {
                 .id_salt("empty-inbox")
                 .auto_shrink(false)
                 .show(ui, |ui| {
-                    Frame::new()
-                        .inner_margin(inbox_margin)
-                        .show(ui, |ui| inbox::show(ui, &mut state.app, pass));
+                    Frame::new().inner_margin(inbox_margin).show(ui, |ui| {
+                        inbox::show(ui, &mut state.app, &mut state.gallery, pass)
+                    });
                 });
             return;
         };
@@ -962,6 +958,33 @@ pub(crate) fn render_tab_content(
         content,
         TabContent::Page { page_id, .. } if page_id == FILES_PAGE
     );
+    let fills = matches!(
+        content,
+        TabContent::Page { page_id, .. }
+            if state.app.is_plugin_page(page_id)
+                && crate::plugin_view::fills_viewport(&state.plugin_frame, page_id)
+    );
+    if fills {
+        *shown_slot = Some(id);
+        let top = match content {
+            TabContent::Page { page_id, .. }
+                if crate::plugin_view::has_page_heading(&state.plugin_frame, page_id) =>
+            {
+                crate::theme::SPACE_12 as i8
+            }
+            _ => SPACE_24 as i8,
+        };
+        let margin = Margin {
+            top,
+            left: SPACE_24 as i8,
+            right: SPACE_24 as i8,
+            bottom: 0,
+        };
+        Frame::new()
+            .inner_margin(margin)
+            .show(ui, |ui| page_content(state, ui, content, false));
+        return;
+    }
     // The Inbox's text wraps to the window, so it scrolls only down.
     let scroll = if is_inbox {
         ScrollArea::vertical()

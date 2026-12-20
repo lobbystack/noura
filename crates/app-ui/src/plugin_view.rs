@@ -56,12 +56,7 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
     // above them ends.
     let mut available = ui.available_rect_before_wrap();
     available.min.y -= ui.spacing().item_spacing.y;
-    let height = ui
-        .clip_rect()
-        .bottom()
-        .min(available.bottom() + 24.0)
-        .max(available.top() + 240.0)
-        - available.top();
+    let height = (ui.clip_rect().bottom().min(available.bottom()) - available.top()).max(0.0);
     let rect = egui::Rect::from_min_size(
         available.min - egui::vec2(24.0, 0.0),
         egui::vec2(available.width() + 48.0, height),
@@ -326,6 +321,20 @@ pub(crate) fn has_page_heading(frame: &PluginFrame, page_id: &str) -> bool {
         .page(page_id)
         .and_then(|view| view.as_ref().ok())
         .is_some_and(|view| view.root().children.first().is_some_and(titles))
+}
+
+/// Whether the plugin page `page_id` lays out a full-height split view that
+/// fills the tab and manages scrolling inside its own panes.
+pub(crate) fn fills_viewport(frame: &PluginFrame, page_id: &str) -> bool {
+    frame
+        .page(page_id)
+        .and_then(|view| view.as_ref().ok())
+        .is_some_and(|view| {
+            view.root()
+                .children
+                .iter()
+                .any(|node| matches!(node.kind, ViewKind::Split { .. }))
+        })
 }
 
 /// The plugin page `page_id`.

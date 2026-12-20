@@ -155,3 +155,83 @@ fn hiding_the_side_panel_does_not_flash_show_side_panel_in_the_same_frame() {
     );
     harness.get_by_role_and_label(Role::Button, "Show side panel");
 }
+
+#[test]
+fn side_panel_resize_keeps_room_for_center_pane_and_centers_empty_pages() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let mut harness = opened(app_data.path(), &parent.path().join("Garden"));
+
+    harness
+        .get_by_role_and_label(Role::Button, "Show side panel")
+        .click();
+    settle(&mut harness);
+
+    let panel_rect = harness
+        .get_by_role_and_label(Role::Complementary, "Side panel")
+        .rect();
+    let buttons: Vec<egui::Rect> = harness
+        .get_by_role_and_label(Role::Complementary, "Side panel")
+        .query_all(By::new().role(Role::Button))
+        .filter(|node| {
+            let label = node.accesskit_node().label().unwrap_or_default();
+            label != "Show side panel navigation"
+                && label != "New side tab"
+                && label != "Hide side panel"
+        })
+        .map(|node| node.rect())
+        .collect();
+    assert!(!buttons.is_empty(), "expected quick-open page buttons");
+    let first_y = buttons[0].center().y;
+    let first_row: Vec<egui::Rect> = buttons
+        .into_iter()
+        .filter(|rect| (rect.center().y - first_y).abs() < 2.0)
+        .collect();
+    let row_left = first_row
+        .iter()
+        .map(|rect| rect.left())
+        .fold(f32::INFINITY, f32::min);
+    let row_right = first_row
+        .iter()
+        .map(|rect| rect.right())
+        .fold(f32::NEG_INFINITY, f32::max);
+    let row_center = (row_left + row_right) / 2.0;
+    assert!(
+        (row_center - panel_rect.center().x).abs() <= 2.0,
+        "quick-open row center {row_center} != panel center {}",
+        panel_rect.center().x
+    );
+
+    let drag_start = egui::pos2(panel_rect.left(), panel_rect.center().y);
+    let drag_end = egui::pos2(100.0, panel_rect.center().y);
+    harness.event(Event::PointerMoved(drag_start));
+    harness.step();
+    harness.event(Event::PointerButton {
+        pos: drag_start,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    harness.step();
+    harness.event(Event::PointerMoved(drag_end));
+    harness.step();
+    harness.event(Event::PointerButton {
+        pos: drag_end,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    settle(&mut harness);
+
+    let resized_rect = harness
+        .get_by_role_and_label(Role::Complementary, "Side panel")
+        .rect();
+    let viewport_width = harness.ctx.viewport_rect().width();
+    let left_width = 48.0 + harness.state().app().layout().sidebar_width;
+    let center_width = viewport_width - left_width - resized_rect.width();
+    assert!(
+        center_width >= 359.0,
+        "expected center pane >= 359 px, got {center_width} (viewport={viewport_width}, left={left_width}, side={})",
+        resized_rect.width()
+    );
+}

@@ -17,6 +17,13 @@ impl App {
         })
     }
 
+    /// A lightweight metadata stamp of `.agents/skills` for cache invalidation.
+    pub fn skills_stamp(&self) -> u64 {
+        self.workspace().map_or(0, |ws| {
+            crate::ai::skills::stamp(std::path::Path::new(ws.root()))
+        })
+    }
+
     /// Turn the skill `name` on or off for the workspace's runs. Turning
     /// it on takes its files as they are now. A run that already started
     /// keeps the skills it started with.

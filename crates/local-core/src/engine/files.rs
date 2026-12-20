@@ -300,6 +300,14 @@ impl WorkspaceEngine {
     /// [`Self::read_file`] makes, without the revision, which hashes every
     /// byte: for a viewer that reads a large file and keeps no revision.
     pub fn read_file_bytes(&self, relative_path: &str, max_bytes: u64) -> Result<Vec<u8>> {
+        let path = self.validated_file_path(relative_path, max_bytes)?;
+        std::fs::read(&path).map_err(|error| CoreError::io(error, "file_read", Some(relative_path)))
+    }
+
+    /// Validate that `relative_path` names a downloaded regular file inside
+    /// the workspace, outside reserved folders and off links, no larger than
+    /// `max_bytes`, and return its path on disk.
+    pub fn validated_file_path(&self, relative_path: &str, max_bytes: u64) -> Result<PathBuf> {
         let operation = "file_read";
         let path = resolve_for_write(&self.root, relative_path, operation)?;
         ensure_downloaded(&path, relative_path, operation)?;
@@ -317,7 +325,7 @@ impl WorkspaceEngine {
                 operation,
             ));
         }
-        std::fs::read(&path).map_err(|error| CoreError::io(error, operation, Some(relative_path)))
+        Ok(path)
     }
 
     /// The text of the instructions file at `relative_path`, such as an

@@ -3,8 +3,8 @@
 //! right. Escape or the close button closes it.
 
 use app_core::{
-    ABOUT_LINKS, App, Appearance, LICENSE, LineWidth, McpTest, NoticeKind, Settings, TextSize,
-    VERSION, settings_section,
+    ABOUT_LINKS, App, Appearance, EditorFont, FILES_PAGE, LICENSE, LineWidth, McpTest,
+    NewNoteLocation, NoticeKind, Settings, TextSize, VERSION, settings_section,
 };
 use egui::{
     CornerRadius, Frame, Id, Margin, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui,
@@ -61,6 +61,7 @@ pub(crate) struct SettingsView {
 fn section_icon(id: &str) -> Icon {
     match id {
         settings_section::GENERAL => icons::SETTINGS,
+        settings_section::INTERFACE => icons::INTERFACE,
         settings_section::EDITOR => icons::TEXT_AA,
         settings_section::SHORTCUTS => icons::KEYBOARD,
         settings_section::SPEECH => icons::BROADCAST,
@@ -367,6 +368,7 @@ fn content(
     }
     match settings.section.as_str() {
         settings_section::GENERAL => general(ui, app, settings),
+        settings_section::INTERFACE => interface(ui, app),
         settings_section::EDITOR => editor(ui, app, spelling),
         settings_section::SHORTCUTS => crate::shortcuts::page(ui, app),
         settings_section::SPEECH => crate::speech::settings(ui, app, &mut view.speech),
@@ -495,14 +497,10 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
         app.set_appearance(appearance);
     }
 
-    let mut files = preferences.files_in_every_sidebar;
     let login = &settings.open_at_login;
     let mut enabled = login.enabled.unwrap_or(false);
-    let mut files_changed = false;
     let mut login_changed = false;
     card_group(ui, "Behavior", |ui| {
-        files_changed = switch_field(ui, "Files in plugin sidebars", None, &mut files, true, None);
-        ui.separator();
         login_changed = switch_field(
             ui,
             "Open at login",
@@ -512,9 +510,6 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
             login.problem.as_deref(),
         );
     });
-    if files_changed {
-        app.set_files_in_every_sidebar(files);
-    }
     if login_changed {
         app.set_open_at_login(enabled);
     }
@@ -524,16 +519,142 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
     });
 }
 
+fn switch_icon_row(ui: &mut Ui, icon: Icon, label: &str, on: &mut bool, enabled: bool) -> bool {
+    let palette = Palette::of(ui.ctx());
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        let icon_rect = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover()).0;
+        icons::paint(
+            ui.painter(),
+            icon,
+            icon_rect,
+            palette.muted_foreground,
+            false,
+        );
+        ui.add_space(SPACE_4);
+        field_label(ui, label);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            changed = common::switch(ui, on, label, enabled).changed();
+        });
+    });
+    changed
+}
+
+fn interface(ui: &mut Ui, app: &mut App) {
+    let preferences = *app.preferences();
+    let mut files = preferences.files_in_every_sidebar;
+    let mut extensions = preferences.show_file_extensions;
+    let mut files_changed = false;
+    let mut extensions_changed = false;
+    card_group(ui, "Sidebar", |ui| {
+        files_changed = switch_field(ui, "Files in plugin sidebars", None, &mut files, true, None);
+        ui.separator();
+        extensions_changed = switch_field(ui, "File extensions", None, &mut extensions, true, None);
+    });
+    if files_changed {
+        app.set_files_in_every_sidebar(files);
+    }
+    if extensions_changed {
+        app.set_show_file_extensions(extensions);
+    }
+
+    if app.workspace().is_none() {
+        return;
+    }
+
+    let plugin_pages: Vec<(String, String)> = app
+        .all_pages()
+        .into_iter()
+        .filter(|page| page.id != FILES_PAGE)
+        .map(|page| (page.id.clone(), page.title.clone()))
+        .collect();
+    if !plugin_pages.is_empty() {
+        let mut toggled = None;
+        let mut reset_order = false;
+        let has_custom_order = app.has_custom_rail_order();
+        card_group(ui, "Sidebar rail", |ui| {
+            for (index, (id, title)) in plugin_pages.iter().enumerate() {
+                if index > 0 {
+                    ui.separator();
+                }
+                let mut visible = app.is_rail_page_visible(id);
+                if switch_icon_row(
+                    ui,
+                    crate::side_panel::page_icon(id),
+                    title,
+                    &mut visible,
+                    true,
+                ) {
+                    toggled = Some((id.clone(), visible));
+                }
+            }
+            if has_custom_order {
+                ui.separator();
+                reset_order = Btn::new("Reset order")
+                    .variant(Variant::Outline)
+                    .size(Size::Sm)
+                    .show(ui)
+                    .clicked();
+            }
+        });
+        if let Some((id, visible)) = toggled {
+            app.set_rail_page_visible(&id, visible);
+        }
+        if reset_order {
+            app.reset_rail_order();
+        }
+    }
+
+    let actions = app.all_create_actions();
+    if !actions.is_empty() {
+        let visible_count = actions
+            .iter()
+            .filter(|action| app.is_create_action_visible(&action.command_id))
+            .count();
+        let mut toggled = None;
+        card_group(ui, "New menu", |ui| {
+            for (index, action) in actions.iter().enumerate() {
+                if index > 0 {
+                    ui.separator();
+                }
+                let mut visible = app.is_create_action_visible(&action.command_id);
+                let enabled = !(visible && visible_count <= 1);
+                if switch_icon_row(
+                    ui,
+                    crate::workspace::create_action_icon(action.icon),
+                    &action.label,
+                    &mut visible,
+                    enabled,
+                ) {
+                    toggled = Some((action.command_id.clone(), visible));
+                }
+            }
+        });
+        if let Some((command_id, visible)) = toggled {
+            app.set_create_action_visible(&command_id, visible);
+        }
+    }
+}
+
 /// The Editor section. `spelling` says whether the system has a spell
 /// checker to turn on.
 fn editor(ui: &mut Ui, app: &mut App, spelling: bool) {
     let current = *app.preferences();
+    let mut editor_font = current.editor_font;
     let mut text_size = current.text_size;
     let mut line_width = current.line_width;
     let mut spell_check = current.spell_check;
     let mut spelling_changed = false;
 
     card_group(ui, "Typography", |ui| {
+        field(ui, "Font", Role::RadioGroup, |ui| {
+            let options: Vec<_> = EditorFont::ALL
+                .into_iter()
+                .map(|choice| (choice, choice.title()))
+                .collect();
+            common::segmented(ui, &options, &mut editor_font);
+        });
+        ui.separator();
         field(ui, "Text size", Role::RadioGroup, |ui| {
             let options: Vec<_> = TextSize::ALL
                 .into_iter()
@@ -551,6 +672,9 @@ fn editor(ui: &mut Ui, app: &mut App, spelling: bool) {
         });
     });
 
+    if editor_font != current.editor_font {
+        app.set_editor_font(editor_font);
+    }
     if text_size != current.text_size {
         app.set_text_size(text_size);
     }
@@ -607,6 +731,95 @@ fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
     });
     if reveal {
         app.reveal_workspace();
+    }
+    let current_location = app.new_note_location().clone();
+    let folders = app.workspace_folders();
+    let location_label = match &current_location {
+        NewNoteLocation::CurrentFolder => "Current folder".to_owned(),
+        NewNoteLocation::WorkspaceRoot => "Workspace root".to_owned(),
+        NewNoteLocation::Folder(path) => path.clone(),
+    };
+    let mut chosen_location = None;
+    card_group(ui, "New notes", |ui| {
+        ui.horizontal(|ui| {
+            field_label(ui, "Save in");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let trigger = Btn::new(&location_label)
+                    .variant(Variant::Outline)
+                    .size(Size::Sm)
+                    .show(ui);
+                ui.ctx().accesskit_node_builder(trigger.id, |node| {
+                    node.set_role(Role::ComboBox);
+                    node.set_label("Save in");
+                    node.set_value(location_label.clone());
+                });
+                egui::Popup::menu(&trigger)
+                    .width(240.0)
+                    .frame(common::menu_frame(ui.ctx()))
+                    .align(egui::RectAlign::BOTTOM_END)
+                    .gap(SPACE_4)
+                    .show(|ui| {
+                        ui.set_width(232.0);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        if common::menu_item(
+                            ui,
+                            None,
+                            "Current folder",
+                            None,
+                            current_location == NewNoteLocation::CurrentFolder,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            chosen_location = Some(NewNoteLocation::CurrentFolder);
+                            ui.close();
+                        }
+                        if common::menu_item(
+                            ui,
+                            None,
+                            "Workspace root",
+                            None,
+                            current_location == NewNoteLocation::WorkspaceRoot,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            chosen_location = Some(NewNoteLocation::WorkspaceRoot);
+                            ui.close();
+                        }
+                        if !folders.is_empty() {
+                            common::menu_separator(ui);
+                            egui::ScrollArea::vertical()
+                                .max_height(300.0)
+                                .show(ui, |ui| {
+                                    for folder in &folders {
+                                        let selected = matches!(
+                                            &current_location,
+                                            NewNoteLocation::Folder(path) if path == folder
+                                        );
+                                        if common::menu_item(
+                                            ui,
+                                            Some(icons::FOLDER),
+                                            folder,
+                                            None,
+                                            selected,
+                                            true,
+                                        )
+                                        .clicked()
+                                        {
+                                            chosen_location =
+                                                Some(NewNoteLocation::Folder(folder.clone()));
+                                            ui.close();
+                                        }
+                                    }
+                                });
+                        }
+                    });
+            });
+        });
+    });
+    if let Some(location) = chosen_location {
+        app.set_new_note_location(location);
     }
     card_group(ui, "Ignored files", |ui| {
         description(ui, "Uses .gitignore patterns.");

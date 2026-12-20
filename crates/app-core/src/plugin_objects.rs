@@ -218,6 +218,130 @@ impl WorkspaceObjects for ObjectStore {
             .map(|_| ())
             .map_err(|error| service_error(&error, id))
     }
+
+    fn create_folder(&self, folder: &WorkspacePath) -> Result<(), ServiceError> {
+        let target = checked_path(folder)?;
+        if workspace_format::is_instruction_path(&target) {
+            return Err(instruction_path_error("folder_create", &target));
+        }
+        let engine = self.workspace.engine();
+        let (entries, _) = engine
+            .list_workspace_entries_counting_unsupported()
+            .map_err(|error| service_error(&error, &target))?;
+        if entries
+            .iter()
+            .any(|entry| entry.relative_path.eq_ignore_ascii_case(&target))
+        {
+            return Err(ServiceError::AlreadyExists(target));
+        }
+        engine
+            .create_folder(&target)
+            .map_err(|error| service_error(&error, &target))
+    }
+
+    fn rename_folder(
+        &self,
+        from: &WorkspacePath,
+        to: &WorkspacePath,
+        may_write: &dyn Fn(&str) -> bool,
+    ) -> Result<(), ServiceError> {
+        let source = checked_path(from)?;
+        let destination = checked_path(to)?;
+        if workspace_format::is_instruction_path(&destination) {
+            return Err(instruction_path_error("folder_move", &destination));
+        }
+        if source == destination {
+            return Err(ServiceError::AlreadyExists(destination));
+        }
+        let engine = self.workspace.engine();
+        let (entries, _) = engine
+            .list_workspace_entries_counting_unsupported()
+            .map_err(|error| service_error(&error, &source))?;
+        if !entries.iter().any(|entry| {
+            entry.relative_path == source && entry.kind == local_core::WorkspaceEntryKind::Folder
+        }) {
+            return Err(ServiceError::NotFound(source));
+        }
+        let case_only = source.eq_ignore_ascii_case(&destination);
+        if !case_only
+            && entries
+                .iter()
+                .any(|entry| entry.relative_path.eq_ignore_ascii_case(&destination))
+        {
+            return Err(ServiceError::AlreadyExists(destination));
+        }
+        check_owned_folder_entries(&entries, &source, Some(&destination), may_write)?;
+        engine
+            .move_folder(&source, &destination)
+            .map_err(|error| service_error(&error, &destination))
+    }
+
+    fn delete_folder(
+        &self,
+        folder: &WorkspacePath,
+        may_write: &dyn Fn(&str) -> bool,
+    ) -> Result<(), ServiceError> {
+        let target = checked_path(folder)?;
+        let engine = self.workspace.engine();
+        let (entries, _) = engine
+            .list_workspace_entries_counting_unsupported()
+            .map_err(|error| service_error(&error, &target))?;
+        if !entries.iter().any(|entry| {
+            entry.relative_path == target && entry.kind == local_core::WorkspaceEntryKind::Folder
+        }) {
+            return Err(ServiceError::NotFound(target));
+        }
+        check_owned_folder_entries(&entries, &target, None, may_write)?;
+        engine
+            .trash_path(&target)
+            .map(|_| ())
+            .map_err(|error| service_error(&error, &target))
+    }
+}
+
+fn instruction_path_error(operation: &str, path: &str) -> ServiceError {
+    service_error(
+        &local_core::CoreError::validation(
+            "reserved_path",
+            "AGENTS.md files and the .agents folder hold your instructions",
+            operation,
+        ),
+        path,
+    )
+}
+
+/// Ensure every entry under `folder/` is a file holding an object whose type
+/// `may_write` accepts, with no nested folders and (when moving to
+/// `destination`) no instruction paths.
+fn check_owned_folder_entries(
+    entries: &[local_core::WorkspaceEntry],
+    folder: &str,
+    destination: Option<&str>,
+    may_write: &dyn Fn(&str) -> bool,
+) -> Result<(), ServiceError> {
+    let prefix = format!("{folder}/");
+    for entry in entries {
+        let Some(rest) = entry.relative_path.strip_prefix(&prefix) else {
+            continue;
+        };
+        if let Some(destination) = destination
+            && workspace_format::is_instruction_path(&format!("{destination}/{rest}"))
+        {
+            return Err(instruction_path_error("folder_move", destination));
+        }
+        if entry.kind == local_core::WorkspaceEntryKind::Folder || rest.contains('/') {
+            return Err(ServiceError::Failed(
+                "The folder holds another folder.".to_owned(),
+            ));
+        }
+        if !crate::files::is_markdown(rest) || !entry.object_type.as_deref().is_some_and(may_write)
+        {
+            return Err(ServiceError::Failed(
+                "The folder holds a file this plugin can't change.".to_owned(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// `path` as a workspace-relative string, refused when it names a folder
@@ -266,5 +390,73 @@ fn service_error(error: &CoreError, what: &str) -> ServiceError {
             tracing::warn!(code, operation = %error.operation, "a plugin's object call failed");
             ServiceError::Failed("Noura couldn't finish the object call.".to_owned())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::NoSystem;
+
+    fn store() -> (tempfile::TempDir, ObjectStore) {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = local_core::WorkspaceEngine::create(dir.path()).unwrap();
+        let workspace = Arc::new(Workspace::new(engine, Arc::new(NoSystem)).unwrap());
+        (dir, ObjectStore::new(workspace, ObjectTypes::new()))
+    }
+
+    #[test]
+    fn folder_ops_create_rename_delete_empty_and_enforce_ownership() {
+        let (dir, store) = store();
+        let tasks_only = |object_type: &str| object_type == "task";
+
+        let personal = WorkspacePath::new("Tasks/Personal").unwrap();
+        let home = WorkspacePath::new("Tasks/Home").unwrap();
+        store.create_folder(&personal).unwrap();
+        assert!(dir.path().join("Tasks/Personal").is_dir());
+        assert!(matches!(
+            store.create_folder(&personal),
+            Err(ServiceError::AlreadyExists(_))
+        ));
+
+        // Reserved and instruction folders are refused.
+        assert!(matches!(
+            store.create_folder(&WorkspacePath::new(".noura/bad").unwrap()),
+            Err(ServiceError::InvalidPath(_))
+        ));
+        assert!(matches!(
+            store.create_folder(&WorkspacePath::new(".agents/bad").unwrap()),
+            Err(ServiceError::InvalidPath(_))
+        ));
+
+        // Empty folder renames and deletes cleanly.
+        store.rename_folder(&personal, &home, &tasks_only).unwrap();
+        assert!(dir.path().join("Tasks/Home").is_dir());
+        assert!(!dir.path().join("Tasks/Personal").exists());
+        store.delete_folder(&home, &tasks_only).unwrap();
+        assert!(!dir.path().join("Tasks/Home").exists());
+
+        // Folder with a foreign file cannot be renamed or deleted.
+        let docs = WorkspacePath::new("Tasks/Docs").unwrap();
+        store.create_folder(&docs).unwrap();
+        std::fs::write(dir.path().join("Tasks/Docs/report.pdf"), b"%PDF").unwrap();
+        assert!(matches!(
+            store.rename_folder(&docs, &home, &tasks_only),
+            Err(ServiceError::Failed(_))
+        ));
+        assert!(matches!(
+            store.delete_folder(&docs, &tasks_only),
+            Err(ServiceError::Failed(_))
+        ));
+
+        // Folder with a nested folder cannot be deleted.
+        let parent = WorkspacePath::new("Tasks/Parent").unwrap();
+        store
+            .create_folder(&WorkspacePath::new("Tasks/Parent/Child").unwrap())
+            .unwrap();
+        assert!(matches!(
+            store.delete_folder(&parent, &tasks_only),
+            Err(ServiceError::Failed(_))
+        ));
     }
 }

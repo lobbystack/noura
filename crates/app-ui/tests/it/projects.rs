@@ -194,6 +194,10 @@ fn a_project_opens_in_the_full_page_workspace_with_board_list_files_and_inspecto
     );
 
     // Dragging the side panel's left splitter resizes it and keeps the new width.
+    // Widen the window past the default 1000 px so the side panel has room
+    // to grow without infringing on MIN_CENTER_WIDTH.
+    harness.set_size(vec2(1280.0, 700.0));
+    settle(&mut harness);
     let splitter_x = |harness: &Ui| {
         harness
             .get_all_by_role(Role::Splitter)
@@ -530,4 +534,61 @@ fn a_cards_menu_moves_it_to_another_column_from_the_keyboard() {
     wait_until(&mut harness, |harness| cards(harness, "Done") == ["Water"]);
     assert_eq!(property(&folder, "tasks/Water.md", "status"), "done");
     assert_eq!(cards(&harness, "To do"), ["Weed"]);
+}
+
+#[test]
+fn sidebar_project_menu_renames_and_opens_delete_confirmation() {
+    let Some(Scene {
+        mut harness,
+        folder,
+    }) = scenes::build("projects-board")
+    else {
+        return;
+    };
+    let sidebar_projects = harness.get_by_role_and_label(Role::ListBox, "Projects");
+    sidebar_projects
+        .get_by_role_and_label(Role::ListBoxOption, "Garden")
+        .click_secondary();
+    settle(&mut harness);
+
+    let menu = harness.get_by_label("Project options");
+    assert_eq!(
+        labels(menu.get_all_by_role(Role::MenuItem)),
+        ["Open overview note", "Rename", "Delete"]
+    );
+    menu.get_by_role_and_label(Role::MenuItem, "Rename").click();
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::TextInput, "Project name")
+            .is_some_and(|field| field.is_focused())
+    });
+    harness
+        .get_by_role_and_label(Role::TextInput, "Project name")
+        .type_text(" Yard");
+    settle(&mut harness);
+    press(&mut harness, Key::Enter);
+    wait_until(&mut harness, |harness| {
+        harness
+            .get_by_role_and_label(Role::ListBox, "Projects")
+            .query_by_role_and_label(Role::ListBoxOption, "Garden Yard")
+            .is_some()
+    });
+    assert!(folder.join("projects/Garden/Garden Yard.md").exists());
+    assert!(!folder.join("projects/Garden/Garden.md").exists());
+
+    // Delete from the sidebar menu opens the inline confirmation on the page.
+    harness
+        .get_by_role_and_label(Role::ListBox, "Projects")
+        .get_by_role_and_label(Role::ListBoxOption, "Garden Yard")
+        .click_secondary();
+    settle(&mut harness);
+    harness
+        .get_by_label("Project options")
+        .get_by_role_and_label(Role::MenuItem, "Delete")
+        .click();
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Button, "Delete project")
+            .is_some()
+    });
 }

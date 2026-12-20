@@ -690,6 +690,30 @@ impl FileTree {
         }
     }
 
+    /// Every folder in the workspace, in natural tree order.
+    pub fn folders(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut stack: Vec<usize> = self.shape.top.iter().copied().rev().collect();
+        while let Some(node_idx) = stack.pop() {
+            let node = &self.shape.nodes[node_idx];
+            if node.kind == EntryKind::Folder {
+                out.push(node.relative_path.clone());
+                for child in node.children.iter().copied().rev() {
+                    stack.push(child);
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether `path` names a folder in the workspace tree.
+    pub fn has_folder(&self, path: &str) -> bool {
+        self.shape
+            .by_path
+            .get(path)
+            .is_some_and(|node| self.shape.nodes[*node].kind == EntryKind::Folder)
+    }
+
     /// Close every folder. The current row moves to the top-level row that
     /// held it.
     pub fn collapse_all(&mut self) {

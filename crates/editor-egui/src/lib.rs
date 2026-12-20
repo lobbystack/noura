@@ -52,6 +52,15 @@ use crate::resolvers::{EmbedResolver, LinkResolver};
 use crate::scroll_content::DocRowId;
 use crate::widgets::affine_scroll::{AffineScrollArea, Align, Offset, Reveal};
 
+/// The typeface used for body text inside the Markdown editor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EditorFont {
+    #[default]
+    Sans,
+    Serif,
+    Mono,
+}
+
 #[derive(Debug, Default)]
 pub struct Response {
     // state changes
@@ -106,6 +115,7 @@ pub struct MdRender {
     // context
     pub ctx: Context,
     pub layout: MdLayout,
+    pub(crate) body_font: widget::utils::wrap_layout::FontFamily,
     pub dark_mode: bool,
     /// The theme, read from the context once a frame by
     /// [`Self::refresh_theme`]: reading it locks the context's memory.
@@ -448,6 +458,7 @@ impl MdRender {
         Self {
             ctx,
             layout,
+            body_font: widget::utils::wrap_layout::FontFamily::Sans,
             dark_mode,
             theme,
             ext: ext.into(),
@@ -662,6 +673,20 @@ impl Editor {
         let renderer = &mut self.edit.renderer;
         if renderer.layout.row_height != points {
             renderer.layout.row_height = points;
+            renderer.layout_cache.clear();
+        }
+    }
+
+    /// Use `font` for body text. Code blocks and inline code stay monospace.
+    pub fn set_font(&mut self, font: EditorFont) {
+        let family = match font {
+            EditorFont::Sans => widget::utils::wrap_layout::FontFamily::Sans,
+            EditorFont::Serif => widget::utils::wrap_layout::FontFamily::Serif,
+            EditorFont::Mono => widget::utils::wrap_layout::FontFamily::Mono,
+        };
+        let renderer = &mut self.edit.renderer;
+        if renderer.body_font != family {
+            renderer.body_font = family;
             renderer.layout_cache.clear();
         }
     }

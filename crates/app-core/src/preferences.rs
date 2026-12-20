@@ -121,6 +121,36 @@ impl LineWidth {
     }
 }
 
+/// The typeface used for body text inside notes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum EditorFont {
+    #[default]
+    Sans,
+    Serif,
+    Mono,
+}
+
+impl EditorFont {
+    /// Every choice, in the order Settings offers them.
+    pub const ALL: [Self; 3] = [Self::Sans, Self::Serif, Self::Mono];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Sans => "Sans",
+            Self::Serif => "Serif",
+            Self::Mono => "Monospace",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Sans => "sans",
+            Self::Serif => "serif",
+            Self::Mono => "mono",
+        }
+    }
+}
+
 /// The zoom levels, in percent, that zoom in and zoom out step through,
 /// as in a web browser.
 pub const ZOOM_LEVELS: [u16; 11] = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
@@ -132,6 +162,7 @@ pub const ACTUAL_SIZE: u16 = 100;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Preferences {
     pub appearance: Appearance,
+    pub editor_font: EditorFont,
     pub text_size: TextSize,
     /// How wide every open note's lines run.
     pub line_width: LineWidth,
@@ -143,17 +174,21 @@ pub struct Preferences {
     /// Whether a page with a sidebar of its own, such as Calendar or Tasks,
     /// shows the file tree under it too. The Files page always does.
     pub files_in_every_sidebar: bool,
+    /// Whether the sidebar file tree shows `.md` extensions on Markdown files.
+    pub show_file_extensions: bool,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
         Self {
             appearance: Appearance::default(),
+            editor_font: EditorFont::default(),
             text_size: TextSize::default(),
             line_width: LineWidth::default(),
             zoom: ACTUAL_SIZE,
             spell_check: true,
             files_in_every_sidebar: false,
+            show_file_extensions: false,
         }
     }
 }
@@ -184,11 +219,13 @@ impl Preferences {
 #[serde(rename_all = "camelCase", default)]
 struct Saved {
     appearance: Value,
+    editor_font: Value,
     text_size: Value,
     line_width: Value,
     zoom: Value,
     spell_check: Value,
     files_in_every_sidebar: Value,
+    show_file_extensions: Value,
 }
 
 impl From<Saved> for Preferences {
@@ -198,6 +235,10 @@ impl From<Saved> for Preferences {
             .into_iter()
             .find(|appearance| saved.appearance.as_str() == Some(appearance.key()))
             .unwrap_or(defaults.appearance);
+        let editor_font = EditorFont::ALL
+            .into_iter()
+            .find(|font| saved.editor_font.as_str() == Some(font.key()))
+            .unwrap_or(defaults.editor_font);
         let text_size = TextSize::ALL
             .into_iter()
             .find(|size| saved.text_size.as_str() == Some(size.key()))
@@ -215,13 +256,19 @@ impl From<Saved> for Preferences {
             .files_in_every_sidebar
             .as_bool()
             .unwrap_or(defaults.files_in_every_sidebar);
+        let show_file_extensions = saved
+            .show_file_extensions
+            .as_bool()
+            .unwrap_or(defaults.show_file_extensions);
         Self {
             appearance,
+            editor_font,
             text_size,
             line_width,
             zoom,
             spell_check,
             files_in_every_sidebar,
+            show_file_extensions,
         }
     }
 }
@@ -230,11 +277,13 @@ impl From<&Preferences> for Saved {
     fn from(preferences: &Preferences) -> Self {
         Self {
             appearance: preferences.appearance.key().into(),
+            editor_font: preferences.editor_font.key().into(),
             text_size: preferences.text_size.key().into(),
             line_width: preferences.line_width.key().into(),
             zoom: preferences.zoom.into(),
             spell_check: preferences.spell_check.into(),
             files_in_every_sidebar: preferences.files_in_every_sidebar.into(),
+            show_file_extensions: preferences.show_file_extensions.into(),
         }
     }
 }

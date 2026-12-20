@@ -313,6 +313,7 @@ pub(crate) fn show(ui: &mut Ui, state: &mut NouraUi) {
     let palette = Palette::of(ui.ctx());
     let mut open = None;
     let mut open_side = None;
+    let mut hide_page = None;
     let mut moved = None;
     let builder = UiBuilder::new()
         .accessibility_role(Role::Navigation)
@@ -465,6 +466,13 @@ pub(crate) fn show(ui: &mut Ui, state: &mut NouraUi) {
                         open_side = Some(item.page_id.to_owned());
                         ui.close();
                     }
+                    if item.page_id != app_core::FILES_PAGE {
+                        ui.separator();
+                        if ui.button("Hide from rail").clicked() {
+                            hide_page = Some(item.page_id.to_owned());
+                            ui.close();
+                        }
+                    }
                 });
             if !drag_active && item.response.has_focus() {
                 let step = ui.input_mut(|input| {
@@ -565,6 +573,9 @@ pub(crate) fn show(ui: &mut Ui, state: &mut NouraUi) {
     }
     if let Some(page_id) = open_side {
         state.app.open_page_in_side_panel(&page_id);
+    }
+    if let Some(page_id) = hide_page {
+        state.app.set_rail_page_visible(&page_id, false);
     }
     match moved {
         Some((page_id, Move::By(step))) => state.app.move_page_by(&page_id, step),

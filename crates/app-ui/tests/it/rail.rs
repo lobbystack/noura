@@ -451,3 +451,30 @@ fn live_drag_snaps_immediately_under_reduced_motion() {
     assert_eq!(page(&harness, "Files").rect().center().y, slot_1);
     assert_eq!(page(&harness, "Alpha").rect().center().y, slot_2);
 }
+
+#[test]
+fn right_click_hides_a_plugin_page_but_not_files() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let mut harness = opened(app_data.path(), &parent.path().join("Garden"));
+
+    // Files cannot be hidden from the rail.
+    page(&harness, "Files").click_secondary();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Hide from rail")
+            .is_none()
+    );
+    harness.key_press(Key::Escape);
+    harness.run();
+
+    // A plugin page offers Hide from rail and disappears once chosen.
+    page(&harness, "Alpha").click_secondary();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Hide from rail")
+        .click();
+    harness.run();
+    assert_eq!(rail(&harness), ["Files", "Beta"]);
+}

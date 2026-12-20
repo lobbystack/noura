@@ -2,12 +2,13 @@
 //! tasks not marked done that are due by the end of today, overdue
 //! included, Next 7 days those due by the sixth day from today, overdue
 //! included, All every task and Completed those marked done. A project view holds the project's tasks and a folder view
-//! the tasks in that folder. Lists order tasks not done first, then by
-//! due date with dated tasks first, then by priority, then by last
-//! update. The sidebar lists the views, then the projects, then the
-//! folders that hold tasks, each with how many open tasks it holds;
-//! filters narrow the view and combine; and an overdue task shows its due
-//! date as a warning, in the device's time zone.
+//! Today, Next 7 days, All, Completed, projects, and subfolder-backed
+//! My lists under the tasks root folder. Lists order tasks not done first,
+//! then by due date with dated tasks first, then by priority, then by last
+//! update. The sidebar lists the reorderable Views, Projects, and My lists,
+//! each with how many open tasks it holds; filters narrow the view and
+//! combine; and an overdue task shows its due date as a warning, in the
+//! device's time zone.
 
 use crate::support;
 use app_core::{InputValue, PluginEvent};
@@ -140,8 +141,44 @@ fn today_next_7_days_all_and_completed_hold_the_tasks_their_rules_say_in_list_or
 }
 
 #[test]
-fn a_project_view_holds_the_projects_tasks_and_a_folder_view_the_tasks_in_its_folder() {
-    let (fixture, system) = garden();
+fn a_project_view_holds_the_projects_tasks_and_a_list_view_holds_its_subfolder_tasks() {
+    let fixture = Fixture::new(&[
+        (
+            "tasks/Groceries/Buy milk.md",
+            &task_file(
+                A,
+                "status: todo\npriority: medium\n",
+                "2026-10-01T10:00:00Z",
+            ),
+        ),
+        (
+            "tasks/Personal/Call mom.md",
+            &task_file(
+                B,
+                "status: todo\npriority: medium\n",
+                "2026-10-01T10:00:00Z",
+            ),
+        ),
+        (
+            "tasks/Sweep.md",
+            &task_file(
+                C,
+                "status: todo\npriority: medium\n",
+                "2026-10-01T10:00:00Z",
+            ),
+        ),
+        (
+            "Shed/Sharpen tools.md",
+            &task_file(
+                G,
+                "status: todo\npriority: high\nproject: '[[Garden]]'\n",
+                "2026-10-03T10:00:00Z",
+            ),
+        ),
+        ("projects/Garden/Garden.md", &project_file(H)),
+    ]);
+    let system = FakeSystem::new();
+    system.set_clock("2026-10-21T15:00:00Z", "America/Toronto");
     let mut app = fixture.app_with(system);
     let Some(_folder) = with_tasks(&mut app) else {
         return;
@@ -151,25 +188,13 @@ fn a_project_view_holds_the_projects_tasks_and_a_folder_view_the_tasks_in_its_fo
     assert_eq!(text(&app, "view").as_deref(), Some("Garden"));
     assert_eq!(labels(&app), ["Sharpen tools"]);
 
-    tasks::choose(&mut app, "folders", "folder:");
-    assert_eq!(text(&app, "view").as_deref(), Some("Top level"));
-    assert_eq!(labels(&app), ["Sweep"]);
+    tasks::choose(&mut app, "my-lists", "list:Groceries");
+    assert_eq!(text(&app, "view").as_deref(), Some("Groceries"));
+    assert_eq!(labels(&app), ["Buy milk"]);
 
-    tasks::choose(&mut app, "folders", "folder:Shed");
-    assert_eq!(labels(&app), ["Sharpen tools"]);
-
-    tasks::choose(&mut app, "folders", "folder:tasks");
-    assert_eq!(
-        labels(&app),
-        [
-            "Water the beds",
-            "Pay rent",
-            "Call the vet",
-            "Order seeds",
-            "Read the manual",
-            "Mulch",
-        ]
-    );
+    tasks::choose(&mut app, "my-lists", "list:Personal");
+    assert_eq!(text(&app, "view").as_deref(), Some("Personal"));
+    assert_eq!(labels(&app), ["Call mom"]);
 }
 
 #[test]
@@ -273,8 +298,19 @@ fn lists_order_by_done_then_due_date_then_priority_then_last_update() {
 }
 
 #[test]
-fn the_sidebar_lists_the_views_then_a_view_per_project_then_a_view_per_folder_with_counts() {
+fn the_sidebar_lists_the_views_then_a_view_per_project_then_my_lists_with_counts() {
     let (fixture, system) = garden();
+    std::fs::create_dir_all(fixture.root.join("tasks/Groceries")).unwrap();
+    std::fs::create_dir_all(fixture.root.join("tasks/Personal")).unwrap();
+    std::fs::write(
+        fixture.root.join("tasks/Groceries/Buy milk.md"),
+        task_file(
+            K,
+            "status: todo\npriority: medium\n",
+            "2026-10-01T10:00:00Z",
+        ),
+    )
+    .unwrap();
     let mut app = fixture.app_with(system);
     let Some(_folder) = with_tasks(&mut app) else {
         return;
@@ -291,7 +327,7 @@ fn the_sidebar_lists_the_views_then_a_view_per_project_then_a_view_per_folder_wi
                 items: vec![
                     item("view:today", "Today", Some("3")),
                     item("view:week", "Next 7 days", Some("4")),
-                    item("view:all", "All", Some("7")),
+                    item("view:all", "All", Some("8")),
                     item("view:completed", "Completed", None),
                 ],
                 selected: Some("view:today".into()),
@@ -302,12 +338,10 @@ fn the_sidebar_lists_the_views_then_a_view_per_project_then_a_view_per_folder_wi
                 selected: None,
             },
             SidebarList {
-                id: "folders".into(),
+                id: "my-lists".into(),
                 items: vec![
-                    item("folder:", "Top level", Some("1")),
-                    item("folder:Shed", "Shed", Some("1")),
-                    // Mulch is done, so it doesn't count.
-                    item("folder:tasks", "tasks", Some("5")),
+                    item("list:Groceries", "Groceries", Some("1")),
+                    item("list:Personal", "Personal", Some("0")),
                 ],
                 selected: None,
             },
@@ -333,8 +367,18 @@ fn choice(id: &str) -> InputValue {
 }
 
 #[test]
-fn filters_for_status_project_folder_and_due_date_narrow_the_view_and_combine() {
+fn filters_for_status_project_list_and_due_date_narrow_the_view_and_combine() {
     let (fixture, system) = garden();
+    std::fs::create_dir_all(fixture.root.join("tasks/Groceries")).unwrap();
+    std::fs::write(
+        fixture.root.join("tasks/Groceries/Buy milk.md"),
+        task_file(
+            K,
+            "status: todo\npriority: medium\n",
+            "2026-10-01T10:00:00Z",
+        ),
+    )
+    .unwrap();
     let mut app = fixture.app_with(system);
     let Some(_folder) = with_tasks(&mut app) else {
         return;
@@ -354,9 +398,11 @@ fn filters_for_status_project_folder_and_due_date_narrow_the_view_and_combine() 
     assert!(!labels(&app).contains(&"Sharpen tools".to_owned()));
     send(&mut app, changed("filter-project", choice("any")));
 
-    send(&mut app, changed("filter-folder", choice("in:")));
-    assert_eq!(labels(&app), ["Sweep"]);
-    send(&mut app, changed("filter-folder", choice("any")));
+    send(&mut app, changed("filter-list", choice("is:Groceries")));
+    assert_eq!(labels(&app), ["Buy milk"]);
+    send(&mut app, changed("filter-list", choice("none")));
+    assert!(!labels(&app).contains(&"Buy milk".to_owned()));
+    send(&mut app, changed("filter-list", choice("any")));
 
     // Due on or before the 21st: overdue, today and tonight, done or not.
     send(
@@ -371,7 +417,7 @@ fn filters_for_status_project_folder_and_due_date_narrow_the_view_and_combine() 
     // Filters combine, and with the view.
     send(&mut app, changed("filter-status", choice("todo")));
     assert_eq!(labels(&app), ["Water the beds", "Pay rent"]);
-    send(&mut app, changed("filter-folder", choice("in:tasks")));
+    send(&mut app, changed("filter-list", choice("none")));
     assert_eq!(labels(&app), ["Water the beds", "Pay rent"]);
     tasks::choose(&mut app, "views", "view:completed");
     assert_eq!(labels(&app), Vec::<String>::new());
@@ -379,8 +425,185 @@ fn filters_for_status_project_folder_and_due_date_narrow_the_view_and_combine() 
 
     send(&mut app, changed("filter-due", InputValue::Date(None)));
     send(&mut app, changed("filter-status", choice("any")));
-    send(&mut app, changed("filter-folder", choice("any")));
+    send(&mut app, changed("filter-list", choice("any")));
     assert_eq!(labels(&app), ["Mulch"]);
+}
+
+#[test]
+fn lists_can_be_created_renamed_reordered_and_deleted_and_tasks_move_into_them() {
+    let (fixture, system) = garden();
+    let mut app = fixture.app_with(system);
+    let Some(_folder) = with_tasks(&mut app) else {
+        return;
+    };
+
+    // Create two lists backed by subfolders under `tasks/`.
+    send(&mut app, PluginEvent::Pressed("new-list".into()));
+    send(
+        &mut app,
+        PluginEvent::Named(app_core::PluginNaming {
+            node: "new-list-name".into(),
+            name: "Personal".into(),
+        }),
+    );
+    assert!(fixture.root.join("tasks/Personal").is_dir());
+    assert_eq!(text(&app, "view").as_deref(), Some("Personal"));
+
+    // Create a task directly inside Personal.
+    send(&mut app, PluginEvent::Pressed("new-task".into()));
+    send(
+        &mut app,
+        PluginEvent::Named(app_core::PluginNaming {
+            node: "new-task-name".into(),
+            name: "Buy bread".into(),
+        }),
+    );
+    assert!(fixture.root.join("tasks/Personal/Buy bread.md").exists());
+    assert_eq!(labels(&app), ["Buy bread"]);
+
+    send(&mut app, PluginEvent::Pressed("new-list".into()));
+    send(
+        &mut app,
+        PluginEvent::Named(app_core::PluginNaming {
+            node: "new-list-name".into(),
+            name: "Grocery".into(),
+        }),
+    );
+    assert!(fixture.root.join("tasks/Grocery").is_dir());
+
+    // Reorder Views: move Completed to the top.
+    send(
+        &mut app,
+        PluginEvent::Moved(app_core::PluginMove {
+            node: "views".into(),
+            item: "view:completed".into(),
+            to: "views".into(),
+            position: 0,
+        }),
+    );
+    let lists = sidebar(&app);
+    assert_eq!(lists[0].items[0].0, "view:completed");
+
+    // Reorder My lists: move Grocery before Personal.
+    send(
+        &mut app,
+        PluginEvent::Moved(app_core::PluginMove {
+            node: "my-lists".into(),
+            item: "list:Grocery".into(),
+            to: "my-lists".into(),
+            position: 0,
+        }),
+    );
+    let lists = sidebar(&app);
+    assert_eq!(
+        lists[2]
+            .items
+            .iter()
+            .map(|i| i.0.as_str())
+            .collect::<Vec<_>>(),
+        ["list:Grocery", "list:Personal"]
+    );
+
+    // Move task from Personal to Grocery via detail picker.
+    tasks::choose(&mut app, "my-lists", "list:Personal");
+    let task_id = rows(&app)[0].id.clone();
+    send(
+        &mut app,
+        PluginEvent::Selected(app_core::Target {
+            node: "tasks-no-date".into(),
+            item: task_id,
+        }),
+    );
+    send(&mut app, changed("selected-list", choice("is:Grocery")));
+    assert!(fixture.root.join("tasks/Grocery/Buy bread.md").exists());
+    assert!(!fixture.root.join("tasks/Personal/Buy bread.md").exists());
+
+    // Rename empty Personal -> Home.
+    send(&mut app, PluginEvent::Chosen("list-rename:Personal".into()));
+    send(
+        &mut app,
+        PluginEvent::Named(app_core::PluginNaming {
+            node: "rename-list-name".into(),
+            name: "Home".into(),
+        }),
+    );
+    assert!(fixture.root.join("tasks/Home").is_dir());
+    assert!(!fixture.root.join("tasks/Personal").exists());
+
+    // Delete empty Home.
+    send(&mut app, PluginEvent::Chosen("list-delete:Home".into()));
+    assert!(!fixture.root.join("tasks/Home").exists());
+}
+
+#[test]
+fn tasks_created_outside_a_list_go_to_the_default_list_apple_style() {
+    let (fixture, system) = garden();
+    std::fs::create_dir_all(fixture.root.join("tasks/Grocery")).unwrap();
+    std::fs::create_dir_all(fixture.root.join("tasks/Personal")).unwrap();
+    let mut app = fixture.app_with(system);
+    let Some(_folder) = with_tasks(&mut app) else {
+        return;
+    };
+
+    // With no explicit default saved, the first list (`Grocery`) is default.
+    tasks::choose(&mut app, "views", "view:today");
+    tasks::add_task(&mut app, "Buy milk");
+    tasks::add_task(&mut app, "Buy milk");
+    assert!(fixture.root.join("tasks/Grocery/Buy milk.md").exists());
+    assert!(fixture.root.join("tasks/Grocery/Buy milk 1.md").exists());
+
+    // Set `Personal` as the default list.
+    send(
+        &mut app,
+        PluginEvent::Chosen("list-default:Personal".into()),
+    );
+    tasks::choose(&mut app, "views", "view:all");
+    tasks::add_task(&mut app, "Call dentist");
+    assert!(fixture.root.join("tasks/Personal/Call dentist.md").exists());
+
+    // Creating a task via Inbox Due today also lands in the default list.
+    tasks::send_due(
+        &mut app,
+        PluginEvent::Submitted(app_core::Submission {
+            node: "add-today".into(),
+            fields: vec![app_core::Field {
+                node: "today-name-0".into(),
+                value: InputValue::Text("Pay electric bill".into()),
+            }],
+        }),
+    );
+    assert!(
+        fixture
+            .root
+            .join("tasks/Personal/Pay electric bill.md")
+            .exists()
+    );
+
+    // Renaming the default list keeps it as default.
+    send(&mut app, PluginEvent::Chosen("list-rename:Personal".into()));
+    send(
+        &mut app,
+        PluginEvent::Named(app_core::PluginNaming {
+            node: "rename-list-name".into(),
+            name: "Home".into(),
+        }),
+    );
+    tasks::choose(&mut app, "views", "view:today");
+    tasks::add_task(&mut app, "Water plants");
+    assert!(fixture.root.join("tasks/Home/Water plants.md").exists());
+
+    // Deleting an empty default list falls back to the remaining list.
+    std::fs::create_dir_all(fixture.root.join("tasks/Errands")).unwrap();
+    send(&mut app, PluginEvent::Chosen("list-default:Errands".into()));
+    send(&mut app, PluginEvent::Chosen("list-delete:Errands".into()));
+    assert!(!fixture.root.join("tasks/Errands").exists());
+    tasks::add_task(&mut app, "Pick up apples");
+    assert!(
+        fixture
+            .root
+            .join("tasks/Grocery/Pick up apples.md")
+            .exists()
+    );
 }
 
 #[test]

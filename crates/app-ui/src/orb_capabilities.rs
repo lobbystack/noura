@@ -171,12 +171,29 @@ fn runs_on(ui: &mut Ui, shown: &OrbCapabilities) -> Option<CapabilityChoice> {
                 node.set_value(value);
                 node.set_has_popup(egui::accesskit::HasPopup::Listbox);
             });
+            let label_font = crate::theme::font(ui.ctx(), BODY_SIZE, crate::theme::Weight::Regular);
+            let widest = shown
+                .runs_on
+                .iter()
+                .map(|place| {
+                    ui.painter()
+                        .layout_no_wrap(
+                            place.name.clone(),
+                            label_font.clone(),
+                            egui::Color32::PLACEHOLDER,
+                        )
+                        .size()
+                        .x
+                })
+                .fold(0.0_f32, f32::max);
+            let inner_width = (widest + 44.0).ceil().clamp(180.0, 260.0);
             egui::Popup::menu(&trigger)
+                .width(inner_width + SPACE_8)
                 .frame(common::menu_frame(ui.ctx()))
                 .align(egui::RectAlign::BOTTOM_END)
                 .gap(SPACE_4)
                 .show(|ui| {
-                    ui.set_min_width(200.0);
+                    ui.set_width(inner_width);
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for place in &shown.runs_on {
                         if common::menu_item(ui, None, &place.name, None, place.current, true)

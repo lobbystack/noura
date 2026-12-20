@@ -320,6 +320,8 @@ pub struct RecentNote {
     pub folder: Option<String>,
     /// When the file was last modified.
     pub modified: Timestamp,
+    /// Raw file modification time in nanoseconds, used as a preview cache key.
+    pub mtime_ns: i64,
     /// Concise date or time label formatted relative to now.
     pub date_label: String,
     /// Bounded plain-text preview for Markdown notes; empty for other files.
@@ -445,6 +447,7 @@ impl RecentNote {
                     shares_title: titles.iter().filter(|other| *other == title).count() > 1,
                     folder: folder_name(&entry.relative_path),
                     modified,
+                    mtime_ns: entry.mtime_ns,
                     date_label: format_date_label(modified, now, zone),
                     preview: entry.preview.clone(),
                 }

@@ -27,7 +27,11 @@ fn the_switcher_lists_recent_workspaces_and_opens_another() {
             .is_disabled()
     );
     harness.get_by_role_and_label(Role::MenuItem, "Open folder…");
-    harness.get_by_role_and_label(Role::MenuItem, "New workspace…");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::MenuItem, "New workspace…")
+            .is_none()
+    );
     assert!(
         harness
             .query_by_role_and_label(Role::MenuItem, app_core::Platform::current().reveal_label())
@@ -162,7 +166,7 @@ fn a_workspace_options_menu_removes_only_that_workspace() {
 }
 
 #[test]
-fn new_workspace_from_the_switcher_asks_for_a_folder_and_takes_its_name() {
+fn open_folder_from_the_switcher_creates_a_workspace_from_a_plain_folder() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     create_workspace(app_data.path(), &parent.path().join("Current"));
@@ -178,7 +182,7 @@ fn new_workspace_from_the_switcher_asks_for_a_folder_and_takes_its_name() {
     harness.run();
 
     harness
-        .get_by_role_and_label(Role::MenuItem, "New workspace…")
+        .get_by_role_and_label(Role::MenuItem, "Open folder…")
         .click();
     settle(&mut harness);
 

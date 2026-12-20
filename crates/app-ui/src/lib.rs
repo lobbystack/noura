@@ -106,6 +106,8 @@ pub struct NouraUi {
     pdfs: pdf_view::PdfViews,
     /// The image tabs' bytes in egui.
     images: image_view::ImageViews,
+    /// Uploaded thumbnail textures for the Files home gallery.
+    gallery: inbox::GalleryTextures,
     /// Keys typed in the same frame as the shortcut that opened the
     /// palette, for the palette's field on the next frame.
     type_ahead: Vec<Event>,
@@ -146,6 +148,7 @@ impl NouraUi {
             notes: note::NoteView::default(),
             pdfs: pdf_view::PdfViews::default(),
             images: image_view::ImageViews::default(),
+            gallery: inbox::GalleryTextures::default(),
             type_ahead: Vec::new(),
             shown_tab: None,
             shown_side_tab: None,
@@ -596,17 +599,6 @@ impl NouraUi {
     fn pick_and_open(&mut self) {
         if let Some(folder) = self.picker.pick_folder("Open a folder") {
             self.app.open_folder(folder);
-        }
-    }
-
-    /// New workspace: ask for a folder and make it a workspace named after
-    /// it.
-    fn pick_and_create(&mut self) {
-        if let Some(folder) = self
-            .picker
-            .pick_folder("Choose a folder for the new workspace")
-        {
-            self.app.create_workspace(folder);
         }
     }
 }

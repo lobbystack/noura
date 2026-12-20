@@ -3,11 +3,16 @@
 //! `app-core` builds what it shows; this draws it and follows the actions
 //! you choose.
 
-use app_core::{App, FileKind, FileLink, Inbox, OpenAs, PluginColor, RecentGroup, RecentNote};
+use std::collections::{HashMap, HashSet};
+
+use app_core::{
+    App, FileKind, FileLink, GalleryPreview, Inbox, OpenAs, PluginColor, RecentGroup, RecentNote,
+};
 use egui::{
-    Align, Color32, Label, Layout, Painter, Rect, Response, RichText, Sense, Stroke, StrokeKind,
-    Ui, UiBuilder,
+    Align, Color32, ColorImage, CornerRadius, Image, Label, Layout, Painter, Rect, Response,
+    RichText, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, UiBuilder,
     accesskit::Role,
+    load::{SizeHint, SizedTexture, TexturePoll},
     pos2,
     text::{LayoutJob, TextFormat, TextWrapping},
     vec2,
@@ -39,6 +44,136 @@ const HEADER_HEIGHT: f32 = 36.0;
 /// Maximum readable measure for Waiting for you and Needs attention blocks.
 const MAX_ATTENTION_WIDTH: f32 = 720.0;
 
+/// Uploaded textures and registered image URIs for visible gallery cards.
+#[derive(Default)]
+pub(crate) struct GalleryTextures {
+    entries: HashMap<String, CachedGalleryEntry>,
+}
+
+enum CachedGalleryEntry {
+    Picture {
+        generation: u64,
+        texture: TextureHandle,
+    },
+    ImageUri {
+        generation: u64,
+        uri: String,
+    },
+}
+
+impl GalleryTextures {
+    fn prune(&mut self, ctx: &egui::Context, keep: &HashSet<&str>) {
+        self.entries.retain(|path, entry| {
+            let kept = keep.contains(path.as_str());
+            if !kept && let CachedGalleryEntry::ImageUri { uri, .. } = entry {
+                ctx.forget_image(uri);
+            }
+            kept
+        });
+    }
+
+    fn texture_for(
+        &mut self,
+        ui: &Ui,
+        path: &str,
+        frame_rect: Rect,
+        preview: GalleryPreview,
+    ) -> Option<SizedTexture> {
+        let ctx = ui.ctx();
+        match preview {
+            GalleryPreview::Picture {
+                width,
+                height,
+                rgba,
+                generation,
+            } => {
+                if let Some(CachedGalleryEntry::Picture {
+                    generation: held,
+                    texture,
+                }) = self.entries.get(path)
+                    && *held == generation
+                {
+                    return Some(SizedTexture::from_handle(texture));
+                }
+                if let Some(CachedGalleryEntry::ImageUri { uri, .. }) = self.entries.remove(path) {
+                    ctx.forget_image(&uri);
+                }
+                let expected = (width as usize)
+                    .checked_mul(height as usize)?
+                    .checked_mul(4)?;
+                if rgba.len() != expected || width == 0 || height == 0 {
+                    return None;
+                }
+                let image =
+                    ColorImage::from_rgba_premultiplied([width as usize, height as usize], &rgba);
+                let texture = ctx.load_texture(
+                    format!("noura-gallery-pic-{generation}"),
+                    image,
+                    TextureOptions::LINEAR,
+                );
+                let sized = SizedTexture::from_handle(&texture);
+                self.entries.insert(
+                    path.to_owned(),
+                    CachedGalleryEntry::Picture {
+                        generation,
+                        texture,
+                    },
+                );
+                Some(sized)
+            }
+            GalleryPreview::ImageBytes {
+                bytes,
+                extension,
+                generation,
+            } => {
+                let uri = match self.entries.get(path) {
+                    Some(CachedGalleryEntry::ImageUri {
+                        generation: held,
+                        uri,
+                    }) if *held == generation => uri.clone(),
+                    _ => {
+                        if let Some(CachedGalleryEntry::ImageUri { uri, .. }) =
+                            self.entries.remove(path)
+                        {
+                            ctx.forget_image(&uri);
+                        }
+                        let ext = extension.as_deref().unwrap_or("bin");
+                        let uri = format!("bytes://noura-gallery/{generation}.{ext}");
+                        ctx.include_bytes(uri.clone(), bytes.to_vec());
+                        self.entries.insert(
+                            path.to_owned(),
+                            CachedGalleryEntry::ImageUri {
+                                generation,
+                                uri: uri.clone(),
+                            },
+                        );
+                        uri
+                    }
+                };
+                let max_dim =
+                    (frame_rect.width().max(frame_rect.height()) * ctx.pixels_per_point() * 2.0)
+                        .ceil()
+                        .clamp(256.0, 1024.0) as u32;
+                match ctx.try_load_texture(
+                    &uri,
+                    TextureOptions::LINEAR,
+                    SizeHint::Size {
+                        width: max_dim,
+                        height: max_dim,
+                        maintain_aspect_ratio: true,
+                    },
+                ) {
+                    Ok(TexturePoll::Ready { texture }) => Some(texture),
+                    Ok(TexturePoll::Pending { .. }) | Err(_) => None,
+                }
+            }
+            GalleryPreview::DocumentText { .. }
+            | GalleryPreview::Pending
+            | GalleryPreview::None => None,
+        }
+    }
+}
+
 /// What you chose on the Files home page.
 enum Action {
     NewNote,
@@ -47,9 +182,16 @@ enum Action {
 }
 
 /// The Files home page, built from `pass`.
-pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass) {
+pub(crate) fn show(ui: &mut Ui, app: &mut App, gallery: &mut GalleryTextures, pass: Pass) {
+    crate::image_decoders::install(ui.ctx());
     let inbox = app.inbox(pass.frame);
-    let action = page(ui, app, &inbox);
+    let keep: HashSet<&str> = inbox
+        .recent_groups
+        .iter()
+        .flat_map(|group| group.notes.iter().map(|note| note.relative_path.as_str()))
+        .collect();
+    gallery.prune(ui.ctx(), &keep);
+    let action = page(ui, app, gallery, &inbox);
     match action {
         Some(Action::NewNote) => app.new_note(None),
         Some(Action::Link(link, how)) => app.follow_link(&link, how),
@@ -58,7 +200,12 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass) {
     }
 }
 
-fn page(ui: &mut Ui, app: &mut App, inbox: &Inbox) -> Option<Action> {
+fn page(
+    ui: &mut Ui,
+    app: &mut App,
+    gallery: &mut GalleryTextures,
+    inbox: &Inbox,
+) -> Option<Action> {
     let mut action = page_header(ui).then_some(Action::NewNote);
     let mut has_previous = false;
     let attention_width = ui.available_width().min(MAX_ATTENTION_WIDTH);
@@ -108,7 +255,7 @@ fn page(ui: &mut Ui, app: &mut App, inbox: &Inbox) -> Option<Action> {
         } else {
             SPACE_8
         });
-        action = action.or(recent_group(ui, group, cols, card_width));
+        action = action.or(recent_group(ui, app, gallery, group, cols, card_width));
     }
     action
 }
@@ -267,7 +414,14 @@ fn attention_link(ui: &mut Ui, label: &str, palette: &Palette) -> Response {
     response
 }
 
-fn recent_group(ui: &mut Ui, group: &RecentGroup, cols: usize, card_width: f32) -> Option<Action> {
+fn recent_group(
+    ui: &mut Ui,
+    app: &App,
+    gallery: &mut GalleryTextures,
+    group: &RecentGroup,
+    cols: usize,
+    card_width: f32,
+) -> Option<Action> {
     let mut action = None;
     section_heading(ui, &group.label, None);
     ui.vertical(|ui| {
@@ -296,7 +450,7 @@ fn recent_group(ui: &mut Ui, group: &RecentGroup, cols: usize, card_width: f32) 
                     };
                     let picked = ui
                         .push_id(&note.relative_path, |ui| {
-                            note_card(ui, note, card_width, card_h)
+                            note_card(ui, app, gallery, note, card_width, card_h)
                         })
                         .inner;
                     if let Some(picked) = picked {
@@ -309,7 +463,14 @@ fn recent_group(ui: &mut Ui, group: &RecentGroup, cols: usize, card_width: f32) 
     action
 }
 
-fn note_card(ui: &mut Ui, note: &RecentNote, width: f32, height: f32) -> Option<Action> {
+fn note_card(
+    ui: &mut Ui,
+    app: &App,
+    gallery: &mut GalleryTextures,
+    note: &RecentNote,
+    width: f32,
+    height: f32,
+) -> Option<Action> {
     let palette = Palette::of(ui.ctx());
     let dark = ui.visuals().dark_mode;
     let roles = crate::theme::spacing(ui.ctx());
@@ -373,10 +534,61 @@ fn note_card(ui: &mut Ui, note: &RecentNote, width: f32, height: f32) -> Option<
         // Thumbnail contents inside the card box, clipped cleanly.
         let inner = thumb_rect.shrink(SPACE_12);
         if inner.width() > 0.0 && inner.height() > 0.0 {
-            let clipped = painter.with_clip_rect(inner);
             if note.file_kind == FileKind::Markdown {
+                let clipped = painter.with_clip_rect(inner);
                 paint_markdown_thumbnail(ui, &clipped, inner, note, &palette);
+            } else if matches!(
+                note.file_kind,
+                FileKind::Image | FileKind::Pdf | FileKind::Document | FileKind::Presentation
+            ) {
+                let preview =
+                    app.gallery_preview(&note.relative_path, note.mtime_ns, note.file_kind);
+                let frame_rect = thumb_rect.shrink(HAIRLINE);
+                let inner_corner = CornerRadius::same(corner.nw.saturating_sub(1));
+                match preview {
+                    GalleryPreview::DocumentText {
+                        ref title,
+                        ref excerpt,
+                        kind,
+                    } => {
+                        let clipped = painter.with_clip_rect(inner);
+                        paint_document_text_thumbnail(
+                            ui,
+                            &clipped,
+                            inner,
+                            note,
+                            title.as_deref(),
+                            excerpt,
+                            kind,
+                            fill,
+                            &palette,
+                            dark,
+                        );
+                    }
+                    other => {
+                        if let Some(texture) =
+                            gallery.texture_for(ui, &note.relative_path, frame_rect, other)
+                        {
+                            if note.file_kind == FileKind::Image {
+                                paint_cover_image(ui, frame_rect, texture, inner_corner);
+                            } else {
+                                paint_page_thumbnail(
+                                    ui,
+                                    frame_rect,
+                                    texture,
+                                    inner_corner,
+                                    &palette,
+                                    dark,
+                                );
+                            }
+                        } else {
+                            let clipped = painter.with_clip_rect(inner);
+                            paint_file_thumbnail(ui, &clipped, inner, note, fill, &palette, dark);
+                        }
+                    }
+                }
             } else {
+                let clipped = painter.with_clip_rect(inner);
                 paint_file_thumbnail(ui, &clipped, inner, note, fill, &palette, dark);
             }
         }
@@ -542,6 +754,172 @@ fn paint_markdown_thumbnail(
                 palette.muted_foreground,
             );
         }
+    }
+}
+
+fn paint_cover_image(ui: &Ui, rect: Rect, texture: SizedTexture, corner: CornerRadius) {
+    let tex_w = texture.size.x.max(1.0);
+    let tex_h = texture.size.y.max(1.0);
+    let rect_aspect = rect.width() / rect.height().max(1.0);
+    let tex_aspect = tex_w / tex_h;
+    let uv = if tex_aspect > rect_aspect {
+        let keep = rect_aspect / tex_aspect;
+        let pad = (1.0 - keep) * 0.5;
+        Rect::from_min_max(pos2(pad, 0.0), pos2(1.0 - pad, 1.0))
+    } else {
+        let keep = tex_aspect / rect_aspect;
+        let pad = (1.0 - keep) * 0.5;
+        Rect::from_min_max(pos2(0.0, pad), pos2(1.0, 1.0 - pad))
+    };
+    Image::from_texture(texture)
+        .uv(uv)
+        .corner_radius(corner)
+        .paint_at(ui, rect);
+}
+
+fn paint_page_thumbnail(
+    ui: &Ui,
+    frame_rect: Rect,
+    texture: SizedTexture,
+    corner: CornerRadius,
+    palette: &Palette,
+    dark: bool,
+) {
+    let padded = frame_rect.shrink(SPACE_4);
+    if padded.width() <= 0.0 || padded.height() <= 0.0 {
+        return;
+    }
+    let tex_w = texture.size.x.max(1.0);
+    let tex_h = texture.size.y.max(1.0);
+    let tex_aspect = tex_w / tex_h;
+    let box_aspect = padded.width() / padded.height().max(1.0);
+    let (draw_rect, uv) = if tex_h > tex_w {
+        // Portrait page: fill width aligned to top like Apple Notes so the
+        // header and opening content are clearly legible.
+        let full_h = padded.width() / tex_aspect;
+        let draw_h = full_h.min(padded.height());
+        let uv_h = (padded.height() / full_h).min(1.0);
+        let draw = Rect::from_min_size(padded.min, vec2(padded.width(), draw_h));
+        (draw, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, uv_h)))
+    } else {
+        // Landscape slide or document: fit whole frame centered with paper mat.
+        let (w, h) = if tex_aspect > box_aspect {
+            (padded.width(), padded.width() / tex_aspect)
+        } else {
+            (padded.height() * tex_aspect, padded.height())
+        };
+        (
+            Rect::from_center_size(padded.center(), vec2(w, h)),
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+        )
+    };
+    let page_corner = CornerRadius::same(corner.nw.saturating_sub(2).max(2));
+    ui.painter()
+        .rect_filled(draw_rect, page_corner, Color32::WHITE);
+    Image::from_texture(texture)
+        .uv(uv)
+        .corner_radius(page_corner)
+        .paint_at(ui, draw_rect);
+    let stroke = if dark {
+        palette.border.gamma_multiply(0.6)
+    } else {
+        palette.border
+    };
+    ui.painter().rect_stroke(
+        draw_rect,
+        page_corner,
+        Stroke::new(HAIRLINE, stroke),
+        StrokeKind::Inside,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_document_text_thumbnail(
+    ui: &Ui,
+    clipped: &Painter,
+    inner: Rect,
+    note: &RecentNote,
+    title: Option<&str>,
+    excerpt: &str,
+    kind: FileKind,
+    surface_fill: Color32,
+    palette: &Palette,
+    dark: bool,
+) {
+    let (_, accent) = file_badge_style(kind);
+    let accent_color = accent
+        .map(|color| plugin_color(ui.ctx(), color))
+        .unwrap_or(palette.muted_foreground);
+    let bar_h = 3.0;
+    clipped.rect_filled(
+        Rect::from_min_size(inner.min, vec2(inner.width(), bar_h)),
+        CornerRadius::same(2),
+        accent_color.gamma_multiply(0.85),
+    );
+    let heading = title.unwrap_or(&note.title);
+    let mut y = inner.top() + bar_h + SPACE_4;
+    let title_font = font(ui.ctx(), SUPPORTING_SIZE, Weight::Semibold);
+    let mut title_job = LayoutJob::single_section(
+        heading.to_owned(),
+        TextFormat {
+            font_id: title_font,
+            color: palette.foreground,
+            ..Default::default()
+        },
+    );
+    title_job.wrap = TextWrapping {
+        max_width: inner.width(),
+        max_rows: 1,
+        break_anywhere: true,
+        ..Default::default()
+    };
+    let title_galley = clipped.layout_job(title_job);
+    let next_y = y + title_galley.size().y + SPACE_4;
+    clipped.galley(pos2(inner.left(), y), title_galley, palette.foreground);
+    y = next_y;
+
+    let bottom_limit = inner.bottom() - 18.0;
+    if !excerpt.is_empty() && y < bottom_limit {
+        let body_font = font(ui.ctx(), PREVIEW_TEXT_SIZE, Weight::Regular);
+        let line_h = ui.fonts_mut(|fonts| fonts.row_height(&body_font)).max(1.0);
+        let max_rows = ((bottom_limit - y) / line_h).floor() as usize;
+        if max_rows > 0 {
+            let mut body_job = LayoutJob::single_section(
+                excerpt.to_owned(),
+                TextFormat {
+                    font_id: body_font,
+                    color: palette.muted_foreground,
+                    ..Default::default()
+                },
+            );
+            body_job.wrap = TextWrapping {
+                max_width: inner.width(),
+                max_rows,
+                ..Default::default()
+            };
+            let body_galley = clipped.layout_job(body_job);
+            clipped.galley(pos2(inner.left(), y), body_galley, palette.muted_foreground);
+        }
+    }
+
+    if let Some(ext) = &note.extension {
+        let ext_font = font(ui.ctx(), 10.0, Weight::Medium);
+        let galley = clipped.layout_no_wrap(ext.clone(), ext_font, accent_color);
+        let pill_size = galley.size() + vec2(SPACE_8, 2.0);
+        let pill_rect = Rect::from_min_size(
+            pos2(inner.right() - pill_size.x, inner.bottom() - pill_size.y),
+            pill_size,
+        );
+        clipped.rect_filled(
+            pill_rect,
+            control_sm_radius(),
+            mix(surface_fill, accent_color, if dark { 0.18 } else { 0.12 }),
+        );
+        clipped.galley(
+            pill_rect.center() - galley.size() * 0.5,
+            galley,
+            accent_color,
+        );
     }
 }
 

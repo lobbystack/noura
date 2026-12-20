@@ -55,6 +55,20 @@ impl Rail {
         &self.saved
     }
 
+    /// Whether the user has reordered the rail.
+    pub(crate) fn has_custom_order(&self) -> bool {
+        !self.saved.is_empty()
+    }
+
+    /// Clear any custom rail order so pages return to the default order.
+    pub(crate) fn reset_order(&mut self) -> bool {
+        if self.saved.is_empty() {
+            return false;
+        }
+        self.saved.clear();
+        true
+    }
+
     /// Use a saved order, such as the open workspace's.
     pub(crate) fn set_saved_order(&mut self, order: Vec<String>) {
         let mut saved: Vec<String> = Vec::with_capacity(order.len());

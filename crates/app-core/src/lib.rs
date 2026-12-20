@@ -32,6 +32,7 @@ mod diagnostics;
 mod error;
 mod files;
 pub mod folder_sync;
+pub mod gallery_previews;
 pub mod grants;
 mod ignored;
 mod image_density;
@@ -142,6 +143,7 @@ pub use files::{
     DropSpot, EntryKind, FileTree, OpenedFile, SPRING_OPEN_DELAY, TYPE_AHEAD_TIMEOUT, TreeAction,
     TreeKey, TreeRow,
 };
+pub use gallery_previews::GalleryPreview;
 pub use inbox::{
     Attention, FileKind, FileLink, GALLERY_NOTES, Inbox, InboxSection, LinkAction, RECENT_NOTES,
     RecentGroup, RecentNote, TimeBucket, extract_preview,
@@ -278,7 +280,9 @@ pub use plugins::{
     CapabilityLine, PluginAction, PluginFrame, PluginInstall, PluginRow, PluginSource, PluginTool,
     PluginView, SHIPPED_PLUGINS, ShippedProblem, UpdateCheck, check_shipped_plugins,
 };
-pub use preferences::{ACTUAL_SIZE, Appearance, LineWidth, Preferences, TextSize, ZOOM_LEVELS};
+pub use preferences::{
+    ACTUAL_SIZE, Appearance, EditorFont, LineWidth, Preferences, TextSize, ZOOM_LEVELS,
+};
 pub use problems::Problem;
 pub use quick_open::QuickOpenMatch;
 pub use rail::{FILES_PAGE, Page};
@@ -296,6 +300,7 @@ pub use updates::{
     FIRST_UPDATE_CHECK, PendingUpdate, UPDATE_CHECK_INTERVAL, UpdateError, UpdateErrorKind,
     UpdateSource, UpdateStatus, Updates,
 };
+pub use view_state::NewNoteLocation;
 pub use viewers::{IMAGE_ZOOM_STEPS, ImageScroll, ImageState, ImageView, ImageZoom, opens_in_tab};
 pub use watch::Rescans;
 pub use workspace::{Workspace, WorkspaceMark, WorkspaceService, workspace_mark};

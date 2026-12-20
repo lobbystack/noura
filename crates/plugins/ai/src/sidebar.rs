@@ -5,7 +5,7 @@
 
 use plugin_sdk::{
     Event, Node, View,
-    ai::{self, Chat, Orb, OrbRunStatus, Retention},
+    ai::{self, Chat, Orb, OrbChanges, OrbRunStatus, OrbState, Retention},
 };
 
 use crate::{State, look, reason};
@@ -13,11 +13,24 @@ use crate::{State, look, reason};
 /// The node IDs events name.
 const NEW_ORB: &str = "new-orb";
 const ORB_NAME: &str = "orb-new-name";
+const ORB_RENAME: &str = "orb-rename";
 pub(crate) const ORBS: &str = "orbs";
 const NEW_CHAT: &str = "new-chat";
 const NEW_CHAT_DRAFT: &str = "new-chat-draft";
 pub(crate) const CHATS: &str = "chats";
 const CHAT_NAME: &str = "chat-name";
+
+/// The menu items of an Orb. Actions that mutate the Orb's file carry its
+/// ID, a colon and its file revision.
+const ORB_MENU_SETTINGS: &str = "orb-menu-settings:";
+const ORB_MENU_RENAME: &str = "orb-menu-rename:";
+const ORB_MENU_RUN: &str = "orb-menu-run:";
+const ORB_MENU_REVIEW: &str = "orb-menu-review:";
+const ORB_MENU_PAUSE: &str = "orb-menu-pause:";
+const ORB_MENU_RESUME: &str = "orb-menu-resume:";
+const ORB_MENU_DELETE: &str = "orb-menu-delete:";
+const ORB_MENU_NEW_ORB: &str = "orb-menu-new-orb";
+const ORB_MENU_NEW_CHAT: &str = "orb-menu-new-chat";
 
 /// The menu items of a chat, each followed by the chat's ID, a colon and
 /// the revision of its `chat.md` the menu showed, which the change
@@ -65,6 +78,15 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
                 if let Some((label, color)) = look::status(orb, failed(orb)) {
                     view.status(item, label, color);
                 }
+                if state
+                    .renaming_orb
+                    .as_ref()
+                    .is_some_and(|(renaming, _)| renaming == &orb.id)
+                {
+                    view.name_field(item, ORB_RENAME, "Orb name", &orb.title);
+                } else {
+                    draw_orb_menu(&mut view, item, orb);
+                }
             }
             let shown_orb = state.orb.as_deref().unwrap_or(look::DEFAULT_ORB);
             if !state.in_chats && orbs.iter().any(|orb| orb.id == shown_orb) {
@@ -109,6 +131,58 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
     view.into_nodes()
 }
 
+/// The menu of an Orb.
+fn draw_orb_menu(view: &mut View, item: u32, orb: &Orb) {
+    let menu = view.menu(item, &format!("orb-menu:{}", orb.id), "Orb options");
+    let with_rev = |action: &str| format!("{action}{}:{}", orb.id, orb.revision);
+    view.menu_item(
+        menu,
+        &format!("{ORB_MENU_SETTINGS}{}", orb.id),
+        "Settings",
+        true,
+    );
+    if orb.id == look::DEFAULT_ORB {
+        view.separator(menu, &format!("orb-separator:{}", orb.id));
+        view.menu_item(menu, ORB_MENU_NEW_ORB, "New orb", true);
+        view.menu_item(menu, ORB_MENU_NEW_CHAT, "New chat", true);
+        return;
+    }
+    view.menu_item(menu, &with_rev(ORB_MENU_RENAME), "Rename", true);
+    view.separator(menu, &format!("orb-separator-actions:{}", orb.id));
+    if orb.state == OrbState::Review {
+        view.menu_item(
+            menu,
+            &format!("{ORB_MENU_REVIEW}{}", orb.id),
+            "Review",
+            true,
+        );
+    } else {
+        view.menu_item(
+            menu,
+            &format!("{ORB_MENU_RUN}{}", orb.id),
+            "Run now",
+            orb.state != OrbState::Working && orb.state != OrbState::Problem,
+        );
+        if orb.state == OrbState::Paused {
+            view.menu_item(menu, &with_rev(ORB_MENU_RESUME), "Resume", true);
+        } else {
+            view.menu_item(
+                menu,
+                &with_rev(ORB_MENU_PAUSE),
+                "Pause",
+                orb.state != OrbState::Problem,
+            );
+        }
+    }
+    view.separator(menu, &format!("orb-separator-delete:{}", orb.id));
+    view.menu_item(
+        menu,
+        &with_rev(ORB_MENU_DELETE),
+        "Delete",
+        orb.state != OrbState::Working,
+    );
+}
+
 /// The menu of a chat: rename it, or choose how long Noura keeps it.
 fn draw_chat_menu(view: &mut View, item: u32, chat: &Chat) {
     let menu = view.menu(item, &format!("menu:{}", chat.id), "Chat options");
@@ -132,11 +206,7 @@ fn draw_chat_menu(view: &mut View, item: u32, chat: &Chat) {
 /// Handle `event` when it's the sidebar's, and say whether it was.
 pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
     match event {
-        Event::Pressed(node) if node == NEW_ORB => {
-            state.naming = true;
-            state.renaming = None;
-            state.sidebar_notice = None;
-        }
+        Event::Pressed(node) if node == NEW_ORB => start_new_orb(state),
         Event::Named(naming) if naming.node == ORB_NAME => {
             state.naming = false;
             match ai::create_orb(&naming.name) {
@@ -156,20 +226,7 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
             }
         }
         Event::Cancelled(node) if node == ORB_NAME => state.naming = false,
-        Event::Pressed(node) if node == NEW_CHAT => {
-            state.in_chats = true;
-            state.orb = None;
-            state.chat = None;
-            state.new_chat = true;
-            state.panel = false;
-            state.routine_custom = false;
-            state.routine_schedule = None;
-            state.notice = None;
-            state.sidebar_notice = None;
-            state.naming = false;
-            state.renaming = None;
-            state.run = None;
-        }
+        Event::Pressed(node) if node == NEW_CHAT => start_new_chat(state),
         Event::Selected(target) | Event::Activated(target) if target.node == ORBS => {
             state.in_chats = false;
             state.orb = (target.item != look::DEFAULT_ORB).then(|| target.item.clone());
@@ -180,6 +237,7 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
             state.panel_notice = None;
             state.naming = false;
             state.renaming = None;
+            state.renaming_orb = None;
             state.run = None;
         }
         Event::Selected(target) | Event::Activated(target) if target.node == CHATS => {
@@ -198,16 +256,74 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
             state.panel_notice = None;
             state.naming = false;
             state.renaming = None;
+            state.renaming_orb = None;
             state.run = None;
         }
         Event::Chosen(node) => {
             let chosen = |action: &str| {
                 node.strip_prefix(action)
                     .and_then(|rest| rest.split_once(':'))
-                    .map(|(chat, revision)| (chat.to_owned(), revision.to_owned()))
+                    .map(|(id, revision)| (id.to_owned(), revision.to_owned()))
             };
-            if let Some(chat) = chosen(RENAME) {
+            if node == ORB_MENU_NEW_ORB {
+                start_new_orb(state);
+            } else if node == ORB_MENU_NEW_CHAT {
+                start_new_chat(state);
+            } else if let Some(id) = node.strip_prefix(ORB_MENU_SETTINGS) {
+                state.in_chats = false;
+                state.orb = (id != look::DEFAULT_ORB).then(|| id.to_owned());
+                state.new_chat = false;
+                state.run = None;
+                state.panel = true;
+                state.notice = None;
+                state.panel_notice = None;
+                state.sidebar_notice = None;
+                state.naming = false;
+                state.renaming = None;
+                state.renaming_orb = None;
+            } else if let Some(orb) = chosen(ORB_MENU_RENAME) {
+                state.renaming_orb = Some(orb);
+                state.renaming = None;
+                state.naming = false;
+            } else if let Some(id) = node.strip_prefix(ORB_MENU_RUN) {
+                match ai::run_orb(id) {
+                    Ok(run) => {
+                        state.in_chats = false;
+                        state.orb = (id != look::DEFAULT_ORB).then(|| id.to_owned());
+                        state.new_chat = false;
+                        state.notice = None;
+                        state.panel_notice = None;
+                        state.sidebar_notice = None;
+                        state.runs.insert(id.to_owned(), run.id.clone());
+                        state.run = Some(run.id);
+                    }
+                    Err(error) => state.sidebar_notice = Some(reason(&error)),
+                }
+            } else if let Some(id) = node.strip_prefix(ORB_MENU_REVIEW) {
+                state.sidebar_notice = ai::review_orb(id).err().map(|error| reason(&error));
+            } else if let Some((id, revision)) = chosen(ORB_MENU_PAUSE) {
+                state.sidebar_notice = ai::set_orb_paused(&id, true, &revision)
+                    .err()
+                    .map(|error| reason(&error));
+            } else if let Some((id, revision)) = chosen(ORB_MENU_RESUME) {
+                state.sidebar_notice = ai::set_orb_paused(&id, false, &revision)
+                    .err()
+                    .map(|error| reason(&error));
+            } else if let Some((id, revision)) = chosen(ORB_MENU_DELETE) {
+                match ai::delete_orb(&id, &revision) {
+                    Ok(()) => {
+                        state.sidebar_notice = None;
+                        if state.orb.as_deref() == Some(id.as_str()) {
+                            state.orb = None;
+                            state.panel = false;
+                            state.run = None;
+                        }
+                    }
+                    Err(error) => state.sidebar_notice = Some(reason(&error)),
+                }
+            } else if let Some(chat) = chosen(RENAME) {
                 state.renaming = Some(chat);
+                state.renaming_orb = None;
             } else if let Some((chat, revision)) = chosen(KEEP) {
                 keep(state, &chat, &revision, Retention::Permanent);
             } else if let Some((chat, revision)) = chosen(EPHEMERAL) {
@@ -216,11 +332,55 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
                 return false;
             }
         }
+        Event::Named(naming) if naming.node == ORB_RENAME => rename_orb(state, &naming.name),
+        Event::Cancelled(node) if node == ORB_RENAME => state.renaming_orb = None,
         Event::Named(naming) if naming.node == CHAT_NAME => rename(state, &naming.name),
         Event::Cancelled(node) if node == CHAT_NAME => state.renaming = None,
         _ => return false,
     }
     true
+}
+
+fn start_new_orb(state: &mut State) {
+    state.naming = true;
+    state.renaming = None;
+    state.renaming_orb = None;
+    state.sidebar_notice = None;
+}
+
+fn start_new_chat(state: &mut State) {
+    state.in_chats = true;
+    state.orb = None;
+    state.chat = None;
+    state.new_chat = true;
+    state.panel = false;
+    state.routine_custom = false;
+    state.routine_schedule = None;
+    state.notice = None;
+    state.sidebar_notice = None;
+    state.naming = false;
+    state.renaming = None;
+    state.renaming_orb = None;
+    state.run = None;
+}
+
+/// Rename the Orb being edited to `title`, keeping any external change if
+/// its file revision no longer matches.
+fn rename_orb(state: &mut State, title: &str) {
+    let Some((id, revision)) = state.renaming_orb.take() else {
+        return;
+    };
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let changes = OrbChanges {
+        title: Some(trimmed.to_owned()),
+        ..crate::panel::no_changes()
+    };
+    state.sidebar_notice = ai::update_orb(&id, &changes, &revision)
+        .err()
+        .map(|error| reason(&error));
 }
 
 /// Give the chat you rename the name `title`. A chat that changed

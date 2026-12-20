@@ -79,6 +79,9 @@ struct State {
     /// The chat whose item shows as a field you rename it in, and the
     /// revision of its `chat.md` when you chose Rename.
     renaming: Option<(String, String)>,
+    /// The Orb whose item shows as a field you rename it in, and the
+    /// revision of its file when you chose Rename.
+    renaming_orb: Option<(String, String)>,
     /// The page shows a field to name a new Orb under its header.
     naming: bool,
     /// Why the last Orb you named wasn't created.
@@ -106,6 +109,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     notice: None,
     panel_notice: None,
     renaming: None,
+    renaming_orb: None,
     naming: false,
     sidebar_notice: None,
     choices: BTreeMap::new(),
@@ -185,6 +189,7 @@ impl Plugin for Ai {
                     let mut state = state();
                     state.run = None;
                     state.naming = true;
+                    state.renaming_orb = None;
                     state.sidebar_notice = None;
                 }
                 navigation::open_page(PAGE).map_err(|error| reason(&error))?;
@@ -202,6 +207,7 @@ impl Plugin for Ai {
                     state.routine_schedule = None;
                     state.notice = None;
                     state.renaming = None;
+                    state.renaming_orb = None;
                     state.run = None;
                 }
                 navigation::open_page(PAGE).map_err(|error| reason(&error))?;

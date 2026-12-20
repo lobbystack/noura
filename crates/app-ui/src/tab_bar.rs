@@ -196,7 +196,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
         &palette,
     );
     let pages: Vec<(String, String)> = app
-        .rail()
+        .all_pages()
         .into_iter()
         .map(|page| (page.id.clone(), page.title.clone()))
         .collect();

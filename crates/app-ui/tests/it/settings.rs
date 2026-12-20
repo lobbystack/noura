@@ -140,6 +140,7 @@ fn the_rail_s_settings_button_opens_settings_with_its_sections_by_group() {
                 "This computer".to_owned(),
                 vec![
                     "General".to_owned(),
+                    "Interface".to_owned(),
                     "Editor".to_owned(),
                     "Keyboard shortcuts".to_owned(),
                     "Account".to_owned()
@@ -211,6 +212,7 @@ fn every_section_and_control_carries_a_label() {
 
     for title in [
         "General",
+        "Interface",
         "Editor",
         "Keyboard shortcuts",
         "Account",
@@ -250,6 +252,9 @@ fn settings_works_from_the_keyboard() {
     assert!(section(&harness, "General").is_focused());
 
     // Tab moves down the sections, and Space shows one.
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert!(section(&harness, "Interface").is_focused());
     harness.key_press(Key::Tab);
     harness.run();
     assert!(section(&harness, "Editor").is_focused());
@@ -961,4 +966,158 @@ fn orbs_keep_running() {
         account.accesskit_node().aria_current(),
         Some(AriaCurrent::Page)
     );
+}
+
+#[test]
+fn editor_font_and_interface_settings_update_tree_and_new_note_location() {
+    let Opened {
+        mut harness,
+        folders,
+        ..
+    } = opened_with(&[("Welcome.md", "Hello")]);
+    std::fs::create_dir_all(folders.1.path().join("Garden/Inbox")).unwrap();
+    harness.state_mut().app_mut().rescan();
+    settle(&mut harness);
+    wait_until(&mut harness, |harness| {
+        harness
+            .state()
+            .app()
+            .workspace_folders()
+            .iter()
+            .any(|f| f == "Inbox")
+    });
+
+    // Editor font switches between Sans, Serif, and Monospace.
+    open_settings(&mut harness);
+    choose_section(&mut harness, "Editor");
+    dialog(&harness)
+        .get_by_role_and_label(Role::RadioGroup, "Font")
+        .get_by_role_and_label(Role::RadioButton, "Serif")
+        .click();
+    settle(&mut harness);
+    assert_eq!(
+        harness.state().app().preferences().editor_font,
+        app_core::EditorFont::Serif
+    );
+    dialog(&harness)
+        .get_by_role_and_label(Role::RadioGroup, "Font")
+        .get_by_role_and_label(Role::RadioButton, "Monospace")
+        .click();
+    settle(&mut harness);
+    assert_eq!(
+        harness.state().app().preferences().editor_font,
+        app_core::EditorFont::Mono
+    );
+
+    // Interface > File extensions toggles .md in the sidebar tree.
+    choose_section(&mut harness, "Interface");
+    dialog(&harness)
+        .get_by_role_and_label(Role::Switch, "File extensions")
+        .click();
+    settle(&mut harness);
+    assert!(harness.state().app().preferences().show_file_extensions);
+
+    // Last remaining New menu action switch is disabled.
+    let note_switch = dialog(&harness).get_by_role_and_label(Role::Switch, "Note");
+    assert!(note_switch.accesskit_node().is_disabled());
+
+    // Workspace > New notes sets Save in folder.
+    choose_section(&mut harness, "Workspace");
+    dialog(&harness)
+        .get_by_role_and_label(Role::ComboBox, "Save in")
+        .click();
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Inbox")
+        .click();
+    settle(&mut harness);
+    assert_eq!(
+        harness.state().app().new_note_location(),
+        &app_core::NewNoteLocation::Folder("Inbox".into())
+    );
+
+    harness.key_press(Key::Escape);
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Tree, "Files")
+        .get_by_role_and_label(Role::TreeItem, "Welcome.md");
+
+    harness.state_mut().app_mut().new_note(None);
+    settle(&mut harness);
+    let path = harness
+        .state()
+        .app()
+        .active_tab()
+        .and_then(|tab| tab.file().map(|file| file.relative_path.clone()));
+    assert!(
+        path.as_deref().is_some_and(|p| p.starts_with("Inbox/")),
+        "expected new note in Inbox/, got {path:?}"
+    );
+}
+
+#[test]
+fn interface_settings_hides_rail_pages_and_filters_new_menu() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let root = parent.path().join("Garden");
+    create_workspace(app_data.path(), &root);
+    if support::plugins::install_shipped(
+        app_data.path(),
+        parent.path(),
+        &[support::plugins::TASKS],
+        true,
+    )
+    .is_none()
+    {
+        return;
+    }
+    let mut harness = harness_with(
+        app_data.path(),
+        FakePicker::default(),
+        FakeSystem::new(Platform::MacOs),
+    );
+    settle(&mut harness);
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Link, "Tasks")
+            .is_some()
+    });
+
+    open_settings(&mut harness);
+    choose_section(&mut harness, "Interface");
+    dialog(&harness)
+        .get_by_role_and_label(Role::Group, "Sidebar rail")
+        .get_by_role_and_label(Role::Switch, "Tasks")
+        .click();
+    settle(&mut harness);
+    dialog(&harness)
+        .get_by_role_and_label(Role::Group, "New menu")
+        .get_by_role_and_label(Role::Switch, "Task")
+        .click();
+    settle(&mut harness);
+    harness.key_press(Key::Escape);
+    settle(&mut harness);
+
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Navigation, "Pages")
+            .query_by_role_and_label(Role::Link, "Tasks")
+            .is_none()
+    );
+    assert!(
+        harness
+            .state()
+            .app()
+            .all_pages()
+            .iter()
+            .any(|page| page.title == "Tasks")
+    );
+    let actions: Vec<String> = harness
+        .state()
+        .app()
+        .create_actions()
+        .into_iter()
+        .map(|action| action.label)
+        .collect();
+    assert_eq!(actions, ["Note"]);
 }

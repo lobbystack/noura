@@ -546,6 +546,21 @@ fn remember(project: &str, change: impl FnOnce(&mut Remembered)) {
     change(state().panels.entry(project.to_owned()).or_default());
 }
 
+/// Open the delete confirmation for `project`.
+pub(crate) fn start_delete(project: &str) {
+    remember(project, |remembered| {
+        remembered.confirming = true;
+        remembered.notice = None;
+    });
+}
+
+/// Show a notice message on `project`'s view.
+pub(crate) fn set_notice(project: &str, notice: String) {
+    remember(project, |remembered| {
+        remembered.notice = Some(notice);
+    });
+}
+
 /// Something happened in the full-page view or inspector panel of `project`.
 pub(crate) fn handle(project: &str, event: Event) {
     match event {

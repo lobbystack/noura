@@ -335,7 +335,11 @@ fn menu_opens_beside_the_rail() {
             "{platform:?}: {bottom} vs {switcher_rect:?}"
         );
         harness.get_by_role_and_label(Role::MenuItem, "Open folder\u{2026}");
-        harness.get_by_role_and_label(Role::MenuItem, "New workspace\u{2026}");
+        assert!(
+            harness
+                .query_by_role_and_label(Role::MenuItem, "New workspace\u{2026}")
+                .is_none()
+        );
     }
 }
 

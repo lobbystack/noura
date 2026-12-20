@@ -150,11 +150,6 @@ impl Task {
     pub(crate) fn closed(&self) -> bool {
         self.done() || self.status == "cancelled"
     }
-
-    /// The folder that holds the task's file: empty for the top level.
-    pub(crate) fn folder(&self) -> &str {
-        self.path.rsplit_once('/').map_or("", |(folder, _)| folder)
-    }
 }
 
 /// The name people see for a status or a priority value.

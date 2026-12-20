@@ -305,21 +305,50 @@ fn picker_at(
     let popup_id = id.with("popup");
     kit.popup_open |= egui::Popup::is_id_open(ui.ctx(), popup_id);
     let mut shown_popup = false;
+    let label_font = crate::theme::font(
+        ui.ctx(),
+        crate::theme::BODY_SIZE,
+        crate::theme::Weight::Regular,
+    );
+    let widest = choices
+        .iter()
+        .map(|choice| {
+            ui.painter()
+                .layout_no_wrap(
+                    choice.label.clone(),
+                    label_font.clone(),
+                    egui::Color32::PLACEHOLDER,
+                )
+                .size()
+                .x
+        })
+        .fold(0.0_f32, f32::max);
+    let inner_width = (widest + 44.0).ceil().clamp(180.0, 280.0);
     egui::Popup::menu(&trigger)
         .id(popup_id)
+        .width(inner_width + crate::theme::SPACE_8)
         .frame(popover_frame(ui.ctx()))
         .align(align)
         .gap(SPACE_4)
         .show(|ui| {
             shown_popup = true;
-            ui.set_min_width(200.0);
+            ui.set_width(inner_width);
             ui.spacing_mut().item_spacing.y = 0.0;
-            for choice in choices {
-                let checked = chosen.is_some_and(|chosen| chosen.id == choice.id);
-                if common::menu_item(ui, None, &choice.label, None, checked, true).clicked() {
-                    picked = Some(choice.id.clone());
-                    ui.close();
+            let mut draw_choices = |ui: &mut Ui| {
+                for choice in choices {
+                    let checked = chosen.is_some_and(|chosen| chosen.id == choice.id);
+                    if common::menu_item(ui, None, &choice.label, None, checked, true).clicked() {
+                        picked = Some(choice.id.clone());
+                        ui.close();
+                    }
                 }
+            };
+            if choices.len() > 8 {
+                egui::ScrollArea::vertical()
+                    .max_height(300.0)
+                    .show(ui, draw_choices);
+            } else {
+                draw_choices(ui);
             }
         });
     kit.popup_open |= shown_popup;
@@ -361,6 +390,10 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             }
         }
         InputValue::Choice(_) => {
+            if choices.len() > 6 {
+                setting(ui, node, kit);
+                return;
+            }
             let builder = UiBuilder::new()
                 .accessibility_role(Role::RadioGroup)
                 .accessibility_label(label.as_str());

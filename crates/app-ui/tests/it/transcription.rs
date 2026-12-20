@@ -205,6 +205,26 @@ fn the_settings_page_holds_each_setting() {
     }
     harness.get_by_role_and_label(Role::CheckBox, "System audio");
     harness.get_by_role_and_label(Role::MultilineTextInput, "Prompt");
+    // Long choice lists render as a compact scrollable dropdown rather than radio buttons.
+    assert!(
+        harness
+            .query_by_role_and_label(Role::RadioButton, "Bulgarian")
+            .is_none()
+    );
+    harness
+        .query_all_by_role_and_label(Role::ComboBox, "Language")
+        .find(|node| node.accesskit_node().value().as_deref() == Some("Same as Speech"))
+        .expect("Transcription Language dropdown")
+        .click();
+    settle(harness);
+    let item = harness.get_by_role_and_label(Role::MenuItem, "Bulgarian");
+    assert!(
+        item.rect().width() <= 290.0,
+        "Language menu item should stay compact, got {:?}",
+        item.rect()
+    );
+    harness.key_press(egui::Key::Escape);
+    settle(harness);
 
     // Your own prompt lands in the workspace's settings, out of your
     // folders.

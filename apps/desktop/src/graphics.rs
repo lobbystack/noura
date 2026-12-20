@@ -1,10 +1,12 @@
-//! Windows graphics initialization, before any driver is loaded.
+//! Platform graphics initialization, before any driver is loaded.
 
-use eframe::{
-    egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew},
-    wgpu::Backends,
-};
+use eframe::egui_wgpu::WgpuConfiguration;
+#[cfg(target_os = "windows")]
+use eframe::egui_wgpu::{WgpuSetup, WgpuSetupCreateNew};
+#[cfg(target_os = "windows")]
+use eframe::wgpu::Backends;
 
+#[cfg(target_os = "windows")]
 pub(crate) fn configuration(requested: Option<Backends>) -> WgpuConfiguration {
     let mut setup = WgpuSetupCreateNew::without_display_handle();
     // Some Intel Vulkan drivers crash with an access violation during
@@ -20,7 +22,18 @@ pub(crate) fn configuration(requested: Option<Backends>) -> WgpuConfiguration {
     }
 }
 
-#[cfg(test)]
+#[cfg(target_os = "macos")]
+pub(crate) fn wgpu_options() -> WgpuConfiguration {
+    // Quartz Compositor always composites windows on macOS, so disabling
+    // displaySync prevents Metal's `nextDrawable()` from stalling the AppKit
+    // main thread during rapid Cmd+Tab occlusion transitions without tearing.
+    WgpuConfiguration::default().with_surface_config(eframe::SurfaceConfig {
+        present_mode: eframe::wgpu::PresentMode::Immediate,
+        desired_maximum_frame_latency: Some(1),
+    })
+}
+
+#[cfg(all(test, target_os = "windows"))]
 mod tests {
     use super::*;
 

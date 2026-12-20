@@ -185,9 +185,63 @@ impl App {
         self.tabs_changed(true);
     }
 
-    /// The rail's pages, top to bottom.
-    pub fn rail(&self) -> Vec<&Page> {
+    /// Counts workspace file listings seen by this window.
+    pub fn listing_version(&self) -> u64 {
+        self.listing_seen
+    }
+
+    /// Every registered page in rail order, including pages hidden from the rail.
+    pub fn all_pages(&self) -> Vec<&Page> {
         self.rail.ordered()
+    }
+
+    /// The rail's visible pages, top to bottom. Files is always shown.
+    pub fn rail(&self) -> Vec<&Page> {
+        self.rail
+            .ordered()
+            .into_iter()
+            .filter(|page| self.is_rail_page_visible(&page.id))
+            .collect()
+    }
+
+    /// Whether `page_id` is shown in the rail. Files is always visible.
+    pub fn is_rail_page_visible(&self, page_id: &str) -> bool {
+        page_id == FILES_PAGE || !self.hidden_rail_pages.iter().any(|id| id == page_id)
+    }
+
+    /// Show or hide `page_id` in the rail. Files stays visible so the rail
+    /// is never empty.
+    pub fn set_rail_page_visible(&mut self, page_id: &str, visible: bool) {
+        if page_id == FILES_PAGE {
+            return;
+        }
+        let changed = if visible {
+            let before = self.hidden_rail_pages.len();
+            self.hidden_rail_pages.retain(|id| id != page_id);
+            self.hidden_rail_pages.len() != before
+        } else if self.hidden_rail_pages.iter().any(|id| id == page_id) {
+            false
+        } else {
+            self.hidden_rail_pages.push(page_id.to_owned());
+            true
+        };
+        if changed {
+            self.listeners.emit(Change::Rail);
+            self.sync_workspace_ui();
+        }
+    }
+
+    /// Whether the user has reordered the rail for the open workspace.
+    pub fn has_custom_rail_order(&self) -> bool {
+        self.rail.has_custom_order()
+    }
+
+    /// Reset the rail to its default order.
+    pub fn reset_rail_order(&mut self) {
+        if self.rail.reset_order() {
+            self.listeners.emit(Change::Rail);
+            self.sync_workspace_ui();
+        }
     }
 
     /// The count the rail shows on the page `page_id`, when there is one:
@@ -199,30 +253,36 @@ impl App {
         Some(self.session.ai.waiting_count()).filter(|count| *count > 0)
     }
 
-    /// Put the page `page_id` at `index` in the rail, as dragging it does.
-    /// The open workspace keeps the order on this device.
+    /// Put the page `page_id` at visible `index` in the rail, as dragging it
+    /// does. The open workspace keeps the order on this device.
     pub fn move_page(&mut self, page_id: &str, index: usize) {
-        if self.rail.move_page(page_id, index) {
+        let target_id = {
+            let visible = self.rail();
+            if visible.is_empty() {
+                return;
+            }
+            visible.get(index).map(|page| page.id.clone())
+        };
+        let target = match target_id {
+            Some(id) => self
+                .rail
+                .ordered()
+                .iter()
+                .position(|page| page.id == id)
+                .unwrap_or(index),
+            None => self.rail.ordered().len().saturating_sub(1),
+        };
+        if self.rail.move_page(page_id, target) {
             self.listeners.emit(Change::Rail);
             // The workspace's other windows show the same order.
-            self.rail_seen = self.session.set_rail_order(
-                self.key,
-                self.opening,
-                self.rail.saved_order().to_vec(),
-            );
-            self.save_view();
+            self.sync_workspace_ui();
         }
     }
 
-    /// Move the page `page_id` up (`-1`) or down (`1`) the rail, as
+    /// Move the page `page_id` up (`-1`) or down (`1`) the visible rail, as
     /// Alt-Up and Alt-Down do.
     pub fn move_page_by(&mut self, page_id: &str, offset: isize) {
-        let Some(index) = self
-            .rail
-            .ordered()
-            .iter()
-            .position(|page| page.id == page_id)
-        else {
+        let Some(index) = self.rail().iter().position(|page| page.id == page_id) else {
             return;
         };
         if let Some(index) = index.checked_add_signed(offset) {

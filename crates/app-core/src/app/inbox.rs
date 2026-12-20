@@ -28,6 +28,23 @@ impl App {
         }
     }
 
+    /// Return the thumbnail preview for a Files gallery card, queuing
+    /// background generation on first request.
+    pub fn gallery_preview(
+        &self,
+        relative_path: &str,
+        mtime_ns: i64,
+        kind: crate::FileKind,
+    ) -> crate::GalleryPreview {
+        let Some(workspace) = self.workspace.as_ref() else {
+            return crate::GalleryPreview::None;
+        };
+        let engine = workspace.shared_engine();
+        self.session
+            .gallery_previews
+            .get_or_request(&engine, relative_path, mtime_ns, kind)
+    }
+
     /// Follow a link from the Inbox: open its file as `how` says, the way
     /// the file tree opens one, or show it in the file manager.
     pub fn follow_link(&mut self, link: &FileLink, how: OpenAs) {

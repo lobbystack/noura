@@ -290,15 +290,22 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
     let title = labels_of(harness, chats());
     assert_eq!(title.len(), 1, "{title:?}");
 
-    // Pointing at the chat shows the button that opens its menu.
+    // Sidebar rows omit the trailing More actions button; right-click opens the menu.
     harness
         .get_by_role_and_label(chats().0, chats().1)
         .get_by_role_and_label(Role::ListBoxOption, &title[0])
         .hover();
     settle(harness);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "More actions")
+            .is_none(),
+        "sidebar chat row should not show a More actions button"
+    );
     harness
-        .get_by_role_and_label(Role::Button, "More actions")
-        .click();
+        .get_by_role_and_label(chats().0, chats().1)
+        .get_by_role_and_label(Role::ListBoxOption, &title[0])
+        .click_secondary();
     settle(harness);
     harness
         .get_by_label("Chat options")
@@ -323,6 +330,15 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
         .get_by_role_and_label(Role::ListBoxOption, &renamed)
         .click_secondary();
     settle(harness);
+    let menu_width = harness
+        .get_by_label("Chat options")
+        .get_by_role_and_label(Role::MenuItem, "Remove after 30 days")
+        .rect()
+        .width();
+    assert!(
+        menu_width <= 270.0,
+        "expected compact Chat options menu, got {menu_width} px"
+    );
     harness
         .get_by_label("Chat options")
         .get_by_role_and_label(Role::MenuItem, "Remove after 30 days")
