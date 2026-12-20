@@ -1,6 +1,16 @@
 import type { Locale } from '$lib/i18n';
+import { post as bestJoplinAlternativesPost } from './blog-posts/best-joplin-alternatives';
+import { post as bestLogseqAlternativesPost } from './blog-posts/best-logseq-alternatives';
+import { post as bestNotionAlternativesPost } from './blog-posts/best-notion-alternatives';
+import { post as bestObsidianAlternativesPost } from './blog-posts/best-obsidian-alternatives';
+import { post as bestTriliumAlternativesPost } from './blog-posts/best-trilium-notes-alternatives';
 import { post as mcpPost } from './blog-posts/connect-claude-cursor-local-llms-to-markdown-via-mcp';
 import { post as meetingTranscriptionPost } from './blog-posts/free-offline-meeting-transcription-macos-windows-linux';
+import { post as notionVsTriliumPost } from './blog-posts/notion-vs-trilium';
+import { post as nouraVsJoplinPost } from './blog-posts/noura-vs-joplin';
+import { post as nouraVsLogseqPost } from './blog-posts/noura-vs-logseq';
+import { post as nouraVsTriliumPost } from './blog-posts/noura-vs-trilium';
+import { post as obsidianVsTriliumPost } from './blog-posts/obsidian-vs-trilium';
 import { post as rustRewritePost } from './blog-posts/rewriting-from-typescript-and-tauri-to-rust-and-egui';
 import { post as ruleOfTwoPost } from './blog-posts/sandboxing-ai-agents-with-the-rule-of-two';
 import { post as selfHostSyncPost } from './blog-posts/self-host-end-to-end-encrypted-markdown-sync';
@@ -9,6 +19,16 @@ import { post as teamCostsPost } from './blog-posts/what-a-10-person-team-pays-f
 import { post as wasmPluginPost } from './blog-posts/why-every-feature-is-a-webassembly-plugin';
 
 export const blogSlugs = [
+	'obsidian-vs-trilium',
+	'notion-vs-trilium',
+	'noura-vs-trilium',
+	'noura-vs-joplin',
+	'noura-vs-logseq',
+	'best-notion-alternatives',
+	'best-obsidian-alternatives',
+	'best-joplin-alternatives',
+	'best-logseq-alternatives',
+	'best-trilium-notes-alternatives',
 	'interoperable-context-needs-more-than-local-notes',
 	'connect-claude-cursor-local-llms-to-markdown-via-mcp',
 	'why-every-feature-is-a-webassembly-plugin',
@@ -123,6 +143,16 @@ export const blogIndexCopy: Record<Locale, BlogIndexCopy> = {
 };
 
 export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
+	'obsidian-vs-trilium': obsidianVsTriliumPost,
+	'notion-vs-trilium': notionVsTriliumPost,
+	'noura-vs-trilium': nouraVsTriliumPost,
+	'noura-vs-joplin': nouraVsJoplinPost,
+	'noura-vs-logseq': nouraVsLogseqPost,
+	'best-notion-alternatives': bestNotionAlternativesPost,
+	'best-obsidian-alternatives': bestObsidianAlternativesPost,
+	'best-joplin-alternatives': bestJoplinAlternativesPost,
+	'best-logseq-alternatives': bestLogseqAlternativesPost,
+	'best-trilium-notes-alternatives': bestTriliumAlternativesPost,
 	'interoperable-context-needs-more-than-local-notes': {
 		en: {
 			slug: 'interoperable-context-needs-more-than-local-notes',
