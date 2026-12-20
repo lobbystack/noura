@@ -131,10 +131,10 @@
 			</div>
 
 			<figure
-				class="mx-auto mt-12 max-w-[960px] overflow-hidden rounded-3xl bg-background/90 p-2.5 shadow-[0_20px_60px_rgba(22,22,26,0.08)]"
+				class="mx-auto mt-12 max-w-[960px] overflow-hidden rounded-3xl border border-border bg-background/90 shadow-[0_20px_60px_rgba(22,22,26,0.08)] dark:bg-card dark:shadow-[0_20px_60px_rgba(0,0,0,0.4)]"
 			>
 				<img
-					class="block h-auto w-full rounded-2xl"
+					class="block h-auto w-full"
 					src={asset(post.heroVisual.src)}
 					alt={post.heroVisual.alt}
 					width={post.heroVisual.width}
@@ -144,7 +144,7 @@
 					fetchpriority="high"
 				/>
 				<figcaption
-					class="px-4 pt-3 pb-1 text-center text-xs leading-relaxed text-muted-foreground"
+					class="border-t border-border px-6 py-3.5 text-center text-xs leading-relaxed text-muted-foreground"
 				>
 					{post.heroVisual.caption}
 				</figcaption>
