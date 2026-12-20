@@ -1,7 +1,10 @@
 import SwiftUI
 
 struct SearchView: View {
+    var isSheet = false
+
     @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
     @State private var router = FileStackRouter()
     @State private var query = ""
     @State private var groups: [SearchGroup] = []
@@ -14,13 +17,21 @@ struct SearchView: View {
             VStack(spacing: 0) {
                 searchField
                     .padding(.horizontal, 16)
+                    .padding(.top, isSheet ? 8 : 0)
                     .padding(.bottom, 10)
                 Divider()
                 content
             }
             .background(Theme.groupedBackground)
             .navigationTitle("Search")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(isSheet ? .inline : .large)
+            .toolbar {
+                if isSheet {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { dismiss() }
+                    }
+                }
+            }
             .appDestinations()
         }
         .environment(router)
@@ -34,7 +45,15 @@ struct SearchView: View {
                 isFocused = false
             }
         }
-        .onAppear { consumePendingSearch() }
+        .onAppear {
+            consumePendingSearch()
+            if isSheet && router.path.isEmpty {
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                    isFocused = true
+                }
+            }
+        }
         .onChange(of: app.pendingSearchQuery) { _, _ in consumePendingSearch() }
     }
 
@@ -153,7 +172,11 @@ struct SearchView: View {
         case .task, .project:
             Button {
                 isFocused = false
-                app.openPlugin(result.kind == .task ? .tasks : .projects)
+                let target: PluginRoute = result.kind == .task ? .tasks : .projects
+                if isSheet {
+                    dismiss()
+                }
+                app.openPlugin(target)
             } label: {
                 HStack(spacing: 8) {
                     SearchResultContent(result: result, query: trimmedQuery)

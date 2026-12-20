@@ -36,14 +36,12 @@ struct FilesView: View {
 
 private enum BrowserSheet: Identifiable {
     case newFolder
-    case newWorkspace
     case rename(FileNode)
     case move(FileNode)
 
     var id: String {
         switch self {
         case .newFolder: return "new-folder"
-        case .newWorkspace: return "new-workspace"
         case .rename(let node): return "rename-\(node.id)"
         case .move(let node): return "move-\(node.id)"
         }
@@ -70,6 +68,7 @@ struct FileBrowserScreen: View {
 
     @Environment(AppModel.self) private var app
     @Environment(FileStackRouter.self) private var router
+    @Environment(\.showsRootChrome) private var showsRootChrome
     @State private var sheet: BrowserSheet?
     @State private var deleteTarget: FileNode?
     @State private var errorMessage: String?
@@ -99,7 +98,7 @@ struct FileBrowserScreen: View {
             }
         }
         .background(Theme.groupedBackground)
-        .navigationTitle(isRoot ? "" : folderTitle)
+        .navigationTitle(isRoot ? "Files" : folderTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbarContent }
         .sheet(item: $sheet) { item in
@@ -302,12 +301,12 @@ struct FileBrowserScreen: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        if isRoot {
-            ToolbarItem(placement: .principal) {
-                workspaceMenu
+        if isRoot && showsRootChrome {
+            ToolbarItem(placement: .topBarLeading) {
+                WorkspaceMenuButton()
             }
         }
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItemGroup(placement: .topBarTrailing) {
             Menu {
                 Button {
                     createNote()
@@ -324,42 +323,10 @@ struct FileBrowserScreen: View {
             }
             .accessibilityLabel("Add")
             .disabled(isCreatingNote)
-        }
-    }
 
-    private var workspaceMenu: some View {
-        Menu {
-            ForEach(app.workspaces) { workspace in
-                Button {
-                    switchWorkspace(workspace.id)
-                } label: {
-                    if workspace.id == app.currentWorkspace?.id {
-                        Label(workspace.name, systemImage: "checkmark")
-                    } else {
-                        Text(workspace.name)
-                    }
-                }
+            if isRoot && showsRootChrome {
+                SearchToolbarButton()
             }
-            Divider()
-            Button {
-                sheet = .newWorkspace
-            } label: {
-                Label("New Workspace…", systemImage: "plus")
-            }
-        } label: {
-            HStack(spacing: 5) {
-                Text(app.currentWorkspace?.name ?? "Workspace")
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Workspace, \(app.currentWorkspace?.name ?? "none"). Switch workspace")
         }
     }
 
@@ -369,10 +336,6 @@ struct FileBrowserScreen: View {
         case .newFolder:
             NameEntrySheet(title: "New Folder", placeholder: "Folder name", confirmLabel: "Create", initialValue: "") { name in
                 _ = try await app.createFolder(parentID: parentID, name: name)
-            }
-        case .newWorkspace:
-            NameEntrySheet(title: "New Workspace", placeholder: "Workspace name", confirmLabel: "Create", initialValue: "") { name in
-                _ = try await app.createWorkspace(name: name)
             }
         case .rename(let node):
             NameEntrySheet(title: "Rename", placeholder: "Name", confirmLabel: "Save", initialValue: node.title) { name in
@@ -408,18 +371,6 @@ struct FileBrowserScreen: View {
 
     private func deleteMessage(for node: FileNode) -> String {
         node.kind == .folder ? "The folder and everything inside it will be removed." : "It will be removed from this workspace."
-    }
-
-    private func switchWorkspace(_ id: String) {
-        guard id != app.currentWorkspace?.id else { return }
-        Task {
-            do {
-                try await app.selectWorkspace(id: id)
-                router.path.removeAll()
-            } catch {
-                errorMessage = error.localizedDescription
-            }
-        }
     }
 
     private func createNote() {

@@ -5,12 +5,28 @@ struct RootView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
+        @Bindable var app = app
         Group {
             if horizontalSizeClass == .regular {
                 SplitRootView()
             } else {
                 TabRootView()
             }
+        }
+        .sheet(isPresented: $app.showingSearch) {
+            SearchSheetView()
+        }
+        .sheet(isPresented: $app.showingSettings) {
+            SettingsSheetView()
+        }
+        .sheet(isPresented: $app.showingWorkspaceSwitcher) {
+            WorkspaceSwitcherSheet()
+        }
+        .sheet(isPresented: $app.showingUpgrade) {
+            UpgradeSheet()
+        }
+        .sheet(item: $app.presentedPluginRoute) { route in
+            PluginModalView(route: route)
         }
         .task {
             await app.start()
@@ -38,20 +54,16 @@ struct TabRootView: View {
         @Bindable var app = app
         TabView(selection: $app.selectedTab) {
             FilesView()
+                .environment(\.showsRootChrome, true)
                 .tabItem { Label("Files", systemImage: "folder") }
                 .tag(AppTab.files)
 
-            SearchView()
-                .tabItem { Label("Search", systemImage: "magnifyingglass") }
-                .tag(AppTab.search)
-
-            PluginsHubView()
-                .tabItem { Label("Plugins", systemImage: "puzzlepiece.extension") }
-                .tag(AppTab.plugins)
-
-            SettingsView()
-                .tabItem { Label("Settings", systemImage: "gearshape") }
-                .tag(AppTab.settings)
+            ForEach(app.tabBarPlugins) { plugin in
+                PluginTabRootView(plugin: plugin)
+                    .id(plugin.id)
+                    .tabItem { Label(plugin.name, systemImage: plugin.symbol) }
+                    .tag(AppTab.plugin(plugin.id))
+            }
         }
     }
 }
@@ -66,27 +78,32 @@ struct SplitRootView: View {
                 Section {
                     Label("Files", systemImage: "folder")
                         .tag(SidebarDestination.files)
-                    Label("Search", systemImage: "magnifyingglass")
-                        .tag(SidebarDestination.search)
                 }
 
-                Section("Plugins") {
-                    ForEach(PluginRoute.allCases) { route in
-                        HStack(spacing: 10) {
-                            PluginIconTile(symbol: route.symbol, tint: Theme.tint(for: route), size: 22)
-                            Text(route.title)
+                let enabledPlugins = app.enabledMobilePlugins.compactMap { PluginRoute(rawValue: $0.id) }
+                if !enabledPlugins.isEmpty {
+                    Section("Plugins") {
+                        ForEach(enabledPlugins) { route in
+                            HStack(spacing: 10) {
+                                PluginIconTile(symbol: route.symbol, tint: Theme.tint(for: route), size: 22)
+                                Text(route.title)
+                            }
+                            .tag(SidebarDestination.plugin(route))
                         }
-                        .tag(SidebarDestination.plugin(route))
                     }
-                }
-
-                Section {
-                    Label("Settings", systemImage: "gearshape")
-                        .tag(SidebarDestination.settings)
                 }
             }
             .listStyle(.sidebar)
-            .navigationTitle("Noura")
+            .navigationTitle(app.currentWorkspace?.name ?? "Noura")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    WorkspaceMenuButton()
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    SearchToolbarButton()
+                }
+            }
         } detail: {
             switch app.sidebarSelection ?? .files {
             case .files:

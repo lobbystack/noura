@@ -20,6 +20,7 @@ private struct TaskSectionModel: Identifiable {
 
 struct TasksScreen: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.showsRootChrome) private var showsRootChrome
 
     @State private var layout: TaskLayout = .list
     @State private var showingNewTask = false
@@ -45,15 +46,24 @@ struct TasksScreen: View {
         }
         .background(Theme.groupedBackground)
         .navigationTitle("Tasks")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(showsRootChrome ? .inline : .large)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            if showsRootChrome {
+                ToolbarItem(placement: .topBarLeading) {
+                    WorkspaceMenuButton()
+                }
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
                     showingNewTask = true
                 } label: {
                     Image(systemName: "plus")
                 }
                 .accessibilityLabel("New task")
+
+                if showsRootChrome {
+                    SearchToolbarButton()
+                }
             }
         }
         .sheet(isPresented: $showingNewTask) {

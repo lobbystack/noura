@@ -4,12 +4,16 @@ import UIKit
 private enum SettingsRoute: Hashable {
     case workspaces
     case sync
+    case interface
     case plugins
     case about
 }
 
 struct SettingsView: View {
+    var showsDoneButton = false
+
     @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
     @AppStorage("noura.appearance") private var appearance = "system"
     @State private var path: [SettingsRoute] = []
 
@@ -46,6 +50,25 @@ struct SettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                }
+
+                Section("Interface") {
+                    NavigationLink(value: SettingsRoute.interface) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "rectangle.bottomthird.inset.filled")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(Theme.brand)
+                                .frame(width: 24)
+                            Text("Tab bar")
+                                .foregroundStyle(.primary)
+                            Spacer(minLength: 8)
+                            Text(tabBarSummary)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .accessibilityIdentifier("settings-interface-link")
                 }
 
                 Section("Plugins") {
@@ -106,12 +129,22 @@ struct SettingsView: View {
             }
             .listStyle(.insetGrouped)
             .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(showsDoneButton ? .inline : .automatic)
+            .toolbar {
+                if showsDoneButton {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { dismiss() }
+                    }
+                }
+            }
             .navigationDestination(for: SettingsRoute.self) { route in
                 switch route {
                 case .workspaces:
                     WorkspacesSettingsView()
                 case .sync:
                     SyncSettingsView()
+                case .interface:
+                    TabBarSettingsView()
                 case .plugins:
                     PluginsSettingsView()
                 case .about:
@@ -123,16 +156,77 @@ struct SettingsView: View {
         .onChange(of: app.pendingSettingsPage) { _, _ in consumePendingPage() }
     }
 
+    private var tabBarSummary: String {
+        let names = app.tabBarPlugins.map(\.name)
+        return names.isEmpty ? "Files only" : names.joined(separator: ", ")
+    }
+
     private func consumePendingPage() {
         guard let page = app.pendingSettingsPage else { return }
         app.pendingSettingsPage = nil
         switch page {
         case "workspaces": path = [.workspaces]
         case "sync": path = [.sync]
+        case "interface", "tabbar": path = [.interface]
         case "plugins": path = [.plugins]
         case "about": path = [.about]
         default: path = []
         }
+    }
+}
+
+// MARK: - Interface (Tab bar)
+
+struct TabBarSettingsView: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let enabledPlugins = app.enabledMobilePlugins
+        List {
+            Section {
+                HStack(spacing: 12) {
+                    PluginIconTile(symbol: "folder.fill", tint: Theme.brand, size: 30)
+                    Text("Files")
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 8)
+                    Text("Always shown")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+
+                ForEach(enabledPlugins) { plugin in
+                    let isShown = app.isPluginInTabBar(plugin.id)
+                    let canToggleOn = isShown || app.canAddMoreTabBarPlugins
+                    HStack(spacing: 12) {
+                        PluginIconTile(symbol: plugin.symbol, tint: Theme.tint(named: plugin.tint), size: 30)
+                        Toggle(
+                            plugin.name,
+                            isOn: Binding(
+                                get: { isShown },
+                                set: { visible in
+                                    app.setPluginInTabBar(plugin.id, visible: visible)
+                                }
+                            )
+                        )
+                        .disabled(!canToggleOn)
+                        .accessibilityIdentifier("tabbar-toggle-\(plugin.id)")
+                    }
+                }
+            } footer: {
+                Text("Up to \(AppModel.maxTabBarPlugins) plugins fit next to Files.")
+            }
+
+            if app.hasCustomTabBarPlugins {
+                Section {
+                    Button("Reset defaults") {
+                        app.resetTabBarPlugins()
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Tab bar")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

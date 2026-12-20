@@ -155,14 +155,14 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
-        let app = AppModel(store: store)
+        let app = AppModel(store: store, defaults: defaults)
         await app.start()
         defer { app.suspendFilePresentation() }
 
         XCTAssertFalse(app.handle(url: URL(string: "https://noura.app")!))
 
         XCTAssertTrue(app.handle(url: URL(string: "noura://capture?mode=task")!))
-        XCTAssertEqual(app.selectedTab, .plugins)
+        XCTAssertEqual(app.selectedTab, .tasks)
         XCTAssertEqual(app.sidebarSelection, .plugin(.tasks))
 
         let initialCount = app.files.count
@@ -175,12 +175,43 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         XCTAssertTrue(app.files.contains { $0.title == "Quick Idea" })
         XCTAssertNotNil(app.pendingNoteID)
 
+        // Direct plugin tab deep links select pinned tabs or open a sheet for unpinned ones.
+        XCTAssertTrue(app.handle(url: URL(string: "noura://calendar")!))
+        XCTAssertEqual(app.selectedTab, .calendar)
+        XCTAssertEqual(app.sidebarSelection, .plugin(.calendar))
+
+        XCTAssertTrue(app.handle(url: URL(string: "noura://ai")!))
+        XCTAssertEqual(app.selectedTab, .ai)
+        XCTAssertEqual(app.sidebarSelection, .plugin(.ai))
+
+        XCTAssertTrue(app.handle(url: URL(string: "noura://projects")!))
+        XCTAssertEqual(app.presentedPluginRoute, .projects)
+        XCTAssertEqual(app.sidebarSelection, .plugin(.projects))
+        app.presentedPluginRoute = nil
+
+        // Search and Settings open as sheets without dropping the active tab.
+        XCTAssertTrue(app.handle(url: URL(string: "noura://search?q=roadmap")!))
+        XCTAssertTrue(app.showingSearch)
+        XCTAssertEqual(app.pendingSearchQuery, "roadmap")
+        XCTAssertEqual(app.selectedTab, .ai)
+        XCTAssertEqual(app.sidebarSelection, .search)
+        app.showingSearch = false
+
+        XCTAssertTrue(app.handle(url: URL(string: "noura://settings/interface")!))
+        XCTAssertTrue(app.showingSettings)
+        XCTAssertEqual(app.pendingSettingsPage, "interface")
+        XCTAssertEqual(app.sidebarSelection, .settings)
+        app.showingSettings = false
+
         // Legacy noura://inbox links route to Files home.
-        app.selectedTab = .search
+        app.selectedTab = .tasks
         app.sidebarSelection = .search
         XCTAssertTrue(app.handle(url: URL(string: "noura://inbox")!))
         XCTAssertEqual(app.selectedTab, .files)
         XCTAssertEqual(app.sidebarSelection, .files)
+
+        XCTAssertTrue(app.handle(url: URL(string: "noura://files")!))
+        XCTAssertEqual(app.selectedTab, .files)
 
         XCTAssertTrue(app.handle(url: URL(string: "noura://workspace")!))
         XCTAssertEqual(app.selectedTab, .files)
@@ -191,6 +222,52 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         }
         XCTAssertEqual(app.currentWorkspace?.id, "ws-field")
         XCTAssertEqual(app.pendingNoteID, "f-field-note")
+    }
+
+    func testTabBarPreferencesPersistenceAndDisabling() async {
+        let suite = "NouraTabBarTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
+        let app = AppModel(store: store, defaults: defaults)
+        await app.start()
+        defer { app.suspendFilePresentation() }
+
+        XCTAssertEqual(app.tabBarPlugins.map(\.id), ["tasks", "calendar", "ai"])
+        XCTAssertTrue(app.canAddMoreTabBarPlugins)
+
+        // Pinning a fourth plugin fills the 5-tab limit (Files + 4 plugins).
+        app.setPluginInTabBar("projects", visible: true)
+        XCTAssertEqual(app.tabBarPlugins.map(\.id), ["tasks", "calendar", "ai", "projects"])
+        XCTAssertFalse(app.canAddMoreTabBarPlugins)
+
+        // Unpinning while selected returns to Files.
+        app.selectedTab = .projects
+        app.setPluginInTabBar("projects", visible: false)
+        XCTAssertEqual(app.selectedTab, .files)
+        XCTAssertEqual(app.tabBarPlugins.map(\.id), ["tasks", "calendar", "ai"])
+
+        // Disabling a plugin in Workspace plugins removes it from the tab bar immediately.
+        app.selectedTab = .ai
+        app.plugins = app.plugins.map { plugin in
+            var copy = plugin
+            if copy.id == "ai" { copy.enabled = false }
+            return copy
+        }
+        app.setPluginInTabBar("projects", visible: true)
+        XCTAssertEqual(app.tabBarPlugins.map(\.id), ["tasks", "calendar", "projects"])
+        XCTAssertEqual(app.selectedTab, .files)
+
+        // Custom selection persists across AppModel launches.
+        let reloaded = AppModel(store: store, defaults: defaults)
+        await reloaded.start()
+        defer { reloaded.suspendFilePresentation() }
+        XCTAssertEqual(reloaded.tabBarPlugins.map(\.id), ["tasks", "calendar", "ai", "projects"])
+
+        reloaded.resetTabBarPlugins()
+        XCTAssertEqual(reloaded.tabBarPlugins.map(\.id), ["tasks", "calendar", "ai"])
     }
 
     func testFilePresenterDetectsExternalCoordinatedWrite() async throws {

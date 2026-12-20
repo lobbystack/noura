@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ProjectsScreen: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.showsRootChrome) private var showsRootChrome
 
     @State private var showingNewProject = false
     @State private var deleteTarget: ProjectItem?
@@ -49,15 +50,24 @@ struct ProjectsScreen: View {
         }
         .background(Theme.groupedBackground)
         .navigationTitle("Projects")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(showsRootChrome ? .inline : .large)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            if showsRootChrome {
+                ToolbarItem(placement: .topBarLeading) {
+                    WorkspaceMenuButton()
+                }
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
                     showingNewProject = true
                 } label: {
                     Image(systemName: "plus")
                 }
                 .accessibilityLabel("New project")
+
+                if showsRootChrome {
+                    SearchToolbarButton()
+                }
             }
         }
         .sheet(isPresented: $showingNewProject) {

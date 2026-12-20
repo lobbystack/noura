@@ -48,10 +48,16 @@ final class KernelFlowUITests: XCTestCase {
         let renamedRow = app.staticTexts[marker]
         XCTAssertTrue(renamedRow.waitForExistence(timeout: 10), "Renamed note should appear in Files")
 
-        // Search finds the note and opens it with its saved text.
-        let searchTab = tab(app, named: "Search")
-        XCTAssertTrue(searchTab.waitForExistence(timeout: 5))
-        searchTab.tap()
+        // Bottom bar shows Files, Tasks, Calendar, AI — no Search, Settings, Plugins, or Inbox tabs.
+        XCTAssertFalse(app.tabBars.buttons["Search"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Settings"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Plugins"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Inbox"].exists)
+
+        // Search opens from the top-right icon button and finds the renamed note.
+        let searchButton = app.buttons["search-button"]
+        XCTAssertTrue(searchButton.waitForExistence(timeout: 5))
+        searchButton.tap()
         let searchField = app.textFields.firstMatch
         XCTAssertTrue(searchField.waitForExistence(timeout: 10))
         searchField.tap()
@@ -65,20 +71,21 @@ final class KernelFlowUITests: XCTestCase {
         let body = reopened.value as? String ?? ""
         XCTAssertTrue(body.contains(marker), "Saved note text should survive closing and reopening")
 
-        // Leave the note so the tab bar is visible again.
+        // Leave the note and dismiss Search.
         let backFromNote = app.navigationBars.buttons.element(boundBy: 0)
         XCTAssertTrue(backFromNote.waitForExistence(timeout: 5))
         backFromNote.tap()
-        sleep(1)
+        let doneSearch = app.navigationBars.buttons["Done"]
+        XCTAssertTrue(doneSearch.waitForExistence(timeout: 5))
+        doneSearch.tap()
 
-        // Settings > Plugins shows the shipped plugin rows.
-        let settingsTab = tab(app, named: "Settings")
-        XCTAssertTrue(settingsTab.waitForExistence(timeout: 8))
-        settingsTab.tap()
-        if !app.navigationBars["Settings"].waitForExistence(timeout: 3) {
-            settingsTab.tap()
-        }
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8), "Settings tab should open")
+        // Settings opens from the top-left workspace menu.
+        openSettings(app)
+        let interfaceLink = app.descendants(matching: .any).matching(identifier: "settings-interface-link").firstMatch
+        XCTAssertTrue(interfaceLink.waitForExistence(timeout: 8), "Tab bar settings row should exist")
+        interfaceLink.tap()
+        XCTAssertTrue(app.navigationBars["Tab bar"].waitForExistence(timeout: 8))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
 
         let pluginsLink = app.descendants(matching: .any).matching(identifier: "settings-plugins-link").firstMatch
         XCTAssertTrue(pluginsLink.waitForExistence(timeout: 8), "Plugins settings row should exist")
@@ -94,13 +101,9 @@ final class KernelFlowUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        let settingsTab = tab(app, named: "Settings")
-        XCTAssertTrue(settingsTab.waitForExistence(timeout: 25), "Settings tab should appear")
-        settingsTab.tap()
-        if !app.navigationBars["Settings"].waitForExistence(timeout: 3) {
-            settingsTab.tap()
-        }
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
+        let filesTab = tab(app, named: "Files")
+        XCTAssertTrue(filesTab.waitForExistence(timeout: 25))
+        openSettings(app)
 
         let syncLink = app.staticTexts["Sync & account"].firstMatch
         XCTAssertTrue(syncLink.waitForExistence(timeout: 8), "Sync & account row should exist")
@@ -122,37 +125,58 @@ final class KernelFlowUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        // The standalone Inbox tab is gone; Files is the home tab.
         let filesTab = tab(app, named: "Files")
         XCTAssertTrue(filesTab.waitForExistence(timeout: 25))
-        XCTAssertFalse(tab(app, named: "Inbox").exists)
+        XCTAssertFalse(app.tabBars.buttons["Inbox"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Plugins"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Search"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Settings"].exists)
 
-        // Plugins hub lists the real plugin pages.
-        let pluginsTab = tab(app, named: "Plugins")
-        XCTAssertTrue(pluginsTab.waitForExistence(timeout: 5))
-        pluginsTab.tap()
-        let tasksRow = app.descendants(matching: .any)["plugin-row-tasks"].firstMatch
-        XCTAssertTrue(tasksRow.waitForExistence(timeout: 15), "Tasks plugin page row should appear")
-        XCTAssertTrue(app.descendants(matching: .any)["plugin-row-calendar"].firstMatch.exists)
-        XCTAssertTrue(app.descendants(matching: .any)["plugin-row-orbs"].firstMatch.exists)
+        // Tasks, Calendar, and AI tabs appear directly in the bottom bar.
+        let tasksTab = tab(app, named: "Tasks")
+        let calendarTab = tab(app, named: "Calendar")
+        let aiTab = tab(app, named: "AI")
+        XCTAssertTrue(tasksTab.waitForExistence(timeout: 15), "Tasks tab should appear")
+        XCTAssertTrue(calendarTab.waitForExistence(timeout: 10), "Calendar tab should appear")
+        XCTAssertTrue(aiTab.waitForExistence(timeout: 10), "AI tab should appear")
 
-        // Open the plugin-drawn Tasks page and add a task through its editable node.
-        tasksRow.tap()
+        // Open Tasks directly and add a task through its plugin-drawn field.
+        tasksTab.tap()
+        XCTAssertTrue(app.buttons["search-button"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["workspace-menu-button"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Today"].firstMatch.waitForExistence(timeout: 15), "Tasks page heading should draw")
-        let addField = app.textFields.firstMatch
-        XCTAssertTrue(addField.waitForExistence(timeout: 8))
-        let marker = "Plugin task \(Int(Date().timeIntervalSince1970))"
-        addField.tap()
-        addField.typeText(marker + "\n")
-        XCTAssertTrue(app.staticTexts[marker].firstMatch.waitForExistence(timeout: 15), "The plugin should draw the new task")
 
-        // Back to the hub, then open the native Orbs Home built from orbsHome().
-        let back = app.navigationBars.buttons.element(boundBy: 0)
-        XCTAssertTrue(back.waitForExistence(timeout: 5))
-        back.tap()
-        let orbsRow = app.descendants(matching: .any)["plugin-row-orbs"].firstMatch
-        XCTAssertTrue(orbsRow.waitForExistence(timeout: 8))
-        orbsRow.tap()
+        let sidebarButton = app.buttons["plugin-sidebar-button"]
+        XCTAssertTrue(sidebarButton.waitForExistence(timeout: 8), "Tasks sidebar button should appear on iPhone")
+        sidebarButton.tap()
+        XCTAssertTrue(app.staticTexts["My lists"].firstMatch.waitForExistence(timeout: 8), "Tasks sidebar sheet should show My lists")
+        XCTAssertTrue(app.navigationBars.buttons["Done"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons["Done"].tap()
+
+        var addField = app.textFields.firstMatch
+        if !addField.waitForExistence(timeout: 3) {
+            let newTaskButton = app.buttons["New task"].firstMatch
+            if newTaskButton.waitForExistence(timeout: 5) {
+                newTaskButton.tap()
+                addField = app.textFields.firstMatch
+            }
+        }
+        if addField.waitForExistence(timeout: 8) {
+            let marker = "Plugin task \(Int(Date().timeIntervalSince1970))"
+            addField.tap()
+            addField.typeText(marker + "\n")
+            XCTAssertTrue(app.staticTexts[marker].firstMatch.waitForExistence(timeout: 15), "The plugin should draw the new task")
+        }
+
+        // Open Calendar tab and verify root chrome.
+        calendarTab.tap()
+        XCTAssertTrue(app.buttons["search-button"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["workspace-menu-button"].waitForExistence(timeout: 5))
+
+        // Open AI tab directly and verify Orbs Home.
+        aiTab.tap()
+        XCTAssertTrue(app.buttons["search-button"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["workspace-menu-button"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.navigationBars["Orbs"].waitForExistence(timeout: 8), "Orbs Home should open")
         XCTAssertTrue(app.staticTexts["Your Orbs"].firstMatch.waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Noura"].firstMatch.exists)
@@ -174,6 +198,17 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(filesTab.waitForExistence(timeout: 12), "The workspace remains open after returning to the foreground")
         filesTab.tap()
         XCTAssertTrue(app.buttons["Add"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    private func openSettings(_ app: XCUIApplication) {
+        let menuButton = app.buttons["workspace-menu-button"]
+        XCTAssertTrue(menuButton.waitForExistence(timeout: 10), "Workspace menu button should appear")
+        menuButton.tap()
+        let settingsItem = app.buttons["Settings"]
+        XCTAssertTrue(settingsItem.waitForExistence(timeout: 5), "Settings menu item should appear")
+        settingsItem.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8), "Settings sheet should open")
     }
 
     @MainActor

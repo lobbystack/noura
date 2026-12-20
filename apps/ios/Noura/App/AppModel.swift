@@ -6,9 +6,17 @@ import WidgetKit
 
 enum AppTab: Hashable {
     case files
-    case search
-    case plugins
-    case settings
+    case plugin(String)
+
+    static let tasks = AppTab.plugin(PluginRoute.tasks.rawValue)
+    static let calendar = AppTab.plugin(PluginRoute.calendar.rawValue)
+    static let ai = AppTab.plugin(PluginRoute.ai.rawValue)
+    static let projects = AppTab.plugin(PluginRoute.projects.rawValue)
+
+    var pluginID: String? {
+        if case .plugin(let id) = self { return id }
+        return nil
+    }
 }
 
 enum PluginRoute: String, Hashable, CaseIterable, Identifiable {
@@ -116,10 +124,21 @@ final class AppModel {
     var refreshGeneration = 0
     var isLoaded = false
 
+    static let tabBarPluginsKey = "noura.tabBarPlugins"
+    static let defaultTabBarPluginIDs: [String] = ["tasks", "calendar", "ai"]
+    static let maxTabBarPlugins = 4
+    private static let canonicalPluginOrder: [String] = ["tasks", "calendar", "ai", "projects"]
+
     // Navigation
     var selectedTab: AppTab = .files
     var sidebarSelection: SidebarDestination? = .files
     var pluginPath: [PluginDestination] = []
+    var pinnedTabPluginIDs: [String]
+    var showingSearch = false
+    var showingSettings = false
+    var showingWorkspaceSwitcher = false
+    var showingUpgrade = false
+    var presentedPluginRoute: PluginRoute?
     var pendingNoteID: String?
     var pendingRunID: String?
     var pendingSearchQuery: String?
@@ -128,14 +147,21 @@ final class AppModel {
     var pendingProjectID: String?
     var pendingSettingsPage: String?
 
+    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var externalRefreshTask: Task<Void, Never>?
     @ObservationIgnored private var isReconcilingPresentedChanges = false
     @ObservationIgnored private lazy var filePresenterCoordinator = WorkspaceFilePresenterCoordinator { [weak self] _ in
         await self?.reconcilePresentedChanges()
     }
 
-    init(store: any NouraStore) {
+    init(store: any NouraStore, defaults: UserDefaults = .standard) {
         self.store = store
+        self.defaults = defaults
+        if let saved = defaults.stringArray(forKey: Self.tabBarPluginsKey) {
+            self.pinnedTabPluginIDs = Self.deduplicated(saved)
+        } else {
+            self.pinnedTabPluginIDs = Self.defaultTabBarPluginIDs
+        }
     }
 
     // MARK: - Loading
@@ -292,6 +318,7 @@ final class AppModel {
         self.orbsHome = orbsHome
         self.orbs = orbs
         self.members = members
+        reconcileSelectedTab()
         refreshGeneration &+= 1
         updatePresentedDirectories()
         publishWidgetSnapshot()
@@ -336,6 +363,7 @@ final class AppModel {
         self.orbsHome = orbsHome
         self.orbs = orbs
         self.members = members
+        reconcileSelectedTab()
         refreshGeneration &+= 1
         updatePresentedDirectories()
         publishWidgetSnapshot()
@@ -408,6 +436,77 @@ final class AppModel {
         }
     }
 
+    // MARK: - Tab bar preferences
+
+    private static func deduplicated(_ ids: [String]) -> [String] {
+        var seen: Set<String> = []
+        var result: [String] = []
+        for id in ids where !id.isEmpty && seen.insert(id).inserted {
+            result.append(id)
+        }
+        return result
+    }
+
+    private func canonicalRank(_ id: String) -> Int {
+        Self.canonicalPluginOrder.firstIndex(of: id) ?? Self.canonicalPluginOrder.count
+    }
+
+    /// Mobile-available plugins that are enabled in the current workspace.
+    var enabledMobilePlugins: [PluginInfo] {
+        plugins
+            .filter { $0.availability == .available && $0.enabled }
+            .sorted { lhs, rhs in
+                let leftRank = canonicalRank(lhs.id)
+                let rightRank = canonicalRank(rhs.id)
+                if leftRank != rightRank { return leftRank < rightRank }
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            }
+    }
+
+    /// Enabled plugins shown as tabs after Files, capped so total tabs stay at 5 or fewer.
+    var tabBarPlugins: [PluginInfo] {
+        let pinned = Set(pinnedTabPluginIDs)
+        return Array(enabledMobilePlugins.filter { pinned.contains($0.id) }.prefix(Self.maxTabBarPlugins))
+    }
+
+    var canAddMoreTabBarPlugins: Bool {
+        tabBarPlugins.count < Self.maxTabBarPlugins
+    }
+
+    var hasCustomTabBarPlugins: Bool {
+        pinnedTabPluginIDs != Self.defaultTabBarPluginIDs
+    }
+
+    func isPluginInTabBar(_ id: String) -> Bool {
+        tabBarPlugins.contains { $0.id == id }
+    }
+
+    func setPluginInTabBar(_ id: String, visible: Bool) {
+        if visible {
+            guard !isPluginInTabBar(id), canAddMoreTabBarPlugins else { return }
+            if !pinnedTabPluginIDs.contains(id) {
+                pinnedTabPluginIDs.append(id)
+            }
+        } else {
+            pinnedTabPluginIDs.removeAll { $0 == id }
+        }
+        defaults.set(pinnedTabPluginIDs, forKey: Self.tabBarPluginsKey)
+        reconcileSelectedTab()
+    }
+
+    func resetTabBarPlugins() {
+        pinnedTabPluginIDs = Self.defaultTabBarPluginIDs
+        defaults.set(pinnedTabPluginIDs, forKey: Self.tabBarPluginsKey)
+        reconcileSelectedTab()
+    }
+
+    private func reconcileSelectedTab() {
+        guard case .plugin(let id) = selectedTab else { return }
+        if !tabBarPlugins.contains(where: { $0.id == id }) {
+            selectedTab = .files
+        }
+    }
+
     // MARK: - Navigation
 
     /// The route to open for a built-in plugin name: its real plugin page
@@ -422,19 +521,24 @@ final class AppModel {
 
     func openPlugin(_ route: PluginRoute) {
         pluginPath = [pluginDestination(for: route)]
-        selectedTab = .plugins
         sidebarSelection = .plugin(route)
+        if tabBarPlugins.contains(where: { $0.id == route.rawValue }) {
+            selectedTab = .plugin(route.rawValue)
+        } else {
+            presentedPluginRoute = route
+        }
     }
 
     func openPluginsHub() {
         pluginPath = []
-        selectedTab = .plugins
         sidebarSelection = .pluginsHub
+        pendingSettingsPage = "plugins"
+        showingSettings = true
     }
 
     /// Handles `noura://` links used by Quick Capture shortcuts, widgets, and tests.
     /// Supported hosts: capture, workspace, files (and legacy inbox), note/<id>, new, search?q=,
-    /// plugins[/tasks|projects|calendar|ai], settings.
+    /// tasks, projects, calendar, ai, plugins[/tasks|projects|calendar|ai], settings[/page].
     @discardableResult
     func handle(url: URL) -> Bool {
         guard url.scheme?.lowercased() == "noura" else { return false }
@@ -521,44 +625,48 @@ final class AppModel {
             }
             return true
         case "search":
-            selectedTab = .search
-            sidebarSelection = .search
-            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-                .queryItems?
-                .first { $0.name == "q" }?
-                .value
+            let query = queryItems.first { $0.name == "q" }?.value
             pendingSearchQuery = query ?? ""
+            showingSearch = true
+            sidebarSelection = .search
             return true
+        case "tasks", "projects", "calendar", "ai":
+            if let route = PluginRoute(rawValue: host) {
+                openPluginRoute(route, subpath: parts)
+                return true
+            }
+            return false
         case "plugins":
-            pluginPath = []
-            selectedTab = .plugins
-            sidebarSelection = .pluginsHub
             if let first = parts.first, let route = PluginRoute(rawValue: first) {
-                pluginPath = [pluginDestination(for: route)]
-                sidebarSelection = .plugin(route)
-                if parts.count >= 2 {
-                    switch route {
-                    case .ai:
-                        if store.isDemo {
-                            pendingChatThreadID = parts[1]
-                        } else {
-                            pendingRunID = parts[1]
-                        }
-                    case .projects:
-                        pendingProjectID = parts[1]
-                    default:
-                        break
-                    }
-                }
+                openPluginRoute(route, subpath: Array(parts.dropFirst()))
+            } else {
+                openPluginsHub()
             }
             return true
         case "settings":
-            selectedTab = .settings
             sidebarSelection = .settings
             pendingSettingsPage = parts.first
+            showingSettings = true
             return true
         default:
             return false
+        }
+    }
+
+    private func openPluginRoute(_ route: PluginRoute, subpath: [String]) {
+        openPlugin(route)
+        guard let target = subpath.first else { return }
+        switch route {
+        case .ai:
+            if store.isDemo {
+                pendingChatThreadID = target
+            } else {
+                pendingRunID = target
+            }
+        case .projects:
+            pendingProjectID = target
+        default:
+            break
         }
     }
 
@@ -831,6 +939,11 @@ final class AppModel {
         pluginPath = []
         sidebarSelection = .files
         selectedTab = .files
+        showingSearch = false
+        showingSettings = false
+        showingWorkspaceSwitcher = false
+        showingUpgrade = false
+        presentedPluginRoute = nil
         await refreshAll()
     }
 

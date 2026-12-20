@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AIThreadsScreen: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.showsRootChrome) private var showsRootChrome
 
     @State private var openedThread: ChatThread?
     @State private var isCreating = false
@@ -35,9 +36,14 @@ struct AIThreadsScreen: View {
         }
         .background(Theme.groupedBackground)
         .navigationTitle("AI")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(showsRootChrome ? .inline : .large)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            if showsRootChrome {
+                ToolbarItem(placement: .topBarLeading) {
+                    WorkspaceMenuButton()
+                }
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
                     createThread()
                 } label: {
@@ -45,6 +51,10 @@ struct AIThreadsScreen: View {
                 }
                 .accessibilityLabel("New thread")
                 .disabled(isCreating)
+
+                if showsRootChrome {
+                    SearchToolbarButton()
+                }
             }
         }
         .navigationDestination(item: $openedThread) { thread in

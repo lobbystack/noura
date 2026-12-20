@@ -5,6 +5,7 @@ import SwiftUI
 /// the kernel.
 struct OrbsHomeScreen: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.showsRootChrome) private var showsRootChrome
     @State private var draft = ""
     @State private var selectedOrbID: String?
     @State private var selectedRunID: String?
@@ -131,6 +132,16 @@ struct OrbsHomeScreen: View {
         .listStyle(.insetGrouped)
         .navigationTitle("Orbs")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if showsRootChrome {
+                ToolbarItem(placement: .topBarLeading) {
+                    WorkspaceMenuButton()
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    SearchToolbarButton()
+                }
+            }
+        }
         .navigationDestination(item: $selectedRunID) { runID in
             OrbRunScreen(runID: runID)
         }

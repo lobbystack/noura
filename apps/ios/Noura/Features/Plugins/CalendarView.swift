@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CalendarScreen: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.showsRootChrome) private var showsRootChrome
 
     @State private var selectedDay = Calendar.current.startOfDay(for: Date())
     @State private var showingNewEvent = false
@@ -21,15 +22,24 @@ struct CalendarScreen: View {
         }
         .background(Theme.groupedBackground)
         .navigationTitle("Calendar")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(showsRootChrome ? .inline : .large)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            if showsRootChrome {
+                ToolbarItem(placement: .topBarLeading) {
+                    WorkspaceMenuButton()
+                }
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
                     showingNewEvent = true
                 } label: {
                     Image(systemName: "plus")
                 }
                 .accessibilityLabel("New event")
+
+                if showsRootChrome {
+                    SearchToolbarButton()
+                }
             }
         }
         .sheet(isPresented: $showingNewEvent) {

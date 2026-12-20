@@ -446,10 +446,10 @@ final class DemoNouraStore: NouraStore {
 
     func plugins() async -> [PluginInfo] {
         [
-            PluginInfo(id: "tasks", name: "Tasks", summary: "Tasks with due dates, projects, and links to notes.", symbol: "checklist", platforms: [.desktop, .mobile], availability: .available, tint: "green"),
-            PluginInfo(id: "projects", name: "Projects", summary: "Projects that gather tasks and notes in one place.", symbol: "square.stack.3d.up", platforms: [.desktop, .mobile], availability: .available, tint: "indigo"),
-            PluginInfo(id: "calendar", name: "Calendar", summary: "Events beside your daily notes.", symbol: "calendar", platforms: [.desktop, .mobile], availability: .available, tint: "orange"),
-            PluginInfo(id: "ai", name: "AI", summary: "Chat with Orbs about your workspace.", symbol: "sparkles", platforms: [.desktop, .mobile], availability: .available, tint: "lavender"),
+            PluginInfo(id: "tasks", name: "Tasks", summary: "Tasks with due dates, projects, and links to notes.", symbol: "checklist", platforms: [.desktop, .mobile], availability: .available, tint: "green", installed: true, enabled: true, running: true),
+            PluginInfo(id: "projects", name: "Projects", summary: "Projects that gather tasks and notes in one place.", symbol: "square.stack.3d.up", platforms: [.desktop, .mobile], availability: .available, tint: "indigo", installed: true, enabled: true, running: true),
+            PluginInfo(id: "calendar", name: "Calendar", summary: "Events beside your daily notes.", symbol: "calendar", platforms: [.desktop, .mobile], availability: .available, tint: "orange", installed: true, enabled: true, running: true),
+            PluginInfo(id: "ai", name: "AI", summary: "Chat with Orbs about your workspace.", symbol: "sparkles", platforms: [.desktop, .mobile], availability: .available, tint: "lavender", installed: true, enabled: true, running: true),
             PluginInfo(id: "dictation", name: "Dictation", summary: "Voice typing into any app on your Mac.", symbol: "mic", platforms: [.desktop], availability: .desktopOnly, tint: "teal"),
             PluginInfo(id: "transcription", name: "Transcription", summary: "Record meetings into notes, summaries, and tasks.", symbol: "waveform", platforms: [.desktop], availability: .desktopOnly, tint: "amber")
         ]

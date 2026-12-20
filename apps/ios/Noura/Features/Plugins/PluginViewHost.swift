@@ -7,12 +7,14 @@ struct PluginViewHost: View {
     @Environment(AppModel.self) private var app
     let place: PluginPlace
     var embedded = false
+    var reloadToken = 0
 
     @State private var state: PluginViewState?
 
     private struct ReloadKey: Hashable {
         let placeKey: String
         let generation: Int
+        let reloadToken: Int
     }
 
     private var placeKey: String {
@@ -63,7 +65,7 @@ struct PluginViewHost: View {
                 }
             }
         }
-        .task(id: ReloadKey(placeKey: placeKey, generation: app.refreshGeneration)) {
+        .task(id: ReloadKey(placeKey: placeKey, generation: app.refreshGeneration, reloadToken: reloadToken)) {
             await reload()
         }
     }
@@ -102,42 +104,134 @@ struct PluginViewHost: View {
 struct PluginPageScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.showsRootChrome) private var showsRootChrome
     let pageID: String
 
     @State private var sidebar: PluginViewState?
+    @State private var showingSidebarSheet = false
+    @State private var pageReloadToken = 0
+
+    private struct ReloadKey: Hashable {
+        let pageID: String
+        let generation: Int
+    }
 
     private var title: String {
         app.pluginPages.first(where: { $0.pageID == pageID })?.title ?? "Plugin"
     }
 
+    private var loadedSidebarRoot: PluginViewNode? {
+        guard case .loaded(let root) = sidebar, !root.children.isEmpty else {
+            return nil
+        }
+        return root
+    }
+
     var body: some View {
         Group {
-            if horizontalSizeClass == .regular, case .loaded(let root) = sidebar {
+            if horizontalSizeClass == .regular, let root = loadedSidebarRoot {
                 HStack(alignment: .top, spacing: 0) {
                     PluginViewRenderer(
                         root: root,
                         onEvent: { event in
-                            Task { @MainActor in
-                                await app.sendPluginEvent(place: .sidebar(pageID: pageID), event: event)
-                                sidebar = await app.pluginView(place: .sidebar(pageID: pageID))
-                            }
+                            sendSidebarEvent(event, dismissAfterSelection: false)
                         },
                         embedded: true
                     )
                     .frame(width: 280)
                     .padding(.horizontal, 8)
                     Divider()
-                    PluginViewHost(place: .page(pageID: pageID))
+                    PluginViewHost(place: .page(pageID: pageID), reloadToken: pageReloadToken)
                 }
             } else {
-                PluginViewHost(place: .page(pageID: pageID))
+                PluginViewHost(place: .page(pageID: pageID), reloadToken: pageReloadToken)
             }
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: horizontalSizeClass == .regular) {
-            guard horizontalSizeClass == .regular else { return }
-            sidebar = await app.pluginView(place: .sidebar(pageID: pageID))
+        .toolbar {
+            if showsRootChrome {
+                ToolbarItem(placement: .topBarLeading) {
+                    WorkspaceMenuButton()
+                }
+            }
+            if (horizontalSizeClass != .regular && loadedSidebarRoot != nil) || showsRootChrome {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if horizontalSizeClass != .regular, loadedSidebarRoot != nil {
+                        Button {
+                            showingSidebarSheet = true
+                        } label: {
+                            Image(systemName: "sidebar.left")
+                        }
+                        .accessibilityLabel("Sidebar")
+                        .accessibilityIdentifier("plugin-sidebar-button")
+                    }
+                    if showsRootChrome {
+                        SearchToolbarButton()
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $showingSidebarSheet) {
+            NavigationStack {
+                Group {
+                    if let root = loadedSidebarRoot {
+                        PluginViewRenderer(
+                            root: root,
+                            onEvent: { event in
+                                sendSidebarEvent(event, dismissAfterSelection: true)
+                            },
+                            embedded: false
+                        )
+                    } else {
+                        ProgressView()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { showingSidebarSheet = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .task(id: ReloadKey(pageID: pageID, generation: app.refreshGeneration)) {
+            await reloadSidebar()
+        }
+    }
+
+    private func reloadSidebar() async {
+        let next = await app.pluginView(place: .sidebar(pageID: pageID))
+        if case .failed = next, case .loaded = sidebar {
+            return
+        }
+        sidebar = next
+    }
+
+    private func sendSidebarEvent(_ event: PluginEvent, dismissAfterSelection: Bool) {
+        let shouldDismiss: Bool
+        switch event {
+        case .selected, .activated:
+            shouldDismiss = dismissAfterSelection
+        default:
+            shouldDismiss = false
+        }
+        Task { @MainActor in
+            let before = sidebar
+            await app.sendPluginEvent(place: .sidebar(pageID: pageID), event: event)
+            await reloadSidebar()
+            pageReloadToken &+= 1
+            for _ in 0..<8 where sidebar == before {
+                try? await Task.sleep(nanoseconds: 80_000_000)
+                await reloadSidebar()
+                pageReloadToken &+= 1
+            }
+            if shouldDismiss {
+                showingSidebarSheet = false
+            }
         }
     }
 }
