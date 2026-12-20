@@ -32,6 +32,14 @@ export const post: Record<Locale, BlogPost> = {
 					'People move away from Trilium for structural reasons that updates cannot easily patch. First, every note, relation, and attachment sits inside a single SQLite file called document.db. You cannot browse plain Markdown files in your filesystem, run Git diffs, edit a note in Neovim, or point external tools at a readable folder without exporting first.',
 					'Sync and daily workflow add more friction. Desktop and mobile sync requires your client and self-hosted server to match versions tightly, so upgrading one side stalls sync until the other catches up. TriliumNext has no native first-party task manager or project board unless you assemble templates and JavaScript scripts, and rapid upstream refactors have broken older community scripts. The desktop UI remains utilitarian, the Capacitor Android app lacks background sync, and there is still no official iOS app.',
 				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'TriliumNext desktop interface with the hierarchical note tree, rich-text editor, table of contents, and mobile view',
+					caption:
+						'TriliumNext desktop interface with the collapsible note tree, rich-text editor, right-hand table of contents, and companion mobile web layout.',
+					width: 1920,
+					height: 1315,
+				},
 			},
 			{
 				id: 'quick-comparison',
@@ -113,6 +121,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Pros: readable .md files, mature iOS and Android apps, 2,000+ community plugins, strong backlinks, and flexible local sync workarounds.',
 					'Cons: closed-source Electron app and sync service, no official self-hosted sync server, no built-in web UI, and tasks/calendars require manual plugin assembly.',
 				],
+				figure: {
+					src: '/blog/apps/obsidian.webp',
+					alt: 'Obsidian desktop interface in dark mode with file tree, Markdown note, graph view, and linked mentions',
+					caption:
+						'Obsidian in dark mode with the file and tag sidebar, a Markdown note open beside the graph view, and outline and backlinks panels on the right.',
+					width: 1920,
+					height: 1018,
+				},
 			},
 			{
 				id: 'siyuan',
@@ -125,6 +141,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Pros: AGPL-3.0 open source, self-hosted Docker web UI, block-level transclusion and SQL queries, desktop plus mobile apps, and free offline local use.',
 					'Cons: stores notes in .sy JSON files rather than raw .md files, native S3/WebDAV sync requires a paid PRO unlock, and the interface can feel crowded.',
 				],
+				figure: {
+					src: '/blog/apps/siyuan.webp',
+					alt: 'SiYuan desktop and mobile interfaces showing tabbed docs, outline, block editor, graph view, and backlinks',
+					caption:
+						'SiYuan with tabbed documents, a nested document tree and outline on the left, block editor in the center, graph and backlinks on the right, and a dark mobile view.',
+					width: 1920,
+					height: 1116,
+				},
 			},
 			{
 				id: 'joplin',
@@ -137,6 +161,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Pros: open source, free client-side E2EE over WebDAV, Nextcloud, S3, or Dropbox, mature iOS and Android apps, and a dependable browser web clipper.',
 					'Cons: local SQLite storage with opaque UUID sync files, no infinite note cloning or hoisting, dated Electron UI, and limited task or project views.',
 				],
+				figure: {
+					src: '/blog/apps/joplin.webp',
+					alt: 'Joplin desktop and mobile interfaces showing notebooks, tags, note list, checklist, table, and images',
+					caption:
+						'Joplin on desktop and mobile with notebooks and tags on the left, a searchable note list, and a note mixing checklists, a table, and attached images.',
+					width: 1920,
+					height: 1170,
+				},
 			},
 			{
 				id: 'logseq',
@@ -149,6 +181,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Pros: AGPL open source, fast daily journal and block outliner, bidirectional links, and supertags/typed properties in Logseq DB.',
 					'Cons: plain-Markdown Logseq OG is in maintenance mode while Logseq DB uses SQLite; no self-hosted web UI, and outlining feels unnatural for long prose.',
 				],
+				figure: {
+					src: '/blog/apps/logseq.webp',
+					alt: 'Logseq desktop interface showing the daily journal outliner with nested bullets and bracketed page links',
+					caption:
+						'Logseq daily journal view with sidebar links to Whiteboards, Flashcards, and Graph view, plus nested outliner bullets connected by double brackets.',
+					width: 983,
+					height: 847,
+				},
 			},
 			{
 				id: 'anytype',
@@ -161,6 +201,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Pros: strong typed objects and relations, local-first E2EE, free LAN P2P sync, desktop plus iOS/Android apps, and self-hostable any-sync backend.',
 					'Cons: local binary/SQLite object store instead of plain .md files, source-available client license, and a heavy official multi-container self-hosting stack.',
 				],
+				figure: {
+					src: '/blog/apps/anytype.webp',
+					alt: 'Anytype desktop interface showing a gallery set and an open object card with typed properties and tags',
+					caption:
+						'Anytype displaying a gallery view of a Plant Database set behind an open object page structured with typed relations and tag properties.',
+					width: 1878,
+					height: 1048,
+				},
 			},
 			{
 				id: 'bookstack',
@@ -173,6 +221,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Pros: true MIT license, clean Shelves/Books/Chapters/Pages hierarchy, simple Docker deployment with built-in auth, both WYSIWYG and Markdown editors, and responsive mobile browser access.',
 					'Cons: requires a live server (no offline local-first desktop app), MySQL database storage instead of local .md files, no client-side E2EE, and no built-in task manager or AI workflows.',
 				],
+				figure: {
+					src: '/blog/apps/bookstack.webp',
+					alt: 'BookStack web wiki interface showing book navigation, formatted documentation page, revision details, and actions',
+					caption:
+						'BookStack browser view with hierarchical book navigation on the left, a documentation page in the center, and revision history and permission actions on the right.',
+					width: 1920,
+					height: 1049,
+				},
 			},
 			{
 				id: 'migrating-off-trilium',
@@ -269,6 +325,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Les départs tiennent à des choix d’architecture difficiles à corriger sans tout réécrire. D’abord, chaque note, relation et pièce jointe vit dans une base SQLite unique nommée document.db. Impossible de parcourir de vrais fichiers Markdown sur votre disque, de faire des diffs Git propres, d’éditer une note dans Neovim ou d’y brancher des outils externes sans passer par un export.',
 					'La synchronisation et le suivi quotidien ajoutent d’autres irritants. Client et serveur auto-hébergé doivent tourner exactement sur la même version pour synchroniser, ce qui bloque les mises à jour désynchronisées. Il n’existe aucun gestionnaire de tâches officiel sans bricoler des modèles et scripts JS, alors que les refontes rapides du projet ont cassé d’anciens scripts utilisateurs. L’interface reste utilitaire, l’application Android Capacitor ne synchronise pas en arrière-plan et aucune application iOS officielle n’existe.',
 				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'Interface bureau de TriliumNext avec arborescence de notes, éditeur riche, table des matières et vue mobile',
+					caption:
+						'Interface bureau de TriliumNext avec l’arborescence repliable, l’éditeur de texte riche, la table des matières à droite et la vue web mobile.',
+					width: 1920,
+					height: 1315,
+				},
 			},
 			{
 				id: 'quick-comparison',
@@ -350,6 +414,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Points forts : fichiers .md lisibles, applications iOS et Android mûres, plus de 2 000 modules communautaires, rétro-liens solides et synchro locale souple.',
 					'Limites : application Electron et synchronisation à code fermé, pas de serveur auto-hébergé officiel ni d’interface web, et tâches/calendriers à monter par modules.',
 				],
+				figure: {
+					src: '/blog/apps/obsidian.webp',
+					alt: 'Interface bureau d’Obsidian en mode sombre avec explorateur de fichiers, note Markdown, graphe et mentions liées',
+					caption:
+						'Obsidian en mode sombre avec les fichiers et étiquettes à gauche, une note Markdown face à la vue graphe, puis le plan et les rétro-liens à droite.',
+					width: 1920,
+					height: 1018,
+				},
 			},
 			{
 				id: 'siyuan',
@@ -362,6 +434,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Points forts : licence AGPL-3.0, interface web Docker auto-hébergée, transclusion par blocs et requêtes SQL, applications bureau et mobile, usage local gratuit.',
 					'Limites : fichiers JSON .sy au lieu de .md bruts, déblocage payant PRO requis pour la synchro S3/WebDAV native et interface parfois dense.',
 				],
+				figure: {
+					src: '/blog/apps/siyuan.webp',
+					alt: 'Interfaces bureau et mobile de SiYuan montrant onglets, plan, éditeur par blocs, graphe et rétro-liens',
+					caption:
+						'SiYuan avec onglets de documents, arborescence et plan à gauche, éditeur par blocs au centre, graphe et rétro-liens à droite, ainsi que la vue mobile sombre.',
+					width: 1920,
+					height: 1116,
+				},
 			},
 			{
 				id: 'joplin',
@@ -374,6 +454,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Points forts : logiciel libre, chiffrement E2EE gratuit sur WebDAV, Nextcloud, S3 ou Dropbox, applications iOS et Android mûres et capture web fiable.',
 					'Limites : SQLite local et fichiers UUID opaques, pas de clonage de notes ni de ciblage de branche, interface Electron datée et suivi de tâches limité.',
 				],
+				figure: {
+					src: '/blog/apps/joplin.webp',
+					alt: 'Interfaces bureau et mobile de Joplin montrant carnets, étiquettes, liste de notes, cases à cocher, tableau et images',
+					caption:
+						'Joplin sur bureau et mobile avec carnets et étiquettes à gauche, liste de notes et éditeur mêlant cases à cocher, tableau et images.',
+					width: 1920,
+					height: 1170,
+				},
 			},
 			{
 				id: 'logseq',
@@ -386,6 +474,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Points forts : licence AGPL, journal quotidien et hiérarchie en puces rapides, liens bidirectionnels et supertags/propriétés typées dans Logseq DB.',
 					'Limites : Logseq OG figé en maintenance pendant que Logseq DB passe sur SQLite ; pas d’interface web auto-hébergée et édition moins naturelle pour les longs textes.',
 				],
+				figure: {
+					src: '/blog/apps/logseq.webp',
+					alt: 'Interface bureau de Logseq montrant le journal quotidien en plan à puces imbriquées et liens entre crochets',
+					caption:
+						'Vue journal de Logseq avec accès aux tableaux blancs, fiches mémoire et graphe dans la barre latérale, et puces imbriquées reliées par doubles crochets.',
+					width: 983,
+					height: 847,
+				},
 			},
 			{
 				id: 'anytype',
@@ -398,6 +494,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Points forts : objets typés et relations poussés, chiffrement E2EE local, synchro P2P locale gratuite, applications bureau, iOS et Android, et serveur any-sync auto-hébergeable.',
 					'Limites : base locale d’objets au lieu de fichiers .md lisibles, licence client à code source visible et pile officielle multi-conteneurs lourde à administrer.',
 				],
+				figure: {
+					src: '/blog/apps/anytype.webp',
+					alt: 'Interface bureau d’Anytype montrant une galerie et une fiche d’objet ouverte avec propriétés typées et étiquettes',
+					caption:
+						'Anytype affichant une vue galerie derrière une fiche d’objet structurée avec des relations typées et des étiquettes.',
+					width: 1878,
+					height: 1048,
+				},
 			},
 			{
 				id: 'bookstack',
@@ -410,6 +514,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Points forts : vraie licence MIT, hiérarchie Étagères/Livres/Chapitres/Pages claire, déploiement Docker simple avec authentification intégrée, éditeurs WYSIWYG et Markdown, et interface mobile propre dans le navigateur.',
 					'Limites : dépend d’un serveur actif (pas d’application bureau hors ligne), stockage MySQL plutôt que fichiers .md locaux, pas de chiffrement E2EE et pas de tâches ni d’IA intégrées.',
 				],
+				figure: {
+					src: '/blog/apps/bookstack.webp',
+					alt: 'Interface wiki web de BookStack montrant la navigation par livre, une page formatée, l’historique et les actions',
+					caption:
+						'Vue web de BookStack avec navigation hiérarchique du livre à gauche, page documentaire au centre, révisions et permissions à droite.',
+					width: 1920,
+					height: 1049,
+				},
 			},
 			{
 				id: 'migrating-off-trilium',

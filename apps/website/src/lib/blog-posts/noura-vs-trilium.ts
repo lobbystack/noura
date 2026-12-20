@@ -64,6 +64,14 @@ export const post: Record<Locale, BlogPost> = {
 					'TriliumNext runs on Electron and web technologies. Its interface prioritizes dense power-user controls: multi-level left trees, attribute strips, ribbon tabs, and script panes. If you enjoy tuning CSS themes and writing backend scripts, that density pays off. For everyday writing and planning, the screen often feels crowded.',
 					'Noura is written natively in Rust with egui (via eframe) for macOS, Windows, and Linux. Starting the app feels quick, memory stays low compared to a Chromium-based desktop runtime, and the workspace opens to a clean writing surface with clear spacing. Each feature outside the file tree and Markdown editor is a WebAssembly plugin you can switch on or off per folder in Settings > Plugins, so a writing folder never carries task bars or agent panels you do not need.',
 				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'TriliumNext desktop interface with the hierarchical note tree, rich-text editor, table of contents, and mobile view',
+					caption:
+						'TriliumNext desktop interface with the collapsible note tree, rich-text editor, right-hand table of contents, and companion mobile web layout.',
+					width: 1920,
+					height: 1315,
+				},
 			},
 			{
 				id: 'tasks-calendar-and-transcription',
@@ -304,6 +312,14 @@ export const post: Record<Locale, BlogPost> = {
 					'TriliumNext tourne sur Electron et des composants web. Son interface privilégie la densité fonctionnelle : arborescence profonde à gauche, bandeaux d’attributs, onglets et panneaux de scripts. Ce cadre convient aux utilisateurs qui aiment ajuster du CSS et écrire des scripts serveur, mais l’écran paraît vite chargé pour écrire et planifier sa journée.',
 					'Noura est compilé en Rust natif avec egui (via eframe) sur macOS, Windows et Linux. Le lancement est rapide, l’empreinte mémoire reste contenue par rapport à un moteur Chromium et l’écran laisse la place au contenu. Chaque fonction au-delà des fichiers et de l’éditeur Markdown est une extension WebAssembly activable dossier par dossier dans Réglages > Extensions : un dossier d’écriture reste sobre, sans barres de tâches ni panneaux superflus.',
 				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'Interface bureau de TriliumNext avec arborescence de notes, éditeur riche, table des matières et vue mobile',
+					caption:
+						'Interface bureau de TriliumNext avec l’arborescence repliable, l’éditeur de texte riche, la table des matières à droite et la vue web mobile.',
+					width: 1920,
+					height: 1315,
+				},
 			},
 			{
 				id: 'tasks-calendar-and-transcription',

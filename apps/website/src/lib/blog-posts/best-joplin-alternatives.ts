@@ -32,6 +32,14 @@ export const post: Record<Locale, BlogPost> = {
 					'The friction shows up once your notes need to work alongside other tools or carry daily execution. Joplin stores notes inside a local SQLite database and writes sync targets as flat files with hexadecimal UUID names such as 1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d.md. You cannot browse your folder tree in Finder, run ripgrep across readable filenames, open a notebook cleanly in VS Code, or commit a clean diff to Git.',
 					'Day-to-day workflows expose three other limits. The Electron desktop UI feels dated and heavy compared with newer native tools. To-dos are checkbox notes with an alarm rather than a real task, project, and calendar workspace. AI support lives in fragmented desktop-only community plugins that break across updates and rarely handle background workflows.',
 				],
+				figure: {
+					src: '/blog/apps/joplin.webp',
+					alt: 'Joplin desktop and mobile interfaces showing notebooks, tags, note list, checklist, table, and images',
+					caption:
+						'Joplin on desktop and mobile with notebooks and tags on the left, a searchable note list, and a note mixing checklists, a table, and attached images.',
+					width: 1920,
+					height: 1170,
+				},
 			},
 			{
 				id: 'quick-comparison',
@@ -113,6 +121,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Pros: readable plain Markdown files, mature iOS and Android apps, official web clipper, huge plugin catalog, and strong backlink/graph tooling.',
 					'Cons: closed-source desktop app and sync server, Electron memory overhead, paid official sync from day one with no self-hosted sync server, and tasks/calendars rely on community plugins and inline emoji syntax.',
 				],
+				figure: {
+					src: '/blog/apps/obsidian.webp',
+					alt: 'Obsidian desktop interface in dark mode with file tree, Markdown note, graph view, and linked mentions',
+					caption:
+						'Obsidian in dark mode with the file and tag sidebar, a Markdown note open beside the graph view, and outline and backlinks panels on the right.',
+					width: 1920,
+					height: 1018,
+				},
 			},
 			{
 				id: 'notesnook',
@@ -125,6 +141,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Pros: open source, zero-knowledge E2EE by default, polished mobile and web apps, self-hostable Docker sync server, and a clean rich-text editor.',
 					'Cons: database-backed storage instead of plain Markdown folders, free cloud tier limits notebooks and attachments, minimal project/calendar tools, and no built-in local AI agent runtime.',
 				],
+				figure: {
+					src: '/blog/apps/notesnook.webp',
+					alt: 'Notesnook dark-mode interface with notebooks and tags, note list, and a rich-text note with checklist and table',
+					caption:
+						'Notesnook in dark mode with three panes: notebooks and tags on the left, note summaries in the middle, and a rich-text editor with checklists and a table.',
+					width: 1920,
+					height: 1204,
+				},
 			},
 			{
 				id: 'standard-notes',
@@ -137,6 +161,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Pros: independently audited E2EE, open-source client and self-hostable server, dependable cross-platform sync including web and mobile, and a strong privacy track record.',
 					'Cons: notes live in an encrypted database instead of a readable Markdown folder, Markdown editing sits behind expensive hosted tiers, and there is no native project board, calendar, or agent workflow.',
 				],
+				figure: {
+					src: '/blog/apps/standard-notes.webp',
+					alt: 'Standard Notes three-pane desktop interface with views, nested tags, pinned notes, and a Markdown editor',
+					caption:
+						'Standard Notes desktop layout with saved views and nested tags on the left, pinned notes and task progress in the middle, and the note editor on the right.',
+					width: 1074,
+					height: 516,
+				},
 			},
 			{
 				id: 'triliumnext',
@@ -149,6 +181,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Pros: AGPL-3.0 open source, infinite hierarchy with cloning and hoisting, rich CKEditor 5 editing, and a free self-hosted web UI.',
 					'Cons: everything sits inside SQLite document.db, version-locked sync, utilitarian UI, weak mobile sync with no official iOS app, and no native task or project manager.',
 				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'TriliumNext desktop interface with the hierarchical note tree, rich-text editor, table of contents, and mobile view',
+					caption:
+						'TriliumNext desktop interface with the collapsible note tree, rich-text editor, right-hand table of contents, and companion mobile web layout.',
+					width: 1920,
+					height: 1315,
+				},
 			},
 			{
 				id: 'logseq',
@@ -161,6 +201,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Pros: AGPL open source, strong outliner and daily journal workflow, bidirectional block references, and typed properties in Logseq DB.',
 					'Cons: Logseq OG is in maintenance mode while Logseq DB moves back to SQLite storage; outlining feels awkward for long-form documents, and mobile/sync polish still lags dedicated notes apps.',
 				],
+				figure: {
+					src: '/blog/apps/logseq.webp',
+					alt: 'Logseq desktop interface showing the daily journal outliner with nested bullets and bracketed page links',
+					caption:
+						'Logseq daily journal view with sidebar links to Whiteboards, Flashcards, and Graph view, plus nested outliner bullets connected by double brackets.',
+					width: 983,
+					height: 847,
+				},
 			},
 			{
 				id: 'anytype',
@@ -173,6 +221,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Pros: strong local-first E2EE, free LAN P2P sync plus 100 MB encrypted remote backup, desktop and mobile apps, and rich typed objects.',
 					'Cons: no direct plain Markdown folder on disk, source-available client license, steeper learning curve than notebooks, and a heavy multi-container self-hosting stack.',
 				],
+				figure: {
+					src: '/blog/apps/anytype.webp',
+					alt: 'Anytype desktop interface showing a gallery set and an open object card with typed properties and tags',
+					caption:
+						'Anytype displaying a gallery view of a Plant Database set behind an open object page structured with typed relations and tag properties.',
+					width: 1878,
+					height: 1048,
+				},
 			},
 			{
 				id: 'how-to-migrate-from-joplin',
@@ -269,6 +325,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Les limites apparaissent dès que vos notes doivent cohabiter avec d’autres outils ou porter votre organisation quotidienne. Joplin stocke vos notes dans une base SQLite locale et écrit sur la cible de synchronisation des fichiers plats aux noms hexadécimaux opaques comme 1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d.md. Impossible de parcourir vos carnets dans le Finder, de lancer ripgrep sur des noms lisibles, d’ouvrir un dossier proprement dans VS Code ou de suivre un historique lisible dans Git.',
 					'Trois autres points pèsent au quotidien. L’interface Electron accuse son âge et consomme de la mémoire. Les tâches se limitent à des notes à cocher avec alarme, sans vrai système de projets ni calendrier. Enfin, l’IA passe par des modules communautaires disparates qui ne tournent que sur ordinateur et gèrent mal les tâches récurrentes.',
 				],
+				figure: {
+					src: '/blog/apps/joplin.webp',
+					alt: 'Interfaces bureau et mobile de Joplin montrant carnets, étiquettes, liste de notes, cases à cocher, tableau et images',
+					caption:
+						'Joplin sur bureau et mobile avec carnets et étiquettes à gauche, liste de notes et éditeur mêlant cases à cocher, tableau et images.',
+					width: 1920,
+					height: 1170,
+				},
 			},
 			{
 				id: 'quick-comparison',
@@ -350,6 +414,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Points forts : fichiers Markdown lisibles, applications iOS et Android mûres, capture web officielle, vaste répertoire de modules et liens bidirectionnels solides.',
 					'Limites : application et serveur de synchro à code fermé, empreinte mémoire d’Electron, synchronisation officielle payante dès le premier jour sans serveur auto-hébergé officiel, et tâches/calendriers reposant sur des modules tiers.',
 				],
+				figure: {
+					src: '/blog/apps/obsidian.webp',
+					alt: 'Interface bureau d’Obsidian en mode sombre avec explorateur de fichiers, note Markdown, graphe et mentions liées',
+					caption:
+						'Obsidian en mode sombre avec les fichiers et étiquettes à gauche, une note Markdown face à la vue graphe, puis le plan et les rétro-liens à droite.',
+					width: 1920,
+					height: 1018,
+				},
 			},
 			{
 				id: 'notesnook',
@@ -362,6 +434,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Points forts : code libre, chiffrement E2EE par défaut, applications mobiles et web soignées, serveur de synchro Docker auto-hébergeable et éditeur riche agréable.',
 					'Limites : stockage en base de données plutôt qu’en dossiers Markdown, quotas sur l’offre gratuite hébergée, peu d’outils de projet ou calendrier et aucun moteur d’agents IA locaux.',
 				],
+				figure: {
+					src: '/blog/apps/notesnook.webp',
+					alt: 'Interface sombre de Notesnook avec carnets, étiquettes, liste de notes et éditeur riche contenant liste et tableau',
+					caption:
+						'Notesnook en mode sombre avec sa disposition à trois volets : carnets et étiquettes à gauche, aperçus au centre et éditeur riche avec cases à cocher et tableau.',
+					width: 1920,
+					height: 1204,
+				},
 			},
 			{
 				id: 'standard-notes',
@@ -374,6 +454,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Points forts : chiffrement E2EE audité, client et serveur auto-hébergeable libres, synchronisation très stable sur toutes les plateformes et excellente réputation sécurité.',
 					'Limites : base chiffrée au lieu de dossiers Markdown ordinaires, édition Markdown réservée aux offres payantes élevées et absence de tableaux de projets, calendrier ou agents IA.',
 				],
+				figure: {
+					src: '/blog/apps/standard-notes.webp',
+					alt: 'Interface bureau à trois volets de Standard Notes avec vues, étiquettes imbriquées, notes épinglées et éditeur',
+					caption:
+						'Standard Notes sur bureau avec vues et étiquettes imbriquées à gauche, notes épinglées et suivi de tâches au centre, et éditeur à droite.',
+					width: 1074,
+					height: 516,
+				},
 			},
 			{
 				id: 'triliumnext',
@@ -386,6 +474,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Points forts : licence AGPL-3.0, arborescence infinie avec clonage et ciblage de branches, éditeur CKEditor 5 complet et interface web auto-hébergée gratuite.',
 					'Limites : base SQLite document.db unique, synchronisation verrouillée par version, interface utilitaire, mobile limité sans appli iOS officielle et pas de gestionnaire de tâches natif.',
 				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'Interface bureau de TriliumNext avec arborescence de notes, éditeur riche, table des matières et vue mobile',
+					caption:
+						'Interface bureau de TriliumNext avec l’arborescence repliable, l’éditeur de texte riche, la table des matières à droite et la vue web mobile.',
+					width: 1920,
+					height: 1315,
+				},
 			},
 			{
 				id: 'logseq',
@@ -398,6 +494,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Points forts : licence AGPL, journal quotidien et hiérarchie par puces efficaces, références par blocs et propriétés typées dans Logseq DB.',
 					'Limites : Logseq OG figé en maintenance pendant que Logseq DB revient au stockage SQLite ; format en puces moins adapté aux longs documents et synchro mobile moins mature.',
 				],
+				figure: {
+					src: '/blog/apps/logseq.webp',
+					alt: 'Interface bureau de Logseq montrant le journal quotidien en plan à puces imbriquées et liens entre crochets',
+					caption:
+						'Vue journal de Logseq avec accès aux tableaux blancs, fiches mémoire et graphe dans la barre latérale, et puces imbriquées reliées par doubles crochets.',
+					width: 983,
+					height: 847,
+				},
 			},
 			{
 				id: 'anytype',
@@ -410,6 +514,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Points forts : chiffrement E2EE local solide, synchro P2P gratuite sur réseau local plus 100 Mo distants, applications ordinateur et mobile, objets typés riches.',
 					'Limites : pas de dossier Markdown natif sur disque, licence client à code source visible, prise en main plus complexe que des carnets et pile auto-hébergée lourde.',
 				],
+				figure: {
+					src: '/blog/apps/anytype.webp',
+					alt: 'Interface bureau d’Anytype montrant une galerie et une fiche d’objet ouverte avec propriétés typées et étiquettes',
+					caption:
+						'Anytype affichant une vue galerie derrière une fiche d’objet structurée avec des relations typées et des étiquettes.',
+					width: 1878,
+					height: 1048,
+				},
 			},
 			{
 				id: 'how-to-migrate-from-joplin',

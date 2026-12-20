@@ -95,6 +95,14 @@ export const post: Record<Locale, BlogPost> = {
 					'The trade-offs grow louder as a workspace matures. Everything lives inside a vendor-controlled cloud database where Notion holds the encryption keys. Exporting a workspace dumps flattened Markdown files and CSV tables peppered with UUID suffixes while breaking relations and linked views. Offline support remains fragile on flights or spotty connections, and pricing scales per seat ($10 per member per month yearly on Plus, $20 on Business for full Notion AI and AI Meeting Notes).',
 					'AI workflows have also changed in 2026. People want persistent agents that watch folders, run on schedules, read meeting transcripts, and update tasks without handing their entire company wiki to a closed SaaS platform. That split between cloud convenience and file ownership shapes every option on this list.',
 				],
+				figure: {
+					src: '/blog/apps/notion.webp',
+					alt: 'Notion page showing a team stand-up note with toggle action items and a tasks-by-status bar chart',
+					caption:
+						'A Notion stand-up page combining nested toggle lists for action items with an embedded bar chart tracking tasks by status.',
+					width: 1920,
+					height: 1300,
+				},
 			},
 			{
 				id: 'noura',
@@ -131,6 +139,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Drawbacks: closed-source desktop app and sync server, paid official Sync from day one, Electron RAM overhead, and plugin maintenance fatigue for tasks and calendars.',
 					'Best for: solo writers and researchers who want mobile Markdown editing today and enjoy curating their own plugin stack.',
 				],
+				figure: {
+					src: '/blog/apps/obsidian.webp',
+					alt: 'Obsidian desktop interface in dark mode with file tree, Markdown note, graph view, and linked mentions',
+					caption:
+						'Obsidian in dark mode with the file and tag sidebar, a Markdown note open beside the graph view, and outline and backlinks panels on the right.',
+					width: 1920,
+					height: 1018,
+				},
 			},
 			{
 				id: 'appflowy',
@@ -144,6 +160,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Drawbacks: internal structured storage instead of plain Markdown files on disk, heavier self-hosting setup for teams, and per-member pricing on managed cloud.',
 					'Best for: Notion users who want to keep database grids and mobile access while moving to an open-source client.',
 				],
+				figure: {
+					src: '/blog/apps/appflowy.webp',
+					alt: 'AppFlowy desktop workspace showing a release review page with blocker charts and an AI summary column',
+					caption:
+						'AppFlowy on a Release Review page with team navigation on the left, release blocker charts in the middle, and an AI summary panel on the right.',
+					width: 1920,
+					height: 1110,
+				},
 			},
 			{
 				id: 'affine',
@@ -157,6 +181,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Drawbacks: binary CRDT storage instead of plain files on disk, source-available backend features, and a heavier runtime than native desktop apps.',
 					'Best for: product designers, workshop facilitators, and visual thinkers who constantly bounce between text specs and diagrams.',
 				],
+				figure: {
+					src: '/blog/apps/affine.webp',
+					alt: 'AFFiNE workspace in a dark community theme showing a block-based document page, checklist, and table',
+					caption:
+						'AFFiNE (shown with a dark community theme) with workspace navigation, the doc/edgeless mode toggle, nested checklists, and a block table.',
+					width: 1440,
+					height: 1000,
+				},
 			},
 			{
 				id: 'anytype',
@@ -170,6 +202,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Drawbacks: steep conceptual learning curve, proprietary internal object store instead of plain files, and source-available client licensing.',
 					'Best for: privacy-focused individuals who want encrypted mobile sync and enjoy modeling their life as structured objects.',
 				],
+				figure: {
+					src: '/blog/apps/anytype.webp',
+					alt: 'Anytype desktop interface showing a gallery set and an open object card with typed properties and tags',
+					caption:
+						'Anytype displaying a gallery view of a Plant Database set behind an open object page structured with typed relations and tag properties.',
+					width: 1878,
+					height: 1048,
+				},
 			},
 			{
 				id: 'coda',
@@ -183,6 +223,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Drawbacks: closed-source cloud SaaS, weak offline support, no local Markdown portability, and dense docs can slow down in the browser.',
 					'Best for: operations and product teams living in the browser who need lightweight internal apps built inside documents.',
 				],
+				figure: {
+					src: '/blog/apps/coda.webp',
+					alt: 'Coda doc showing a project hub sidebar, two-column proposal with voting buttons, and a feedback table',
+					caption:
+						'Coda displaying a shared Project hub doc with subpage navigation on the left, side-by-side proposal voting buttons, and a structured reflection table.',
+					width: 1920,
+					height: 1285,
+				},
 			},
 			{
 				id: 'capacities',
@@ -196,6 +244,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Drawbacks: closed-source cloud platform, no plain Markdown folder storage, no self-hosting, and key task and calendar tools require Pro.',
 					'Best for: solo knowledge workers who want structured notes that feel polished on day one and do not mind cloud storage.',
 				],
+				figure: {
+					src: '/blog/apps/capacities.webp',
+					alt: 'Capacities desktop interface showing a daily note with object-type chips, agenda cards, and a calendar sidebar',
+					caption:
+						'Capacities daily note view with typed object shortcuts across the top, routine and agenda blocks in the center, and a calendar sidebar on the right.',
+					width: 1920,
+					height: 1204,
+				},
 			},
 			{
 				id: 'triliumnext',
@@ -209,6 +265,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Drawbacks: single SQLite document.db storage instead of plain Markdown files, no native task manager, and no official iOS app.',
 					'Best for: technical users and self-hosters organizing tens of thousands of reference notes in a browser-accessible tree.',
 				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'TriliumNext desktop interface with the hierarchical note tree, rich-text editor, table of contents, and mobile view',
+					caption:
+						'TriliumNext desktop interface with the collapsible note tree, rich-text editor, right-hand table of contents, and companion mobile web layout.',
+					width: 1920,
+					height: 1315,
+				},
 			},
 			{
 				id: 'logseq',
@@ -222,6 +286,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Drawbacks: July 2026 split leaves plain Markdown in maintenance mode while the SQLite 2.0 track drops plain files on disk; long-form document writing feels awkward compared to page editors.',
 					'Best for: outline-first thinkers who organize work around daily journals and nested bullets.',
 				],
+				figure: {
+					src: '/blog/apps/logseq.webp',
+					alt: 'Logseq desktop interface showing the daily journal outliner with nested bullets and bracketed page links',
+					caption:
+						'Logseq daily journal view with sidebar links to Whiteboards, Flashcards, and Graph view, plus nested outliner bullets connected by double brackets.',
+					width: 983,
+					height: 847,
+				},
 			},
 			{
 				id: 'siyuan',
@@ -235,6 +307,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Drawbacks: stores JSON block files instead of plain Markdown on disk, busy UI, and a steeper onboarding curve for English-only users.',
 					'Best for: self-hosters who want Notion-style block embeds and offline power features without monthly SaaS bills.',
 				],
+				figure: {
+					src: '/blog/apps/siyuan.webp',
+					alt: 'SiYuan desktop and mobile interfaces showing tabbed docs, outline, block editor, graph view, and backlinks',
+					caption:
+						'SiYuan with tabbed documents, a nested document tree and outline on the left, block editor in the center, graph and backlinks on the right, and a dark mobile view.',
+					width: 1920,
+					height: 1116,
+				},
 			},
 			{
 				id: 'how-to-choose',
@@ -386,6 +466,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Les limites apparaissent quand l’espace grossit. Vos documents reposent sur une base fermée dont Notion détient les clés de chiffrement. Exporter son espace produit une archive de fichiers Markdown et CSV chargés d’identifiants UUID, avec des relations cassées et des vues à refaire. Le travail hors ligne reste incertain en déplacement, et la facture grimpe à chaque siège : 10 $/membre/mois en annuel sur Plus, 20 $ sur Business pour débloquer Notion AI complet et les notes de réunion IA.',
 					'Le rapport à l’IA a aussi changé en 2026. Beaucoup d’équipes veulent des agents persistants capables de lire une transcription, de mettre à jour des tâches et de tourner selon un horaire sans confier toute la mémoire de l’entreprise à un éditeur SaaS fermé. Cet écart entre confort web et maîtrise des fichiers explique la diversité des outils qui suivent.',
 				],
+				figure: {
+					src: '/blog/apps/notion.webp',
+					alt: 'Page Notion d’une réunion quotidienne avec listes dépliables et graphique en barres des tâches par statut',
+					caption:
+						'Page Notion de point quotidien mêlant listes dépliables d’actions et graphique en barres des tâches classées par statut.',
+					width: 1920,
+					height: 1300,
+				},
 			},
 			{
 				id: 'noura',
@@ -422,6 +510,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Limites : application et synchronisation à code fermé, Sync payant dès le premier mégaoctet, mémoire Electron élevée et entretien constant des extensions pour tâches et calendrier.',
 					'Idéal pour : les rédacteurs et chercheurs solo qui veulent éditer leurs fichiers Markdown sur téléphone dès aujourd’hui et aiment personnaliser leurs extensions.',
 				],
+				figure: {
+					src: '/blog/apps/obsidian.webp',
+					alt: 'Interface bureau d’Obsidian en mode sombre avec explorateur de fichiers, note Markdown, graphe et mentions liées',
+					caption:
+						'Obsidian en mode sombre avec les fichiers et étiquettes à gauche, une note Markdown face à la vue graphe, puis le plan et les rétro-liens à droite.',
+					width: 1920,
+					height: 1018,
+				},
 			},
 			{
 				id: 'appflowy',
@@ -435,6 +531,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Limites : base locale interne plutôt que fichiers Markdown ordinaires, auto-hébergement en équipe technique et facturation par membre dans le nuage.',
 					'Idéal pour : les utilisateurs de Notion qui veulent garder les vues bases de données et le mobile dans un logiciel open source.',
 				],
+				figure: {
+					src: '/blog/apps/appflowy.webp',
+					alt: 'Espace bureau AppFlowy montrant une page de revue de version avec graphiques de blocages et résumé IA',
+					caption:
+						'AppFlowy sur une page de revue de version avec navigation d’équipe à gauche, graphiques de blocages au centre et résumé IA à droite.',
+					width: 1920,
+					height: 1110,
+				},
 			},
 			{
 				id: 'affine',
@@ -448,6 +552,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Limites : stockage CRDT binaire plutôt que fichiers plats sur disque, serveur à licence mixte et application plus lourde qu’un binaire natif.',
 					'Idéal pour : les designers produit et équipes qui alternent sans cesse entre spécifications écrites et ateliers visuels.',
 				],
+				figure: {
+					src: '/blog/apps/affine.webp',
+					alt: 'Espace AFFiNE avec un thème sombre communautaire montrant une page par blocs, une liste et un tableau',
+					caption:
+						'AFFiNE (présenté avec un thème sombre communautaire) avec navigation, basculement document/tableau blanc, listes imbriquées et tableau.',
+					width: 1440,
+					height: 1000,
+				},
 			},
 			{
 				id: 'anytype',
@@ -461,6 +573,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Limites : courbe d’apprentissage marquée, base d’objets interne propriétaire au lieu de fichiers simples et licence cliente restreinte.',
 					'Idéal pour : les personnes attachées à la confidentialité qui veulent une synchronisation mobile chiffrée et aiment structurer leurs notes par types.',
 				],
+				figure: {
+					src: '/blog/apps/anytype.webp',
+					alt: 'Interface bureau d’Anytype montrant une galerie et une fiche d’objet ouverte avec propriétés typées et étiquettes',
+					caption:
+						'Anytype affichant une vue galerie derrière une fiche d’objet structurée avec des relations typées et des étiquettes.',
+					width: 1878,
+					height: 1048,
+				},
 			},
 			{
 				id: 'coda',
@@ -474,6 +594,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Limites : SaaS propriétaire à code fermé, hors ligne presque inexistant, aucune portabilité Markdown locale et lourdeur sur les gros documents.',
 					'Idéal pour : les équipes produit ou opérations qui travaillent dans le navigateur et veulent bâtir de petits outils internes.',
 				],
+				figure: {
+					src: '/blog/apps/coda.webp',
+					alt: 'Document Coda montrant la barre latérale d’un espace projet, des boutons de vote et un tableau de retours',
+					caption:
+						'Coda affichant un espace projet partagé avec sous-pages à gauche, propositions comparées avec boutons de vote et tableau de retours.',
+					width: 1920,
+					height: 1285,
+				},
 			},
 			{
 				id: 'capacities',
@@ -487,6 +615,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Limites : plateforme SaaS fermée, pas de dossier Markdown sur disque, pas d’auto-hébergement et tâches réservées au forfait Pro.',
 					'Idéal pour : les travailleurs intellectuels solo qui veulent des notes structurées propres sans configuration ni maintenance.',
 				],
+				figure: {
+					src: '/blog/apps/capacities.webp',
+					alt: 'Interface bureau de Capacities montrant une note quotidienne avec raccourcis d’objets, cartes d’agenda et calendrier',
+					caption:
+						'Note quotidienne dans Capacities avec raccourcis par type d’objet en haut, cartes de routine et d’agenda au centre, et calendrier latéral à droite.',
+					width: 1920,
+					height: 1204,
+				},
 			},
 			{
 				id: 'triliumnext',
@@ -500,6 +636,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Limites : base SQLite unique document.db au lieu de fichiers Markdown, pas de gestionnaire de tâches natif et pas d’application iOS officielle.',
 					'Idéal pour : les amateurs d’auto-hébergement qui bâtissent une grande base de connaissances consultable au navigateur.',
 				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'Interface bureau de TriliumNext avec arborescence de notes, éditeur riche, table des matières et vue mobile',
+					caption:
+						'Interface bureau de TriliumNext avec l’arborescence repliable, l’éditeur de texte riche, la table des matières à droite et la vue web mobile.',
+					width: 1920,
+					height: 1315,
+				},
 			},
 			{
 				id: 'logseq',
@@ -513,6 +657,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Limites : la scission de juillet 2026 fige le mode Markdown pendant que la branche SQLite 2.0 abandonne les fichiers plats ; moins agréable pour rédiger de longs documents.',
 					'Idéal pour : les personnes qui pensent en listes hiérarchiques et en journaux quotidiens.',
 				],
+				figure: {
+					src: '/blog/apps/logseq.webp',
+					alt: 'Interface bureau de Logseq montrant le journal quotidien en plan à puces imbriquées et liens entre crochets',
+					caption:
+						'Vue journal de Logseq avec accès aux tableaux blancs, fiches mémoire et graphe dans la barre latérale, et puces imbriquées reliées par doubles crochets.',
+					width: 983,
+					height: 847,
+				},
 			},
 			{
 				id: 'siyuan',
@@ -526,6 +678,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Limites : stockage en blocs JSON au lieu de Markdown brut, interface chargée et prise en main plus longue.',
 					'Idéal pour : les utilisateurs avancés en auto-hébergement qui veulent des blocs à la Notion sans frais récurrents.',
 				],
+				figure: {
+					src: '/blog/apps/siyuan.webp',
+					alt: 'Interfaces bureau et mobile de SiYuan montrant onglets, plan, éditeur par blocs, graphe et rétro-liens',
+					caption:
+						'SiYuan avec onglets de documents, arborescence et plan à gauche, éditeur par blocs au centre, graphe et rétro-liens à droite, ainsi que la vue mobile sombre.',
+					width: 1920,
+					height: 1116,
+				},
 			},
 			{
 				id: 'how-to-choose',

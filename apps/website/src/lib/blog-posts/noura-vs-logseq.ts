@@ -182,6 +182,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Mobile editing today favors Logseq, which already ships iOS and Android apps while Noura runs natively on macOS, Windows, and Linux with mobile planned.',
 					'Noura fits better if plain Markdown files must stay canonical, you write full documents beside native Tasks, Projects, Calendar, and offline transcription, and you want persistent Orbs running safely on the same folder.',
 				],
+				figure: {
+					src: '/blog/apps/logseq.webp',
+					alt: 'Logseq desktop interface showing the daily journal outliner with nested bullets and bracketed page links',
+					caption:
+						'Logseq daily journal view with sidebar links to Whiteboards, Flashcards, and Graph view, plus nested outliner bullets connected by double brackets.',
+					width: 983,
+					height: 847,
+				},
 			},
 			{
 				id: 'moving-your-markdown-notes',
@@ -421,6 +429,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Pour l’édition sur iOS ou Android dès maintenant, Logseq garde l’avantage : Noura livre aujourd’hui ses versions natives macOS, Windows et Linux pendant que le mobile suit sur la feuille de route.',
 					'Noura s’impose si vos fichiers Markdown doivent rester canoniques, si vous rédigez de vrais documents avec Tâches, Projets, Calendrier et transcription hors ligne, et si vous voulez des Orbs persistants en sécurité sur le même dossier.',
 				],
+				figure: {
+					src: '/blog/apps/logseq.webp',
+					alt: 'Interface bureau de Logseq montrant le journal quotidien en plan à puces imbriquées et liens entre crochets',
+					caption:
+						'Vue journal de Logseq avec accès aux tableaux blancs, fiches mémoire et graphe dans la barre latérale, et puces imbriquées reliées par doubles crochets.',
+					width: 983,
+					height: 847,
+				},
 			},
 			{
 				id: 'moving-your-markdown-notes',

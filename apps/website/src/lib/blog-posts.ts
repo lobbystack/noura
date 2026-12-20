@@ -605,6 +605,14 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'Obsidian is older and already ships mobile apps for iOS and Android alongside a catalog of more than 2,000 community plugins and web publishing. Noura is in active 0.4.x desktop development for macOS, Windows, and Linux while mobile clients are in progress.',
 						'If mobile editing on your phone today or a niche graph plugin is non-negotiable, Obsidian fills that gap. Everywhere else, Noura gives you a faster Rust desktop app, native Tasks, Calendar, Projects, voice dictation, and meeting transcription on day one, plus MIT open-source code for both the app and sync server.',
 					],
+					figure: {
+						src: '/blog/apps/obsidian.webp',
+						alt: 'Obsidian desktop interface in dark mode with file tree, Markdown note, graph view, and linked mentions',
+						caption:
+							'Obsidian in dark mode with the file and tag sidebar, a Markdown note open beside the graph view, and outline and backlinks panels on the right.',
+						width: 1920,
+						height: 1018,
+					},
 				},
 				{
 					id: 'which-one',
@@ -828,6 +836,14 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'Obsidian possède déjà des applications iOS et Android mûres ainsi qu’un répertoire de plus de 2 000 modules communautaires. Noura est en version alpha active (0.4.x) sur macOS, Windows et Linux pendant que le client mobile suit sa feuille de route.',
 						'Si l’édition sur téléphone dès aujourd’hui ou un module communautaire précis est indispensable, Obsidian couvre ce besoin. Pour tout le reste, Noura vous donne un binaire Rust plus rapide, des outils natifs pour les tâches, le calendrier, les projets, la dictée vocale et la transcription de réunions dès l’ouverture, sous licence MIT libre pour le client et le serveur.',
 					],
+					figure: {
+						src: '/blog/apps/obsidian.webp',
+						alt: 'Interface bureau d’Obsidian en mode sombre avec explorateur de fichiers, note Markdown, graphe et mentions liées',
+						caption:
+							'Obsidian en mode sombre avec les fichiers et étiquettes à gauche, une note Markdown face à la vue graphe, puis le plan et les rétro-liens à droite.',
+						width: 1920,
+						height: 1018,
+					},
 				},
 				{
 					id: 'which-one',
@@ -1051,6 +1067,14 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'Notion runs in any browser and already offers iOS and Android apps, SAML SSO, and complex spreadsheet formulas for large organizations. Noura is in active 0.4.x development on macOS, Windows, and Linux with mobile clients on the roadmap.',
 						'Unless browser access and multi-table rollups matter more than owning your data, Noura gives you a calmer, faster, MIT open-source workspace on your own files with zero per-seat cost.',
 					],
+					figure: {
+						src: '/blog/apps/notion.webp',
+						alt: 'Notion page showing a team stand-up note with toggle action items and a tasks-by-status bar chart',
+						caption:
+							'A Notion stand-up page combining nested toggle lists for action items with an embedded bar chart tracking tasks by status.',
+						width: 1920,
+						height: 1300,
+					},
 				},
 				{
 					id: 'which-one',
@@ -1271,6 +1295,14 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'Notion tourne dans n’importe quel navigateur et propose déjà des applications iOS et Android, le SSO SAML et des formules relationnelles complexes. Noura se concentre d’abord sur sa version 0.4.x native pour macOS, Windows et Linux en attendant l’arrivée du mobile.',
 						'À moins d’avoir absolument besoin d’un accès navigateur ou de tableaux croisés complexes dès aujourd’hui, Noura vous offre un espace plus vif, personnalisable, libre sous licence MIT et hébergé dans vos propres dossiers sans taxe par siège.',
 					],
+					figure: {
+						src: '/blog/apps/notion.webp',
+						alt: 'Page Notion d’une réunion quotidienne avec listes dépliables et graphique en barres des tâches par statut',
+						caption:
+							'Page Notion de point quotidien mêlant listes dépliables d’actions et graphique en barres des tâches classées par statut.',
+						width: 1920,
+						height: 1300,
+					},
 				},
 				{
 					id: 'which-one',
@@ -1366,6 +1398,14 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'Noura is written natively in Rust with egui and eframe, paired with a local Rust speech kernel and an optional SQLite full-text search index that rebuilds from your files. Switching folders, filtering tasks, searching notes, and typing run at native desktop frame rates offline, using far less memory than a browser-based project suite.',
 						'Both the Noura client and official MIT sync server are built in Rust for low latency and predictable resource usage whether you sync with our hosted E2EE service or your own server.',
 					],
+					figure: {
+						src: '/blog/apps/clickup.webp',
+						alt: 'ClickUp workspace showing spaces, channels, and a task list grouped by status with List, Board, and Gantt views',
+						caption:
+							'ClickUp displaying spaces, chat channels, and direct messages beside a Marketing task list with assignees, labels, priorities, and Board/Gantt view tabs.',
+						width: 1920,
+						height: 1280,
+					},
 				},
 				{
 					id: 'what-noura-ships',
@@ -1581,6 +1621,14 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'Noura est compilé nativement en Rust avec egui et eframe, accompagné d’un moteur vocal local en Rust et d’un index SQLite plein texte reconstruit depuis vos fichiers. Navigation entre dossiers, recherche instantanée, gestion des tâches et travail hors ligne restent fluides avec bien moins de RAM.',
 						'Client comme serveur officiel de synchronisation sont écrits en Rust pour offrir la même réactivité, que vous utilisiez notre hébergement chiffré ou votre propre serveur.',
 					],
+					figure: {
+						src: '/blog/apps/clickup.webp',
+						alt: 'Espace ClickUp montrant espaces, canaux et liste de tâches groupées par statut avec vues Liste, Tableau et Gantt',
+						caption:
+							'ClickUp affichant espaces, canaux de discussion et messages directs à côté d’une liste de tâches avec responsables, étiquettes, priorités et onglets Tableau et Gantt.',
+						width: 1920,
+						height: 1280,
+					},
 				},
 				{
 					id: 'what-noura-ships',

@@ -70,6 +70,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Joplin’s desktop client runs on Electron with a utilitarian three-pane notebook layout modeled on classic Evernote. Adding community plugins for tabs, calendars, and Kanban boards works, though the interface feels dated and Chromium’s memory overhead climbs as your note library and plugin count grow.',
 					'Noura is built natively in Rust with egui (via eframe) for macOS, Windows, and Linux. Startup stays fast, RAM usage stays low, and the layout stays calm and uncluttered. Features beyond files, search, and the Markdown editor ship as WebAssembly plugins that you toggle on or off per folder in Settings > Plugins, so each workspace shows only the tools you actually use there.',
 				],
+				figure: {
+					src: '/blog/apps/joplin.webp',
+					alt: 'Joplin desktop and mobile interfaces showing notebooks, tags, note list, checklist, table, and images',
+					caption:
+						'Joplin on desktop and mobile with notebooks and tags on the left, a searchable note list, and a note mixing checklists, a table, and attached images.',
+					width: 1920,
+					height: 1170,
+				},
 			},
 			{
 				id: 'tasks-projects-calendar-voice',
@@ -310,6 +318,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Le client de bureau de Joplin repose sur Electron et conserve une mise en page utilitaire en trois volets héritée d’Evernote. Les extensions communautaires ajoutent onglets, calendriers ou tableaux Kanban, mais l’ensemble paraît daté et la consommation mémoire de Chromium augmente à mesure que la bibliothèque et les modules s’accumulent.',
 					'Noura est compilé en Rust natif avec egui (via eframe) sur macOS, Windows et Linux. Le démarrage reste vif, l’usage de RAM reste bas et l’interface laisse respirer le texte. Au-delà des fichiers, de la recherche et de l’éditeur Markdown, chaque outil est une extension WebAssembly activable dossier par dossier dans Réglages > Extensions afin que chaque espace affiche uniquement ce dont vous avez besoin.',
 				],
+				figure: {
+					src: '/blog/apps/joplin.webp',
+					alt: 'Interfaces bureau et mobile de Joplin montrant carnets, étiquettes, liste de notes, cases à cocher, tableau et images',
+					caption:
+						'Joplin sur bureau et mobile avec carnets et étiquettes à gauche, liste de notes et éditeur mêlant cases à cocher, tableau et images.',
+					width: 1920,
+					height: 1170,
+				},
 			},
 			{
 				id: 'tasks-projects-calendar-voice',

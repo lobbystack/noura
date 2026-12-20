@@ -42,6 +42,14 @@ export const post: Record<Locale, BlogPost> = {
 					'For multi-person work, Notion is in a different league from TriliumNext. Multiple teammates can edit the same specification simultaneously, leave inline comments, assign tasks, mention colleagues, and open the workspace from any browser, desktop app, iPhone, or Android phone with zero infrastructure setup.',
 					'The bill and the lock-in arrive later. Notion Plus costs $10 per member per month billed yearly and only gives a limited trial of Notion AI; full Notion AI and AI Meeting Notes require Notion Business at $20 per member per month billed yearly ($2,400 per year for a 10-person team). Offline reliability remains thin compared to local desktop apps, and exporting a complex workspace produces flattened Markdown zips and CSV tables filled with UUID suffixes that break database relations.',
 				],
+				figure: {
+					src: '/blog/apps/notion.webp',
+					alt: 'Notion page showing a team stand-up note with toggle action items and a tasks-by-status bar chart',
+					caption:
+						'A Notion stand-up page combining nested toggle lists for action items with an embedded bar chart tracking tasks by status.',
+					width: 1920,
+					height: 1300,
+				},
 			},
 			{
 				id: 'where-triliumnext-wins',
@@ -57,6 +65,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Version-locked sync and fragile scripts: desktop clients and the self-hosted server must stay on matching versions to sync, and rapid TriliumNext refactors have broken older personal scripts.',
 					'Dated interface and mobile gap: the utilitarian CKEditor/Electron UI feels older than modern tools, the Capacitor Android app lacks background sync, and there is still no official native iOS app (only web/PWA or third-party clients).',
 				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'TriliumNext desktop interface with the hierarchical note tree, rich-text editor, table of contents, and mobile view',
+					caption:
+						'TriliumNext desktop interface with the collapsible note tree, rich-text editor, right-hand table of contents, and companion mobile web layout.',
+					width: 1920,
+					height: 1315,
+				},
 			},
 			{
 				id: 'side-by-side-comparison',
@@ -304,6 +320,14 @@ export const post: Record<Locale, BlogPost> = {
 					'À plusieurs, Notion joue dans une autre catégorie que TriliumNext. Plusieurs collègues modifient une même fiche en temps réel, laissent des commentaires, assignent des tâches, mentionnent quelqu’un et ouvrent l’espace depuis n’importe quel navigateur, application de bureau, iPhone ou appareil Android sans rien déployer.',
 					'La facture et la dépendance arrivent plus tard. Notion Plus coûte 10 $ par membre et par mois (facturation annuelle) avec seulement un essai limité de Notion AI ; l’accès complet à Notion AI et aux notes de réunion IA impose Notion Business à 20 $ par membre et par mois annuel (2 400 $ par an pour 10 personnes). Le mode hors ligne reste fragile face à une application locale, et exporter un espace complexe produit des archives Markdown et CSV aplaties pleines de suffixes UUID où les relations se brisent.',
 				],
+				figure: {
+					src: '/blog/apps/notion.webp',
+					alt: 'Page Notion d’une réunion quotidienne avec listes dépliables et graphique en barres des tâches par statut',
+					caption:
+						'Page Notion de point quotidien mêlant listes dépliables d’actions et graphique en barres des tâches classées par statut.',
+					width: 1920,
+					height: 1300,
+				},
 			},
 			{
 				id: 'where-triliumnext-wins',
@@ -320,6 +344,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Synchronisation couplée aux versions et scripts cassants : les clients de bureau et le serveur doivent rester sur la même version pour synchroniser, et les refontes rapides de TriliumNext ont cassé d’anciens scripts personnels.',
 					'Interface datée et retard mobile : l’interface CKEditor/Electron utilitaire paraît vieillotte face aux outils récents, l’application Android Capacitor ne synchronise pas en arrière-plan et aucune application iOS native officielle n’existe (web/PWA ou clients tiers uniquement).',
 				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'Interface bureau de TriliumNext avec arborescence de notes, éditeur riche, table des matières et vue mobile',
+					caption:
+						'Interface bureau de TriliumNext avec l’arborescence repliable, l’éditeur de texte riche, la table des matières à droite et la vue web mobile.',
+					width: 1920,
+					height: 1315,
+				},
 			},
 			{
 				id: 'side-by-side-comparison',

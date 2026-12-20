@@ -62,6 +62,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Rich editing and journaling arrive ready to use as well. TriliumNext embeds CKEditor 5 for WYSIWYG formatting, tables, math, and canvases, alongside a built-in #calendarRoot Day Notes structure that generates year, month, and day entries automatically.',
 					'For technical users, TriliumNext doubles as a scriptable personal platform under an open-source license. Promoted attributes, typed relations, the ETAPI REST interface, and inline JavaScript code notes let you build custom dashboards and trackers without paying for sync or trusting closed-source binaries.',
 				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'TriliumNext desktop interface with the hierarchical note tree, rich-text editor, table of contents, and mobile view',
+					caption:
+						'TriliumNext desktop interface with the collapsible note tree, rich-text editor, right-hand table of contents, and companion mobile web layout.',
+					width: 1920,
+					height: 1315,
+				},
 			},
 			{
 				id: 'why-people-pick-obsidian',
@@ -72,6 +80,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Mobile support is another decisive gap. Obsidian ships polished native iOS and Android apps that work offline. TriliumNext has a Capacitor-based Android app that lacks background sync, and it still has no official native iOS app. On an iPhone or iPad, TriliumNext users rely on the mobile web UI, a PWA, or third-party clients.',
 					'Interface polish matters too. Obsidian feels calm and modern out of the box, with hundreds of themes and more than 2,000 community plugins. The downside shows up once you move beyond notes: the desktop app and sync backend are closed source, Obsidian Sync is paid from day one with no official self-hosted server, and adding tasks, calendars, Kanban boards, or AI pushes you into installing and maintaining a stack of community plugins.',
 				],
+				figure: {
+					src: '/blog/apps/obsidian.webp',
+					alt: 'Obsidian desktop interface in dark mode with file tree, Markdown note, graph view, and linked mentions',
+					caption:
+						'Obsidian in dark mode with the file and tag sidebar, a Markdown note open beside the graph view, and outline and backlinks panels on the right.',
+					width: 1920,
+					height: 1018,
+				},
 			},
 			{
 				id: 'side-by-side-comparison',
@@ -326,6 +342,14 @@ export const post: Record<Locale, BlogPost> = {
 					'L’éditeur et le journal quotidien arrivent prêts dès le départ. TriliumNext embarque CKEditor 5 pour une mise en forme WYSIWYG riche (tableaux, formules, canevas) ainsi qu’une racine #calendarRoot qui crée automatiquement vos notes journalières classées par année, mois et jour.',
 					'Pour les profils techniques, TriliumNext sert aussi de plateforme scriptable sous licence libre. Entre les attributs promus, les relations typées, l’API REST ETAPI et les notes de code JavaScript exécutées dans l’application, on peut bâtir un wiki personnel ou un tableau de suivi sans abonnement ni binaire fermé.',
 				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'Interface bureau de TriliumNext avec arborescence de notes, éditeur riche, table des matières et vue mobile',
+					caption:
+						'Interface bureau de TriliumNext avec l’arborescence repliable, l’éditeur de texte riche, la table des matières à droite et la vue web mobile.',
+					width: 1920,
+					height: 1315,
+				},
 			},
 			{
 				id: 'why-people-pick-obsidian',
@@ -336,6 +360,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Le mobile crée un écart encore plus net. Obsidian propose des applications iOS et Android abouties qui tournent hors ligne. Côté TriliumNext, l’application Android (basée sur Capacitor) ne gère pas la synchronisation en arrière-plan, et aucune application iOS native officielle n’existe : sur iPhone ou iPad, il faut passer par la version web, une PWA ou une application tierce.',
 					'La finition joue aussi. Obsidian présente une interface soignée dès l’ouverture, avec des centaines de thèmes et plus de 2 000 extensions communautaires. Les limites arrivent quand on sort de la prise de notes : le client et le serveur de synchronisation sont à code fermé, Obsidian Sync est payant dès le premier jour sans serveur auto-hébergeable officiel, et ajouter des tâches, un calendrier, un tableau Kanban ou de l’IA oblige à empiler puis entretenir une dizaine de modules communautaires.',
 				],
+				figure: {
+					src: '/blog/apps/obsidian.webp',
+					alt: 'Interface bureau d’Obsidian en mode sombre avec explorateur de fichiers, note Markdown, graphe et mentions liées',
+					caption:
+						'Obsidian en mode sombre avec les fichiers et étiquettes à gauche, une note Markdown face à la vue graphe, puis le plan et les rétro-liens à droite.',
+					width: 1920,
+					height: 1018,
+				},
 			},
 			{
 				id: 'side-by-side-comparison',

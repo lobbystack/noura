@@ -95,6 +95,14 @@ export const post: Record<Locale, BlogPost> = {
 					'First, Obsidian is closed-source software. You own your Markdown files, yet you cannot audit the client code that reads them or self-host the official sync server. Official Obsidian Sync starts at $4 per month billed yearly (with no free tier), pushing budget-minded users toward Syncthing, Git mobile hacks, or iCloud conflict debugging.',
 					'Second, plugin fatigue sets in fast. Turning an Obsidian vault into a daily task manager, Kanban board, calendar, voice recorder, and AI workspace means chaining together half a dozen community plugins, memorizing inline emoji syntax for due dates, and fixing broken layouts after updates. Add Chromium’s Electron memory footprint and the gap becomes obvious.',
 				],
+				figure: {
+					src: '/blog/apps/obsidian.webp',
+					alt: 'Obsidian desktop interface in dark mode with file tree, Markdown note, graph view, and linked mentions',
+					caption:
+						'Obsidian in dark mode with the file and tag sidebar, a Markdown note open beside the graph view, and outline and backlinks panels on the right.',
+					width: 1920,
+					height: 1018,
+				},
 			},
 			{
 				id: 'noura',
@@ -131,6 +139,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Drawbacks: the July 2026 split strands plain Markdown in maintenance-only Logseq OG while Logseq 2.0 Beta moves to SQLite; long-form prose feels cramped inside nested bullets.',
 					'Best for: outliners and daily journalers who prefer bullet graphs and are fine moving onto Logseq’s SQLite backend.',
 				],
+				figure: {
+					src: '/blog/apps/logseq.webp',
+					alt: 'Logseq desktop interface showing the daily journal outliner with nested bullets and bracketed page links',
+					caption:
+						'Logseq daily journal view with sidebar links to Whiteboards, Flashcards, and Graph view, plus nested outliner bullets connected by double brackets.',
+					width: 983,
+					height: 847,
+				},
 			},
 			{
 				id: 'triliumnext',
@@ -144,6 +160,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Drawbacks: single SQLite document.db instead of plain Markdown files, no native task manager, and no official iOS app.',
 					'Best for: self-hosters who want a browser-accessible, deeply nested personal wiki.',
 				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'TriliumNext desktop interface with the hierarchical note tree, rich-text editor, table of contents, and mobile view',
+					caption:
+						'TriliumNext desktop interface with the collapsible note tree, rich-text editor, right-hand table of contents, and companion mobile web layout.',
+					width: 1920,
+					height: 1315,
+				},
 			},
 			{
 				id: 'joplin',
@@ -157,6 +181,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Drawbacks: SQLite storage with UUID-named sync blobs rather than clean Markdown folders, utilitarian Electron UI, and note-centric to-dos.',
 					'Best for: former Evernote or Obsidian users who prioritize free encrypted cross-platform sync over browsing plain .md files on disk.',
 				],
+				figure: {
+					src: '/blog/apps/joplin.webp',
+					alt: 'Joplin desktop and mobile interfaces showing notebooks, tags, note list, checklist, table, and images',
+					caption:
+						'Joplin on desktop and mobile with notebooks and tags on the left, a searchable note list, and a note mixing checklists, a table, and attached images.',
+					width: 1920,
+					height: 1170,
+				},
 			},
 			{
 				id: 'anytype',
@@ -170,6 +202,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Drawbacks: encrypted internal store instead of plain Markdown files, steep conceptual curve, and source-available client licensing.',
 					'Best for: privacy-first users who want offline mobile sync and structured object views without writing Dataview queries.',
 				],
+				figure: {
+					src: '/blog/apps/anytype.webp',
+					alt: 'Anytype desktop interface showing a gallery set and an open object card with typed properties and tags',
+					caption:
+						'Anytype displaying a gallery view of a Plant Database set behind an open object page structured with typed relations and tag properties.',
+					width: 1878,
+					height: 1048,
+				},
 			},
 			{
 				id: 'capacities',
@@ -183,6 +223,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Drawbacks: closed-source cloud SaaS, no plain Markdown folder ownership, no self-hosting, and task workflows require a paid plan.',
 					'Best for: burned-out Obsidian tinkerers who want structured PKM that looks finished on day one.',
 				],
+				figure: {
+					src: '/blog/apps/capacities.webp',
+					alt: 'Capacities desktop interface showing a daily note with object-type chips, agenda cards, and a calendar sidebar',
+					caption:
+						'Capacities daily note view with typed object shortcuts across the top, routine and agenda blocks in the center, and a calendar sidebar on the right.',
+					width: 1920,
+					height: 1204,
+				},
 			},
 			{
 				id: 'bear',
@@ -196,6 +244,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Drawbacks: Apple-only, closed source, internal SQLite database instead of plain Markdown folders, and no plugins or project management.',
 					'Best for: Mac and iPhone writers who want a calm Markdown notebook and never need Linux, Windows, or extensions.',
 				],
+				figure: {
+					src: '/blog/apps/bear.webp',
+					alt: 'Bear macOS interface showing a dark tag sidebar, note list with previews, and a clean Markdown editor',
+					caption:
+						'Bear on macOS with nested tags in the dark sidebar, rich note previews in the middle pane, and a Markdown editor supporting callouts, checklists, tables, and images.',
+					width: 1920,
+					height: 1403,
+				},
 			},
 			{
 				id: 'craft',
@@ -209,6 +265,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Drawbacks: closed-source cloud block storage, no plain Markdown folder, no plugin ecosystem, and free tier block cap.',
 					'Best for: consultants, designers, and solo founders who prioritize presentation and client-ready docs over local file ownership.',
 				],
+				figure: {
+					src: '/blog/apps/craft.webp',
+					alt: 'Craft desktop interface displaying a color-coded document card grid with Tasks, Calendar, and Folders in the sidebar',
+					caption:
+						'Craft on macOS in its All Docs card grid, with color-bordered notes beside sidebar links for Tasks, Calendar, Starred docs, and Folders.',
+					width: 1920,
+					height: 781,
+				},
 			},
 			{
 				id: 'siyuan',
@@ -222,6 +286,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Drawbacks: stores JSON block files instead of plain .md files, busy interface, and a steeper learning curve.',
 					'Best for: technical power users who want open-source block transclusion and self-hosted sync without ongoing fees.',
 				],
+				figure: {
+					src: '/blog/apps/siyuan.webp',
+					alt: 'SiYuan desktop and mobile interfaces showing tabbed docs, outline, block editor, graph view, and backlinks',
+					caption:
+						'SiYuan with tabbed documents, a nested document tree and outline on the left, block editor in the center, graph and backlinks on the right, and a dark mobile view.',
+					width: 1920,
+					height: 1116,
+				},
 			},
 			{
 				id: 'zettlr',
@@ -235,6 +307,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Drawbacks: no mobile app, no built-in sync, no tasks/projects/calendar workflows, and Electron runtime.',
 					'Best for: graduate students, researchers, and academic writers who want an open-source Markdown workbench tied to Zotero.',
 				],
+				figure: {
+					src: '/blog/apps/zettlr.webp',
+					alt: 'Zettlr desktop editor showing workspace folders, YAML frontmatter, an academic Markdown draft, and a references panel',
+					caption:
+						'Zettlr with workspace folders on the left, an academic draft with YAML frontmatter and citations in the center, and a bibliography sidebar on the right.',
+					width: 1419,
+					height: 906,
+				},
 			},
 			{
 				id: 'moving-your-vault',
@@ -386,6 +466,14 @@ export const post: Record<Locale, BlogPost> = {
 					'D’abord, Obsidian reste un logiciel propriétaire à code fermé. Vos fichiers vous appartiennent, mais impossible d’auditer l’application qui les ouvre ou d’auto-héberger le serveur officiel. Obsidian Sync démarre à 4 $/mois annuel sans offre gratuite, ce qui pousse beaucoup d’utilisateurs vers Syncthing, Git sur téléphone ou les conflits iCloud.',
 					'Ensuite vient la fatigue des extensions. Transformer un coffre Obsidian en gestionnaire de tâches, tableau Kanban, agenda, enregistreur vocal et espace IA oblige à empiler des modules communautaires, apprendre des émojis de dates dans le texte et réparer des vues après les mises à jour. Ajoutez la consommation mémoire d’Electron, et le besoin d’un outil plus cohérent devient évident.',
 				],
+				figure: {
+					src: '/blog/apps/obsidian.webp',
+					alt: 'Interface bureau d’Obsidian en mode sombre avec explorateur de fichiers, note Markdown, graphe et mentions liées',
+					caption:
+						'Obsidian en mode sombre avec les fichiers et étiquettes à gauche, une note Markdown face à la vue graphe, puis le plan et les rétro-liens à droite.',
+					width: 1920,
+					height: 1018,
+				},
 			},
 			{
 				id: 'noura',
@@ -422,6 +510,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Limites : la scission de juillet 2026 fige le Markdown dans Logseq OG tandis que Logseq 2.0 Beta passe sur SQLite ; moins adapté aux longs textes continus.',
 					'Idéal pour : les amateurs de plans hiérarchiques et de journaux quotidiens prêts à adopter la base SQLite de Logseq.',
 				],
+				figure: {
+					src: '/blog/apps/logseq.webp',
+					alt: 'Interface bureau de Logseq montrant le journal quotidien en plan à puces imbriquées et liens entre crochets',
+					caption:
+						'Vue journal de Logseq avec accès aux tableaux blancs, fiches mémoire et graphe dans la barre latérale, et puces imbriquées reliées par doubles crochets.',
+					width: 983,
+					height: 847,
+				},
 			},
 			{
 				id: 'triliumnext',
@@ -435,6 +531,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Limites : base unique SQLite document.db au lieu de fichiers Markdown, pas de gestionnaire de tâches natif et pas d’application iOS officielle.',
 					'Idéal pour : les amateurs d’auto-hébergement qui veulent un wiki personnel hiérarchique accessible dans tout navigateur.',
 				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'Interface bureau de TriliumNext avec arborescence de notes, éditeur riche, table des matières et vue mobile',
+					caption:
+						'Interface bureau de TriliumNext avec l’arborescence repliable, l’éditeur de texte riche, la table des matières à droite et la vue web mobile.',
+					width: 1920,
+					height: 1315,
+				},
 			},
 			{
 				id: 'joplin',
@@ -448,6 +552,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Limites : SQLite et fichiers de synchro UUID au lieu d’un dossier Markdown lisible, interface Electron utilitaire et tâches sommaires.',
 					'Idéal pour : les anciens utilisateurs d’Evernote ou d’Obsidian qui veulent avant tout une synchro mobile chiffrée gratuite.',
 				],
+				figure: {
+					src: '/blog/apps/joplin.webp',
+					alt: 'Interfaces bureau et mobile de Joplin montrant carnets, étiquettes, liste de notes, cases à cocher, tableau et images',
+					caption:
+						'Joplin sur bureau et mobile avec carnets et étiquettes à gauche, liste de notes et éditeur mêlant cases à cocher, tableau et images.',
+					width: 1920,
+					height: 1170,
+				},
 			},
 			{
 				id: 'anytype',
@@ -461,6 +573,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Limites : stockage interne chiffré plutôt que fichiers Markdown, courbe d’apprentissage marquée et licence cliente restreinte.',
 					'Idéal pour : les personnes soucieuses de confidentialité qui veulent la synchro mobile chiffrée et des vues structurées sans Dataview.',
 				],
+				figure: {
+					src: '/blog/apps/anytype.webp',
+					alt: 'Interface bureau d’Anytype montrant une galerie et une fiche d’objet ouverte avec propriétés typées et étiquettes',
+					caption:
+						'Anytype affichant une vue galerie derrière une fiche d’objet structurée avec des relations typées et des étiquettes.',
+					width: 1878,
+					height: 1048,
+				},
 			},
 			{
 				id: 'capacities',
@@ -474,6 +594,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Limites : SaaS fermé, pas de dossier Markdown sur disque, pas d’auto-hébergement et tâches payantes.',
 					'Idéal pour : les anciens bricoleurs d’Obsidian qui veulent un espace structuré prêt dès le premier jour.',
 				],
+				figure: {
+					src: '/blog/apps/capacities.webp',
+					alt: 'Interface bureau de Capacities montrant une note quotidienne avec raccourcis d’objets, cartes d’agenda et calendrier',
+					caption:
+						'Note quotidienne dans Capacities avec raccourcis par type d’objet en haut, cartes de routine et d’agenda au centre, et calendrier latéral à droite.',
+					width: 1920,
+					height: 1204,
+				},
 			},
 			{
 				id: 'bear',
@@ -487,6 +615,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Limites : uniquement sur Apple, code fermé, base SQLite interne au lieu de fichiers Markdown et aucune extension.',
 					'Idéal pour : les rédacteurs Mac et iPhone qui veulent un carnet Markdown calme sans besoin multiplateforme.',
 				],
+				figure: {
+					src: '/blog/apps/bear.webp',
+					alt: 'Interface macOS de Bear montrant une barre latérale d’étiquettes sombre, des aperçus de notes et un éditeur Markdown',
+					caption:
+						'Bear sur macOS avec étiquettes imbriquées dans la barre sombre, aperçus enrichis au centre et éditeur Markdown avec encadré, cases à cocher, tableau et image.',
+					width: 1920,
+					height: 1403,
+				},
 			},
 			{
 				id: 'craft',
@@ -500,6 +636,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Limites : format de blocs fermé dans le nuage, pas de dossier Markdown local, pas d’extensions et plafond de blocs en gratuit.',
 					'Idéal pour : les consultants, designers et indépendants qui privilégient la présentation partagée.',
 				],
+				figure: {
+					src: '/blog/apps/craft.webp',
+					alt: 'Interface bureau de Craft affichant une grille de cartes colorées avec Tâches, Calendrier et Dossiers',
+					caption:
+						'Craft sur macOS en vue grille de documents colorés, à côté d’une barre latérale regroupant Tâches, Calendrier, Favoris et Dossiers.',
+					width: 1920,
+					height: 781,
+				},
 			},
 			{
 				id: 'siyuan',
@@ -513,6 +657,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Limites : fichiers JSON internes au lieu de fichiers .md ordinaires, interface chargée et prise en main exigeante.',
 					'Idéal pour : les utilisateurs techniques en auto-hébergement qui veulent la transclusion par bloc sans frais récurrents.',
 				],
+				figure: {
+					src: '/blog/apps/siyuan.webp',
+					alt: 'Interfaces bureau et mobile de SiYuan montrant onglets, plan, éditeur par blocs, graphe et rétro-liens',
+					caption:
+						'SiYuan avec onglets de documents, arborescence et plan à gauche, éditeur par blocs au centre, graphe et rétro-liens à droite, ainsi que la vue mobile sombre.',
+					width: 1920,
+					height: 1116,
+				},
 			},
 			{
 				id: 'zettlr',
@@ -526,6 +678,14 @@ export const post: Record<Locale, BlogPost> = {
 					'Limites : pas d’application mobile, pas de synchro intégrée, pas de gestion de tâches ni de calendrier, moteur Electron.',
 					'Idéal pour : les chercheurs, doctorants et étudiants qui veulent un éditeur Markdown libre relié à Zotero.',
 				],
+				figure: {
+					src: '/blog/apps/zettlr.webp',
+					alt: 'Éditeur bureau Zettlr montrant dossiers, en-tête YAML, brouillon académique Markdown et panneau de références',
+					caption:
+						'Zettlr avec dossiers à gauche, brouillon académique doté d’un en-tête YAML et de citations au centre, et panneau de références à droite.',
+					width: 1419,
+					height: 906,
+				},
 			},
 			{
 				id: 'moving-your-vault',
