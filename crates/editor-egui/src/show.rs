@@ -393,10 +393,12 @@ impl MdEdit {
             }
             let bar_held = resp.hovered() || resp.dragged() || resp.is_pointer_button_down_on();
             if overlay_scroll::tick(ui, overlay_id, self.overflow_scroll, bar_held) {
-                overlay_scroll::paint(ui, track, thumb_at(self.overflow_scroll), bar_held);
+                let opacity = overlay_scroll::fade_opacity(ui, overlay_id);
+                overlay_scroll::paint_faded(ui, thumb_at(self.overflow_scroll), bar_held, opacity);
             }
         } else if overlay_scroll::tick(ui, overlay_id, self.overflow_scroll, false) {
-            overlay_scroll::paint(ui, track, thumb_at(self.overflow_scroll), false);
+            let opacity = overlay_scroll::fade_opacity(ui, overlay_id);
+            overlay_scroll::paint_faded(ui, thumb_at(self.overflow_scroll), false, opacity);
         }
     }
 
@@ -496,7 +498,7 @@ impl MdEdit {
             return;
         };
         let theme = self.renderer.theme;
-        let primary = theme.bg().get_color(theme.prefs().primary);
+        let primary = theme.accent();
 
         // Drop-gap indicator: soft capsule with a hollow leading dot.
         if let Some(gap) = self.renderer.drop_gap_for(&drag, p) {
@@ -518,7 +520,7 @@ impl MdEdit {
                 painter.rect_filled(
                     egui::Rect::from_min_max(Pos2::new(x0, y - 3.0), Pos2::new(x1, y + 3.0)),
                     egui::CornerRadius::same(3),
-                    primary.gamma_multiply(0.18),
+                    theme.accent_soft(),
                 );
                 painter.rect_filled(
                     egui::Rect::from_min_max(
@@ -542,32 +544,30 @@ impl MdEdit {
         let card_rect = src_rect.expand2(egui::Vec2::new(0.0, vpad));
         let hole = src_rect.expand2(egui::Vec2::new(0.0, vpad));
 
-        // Fill tracks the editor background (pure black on OLED); border
-        // matches link preview cards.
-        let card_corner = egui::CornerRadius::same(4);
+        // Elevated card matching Noura's 8px corners, hairline border, and lift shadow.
+        let card_corner = egui::CornerRadius::same(8);
         let fill = theme.neutral_bg();
-        let stroke_color = theme.neutral_bg_tertiary();
+        let stroke = Stroke::new(1.0_f32, theme.border());
 
         // Source slot: an empty ghost of the card.
-        ui.painter().rect_filled(hole, card_corner, fill);
-        ui.painter().rect_stroke(
-            hole,
-            card_corner,
-            Stroke::new(0.5_f32, stroke_color),
-            egui::epaint::StrokeKind::Inside,
-        );
+        ui.painter().rect_filled(hole, card_corner, theme.muted());
+        ui.painter()
+            .rect_stroke(hole, card_corner, stroke, egui::epaint::StrokeKind::Inside);
 
         // Floating card translated so the grab-point stays under the
         // pointer regardless of mid-drag scroll.
         let offset = (p - src_rect.left_top()) - drag.grab_offset;
         let card = card_rect.translate(offset);
+        let lift_shadow = egui::Shadow {
+            offset: [0, 8],
+            blur: 20,
+            spread: 0,
+            color: egui::Color32::from_black_alpha(if theme.dark() { 112 } else { 28 }),
+        };
+        ui.painter().add(lift_shadow.as_shape(card, card_corner));
         ui.painter().rect_filled(card, card_corner, fill);
-        ui.painter().rect_stroke(
-            card,
-            card_corner,
-            Stroke::new(0.5_f32, stroke_color),
-            egui::epaint::StrokeKind::Inside,
-        );
+        ui.painter()
+            .rect_stroke(card, card_corner, stroke, egui::epaint::StrokeKind::Inside);
 
         // Re-draw the span translated; submit a second callback above
         // the main text. Discard the fragments/block_boxes the float
@@ -800,11 +800,10 @@ impl MdEdit {
                 .in_progress_selection
                 .unwrap_or(self.renderer.buffer.current.selection);
             let theme = self.renderer.theme;
-            let color = theme.bg().get_color(theme.prefs().primary);
 
             // Fill the reserved slot so the highlight paints behind the
             // markers (drawn during block render); the cursor stays on top.
-            let sel_color = color.lerp_to_gamma(theme.neutral_bg(), 0.7);
+            let sel_color = theme.accent_soft();
             let shapes: Vec<egui::Shape> = self
                 .range_rects(selection)
                 .into_iter()
@@ -856,7 +855,7 @@ impl MdEdit {
                 self.cursor_last_interact = Some(now);
             }
             let blink = focused.then(|| now - self.cursor_last_interact.unwrap_or(now));
-            let caret_color = theme.bright.get_color(theme.prefs().primary);
+            let caret_color = theme.accent();
             // While an input method composes, the caret sits in the marked
             // text and its candidate window opens under it.
             let marked = self.renderer.marked_geometry();

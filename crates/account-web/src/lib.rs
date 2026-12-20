@@ -22,7 +22,7 @@ pub mod share;
 pub enum Ceremony {
     /// Create a passkey to sign up with an email.
     SignUp,
-    /// Sign in with a passkey of an email's account.
+    /// Sign in with a discoverable passkey.
     SignIn,
     /// Add a passkey to the signed-in account.
     Add,
@@ -65,7 +65,7 @@ impl Ceremony {
 
     /// Whether the form names an email for the ceremony.
     pub fn takes_email(self) -> bool {
-        !matches!(self, Ceremony::Add)
+        matches!(self, Ceremony::SignUp)
     }
 }
 
@@ -105,6 +105,8 @@ mod tests {
         }
         assert_eq!(Ceremony::from_attribute("other"), None);
         assert!(Ceremony::SignUp.creates() && !Ceremony::SignIn.creates());
+        assert!(Ceremony::SignUp.takes_email());
+        assert!(!Ceremony::SignIn.takes_email());
         assert!(!Ceremony::Add.takes_email());
         assert_eq!(outcome("signed_in"), Outcome::Open("/account"));
         assert!(matches!(outcome("check_email"), Outcome::Say(_)));

@@ -186,15 +186,15 @@ pub fn text(app: &App, id: &str) -> Option<String> {
     }
 }
 
-/// Whether the page's add field takes the keyboard when it draws next.
+/// Whether the page's new task name field is open.
 pub fn add_focused(app: &App) -> bool {
     let view = page(app);
-    find(view.root(), ADD_TASK)
-        .is_some_and(|node| matches!(node.kind, ViewKind::Editable { focus: true, .. }))
+    find(view.root(), NEW_TASK_NAME)
+        .is_some_and(|node| matches!(node.kind, ViewKind::NameField { .. }))
 }
 
-/// The field at the top of the list that adds a task on Return.
-pub const ADD_TASK: &str = "add-task";
+/// The name field for a new task, shown while adding one.
+pub const NEW_TASK_NAME: &str = "new-task-name";
 
 /// The page's sidebar section: each list's node ID, with its items' IDs,
 /// labels and details, and the item it shows selected.
@@ -263,13 +263,16 @@ pub fn send(app: &mut App, event: PluginEvent) {
     super::settle(app);
 }
 
-/// Type `name` in the add field and press Return.
+/// Open the new task name field if it isn't open, enter `name`, and confirm.
 pub fn add_task(app: &mut App, name: &str) {
+    if !add_focused(app) {
+        send(app, PluginEvent::Pressed("new-task".to_owned()));
+    }
     send(
         app,
-        PluginEvent::Changed(app_core::Field {
-            node: ADD_TASK.to_owned(),
-            value: app_core::InputValue::Text(name.to_owned()),
+        PluginEvent::Named(app_core::PluginNaming {
+            node: NEW_TASK_NAME.to_owned(),
+            name: name.to_owned(),
         }),
     );
 }

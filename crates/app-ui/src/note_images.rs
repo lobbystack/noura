@@ -25,11 +25,14 @@ use app_core::{
 use editor_egui::resolvers::{EmbedResolver, EmbedState};
 use egui::emath::GuiRounding as _;
 use egui::{
-    Button, Color32, CornerRadius, Label, Rect, StrokeKind, TextureHandle, TextureOptions, Ui,
-    Vec2, pos2, vec2,
+    Align, Color32, CornerRadius, Id, Label, Layout, Rect, RichText, Stroke, StrokeKind,
+    TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, load::SizedTexture, pos2, vec2,
 };
 
-use crate::common::NodeBounds;
+use crate::{
+    common::{Btn, NodeBounds, Size, Variant},
+    theme::{BODY_SIZE, HAIRLINE, ICON_SMALL, Palette, SPACE_8, SPACE_12, surface_shadow},
+};
 
 /// What a note's view and the embeds in its editor share about the PDFs
 /// the note embeds.
@@ -80,7 +83,7 @@ const LOADING_SIZE: Vec2 = Vec2::new(48.0, 48.0);
 const LOCKED_SIZE: Vec2 = Vec2::new(360.0, 96.0);
 
 /// What an embed of a locked PDF says beside its Open in tab button.
-pub(crate) const LOCKED_PDF: &str = "Locked PDF. Open it in a tab to unlock it.";
+pub(crate) const LOCKED_PDF: &str = "Locked PDF. Open in a tab to unlock.";
 
 /// Where a workspace image stands.
 #[derive(Clone, PartialEq, Eq)]
@@ -257,7 +260,7 @@ impl WorkspaceImages {
     /// the tiles `app-core` drew of the part in view. Each tile drawn for
     /// the embed's size puts a pixel on each of the screen's; tiles drawn
     /// for another size stretch under them until those arrive.
-    fn paint_page(&self, ui: &Ui, url: &str, rect: Rect) {
+    fn paint_page(&self, ui: &mut Ui, url: &str, rect: Rect, rounding: CornerRadius) {
         let Some(PdfEmbedState::Page {
             size: [width, _], ..
         }) = self.links.pdf_embed(url)
@@ -267,20 +270,23 @@ impl WorkspaceImages {
         if width <= 0.0 || rect.width() <= 0.0 {
             return;
         }
+        let palette = Palette::of(ui.ctx());
+        let dark = ui.visuals().dark_mode;
         let pixels_per_point = ui.ctx().pixels_per_point();
         // The page's corner sits on a pixel, so each tile's pixels fall
         // on the screen's.
         let corner = rect.min.round_to_pixels(pixels_per_point);
         let rect = Rect::from_min_size(corner, rect.size());
-        let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0.0, Color32::WHITE);
+        ui.painter()
+            .add(surface_shadow(dark).as_shape(rect, rounding));
+        ui.painter().rect_filled(rect, rounding, Color32::WHITE);
+        let clip = ui.clip_rect().intersect(rect);
         // The page draws as many pixels wide as the embed covers on the
         // screen, a whole number.
         let across = (rect.width() * pixels_per_point).round().max(1.0);
         let density = across / width;
         // Points on the screen per point of the page.
         let scale = density / pixels_per_point;
-        let clip = ui.clip_rect();
         let area = PdfEmbedArea {
             left: (clip.left() - corner.x) / scale,
             top: (clip.top() - corner.y) / scale,
@@ -295,6 +301,8 @@ impl WorkspaceImages {
             };
             self.links.pdf_embed_tiles(url, viewer, area)
         };
+        let mut child = ui.new_child(UiBuilder::new().max_rect(rect));
+        child.set_clip_rect(clip);
         let mut uploaded = self.pdfs.tiles.lock().unwrap();
         for tile in &tiles {
             let points = if tile.key.density().to_bits() == density.to_bits() {
@@ -306,7 +314,8 @@ impl WorkspaceImages {
                 corner + vec2(tile.x as f32, tile.y as f32) * points,
                 vec2(tile.picture.width as f32, tile.picture.height as f32) * points,
             );
-            if !painter.clip_rect().intersects(place) {
+            let clipped = place.intersect(rect);
+            if !clipped.is_positive() || !clip.intersects(clipped) {
                 continue;
             }
             let key = (url.to_owned(), tile.key);
@@ -333,13 +342,58 @@ impl WorkspaceImages {
                 continue;
             };
             tile.drawn = true;
-            painter.image(
-                tile.texture.id(),
-                place,
-                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                Color32::WHITE,
+            let uv = Rect::from_min_max(
+                pos2(
+                    (clipped.left() - place.left()) / place.width(),
+                    (clipped.top() - place.top()) / place.height(),
+                ),
+                pos2(
+                    (clipped.right() - place.left()) / place.width(),
+                    (clipped.bottom() - place.top()) / place.height(),
+                ),
             );
+            let tile_rounding = CornerRadius {
+                nw: if (clipped.left() - rect.left()).abs() < 0.5
+                    && (clipped.top() - rect.top()).abs() < 0.5
+                {
+                    rounding.nw
+                } else {
+                    0
+                },
+                ne: if (clipped.right() - rect.right()).abs() < 0.5
+                    && (clipped.top() - rect.top()).abs() < 0.5
+                {
+                    rounding.ne
+                } else {
+                    0
+                },
+                sw: if (clipped.left() - rect.left()).abs() < 0.5
+                    && (clipped.bottom() - rect.bottom()).abs() < 0.5
+                {
+                    rounding.sw
+                } else {
+                    0
+                },
+                se: if (clipped.right() - rect.right()).abs() < 0.5
+                    && (clipped.bottom() - rect.bottom()).abs() < 0.5
+                {
+                    rounding.se
+                } else {
+                    0
+                },
+            };
+            egui::Image::from_texture(SizedTexture::new(tile.texture.id(), clipped.size()))
+                .uv(uv)
+                .corner_radius(tile_rounding)
+                .paint_at(&child, clipped);
         }
+        drop(uploaded);
+        ui.painter().rect_stroke(
+            rect,
+            rounding,
+            Stroke::new(HAIRLINE, palette.border),
+            StrokeKind::Inside,
+        );
     }
 
     /// Paint the PDF embed of `url` in `rect`, with its Open in tab button.
@@ -347,38 +401,107 @@ impl WorkspaceImages {
         let Some((path, page)) = self.links.pdf_link(url) else {
             return;
         };
-        let size = vec2(96.0, 24.0);
-        if self.locked_pdfs.lock().unwrap().contains(url) {
-            let visuals = ui.visuals();
+        let palette = Palette::of(ui.ctx());
+        let dark = ui.visuals().dark_mode;
+        let locked = self.locked_pdfs.lock().unwrap().contains(url);
+        let button_widget = Btn::new("Open in tab")
+            .variant(Variant::Outline)
+            .size(Size::Sm);
+        let button_size = vec2(button_widget.measure(ui), crate::theme::ROW_HEIGHT);
+        if locked {
+            ui.painter()
+                .add(surface_shadow(dark).as_shape(rect, rounding));
             ui.painter().rect(
                 rect,
                 rounding,
-                visuals.faint_bg_color,
-                visuals.widgets.noninteractive.bg_stroke,
+                palette.muted,
+                Stroke::new(HAIRLINE, palette.border),
                 StrokeKind::Inside,
             );
-            let text = Rect::from_min_max(
-                rect.left_top() + vec2(12.0, 8.0),
-                rect.right_bottom() - vec2(size.x + 20.0, 8.0),
+            let text_rect = Rect::from_min_max(
+                rect.left_top() + vec2(SPACE_12, SPACE_8),
+                rect.right_bottom() - vec2(button_size.x + SPACE_12 + SPACE_8, SPACE_8),
             );
-            if text.is_positive() {
+            if text_rect.is_positive() {
                 ui.bounded_scope(
-                    egui::UiBuilder::new()
+                    UiBuilder::new()
                         .id_salt(("locked", url))
-                        .max_rect(text)
-                        .layout(egui::Layout::top_down(egui::Align::Min)),
-                    |ui| ui.add(Label::new(LOCKED_PDF).wrap()),
+                        .max_rect(text_rect)
+                        .layout(Layout::left_to_right(Align::Center)),
+                    |ui| {
+                        let (icon_rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(ICON_SMALL), egui::Sense::hover());
+                        crate::pdf_view::paint_lock(
+                            ui.painter(),
+                            icon_rect,
+                            palette.muted_foreground,
+                        );
+                        ui.add(
+                            Label::new(
+                                RichText::new(LOCKED_PDF)
+                                    .size(BODY_SIZE)
+                                    .color(palette.muted_foreground),
+                            )
+                            .wrap(),
+                        );
+                    },
                 );
             }
         } else {
-            self.paint_page(ui, url, rect);
+            self.paint_page(ui, url, rect, rounding);
         }
         let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
-        let button = Rect::from_min_size(rect.right_top() + vec2(-size.x - 8.0, 8.0), size);
+        let button_rect = Rect::from_min_size(
+            pos2(
+                rect.right() - button_size.x - SPACE_8,
+                if locked {
+                    rect.center().y - button_size.y * 0.5
+                } else {
+                    rect.top() + SPACE_8
+                },
+            ),
+            button_size,
+        );
+        let focus_key = Id::unique(("pdf-embed-open-focus", url));
+        let had_focus = ui
+            .ctx()
+            .data(|data| data.get_temp::<bool>(focus_key))
+            .unwrap_or(false);
+        let hovered = ui.rect_contains_pointer(rect);
+        let target_opacity = if locked || hovered || had_focus {
+            1.0
+        } else {
+            0.0
+        };
+        let opacity = if locked || crate::theme::prefers_reduced_motion(ui.ctx()) {
+            target_opacity
+        } else {
+            ui.ctx().animate_value_with_time(
+                Id::unique(("pdf-embed-open-alpha", url)),
+                target_opacity,
+                crate::theme::anim_time(ui.ctx(), 0.12),
+            )
+        };
         let response = ui
-            .push_id(url, |ui| ui.put(button, Button::new("Open in tab")))
+            .push_id(url, |ui| {
+                let mut button_ui = ui.new_child(UiBuilder::new().max_rect(button_rect));
+                button_ui.set_opacity(opacity);
+                if !locked && opacity > 0.01 {
+                    button_ui.painter().add(
+                        surface_shadow(dark)
+                            .as_shape(button_rect, crate::theme::control_sm_radius()),
+                    );
+                }
+                button_widget.show(&mut button_ui)
+            })
             .inner
             .accessible_name(format!("Open {name} in a tab"));
+        let has_focus = response.has_focus();
+        if has_focus != had_focus {
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(focus_key, has_focus));
+            ui.ctx().request_repaint();
+        }
         if response.clicked() {
             self.pdfs.opens.lock().unwrap().push((path, page));
             self.ctx.request_repaint();

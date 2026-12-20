@@ -64,6 +64,9 @@ pub const MARKS_FILE: &str = "orb-grants.json";
 /// How long this device trusts what it read of its identity before it
 /// reads the credential store again.
 const IDENTITY_TTL: Duration = Duration::from_secs(30);
+/// How long a failed credential store read is cached so background checks
+/// don't keep prompting after a denial.
+const IDENTITY_FAILURE_TTL: Duration = Duration::from_secs(300);
 
 /// A key that signs consent records for this device.
 pub trait RecordSigner: Send + Sync {
@@ -785,7 +788,7 @@ pub fn sign_for(
 pub(crate) struct Grants {
     app_data: PathBuf,
     secrets: crate::sync::Secrets,
-    identity: Mutex<Option<(Instant, Identity)>>,
+    identity: Mutex<Option<(Instant, Result<Identity, GrantError>)>>,
     marks: Mutex<Marks>,
 }
 
@@ -804,17 +807,37 @@ impl Grants {
     }
 
     /// This device's identity, read again once it's older than a few
-    /// seconds.
+    /// seconds (or longer after a failure, so denied keychain reads don't
+    /// prompt in a loop).
     pub(crate) fn identity(&self) -> Result<Identity, GrantError> {
         let mut cached = lock(&self.identity);
-        if let Some((read, identity)) = cached.as_ref()
+        if let Some((read, result)) = cached.as_ref() {
+            let ttl = if result.is_ok() {
+                IDENTITY_TTL
+            } else {
+                IDENTITY_FAILURE_TTL
+            };
+            if read.elapsed() < ttl {
+                return result.clone();
+            }
+        }
+        let result = identity(&self.app_data, &*self.secrets);
+        *cached = Some((Instant::now(), result.clone()));
+        result
+    }
+
+    /// This device's identity for an explicit user approval: reuse a recent
+    /// success, but retry immediately after an earlier failure.
+    fn fresh_identity(&self) -> Result<Identity, GrantError> {
+        let mut cached = lock(&self.identity);
+        if let Some((read, Ok(identity))) = cached.as_ref()
             && read.elapsed() < IDENTITY_TTL
         {
             return Ok(identity.clone());
         }
-        let identity = identity(&self.app_data, &*self.secrets)?;
-        *cached = Some((Instant::now(), identity.clone()));
-        Ok(identity)
+        let result = identity(&self.app_data, &*self.secrets);
+        *cached = Some((Instant::now(), result.clone()));
+        result
     }
 
     /// The names the workspace `engine` opens goes by in records: its sync
@@ -895,7 +918,7 @@ impl Grants {
     ) -> Result<(), GrantError> {
         let workspaces = self.workspaces(engine);
         let workspace = engine.manifest().id;
-        let identity = self.identity()?;
+        let identity = self.fresh_identity()?;
         let mut marks = lock(&self.marks);
         let mark = sign_for(
             engine,
@@ -1001,7 +1024,7 @@ impl Grants {
         subject: Subject,
         scope: Scope,
     ) -> Result<(), GrantError> {
-        let identity = self.identity()?;
+        let identity = self.fresh_identity()?;
         sign_call_approval(
             engine,
             &self.workspaces(engine)[0],
@@ -1334,5 +1357,46 @@ mod conformance {
                 case["name"]
             );
         }
+    }
+
+    #[test]
+    fn failed_identity_reads_are_cached_until_an_explicit_retry() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct Failing {
+            reads: AtomicUsize,
+        }
+
+        impl SyncCredentials for Failing {
+            fn read(&self, _reference: &str) -> local_core::Result<Zeroizing<String>> {
+                self.reads.fetch_add(1, Ordering::SeqCst);
+                Err(local_core::CoreError::new(
+                    "credential_store_failed",
+                    local_core::ErrorCategory::Credential,
+                    "denied",
+                    "read",
+                ))
+            }
+
+            fn write(&self, _reference: &str, _value: &str) -> local_core::Result<()> {
+                Err(local_core::CoreError::new(
+                    "credential_store_failed",
+                    local_core::ErrorCategory::Credential,
+                    "denied",
+                    "write",
+                ))
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let secrets = Arc::new(Failing {
+            reads: AtomicUsize::new(0),
+        });
+        let grants = Grants::new(dir.path(), secrets.clone());
+        assert!(grants.identity().is_err());
+        assert!(grants.identity().is_err());
+        assert_eq!(secrets.reads.load(Ordering::SeqCst), 1);
+        assert!(grants.fresh_identity().is_err());
+        assert_eq!(secrets.reads.load(Ordering::SeqCst), 2);
     }
 }

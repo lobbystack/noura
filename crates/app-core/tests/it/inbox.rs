@@ -598,3 +598,231 @@ fn a_plain_chat_s_run_is_no_broken_link() {
         )]
     );
 }
+
+#[test]
+fn recent_groups_bucket_notes_chronologically_with_previews_folders_and_gallery_cap() {
+    let ts = |rfc3339: &str| -> u64 {
+        let parsed: jiff::Timestamp = rfc3339.parse().unwrap();
+        u64::try_from(parsed.as_second()).unwrap()
+    };
+    let mut owned_files: Vec<(String, Vec<u8>)> = vec![
+        (
+            "Today.md".to_owned(),
+            b"# Today\n\n- **Plan** the `morning` walk\n".to_vec(),
+        ),
+        (
+            "Journal/Yesterday.md".to_owned(),
+            support::note("01k00000000000000000000011", "Wrapped up **sprint**."),
+        ),
+        (
+            "Work/Q4/Week.md".to_owned(),
+            b"---\ntags: [work]\n---\n\n> Weekly review notes.\n".to_vec(),
+        ),
+        ("Month.md".to_owned(), b"Thirty day check-in.\n".to_vec()),
+        (
+            "Archive/Autumn.md".to_owned(),
+            b"October thoughts.\n".to_vec(),
+        ),
+        ("Archive/Old.md".to_owned(), b"From last year.\n".to_vec()),
+    ];
+    // Add 60 extra older notes so total exceeds GALLERY_NOTES (60).
+    for idx in 0..60 {
+        owned_files.push((
+            format!("Backlog/Note {idx:02}.md"),
+            b"Backlog item.\n".to_vec(),
+        ));
+    }
+    let refs: Vec<(&str, &[u8])> = owned_files
+        .iter()
+        .map(|(path, bytes)| (path.as_str(), bytes.as_slice()))
+        .collect();
+    let fixture = Fixture::new(&refs);
+
+    let timed = [
+        ("Today.md", "2026-12-18T14:32:00Z"),
+        ("Journal/Yesterday.md", "2026-12-17T09:00:00Z"),
+        ("Work/Q4/Week.md", "2026-12-14T11:00:00Z"),
+        ("Month.md", "2026-12-01T11:00:00Z"),
+        ("Archive/Autumn.md", "2026-10-12T11:00:00Z"),
+        ("Archive/Old.md", "2025-08-03T11:00:00Z"),
+    ];
+    for (path, instant) in timed {
+        touch(&fixture, path, ts(instant));
+    }
+    let base_backlog = ts("2024-01-01T00:00:00Z");
+    for idx in 0..60 {
+        touch(
+            &fixture,
+            &format!("Backlog/Note {idx:02}.md"),
+            base_backlog + idx as u64 * 60,
+        );
+    }
+
+    let system = support::FakeSystem::new();
+    system.set_clock("2026-12-18T18:00:00Z", "UTC");
+    let app = fixture.app_with(system);
+    let inbox = app.inbox(&app.plugin_frame());
+
+    // Inbox::recent keeps the 5-item cap while recent_groups caps at GALLERY_NOTES (60).
+    assert_eq!(inbox.recent.len(), app_core::RECENT_NOTES);
+    let total_grouped: usize = inbox
+        .recent_groups
+        .iter()
+        .map(|group| group.notes.len())
+        .sum();
+    assert_eq!(total_grouped, app_core::GALLERY_NOTES);
+
+    let headings: Vec<&str> = inbox
+        .recent_groups
+        .iter()
+        .map(|group| group.label.as_str())
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            "Today",
+            "Yesterday",
+            "Previous 7 Days",
+            "Previous 30 Days",
+            "October",
+            "2025",
+            "2024",
+        ]
+    );
+    assert_eq!(inbox.recent_groups[0].notes[0].date_label, "14:32");
+    assert_eq!(inbox.recent_groups[0].notes[0].folder, None);
+    assert_eq!(
+        inbox.recent_groups[0].notes[0].preview,
+        "Plan the morning walk"
+    );
+    assert_eq!(inbox.recent_groups[1].notes[0].date_label, "Yesterday");
+    assert_eq!(
+        inbox.recent_groups[1].notes[0].folder.as_deref(),
+        Some("Journal")
+    );
+    assert_eq!(
+        inbox.recent_groups[1].notes[0].preview,
+        "Wrapped up sprint."
+    );
+    assert_eq!(
+        inbox.recent_groups[2].notes[0].folder.as_deref(),
+        Some("Q4")
+    );
+    assert_eq!(
+        inbox.recent_groups[2].notes[0].preview,
+        "Weekly review notes."
+    );
+}
+
+#[test]
+fn recent_groups_include_all_ordinary_files_while_recent_stays_markdown_notes() {
+    let task =
+        b"---\nid: task_01k00000000000000000000002\ntype: task\nstatus: todo\n---\n\nShip.\n";
+    let fixture = Fixture::new(&[
+        ("Notes/Plan.md", b"# Plan\n\nBody text.\n"),
+        ("Docs/Report.PDF", b"%PDF-1.7\n"),
+        ("Docs/Proposal.docx", b"PK\x03\x04docx"),
+        ("Slides/Deck.pptx", b"PK\x03\x04pptx"),
+        ("Data/Budget.xlsx", b"PK\x03\x04xlsx"),
+        ("Images/Cover.png", b"\x89PNG\r\n"),
+        ("Scripts/notes.txt", b"plain text\n"),
+        ("Tasks/Ship.md", task),
+    ]);
+    let order = [
+        "Notes/Plan.md",
+        "Docs/Report.PDF",
+        "Docs/Proposal.docx",
+        "Slides/Deck.pptx",
+        "Data/Budget.xlsx",
+        "Images/Cover.png",
+        "Scripts/notes.txt",
+        "Tasks/Ship.md",
+    ];
+    for (idx, path) in order.iter().enumerate() {
+        touch(&fixture, path, 1_800_000_000 + idx as u64 * 60);
+    }
+
+    let system = support::FakeSystem::new();
+    system.set_clock("2027-01-15T12:00:00Z", "UTC");
+    let app = fixture.app_with(system);
+    let inbox = app.inbox(&app.plugin_frame());
+
+    // Search/Palette recent list stays Markdown-notes-only.
+    let recent_paths: Vec<&str> = inbox
+        .recent
+        .iter()
+        .map(|item| item.relative_path.as_str())
+        .collect();
+    assert_eq!(recent_paths, ["Notes/Plan.md"]);
+
+    // Files gallery includes all ordinary files + Markdown notes, newest first,
+    // excluding managed non-note objects like tasks.
+    let gallery: Vec<(&str, &str, app_core::FileKind, Option<&str>, &str)> = inbox
+        .recent_groups
+        .iter()
+        .flat_map(|group| &group.notes)
+        .map(|item| {
+            (
+                item.relative_path.as_str(),
+                item.title.as_str(),
+                item.file_kind,
+                item.extension.as_deref(),
+                item.preview.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        gallery,
+        [
+            (
+                "Scripts/notes.txt",
+                "notes.txt",
+                app_core::FileKind::Other,
+                Some(".txt"),
+                "",
+            ),
+            (
+                "Images/Cover.png",
+                "Cover.png",
+                app_core::FileKind::Image,
+                Some(".png"),
+                "",
+            ),
+            (
+                "Data/Budget.xlsx",
+                "Budget.xlsx",
+                app_core::FileKind::Spreadsheet,
+                Some(".xlsx"),
+                "",
+            ),
+            (
+                "Slides/Deck.pptx",
+                "Deck.pptx",
+                app_core::FileKind::Presentation,
+                Some(".pptx"),
+                "",
+            ),
+            (
+                "Docs/Proposal.docx",
+                "Proposal.docx",
+                app_core::FileKind::Document,
+                Some(".docx"),
+                "",
+            ),
+            (
+                "Docs/Report.PDF",
+                "Report.PDF",
+                app_core::FileKind::Pdf,
+                Some(".pdf"),
+                "",
+            ),
+            (
+                "Notes/Plan.md",
+                "Plan",
+                app_core::FileKind::Markdown,
+                Some(".md"),
+                "Body text.",
+            ),
+        ]
+    );
+}

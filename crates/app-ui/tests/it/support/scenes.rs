@@ -245,6 +245,8 @@ impl Stage {
             system.set_now(now);
         }
         let mut app = App::launch_with(self.app_data.path(), system);
+        app.set_web_client(Arc::new(app_core::web_client::OfflineWebClient));
+        app.set_ai_suggestions_auto(false);
         for change in self.launch {
             change(&mut app);
         }
@@ -474,7 +476,7 @@ pub fn website(how: Draw, stage: Stage, answers: Answers) -> Option<Scene> {
     set_up_provider(stage.app_data());
     let stage = stage.on_launch(move |app| {
         app.set_ai_client(Arc::new(answers));
-        let probe = FakeProbe(Ok("noura 0.5.0".into()));
+        let probe = FakeProbe(Ok("noura 0.6.0".into()));
         app.set_mcp_server(Ok(MAC_PROGRAM.into()), Arc::new(probe));
     });
     Some(stage.draw(how))

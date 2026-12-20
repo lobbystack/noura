@@ -156,7 +156,7 @@ fn a_remote_image_waits_for_load_image_and_offers_a_retry_when_it_fails() {
 
     step_until(&mut harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Button, "Couldn\u{2019}t load image. Try again")
+            .query_by_role_and_label(Role::Button, "Retry image")
             .is_some()
     });
     assert_eq!(

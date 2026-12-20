@@ -31,11 +31,121 @@ pub const UPGRADE_COOKIE: &str = "noura_upgrade";
 /// The largest webhook body the server reads.
 const MAX_WEBHOOK_BODY: usize = 1024 * 1024;
 
+struct Tier {
+    yearly_plan: &'static str,
+    monthly_plan: &'static str,
+    name_en: &'static str,
+    name_fr: &'static str,
+    featured: bool,
+    badge_en: &'static str,
+    badge_fr: &'static str,
+    yearly_price_en: &'static str,
+    yearly_price_fr: &'static str,
+    yearly_cadence_en: &'static str,
+    yearly_cadence_fr: &'static str,
+    monthly_price_en: &'static str,
+    monthly_price_fr: &'static str,
+    monthly_cadence_en: &'static str,
+    monthly_cadence_fr: &'static str,
+    features_en: &'static [&'static str],
+    features_fr: &'static [&'static str],
+}
+
 /// The tiers the account page offers, each by its yearly and monthly plan.
-const TIERS: &[(&str, &str, &str)] = &[
-    ("standard_year", "standard_month", "Standard"),
-    ("plus_year", "plus_month", "Plus"),
-    ("plus_100gb_year", "plus_100gb_month", "Plus 100 GB"),
+const TIERS: &[Tier] = &[
+    Tier {
+        yearly_plan: "standard_year",
+        monthly_plan: "standard_month",
+        name_en: "Standard",
+        name_fr: "Standard",
+        featured: false,
+        badge_en: "",
+        badge_fr: "",
+        yearly_price_en: "$4",
+        yearly_price_fr: "4 $",
+        yearly_cadence_en: "per month, billed yearly ($48/yr)",
+        yearly_cadence_fr: "par mois, facturé 48 $ par année",
+        monthly_price_en: "$5",
+        monthly_price_fr: "5 $",
+        monthly_cadence_en: "per month, billed monthly",
+        monthly_cadence_fr: "par mois, facturé mensuellement",
+        features_en: &[
+            "1 synced workspace",
+            "1 GB storage",
+            "5 MB max file size",
+            "Up to 20 members per workspace",
+            "Unlimited devices & E2EE",
+        ],
+        features_fr: &[
+            "1 espace de travail synchronisé",
+            "1 Go de stockage",
+            "Fichiers jusqu\u{2019}à 5 Mo",
+            "Jusqu\u{2019}à 20 membres par espace",
+            "Appareils illimités et chiffrement E2E",
+        ],
+    },
+    Tier {
+        yearly_plan: "plus_year",
+        monthly_plan: "plus_month",
+        name_en: "Plus",
+        name_fr: "Plus",
+        featured: true,
+        badge_en: "Popular",
+        badge_fr: "Populaire",
+        yearly_price_en: "$8",
+        yearly_price_fr: "8 $",
+        yearly_cadence_en: "per month, billed yearly ($96/yr)",
+        yearly_cadence_fr: "par mois, facturé 96 $ par année",
+        monthly_price_en: "$10",
+        monthly_price_fr: "10 $",
+        monthly_cadence_en: "per month, billed monthly",
+        monthly_cadence_fr: "par mois, facturé mensuellement",
+        features_en: &[
+            "10 synced workspaces",
+            "10 GB storage",
+            "200 MB max file size",
+            "Up to 20 members per workspace",
+            "Unlimited devices & E2EE",
+        ],
+        features_fr: &[
+            "10 espaces de travail synchronisés",
+            "10 Go de stockage",
+            "Fichiers jusqu\u{2019}à 200 Mo",
+            "Jusqu\u{2019}à 20 membres par espace",
+            "Appareils illimités et chiffrement E2E",
+        ],
+    },
+    Tier {
+        yearly_plan: "plus_100gb_year",
+        monthly_plan: "plus_100gb_month",
+        name_en: "Plus 100 GB",
+        name_fr: "Plus 100 Go",
+        featured: false,
+        badge_en: "",
+        badge_fr: "",
+        yearly_price_en: "$16",
+        yearly_price_fr: "16 $",
+        yearly_cadence_en: "per month, billed yearly ($192/yr)",
+        yearly_cadence_fr: "par mois, facturé 192 $ par année",
+        monthly_price_en: "$20",
+        monthly_price_fr: "20 $",
+        monthly_cadence_en: "per month, billed monthly",
+        monthly_cadence_fr: "par mois, facturé mensuellement",
+        features_en: &[
+            "10 synced workspaces",
+            "100 GB storage",
+            "200 MB max file size",
+            "Up to 20 members per workspace",
+            "Unlimited devices & E2EE",
+        ],
+        features_fr: &[
+            "10 espaces de travail synchronisés",
+            "100 Go de stockage",
+            "Fichiers jusqu\u{2019}à 200 Mo",
+            "Jusqu\u{2019}à 20 membres par espace",
+            "Appareils illimités et chiffrement E2E",
+        ],
+    },
 ];
 
 /// A plan's name on the account pages and in mail.
@@ -83,6 +193,21 @@ pub fn size(bytes: u64, lang: Lang) -> String {
     }
 }
 
+/// One upgrade tier card shown under Plan & billing.
+pub struct Offer {
+    pub name: String,
+    pub featured: bool,
+    pub badge: &'static str,
+    pub yearly_plan: Option<&'static str>,
+    pub yearly_price: &'static str,
+    pub yearly_cadence: &'static str,
+    pub monthly_plan: Option<&'static str>,
+    pub monthly_price: &'static str,
+    pub monthly_cadence: &'static str,
+    pub features: Vec<&'static str>,
+    pub button_label: String,
+}
+
 /// The plan section's content for an account's report.
 pub struct Section {
     pub plan_id: String,
@@ -90,7 +215,7 @@ pub struct Section {
     pub usage: String,
     pub notice: String,
     pub over_plan: String,
-    pub offers: Vec<(&'static str, String)>,
+    pub offers: Vec<Offer>,
     pub manage: bool,
     pub cancel: bool,
     pub withdraw: bool,
@@ -145,21 +270,36 @@ pub fn section(
     } else {
         TIERS
             .iter()
-            .filter_map(|(year, month, name)| {
-                [*year, *month]
-                    .into_iter()
-                    .find(|plan| provider.sells(plan))
-                    .map(|plan| {
-                        let name = match lang {
-                            Lang::En => (*name).to_owned(),
-                            Lang::Fr => name.replace("GB", "Go"),
-                        };
-                        let label = match lang {
-                            Lang::En => format!("Upgrade to {name}"),
-                            Lang::Fr => format!("Passer à {name}"),
-                        };
-                        (plan, label)
-                    })
+            .filter_map(|tier| {
+                let yearly_plan = provider.sells(tier.yearly_plan).then_some(tier.yearly_plan);
+                let monthly_plan = provider
+                    .sells(tier.monthly_plan)
+                    .then_some(tier.monthly_plan);
+                if yearly_plan.is_none() && monthly_plan.is_none() {
+                    return None;
+                }
+                let name = lang.pick(tier.name_en, tier.name_fr).to_owned();
+                let button_label = match lang {
+                    Lang::En => format!("Upgrade to {name}"),
+                    Lang::Fr => format!("Passer à {name}"),
+                };
+                let features = match lang {
+                    Lang::En => tier.features_en.to_vec(),
+                    Lang::Fr => tier.features_fr.to_vec(),
+                };
+                Some(Offer {
+                    name,
+                    featured: tier.featured,
+                    badge: lang.pick(tier.badge_en, tier.badge_fr),
+                    yearly_plan,
+                    yearly_price: lang.pick(tier.yearly_price_en, tier.yearly_price_fr),
+                    yearly_cadence: lang.pick(tier.yearly_cadence_en, tier.yearly_cadence_fr),
+                    monthly_plan,
+                    monthly_price: lang.pick(tier.monthly_price_en, tier.monthly_price_fr),
+                    monthly_cadence: lang.pick(tier.monthly_cadence_en, tier.monthly_cadence_fr),
+                    features,
+                    button_label,
+                })
             })
             .collect()
     };
@@ -258,8 +398,8 @@ pub fn resume_upgrade(accounts: &Accounts, plan: &str) -> Response {
 }
 
 /// `GET /account/upgrade?plan={plan}`: signs the visitor in first, then
-/// shows the plan's prices and renewal terms and asks for consent (§26,
-/// Consent); an account that already pays goes to the portal instead.
+/// sends them to the provider's checkout; an account that already pays goes
+/// to the portal instead (§26, Billing).
 pub async fn upgrade<B: Backend>(
     State(state): State<AppState<B>>,
     headers: HeaderMap,
@@ -301,7 +441,7 @@ pub async fn upgrade<B: Backend>(
     };
     match state.store.account_plan(account).await {
         Ok(Some(row)) if row.state.grants() => redirect("/account/billing"),
-        Ok(_) => consent_page(accounts, provider, &plan, lang, "").await,
+        Ok(_) => start_checkout(&state, &headers, provider, account, &plan, lang).await,
         Err(error) => failure(error),
     }
 }
@@ -313,139 +453,22 @@ fn upgrade_heading(plan: &str, lang: Lang) -> String {
     }
 }
 
-/// The consent page for `plan`, with `error` above the form when not
-/// empty.
-async fn consent_page(
-    accounts: &Accounts,
+/// Sends `account` to the provider's checkout for `plan`.
+async fn start_checkout<B: Backend>(
+    state: &AppState<B>,
+    headers: &HeaderMap,
     provider: &dyn BillingProvider,
+    account: Id,
     plan: &str,
     lang: Lang,
-    error: &str,
 ) -> Response {
-    let mut prices = Vec::new();
-    for offered in crate::billing::offered(provider, plan) {
-        let Ok(Some(price)) = provider.price(&offered).await else {
-            continue;
-        };
-        let amount = terms::money(price.amount, &price.currency, lang);
-        let line = match (price.interval.as_str(), lang) {
-            ("year", Lang::En) => {
-                format!("{}: {amount} a year, plus tax", plan_name(&offered, lang))
-            }
-            ("year", Lang::Fr) => {
-                format!(
-                    "{} : {amount} par année, plus taxes",
-                    plan_name(&offered, lang)
-                )
-            }
-            (_, Lang::En) => format!("{}: {amount} a month, plus tax", plan_name(&offered, lang)),
-            (_, Lang::Fr) => {
-                format!(
-                    "{} : {amount} par mois, plus taxes",
-                    plan_name(&offered, lang)
-                )
-            }
-        };
-        prices.push(line);
-    }
-    let email = accounts
-        .merchant()
-        .map(|m| m.email.as_str())
-        .unwrap_or_default();
-    let renewal = match lang {
-        Lang::En => format!(
-            "Your plan renews automatically at the price in effect until you cancel. You can cancel at any time from your account page or by emailing {email}."
-        ),
-        Lang::Fr => format!(
-            "Votre forfait se renouvelle automatiquement au prix en vigueur jusqu\u{2019}à ce que vous le résiliiez. Vous pouvez le résilier en tout temps depuis la page de votre compte ou en écrivant à {email}."
-        ),
-    };
-    let status = if error.is_empty() {
-        StatusCode::OK
-    } else {
-        StatusCode::BAD_REQUEST
-    };
-    html(
-        status,
-        &pages::Consent {
-            lang: lang.code(),
-            plan,
-            heading: &upgrade_heading(plan, lang),
-            prices: &prices,
-            renewal: &renewal,
-            error,
-            renewal_box: lang.pick(
-                "I agree that my plan renews automatically until I cancel.",
-                "J\u{2019}accepte que mon forfait se renouvelle automatiquement jusqu\u{2019}à ce que je le résilie.",
-            ),
-            immediate_box: lang.pick(
-                "I ask Noura to start my sync subscription right away, during the 14-day withdrawal period. I understand that if I withdraw within 14 days, I get a full refund.",
-                "Je demande à Noura de commencer mon abonnement de synchronisation immédiatement, pendant le délai de rétractation de 14 jours. Je comprends que si je me rétracte dans les 14 jours, je serai remboursé en entier.",
-            ),
-            button: lang.pick("Continue to checkout", "Continuer vers le paiement"),
-            switch_to: lang.other().code(),
-            switch_label: lang.switch_label(),
-        },
-    )
-}
-
-/// `POST /account/upgrade`: records the account's consent to the plan's
-/// renewal and immediate start, then sends it to the provider's checkout
-/// for the plan (§26, Consent).
-pub async fn checkout<B: Backend>(
-    State(state): State<AppState<B>>,
-    headers: HeaderMap,
-    body: Body,
-) -> Response {
-    let accounts = &state.accounts;
-    let lang = negotiate(&headers);
-    let Some(provider) = accounts.billing() else {
-        return not_sold(lang);
-    };
-    if !same_origin(accounts, &headers) {
-        return cross_origin();
-    }
-    let account = match signed_in(&state.store, &headers).await {
-        Ok(Some((account, _))) => account,
-        Ok(None) => return redirect("/account/sign-in"),
-        Err(error) => return failure(error),
-    };
-    let Some(form) = read_body(body).await else {
-        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
-    };
-    let Some(plan) = field(&form, "plan").filter(|plan| provider.sells(plan)) else {
-        return not_sold(lang);
-    };
-    let checked = |name| field(&form, name).as_deref() == Some("yes");
-    if !(checked("renewal") && checked("immediate")) {
-        let error = lang.pick(
-            "Check both boxes to continue.",
-            "Cochez les deux cases pour continuer.",
-        );
-        return consent_page(accounts, provider, &plan, lang, error).await;
-    }
-    match state.store.account_plan(account).await {
-        Ok(Some(row)) if row.state.grants() => return redirect("/account/billing"),
-        Ok(_) => {}
-        Err(error) => return failure(error),
-    }
-    let consent = sync_store::ConsentRow {
-        accepted_at: state.store.clock().now(),
-        plan: plan.clone(),
-        version: terms::CONSENT_VERSION.to_owned(),
-        immediate: true,
-        renewal: true,
-    };
-    if let Err(error) = state.store.record_consent(account, consent).await {
-        return failure(error);
-    }
     let email = match state.store.account_email(account).await {
         Ok(email) => email,
         Err(error) => return failure(error),
     };
-    let offered = crate::billing::offered(provider, &plan);
+    let offered = crate::billing::offered(provider, plan);
     let plans: Vec<&str> = offered.iter().map(String::as_str).collect();
-    let back = format!("{}/account", accounts.origin.as_str());
+    let back = format!("{}/account", state.accounts.origin.as_str());
     let locale = crate::billing::checkout_locale(
         headers
             .get(ACCEPT_LANGUAGE)
@@ -471,6 +494,40 @@ pub async fn checkout<B: Backend>(
             error,
         ),
     }
+}
+
+/// `POST /account/upgrade`: sends the signed-in account to the provider's
+/// checkout for that plan ID (§26, Billing).
+pub async fn checkout<B: Backend>(
+    State(state): State<AppState<B>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    let accounts = &state.accounts;
+    let lang = negotiate(&headers);
+    let Some(provider) = accounts.billing() else {
+        return not_sold(lang);
+    };
+    if !same_origin(accounts, &headers) {
+        return cross_origin();
+    }
+    let account = match signed_in(&state.store, &headers).await {
+        Ok(Some((account, _))) => account,
+        Ok(None) => return redirect("/account/sign-in"),
+        Err(error) => return failure(error),
+    };
+    let Some(form) = read_body(body).await else {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    };
+    let Some(plan) = field(&form, "plan").filter(|plan| provider.sells(plan)) else {
+        return not_sold(lang);
+    };
+    match state.store.account_plan(account).await {
+        Ok(Some(row)) if row.state.grants() => return redirect("/account/billing"),
+        Ok(_) => {}
+        Err(error) => return failure(error),
+    }
+    start_checkout(&state, &headers, provider, account, &plan, lang).await
 }
 
 /// `GET /account/billing`: sends the signed-in account to the provider's

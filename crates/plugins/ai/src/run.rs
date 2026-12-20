@@ -39,7 +39,6 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
         .cloned()
         .unwrap_or_else(look::default_orb);
     // Keep the Orb and thread handy for the pill, reply and Continue.
-    state.home = false;
     if orb.id == look::DEFAULT_ORB {
         state.orb = None;
         state.chat = Some(shown.row.thread.clone());
@@ -217,7 +216,6 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         Event::Pressed(node) if node == page::PILL => {
             state.run = None;
             state.panel = true;
-            state.home = false;
             state.notice = None;
             state.panel_notice = None;
         }
@@ -297,9 +295,7 @@ pub(crate) fn handle(state: &mut State, event: Event) {
             }
         }
         other => {
-            if !crate::sidebar::handle(state, &other) {
-                crate::home::handle(state, &other);
-            }
+            crate::sidebar::handle(state, &other);
         }
     }
 }

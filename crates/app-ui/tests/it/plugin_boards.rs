@@ -119,11 +119,11 @@ fn a_cards_menu_opens_from_the_keyboard_and_moves_the_card_to_another_column() {
 
     let menu = harness.get_by_label("Move Write report");
     assert_eq!(
-        labels(menu.get_all_by_role(Role::Button)),
+        labels(menu.get_all_by_role(Role::MenuItem)),
         ["To do", "Doing", "Done"]
     );
     assert!(
-        menu.get_by_role_and_label(Role::Button, "To do")
+        menu.get_by_role_and_label(Role::MenuItem, "To do")
             .accesskit_node()
             .is_disabled()
     );

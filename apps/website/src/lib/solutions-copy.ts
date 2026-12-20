@@ -6,11 +6,11 @@ import type { Component } from 'svelte';
 import type { PartName } from '$lib/components/AppPart.svelte';
 import type { Locale } from '$lib/i18n';
 
-import BookOpenIcon from '@lucide/svelte/icons/book-open';
-import BriefcaseIcon from '@lucide/svelte/icons/briefcase';
-import CodeIcon from '@lucide/svelte/icons/code';
-import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
-import TerminalIcon from '@lucide/svelte/icons/terminal';
+import BookOpenIcon from '$lib/components/icons/book-open.svelte';
+import BriefcaseIcon from '$lib/components/icons/briefcase.svelte';
+import CodeIcon from '$lib/components/icons/code.svelte';
+import StickyNoteIcon from '$lib/components/icons/sticky-note.svelte';
+import TerminalIcon from '$lib/components/icons/terminal.svelte';
 
 export type AudienceId =
 	'students' | 'small-business' | 'solo' | 'developers' | 'linux';
@@ -97,11 +97,11 @@ export interface SolutionsCopy {
 const en: SolutionsCopy = {
 	title: 'Workspace Solutions for Students, Teams & Builders · Noura',
 	description:
-		'See how students, small businesses, solo researchers, and developers configure Noura with plain Markdown files, modular plugins, and end-to-end encrypted sync.',
+		'The open brain and extensible Markdown workspace for your personal life or company. Everything beyond files and the editor is a plugin, ready for humans and AI.',
 	eyebrow: 'Solutions',
 	heading: ['One simple core.', 'Shaped for each workspace.'],
 	intro:
-		'Replace separate notes, to-do, calendar, project board, and transcription apps with one folder on your computer. Toggle built-in plugins per workspace and keep everything in plain Markdown.',
+		'Run your personal second brain or your entire company from one open, MIT-licensed folder of plain Markdown files. Everything beyond files and the Markdown editor is a plugin. Start with built-in Tasks, Projects, Calendar, AI, Dictation, and Transcription, then extend the same folder with new plugins as your needs grow.',
 	primaryCta: 'Download Noura',
 	secondaryCta: 'Explore product features',
 	students: {
@@ -139,24 +139,24 @@ const en: SolutionsCopy = {
 		id: 'small-business',
 		badge: 'Up to 20 members · From $4/mo',
 		kicker: 'Small businesses & teams',
-		heading: ['Notes, boards, and encrypted sync', 'without per-tool bloat.'],
-		lead: 'Small teams lose hours bouncing between a wiki, a task tracker, and meeting transcripts. Put client briefs, project boards, and schedules in one desktop workspace, synced end-to-end for up to 20 people from $4 a month per person billed yearly.',
+		heading: ['Your open company brain', 'in one Markdown workspace.'],
+		lead: 'Closed apps scatter company knowledge across separate wikis, task trackers, and transcripts. Keep your entire company brain in one open Markdown workspace where humans and AI share the same folder. Sync end-to-end for up to 20 people from $4 a month per person billed yearly, or self-host the MIT server.',
 		cards: [
 			{
-				title: 'Meeting notes tied to project boards',
-				body: 'Write notes during client calls, turn open questions into assigned tasks, and track stages on project boards in the same folder.',
+				title: 'AI that updates your company folder',
+				body: 'Because docs, meeting notes, tasks, and projects are plain Markdown in one folder, your approved AI can create and assign tasks, write documentation, update projects, and save team context to remember.',
 			},
 			{
-				title: 'Zero-knowledge sync for client files',
-				body: 'Each computer encrypts files before upload. The sync server stores only encrypted data, so hosting servers cannot read client files.',
+				title: 'One app that grows with your team',
+				body: 'Start with built-in Tasks, Projects, Calendar, AI, and Transcription. Because everything beyond files and the editor is a plugin, you can add Pomodoro timers, team chat, calls, or custom internal tools in the same Markdown folder.',
 			},
 			{
-				title: 'Weekday routines with Orbs',
-				body: 'Define an Orb in a file to review overdue tasks every weekday morning or summarize meeting transcripts using the AI provider your company approves.',
+				title: 'Weekday routines and custom tools with Orbs',
+				body: 'Define an Orb in a file to flag overdue tasks every weekday morning, summarize meeting transcripts, or help build a new plugin for your workspace using your company’s approved AI provider.',
 			},
 			{
-				title: 'Hosted plans or MIT self-hosting',
-				body: 'Pick Standard ($4/mo yearly, 1 GB, 20 members), Plus ($8/mo yearly, 10 workspaces, 10 to 100 GB), or deploy the MIT sync server in-house.',
+				title: 'Encrypted sync or MIT self-hosting',
+				body: 'Each device encrypts client files before upload, so sync servers never read them. Pick Standard ($4/mo yearly, 1 GB, 20 members), Plus ($8/mo yearly, 10 workspaces, 10 to 100 GB), or host the MIT server in-house.',
 			},
 		],
 		setupNote:
@@ -168,19 +168,19 @@ const en: SolutionsCopy = {
 		alt: 'Project tasks grouped by due date in Noura alongside task details',
 	},
 	moreLead: [
-		'Built for solo craft and developer workflows too.',
-		'Same plain-file foundation, tuned to deeper research or code.',
+		'Built for solo work and developers too.',
+		'Same plain-file foundation, built for a personal second brain or code.',
 	],
 	secondary: [
 		{
 			id: 'solo',
 			kicker: 'Solo makers & researchers',
-			title: 'A personal archive readable ten years from now',
-			lead: 'Keep reference PDFs, long-form drafts, and daily schedules in one folder you can back up with Time Machine, rsync, or Git. Dictate offline with on-device speech models and connect Ollama or your own API key.',
+			title: 'An open personal second brain in plain Markdown',
+			lead: 'Keep notes, tasks, reference PDFs, and daily plans in one open folder you can back up with Time Machine, rsync, or Git. Work directly with your chosen AI or local Ollama model on the same plain Markdown files so your personal second brain stays organized and stays yours.',
 			points: [
-				'Dictate into Noura or paste transcribed speech into other desktop apps.',
-				'Search across every note, PDF filename, and task offline in milliseconds.',
-				'Sync across your own computers with Free or Standard sync, or stay offline.',
+				'Ask AI to create tasks, write summaries, and save things you want it to remember as plain Markdown files.',
+				'Dictate offline with on-device speech models into Noura or other apps, and search notes, PDFs, and tasks offline.',
+				'Extend your folder with custom plugins or Orbs, and sync across your own computers with Free or Standard sync or stay offline.',
 			],
 			chips: ['Dictation', 'PDF tabs', 'Ollama', 'Offline'],
 			part: 'calendar-day',
@@ -432,11 +432,11 @@ const en: SolutionsCopy = {
 const fr: SolutionsCopy = {
 	title: 'Solutions pour étudiants, PME et développeurs · Noura',
 	description:
-		'Voyez comment étudiants, petites équipes, chercheurs et développeurs configurent Noura avec fichiers Markdown, extensions et synchro chiffrée.',
+		'Le cerveau ouvert en Markdown pour votre vie personnelle ou votre entreprise. Tout au-delà des fichiers et de l’éditeur est une extension, conçue pour humains et IA.',
 	eyebrow: 'Solutions',
 	heading: ['Un même cœur simple.', 'Adapté à chaque espace.'],
 	intro:
-		'Remplacez vos applications séparées de notes, tâches, calendrier, tableaux et transcription par un seul dossier sur votre ordinateur. Activez les extensions espace par espace et gardez tout en Markdown.',
+		'Pilotez votre second cerveau personnel ou toute votre entreprise depuis un dossier ouvert de fichiers Markdown, sous licence MIT. Tout ce qui va au-delà des fichiers et de l’éditeur Markdown est une extension. Commencez avec Tâches, Projets, Calendrier, IA, Dictée et Transcription, puis étendez le même dossier avec de nouvelles extensions au fil de vos besoins.',
 	primaryCta: 'Télécharger Noura',
 	secondaryCta: 'Voir les fonctionnalités',
 	students: {
@@ -476,26 +476,26 @@ const fr: SolutionsCopy = {
 		badge: 'Jusqu’à 20 membres · Dès 4\u00a0$ US/mois',
 		kicker: 'Petites entreprises et équipes',
 		heading: [
-			'Notes, tableaux et synchro chiffrée',
-			'sans multiplier les abonnements.',
+			'Un cerveau d’entreprise ouvert',
+			'dans un seul espace Markdown.',
 		],
-		lead: 'Les petites équipes perdent des heures entre un wiki, un gestionnaire de tâches et des comptes rendus épars. Réunissez dossiers clients, tableaux de projet et horaires dans un seul espace synchronisé de bout en bout jusqu’à 20 personnes, dès 4\u00a0$ US par mois par personne (facturation annuelle).',
+		lead: 'Les outils fermés dispersent les connaissances de l’entreprise entre wikis, gestionnaires de tâches et comptes rendus. Réunissez le cerveau de votre entreprise dans un espace Markdown ouvert où humains et IA partagent le même dossier. Synchronisez de bout en bout jusqu’à 20 personnes dès 4\u00a0$ US par mois par personne (facturation annuelle), ou auto-hébergez le serveur MIT.',
 		cards: [
 			{
-				title: 'Comptes rendus reliés aux tableaux de projet',
-				body: 'Prenez des notes pendant les appels clients, convertissez les points ouverts en tâches assignées et suivez les étapes dans le même dossier.',
+				title: 'Une IA qui met à jour votre dossier d’entreprise',
+				body: 'Comme vos notes de réunion, documents, tâches et projets sont en Markdown dans un seul dossier, votre IA approuvée peut créer et assigner des tâches, rédiger de la documentation, mettre à jour les projets et enregistrer le contexte d’équipe à retenir.',
 			},
 			{
-				title: 'Synchro à connaissance nulle pour vos clients',
-				body: 'Chaque ordinateur chiffre les fichiers avant l’envoi. Le serveur ne conserve que des données chiffrées et ne peut lire aucun dossier client.',
+				title: 'Une seule application qui grandit avec l’équipe',
+				body: 'Démarrez avec Tâches, Projets, Calendrier, IA et Transcription. Comme tout ce qui dépasse les fichiers et l’éditeur fonctionne par extension, ajoutez des minuteurs Pomodoro, un clavardage d’équipe, des appels ou des outils internes dans le même dossier Markdown.',
 			},
 			{
-				title: 'Routines de semaine avec les Orbs',
-				body: 'Définissez un Orb dans un fichier pour relever les retards chaque matin de semaine ou résumer un appel avec le fournisseur d’IA retenu par votre entreprise.',
+				title: 'Routines et extensions maison avec les Orbs',
+				body: 'Définissez un Orb dans un fichier pour relever les tâches en retard chaque matin de semaine, résumer les transcriptions de réunion ou aider à bâtir une nouvelle extension avec le fournisseur d’IA retenu par votre entreprise.',
 			},
 			{
-				title: 'Forfaits hébergés ou auto-hébergement MIT',
-				body: 'Choisissez Standard (4\u00a0$ US/mois annuel, 1\u00a0Go, 20 membres), Plus (8\u00a0$ US/mois annuel, 10 espaces, 10 à 100\u00a0Go) ou déployez le serveur MIT à l’interne.',
+				title: 'Synchro chiffrée ou auto-hébergement MIT',
+				body: 'Chaque appareil chiffre les fichiers clients avant l’envoi, de sorte que les serveurs ne les lisent jamais. Choisissez Standard (4\u00a0$ US/mois annuel, 1\u00a0Go, 20 membres), Plus (8\u00a0$ US/mois annuel, 10 espaces, 10 à 100\u00a0Go) ou hébergez le serveur MIT à l’interne.',
 			},
 		],
 		setupNote:
@@ -507,19 +507,19 @@ const fr: SolutionsCopy = {
 		alt: 'Tâches de projet groupées par date d’échéance dans Noura avec panneau de détail',
 	},
 	moreLead: [
-		'Conçu aussi pour la recherche autonome et les développeurs.',
-		'La même base de fichiers simples, adaptée à la rédaction ou au code.',
+		'Conçu aussi pour le travail en solo et les développeurs.',
+		'La même base de fichiers simples, pensée pour un second cerveau ou le code.',
 	],
 	secondary: [
 		{
 			id: 'solo',
 			kicker: 'Autonomes et recherche',
-			title: 'Une archive personnelle lisible dans dix ans',
-			lead: 'Rassemblez PDF de référence, brouillons et horaires dans un dossier que vous sauvegardez avec Time Machine, rsync ou Git. Dictez hors ligne avec des modèles locaux et branchez Ollama ou votre clé API.',
+			title: 'Un second cerveau personnel ouvert en Markdown',
+			lead: 'Rassemblez notes, tâches, PDF de référence et agenda dans un dossier ouvert que vous sauvegardez avec Time Machine, rsync ou Git. Travaillez avec votre IA ou un modèle Ollama local sur les mêmes fichiers Markdown afin que votre second cerveau reste organisé et vous appartienne.',
 			points: [
-				'Dictez dans Noura ou collez le texte transcrit dans vos autres applications.',
-				'Cherchez dans toutes vos notes, noms de PDF et tâches hors ligne.',
-				'Synchronisez entre vos ordinateurs avec Gratuit ou Standard, ou restez hors ligne.',
+				'Demandez à l’IA de créer des tâches, rédiger des résumés et enregistrer en Markdown ce que vous voulez qu’elle retienne.',
+				'Dictez hors ligne avec des modèles vocaux locaux dans Noura ou ailleurs, et cherchez dans vos notes, PDF et tâches hors ligne.',
+				'Étendez votre dossier avec des extensions maison ou des Orbs, et synchronisez vos appareils sur Gratuit ou Standard ou restez hors ligne.',
 			],
 			chips: ['Dictée', 'Onglets PDF', 'Ollama', 'Hors ligne'],
 			part: 'calendar-day',

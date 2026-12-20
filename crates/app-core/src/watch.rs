@@ -20,7 +20,11 @@ use local_core::{ChangeCounts, CoreEvent, EventSource, WorkspaceEngine, Workspac
 use tokio::sync::broadcast::{Receiver, error::TryRecvError};
 
 use crate::{
-    AppError, FileTree, Problem, app::Origin, error::Access, inbox::RECENT_NOTES, problems,
+    AppError, FileTree, Problem,
+    app::Origin,
+    error::Access,
+    inbox::{GALLERY_NOTES, RECENT_NOTES, RecentEntry},
+    problems,
 };
 
 /// How long one wait on the native watcher lasts. The thread notices that
@@ -52,8 +56,10 @@ impl Default for Rescans {
 pub(crate) struct Snapshot {
     pub(crate) entries: Arc<[WorkspaceEntry]>,
     pub(crate) problems: Vec<Problem>,
-    /// The paths of the notes changed last, newest first.
-    pub(crate) recent: Vec<String>,
+    /// The notes changed last, newest first, for Search and `Inbox::recent`.
+    pub(crate) recent: Vec<RecentEntry>,
+    /// The workspace files changed last, newest first, for the Files gallery.
+    pub(crate) gallery: Vec<RecentEntry>,
 }
 
 impl Snapshot {
@@ -134,11 +140,23 @@ impl Snapshot {
             _ => engine.list_workspace_entries().map_err(failed)?.into(),
         };
         let problems = problems::collect(engine, root)?;
-        let recent = engine.recent_notes(RECENT_NOTES).map_err(failed)?;
+        let recent = engine
+            .recent_note_summaries(RECENT_NOTES)
+            .map_err(failed)?
+            .into_iter()
+            .map(RecentEntry::from_note_summary)
+            .collect();
+        let gallery = engine
+            .recent_file_summaries(GALLERY_NOTES)
+            .map_err(failed)?
+            .into_iter()
+            .map(RecentEntry::from_file_summary)
+            .collect();
         Ok(Self {
             entries,
             problems,
             recent,
+            gallery,
         })
     }
 }

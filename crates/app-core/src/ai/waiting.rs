@@ -27,8 +27,8 @@ pub struct OrbBadge {
 
 impl OrbBadge {
     /// The badge of the Orb `id` named `name`, with the emoji or letters
-    /// and color its file names, or the first letter of its name and the
-    /// color its ID picks, as the AI plugin draws it.
+    /// and color its file names (or no text for the default circular icon),
+    /// as the AI plugin draws it.
     pub fn new(id: &str, name: &str, avatar: Option<&str>, color: Option<&str>) -> Self {
         Self {
             id: id.to_owned(),

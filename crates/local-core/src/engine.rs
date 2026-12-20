@@ -696,9 +696,11 @@ impl WorkspaceEngine {
     }
 
     /// Note the file at `relative` as this engine just left it, for a write
-    /// whose content isn't known before it lands. Call it while the change
-    /// gate is still held: the watcher thread checks no report against the
-    /// journal until the gate is free, so the entry is there in time.
+    /// whose content isn't known before it lands. Reserve the path with
+    /// [`Self::expect_own_write`] before touching the disk so `dirty_marker`
+    /// covers it on the watcher thread without holding the change gate, then
+    /// call this while the change gate is still held so the committed stat is
+    /// in place before `poll_external_changes` inspects the report.
     fn expect_own_file(&self, relative: &str) {
         let Ok(metadata) = std::fs::symlink_metadata(self.root.join(relative)) else {
             return;

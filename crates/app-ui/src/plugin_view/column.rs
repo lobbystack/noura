@@ -7,9 +7,12 @@ use egui::{Rect, Sense, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2, vec2};
 
 use super::{Kit, children};
 use crate::{
-    common::NodeBounds,
+    common::{NodeBounds, mix},
     icons,
-    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
+    theme::{
+        BODY_SIZE, HAIRLINE, ICON_SMALL, ICON_XS, Palette, SPACE_4, SPACE_8, SPACE_12,
+        SUPPORTING_SIZE, TITLE_SIZE, Weight, control_radius, control_sm_radius, font, margin, pill,
+    },
 };
 
 /// A row narrower than this leaves out its chip, as in a side panel.
@@ -58,13 +61,23 @@ pub(super) fn section(
         kit.events.push(PluginEvent::Pressed(node.id.clone()));
     }
     if open != Some(false) && !node.children.is_empty() {
-        ui.add_space(-ui.spacing().item_spacing.y + 4.0);
+        ui.add_space(-ui.spacing().item_spacing.y + SPACE_4);
         let builder = UiBuilder::new()
             .accessibility_role(Role::Group)
             .accessibility_label(title);
         ui.bounded_scope(builder, |ui| {
             ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
-            children(ui, &node.children, kit);
+            if kit.side {
+                crate::common::section_card(ui.ctx())
+                    .inner_margin(margin(SPACE_12))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = SPACE_8;
+                        children(ui, &node.children, kit);
+                    });
+            } else {
+                children(ui, &node.children, kit);
+            }
         });
     }
 }
@@ -95,7 +108,7 @@ pub(crate) fn header_with_icon(
         ui.ctx().accesskit_node_builder(heading_id, |builder| {
             builder.set_level(1);
         });
-        let title_font = font(ui.ctx(), BODY_SIZE + 2.0, Weight::Medium);
+        let title_font = font(ui.ctx(), TITLE_SIZE, Weight::Medium);
         let count_font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
         let title_galley =
             ui.painter()
@@ -147,8 +160,23 @@ pub(crate) fn header_with_icon(
         }
         if ui.is_rect_visible(rect) {
             let painter = ui.painter();
+            let pressed = open.is_some() && response.is_pointer_button_down_on();
+            let hovered = open.is_some() && response.hovered();
+            if pressed {
+                painter.rect_filled(
+                    rect,
+                    control_sm_radius(),
+                    mix(palette.accent, palette.foreground, 0.05),
+                );
+            } else if hovered {
+                painter.rect_filled(
+                    rect,
+                    control_sm_radius(),
+                    palette.accent.gamma_multiply(0.55),
+                );
+            }
             if response.has_focus() {
-                crate::common::focus_ring(painter, rect.expand(2.0), radius(0.8), &palette);
+                crate::common::focus_ring(painter, rect.expand(2.0), control_radius(), &palette);
             }
             let mut x = rect.left();
             let y = rect.center().y;
@@ -178,8 +206,10 @@ pub(crate) fn header_with_icon(
                 x += count_width;
             }
             if let Some(caret) = caret {
-                let square = Rect::from_center_size(pos2(x + 6.0 + 6.0, y), vec2(12.0, 12.0));
-                let color = if response.hovered() {
+                let square = Rect::from_center_size(pos2(x + 6.0 + 6.0, y), vec2(ICON_XS, ICON_XS));
+                let color = if pressed {
+                    palette.foreground.gamma_multiply(0.75)
+                } else if hovered {
                     palette.foreground
                 } else {
                     palette.muted_foreground
@@ -241,11 +271,17 @@ pub(super) fn link_row(ui: &mut Ui, node: &ViewNode, parts: &RowParts, kit: &mut
     }
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if response.hovered() {
-            painter.rect_filled(rect, radius(1.0), palette.accent);
+        if response.is_pointer_button_down_on() {
+            painter.rect_filled(
+                rect,
+                control_sm_radius(),
+                mix(palette.accent, palette.foreground, 0.04),
+            );
+        } else if response.hovered() {
+            painter.rect_filled(rect, control_sm_radius(), palette.accent);
         }
         if response.has_focus() {
-            crate::common::focus_ring(painter, rect, radius(1.0), &palette);
+            crate::common::focus_ring(painter, rect, control_sm_radius(), &palette);
         }
         let mut left = rect.left() + 10.0;
         let mut right = rect.right() - 10.0;
@@ -256,14 +292,20 @@ pub(super) fn link_row(ui: &mut Ui, node: &ViewNode, parts: &RowParts, kit: &mut
         };
         if let Some(state) = parts.state {
             let (icon, color) = mark(ui.ctx(), state, &palette);
-            let square = Rect::from_center_size(pos2(left + 8.0, first_line), vec2(16.0, 16.0));
-            icons::paint(painter, icon, square, color, false);
+            let square =
+                Rect::from_center_size(pos2(left + 8.0, first_line), vec2(ICON_SMALL, ICON_SMALL));
+            if state == ActivityState::Running {
+                crate::common::paint_spinner(ui, square, color);
+            } else {
+                icons::paint(ui.painter(), icon, square, color, false);
+            }
             left += 26.0;
         }
+        let painter = ui.painter();
         if let Some(detail) = parts.detail {
             let galley = painter.layout_no_wrap(
                 detail.to_owned(),
-                font(ui.ctx(), BODY_SIZE - 1.0, Weight::Regular),
+                font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular),
                 palette.muted_foreground,
             );
             let at = pos2(right - galley.size().x, first_line - galley.size().y / 2.0);
@@ -273,14 +315,20 @@ pub(super) fn link_row(ui: &mut Ui, node: &ViewNode, parts: &RowParts, kit: &mut
         if let Some(chip) = chip {
             let galley = painter.layout_no_wrap(
                 chip.to_owned(),
-                font(ui.ctx(), SUPPORTING_SIZE + 1.0, Weight::Medium),
+                font(ui.ctx(), SUPPORTING_SIZE, Weight::Medium),
                 palette.foreground,
             );
             let chip_rect = Rect::from_min_max(
                 pos2(right - galley.size().x - 20.0, first_line - 12.0),
                 pos2(right, first_line + 12.0),
             );
-            painter.rect_filled(chip_rect, pill(), palette.secondary);
+            painter.rect(
+                chip_rect,
+                pill(),
+                palette.muted,
+                egui::Stroke::new(HAIRLINE, palette.border),
+                egui::StrokeKind::Inside,
+            );
             painter.galley(
                 chip_rect.center() - galley.size() / 2.0,
                 galley,
@@ -291,7 +339,7 @@ pub(super) fn link_row(ui: &mut Ui, node: &ViewNode, parts: &RowParts, kit: &mut
         let room = (right - left).max(24.0);
         // A title too long for the row is cut between words, as run
         // titles are everywhere they show.
-        let title_font = font(ui.ctx(), BODY_SIZE + 1.0, Weight::Regular);
+        let title_font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
         let fits = |text: &str| {
             painter
                 .layout_no_wrap(text.to_owned(), title_font.clone(), palette.foreground)

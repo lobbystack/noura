@@ -87,7 +87,7 @@ fn host_nodes_keep_their_events() {
     assert_eq!(last_event(&harness), "none");
 
     let chip = format!(
-        "Where it runs: {}",
+        "Run on: {}",
         app_core::copy::this_device(app_core::Platform::current())
     );
     wait_until(&mut harness, |harness| {
@@ -108,7 +108,7 @@ fn host_nodes_keep_their_events() {
     assert_eq!(last_event(&harness), "none");
 
     {
-        let composer = harness.get_by_role_and_label(Role::ComboBox, "Where it runs");
+        let composer = harness.get_by_role_and_label(Role::ComboBox, "Run on");
         composer.click();
     }
     settle(&mut harness);

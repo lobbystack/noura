@@ -2,7 +2,7 @@
 //! applies at once and is saved for this device.
 
 use super::{App, Change};
-use crate::{Appearance, LineWidth, Preferences, TextSize, preferences::ACTUAL_SIZE};
+use crate::{Appearance, EditorFont, LineWidth, Preferences, TextSize, preferences::ACTUAL_SIZE};
 
 impl App {
     /// This device's appearance, text size, line width, zoom and spell
@@ -13,6 +13,11 @@ impl App {
 
     pub fn set_appearance(&mut self, appearance: Appearance) {
         self.change_preferences(|preferences| preferences.appearance = appearance);
+    }
+
+    /// Set the body typeface used in the note editor.
+    pub fn set_editor_font(&mut self, font: EditorFont) {
+        self.change_preferences(|preferences| preferences.editor_font = font);
     }
 
     /// Set the size of document text.
@@ -34,6 +39,11 @@ impl App {
     /// Files page.
     pub fn set_files_in_every_sidebar(&mut self, on: bool) {
         self.change_preferences(|preferences| preferences.files_in_every_sidebar = on);
+    }
+
+    /// Show `.md` extensions on Markdown files in the sidebar.
+    pub fn set_show_file_extensions(&mut self, show: bool) {
+        self.change_preferences(|preferences| preferences.show_file_extensions = show);
     }
 
     /// Zoom in one level, up to 200%.

@@ -478,6 +478,51 @@ is at `folder` already. Returns the object at its new path.
 
 - <a id="move_folder.0"></a> result<[`object`](#object), [`error`](#error)>
 
+#### <a id="create_folder"></a>`create-folder: func`
+
+Create an empty folder at `folder`, along with any parent folders it
+needs. Refuses reserved and instruction paths, and fails with
+`already-exists` when a file or folder is already there.
+
+##### Params
+
+- <a id="create_folder.folder"></a>`folder`: `string`
+
+##### Return values
+
+- <a id="create_folder.0"></a> result<_, [`error`](#error)>
+
+#### <a id="rename_folder"></a>`rename-folder: func`
+
+Rename or move the folder `source` to `destination`. Allows empty folders.
+Every file inside `source` must be an object of one of the plugin's types,
+and `source` may hold no nested folder. Refuses reserved and instruction
+paths, and fails with `already-exists` when `destination` already exists.
+
+##### Params
+
+- <a id="rename_folder.source"></a>`source`: `string`
+- <a id="rename_folder.destination"></a>`destination`: `string`
+
+##### Return values
+
+- <a id="rename_folder.0"></a> result<_, [`error`](#error)>
+
+#### <a id="delete_folder"></a>`delete-folder: func`
+
+Move the folder `folder` to the system trash, or to the workspace's
+trash folder when the system has none. Allows empty folders. Every
+file inside `folder` must be an object of one of the plugin's types,
+and `folder` may hold no nested folder.
+
+##### Params
+
+- <a id="delete_folder.folder"></a>`folder`: `string`
+
+##### Return values
+
+- <a id="delete_folder.0"></a> result<_, [`error`](#error)>
+
 #### <a id="delete"></a>`delete: func`
 
 Move an object's file to the system trash, or to the workspace's

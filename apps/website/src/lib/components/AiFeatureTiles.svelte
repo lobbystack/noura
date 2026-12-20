@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
-	import ClockIcon from '@lucide/svelte/icons/clock';
-	import FolderIcon from '@lucide/svelte/icons/folder';
-	import MicIcon from '@lucide/svelte/icons/mic';
-	import PlugIcon from '@lucide/svelte/icons/plug';
-	import TerminalIcon from '@lucide/svelte/icons/terminal';
+	import ArrowUpRightIcon from '$lib/components/icons/arrow-up-right.svelte';
+	import ClockIcon from '$lib/components/icons/clock.svelte';
+	import FolderIcon from '$lib/components/icons/folder.svelte';
+	import MicIcon from '$lib/components/icons/mic.svelte';
+	import PlugIcon from '$lib/components/icons/plug.svelte';
+	import TerminalIcon from '$lib/components/icons/terminal.svelte';
 	import { cn } from '$lib/utils';
 
 	interface AiTile {

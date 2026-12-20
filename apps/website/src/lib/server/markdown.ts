@@ -4,6 +4,7 @@
  * product slug, or release date changes everywhere at once.
  */
 import { blogPosts, blogSlugs } from '$lib/blog-posts';
+import type { DocMeta } from '$lib/docs-types';
 import {
 	charge,
 	formatSize,
@@ -105,7 +106,10 @@ export function pricingMarkdown() {
 	].join('\n');
 }
 
-export function llmsText(release: Release | null) {
+export function llmsText(
+	release: Release | null,
+	docPages: ReadonlyArray<DocMeta> = [],
+) {
 	const [free, standard, plus] = plans;
 	const version = release
 		? `- **Latest version:** ${release.version}, released ${longDate(release.date)}. ${link('Release notes', release.url)}`
@@ -125,6 +129,20 @@ export function llmsText(release: Release | null) {
 		const post = blogPosts[slug].en;
 		return `- ${link(post.title, `${site}blog/${slug}/`)}: ${post.description}`;
 	});
+
+	const docLinks = docPages
+		.filter((doc) => doc.slug !== '')
+		.map((doc) =>
+			doc.description
+				? `- ${link(doc.title, new URL(doc.href, site).href)}: ${doc.description}`
+				: `- ${link(doc.title, new URL(doc.href, site).href)}`,
+		);
+	const selfHostingDoc = docPages.find(
+		(doc) => doc.slug === 'self-hosting/overview',
+	);
+	const selfHostingTarget = selfHostingDoc
+		? new URL(selfHostingDoc.href, site).href
+		: siteConfig.selfHostingUrl;
 
 	return [
 		'# Noura',
@@ -170,13 +188,18 @@ export function llmsText(release: Release | null) {
 		`- ${link('Noura Blog', `${site}blog/`)}: Product comparisons, local-first architecture notes, and workflow guides.`,
 		...blogLinks,
 		'',
+		'## Documentation',
+		'',
+		`- ${link('Documentation', `${site}docs/`)}: Guides for using Noura, self-hosting encrypted sync, and building WebAssembly plugins.`,
+		...docLinks,
+		'',
 		'## Optional (French, Legal & Docs)',
 		'',
 		`- ${link('Noura en français', `${site}fr/`)}: Complete Canadian French (\`fr-CA\`) version of all site pages.`,
 		`- ${link('Privacy Policy', `${site}privacy/`)}`,
 		`- ${link('Terms and Conditions', `${site}terms/`)}`,
 		`- ${link('Cookie Policy', `${site}cookies/`)}`,
-		`- ${link('Self-Hosting Guide (GitHub)', siteConfig.selfHostingUrl)}`,
+		`- ${link('Self-Hosting Guide', selfHostingTarget)}`,
 		`- ${link('Plugin Author Docs (GitHub)', `${docs}/plugins/README.md`)}`,
 		`- ${link('Workspace Format Spec (GitHub)', `${docs}/workspace-format/`)}`,
 		'',

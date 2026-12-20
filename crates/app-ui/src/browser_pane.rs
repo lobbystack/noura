@@ -1,8 +1,8 @@
-//! The browser pane (ticket 14): a live screencast of the Orb's Chrome,
+//! The browser pane (ticket 14): a live screencast of the Orb's browser,
 //! its page's address above it, the Orb's cursor with its name, Take over
-//! and Done, Open larger, and the sign-in or payment wait. Noura draws it
+//! and Done, Expand, and the sign-in or payment wait. Noura draws it
 //! wherever a plugin places `host(browser-pane(run))`, and in its own tab
-//! when you choose Open larger. Frames and input go between `app-core`
+//! when you choose Expand. Frames and input go between `app-core`
 //! and this module and never through a plugin.
 
 use std::collections::HashMap;
@@ -11,22 +11,21 @@ use app_core::{
     App, BrowserControl, BrowserPane, PaneButton, PaneInput, PaneKey, PaneMouse, PluginAvatar,
 };
 use egui::{
-    Color32, ColorImage, CornerRadius, Frame, Id, Label, Pos2, Rect, RichText, Sense, Stroke,
-    StrokeKind, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, WidgetInfo, accesskit::Role,
-    pos2, vec2,
+    Color32, ColorImage, Frame, Id, Label, Pos2, Rect, RichText, Sense, Stroke, StrokeKind,
+    TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
 use crate::{
     common::{Btn, Size, Variant},
     theme::{
-        BODY_SIZE, Palette, SPACE_4, SPACE_8, SUPPORTING_SIZE, TITLE_SIZE, Weight, font, margin,
-        radius,
+        BODY_SIZE, HAIRLINE, Palette, SPACE_4, SPACE_8, SUPPORTING_SIZE, TITLE_SIZE, Weight,
+        card_radius, control_sm_radius, font, margin, pill, surface_shadow,
     },
 };
 
-/// The pane's heading, and the name of Open larger's tab.
+/// The pane's heading, and the name of Expand's tab.
 pub(crate) const TITLE: &str = "Browser";
-pub(crate) const OPEN_LARGER: &str = "Open larger";
+pub(crate) const OPEN_LARGER: &str = "Expand";
 pub(crate) const TAKE_OVER: &str = "Take over";
 pub(crate) const DONE: &str = "Done";
 
@@ -163,30 +162,26 @@ fn draw(ui: &mut Ui, app: &mut App, pane: &BrowserPane, large: bool) {
         });
         ui.add_space(SPACE_8);
 
-        // The card around the address and the page.
+        // The card around the address and the page keeps a constant outer
+        // border width so Take over never shifts layout.
         let width = ui
             .available_width()
             .min(if large { 960.0 } else { f32::INFINITY });
         ui.set_max_width(width);
-        let stroke = if taking_over {
-            Stroke::new(2.0, orb_color)
-        } else {
-            Stroke::new(1.0, palette.border)
-        };
-        Frame::new()
-            .stroke(stroke)
-            .corner_radius(radius(1.2))
+        let dark = ui.visuals().dark_mode;
+        let card = Frame::new()
+            .fill(palette.surface)
+            .stroke(Stroke::new(HAIRLINE, palette.border))
+            .corner_radius(card_radius())
             .inner_margin(margin(SPACE_8))
+            .shadow(surface_shadow(dark))
             .show(ui, |ui| {
                 ui.set_width(width - 2.0 * SPACE_8);
                 // The page's address above the page.
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_4;
-                    ui.label(
-                        RichText::new("🔒")
-                            .size(SUPPORTING_SIZE)
-                            .color(palette.muted_foreground),
-                    );
+                    let (lock_rect, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
+                    paint_lock_icon(ui.painter(), lock_rect, palette.muted_foreground);
                     let address = if pane.address.is_empty() {
                         "about:blank"
                     } else {
@@ -225,21 +220,30 @@ fn draw(ui: &mut Ui, app: &mut App, pane: &BrowserPane, large: bool) {
                 let name = format!("{}'s browser, {}", pane.orb_name, address);
                 response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
                 let painter = ui.painter_at(rect);
-                painter.rect_filled(rect, CornerRadius::same(6), palette.muted);
+                painter.rect_filled(rect, control_sm_radius(), palette.muted);
                 if let Some((texture, _)) = frame_texture(ui, pane) {
-                    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-                    painter.image(texture.id(), rect, uv, Color32::WHITE);
+                    egui::Image::new(&texture)
+                        .corner_radius(control_sm_radius())
+                        .paint_at(ui, rect);
                 }
 
                 if response.clicked() && taking_over {
                     response.request_focus();
                 }
-                if response.clicked() && !taking_over {
-                    // A click on the page while the Orb drives it takes over,
-                    // as the pane's button does.
+                if response.clicked() && !taking_over && pane.wait_title().is_none() {
+                    take_over = true;
                 }
                 if taking_over {
                     forward_input(ui, app, pane, &response, rect);
+                    if response.has_focus() {
+                        painter.rect_stroke(
+                            rect,
+                            control_sm_radius(),
+                            Stroke::new(HAIRLINE, palette.ring),
+                            StrokeKind::Inside,
+                        );
+                        crate::common::focus_ring(&painter, rect, control_sm_radius(), &palette);
+                    }
                 }
 
                 // The Orb's cursor and its name in the Orb's color.
@@ -258,12 +262,12 @@ fn draw(ui: &mut Ui, app: &mut App, pane: &BrowserPane, large: bool) {
                 // The sign-in or payment wait lies over the page.
                 if let (Some(title), Some(action)) = (pane.wait_title(), pane.wait_action()) {
                     let dim = Color32::from_rgba_unmultiplied(
-                        (palette.background.r() as u16 * 7 / 10) as u8,
-                        (palette.background.g() as u16 * 7 / 10) as u8,
-                        (palette.background.b() as u16 * 7 / 10) as u8,
+                        palette.surface.r(),
+                        palette.surface.g(),
+                        palette.surface.b(),
                         235,
                     );
-                    painter.rect_filled(rect, CornerRadius::same(6), dim);
+                    painter.rect_filled(rect, control_sm_radius(), dim);
                     let center = rect.center();
                     let mut child = ui.new_child(
                         UiBuilder::new()
@@ -288,6 +292,14 @@ fn draw(ui: &mut Ui, app: &mut App, pane: &BrowserPane, large: bool) {
                     }
                 }
             });
+        if taking_over {
+            ui.painter().rect_stroke(
+                card.response.rect,
+                card_radius(),
+                Stroke::new(2.0, orb_color),
+                StrokeKind::Inside,
+            );
+        }
     });
 
     if take_over {
@@ -303,8 +315,43 @@ fn draw(ui: &mut Ui, app: &mut App, pane: &BrowserPane, large: bool) {
     }
 }
 
+/// Paint a crisp padlock outline matching Noura's icon stroke weight.
+fn paint_lock_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let stroke = Stroke::new(1.25, color);
+    let body = Rect::from_min_max(
+        pos2(
+            rect.left() + rect.width() * 0.16,
+            rect.top() + rect.height() * 0.44,
+        ),
+        pos2(
+            rect.right() - rect.width() * 0.16,
+            rect.bottom() - rect.height() * 0.08,
+        ),
+    );
+    painter.rect_stroke(
+        body,
+        egui::CornerRadius::same(2),
+        stroke,
+        StrokeKind::Middle,
+    );
+    let shackle_r = rect.width() * 0.21;
+    let shackle_center = pos2(rect.center().x, body.top());
+    let steps = 12;
+    let points: Vec<Pos2> = (0..=steps)
+        .map(|i| {
+            let angle = std::f32::consts::PI + std::f32::consts::PI * (i as f32 / steps as f32);
+            pos2(
+                shackle_center.x + shackle_r * angle.cos(),
+                shackle_center.y + shackle_r * angle.sin(),
+            )
+        })
+        .collect();
+    painter.add(egui::Shape::line(points, stroke));
+    painter.circle_filled(body.center(), 1.0, color);
+}
+
 /// Draws the Orb's cursor as an arrow in its color, with its name beside
-/// it in a pill of the same color.
+/// it in a pill of the same color clamped inside `bounds`.
 fn paint_cursor(
     ui: &mut Ui,
     bounds: Rect,
@@ -315,6 +362,7 @@ fn paint_cursor(
 ) {
     let _ = avatar;
     let painter = ui.painter_at(bounds);
+    let ink = crate::theme::contrast_ink(color);
     let tip = pos2(
         at.x.clamp(bounds.left(), bounds.right()),
         at.y.clamp(bounds.top(), bounds.bottom()),
@@ -331,27 +379,31 @@ fn paint_cursor(
     painter.add(egui::Shape::convex_polygon(
         points,
         color,
-        Stroke::new(1.0, Color32::WHITE),
+        Stroke::new(1.0, ink),
     ));
-    let text_pos = tip + vec2(12.0, 10.0);
     let galley = painter.layout_no_wrap(
         name.to_owned(),
         font(ui.ctx(), SUPPORTING_SIZE, Weight::Medium),
-        Color32::WHITE,
+        ink,
     );
     let pad = vec2(6.0, 2.0);
-    let pill = Rect::from_min_size(text_pos, galley.size() + pad * 2.0);
-    painter.rect(
-        pill,
-        CornerRadius::same(7),
-        color,
-        Stroke::NONE,
-        StrokeKind::Inside,
+    let badge_size = galley.size() + pad * 2.0;
+    let raw_pos = tip + vec2(12.0, 10.0);
+    let clamped_x = raw_pos.x.clamp(
+        bounds.left() + 4.0,
+        (bounds.right() - badge_size.x - 4.0).max(bounds.left() + 4.0),
     );
-    painter.galley(text_pos + pad, galley, Color32::WHITE);
+    let clamped_y = raw_pos.y.clamp(
+        bounds.top() + 4.0,
+        (bounds.bottom() - badge_size.y - 4.0).max(bounds.top() + 4.0),
+    );
+    let text_pos = pos2(clamped_x, clamped_y);
+    let badge_rect = Rect::from_min_size(text_pos, badge_size);
+    painter.rect(badge_rect, pill(), color, Stroke::NONE, StrokeKind::Inside);
+    painter.galley(text_pos + pad, galley, ink);
     // The cursor's name is in the accessibility tree, so a screen reader
     // and the tests know whose cursor it is.
-    let mut child = ui.new_child(UiBuilder::new().max_rect(pill).layout(
+    let mut child = ui.new_child(UiBuilder::new().max_rect(badge_rect).layout(
         egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
     ));
     child.add(Label::new(

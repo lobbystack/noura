@@ -135,12 +135,11 @@ impl<'ast> MdRender {
         let height = self.height_embed_block(node, span, note);
         let rect = egui::Rect::from_min_size(top_left, egui::vec2(self.width(node), height));
         let theme = self.theme;
-        ui.painter()
-            .rect_filled(rect, 4.0, theme.neutral_bg_secondary().gamma_multiply(0.5));
-        ui.painter().rect_stroke(
+        ui.painter().rect(
             rect,
-            4.0,
-            egui::Stroke::new(1.0, theme.neutral_bg_tertiary()),
+            egui::CornerRadius::same(8),
+            theme.muted().gamma_multiply(0.5),
+            egui::Stroke::new(1.0, theme.border()),
             egui::StrokeKind::Inside,
         );
         let (title, text) = self.embed_block_layouts(node, span, note);

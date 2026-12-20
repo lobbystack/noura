@@ -405,11 +405,11 @@ fn a_stale_index_never_makes_a_note_renamed_to_a_text_file_a_note() {
         text.replace("color: green", "color: red").as_bytes()
     );
     assert!(app.note(tab).unwrap().save_problem().is_none());
-    // The text file stays out of the index, and the note it held is gone
-    // from it.
+    // The renamed text file is no longer indexed as a note, and the note it
+    // held is gone from objects.
     let connection = rusqlite::Connection::open(&index_files(&fixture, &app)[0]).unwrap();
     let indexed: Vec<String> = connection
-        .prepare("SELECT relative_path FROM files")
+        .prepare("SELECT relative_path FROM files WHERE kind = 'note'")
         .unwrap()
         .query_map([], |row| row.get(0))
         .unwrap()

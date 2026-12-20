@@ -32,6 +32,7 @@ mod diagnostics;
 mod error;
 mod files;
 pub mod folder_sync;
+pub mod gallery_previews;
 pub mod grants;
 mod ignored;
 mod image_density;
@@ -122,11 +123,11 @@ pub use ai::{
     step_detail,
 };
 pub use app::{
-    App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, LinkedNote, Notice,
-    NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus, PluginPlace, Question,
-    Rename, Screen, SearchScope, TRAY_OPEN, TRAY_OPEN_LABEL, TRAY_RUNNING, TRAY_STOP_ALL,
-    TRAY_STOP_ALL_LABEL, TRAY_WAITING, TrayAnswer, TrayEntry, TrayMenu, UnsavedPrompt,
-    WaitingAction,
+    App, Change, CreateAction, CreateIcon, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles,
+    LinkedNote, Notice, NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus,
+    PluginPlace, Question, Rename, Screen, SearchScope, TRAY_OPEN, TRAY_OPEN_LABEL, TRAY_RUNNING,
+    TRAY_STOP_ALL, TRAY_STOP_ALL_LABEL, TRAY_WAITING, TrayAnswer, TrayEntry, TrayMenu,
+    UnsavedPrompt, WaitingAction,
 };
 pub use app::{
     SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow, SpeechModelSection,
@@ -142,7 +143,11 @@ pub use files::{
     DropSpot, EntryKind, FileTree, OpenedFile, SPRING_OPEN_DELAY, TYPE_AHEAD_TIMEOUT, TreeAction,
     TreeKey, TreeRow,
 };
-pub use inbox::{Attention, FileLink, Inbox, InboxSection, LinkAction, RECENT_NOTES, RecentNote};
+pub use gallery_previews::GalleryPreview;
+pub use inbox::{
+    Attention, FileKind, FileLink, GALLERY_NOTES, Inbox, InboxSection, LinkAction, RECENT_NOTES,
+    RecentGroup, RecentNote, TimeBucket, extract_preview,
+};
 pub use items::{Item, NoteChanges};
 pub use keys::{Key, KeyPress, Shortcut};
 pub use layers::Layer;
@@ -276,7 +281,9 @@ pub use plugins::{
     PluginView, SHIPPED_PLUGINS, ShippedProblem, UpdateCheck, check_shipped_plugins,
     shipped_plugin_platforms,
 };
-pub use preferences::{ACTUAL_SIZE, Appearance, LineWidth, Preferences, TextSize, ZOOM_LEVELS};
+pub use preferences::{
+    ACTUAL_SIZE, Appearance, EditorFont, LineWidth, Preferences, TextSize, ZOOM_LEVELS,
+};
 pub use problems::Problem;
 pub use quick_open::QuickOpenMatch;
 pub use rail::{FILES_PAGE, Page};
@@ -294,6 +301,7 @@ pub use updates::{
     FIRST_UPDATE_CHECK, PendingUpdate, UPDATE_CHECK_INTERVAL, UpdateError, UpdateErrorKind,
     UpdateSource, UpdateStatus, Updates,
 };
+pub use view_state::NewNoteLocation;
 pub use viewers::{IMAGE_ZOOM_STEPS, ImageScroll, ImageState, ImageView, ImageZoom, opens_in_tab};
 pub use watch::Rescans;
 pub use workspace::{Workspace, WorkspaceMark, WorkspaceService, workspace_mark};

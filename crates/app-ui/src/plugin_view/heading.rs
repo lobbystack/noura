@@ -5,15 +5,15 @@ use egui::{Align, Layout, RichText, Sense, Ui, UiBuilder, accesskit::Role, text:
 
 use super::{
     Kit,
-    menu::{Look, styled_button},
+    menu::{Look, measure_button, styled_button, styled_button_with_width},
 };
-use crate::theme::{SPACE_4, SPACE_8, SPACE_16};
+use crate::theme::{HAIRLINE, SPACE_4, SPACE_8, SPACE_16};
 use crate::{
     common::NodeBounds,
     icons,
     theme::{
-        BODY_SIZE, LARGE_TITLE_SIZE, PERIOD_TITLE_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE,
-        Weight, text as themed_text,
+        BODY_SIZE, ICON_SMALL, LARGE_TITLE_SIZE, PERIOD_TITLE_SIZE, Palette, SUBHEADING_SIZE,
+        SUPPORTING_SIZE, Weight, text as themed_text,
     },
 };
 
@@ -69,7 +69,8 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             ui.set_min_height(height);
             ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_inline;
             if let Some(symbol) = symbol.filter(|_| !page) {
-                let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                let (rect, _) =
+                    ui.allocate_exact_size(vec2(ICON_SMALL, ICON_SMALL), Sense::hover());
                 icons::paint(
                     ui.painter(),
                     icon(symbol),
@@ -80,26 +81,40 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             }
             // A heading in a popover is its title, as large as an
             // editable title. Every page header shares LARGE_TITLE_SIZE.
-            let inbox_section =
-                matches!(kit.place, super::Place::Section(..)) && !page && !kit.in_popover;
-            let (size, weight) = if kit.in_popover {
-                (TITLE_SIZE + 2.0, Weight::Semibold)
+            let (size, weight, color) = if kit.in_popover {
+                (SUBHEADING_SIZE, Weight::Semibold, palette.foreground)
             } else if period {
-                (PERIOD_TITLE_SIZE, Weight::Semibold)
+                (PERIOD_TITLE_SIZE, Weight::Semibold, palette.foreground)
             } else if page {
-                (LARGE_TITLE_SIZE, Weight::Semibold)
-            } else if inbox_section {
-                (BODY_SIZE + 2.0, Weight::Medium)
+                (LARGE_TITLE_SIZE, Weight::Semibold, palette.foreground)
+            } else if kit.side && *level == HeadingLevel::Section {
+                (SUPPORTING_SIZE, Weight::Medium, palette.muted_foreground)
             } else {
-                (BODY_SIZE, Weight::Medium)
+                (BODY_SIZE, Weight::Medium, palette.foreground)
             };
-            let title = themed_text(ui.ctx(), text, size, weight).color(palette.foreground);
+            let title = themed_text(ui.ctx(), text, size, weight).color(color);
             if *level == HeadingLevel::Page {
+                // Measure the title + optional detail so the trailing buttons
+                // center vertically against the whole block.
+                let title_font = crate::theme::font(ui.ctx(), size, weight);
+                let detail_font = egui::FontId::proportional(SUPPORTING_SIZE);
+                let block_height = ui.fonts_mut(|fonts| {
+                    fonts.row_height(&title_font)
+                        + if detail.is_some() {
+                            fonts.row_height(&detail_font)
+                        } else {
+                            0.0
+                        }
+                });
+                let row_height = height.max(block_height);
+                ui.set_min_height(row_height);
                 // The controls take their room first, from the end, and the
                 // title and detail share what is left, cut short with an
                 // ellipsis rather than running under the buttons.
-                let row =
-                    egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), height));
+                let row = egui::Rect::from_min_size(
+                    ui.cursor().min,
+                    vec2(ui.available_width(), row_height),
+                );
                 let mut end = ui.new_child(
                     UiBuilder::new()
                         .max_rect(row)
@@ -107,11 +122,13 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 );
                 controls(&mut end, node, page, kit);
                 let room = (row.width() - end.min_rect().width() - SPACE_16).max(0.0);
+                let top_pad = ((row_height - block_height) * 0.5).max(0.0);
                 ui.scope(|ui| {
                     ui.set_width(room);
                     ui.set_max_width(room);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.add_space(top_pad);
                         ui.add(egui::Label::new(title).truncate());
                         if let Some(detail) = detail {
                             ui.add(
@@ -158,7 +175,7 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                             .layout(Layout::right_to_left(Align::Center)),
                     );
                     controls(&mut end, node, page, kit);
-                    let room = row.width() - end.min_rect().width() - 16.0;
+                    let room = row.width() - end.min_rect().width() - SPACE_16;
                     ui.scope(|ui| {
                         ui.set_max_width(room.max(0.0));
                         ui.add(egui::Label::new(job).truncate());
@@ -189,7 +206,7 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             let width = ui.max_rect().x_range().expand(24.0);
             if !kit.in_column {
                 ui.painter()
-                    .hline(width, y, egui::Stroke::new(1.0, palette.border));
+                    .hline(width, y, egui::Stroke::new(HAIRLINE, palette.border));
             }
             // What follows starts at the line, as under the legacy header.
             let gap = y - ui.cursor().top();
@@ -257,8 +274,9 @@ pub(super) fn is_section(node: &ViewNode, kit: &Kit) -> bool {
     ) && !kit.in_popover
 }
 
-/// What an empty page or section shows: its icon in a tile, its title,
-/// a line that says what to do and its buttons, centered.
+/// What an empty page or section shows: its title, a line that says what
+/// to do, and its buttons, centered. Multiple buttons stack vertically at
+/// a uniform width with the first primary and the rest secondary.
 pub(super) fn empty(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     let ViewKind::Empty {
         title,
@@ -268,16 +286,43 @@ pub(super) fn empty(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     else {
         return;
     };
+    let buttons: Vec<(&ViewNode, &str)> = node
+        .children
+        .iter()
+        .filter_map(|child| match &child.kind {
+            ViewKind::Button { label } => Some((child, label.as_str())),
+            _ => None,
+        })
+        .collect();
     // The title names it, so the group adds no name of its own.
     let builder = UiBuilder::new().accessibility_role(Role::Group);
     ui.bounded_scope(builder, |ui| {
-        let controls = (!node.children.is_empty()).then_some(|ui: &mut Ui| {
-            for child in &node.children {
-                if let ViewKind::Button { label } = &child.kind {
-                    ui.push_id(&child.id, |ui| {
-                        styled_button(ui, child, label, Look::Primary, kit);
-                    });
-                }
+        let controls = (!buttons.is_empty()).then_some(|ui: &mut Ui| {
+            ui.spacing_mut().item_spacing.y = SPACE_8;
+            let uniform = (buttons.len() > 1).then(|| {
+                let widest = buttons
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (_, label))| {
+                        let look = if index == 0 {
+                            Look::Primary
+                        } else {
+                            Look::Secondary
+                        };
+                        measure_button(ui, label, look)
+                    })
+                    .fold(200.0_f32, f32::max);
+                widest.min(ui.available_width().max(0.0))
+            });
+            for (index, (child, label)) in buttons.iter().enumerate() {
+                let look = if index == 0 {
+                    Look::Primary
+                } else {
+                    Look::Secondary
+                };
+                ui.push_id(&child.id, |ui| {
+                    styled_button_with_width(ui, child, label, look, uniform, kit);
+                });
             }
         });
         crate::common::empty_state_with(ui, symbol.map(icon), title, detail.as_deref(), controls);

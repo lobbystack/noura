@@ -71,19 +71,9 @@ pub(crate) fn color(orb: &Orb) -> Color {
     COLORS[usize::try_from(sum % COLORS.len() as u32).unwrap_or(0)]
 }
 
-/// The Orb's avatar: its color, with its own emoji or letters, or the
-/// first letter of its name.
+/// The Orb's avatar: its color, and its own emoji or letters when set.
 pub(crate) fn avatar(orb: &Orb) -> Avatar {
-    let text = orb
-        .avatar
-        .clone()
-        .filter(|text| !text.trim().is_empty())
-        .or_else(|| {
-            orb.title
-                .chars()
-                .find(|letter| letter.is_alphanumeric())
-                .map(|letter| letter.to_uppercase().collect())
-        });
+    let text = orb.avatar.clone().filter(|text| !text.trim().is_empty());
     Avatar {
         text,
         color: Some(color(orb)),
@@ -150,18 +140,6 @@ pub(crate) fn ago(then: &str, now: &str) -> Option<String> {
         1..=59 => format!("{minutes} min ago"),
         60..=1439 => format!("{} h ago", minutes / 60),
         _ => format!("{} d ago", minutes / 1440),
-    })
-}
-
-/// How long a run has run, from `started` to `now`, both in RFC 3339:
-/// `Just now` in its first minute, then `1 min`, `21 min`, `3 h` or `2 d`.
-pub(crate) fn lasted(started: &str, now: &str) -> Option<String> {
-    let minutes = ((seconds(now)? - seconds(started)?) / 60).max(0);
-    Some(match minutes {
-        0 => "Just now".to_owned(),
-        1..=59 => format!("{minutes} min"),
-        60..=1439 => format!("{} h", minutes / 60),
-        _ => format!("{} d", minutes / 1440),
     })
 }
 
@@ -245,30 +223,6 @@ mod tests {
         assert_eq!(ago("yesterday", now), None);
     }
 
-    #[test]
-    fn a_running_run_reads_as_how_long_it_has_run() {
-        let now = "2026-11-21T12:00:00Z";
-        assert_eq!(
-            lasted("2026-11-21T11:59:50Z", now).as_deref(),
-            Some("Just now")
-        );
-        assert_eq!(
-            lasted("2026-11-21T11:59:00Z", now).as_deref(),
-            Some("1 min")
-        );
-        // A clock a little behind the run's own still reads as just now.
-        assert_eq!(
-            lasted("2026-11-21T12:00:05Z", now).as_deref(),
-            Some("Just now")
-        );
-        assert_eq!(
-            lasted("2026-11-21T11:39:00Z", now).as_deref(),
-            Some("21 min")
-        );
-        assert_eq!(lasted("2026-11-21T09:00:00Z", now).as_deref(), Some("3 h"));
-        assert_eq!(lasted("2026-11-19T12:00:00Z", now).as_deref(), Some("2 d"));
-    }
-
     /// The colors Orbs without one of their own take, as the kernel's
     /// approval sheet's test lists them.
     #[test]
@@ -287,6 +241,26 @@ mod tests {
             };
             assert_eq!(color(&orb), expected, "{id}");
         }
+    }
+
+    #[test]
+    fn an_orb_s_avatar_only_sets_text_when_configured() {
+        let default = default_orb();
+        assert_eq!(avatar(&default).text, None);
+        assert_eq!(avatar(&default).color, Some(Color::Blue));
+
+        let custom = Orb {
+            avatar: Some("📒".to_owned()),
+            ..default_orb()
+        };
+        assert_eq!(avatar(&custom).text.as_deref(), Some("📒"));
+        assert_eq!(avatar(&custom).color, Some(Color::Blue));
+
+        let blank = Orb {
+            avatar: Some("   ".to_owned()),
+            ..default_orb()
+        };
+        assert_eq!(avatar(&blank).text, None);
     }
 
     #[test]

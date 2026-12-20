@@ -101,15 +101,22 @@ impl<'ast> MdRender {
             // draw row backgrounds
             let row_rect = Rect::from_min_size(top_left, Vec2::new(width, height));
             if is_header_row {
+                let corner = if node.next_sibling().is_some() {
+                    egui::CornerRadius {
+                        nw: 8,
+                        ne: 8,
+                        sw: 0,
+                        se: 0,
+                    }
+                } else {
+                    egui::CornerRadius::same(8)
+                };
                 ui.painter()
-                    .rect_filled(row_rect, 1., self.theme.neutral_bg_secondary());
+                    .rect_filled(row_rect, corner, self.theme.muted());
             }
 
             // draw interior decorations
-            let stroke = Stroke {
-                width: 1.,
-                color: self.theme.neutral_bg_tertiary(),
-            };
+            let stroke = Stroke::new(1., self.theme.border());
             if !is_header_row {
                 ui.painter().hline(
                     Rangef::new(top_left.x, top_left.x + width),

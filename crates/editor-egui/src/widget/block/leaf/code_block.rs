@@ -97,10 +97,11 @@ impl<'ast> MdRender {
 
         let rect = Rect::from_min_size(top_left, Vec2::new(width, height));
         let theme = self.theme;
-        ui.painter().rect_stroke(
+        ui.painter().rect(
             rect,
-            2.,
-            Stroke::new(1_f32, theme.neutral_bg_tertiary()),
+            egui::CornerRadius::same(8),
+            theme.muted(),
+            Stroke::new(1_f32, theme.border()),
             egui::epaint::StrokeKind::Inside,
         );
 
@@ -214,10 +215,11 @@ impl<'ast> MdRender {
 
         let rect = Rect::from_min_size(top_left, Vec2::new(width, height));
         let theme = self.theme;
-        ui.painter().rect_stroke(
+        ui.painter().rect(
             rect,
-            2.,
-            Stroke::new(1_f32, theme.neutral_bg_tertiary()),
+            egui::CornerRadius::same(8),
+            theme.muted(),
+            Stroke::new(1_f32, theme.border()),
             egui::epaint::StrokeKind::Inside,
         );
 
@@ -327,7 +329,7 @@ impl<'ast> MdRender {
             CodeStyle::Number => fg.yellow,
             CodeStyle::Comment => theme.neutral_fg_secondary(),
         };
-        let background = self.ctx.global_style().visuals.panel_fill;
+        let background = self.theme.muted();
         crate::palette::ensure_normal_text_contrast(color, background)
     }
 

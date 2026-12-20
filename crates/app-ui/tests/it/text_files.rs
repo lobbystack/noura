@@ -182,14 +182,13 @@ fn a_note_that_gains_an_id_and_a_type_while_open_opens_as_a_note() {
     );
     // The editor started again from the note's text, so undo has nothing
     // to take back that held the file's whole text.
-    // The button names this platform's shortcut, such as Undo (Ctrl+Z).
     let undo = harness
         .query_all_by_role(Role::Button)
         .find(|button| {
             button
                 .accesskit_node()
                 .label()
-                .is_some_and(|label| label.starts_with("Undo ("))
+                .is_some_and(|label| label == "Undo")
         })
         .expect("the toolbar has Undo");
     assert!(undo.accesskit_node().is_disabled());

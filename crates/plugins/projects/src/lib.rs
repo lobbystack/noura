@@ -51,6 +51,8 @@ struct State {
     naming_problem: Option<String>,
     /// The project shown on the Projects page, by stable ID.
     selected: Option<String>,
+    /// The project being renamed from the sidebar: `(id, revision)`.
+    renaming: Option<(String, String)>,
     /// The active tab on the Projects page (`Board` | `List` | `Files`).
     tab: ProjectTab,
     /// What each project's view remembers, by stable ID.
@@ -61,6 +63,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     naming: false,
     naming_problem: None,
     selected: None,
+    renaming: None,
     tab: ProjectTab::Board,
     panels: BTreeMap::new(),
 });
@@ -204,6 +207,7 @@ fn sidebar() -> Vec<Node> {
         counts
     });
 
+    let renaming = state().renaming.clone();
     let items = view.list(View::ROOT, "sidebar-projects", "Projects");
     for project in &list {
         let detail = counts
@@ -213,6 +217,39 @@ fn sidebar() -> Vec<Node> {
             .map(|count| count.to_string());
         let row = view.item(items, &project.id, &project.title, detail.as_deref());
         view.color(row, status_color(&project.status));
+        if renaming.as_ref().is_some_and(|(id, _)| id == &project.id) {
+            view.name_field(
+                row,
+                "sidebar-project-rename",
+                "Project name",
+                &project.title,
+            );
+        } else {
+            let menu = view.menu(
+                row,
+                &format!("sidebar-project-menu:{}", project.id),
+                "Project options",
+            );
+            view.menu_item(
+                menu,
+                &format!("sidebar-open:{}", project.id),
+                "Open overview note",
+                true,
+            );
+            view.menu_item(
+                menu,
+                &format!("sidebar-rename:{}:{}", project.id, project.revision),
+                "Rename",
+                true,
+            );
+            view.separator(menu, &format!("sidebar-project-sep:{}", project.id));
+            view.menu_item(
+                menu,
+                &format!("sidebar-delete:{}", project.id),
+                "Delete",
+                true,
+            );
+        }
     }
     if let Some(selected) = selected.as_deref() {
         view.select(items, selected);
@@ -287,6 +324,7 @@ fn stop_naming() {
 fn handle(event: Event) {
     match &event {
         Event::Pressed(node) if node == "new-project" => {
+            state().renaming = None;
             start_naming();
             return;
         }
@@ -304,8 +342,69 @@ fn handle(event: Event) {
             stop_naming();
             return;
         }
+        Event::Named(naming) if naming.node == "sidebar-project-rename" => {
+            let Some((id, revision)) = state().renaming.take() else {
+                return;
+            };
+            let clean = names::file_name(naming.name.trim());
+            if clean.is_empty() {
+                return;
+            }
+            let object = match objects::get(&id) {
+                Ok(object) => object,
+                Err(error) => {
+                    panel::set_notice(
+                        &id,
+                        format!("Couldn't rename the project: {}", reason(&error)),
+                    );
+                    return;
+                }
+            };
+            let new_path = match object.path.rsplit_once('/') {
+                Some((parent, _)) => format!("{parent}/{clean}.md"),
+                None => format!("{clean}.md"),
+            };
+            if new_path != object.path
+                && let Err(error) = objects::move_to(&id, &revision, &new_path)
+            {
+                panel::set_notice(
+                    &id,
+                    format!("Couldn't rename the project: {}", reason(&error)),
+                );
+            }
+            return;
+        }
+        Event::Cancelled(node) if node == "sidebar-project-rename" => {
+            state().renaming = None;
+            return;
+        }
+        Event::Chosen(node) => {
+            if let Some(id) = node.strip_prefix("sidebar-open:") {
+                let _ = navigation::open_object(id, navigation::Placement::Preview);
+                return;
+            }
+            if let Some(rest) = node.strip_prefix("sidebar-rename:")
+                && let Some((id, rev)) = rest.rsplit_once(':')
+            {
+                let mut s = state();
+                s.renaming = Some((id.to_owned(), rev.to_owned()));
+                s.naming = false;
+                return;
+            }
+            if let Some(id) = node.strip_prefix("sidebar-delete:") {
+                {
+                    let mut s = state();
+                    s.selected = Some(id.to_owned());
+                    s.renaming = None;
+                }
+                panel::start_delete(id);
+                return;
+            }
+        }
         Event::Selected(target) | Event::Activated(target) if target.node == "sidebar-projects" => {
-            state().selected = Some(target.item.clone());
+            let mut s = state();
+            s.selected = Some(target.item.clone());
+            s.renaming = None;
             return;
         }
         _ => {}

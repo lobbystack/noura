@@ -14,24 +14,28 @@
 //! and open a popup: a month with Today, Tomorrow and Next week, or a menu
 //! of the options with a check by the chosen one. A pick sends `changed`.
 
-use app_core::{
-    EditableStyle, Field, InputValue, PickerOption, PluginColor, PluginEvent, PluginIcon, ViewNode,
-};
+use app_core::{EditableStyle, Field, InputValue, PickerOption, PluginEvent, PluginIcon, ViewNode};
 use egui::{
     Align2, Color32, FontId, Frame, Id, Key, Margin, Modifiers, Popup, PopupCloseBehavior,
-    PopupKind, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, Vec2, WidgetInfo,
+    PopupKind, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, TextWrapMode, Ui, Vec2,
+    WidgetInfo, WidgetText,
     accesskit::{HasPopup, Role},
     pos2, vec2,
 };
 use jiff::{ToSpan, civil::Date};
 
 use super::Kit;
-use crate::theme::{SPACE_4, SPACE_6, margin_xy};
+use crate::theme::{
+    HAIRLINE, SPACE_4, SPACE_6, control_radius, control_sm_radius, margin_xy, pill, popover_frame,
+};
 use crate::{
-    common::{self, Btn, Size, Variant},
+    common::{self, Btn, Size, Variant, mix},
     dates::DateNames,
     icons,
-    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE, Weight, font, oklch, radius},
+    theme::{
+        BODY_SIZE, ICON_SMALL, ICON_XS, Palette, SUBHEADING_SIZE, SUPPORTING_SIZE, Weight, font,
+        plugin_color,
+    },
 };
 
 /// What editable text remembers between frames, in egui's memory under
@@ -72,14 +76,22 @@ pub(super) fn editable(
     // The fill goes under the text, so it takes its place before the field.
     let fill = ui.painter().add(Shape::Noop);
     let (field, margin) = match style {
-        EditableStyle::Title => (
-            TextEdit::singleline(&mut draft.text).font(font(
+        EditableStyle::Title => {
+            let edit = TextEdit::singleline(&mut draft.text).font(font(
                 ui.ctx(),
-                TITLE_SIZE + 2.0,
+                SUBHEADING_SIZE,
                 Weight::Semibold,
-            )),
-            margin_xy(SPACE_6, SPACE_4), // half-step: a title field's padding
-        ),
+            ));
+            let edit = if kit.side {
+                edit.align(egui::Align2::CENTER_CENTER)
+            } else {
+                edit
+            };
+            (
+                edit,
+                margin_xy(SPACE_6, SPACE_4), // half-step: a title field's padding
+            )
+        }
         EditableStyle::Line => (
             TextEdit::singleline(&mut draft.text).font(FontId::proportional(BODY_SIZE)),
             // Its icon sits where a chip's mark does, and its text where a
@@ -122,20 +134,36 @@ pub(super) fn editable(
     }
     let rect = response.rect;
     let shape = match style {
-        EditableStyle::Add => Shape::rect_filled(rect, radius(0.8), palette.muted),
+        EditableStyle::Add if response.has_focus() => Shape::Rect(egui::epaint::RectShape::new(
+            rect,
+            control_radius(),
+            palette.muted,
+            Stroke::new(HAIRLINE, palette.brand),
+            StrokeKind::Inside,
+        )),
+        EditableStyle::Add if response.hovered() => Shape::Rect(egui::epaint::RectShape::new(
+            rect,
+            control_radius(),
+            palette.control_hover,
+            Stroke::new(HAIRLINE, palette.border),
+            StrokeKind::Inside,
+        )),
+        EditableStyle::Add => Shape::rect_filled(rect, control_radius(), palette.muted),
         _ if response.has_focus() => Shape::rect_stroke(
             rect,
-            radius(0.6),
-            Stroke::new(1.0, palette.ring),
+            control_sm_radius(),
+            Stroke::new(HAIRLINE, palette.ring),
             StrokeKind::Inside,
         ),
-        _ if response.hovered() => Shape::rect_filled(rect, radius(0.6), palette.accent),
+        _ if response.hovered() => Shape::rect_filled(rect, control_sm_radius(), palette.accent),
         _ => Shape::Noop,
     };
     ui.painter().set(fill, shape);
     if style == EditableStyle::Add {
-        let icon =
-            Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(16.0));
+        let icon = Rect::from_center_size(
+            pos2(rect.left() + 16.0, rect.center().y),
+            Vec2::splat(ICON_SMALL),
+        );
         icons::paint(
             ui.painter(),
             icons::PLUS,
@@ -155,7 +183,8 @@ pub(super) fn editable(
         // Beside the text's row, which sits at the top of the field.
         let row = ui.fonts_mut(|fonts| fonts.row_height(&FontId::proportional(BODY_SIZE)));
         let middle = rect.top() + f32::from(margin.top) + row / 2.0;
-        let square = Rect::from_center_size(pos2(rect.left() + 15.0, middle), Vec2::splat(14.0));
+        let square =
+            Rect::from_center_size(pos2(rect.left() + 15.0, middle), Vec2::splat(ICON_SMALL));
         icons::paint(ui.painter(), icon, square, color, false);
     }
     let escaped = ui.input(|input| input.key_pressed(Key::Escape));
@@ -267,11 +296,17 @@ fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) 
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if response.hovered() || response.has_focus() {
-            painter.rect_filled(rect, radius(0.6), palette.accent);
+        if response.is_pointer_button_down_on() {
+            painter.rect_filled(
+                rect,
+                control_sm_radius(),
+                mix(palette.accent, palette.foreground, 0.04),
+            );
+        } else if response.hovered() || (response.has_focus() && common::focus_visible(ui.ctx())) {
+            painter.rect_filled(rect, control_sm_radius(), palette.accent);
         }
         if response.has_focus() && common::focus_visible(ui.ctx()) {
-            common::focus_ring(painter, rect, radius(0.6), &palette);
+            common::focus_ring(painter, rect, control_sm_radius(), &palette);
         }
         let color = if muted {
             palette.muted_foreground
@@ -280,7 +315,10 @@ fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) 
         };
         let mut x = rect.left() + 8.0;
         if let Some(mark) = mark {
-            let square = Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(14.0));
+            let square = Rect::from_center_size(
+                pos2(x + ICON_SMALL / 2.0, rect.center().y),
+                Vec2::splat(ICON_SMALL),
+            );
             match mark {
                 Mark::Icon(icon) => icons::paint(painter, *icon, square, color, false),
                 Mark::Flag(flag) => paint_flag(painter, square, *flag),
@@ -292,7 +330,7 @@ fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) 
         if caret {
             let square = Rect::from_center_size(
                 pos2(rect.right() - 8.0 - 6.0, rect.center().y),
-                Vec2::splat(12.0),
+                Vec2::splat(ICON_XS),
             );
             icons::paint(
                 painter,
@@ -328,21 +366,6 @@ fn paint_flag(painter: &egui::Painter, square: Rect, color: Color32) {
         color,
         Stroke::NONE,
     ));
-}
-
-/// A color of Noura's palette, for the light or dark theme.
-fn named(color: PluginColor, dark: bool) -> Color32 {
-    let (lightness, chroma) = if dark { (0.72, 0.15) } else { (0.62, 0.17) };
-    match color {
-        PluginColor::Red => oklch(lightness, chroma, 25.0),
-        PluginColor::Orange => oklch(lightness, chroma, 55.0),
-        PluginColor::Yellow => oklch(lightness + 0.1, chroma, 90.0),
-        PluginColor::Green => oklch(lightness, chroma, 150.0),
-        PluginColor::Blue => oklch(lightness, chroma, 255.0),
-        PluginColor::Purple => oklch(lightness, chroma, 300.0),
-        PluginColor::Brown => oklch(lightness - 0.1, chroma * 0.5, 55.0),
-        PluginColor::Gray => oklch(lightness, 0.0, 0.0),
-    }
 }
 
 /// Say to screen readers that the button behind `response` is named
@@ -451,7 +474,7 @@ pub(super) fn date_control(
         .id(id.with("popup"))
         .kind(PopupKind::Popup)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-        .frame(common::menu_frame(ui.ctx()))
+        .frame(popover_frame(ui.ctx()))
         .open_bool(&mut open)
         .show(|ui| {
             ui.set_width(7.0 * CELL.x);
@@ -518,6 +541,7 @@ const TIME_STEP_MINUTES: u16 = 15;
 /// forms' date-time inputs. Returns the time picked, only on a pick.
 pub(super) fn time_control(
     ui: &mut Ui,
+    kit: &mut Kit,
     id: Id,
     label: &str,
     placeholder: &str,
@@ -525,6 +549,7 @@ pub(super) fn time_control(
 ) -> Option<String> {
     let held = value.filter(|time| !time.is_empty());
     let mut open: bool = ui.data(|data| data.get_temp(id)).unwrap_or(false);
+    kit.popup_open |= open;
     let response = chip(ui, None, held.unwrap_or(placeholder), held.is_none(), true);
     if response.clicked() {
         open = !open;
@@ -558,7 +583,7 @@ pub(super) fn time_control(
         .id(id.with("menu"))
         .kind(PopupKind::Menu)
         .style(crate::theme::menu_style)
-        .frame(common::menu_frame(ui.ctx()))
+        .frame(popover_frame(ui.ctx()))
         .open_bool(&mut open)
         .accessible_name(label.to_owned())
         .width(120.0)
@@ -574,7 +599,7 @@ pub(super) fn time_control(
                             label: time.clone(),
                             color: None,
                         };
-                        let row = option_row(ui, &option, on, false);
+                        let row = option_row(ui, &option, on);
                         if on && opening {
                             row.scroll_to_me(Some(egui::Align::Center));
                         }
@@ -651,10 +676,21 @@ fn month_grid(
                     palette.muted_foreground
                 };
                 if Some(day) == chosen {
-                    painter.rect_filled(circle, radius(1.3), palette.primary);
+                    painter.rect_filled(circle, pill(), palette.primary);
                     color = palette.primary_foreground;
-                } else if response.hovered() || response.has_focus() {
-                    painter.rect_filled(circle, radius(1.3), palette.accent);
+                } else if response.is_pointer_button_down_on() {
+                    painter.rect_filled(
+                        circle,
+                        pill(),
+                        mix(palette.accent, palette.foreground, 0.04),
+                    );
+                } else if response.hovered()
+                    || (response.has_focus() && common::focus_visible(ui.ctx()))
+                {
+                    painter.rect_filled(circle, pill(), palette.accent);
+                }
+                if response.has_focus() {
+                    common::focus_ring(painter, circle, pill(), &palette);
                 }
                 let weight = if day == today {
                     Weight::Semibold
@@ -686,13 +722,12 @@ pub(super) fn picker(
     kit: &mut Kit,
 ) {
     let id = kit.id(&node.id);
-    let dark = ui.visuals().dark_mode;
     let current = options
         .iter()
         .find(|option| Some(option.id.as_str()) == chosen);
     let mark = current
         .and_then(|option| option.color)
-        .map(|color| Mark::Flag(named(color, dark)));
+        .map(|color| Mark::Flag(plugin_color(ui.ctx(), color)));
     let text = current.map_or(label, |option| option.label.as_str());
     let mut open: bool = ui.data(|data| data.get_temp(id)).unwrap_or(false);
     kit.popup_open |= open;
@@ -717,7 +752,7 @@ pub(super) fn picker(
         .id(id.with("menu"))
         .kind(PopupKind::Menu)
         .style(crate::theme::menu_style)
-        .frame(common::menu_frame(ui.ctx()))
+        .frame(popover_frame(ui.ctx()))
         .open_bool(&mut open)
         .accessible_name(label.to_owned())
         .width(180.0)
@@ -730,7 +765,7 @@ pub(super) fn picker(
                 .show(ui, |ui| {
                     for option in options {
                         let on = Some(option.id.as_str()) == chosen;
-                        let row = option_row(ui, option, on, dark);
+                        let row = option_row(ui, option, on);
                         if on && opening {
                             row.scroll_to_me(Some(egui::Align::Center));
                         }
@@ -762,33 +797,50 @@ const MENU_HEIGHT: f32 = 320.0;
 
 /// An option in a picker's menu: its mark, its label, and a check when
 /// it's the chosen one.
-fn option_row(ui: &mut Ui, option: &PickerOption, on: bool, dark: bool) -> Response {
+fn option_row(ui: &mut Ui, option: &PickerOption, on: bool) -> Response {
     let palette = Palette::of(ui.ctx());
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::MenuItemRadio, true, on, &option.label));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if response.hovered() || response.has_focus() {
-            painter.rect_filled(rect, radius(0.6), palette.accent);
+        if response.is_pointer_button_down_on() {
+            painter.rect_filled(
+                rect,
+                control_radius(),
+                mix(palette.accent, palette.foreground, 0.05),
+            );
+        } else if response.hovered() || response.has_focus() {
+            painter.rect_filled(rect, control_radius(), palette.accent);
+        }
+        if response.has_focus() {
+            common::focus_ring(painter, rect, control_radius(), &palette);
         }
         let mut x = rect.left() + 8.0;
         if let Some(color) = option.color {
-            let square = Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(14.0));
-            paint_flag(painter, square, named(color, dark));
+            let square = Rect::from_center_size(
+                pos2(x + ICON_SMALL / 2.0, rect.center().y),
+                Vec2::splat(ICON_SMALL),
+            );
+            paint_flag(painter, square, plugin_color(ui.ctx(), color));
             x += 22.0;
         }
-        painter.text(
-            pos2(x, rect.center().y),
-            Align2::LEFT_CENTER,
-            &option.label,
-            FontId::proportional(BODY_SIZE),
-            palette.foreground,
+        let room = (rect.right() - 28.0 - x).max(0.0);
+        let galley = WidgetText::from(
+            egui::RichText::new(&option.label).font(FontId::proportional(BODY_SIZE)),
+        )
+        .into_galley(
+            ui,
+            Some(TextWrapMode::Truncate),
+            room,
+            egui::TextStyle::Body,
         );
+        let at = Align2::LEFT_CENTER.anchor_size(pos2(x, rect.center().y), galley.size());
+        painter.galley(at.min, galley, palette.foreground);
         if on {
             let square = Rect::from_center_size(
                 pos2(rect.right() - 14.0, rect.center().y),
-                Vec2::splat(14.0),
+                Vec2::splat(ICON_SMALL),
             );
             icons::paint(painter, icons::CHECK, square, palette.foreground, false);
         }

@@ -33,7 +33,6 @@ pub mod seq;
 pub mod show;
 mod spelling;
 pub mod style;
-mod theme;
 pub(crate) mod widget;
 pub mod widgets;
 
@@ -41,6 +40,7 @@ pub mod widgets;
 mod tests;
 
 pub use input::Event;
+pub use palette::{EditorTheme, set_theme};
 pub use spelling::SpellChecker;
 pub use widgets::glyphon_render::{
     GlyphonRenderCallbackResources, GlyphonRendererCallback, TextBufferArea, has_font_system,
@@ -51,6 +51,15 @@ use crate::palette::ThemeExt as _;
 use crate::resolvers::{EmbedResolver, LinkResolver};
 use crate::scroll_content::DocRowId;
 use crate::widgets::affine_scroll::{AffineScrollArea, Align, Offset, Reveal};
+
+/// The typeface used for body text inside the Markdown editor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EditorFont {
+    #[default]
+    Sans,
+    Serif,
+    Mono,
+}
 
 #[derive(Debug, Default)]
 pub struct Response {
@@ -106,6 +115,7 @@ pub struct MdRender {
     // context
     pub ctx: Context,
     pub layout: MdLayout,
+    pub(crate) body_font: widget::utils::wrap_layout::FontFamily,
     pub dark_mode: bool,
     /// The theme, read from the context once a frame by
     /// [`Self::refresh_theme`]: reading it locks the context's memory.
@@ -139,6 +149,9 @@ pub struct MdRender {
     /// Per-frame, keyed by `ui.scope_id().with(salt)`; populated by
     /// `interact_fragments`, consumed by handlers in each node type.
     pub interaction_responses: std::collections::HashMap<egui::Id, egui::Response>,
+    /// Parent scope ID used when populating `interaction_responses`, so paint
+    /// passes inside child node scopes can look up hover states accurately.
+    pub(crate) interaction_base: Option<egui::Id>,
     /// Per-scope interact rects behind `interaction_responses`, whose merged
     /// rect is only a bounding box; read by `touch_consume_interaction`.
     pub interaction_rects: std::collections::HashMap<egui::Id, Vec<Rect>>,
@@ -381,7 +394,7 @@ impl MdLayout {
     pub fn mobile() -> Self {
         Self {
             margin: 32.0,
-            max_width: 1000.0,
+            max_width: 760.0,
             inline_padding: 3.0,
             annotation_font_size: 12.0,
             row_height: 16.0,
@@ -392,15 +405,15 @@ impl MdLayout {
             block_spacing: 14.0,
             completion_font_size: 14.0,
             completion_line_height: 16.0,
-            completion_row_height: 24.0,
-            completion_corner_radius: 4,
+            completion_row_height: 28.0,
+            completion_corner_radius: 8,
         }
     }
 
     pub fn desktop() -> Self {
         Self {
             margin: 45.0,
-            max_width: 1000.0,
+            max_width: 760.0,
             inline_padding: 3.0,
             annotation_font_size: 12.0,
             row_height: 16.0,
@@ -411,8 +424,8 @@ impl MdLayout {
             block_spacing: 12.0,
             completion_font_size: 14.0,
             completion_line_height: 16.0,
-            completion_row_height: 24.0,
-            completion_corner_radius: 4,
+            completion_row_height: 28.0,
+            completion_corner_radius: 8,
         }
     }
 }
@@ -445,6 +458,7 @@ impl MdRender {
         Self {
             ctx,
             layout,
+            body_font: widget::utils::wrap_layout::FontFamily::Sans,
             dark_mode,
             theme,
             ext: ext.into(),
@@ -459,6 +473,7 @@ impl MdRender {
             render_events: Vec::new(),
             touch_targets: Default::default(),
             interaction_responses: Default::default(),
+            interaction_base: None,
             interaction_rects: Default::default(),
             in_progress_selection: None,
             in_progress_block_drag: None,
@@ -658,6 +673,20 @@ impl Editor {
         let renderer = &mut self.edit.renderer;
         if renderer.layout.row_height != points {
             renderer.layout.row_height = points;
+            renderer.layout_cache.clear();
+        }
+    }
+
+    /// Use `font` for body text. Code blocks and inline code stay monospace.
+    pub fn set_font(&mut self, font: EditorFont) {
+        let family = match font {
+            EditorFont::Sans => widget::utils::wrap_layout::FontFamily::Sans,
+            EditorFont::Serif => widget::utils::wrap_layout::FontFamily::Serif,
+            EditorFont::Mono => widget::utils::wrap_layout::FontFamily::Mono,
+        };
+        let renderer = &mut self.edit.renderer;
+        if renderer.body_font != family {
+            renderer.body_font = family;
             renderer.layout_cache.clear();
         }
     }
@@ -951,7 +980,6 @@ impl Editor {
 
         ui.painter()
             .rect_filled(ui.max_rect(), 0., self.edit.renderer.theme.neutral_bg());
-        self.edit.renderer.apply_theme(ui);
         ui.spacing_mut().item_spacing.x = 0.;
 
         let prev_offset = self.edit.scroll_area.stored_offset();

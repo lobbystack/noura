@@ -2,12 +2,12 @@ import type { Component } from 'svelte';
 import type { PartName } from '$lib/components/AppPart.svelte';
 import type { Locale } from '$lib/i18n';
 
-import Code2Icon from '@lucide/svelte/icons/code-2';
-import EyeOffIcon from '@lucide/svelte/icons/eye-off';
-import FileTextIcon from '@lucide/svelte/icons/file-text';
-import LaptopIcon from '@lucide/svelte/icons/laptop';
-import LockIcon from '@lucide/svelte/icons/lock';
-import WifiOffIcon from '@lucide/svelte/icons/wifi-off';
+import Code2Icon from '$lib/components/icons/code-2.svelte';
+import EyeOffIcon from '$lib/components/icons/eye-off.svelte';
+import FileTextIcon from '$lib/components/icons/file-text.svelte';
+import LaptopIcon from '$lib/components/icons/laptop.svelte';
+import LockIcon from '$lib/components/icons/lock.svelte';
+import WifiOffIcon from '$lib/components/icons/wifi-off.svelte';
 
 export interface HomeCopy {
 	title: string;
@@ -73,9 +73,9 @@ export interface HomeCopy {
 
 export const homeCopy: Record<Locale, HomeCopy> = {
 	en: {
-		title: 'Noura: Open-Source Local-First Workspace for Notes, Tasks & AI',
+		title: 'Noura: Open-Source Markdown Workspace for Humans & AI',
 		description:
-			'Notes, tasks, projects, calendar, dictation, and AI in one free, MIT open-source desktop app. Noura saves your work as plain Markdown files in a folder you own.',
+			'One MIT open-source Markdown folder for your second brain or company. Extend Noura with plugins and let AI read, write, and organize every file.',
 		ogImageAlt:
 			'The Noura app with the Website relaunch note open in the Markdown editor',
 		heroHeading: ['The open workspace', 'for humans and AI.'],
@@ -86,87 +86,87 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 		starGithub: 'Star on GitHub',
 		firstOpenWarn: (p) => `${p} may warn you the first time you open Noura.`,
 		whatToDo: 'What to do',
-		featuresHeading: 'Start with notes. Add what fits.',
+		featuresHeading: 'Start with notes. Add any tool you need.',
 		featuresIntro:
-			'Open a folder and write in a clean Markdown editor right away. Turn on tasks, boards, calendar, or AI whenever a workspace needs them.',
+			'Open a folder and write in a clean Markdown editor right away. Built-in plugins cover tasks, projects, calendar, voice, and AI out of the box, and new plugins can add whatever else you or your company need.',
 		exploreProduct: 'Explore product',
 		solutionsLabel: 'Solutions',
 		features: [
 			{
 				id: 'organize',
 				label: 'Organize',
-				title: 'Ready-made tools out of the box',
-				body: 'Turn on Tasks, Projects, and Calendar when you need them. Every task links back to the note that created it.',
+				title: 'Built-in plugins to start with',
+				body: 'Tasks, Projects, Calendar, Voice, and AI ship ready out of the box. Turn them on per folder to start, and swap or add more as your work grows.',
 				part: 'calendar-day',
 			},
 			{
 				id: 'own',
 				label: 'Own',
-				title: 'Plain Markdown files you keep',
-				body: 'Every note, task, and project lives in a folder you choose. Edit or back it up with any tool you already use.',
+				title: 'Everything stored as plain Markdown',
+				body: 'Every note, task, project, and plugin file lives as plain Markdown in a folder you choose. Open, edit, or back it up with any tool you already use.',
 				part: 'file-tree',
 			},
 			{
 				id: 'find',
 				label: 'Find',
-				title: 'Search names and contents',
-				body: 'Type a word to jump straight to matching file names, notes, and tasks across your entire workspace.',
+				title: 'Find anything across your folder',
+				body: 'Type a word to jump straight to matching notes, tasks, projects, and plugin files across your personal workspace or company folder.',
 				part: 'palette',
 			},
 			{
 				id: 'extend',
 				label: 'Extend',
-				title: 'Every feature is a plugin',
-				body: 'Tasks, Projects, Calendar, Voice, and AI run as plugins you can toggle or replace per folder, alongside external tools via MCP.',
+				title: 'Extend one app to cover anything',
+				body: 'Plugins can add Pomodoro timers, team chat, calls, or custom company tools in the same Markdown folder. You can also connect external tools over MCP.',
 				part: 'mcp',
 			},
 		],
 		pluginsHeading: 'Everything is a plugin.',
 		pluginsIntro:
-			'Your folder and Markdown editor are the core. Tasks, Projects, Calendar, Voice, and AI are plugins you turn on per workspace, switch off whenever you want, or swap for your own.',
+			'Your folder and Markdown editor are the core. Tasks, Projects, Calendar, Voice, and AI ship out of the box today. Community, custom, or Orb-built plugins can add Pomodoro timers, team chat, calls, or internal tools that store their data as Markdown in the same folder.',
 		pluginPillars: [
 			{
-				title: 'Built-in features are plugins',
-				body: 'Tasks, Projects, Calendar, AI, and Voice use the exact same plugin system as third-party plugins.',
+				title: 'Built-in tools are the starting point',
+				body: 'Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI ship on the exact same plugin system as third-party plugins. Toggle any of them off or swap them per folder.',
 			},
 			{
-				title: 'You and your AI share the same tools',
-				body: 'Turn on Tasks or Calendar for a folder, and both your sidebar and your AI gain those tools immediately.',
+				title: 'Grow Noura yourself or with Orbs',
+				body: 'Install community plugins, write your own, or have an Orb build a new plugin for your workspace. Once enabled, both your sidebar and your AI share its tools immediately.',
 			},
 			{
-				title: 'Your folder is the database',
-				body: 'Turning a plugin off hides its screen and leaves its Markdown files intact. Edit, back up, or move your folder with any tool.',
+				title: 'Every plugin saves plain Markdown',
+				body: 'A Pomodoro timer, team chat, calls, or a custom company tool can all store their data as Markdown in your folder. Turn a plugin off and its files stay intact.',
 			},
 		],
-		aiHeading: 'The AI writes your tasks into your folder.',
+		aiHeading: 'Everything is Markdown. AI is great at Markdown.',
 		aiIntro:
-			'Ask about your notes, tasks, and projects, or tell the AI to add a task and move a due date. In Auto, Noura asks before deleting a file, stepping outside the task’s scope, or acting on a new site.',
+			'Your second brain or company lives in plain Markdown, so AI can create and assign tasks, write documentation, update projects, and save what you want it to remember. In Auto, Noura asks before deleting a file, stepping outside the task’s scope, or acting on a new site.',
 		aiCards: [
 			{
 				id: 'providers',
 				title: 'Bring your own AI',
-				body: 'Use keys for 300+ providers, run local models via Ollama, or sign in with ChatGPT Plus or Pro. Web search needs no key, answers cite their sources, and keys stay in your OS credential store.',
+				body: 'Connect keys for 300+ providers, run local models via Ollama, or sign in with ChatGPT Plus or Pro. Any model can work straight on your Markdown files. Web search needs no key, answers cite their sources, and keys stay in your OS credential store.',
 				href: '/product/ai/',
 				linkLabel: 'Explore AI',
 			},
 			{
 				id: 'orbs',
-				title: 'Orbs run on a schedule',
-				body: 'Describe an agent in a file, start it from Orbs Home with a question, or let it run on a schedule or after a meeting, limited to the workspace tools you list.',
+				title: 'Orbs run routines and build plugins',
+				body: 'Define an Orb in a Markdown file to run on a schedule, after a meeting, or from Orbs Home, limited to the tools you list. Orbs can also help you customize Noura by building new plugins for your workspace.',
 				href: '/product/orbs/',
 				linkLabel: 'Explore Orbs',
 			},
 			{
 				id: 'mcp',
 				title: 'Connect external tools via MCP',
-				body: 'Point Claude Desktop or Cursor at your workspace through the Model Context Protocol. MCP runs without prompts, so connect tools you trust.',
+				body: 'Point Claude Desktop, Cursor, or any MCP client at your Markdown workspace so external agents can read notes, create tasks, and update projects. MCP runs without prompts, so connect tools you trust.',
 				href: '/product/mcp/',
 				linkLabel: 'Explore MCP',
 			},
 		],
-		privacyHeading: 'Yours by default.',
+		privacyHeading: 'The open brain for your life or company.',
 		privacyIntro:
-			'Noura runs on your computer and saves your work as ordinary files. The app needs no account, and anyone can read the code.',
+			'Proprietary clouds and closed-format databases lock your personal notes and company knowledge inside someone else’s system. Noura keeps your work in plain Markdown files on your computer, needs no account, and publishes every line of code under the MIT license.',
 		proofs: [
 			{
 				title: 'Ordinary files',
@@ -206,7 +206,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'What is Noura?',
 				answer:
-					'Noura is a desktop app for notes, tasks, projects, and your calendar, with AI chat built in. It saves everything as Markdown files in a folder you choose.',
+					'Noura is an MIT open-source, local-first workspace for your personal second brain or your company. Everything lives as plain Markdown files in a folder you choose, so AI can work across your entire workspace directly. Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI ship built in as plugins, and community, custom, or Orb-built plugins can add Pomodoro timers, team chat, calls, or custom internal tools in the same folder.',
 			},
 			{
 				question: 'Is Noura free?',
@@ -231,7 +231,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'Can AI read my workspace?',
 				answer:
-					'In a chat, the AI reads your notes, tasks, and projects and sends what it reads to the provider you chose. New chats start in Auto: edits inside the task’s scope run, and Noura asks before deleting, stepping outside that scope, or acting on a new site. Turn on Ask before the AI changes your workspace on the AI plugin’s page in Settings > Plugins to confirm every change. An Orb can call only the tools its file lists. AI tools you connect through MCP get no prompt when they read or edit your notes and tasks, so connect ones you trust.',
+					'Yes. Because your workspace lives as plain Markdown in one folder, AI in chat can read your notes, tasks, and projects, create and assign tasks, write documentation, and save what you want it to remember. It sends what it reads to the provider you chose. New chats start in Auto, where edits inside the task’s scope run while Noura asks before deleting a file, stepping outside that scope, or acting on a new site. Turn on Ask before the AI changes your workspace on the AI plugin’s page in Settings > Plugins to confirm every change. An Orb can only call the tools its file lists, for routines or when helping build a new plugin. External tools connected through MCP run without prompts when they read or edit your folder, so connect ones you trust.',
 			},
 			{
 				question: 'Do I need an account?',
@@ -269,9 +269,9 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 		setupGuide: 'Read the setup guide',
 	},
 	fr: {
-		title: 'Noura : espace libre et local pour notes, tâches et IA',
+		title: 'Noura : espace de travail Markdown libre pour humains et IA',
 		description:
-			'Notes, tâches, projets, calendrier, dictée vocale et IA dans une application libre sous licence MIT. Vos fichiers Markdown restent dans un dossier à vous.',
+			'Un dossier Markdown libre (MIT) pour votre second cerveau ou votre entreprise. Étendez Noura avec des extensions et laissez l’IA travailler sur vos fichiers.',
 		ogImageAlt:
 			'L’application Noura avec une note ouverte dans l’éditeur Markdown',
 		heroHeading: ['L’espace de travail ouvert', 'pour les humains et l’IA.'],
@@ -283,87 +283,88 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 		firstOpenWarn: (p) =>
 			`${p} peut afficher un avertissement à la première ouverture de Noura.`,
 		whatToDo: 'Quoi faire',
-		featuresHeading: 'Commencez par les notes. Ajoutez au besoin.',
+		featuresHeading:
+			'Commencez par les notes. Ajoutez les outils qu’il vous faut.',
 		featuresIntro:
-			'Ouvrez un dossier et écrivez immédiatement dans un éditeur Markdown épuré. Activez tâches, tableaux, calendrier ou IA dès qu’un espace en a besoin.',
+			'Ouvrez un dossier et écrivez aussitôt dans un éditeur Markdown épuré. Les extensions intégrées couvrent tâches, projets, calendrier, voix et IA dès le départ, et d’autres extensions peuvent ajouter tout ce dont vous ou votre entreprise avez besoin.',
 		exploreProduct: 'Explorer le produit',
 		solutionsLabel: 'Solutions',
 		features: [
 			{
 				id: 'organize',
 				label: 'Organiser',
-				title: 'Des outils prêts à l’emploi',
-				body: 'Activez Tâches, Projets et Calendrier au besoin. Chaque tâche renvoie directement vers la note qui l’a créée.',
+				title: 'Des extensions intégrées pour démarrer',
+				body: 'Tâches, Projets, Calendrier, Voix et IA sont prêts dès l’installation. Activez-les par dossier pour commencer, puis remplacez-les ou ajoutez-en d’autres.',
 				part: 'calendar-day',
 			},
 			{
 				id: 'own',
 				label: 'Posséder',
-				title: 'Des fichiers Markdown qui vous appartiennent',
-				body: 'Chaque note, tâche et projet vit dans le dossier de votre choix. Sauvegardez ou modifiez vos fichiers avec vos outils habituels.',
+				title: 'Tout reste en Markdown ordinaire',
+				body: 'Notes, tâches, projets et fichiers d’extensions vivent en Markdown dans le dossier de votre choix. Vous pouvez l’ouvrir, le modifier ou le sauvegarder avec vos outils habituels.',
 				part: 'file-tree',
 			},
 			{
 				id: 'find',
 				label: 'Retrouver',
-				title: 'Cherchez noms et contenus',
-				body: 'Tapez un mot pour accéder aussitôt aux noms de fichiers, notes et tâches correspondants dans tout votre espace.',
+				title: 'Cherchez dans tout votre dossier',
+				body: 'Tapez un mot pour accéder aussitôt aux notes, tâches, projets et fichiers d’extensions dans votre espace personnel ou celui de votre entreprise.',
 				part: 'palette',
 			},
 			{
 				id: 'extend',
 				label: 'Étendre',
-				title: 'Chaque fonction est une extension',
-				body: 'Tâches, Projets, Calendrier, Voix et IA fonctionnent comme des extensions activables ou remplaçables par dossier, avec accès MCP.',
+				title: 'Une application extensible à volonté',
+				body: 'Des extensions peuvent ajouter un minuteur Pomodoro, un clavardage d’équipe, des appels ou des outils internes dans le même dossier Markdown. Connectez aussi des outils externes via MCP.',
 				part: 'mcp',
 			},
 		],
 		pluginsHeading: 'Tout est une extension.',
 		pluginsIntro:
-			'Votre dossier et l’éditeur Markdown forment le cœur. Tâches, Projets, Calendrier, Voix et IA sont des extensions que vous activez par espace, désactivez au besoin ou remplacez par les vôtres.',
+			'Votre dossier et l’éditeur Markdown forment le cœur. Tâches, Projets, Calendrier, Voix et IA sont fournis d’emblée. Des extensions communautaires, maison ou créées avec des Orbs peuvent ajouter un minuteur Pomodoro, un clavardage d’équipe, des appels ou des outils internes enregistrés en Markdown dans le même dossier.',
 		pluginPillars: [
 			{
-				title: 'Les outils intégrés sont des extensions',
-				body: 'Tâches, Projets, Calendrier, IA et Voix utilisent exactement le même système d’extensions que les extensions tierces.',
+				title: 'Les outils intégrés sont le point de départ',
+				body: 'Tâches, Projets, Calendrier, Dictée, Transcription et IA utilisent exactement le même système que les extensions tierces. Désactivez-les ou remplacez-les par dossier.',
 			},
 			{
-				title: 'Vous et votre IA partagez les mêmes outils',
-				body: 'Activez Tâches ou Calendrier pour un dossier, et votre barre latérale comme votre IA gagnent aussitôt ces outils.',
+				title: 'Faites grandir Noura vous-même ou avec les Orbs',
+				body: 'Installez des extensions de la communauté, écrivez les vôtres ou demandez à un Orb d’en bâtir une nouvelle pour votre espace. Dès qu’une extension est active, votre barre latérale et votre IA partagent ses outils.',
 			},
 			{
-				title: 'Votre dossier est la base de données',
-				body: 'Désactiver une extension masque sa vue tout en laissant ses fichiers Markdown intacts. Modifiez ou déplacez votre dossier avec n’importe quel outil.',
+				title: 'Chaque extension écrit en Markdown',
+				body: 'Un minuteur Pomodoro, un clavardage d’équipe, des appels ou un outil interne peuvent enregistrer leurs données en Markdown dans votre dossier. Désactivez une extension et ses fichiers restent intacts.',
 			},
 		],
-		aiHeading: 'L’IA écrit vos tâches dans votre dossier.',
+		aiHeading: 'Tout est en Markdown. L’IA maîtrise le Markdown.',
 		aiIntro:
-			'Interrogez vos notes, tâches et projets, ou demandez à l’IA d’ajouter une tâche et de déplacer une échéance. En mode Auto, Noura demande avant de supprimer un fichier, de sortir du périmètre prévu ou d’agir sur un nouveau site.',
+			'Votre second cerveau ou votre entreprise vit en Markdown ordinaire, ce qui permet à l’IA de créer et d’assigner des tâches, de rédiger de la documentation, de mettre à jour des projets et de retenir ce qui compte. En mode Auto, Noura demande avant de supprimer un fichier, de sortir du périmètre prévu ou d’agir sur un nouveau site.',
 		aiCards: [
 			{
 				id: 'providers',
 				title: 'Utilisez votre propre IA',
-				body: 'Branchez vos clés pour plus de 300 fournisseurs, exécutez des modèles locaux via Ollama ou utilisez votre forfait ChatGPT Plus ou Pro. La recherche web ne demande aucune clé et les réponses citent leurs sources; vos clés restent dans le trousseau du système.',
+				body: 'Branchez vos clés pour plus de 300 fournisseurs, lancez des modèles locaux avec Ollama ou connectez votre forfait ChatGPT Plus ou Pro. Chaque modèle travaille directement sur vos fichiers Markdown. La recherche web ne demande aucune clé, les réponses citent leurs sources et vos clés restent dans le trousseau du système.',
 				href: '/fr/product/ai/',
 				linkLabel: 'Explorer l’IA',
 			},
 			{
 				id: 'orbs',
-				title: 'Des Orbs sur horaire',
-				body: 'Décrivez un agent dans un fichier, lancez-le depuis l’accueil des Orbs avec une question, ou laissez-le tourner selon un horaire ou après une réunion, limité aux outils listés.',
+				title: 'Des Orbs pour vos routines et vos extensions',
+				body: 'Décrivez un Orb dans un fichier Markdown pour le lancer selon un horaire, après une réunion ou depuis l’accueil des Orbs, limité aux outils listés. Les Orbs peuvent aussi personnaliser Noura en bâtissant de nouvelles extensions pour votre espace.',
 				href: '/fr/product/orbs/',
 				linkLabel: 'Explorer les Orbs',
 			},
 			{
 				id: 'mcp',
 				title: 'Branchez vos outils externes via MCP',
-				body: 'Pointez Claude Desktop ou Cursor vers votre espace grâce au protocole MCP. MCP agit sans confirmation, donc ne connectez que des outils de confiance.',
+				body: 'Pointez Claude Desktop, Cursor ou tout client MCP vers votre espace Markdown pour que vos agents lisent vos notes, créent des tâches et mettent à jour vos projets. MCP agit sans confirmation, donc ne connectez que des outils de confiance.',
 				href: '/fr/product/mcp/',
 				linkLabel: 'Explorer MCP',
 			},
 		],
-		privacyHeading: 'À vous par défaut.',
+		privacyHeading: 'Le cerveau ouvert pour votre vie ou votre entreprise.',
 		privacyIntro:
-			'Noura tourne sur votre ordinateur et enregistre votre travail dans des fichiers ordinaires. L’application ne demande aucun compte et le code est ouvert.',
+			'Les nuages propriétaires et les bases de données fermées enferment vos notes personnelles et le savoir de votre entreprise. Noura garde votre travail en fichiers Markdown ordinaires sur votre ordinateur, fonctionne sans compte et publie tout son code sous licence MIT.',
 		proofs: [
 			{
 				title: 'Fichiers ordinaires',
@@ -403,7 +404,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'Qu’est-ce que Noura?',
 				answer:
-					'Noura est une application de bureau pour vos notes, tâches, projets et votre calendrier, avec clavardage IA intégré. Elle enregistre tout en fichiers Markdown dans le dossier de votre choix.',
+					'Noura est un espace de travail local et libre sous licence MIT pour votre second cerveau ou votre entreprise. Tout vit en fichiers Markdown ordinaires dans un dossier de votre choix, ce qui permet à l’IA de travailler directement dans tout votre espace. Tâches, Projets, Calendrier, Dictée, Transcription et IA sont intégrés sous forme d’extensions, et des extensions communautaires, maison ou créées avec des Orbs peuvent ajouter un minuteur Pomodoro, un clavardage d’équipe, des appels ou des outils internes dans le même dossier.',
 			},
 			{
 				question: 'Est-ce que Noura est gratuit?',
@@ -428,7 +429,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'L’IA peut-elle lire mon espace?',
 				answer:
-					'Dans le clavardage, l’IA lit vos notes, tâches et projets et envoie ce qu’elle lit au fournisseur que vous avez choisi. Les nouveaux clavardages démarrent en mode Auto : les modifications dans le périmètre de la tâche s’exécutent, et Noura demande avant de supprimer, de sortir de ce périmètre ou d’agir sur un nouveau site. Activez l’option Ask before the AI changes your workspace dans la page de l’extension IA (Paramètres > Extensions) pour confirmer chaque modification. Un Orb ne peut appeler que les outils listés dans son fichier. Les outils externes branchés via MCP agissent sans confirmation.',
+					'Oui. Comme tout votre espace vit en Markdown ordinaire dans un seul dossier, l’IA en clavardage peut lire vos notes, tâches et projets, créer et assigner des tâches, rédiger de la documentation et enregistrer ce que vous voulez qu’elle retienne. Elle envoie ce qu’elle lit au fournisseur que vous avez choisi. Les nouveaux clavardages démarrent en mode Auto, où les modifications dans le périmètre de la tâche s’exécutent tandis que Noura demande avant de supprimer un fichier, de sortir de ce périmètre ou d’agir sur un nouveau site. Activez l’option Ask before the AI changes your workspace dans la page de l’extension IA (Paramètres > Extensions) pour confirmer chaque modification. Un Orb ne peut appeler que les outils listés dans son fichier, pour vos routines ou pour vous aider à bâtir une nouvelle extension. Les outils externes branchés via MCP agissent sans confirmation sur votre dossier, donc ne connectez que des outils de confiance.',
 			},
 			{
 				question: 'Ai-je besoin d’un compte?',

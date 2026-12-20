@@ -30,11 +30,13 @@ fn a_new_device_matches_the_system_theme_at_default_text_size_and_full_zoom() {
         *app.preferences(),
         Preferences {
             appearance: Appearance::MatchSystem,
+            editor_font: app_core::EditorFont::Sans,
             text_size: TextSize::Default,
             line_width: LineWidth::Default,
             zoom: 100,
             spell_check: true,
             files_in_every_sidebar: false,
+            show_file_extensions: false,
         }
     );
     assert_eq!(app.preferences().zoom_factor(), 1.0);
@@ -180,11 +182,13 @@ fn one_unreadable_choice_falls_back_alone() {
         *app.preferences(),
         Preferences {
             appearance: Appearance::Dark,
+            editor_font: app_core::EditorFont::Sans,
             text_size: TextSize::Default,
             line_width: LineWidth::Narrow,
             zoom: 150,
             spell_check: true,
             files_in_every_sidebar: false,
+            show_file_extensions: false,
         }
     );
 }

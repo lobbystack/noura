@@ -1,12 +1,12 @@
 //! The Tasks plugin. It registers the `task` object type with today's v1
 //! fields, and adds the Tasks page: the views Today, Next 7 days, All and
 //! Completed and one per project and per folder in the sidebar, with how
-//! many open tasks each holds; filters; a field that adds a task as you
-//! press Return; the list grouped into Overdue, Today, Upcoming, No date
-//! and Completed, each task with a menu to open, rename, check off or
-//! trash it; and the selected task beside the list, edited in place: its
-//! due date, status, priority, title, description, subtasks, project and
-//! assignee.
+//! many open tasks each holds; filters; a New task action that opens a
+//! name field at the top of the list and adds the task as you press Return;
+//! the list grouped into Overdue, Today, Upcoming, No date and Completed,
+//! each task with a menu to open, rename, check off or trash it; and the
+//! selected task beside the list, edited in place: its due date, status,
+//! priority, title, description, subtasks, project and assignee.
 //! The Inbox's Due today section lists what is due by tonight and adds a
 //! task due today in one step. Other plugins list and change tasks through
 //! its `create`, `update`, `complete`, `reopen` and `list` commands, which
@@ -22,6 +22,7 @@ mod details;
 mod inbox;
 mod links;
 mod menus;
+mod settings;
 mod task;
 mod tools;
 mod views;
@@ -33,15 +34,19 @@ use std::{
 
 use jiff::civil::Date;
 use plugin_sdk::{
-    Command, EditableStyle, Error, Event, Heading, HeadingLevel, Icon, InboxSection, Node,
-    NodeKind, ObjectType, Page, Plugin, Tool, Value, View, navigation,
+    Command, Error, Event, Heading, HeadingLevel, Icon, InboxSection, Node, NodeKind, ObjectType,
+    Page, Plugin, Tool, Value, View, navigation,
     objects::{self, Changes, NewObject},
     workspace,
 };
 use serde_json::json;
 
+use settings::{
+    COLOR_LIST_ITEM, DEFAULT_LIST_ITEM, DELETE_LIST_ITEM, MY_LISTS, NEW_LIST, NEW_LIST_NAME,
+    PALETTE, RENAME_LIST_ITEM, RENAME_LIST_NAME, Settings,
+};
 use task::{PRIORITIES, SCHEMA, STATUSES, TASK, Task, label};
-use views::{AssigneeFilter, Choice, Filters, Now, ProjectFilter, Section, VIEWS};
+use views::{AssigneeFilter, Choice, Filters, ListFilter, Now, ProjectFilter, Section, VIEWS};
 
 /// The Tasks page.
 const PAGE: &str = "tasks";
@@ -53,17 +58,16 @@ const CHANGED_ELSEWHERE: &str = "It changed elsewhere. Showing the latest versio
 /// each task's row takes nine with its menu.
 const MOST_SHOWN: usize = 1_000;
 
-/// The field at the top of the list that adds a task on Return.
-const ADD_TASK: &str = "add-task";
+/// The name field for a new task, shown while adding one.
+const NEW_TASK_NAME: &str = "new-task-name";
 
 /// What the page and the panels show, between calls.
 struct State {
     choice: Choice,
     filters: Filters,
-    /// The add field takes the keyboard the next time the page draws, as
-    /// after New task.
-    focus_add: bool,
-    /// Why the last task the add field named couldn't be created.
+    /// The name field for a new task is open.
+    naming: bool,
+    /// Why the last create failed, while the field stays open.
     create_problem: Option<String>,
     /// What the page says about the last change from a list.
     notice: Option<String>,
@@ -95,12 +99,18 @@ struct State {
     add_problem: Option<String>,
     /// The filters show under the heading.
     filters_shown: bool,
+    /// The name field for a new list is open in the sidebar.
+    naming_list: bool,
+    /// The list whose row shows the rename field in the sidebar.
+    renaming_list: Option<String>,
+    /// Why the last list action failed, shown under My lists.
+    list_problem: Option<String>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
     choice: Choice::Today,
     filters: Filters::NONE,
-    focus_add: false,
+    naming: false,
     create_problem: None,
     notice: None,
     selected: None,
@@ -116,6 +126,9 @@ static STATE: Mutex<State> = Mutex::new(State {
     added: 0,
     add_problem: None,
     filters_shown: false,
+    naming_list: false,
+    renaming_list: None,
+    list_problem: None,
 });
 
 fn state() -> std::sync::MutexGuard<'static, State> {
@@ -247,21 +260,6 @@ fn projects() -> Vec<(String, String)> {
     projects
 }
 
-/// Each folder that holds tasks, with how many, sorted without case.
-fn folders(tasks: &[Task]) -> Vec<(String, usize)> {
-    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for task in tasks {
-        *counts.entry(task.folder().to_owned()).or_default() += 1;
-    }
-    let mut folders: Vec<(String, usize)> = counts.into_iter().collect();
-    folders.sort_by(|a, b| {
-        a.0.to_lowercase()
-            .cmp(&b.0.to_lowercase())
-            .then(a.0.cmp(&b.0))
-    });
-    folders
-}
-
 /// The names tasks are assigned to, each once whatever its case, sorted
 /// without case. Of two spellings, the one that sorts first shows, so
 /// `Alice` wins over `alice` whichever file the list reads first.
@@ -278,14 +276,6 @@ fn assignees(tasks: &[Task]) -> Vec<String> {
     names.into_values().collect()
 }
 
-fn folder_name(folder: &str) -> &str {
-    if folder.is_empty() {
-        "Top level"
-    } else {
-        folder
-    }
-}
-
 /// The name of the view `choice` shows.
 fn view_name(choice: &Choice, projects: &[(String, String)]) -> String {
     match choice {
@@ -293,7 +283,7 @@ fn view_name(choice: &Choice, projects: &[(String, String)]) -> String {
             .iter()
             .find(|(project, _)| project == id)
             .map_or_else(|| "Project".to_owned(), |(_, title)| title.clone()),
-        Choice::Folder(folder) => folder_name(folder).to_owned(),
+        Choice::List(list) => list.clone(),
         other => VIEWS
             .iter()
             .find(|(choice, _, _)| choice == other)
@@ -309,11 +299,13 @@ const FILTERS_TOGGLE: &str = "toggle-filters";
 const LIST_WIDTH: u32 = 440;
 
 /// The Tasks page: its heading with the view's name, New task and the
-/// filters' button, the filters while they show, then the list with its
-/// add field beside the selected task.
+/// filters' button, the filters while they show, then the list (with the
+/// new task's name field while adding) beside the selected task.
 fn page() -> Vec<Node> {
     let now = Now::read();
     let projects = projects();
+    let (root, live_lists) = settings::discover_lists();
+    let ordered_lists = Settings::read().ordered_lists(&live_lists);
     let mut view = View::panel("root", Some("Tasks"));
     let all = match tasks() {
         Ok(tasks) => tasks,
@@ -347,12 +339,14 @@ fn page() -> Vec<Node> {
             &state.filters,
             &projects,
             &people,
-            &folders(&all),
+            &ordered_lists,
         );
     }
     let mut shown: Vec<Task> = all
         .into_iter()
-        .filter(|task| views::holds(&state.choice, task, &now) && state.filters.keep(task, &now))
+        .filter(|task| {
+            views::holds(&state.choice, task, &now, &root) && state.filters.keep(task, &now, &root)
+        })
         .collect();
     views::order(&mut shown, &now);
     state.listed = shown
@@ -370,17 +364,11 @@ fn page() -> Vec<Node> {
         state.rename_problem = None;
     }
     let (list_pane, detail_pane) = view.split(View::ROOT, "panes", LIST_WIDTH);
-    let focus = std::mem::take(&mut state.focus_add);
-    view.editable(
-        list_pane,
-        ADD_TASK,
-        "Add task",
-        "",
-        EditableStyle::Add,
-        focus,
-    );
-    if let Some(problem) = &state.create_problem {
-        view.text(list_pane, "add-problem", problem);
+    if state.naming {
+        view.name_field(list_pane, NEW_TASK_NAME, "New task name", "");
+        if let Some(problem) = &state.create_problem {
+            view.text(list_pane, "add-problem", problem);
+        }
     }
     let selected = state.selected.clone().filter(|selected| {
         shown
@@ -391,17 +379,16 @@ fn page() -> Vec<Node> {
     if selected.is_none() {
         state.renaming_subtask = None;
     }
-    match &selected {
-        Some(id) => details::render(&mut view, detail_pane, id, &projects, &mut state),
-        None => {
-            view.empty_state(
-                detail_pane,
-                "no-selection",
-                "No task selected",
-                None,
-                Some(Icon::Tasks),
-            );
-        }
+    if let Some(id) = &selected {
+        details::render(
+            &mut view,
+            detail_pane,
+            id,
+            &projects,
+            &root,
+            &ordered_lists,
+            &mut state,
+        );
     }
     state.focus_title = None;
     if shown.is_empty() {
@@ -513,13 +500,13 @@ fn detail(
     (detail, warning)
 }
 
-/// The filters for status, project, assignee, folder and due date.
+/// The filters for status, project, assignee, list and due date.
 fn filters(
     view: &mut View,
     filters: &Filters,
     projects: &[(String, String)],
     assignees: &[String],
-    folders: &[(String, usize)],
+    lists: &[String],
 ) {
     let panel = view.add_panel(View::ROOT, "filters", Some("Filters"));
     let mut statuses = vec![("any".to_owned(), "Any status".to_owned())];
@@ -577,24 +564,21 @@ fn filters(
         &assignee,
     );
 
-    let mut folder_choices = vec![("any".to_owned(), "Any folder".to_owned())];
-    folder_choices.extend(
-        folders
+    let mut list_choices = vec![
+        ("any".to_owned(), "Any list".to_owned()),
+        ("none".to_owned(), "No list".to_owned()),
+    ];
+    list_choices.extend(
+        lists
             .iter()
-            .map(|(folder, _)| (format!("in:{folder}"), folder_name(folder).to_owned())),
+            .map(|list| (format!("is:{list}"), list.clone())),
     );
-    let folder = filters
-        .folder
-        .as_ref()
-        .map_or_else(|| "any".to_owned(), |folder| format!("in:{folder}"));
-    choice(
-        view,
-        panel,
-        "filter-folder",
-        "Folder",
-        folder_choices,
-        &folder,
-    );
+    let list = match &filters.list {
+        ListFilter::Any => "any".to_owned(),
+        ListFilter::Without => "none".to_owned(),
+        ListFilter::Is(name) => format!("is:{name}"),
+    };
+    choice(view, panel, "filter-list", "List", list_choices, &list);
 
     view.input(
         panel,
@@ -624,31 +608,36 @@ fn choice(
     view.choice_input(parent, id, label, &pairs, Some(chosen));
 }
 
-/// The sidebar section: the views, then a view per project and per
-/// folder that holds tasks, each with how many open tasks it holds.
+/// The sidebar section: reorderable Views, Projects, and subfolder-backed
+/// My lists with open task counts, colors, inline rename, and New list.
 fn sidebar() -> Vec<Node> {
     let now = Now::read();
     let projects = projects();
     let tasks = tasks().unwrap_or_default();
-    let folders = folders(&tasks);
+    let (root, live_lists) = settings::discover_lists();
+    let settings = Settings::read();
+    let ordered_lists = settings.ordered_lists(&live_lists);
     let state = state();
     let open = |choice: &Choice| {
         tasks
             .iter()
-            .filter(|task| !task.closed() && views::holds(choice, task, &now))
+            .filter(|task| !task.closed() && views::holds(choice, task, &now, &root))
             .count()
     };
     let count = |count: usize| (count > 0).then(|| count.to_string());
     let mut view = View::panel("task-views", Some("Task views"));
-    let views = view.list(View::ROOT, "views", "Views");
-    for (choice, id, name) in &VIEWS {
+    let views = view.reorderable_list(View::ROOT, "views", "Views");
+    for id in settings.ordered_views() {
+        let Some((choice, node_id, name)) = VIEWS.iter().find(|(_, known, _)| *known == id) else {
+            continue;
+        };
         let shown = match choice {
             Choice::Completed => None,
             choice => count(open(choice)),
         };
-        view.item(views, id, name, shown.as_deref());
+        view.item(views, node_id, name, shown.as_deref());
         if *choice == state.choice {
-            view.select(views, id);
+            view.select(views, node_id);
         }
     }
     if !projects.is_empty() {
@@ -663,35 +652,71 @@ fn sidebar() -> Vec<Node> {
             }
         }
     }
-    let current_folder = match &state.choice {
-        Choice::Folder(folder) => Some(folder.clone()),
-        _ => None,
-    };
-    if !folders.is_empty() || current_folder.is_some() {
-        view.text(View::ROOT, "folders-heading", "Folders");
-        let list = view.list(View::ROOT, "folders", "Folders");
-        let mut listed = folders;
-        if let Some(folder) = &current_folder
-            && !listed.iter().any(|(held, _)| held == folder)
-        {
-            listed.push((folder.clone(), 0));
+    view.text(View::ROOT, "lists-heading", "My lists");
+    let lists = view.reorderable_list(View::ROOT, MY_LISTS, "My lists");
+    let default_list = settings.default_list(&ordered_lists);
+    for name in &ordered_lists {
+        let node = format!("list:{name}");
+        let shown = open(&Choice::List(name.clone())).to_string();
+        let color = settings.color_for(name, &ordered_lists);
+        let item = view.item(lists, &node, name, Some(&shown));
+        view.color(item, color);
+        if state.renaming_list.as_deref() == Some(name.as_str()) {
+            view.name_field(item, RENAME_LIST_NAME, "List name", name);
         }
-        for (folder, _) in &listed {
-            let node = format!("folder:{folder}");
-            let shown = count(open(&Choice::Folder(folder.clone())));
-            view.item(list, &node, folder_name(folder), shown.as_deref());
-            if current_folder.as_deref() == Some(folder.as_str()) {
-                view.select(list, &node);
-            }
+        let is_default = default_list == Some(name.as_str());
+        let menu = view.menu(item, &format!("list-menu:{name}"), "List");
+        view.menu_item(
+            menu,
+            &format!("{RENAME_LIST_ITEM}{name}"),
+            "Rename\u{2026}",
+            true,
+        );
+        view.menu_item(
+            menu,
+            &format!("{DEFAULT_LIST_ITEM}{name}"),
+            if is_default {
+                "Default list"
+            } else {
+                "Set as default"
+            },
+            !is_default,
+        );
+        view.separator(menu, &format!("list-colors:{name}"));
+        for (palette_color, id, label) in PALETTE {
+            view.menu_item(
+                menu,
+                &format!("{COLOR_LIST_ITEM}{id}:{name}"),
+                label,
+                palette_color != color,
+            );
         }
+        view.separator(menu, &format!("list-end:{name}"));
+        view.menu_item(menu, &format!("{DELETE_LIST_ITEM}{name}"), "Delete", true);
+        if state.choice == Choice::List(name.clone()) {
+            view.select(lists, &node);
+        }
+    }
+    if state.naming_list {
+        view.name_field(View::ROOT, NEW_LIST_NAME, "List name", "");
+    }
+    view.button(View::ROOT, NEW_LIST, "New list");
+    if let Some(problem) = &state.list_problem {
+        view.text(View::ROOT, "list-problem", problem);
     }
     view.into_nodes()
 }
 
-/// Give the add field the keyboard.
+/// Open the name field for a new task.
 fn start_adding() {
     let mut state = state();
-    state.focus_add = true;
+    state.naming = true;
+    state.create_problem = None;
+}
+
+fn stop_adding() {
+    let mut state = state();
+    state.naming = false;
     state.create_problem = None;
 }
 
@@ -704,6 +729,12 @@ fn handle(event: Event) {
     }
     match event {
         Event::Pressed(node) if node == "new-task" => start_adding(),
+        Event::Pressed(node) if node == NEW_LIST => {
+            let mut state = state();
+            state.naming_list = true;
+            state.renaming_list = None;
+            state.list_problem = None;
+        }
         Event::Pressed(node) if node == FILTERS_TOGGLE => {
             let mut state = state();
             if state.filters_shown || state.filters.active() {
@@ -713,16 +744,43 @@ fn handle(event: Event) {
                 state.filters_shown = true;
             }
         }
-        Event::Changed(field) if field.node == ADD_TASK => {
-            if let Value::Text(name) = field.value
-                && !name.trim().is_empty()
-            {
-                create(name.trim());
+        Event::Named(naming) if naming.node == NEW_LIST_NAME => create_list(&naming.name),
+        Event::Cancelled(node) if node == NEW_LIST_NAME => {
+            let mut state = state();
+            state.naming_list = false;
+            state.list_problem = None;
+        }
+        Event::Named(naming) if naming.node == RENAME_LIST_NAME => rename_list(&naming.name),
+        Event::Cancelled(node) if node == RENAME_LIST_NAME => {
+            let mut state = state();
+            state.renaming_list = None;
+            state.list_problem = None;
+        }
+        Event::Named(naming) if naming.node == NEW_TASK_NAME => {
+            if !naming.name.trim().is_empty() && state().naming {
+                create(naming.name.trim());
+            } else {
+                stop_adding();
             }
         }
+        Event::Cancelled(node) if node == NEW_TASK_NAME => stop_adding(),
         Event::Named(naming) if naming.node == menus::RENAME => menus::rename(&naming.name),
         Event::Cancelled(node) if node == menus::RENAME => menus::stop_renaming(),
+        Event::Chosen(node) if handle_list_menu(&node) => {}
         Event::Chosen(node) => menus::choose(&node),
+        Event::Moved(moved) if moved.node == "views" => {
+            if let Err(error) = Settings::move_view(&moved.item, moved.position as usize) {
+                state().list_problem = Some(format!("Couldn't save order. {error}"));
+            }
+        }
+        Event::Moved(moved) if moved.node == MY_LISTS => {
+            if let Some(name) = moved.item.strip_prefix("list:") {
+                let (_, live) = settings::discover_lists();
+                if let Err(error) = Settings::move_list(name, moved.position as usize, &live) {
+                    state().list_problem = Some(format!("Couldn't save order. {error}"));
+                }
+            }
+        }
         Event::Selected(target) | Event::Activated(target)
             if !target.node.starts_with(LIST_PREFIX) =>
         {
@@ -743,6 +801,154 @@ fn handle(event: Event) {
     }
 }
 
+fn handle_list_menu(node: &str) -> bool {
+    if let Some(name) = node.strip_prefix(RENAME_LIST_ITEM) {
+        let mut state = state();
+        state.renaming_list = Some(name.to_owned());
+        state.naming_list = false;
+        state.list_problem = None;
+        return true;
+    }
+    if let Some(name) = node.strip_prefix(DEFAULT_LIST_ITEM) {
+        if let Err(error) = Settings::set_default_list(name) {
+            state().list_problem = Some(format!("Couldn't set the default list. {error}"));
+        } else {
+            state().list_problem = None;
+        }
+        return true;
+    }
+    if let Some(name) = node.strip_prefix(DELETE_LIST_ITEM) {
+        delete_list(name);
+        return true;
+    }
+    if let Some(rest) = node.strip_prefix(COLOR_LIST_ITEM)
+        && let Some((color_id, name)) = rest.split_once(':')
+        && let Some(color) = settings::color_named(color_id)
+    {
+        if let Err(error) = Settings::set_color(name, color) {
+            state().list_problem = Some(format!("Couldn't change the color. {error}"));
+        } else {
+            state().list_problem = None;
+        }
+        return true;
+    }
+    false
+}
+
+fn create_list(raw: &str) {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        let mut state = state();
+        state.naming_list = false;
+        state.list_problem = None;
+        return;
+    }
+    let name = match settings::check_list_name(trimmed) {
+        Ok(name) => name,
+        Err(problem) => {
+            state().list_problem = Some(problem.to_owned());
+            return;
+        }
+    };
+    let (root, live) = settings::discover_lists();
+    let ordered = Settings::read().ordered_lists(&live);
+    let color = Settings::read().next_color(&ordered);
+    let path = format!("{root}/{name}");
+    match objects::create_folder(&path) {
+        Ok(()) => {
+            let _ = Settings::set_color(&name, color);
+            let mut state = state();
+            state.naming_list = false;
+            state.list_problem = None;
+            state.choice = Choice::List(name);
+        }
+        Err(Error::AlreadyExists(_)) => {
+            state().list_problem = Some(format!(
+                "A list named \u{201c}{name}\u{201d} already exists."
+            ));
+        }
+        Err(error) => {
+            state().list_problem = Some(format!(
+                "Couldn't create \u{201c}{name}\u{201d}. {}",
+                reason(&error)
+            ));
+        }
+    }
+}
+
+fn rename_list(raw: &str) {
+    let Some(old) = state().renaming_list.clone() else {
+        return;
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == old {
+        let mut state = state();
+        state.renaming_list = None;
+        state.list_problem = None;
+        return;
+    }
+    let new = match settings::check_list_name(trimmed) {
+        Ok(name) => name,
+        Err(problem) => {
+            state().list_problem = Some(problem.to_owned());
+            return;
+        }
+    };
+    let (root, _) = settings::discover_lists();
+    let from = format!("{root}/{old}");
+    let to = format!("{root}/{new}");
+    match objects::rename_folder(&from, &to) {
+        Ok(()) => {
+            let _ = Settings::rename_list(&old, &new);
+            let mut state = state();
+            state.renaming_list = None;
+            state.list_problem = None;
+            if state.choice == Choice::List(old.clone()) {
+                state.choice = Choice::List(new.clone());
+            }
+            if state.filters.list == ListFilter::Is(old) {
+                state.filters.list = ListFilter::Is(new);
+            }
+        }
+        Err(Error::AlreadyExists(_)) => {
+            state().list_problem = Some(format!(
+                "A list named \u{201c}{new}\u{201d} already exists."
+            ));
+        }
+        Err(error) => {
+            state().list_problem = Some(format!(
+                "Couldn't rename \u{201c}{old}\u{201d}. {}",
+                reason(&error)
+            ));
+        }
+    }
+}
+
+fn delete_list(name: &str) {
+    let (root, _) = settings::discover_lists();
+    let path = format!("{root}/{name}");
+    match objects::delete_folder(&path) {
+        Ok(()) => {
+            let _ = Settings::remove_list(name);
+            let mut state = state();
+            state.renaming_list = None;
+            state.list_problem = None;
+            if state.choice == Choice::List(name.to_owned()) {
+                state.choice = Choice::Today;
+            }
+            if state.filters.list == ListFilter::Is(name.to_owned()) {
+                state.filters.list = ListFilter::Any;
+            }
+        }
+        Err(error) => {
+            state().list_problem = Some(format!(
+                "Couldn't delete \u{201c}{name}\u{201d}. {}",
+                reason(&error)
+            ));
+        }
+    }
+}
+
 /// Show the task `id` in the details.
 fn select(id: String) {
     let mut state = state();
@@ -756,8 +962,8 @@ fn select(id: String) {
 fn choose(item: &str) {
     let choice = if let Some(id) = item.strip_prefix("project:") {
         Choice::Project(id.to_owned())
-    } else if let Some(folder) = item.strip_prefix("folder:") {
-        Choice::Folder(folder.to_owned())
+    } else if let Some(list) = item.strip_prefix("list:") {
+        Choice::List(list.to_owned())
     } else if let Some((choice, _, _)) = VIEWS.iter().find(|(_, id, _)| *id == item) {
         choice.clone()
     } else {
@@ -766,6 +972,8 @@ fn choose(item: &str) {
     let mut state = state();
     state.choice = choice;
     state.notice = None;
+    state.naming = false;
+    state.create_problem = None;
 }
 
 /// Change a filter from its input's new value.
@@ -795,11 +1003,14 @@ fn filter(node: &str, value: Value) {
                 None => AssigneeFilter::Any,
             };
         }
-        ("filter-folder", Value::Choice(chosen)) => {
-            state.filters.folder = chosen
-                .as_deref()
-                .and_then(|chosen| chosen.strip_prefix("in:"))
-                .map(str::to_owned);
+        ("filter-list", Value::Choice(chosen)) => {
+            state.filters.list = match chosen.as_deref() {
+                Some("none") => ListFilter::Without,
+                Some(chosen) => chosen
+                    .strip_prefix("is:")
+                    .map_or(ListFilter::Any, |name| ListFilter::Is(name.to_owned())),
+                None => ListFilter::Any,
+            };
         }
         ("filter-due", Value::Date(day)) => {
             state.filters.due_by = day.and_then(|day| day.parse::<Date>().ok());
@@ -808,15 +1019,15 @@ fn filter(node: &str, value: Value) {
     }
 }
 
-/// Create a task named `name` from the add field, in the list it was
-/// named in: in a project view it joins the project, and in Today or Next
-/// 7 days it's due today. It shows selected, with its details beside the
-/// list, and the list shows All when the view or the filters would hide
-/// it. The page stays where it is. A failed create says why under the
-/// field.
+/// Create a task named `name`, in the list it was named in: in a project
+/// view it joins the project, and in Today or Next 7 days it's due today.
+/// It shows selected, with its details beside the list, and the list shows
+/// All when the view or the filters would hide it. The page stays where it
+/// is. A failed create keeps the field open and says why under it.
 fn create(name: &str) {
     let now = Now::read();
     let choice = state().choice.clone();
+    let (root, _) = settings::discover_lists();
     let mut properties = serde_json::Map::new();
     if let Choice::Project(id) = &choice {
         match links::link_for(id) {
@@ -835,10 +1046,11 @@ fn create(name: &str) {
     if matches!(choice, Choice::Today | Choice::Week) {
         properties.insert("due".to_owned(), json!(now.today.to_string()));
     }
+    let path = settings::target_path_for_new_task(&choice, name);
     let created = objects::create(&NewObject {
         object_type: TASK.to_owned(),
         title: name.to_owned(),
-        path: None,
+        path,
         body: String::new(),
         properties: serde_json::Value::Object(properties).to_string(),
     });
@@ -854,12 +1066,13 @@ fn create(name: &str) {
     };
     let task = Task::of(&created);
     let mut state = state();
+    state.naming = false;
     state.create_problem = None;
     state.notice = None;
-    if !views::holds(&state.choice, &task, &now) {
+    if !views::holds(&state.choice, &task, &now, &root) {
         state.choice = Choice::All;
     }
-    if !state.filters.keep(&task, &now) {
+    if !state.filters.keep(&task, &now, &root) {
         state.filters = Filters::NONE;
     }
     state.renaming_subtask = None;

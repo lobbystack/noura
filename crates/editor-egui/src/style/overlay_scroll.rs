@@ -13,29 +13,30 @@ use egui::{Context, Id, Rect, Ui};
 
 use crate::palette::ThemeExt;
 
-/// How long the bar stays grabable after scroll/leave. Independent of
-/// chrome slide (`ANIM_MAX_SECS`) — yoking them made the thumb vanish
-/// before a pointer could reach it.
-const FADE_SECS: f64 = 0.85;
+/// How long the bar stays fully visible before easing out.
+const HOLD_SECS: f64 = 0.60;
+
+/// Duration of the smooth fade-out after [`HOLD_SECS`].
+const FADE_OUT_SECS: f64 = 0.25;
+
+/// Total time the bar stays visible and grabable after scroll/leave.
+const FADE_SECS: f64 = HOLD_SECS + FADE_OUT_SECS;
 
 /// Host sets this while a sidebar splitter is mid-drag.
 pub const SIDEBAR_RESIZING_LATCH: &str = "lb_sidebar_resizing";
 
-/// Overlay thumb width. Matches Files / search floating bars.
-pub const BAR_WIDTH: f32 = 6.0;
+/// Overlay thumb width, matching Noura's slim floating scrollbars.
+pub const BAR_WIDTH: f32 = 4.0;
 
-/// Gap from the scroller's right edge. Affine bars and egui `ScrollArea`
-/// both use this so the pill sits in the same place.
-pub const BAR_INSET: f32 = 2.0;
+/// Gap from the scroller's right edge.
+pub const BAR_INSET: f32 = 4.0;
 
-/// Corner radius for a 6px pill.
-const BAR_RADIUS: f32 = 3.0;
+/// Corner radius for a 4px pill.
+const BAR_RADIUS: f32 = 2.0;
 
-/// Thumb on the content; track only while the bar is held, as a whisper of ink
-/// (not paper — egui's built-in track uses `extreme_bg` and reads white).
-const THUMB_IDLE: f32 = 0.50;
-const THUMB_INTERACT: f32 = 0.85;
-const TRACK_INTERACT: f32 = 0.08;
+/// Thumb opacities matching the app's scrollbars (no track on hover/drag).
+const THUMB_IDLE: f32 = 0.35;
+const THUMB_INTERACT: f32 = 0.60;
 
 #[derive(Clone, Copy)]
 struct State {
@@ -86,20 +87,55 @@ pub fn is_shown(ui: &Ui, id: Id) -> bool {
     st.thumb_held || now - st.last_active < FADE_SECS
 }
 
+/// Current visibility opacity in `0.0..=1.0`, easing out smoothly unless
+/// reduced motion is enabled (`animation_time <= 0.0`).
+pub fn fade_opacity(ui: &Ui, id: Id) -> f32 {
+    if separator_dragging(ui) {
+        return 0.0;
+    }
+    let st = ui
+        .ctx()
+        .data(|d| d.get_temp::<State>(id))
+        .unwrap_or_default();
+    if st.thumb_held {
+        return 1.0;
+    }
+    let elapsed = ui.input(|i| i.time) - st.last_active;
+    if elapsed >= FADE_SECS {
+        return 0.0;
+    }
+    if elapsed <= HOLD_SECS || ui.ctx().global_style().animation_time <= 0.0 {
+        return 1.0;
+    }
+    let t = ((elapsed - HOLD_SECS) / FADE_OUT_SECS).clamp(0.0, 1.0) as f32;
+    1.0 - t * t * (3.0 - 2.0 * t)
+}
+
 fn request_hide_repaint(ui: &Ui, id: Id) {
     let now = ui.input(|i| i.time);
     let st = ui
         .ctx()
         .data(|d| d.get_temp::<State>(id))
         .unwrap_or_default();
-    if is_shown(ui, id) && !st.thumb_held {
-        let remaining = (FADE_SECS - (now - st.last_active)).max(0.0);
+    if !is_shown(ui, id) || st.thumb_held {
+        return;
+    }
+    let elapsed = (now - st.last_active).max(0.0);
+    if ui.ctx().global_style().animation_time <= 0.0 {
+        let remaining = (FADE_SECS - elapsed).max(1.0 / 120.0);
         ui.ctx()
-            .request_repaint_after(Duration::from_secs_f64(remaining.max(1.0 / 120.0)));
+            .request_repaint_after(Duration::from_secs_f64(remaining));
+    } else if elapsed < HOLD_SECS {
+        let until_fade = (HOLD_SECS - elapsed).max(1.0 / 120.0);
+        ui.ctx()
+            .request_repaint_after(Duration::from_secs_f64(until_fade));
+    } else {
+        ui.ctx()
+            .request_repaint_after(Duration::from_secs_f64(1.0 / 60.0));
     }
 }
 
-fn apply_egui_style(ui: &mut Ui, show: bool) {
+fn apply_egui_style(ui: &mut Ui, show: bool, opacity: f32) {
     let ink = ui.ctx().get_lb_theme().neutral_fg();
     {
         let style = ui.style_mut();
@@ -124,14 +160,13 @@ fn apply_egui_style(ui: &mut Ui, show: bool) {
     scroll.foreground_color = true;
 
     if show {
-        // Same numbers as [`paint`]. Width 0 when hidden so a faded egui
+        // Same numbers as [`paint_faded`]. Width 0 when hidden so a faded egui
         // thumb cannot steal hits (affine bars skip `interact` when idle).
-        // Track opacity stays 0: egui fills `extreme_bg` (white in light).
         scroll.floating_width = BAR_WIDTH;
         scroll.bar_width = BAR_WIDTH;
-        scroll.active_handle_opacity = THUMB_IDLE;
+        scroll.active_handle_opacity = THUMB_IDLE * opacity;
         scroll.active_background_opacity = 0.0;
-        scroll.interact_handle_opacity = THUMB_INTERACT;
+        scroll.interact_handle_opacity = THUMB_INTERACT * opacity;
         scroll.interact_background_opacity = 0.0;
     } else {
         scroll.floating_width = 0.0;
@@ -144,10 +179,12 @@ fn apply_egui_style(ui: &mut Ui, show: bool) {
 }
 
 /// Call inside a `ui.scope` so widget visuals stay local. Custom bars
-/// should use [`tick`] + [`paint`] instead.
+/// should use [`tick`] + [`paint_faded`] instead.
 pub fn prepare(ui: &mut Ui, id: Id) {
     request_hide_repaint(ui, id);
-    apply_egui_style(ui, is_shown(ui, id));
+    let show = is_shown(ui, id);
+    let opacity = fade_opacity(ui, id);
+    apply_egui_style(ui, show, opacity);
 }
 
 pub fn note_offset(ui: &Ui, id: Id, offset_y: f32) {
@@ -193,21 +230,74 @@ pub fn tick(ui: &mut Ui, id: Id, offset_y: f32, bar_held: bool) -> bool {
     is_shown(ui, id)
 }
 
-fn track_ink(ui: &Ui) -> egui::Color32 {
-    ui.ctx()
-        .get_lb_theme()
-        .neutral_fg()
-        .gamma_multiply(TRACK_INTERACT)
+/// Overlay thumb without a hover track.
+pub fn paint(ui: &Ui, _track: Rect, thumb: Rect, interact: bool) {
+    paint_faded(ui, thumb, interact, 1.0);
 }
 
-/// Overlay thumb; faint ink track only while the bar is held.
-pub fn paint(ui: &Ui, track: Rect, thumb: Rect, interact: bool) {
-    let t = ui.ctx().get_lb_theme();
-    let ink = t.neutral_fg();
-    if interact {
-        ui.painter().rect_filled(track, BAR_RADIUS, track_ink(ui));
+/// Overlay thumb without a hover track, scaled by `opacity` in `0.0..=1.0`.
+pub fn paint_faded(ui: &Ui, thumb: Rect, interact: bool, opacity: f32) {
+    let opacity = opacity.clamp(0.0, 1.0);
+    if opacity <= 0.0 {
+        return;
     }
+    let ink = ui.ctx().get_lb_theme().neutral_fg();
     let thumb_a = if interact { THUMB_INTERACT } else { THUMB_IDLE };
     ui.painter()
-        .rect_filled(thumb, BAR_RADIUS, ink.gamma_multiply(thumb_a));
+        .rect_filled(thumb, BAR_RADIUS, ink.gamma_multiply(thumb_a * opacity));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn metrics_and_fade_respect_reduced_motion() {
+        assert_eq!(BAR_WIDTH, 4.0);
+        assert_eq!(BAR_INSET, 4.0);
+        assert_eq!(BAR_RADIUS, 2.0);
+
+        let ctx = Context::default();
+        let id = Id::unique("scroll_fade_test");
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                id,
+                State {
+                    last_offset_y: 10.0,
+                    last_active: 1.0,
+                    thumb_held: false,
+                },
+            );
+        });
+
+        let mut mid = 0.0;
+        crate::tests::run_frame(
+            &ctx,
+            egui::RawInput {
+                time: Some(1.0 + HOLD_SECS + FADE_OUT_SECS * 0.5),
+                ..Default::default()
+            },
+            |ui| {
+                mid = fade_opacity(ui, id);
+            },
+        );
+        assert!(
+            (mid - 0.5).abs() < 0.01,
+            "expected mid-fade ~0.5, got {mid}"
+        );
+
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let mut reduced = 0.0;
+        crate::tests::run_frame(
+            &ctx,
+            egui::RawInput {
+                time: Some(1.0 + HOLD_SECS + FADE_OUT_SECS * 0.5),
+                ..Default::default()
+            },
+            |ui| {
+                reduced = fade_opacity(ui, id);
+            },
+        );
+        assert_eq!(reduced, 1.0);
+    }
 }

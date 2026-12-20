@@ -17,7 +17,7 @@ use serde_json::json;
 use crate::{
     CHANGED_ELSEWHERE, State,
     body::{Body, Subtask},
-    links, menus, reason, state,
+    links, menus, reason, settings, state,
     task::{self, PRIORITIES, STATUSES, Task},
 };
 
@@ -49,6 +49,8 @@ pub(crate) fn render(
     pane: u32,
     id: &str,
     projects: &[(String, String)],
+    root: &str,
+    lists: &[String],
     state: &mut State,
 ) {
     let object = match objects::get(id) {
@@ -167,6 +169,7 @@ pub(crate) fn render(
         false,
     );
 
+    list_picker(view, pane, &task, root, lists);
     project_picker(view, pane, &task, projects);
     // Who does the task, after a person as the due date sits after a
     // calendar.
@@ -189,6 +192,26 @@ pub(crate) fn render(
             ),
         );
     }
+}
+
+/// The subfolder list the task belongs to, as a picker.
+fn list_picker(view: &mut View, pane: u32, task: &Task, root: &str, lists: &[String]) {
+    let current = settings::list_of_path(&task.path, root);
+    let mut options: Vec<(String, String)> = vec![("none".to_owned(), "No list".to_owned())];
+    for list in lists {
+        options.push((format!("is:{list}"), list.clone()));
+    }
+    let chosen = current.map_or_else(|| "none".to_owned(), |name| format!("is:{name}"));
+    if !options.iter().any(|(id, _)| *id == chosen)
+        && let Some(name) = current
+    {
+        options.push((chosen.clone(), name.to_owned()));
+    }
+    let options: Vec<(&str, &str, Option<Color>)> = options
+        .iter()
+        .map(|(id, name)| (id.as_str(), name.as_str(), None))
+        .collect();
+    view.picker(pane, &node("list"), "List", &options, Some(&chosen));
 }
 
 /// The project the task belongs to, as a picker. A link that leads to no
@@ -309,6 +332,9 @@ fn change(id: &str, field: &str, value: Value) {
                 });
             });
         }
+        ("list", Value::Choice(Some(choice))) => {
+            move_to_list(id, &choice);
+        }
         (field, value) => set_property(id, field, value),
     }
 }
@@ -381,6 +407,35 @@ fn set_property(id: &str, field: &str, value: Value) {
         _ => return,
     };
     write_properties(id, (set, remove));
+}
+
+/// Move the task `id` into the chosen list subfolder (or back to the tasks
+/// root folder for `"none"`).
+fn move_to_list(id: &str, choice: &str) {
+    let Some(revision) = state().panels.get(id).cloned() else {
+        return;
+    };
+    let object = match objects::get(id) {
+        Ok(object) => object,
+        Err(error) => {
+            notice(id, format!("Couldn't move the task. {}", reason(&error)));
+            return;
+        }
+    };
+    let (root, _) = settings::discover_lists();
+    let name = settings::file_name(&object.path);
+    let destination = if choice == "none" {
+        format!("{root}/{name}")
+    } else if let Some(list) = choice.strip_prefix("is:") {
+        format!("{root}/{list}/{name}")
+    } else {
+        return;
+    };
+    if destination == object.path {
+        return;
+    }
+    let moved = objects::move_to(id, &revision, &destination);
+    after_write(id, moved);
 }
 
 /// Set and clear fields of the task `id`, against the revision the pane

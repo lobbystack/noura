@@ -8,7 +8,10 @@ pub struct SignIn;
 
 #[derive(Template)]
 #[template(path = "sign_up.html")]
-pub struct SignUp;
+pub struct SignUp<'a> {
+    pub terms_url: &'a str,
+    pub privacy_url: &'a str,
+}
 
 #[derive(Template)]
 #[template(path = "check_email.html")]
@@ -60,8 +63,13 @@ pub struct Account<'a> {
     pub notice: &'a str,
     /// The line about workspaces over plan, or empty.
     pub over_plan: &'a str,
-    /// The plans to upgrade to: plan ID and the button's label.
-    pub offers: &'a [(&'static str, String)],
+    /// The plans to upgrade to, rendered as pricing cards.
+    pub offers: &'a [super::plan::Offer],
+    pub has_both_periods: bool,
+    pub yearly_label: &'a str,
+    pub yearly_save: &'a str,
+    pub monthly_label: &'a str,
+    pub currency_code: &'a str,
     pub manage: bool,
     pub manage_label: &'a str,
     pub cancel: bool,
@@ -82,24 +90,6 @@ pub struct Upgrade<'a> {
     pub plan: &'a str,
     pub heading: &'a str,
     pub button: &'a str,
-}
-
-/// The step before the checkout: the plan's prices, its renewal terms and
-/// the two consents (§26, Consent).
-#[derive(Template)]
-#[template(path = "consent.html")]
-pub struct Consent<'a> {
-    pub lang: &'a str,
-    pub plan: &'a str,
-    pub heading: &'a str,
-    pub prices: &'a [String],
-    pub renewal: &'a str,
-    pub error: &'a str,
-    pub renewal_box: &'a str,
-    pub immediate_box: &'a str,
-    pub button: &'a str,
-    pub switch_to: &'a str,
-    pub switch_label: &'a str,
 }
 
 /// A question before a change to the plan: its lines, then one button per

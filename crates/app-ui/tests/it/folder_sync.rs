@@ -73,7 +73,7 @@ fn a_workspace_that_doesnt_sync_offers_to_turn_it_on() {
         ..FolderSyncScreen::default()
     });
     let mut harness = harness(app_data.path(), sync.clone());
-    harness.get_by_label("This workspace doesn't sync.");
+    harness.get_by_label("This workspace doesn\u{2019}t sync.");
     harness
         .get_by_role_and_label(Role::Button, "Turn on sync")
         .click();
@@ -121,7 +121,7 @@ fn a_server_out_of_reach_says_so_and_asks_for_no_sign_in() {
         ..FolderSyncScreen::default()
     });
     let harness = harness(app_data.path(), sync);
-    harness.get_by_label("Can't reach the sync server. Noura keeps trying.");
+    harness.get_by_label("Can\u{2019}t reach the sync server. Noura keeps trying.");
     assert!(
         harness
             .query_by_label_contains("Sign in to a sync account")
@@ -206,7 +206,11 @@ fn a_paused_sync_says_so_and_resumes() {
     harness.get_by_label("Sync is paused");
     harness.get_by_label("1 change to upload");
     harness.get_by_label("Not synced yet");
-    harness.get_by_role_and_label(Role::Group, "No conflicts yet");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "No conflicts yet")
+            .is_none()
+    );
     assert!(
         harness.query_by_label("Syncing…").is_none(),
         "sync is paused"
@@ -285,7 +289,7 @@ fn versions_held_after_a_lost_journal_wait_for_a_choice() {
     support::idle(&mut harness);
     harness.get_by_label("Old plan.md");
     harness
-        .get_by_role_and_label(Role::Button, "Save as a copy")
+        .get_by_role_and_label(Role::Button, "Save copy")
         .click();
     support::idle(&mut harness);
     assert_eq!(sync.taken(), vec![FolderSyncAction::RestoreArchived(0)]);
@@ -311,7 +315,7 @@ fn a_held_removal_and_unreadable_versions_show() {
         Role::Alert,
         "A device left, but this workspace has 512 devices, its limit. That device reads new changes until someone leaves.",
     );
-    harness.get_by_role_and_label(Role::Group, "Versions that couldn't be read");
+    harness.get_by_role_and_label(Role::Group, "Versions that couldn\u{2019}t be read");
     harness.get_by_label("Plan.md: a version from device abababab couldn't be read, so this computer keeps the last version that could.");
 }
 
@@ -376,7 +380,9 @@ fn a_note_that_stopped_merging_waits_for_your_choice_and_left_out_edits_show() {
         ..FolderSyncScreen::default()
     });
     let mut harness = harness(app_data.path(), sync.clone());
-    harness.get_by_label("A collaborator's edit stopped Plan.md from merging on this computer.");
+    harness.get_by_label(
+        "A collaborator\u{2019}s edit stopped Plan.md from merging on this computer.",
+    );
     harness.get_by_label(
         "A rename took Pay/Rates.md outside its shared folder, so its file stays where it is.",
     );
@@ -384,7 +390,7 @@ fn a_note_that_stopped_merging_waits_for_your_choice_and_left_out_edits_show() {
         "Plan.md: a version from device 1a2b3c4d disagreed with this computer's records, and Noura rebuilt the note.",
     );
     harness
-        .get_all_by_role_and_label(Role::Button, "Keep the last good version")
+        .get_all_by_role_and_label(Role::Button, "Keep good version")
         .next()
         .unwrap()
         .click();
@@ -410,7 +416,11 @@ fn a_first_sync_shows_syncing_with_no_conflicts_yet() {
         harness.query_by_label("Up to date").is_none(),
         "no sync round has finished"
     );
-    harness.get_by_role_and_label(Role::Group, "No conflicts yet");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "No conflicts yet")
+            .is_none()
+    );
     assert!(
         harness
             .query_by_label("Every file is in sync across your devices.")
@@ -431,8 +441,16 @@ fn a_synced_workspace_says_it_is_up_to_date_and_in_sync() {
     let harness = harness(app_data.path(), sync);
     harness.get_by_label("Last synced 2026-10-24 14:05");
     harness.get_by_label("Up to date");
-    harness.get_by_role_and_label(Role::Group, "No conflicts");
-    harness.get_by_label("Every file is in sync across your devices.");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "No conflicts")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by_label("Every file is in sync across your devices.")
+            .is_none()
+    );
     assert!(
         harness.query_by_label("Syncing…").is_none(),
         "nothing is waiting to upload"
@@ -453,7 +471,11 @@ fn synced_changes_uploading_say_syncing_and_hide_the_in_sync_line() {
     harness.get_by_label("Syncing…");
     harness.get_by_label("2 changes to upload");
     assert!(harness.query_by_label("Up to date").is_none());
-    harness.get_by_role_and_label(Role::Group, "No conflicts");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "No conflicts")
+            .is_none()
+    );
     assert!(
         harness
             .query_by_label("Every file is in sync across your devices.")
@@ -498,7 +520,11 @@ fn a_first_sync_that_failed_waits_for_the_next_try() {
         harness.query_by_label("Syncing…").is_none(),
         "the last round failed"
     );
-    harness.get_by_role_and_label(Role::Group, "No conflicts yet");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "No conflicts yet")
+            .is_none()
+    );
 }
 
 #[test]
@@ -515,7 +541,11 @@ fn skipped_files_hide_the_in_sync_line() {
     });
     let harness = harness(app_data.path(), sync);
     harness.get_by_label("Up to date");
-    harness.get_by_role_and_label(Role::Group, "No conflicts");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "No conflicts")
+            .is_none()
+    );
     assert!(
         harness
             .query_by_label("Every file is in sync across your devices.")
@@ -605,7 +635,7 @@ fn a_restore_notice_offers_the_way_back() {
     );
     harness
         .get_by_role_and_label(Role::Dialog, "Set up sync again")
-        .get_by_role_and_label(Role::Button, "Close it and set up again")
+        .get_by_role_and_label(Role::Button, "Reset sync")
         .click();
     support::idle(&mut harness);
     assert_eq!(fake.taken(), vec![FolderSyncAction::SetUpAgain]);
@@ -646,7 +676,7 @@ fn an_owner_sets_up_sync_again_from_a_running_workspace() {
     support::idle(&mut harness);
     harness
         .get_by_role_and_label(Role::Dialog, "Set up sync again")
-        .get_by_role_and_label(Role::Button, "Close it and set up again")
+        .get_by_role_and_label(Role::Button, "Reset sync")
         .click();
     support::idle(&mut harness);
     assert_eq!(fake.taken(), vec![FolderSyncAction::SetUpAgain]);
@@ -688,7 +718,7 @@ fn a_folder_whose_account_the_server_lost_offers_a_new_workspace() {
     support::idle(&mut harness);
     harness
         .get_by_role_and_label(Role::Dialog, "Set up sync again")
-        .get_by_role_and_label(Role::Button, "Close it and set up again")
+        .get_by_role_and_label(Role::Button, "Reset sync")
         .click();
     support::idle(&mut harness);
     assert_eq!(fake.taken(), vec![FolderSyncAction::SetUpAgain]);
@@ -760,7 +790,7 @@ fn an_owner_deletes_the_synced_copy_after_confirming() {
     assert!(sync.taken().is_empty(), "opening the dialog sends nothing");
     harness.get_by_role_and_label(Role::Dialog, "Delete synced copy");
     harness.get_by_label(
-        "This removes the workspace from Noura's servers and stops syncing it on every device. Files on your devices stay.",
+        "This removes the workspace from Noura\u{2019}s servers and stops syncing it on every device. Files on your devices stay.",
     );
     assert_eq!(support::kit::focused(&harness).as_deref(), Some("Cancel"));
 
@@ -828,7 +858,7 @@ fn an_owner_can_delete_the_synced_copy_after_turning_sync_off() {
         ..FolderSyncScreen::default()
     });
     let mut harness = harness(app_data.path(), sync.clone());
-    harness.get_by_label("This workspace doesn't sync.");
+    harness.get_by_label("This workspace doesn\u{2019}t sync.");
     harness
         .get_by_role_and_label(Role::Button, "Delete synced copy")
         .click();

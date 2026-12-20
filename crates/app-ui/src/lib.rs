@@ -56,7 +56,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use app_core::{App, Appearance, Area, CommandSource, DragOut, Layer, Menu, Screen, TabId};
+use app_core::{
+    App, Appearance, Area, CommandSource, DragOut, Layer, Menu, Platform, Screen, TabId,
+};
 use egui::{Event, Id, ThemePreference, ViewportId};
 
 pub use common::{take_title_bar_double_click, take_window_menu_request};
@@ -104,6 +106,8 @@ pub struct NouraUi {
     pdfs: pdf_view::PdfViews,
     /// The image tabs' bytes in egui.
     images: image_view::ImageViews,
+    /// Uploaded thumbnail textures for the Files home gallery.
+    gallery: inbox::GalleryTextures,
     /// Keys typed in the same frame as the shortcut that opened the
     /// palette, for the palette's field on the next frame.
     type_ahead: Vec<Event>,
@@ -144,6 +148,7 @@ impl NouraUi {
             notes: note::NoteView::default(),
             pdfs: pdf_view::PdfViews::default(),
             images: image_view::ImageViews::default(),
+            gallery: inbox::GalleryTextures::default(),
             type_ahead: Vec::new(),
             shown_tab: None,
             shown_side_tab: None,
@@ -333,7 +338,16 @@ impl NouraUi {
         common::track_focus_visible(ui.ctx());
         if !self.started {
             self.started = true;
-            theme::install(ui.ctx());
+            // Multiple windows share one egui context, so install fonts and
+            // styles once to avoid rebuilding the font atlas per window.
+            let installed = Id::unique("noura-theme-installed");
+            if !ui
+                .ctx()
+                .data(|data| data.get_temp::<bool>(installed).unwrap_or(false))
+            {
+                theme::install(ui.ctx());
+                ui.ctx().data_mut(|data| data.insert_temp(installed, true));
+            }
             // The desktop app registers a font system with the system's
             // fonts behind Public Sans first; without one, the editor uses
             // Public Sans and egui's own.
@@ -408,13 +422,23 @@ impl NouraUi {
         // before its fields draw again and report losing the keyboard.
         self.notes.commit_drafts_left(ui.ctx(), &mut self.app);
         let framed = self.window_controls.is_some();
-        if framed && !matches!(screen, Screen::Workspace) {
+        if (framed || self.app.platform() == Platform::MacOs)
+            && !matches!(screen, Screen::Workspace)
+        {
             // Without the workspace's title bar row, the window's top
             // still moves it, as a title bar does.
             let viewport = ui.ctx().viewport_rect();
-            let row = egui::Rect::from_min_size(
-                viewport.min,
-                egui::vec2(viewport.width(), common::TITLE_BAR_HEIGHT),
+            let top_inset = if framed {
+                window_controls::RESIZE_BAND
+            } else {
+                0.0
+            };
+            let row = egui::Rect::from_min_max(
+                egui::pos2(viewport.left() + top_inset, viewport.top() + top_inset),
+                egui::pos2(
+                    viewport.right() - top_inset,
+                    viewport.top() + common::TITLE_BAR_HEIGHT,
+                ),
             );
             common::title_bar_area(ui, row, "window");
         }
@@ -437,9 +461,8 @@ impl NouraUi {
         if let Some(controls) = &self.window_controls {
             // The workspace's title bar row draws them in their place.
             if !workspace_shown {
-                window_controls::show(ui, controls);
+                window_controls::show(ui, self.window, controls);
             }
-            window_controls::resize_from_edges(ui);
         }
         updates::restart_offer(ui, &mut self.app);
         let pass = plugin_view::Pass {
@@ -460,6 +483,9 @@ impl NouraUi {
         palette::show(ui, &mut self.app, &mut self.palette);
         share::dialog(ui, &mut self.app);
         note::unsaved_prompt(ui, &mut self.app);
+        if self.window_controls.is_some() {
+            window_controls::resize_from_edges(ui);
+        }
         self.notes.commit_hidden_drafts(&mut self.app);
         self.close_requested_windows(ui.ctx());
     }
@@ -573,17 +599,6 @@ impl NouraUi {
     fn pick_and_open(&mut self) {
         if let Some(folder) = self.picker.pick_folder("Open a folder") {
             self.app.open_folder(folder);
-        }
-    }
-
-    /// New workspace: ask for a folder and make it a workspace named after
-    /// it.
-    fn pick_and_create(&mut self) {
-        if let Some(folder) = self
-            .picker
-            .pick_folder("Choose a folder for the new workspace")
-        {
-            self.app.create_workspace(folder);
         }
     }
 }

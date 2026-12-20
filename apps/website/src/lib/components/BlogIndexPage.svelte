@@ -8,7 +8,7 @@
 	import { breadcrumbSchema, organizationSchema, type JsonLd } from '$lib/seo';
 	import { siteConfig } from '$lib/site-config';
 
-	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
+	import ArrowRightIcon from '$lib/components/icons/arrow-right.svelte';
 
 	let {
 		locale,

@@ -23,7 +23,7 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    fn new(engine: WorkspaceEngine, system: Arc<dyn System>) -> Result<Self, AppError> {
+    pub(crate) fn new(engine: WorkspaceEngine, system: Arc<dyn System>) -> Result<Self, AppError> {
         let manifest = engine.manifest();
         let root = engine
             .root()

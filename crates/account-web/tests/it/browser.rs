@@ -115,13 +115,13 @@ async fn remove(page: &Page, id: AuthenticatorId) {
 }
 
 /// Presses the passkey button of form `kind` as you would, once the module
-/// showed it, after filling the form's email.
+/// showed it, after filling the form's email when given.
 async fn passkey(page: &Page, kind: &str, email: Option<&str>) {
     let form = format!("document.querySelector('form[data-passkey={kind}]')");
     let button = format!("{form}.querySelector('[data-passkey-start]')");
     until(
         page,
-        &format!("{form} !== null && {button}.hidden === false"),
+        &format!("{form} !== null && {form}.hidden === false && {button}.hidden === false"),
     )
     .await;
     if let Some(email) = email {
@@ -131,6 +131,13 @@ async fn passkey(page: &Page, kind: &str, email: Option<&str>) {
         )
         .await;
     }
+    let _: bool = eval(
+        page,
+        &format!(
+            "(() => {{ const t = {form}.querySelector('input[name=terms]'); if (t) t.checked = true; }})(), true"
+        ),
+    )
+    .await;
     let _: bool = eval(page, &format!("{button}.click(), true")).await;
 }
 
@@ -341,9 +348,9 @@ async fn a_browser_signs_up_with_a_passkey_adds_another_and_signs_in_with_either
         std::fs::write(PathBuf::from(shots).join("account.png"), shot).unwrap();
     }
 
-    // Sign in with the second passkey.
+    // Sign in with the second passkey, without typing an email.
     sign_out(&page).await;
-    passkey(&page, "sign-in", Some("ada@example.com")).await;
+    passkey(&page, "sign-in", None).await;
     until(&page, "location.pathname === '/account'").await;
     until(&page, "document.body.innerText.includes('ada@example.com')").await;
 
@@ -354,7 +361,7 @@ async fn a_browser_signs_up_with_a_passkey_adds_another_and_signs_in_with_either
     page.execute(AddCredentialParams::new(laptop.clone(), first[0].clone()))
         .await
         .unwrap();
-    passkey(&page, "sign-in", Some("ada@example.com")).await;
+    passkey(&page, "sign-in", None).await;
     until(&page, "location.pathname === '/account'").await;
     until(
         &page,
@@ -380,10 +387,10 @@ async fn the_email_link_forms_work_with_script_turned_off() {
         .await
         .unwrap();
     open(&page, &format!("{}/account/sign-in", site.base)).await;
-    // The module never ran: it shows the passkey button once it loads.
+    // The module never ran: it shows the passkey section once it loads.
     let hidden: bool = eval(
         &page,
-        "document.querySelector('[data-passkey-start]').hidden",
+        "document.querySelector('[data-passkey-start]').closest('[hidden]') !== null",
     )
     .await;
     assert!(hidden, "the module ran with script turned off");

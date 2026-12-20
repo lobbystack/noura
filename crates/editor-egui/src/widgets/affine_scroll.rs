@@ -1431,7 +1431,8 @@ impl<Id: Clone + Eq + std::fmt::Debug> AffineScrollArea<Id> {
                 .as_ref()
                 .is_some_and(|r| r.hovered() || r.dragged() || r.is_pointer_button_down_on());
             if overlay_scroll::tick(ui, overlay_id, bar.thumb_approx, bar_held) {
-                overlay_scroll::paint(ui, bar.track, bar.thumb, bar_held);
+                let opacity = overlay_scroll::fade_opacity(ui, overlay_id);
+                overlay_scroll::paint_faded(ui, bar.thumb, bar_held, opacity);
             }
         }
 

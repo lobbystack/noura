@@ -86,13 +86,13 @@ fn highlighted_code_draws_a_color_for_each_kind_of_token() {
     }
 }
 
-/// Code draws over the note's own background, so its colors must read on
-/// that, at the 4.5:1 of normal text.
+/// Code draws over its muted code-block surface, so its colors must read on
+/// that surface at the 4.5:1 ratio of normal text.
 #[test]
 fn every_code_color_reads_on_the_note_s_background() {
     for mode in [Mode::Light, Mode::Dark] {
         let harness = harness(CODE, mode);
-        let background = harness.ctx.global_style().visuals.panel_fill;
+        let background = editor(&harness).edit.renderer.theme.muted();
         for (token, color) in token_colors(&harness) {
             assert!(
                 contrast_ratio(color, background).passes_normal_text(),

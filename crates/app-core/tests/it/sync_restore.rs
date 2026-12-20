@@ -2779,10 +2779,14 @@ async fn many_devices_pick_one_writer_for_a_lost_object() {
     while waited.is_none_or(|from| from.elapsed() < wait + std::time::Duration::from_secs(3)) {
         let pass = std::time::Instant::now();
         for ((_, _, sync), service) in devices.iter_mut().zip(services.iter_mut()) {
-            match sync.round(service, 0).await {
-                Ok(_) => {}
-                Err(error) => {
-                    assert_ne!(error.code(), Some("conflict_limit"));
+            if let Err(error) = sync.round(service, 0).await {
+                assert_ne!(error.code(), Some("conflict_limit"));
+                if matches!(error, app_core::sync::SyncError::Network(_)) {
+                    if let Err(retry) = sync.round(service, 0).await {
+                        assert_ne!(retry.code(), Some("conflict_limit"));
+                        panic!("{retry:?}");
+                    }
+                } else {
                     panic!("{error:?}");
                 }
             }

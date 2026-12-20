@@ -21,6 +21,7 @@ pub struct GlyphonCacheSpan {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum GlyphonFontFamily {
     SansSerif,
+    Serif,
     Monospace,
     Named(String),
 }

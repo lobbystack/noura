@@ -4,11 +4,16 @@
 //! and the list around them.
 
 use app_core::{App, SearchHit, SearchState};
-use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
+use egui::{
+    Align2, Color32, Frame, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder,
+    WidgetInfo, accesskit::Role, vec2,
+};
 
-use crate::theme::SPACE_6;
+use crate::theme::{
+    HAIRLINE, SPACE_4, SPACE_6, SPACE_8, SPACE_12, Weight, control_sm_radius, font, margin_xy, pill,
+};
 use crate::{
-    common::NodeBounds,
+    common::{self, NodeBounds, mix},
     palette::Row,
     theme::{Palette as Theme, SUPPORTING_SIZE},
 };
@@ -16,7 +21,7 @@ use crate::{
 /// A search row: the title and type, then the folder and matching text.
 const HIT_ROW_HEIGHT: f32 = 48.0;
 
-/// Search's filters: a radio button per object type the index holds, and
+/// Search's filters: pill chips for each object type the index holds, and
 /// fields for a folder and a tag.
 pub(crate) fn filters(ui: &mut Ui, app: &mut App) {
     let Some(search) = app.palette() else {
@@ -27,16 +32,24 @@ pub(crate) fn filters(ui: &mut Ui, app: &mut App) {
     let mut folder = search.query.folder.clone();
     let mut tag = search.query.tag.clone();
     let before = chosen_type.clone();
+    let palette = Theme::of(ui.ctx());
     ui.add_space(SPACE_6); // half-step: the search field to its filters
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new("Type").size(SUPPORTING_SIZE));
-        ui.radio_value(&mut chosen_type, None, "Any type");
+        ui.spacing_mut().item_spacing.x = SPACE_4;
+        ui.label(
+            RichText::new("Type")
+                .size(SUPPORTING_SIZE)
+                .color(palette.muted_foreground),
+        );
+        ui.add_space(SPACE_4);
+        if filter_chip(ui, "All", chosen_type.is_none(), &palette).clicked() {
+            chosen_type = None;
+        }
         for object_type in &types {
-            ui.radio_value(
-                &mut chosen_type,
-                Some(object_type.clone()),
-                type_label(object_type),
-            );
+            let selected = chosen_type.as_deref() == Some(object_type.as_str());
+            if filter_chip(ui, &type_label(object_type), selected, &palette).clicked() {
+                chosen_type = Some(object_type.clone());
+            }
         }
     });
     let mut folder_changed = false;
@@ -71,6 +84,55 @@ pub(crate) fn filters(ui: &mut Ui, app: &mut App) {
     }
 }
 
+/// A Noura pill filter chip for Search's object-type filter.
+fn filter_chip(ui: &mut Ui, label: &str, selected: bool, palette: &Theme) -> egui::Response {
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        font(ui.ctx(), SUPPORTING_SIZE, Weight::Medium),
+        Color32::PLACEHOLDER,
+    );
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(galley.size().x + 2.0 * SPACE_8, 24.0), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, selected, label));
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let pressed = response.is_pointer_button_down_on();
+        let hovered = response.hovered();
+        let (fill, ink, stroke) = if selected {
+            let fill = if pressed {
+                palette.primary.gamma_multiply(0.74)
+            } else if hovered {
+                palette.primary.gamma_multiply(0.86)
+            } else {
+                palette.primary
+            };
+            (fill, palette.primary_foreground, Stroke::NONE)
+        } else {
+            let fill = if pressed {
+                mix(palette.control_hover, palette.foreground, 0.04)
+            } else if hovered {
+                palette.control_hover
+            } else {
+                palette.control
+            };
+            let ink = if pressed || hovered {
+                palette.foreground
+            } else {
+                palette.muted_foreground
+            };
+            (fill, ink, Stroke::new(HAIRLINE, palette.border))
+        };
+        let paint_rect = if pressed { rect.shrink(0.5) } else { rect };
+        painter.rect(paint_rect, pill(), fill, stroke, StrokeKind::Inside);
+        if response.has_focus() {
+            common::focus_ring(painter, paint_rect, pill(), palette);
+        }
+        let at = Align2::CENTER_CENTER.anchor_size(paint_rect.center(), galley.size());
+        painter.galley(at.min, galley, ink);
+    }
+    response
+}
+
 /// An object type as the palette shows it: `task` reads "Task".
 fn type_label(object_type: &str) -> String {
     let mut letters = object_type.chars();
@@ -88,11 +150,19 @@ pub(crate) fn failure(ui: &mut Ui, app: &App, theme: &Theme) {
         .accessibility_role(Role::Alert)
         .accessibility_label(&error.message);
     ui.bounded_scope(builder, |ui| {
-        ui.label(
-            RichText::new(&error.message)
-                .size(SUPPORTING_SIZE)
-                .color(theme.destructive),
-        );
+        Frame::new()
+            .fill(theme.destructive.gamma_multiply(0.08))
+            .stroke(Stroke::new(HAIRLINE, theme.destructive.gamma_multiply(0.3)))
+            .corner_radius(control_sm_radius())
+            .inner_margin(margin_xy(SPACE_12, SPACE_8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    RichText::new(&error.message)
+                        .size(SUPPORTING_SIZE)
+                        .color(theme.destructive),
+                );
+            });
     });
 }
 

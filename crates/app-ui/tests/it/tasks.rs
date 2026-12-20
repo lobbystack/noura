@@ -1,9 +1,8 @@
-//! The Tasks plugin through AccessKit: adding tasks from the field at the
-//! top of the list, again and again, from New task and from the command
-//! palette, without leaving the page; the sidebar's views and counts; the
-//! list's sections with their counts; the task rows with their checkboxes
-//! and overdue dates; and the selected task's details, edited in place,
-//! with its assignee.
+//! The Tasks plugin through AccessKit: adding tasks from New task and from
+//! the command palette without leaving the page; the sidebar's views and
+//! counts; the list's sections with their counts; the task rows with their
+//! checkboxes and overdue dates; and the selected task's details, edited
+//! in place, with its assignee.
 
 use crate::support;
 use std::path::Path;
@@ -43,16 +42,21 @@ fn file(folder: &Path, path: &str) -> String {
     std::fs::read_to_string(folder.join(path)).unwrap_or_default()
 }
 
-/// The add field at the top of the list.
-fn add_field(harness: &Ui) -> egui_kittest::Node<'_> {
-    harness.get_by_role_and_label(Role::TextInput, "Add task")
-}
-
-/// Whether the add field is empty and has the keyboard.
+/// Whether the new task name field is empty and has the keyboard.
 fn add_ready(harness: &Ui) -> bool {
     harness
-        .query_by_role_and_label(Role::TextInput, "Add task")
+        .query_by_role_and_label(Role::TextInput, "New task name")
         .is_some_and(|field| field.is_focused() && field.value().unwrap_or_default().is_empty())
+}
+
+/// Whether neither the old permanent input nor the on-demand name field is shown.
+fn no_add_field(harness: &Ui) -> bool {
+    harness
+        .query_by_role_and_label(Role::TextInput, "Add task")
+        .is_none()
+        && harness
+            .query_by_role_and_label(Role::TextInput, "New task name")
+            .is_none()
 }
 
 /// The title of the active tab.
@@ -85,7 +89,7 @@ fn status(folder: &Path, path: &str) -> String {
 }
 
 #[test]
-fn the_add_field_creates_a_task_named_by_its_title_and_keeps_you_on_the_page() {
+fn new_task_creates_a_task_named_by_its_title_and_keeps_you_on_the_page() {
     let Some(Scene {
         mut harness,
         folder,
@@ -95,8 +99,11 @@ fn the_add_field_creates_a_task_named_by_its_title_and_keeps_you_on_the_page() {
         return;
     };
     let today = harness.state().app().today().to_string();
-    add_field(&harness).click();
-    settle(&mut harness);
+    assert!(no_add_field(&harness));
+    harness
+        .get_by_role_and_label(Role::Button, "New task")
+        .click();
+    wait_until(&mut harness, add_ready);
     type_text(&mut harness, "Buy seeds");
     // Nothing reaches the folder until Return.
     assert!(!folder.join("tasks/Buy seeds.md").exists());
@@ -108,35 +115,29 @@ fn the_add_field_creates_a_task_named_by_its_title_and_keeps_you_on_the_page() {
     let text = file(&folder, "tasks/Buy seeds.md");
     assert!(text.contains("status: todo"), "{text}");
     assert!(text.contains(&format!("due: {today}")), "{text}");
-    // The task shows in the list and its details beside it, and the page
-    // stays: no tab opens for it.
+    // The task shows in the list and its details beside it, the field
+    // closes, and the page stays: no tab opens for it.
     wait_until(&mut harness, |harness| {
         section(harness, "Today") == ["Buy seeds"]
             && title_value(harness).as_deref() == Some("Buy seeds")
+            && no_add_field(harness)
     });
     assert_eq!(active_tab(&harness).as_deref(), Some("Tasks"));
     assert_eq!(harness.state().app().tabs().len(), 1);
-    // The field empties and keeps the keyboard for the next one.
-    assert!(add_ready(&harness));
-    type_text(&mut harness, "Order seeds");
-    press(&mut harness, Key::Enter);
-    wait_until(&mut harness, |harness| {
-        section(harness, "Today") == ["Buy seeds", "Order seeds"]
-            && title_value(harness).as_deref() == Some("Order seeds")
-    });
-    assert!(folder.join("tasks/Order seeds.md").exists());
-    assert!(add_ready(&harness));
 
-    // Escape empties the field and creates nothing.
+    // Escape closes the field and creates nothing.
+    harness
+        .get_by_role_and_label(Role::Button, "New task")
+        .click();
+    wait_until(&mut harness, add_ready);
     type_text(&mut harness, "Rake the leaves");
     press(&mut harness, Key::Escape);
-    settle(&mut harness);
-    assert_eq!(add_field(&harness).value().unwrap_or_default(), "");
+    wait_until(&mut harness, no_add_field);
     assert!(!folder.join("tasks/Rake the leaves.md").exists());
 }
 
 #[test]
-fn new_task_gives_the_add_field_the_keyboard_without_leaving_the_page() {
+fn new_task_opens_the_name_field_without_leaving_the_page() {
     let Some(Scene {
         mut harness,
         folder,
@@ -150,6 +151,7 @@ fn new_task_gives_the_add_field_the_keyboard_without_leaving_the_page() {
         .get_by_role_and_label(Role::ListBoxOption, "All")
         .click();
     wait_until(&mut harness, |harness| task_list(harness).len() == 2);
+    assert!(no_add_field(&harness));
     let before = task_files(&folder);
 
     // New task, from the keyboard alone.
@@ -164,7 +166,7 @@ fn new_task_gives_the_add_field_the_keyboard_without_leaving_the_page() {
     press(&mut harness, Key::Enter);
 
     wait_until(&mut harness, |harness| {
-        title_value(harness).as_deref() == Some("Plan the trip")
+        title_value(harness).as_deref() == Some("Plan the trip") && no_add_field(harness)
     });
     // In All, a task gets no due date, and lists under No date.
     let text = file(&folder, "tasks/Plan the trip.md");
@@ -175,7 +177,7 @@ fn new_task_gives_the_add_field_the_keyboard_without_leaving_the_page() {
     );
     assert_eq!(active_tab(&harness).as_deref(), Some("Tasks"));
 
-    // Pressed again, it takes the keyboard back from the list.
+    // Pressed again, it opens and focuses the field again.
     harness
         .get_by_role_and_label(Role::ListBox, "No date")
         .get_by_role_and_label(Role::ListBoxOption, "Read the manual")
@@ -188,7 +190,7 @@ fn new_task_gives_the_add_field_the_keyboard_without_leaving_the_page() {
 }
 
 #[test]
-fn new_task_in_the_command_palette_opens_tasks_with_the_add_field_ready() {
+fn new_task_in_the_command_palette_opens_tasks_with_the_name_field_ready() {
     let Some(Scene {
         mut harness,
         folder,
@@ -214,8 +216,8 @@ fn new_task_in_the_command_palette_opens_tasks_with_the_add_field_ready() {
     assert_eq!(active_tab(&harness).as_deref(), Some("Tasks"));
     type_text(&mut harness, "Order seeds");
     press(&mut harness, Key::Enter);
-    wait_until(&mut harness, |_| {
-        folder.join("tasks/Order seeds.md").exists()
+    wait_until(&mut harness, |harness| {
+        folder.join("tasks/Order seeds.md").exists() && no_add_field(harness)
     });
 }
 
@@ -255,7 +257,16 @@ fn the_sidebar_lists_the_views_projects_and_folders_with_open_counts() {
         labels(projects.get_all_by_role(Role::ListBoxOption)),
         ["Garden"]
     );
-    assert_eq!(count(&harness, "Folders", "tasks"), Some("2".into()));
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ListBox, "Folders")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ListBox, "My lists")
+            .is_some()
+    );
     // The file tree shows under the section only with Files in every
     // sidebar on; it's off at first.
     assert!(
@@ -495,147 +506,9 @@ fn a_task_opens_from_the_tree_at_full_width_with_no_panel_beside_it() {
     }));
 }
 
-/// The Inbox's Due today list.
-fn due_today(harness: &Ui) -> Vec<String> {
-    harness
-        .query_by_role_and_label(Role::ListBox, "Due today")
-        .map(|list| labels(list.get_all_by_role(Role::ListBoxOption)))
-        .unwrap_or_default()
-}
-
-#[test]
-fn due_today_in_the_inbox_shows_each_tasks_name_and_due_label_and_opens_it_on_click() {
-    let Some(Scene { mut harness, .. }) = scenes::build("tasks-page") else {
-        return;
-    };
-    open_page(&mut harness, "Files");
-    wait_until(&mut harness, |harness| !due_today(harness).is_empty());
-
-    harness.get_by_role_and_label(Role::Heading, "Due today");
-    harness.get_by_label("1 task");
-    assert_eq!(due_today(&harness), ["Water the beds, Overdue"]);
-    let row = harness
-        .get_by_role_and_label(Role::ListBox, "Due today")
-        .get_by_role_and_label(Role::ListBoxOption, "Water the beds, Overdue");
-    assert_eq!(
-        row.accesskit_node().description(),
-        Some("Jan 6, 2020".into())
-    );
-    assert!(harness.unnamed_widgets().is_empty());
-
-    row.click();
-
-    wait_until(&mut harness, |harness| {
-        harness
-            .state()
-            .app()
-            .active_tab()
-            .is_some_and(|tab| tab.title() == "Water the beds")
-    });
-}
-
-#[test]
-fn due_today_says_when_nothing_is_due_and_all_tasks_opens_the_tasks_page() {
-    let Some(Scene {
-        mut harness,
-        folder,
-        ..
-    }) = scenes::build("tasks-page")
-    else {
-        return;
-    };
-    open_page(&mut harness, "Files");
-    wait_until(&mut harness, |harness| !due_today(harness).is_empty());
-
-    harness
-        .get_by_role_and_label(Role::ListBox, "Due today")
-        .get_by_role_and_label(Role::CheckBox, "Water the beds")
-        .click();
-
-    wait_until(&mut harness, |harness| {
-        harness.query_by_label("Nothing due today.").is_some()
-    });
-    assert_eq!(status(&folder, "tasks/Water the beds.md"), "done");
-    assert!(due_today(&harness).is_empty());
-
-    harness
-        .get_by_role_and_label(Role::Button, "All tasks")
-        .click();
-
-    wait_until(&mut harness, |harness| {
-        harness
-            .state()
-            .app()
-            .active_tab()
-            .is_some_and(|tab| tab.title() == "Tasks")
-    });
-}
-
-fn add_button(harness: &Ui) -> egui_kittest::Node<'_> {
-    harness
-        .get_by_role_and_label(Role::Form, "Add a task for today")
-        .get_by_role_and_label(Role::Button, "Add")
-}
-
-#[test]
-fn add_stays_disabled_until_you_type_a_name_and_the_field_clears_after_adding() {
-    let Some(Scene {
-        mut harness,
-        folder,
-        ..
-    }) = scenes::build("tasks-page")
-    else {
-        return;
-    };
-    open_page(&mut harness, "Files");
-    wait_until(&mut harness, |harness| {
-        harness
-            .query_by_role_and_label(Role::Form, "Add a task for today")
-            .is_some()
-    });
-    assert!(add_button(&harness).accesskit_node().is_disabled());
-
-    harness
-        .get_by_role_and_label(Role::Form, "Add a task for today")
-        .get_by_role_and_label(Role::TextInput, "Add a task for today\u{2026}")
-        .focus();
-    settle(&mut harness);
-    type_text(&mut harness, "   ");
-    assert!(add_button(&harness).accesskit_node().is_disabled());
-    type_text(&mut harness, "Buy seeds");
-    assert!(!add_button(&harness).accesskit_node().is_disabled());
-
-    add_button(&harness).click();
-
-    wait_until(&mut harness, |harness| {
-        due_today(harness).contains(&"Buy seeds".to_owned())
-    });
-    let today = jiff::Timestamp::now()
-        .to_zoned(harness.state().app().time_zone())
-        .date()
-        .to_string();
-    let text = std::fs::read_to_string(folder.join("tasks/Buy seeds.md")).unwrap();
-    assert!(text.contains(&format!("due: {today}")), "{text}");
-    let field = harness
-        .get_by_role_and_label(Role::Form, "Add a task for today")
-        .get_by_role_and_label(Role::TextInput, "Add a task for today\u{2026}");
-    assert_eq!(field.value().unwrap_or_default(), "");
-    assert!(add_button(&harness).accesskit_node().is_disabled());
-
-    // Enter in the field adds the task too.
-    field.focus();
-    settle(&mut harness);
-    type_text(&mut harness, "Order seeds");
-    press(&mut harness, Key::Enter);
-    wait_until(&mut harness, |harness| {
-        due_today(harness).contains(&"Order seeds".to_owned())
-    });
-    assert!(folder.join("tasks/Order seeds.md").exists());
-}
-
 /// The items of the open menu labeled `label`.
 fn menu_items(harness: &Ui, label: &str) -> Vec<String> {
-    labels(harness.get_by_label(label).get_all_by_role(Role::Button))
+    labels(harness.get_by_label(label).get_all_by_role(Role::MenuItem))
 }
 
 #[test]
@@ -751,7 +624,7 @@ fn rename_shows_the_name_in_a_field_in_the_row_and_enter_saves_it() {
     settle(&mut harness);
     harness
         .get_by_label("Actions for Water the beds")
-        .get_by_role_and_label(Role::Button, "Rename\u{2026}")
+        .get_by_role_and_label(Role::MenuItem, "Rename\u{2026}")
         .click();
 
     wait_until(&mut harness, |harness| {
@@ -799,7 +672,7 @@ fn the_selected_task_shows_beside_the_list_and_each_field_writes_its_file() {
     wait_until(&mut harness, |harness| {
         task_list(harness).contains(&"Read the manual".to_owned())
     });
-    harness.get_by_label("No task selected");
+    assert!(title_value(&harness).is_none());
 
     harness
         .get_by_role_and_label(Role::ListBox, "No date")

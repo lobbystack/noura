@@ -16,3 +16,7 @@ name = "views"
 # Orbs, and chats with the providers you set up.
 [[capabilities]]
 name = "ai"
+
+# New orb and New chat from the command palette and New menu.
+[[capabilities]]
+name = "commands"

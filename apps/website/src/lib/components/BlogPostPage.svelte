@@ -15,9 +15,9 @@
 	} from '$lib/seo';
 	import { siteConfig } from '$lib/site-config';
 
-	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
-	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
-	import CheckIcon from '@lucide/svelte/icons/check';
+	import ArrowLeftIcon from '$lib/components/icons/arrow-left.svelte';
+	import ArrowUpRightIcon from '$lib/components/icons/arrow-up-right.svelte';
+	import CheckIcon from '$lib/components/icons/check.svelte';
 
 	let {
 		locale,
@@ -110,7 +110,9 @@
 			class="surface-lavender-top -mt-[73px] w-full px-5 pt-32 pb-16 md:px-10 md:pt-40 md:pb-20"
 		>
 			<div class="mx-auto max-w-[780px]">
-				<div class="mb-4 flex flex-wrap items-center gap-2.5 text-sm text-muted-foreground">
+				<div
+					class="mb-4 flex flex-wrap items-center gap-2.5 text-sm text-muted-foreground"
+				>
 					<time datetime={post.publishedAt}>{post.publishedLabel}</time>
 					<span aria-hidden="true">·</span>
 					<span>{post.readingTime}</span>
@@ -185,7 +187,9 @@
 						</div>
 
 						{#if section.example}
-							<div class="mx-auto mt-2 grid w-full max-w-[900px] gap-4 md:grid-cols-2">
+							<div
+								class="mx-auto mt-2 grid w-full max-w-[900px] gap-4 md:grid-cols-2"
+							>
 								<Card.Root class="min-w-0 rounded-3xl bg-card">
 									<Card.Header class="pb-3">
 										<Card.Title class="text-sm font-semibold text-foreground">
@@ -200,7 +204,9 @@
 									</Card.Content>
 								</Card.Root>
 
-								<Card.Root class="min-w-0 rounded-3xl border-brand/25 bg-background">
+								<Card.Root
+									class="min-w-0 rounded-3xl border-brand/25 bg-background"
+								>
 									<Card.Header class="pb-3">
 										<Card.Title class="text-sm font-semibold text-foreground">
 											{section.example.afterTitle}
@@ -212,7 +218,9 @@
 												<li
 													class="flex items-start gap-2.5 text-sm leading-relaxed text-muted-foreground"
 												>
-													<CheckIcon class="mt-0.5 size-4 shrink-0 text-brand" />
+													<CheckIcon
+														class="mt-0.5 size-4 shrink-0 text-brand"
+													/>
 													<span>{point}</span>
 												</li>
 											{/each}
@@ -247,7 +255,9 @@
 							<div
 								class="mx-auto mt-2 w-full max-w-[920px] overflow-x-auto rounded-3xl border border-border bg-background"
 							>
-								<Table.Root class="w-full min-w-[620px] text-sm md:min-w-0 md:table-fixed">
+								<Table.Root
+									class="w-full min-w-[620px] text-sm md:min-w-0 md:table-fixed"
+								>
 									<Table.Header>
 										<Table.Row>
 											{#each section.table.headers as header, index (header)}
@@ -264,13 +274,19 @@
 									<Table.Body>
 										{#each section.table.rows as row (row[0])}
 											<Table.Row>
-												<Table.Cell class="px-5 py-3.5 align-top font-semibold whitespace-normal text-foreground">
+												<Table.Cell
+													class="px-5 py-3.5 align-top font-semibold whitespace-normal text-foreground"
+												>
 													{row[0]}
 												</Table.Cell>
-												<Table.Cell class="px-5 py-3.5 align-top leading-relaxed whitespace-normal text-foreground">
+												<Table.Cell
+													class="px-5 py-3.5 align-top leading-relaxed whitespace-normal text-foreground"
+												>
 													{row[1]}
 												</Table.Cell>
-												<Table.Cell class="px-5 py-3.5 align-top leading-relaxed whitespace-normal text-muted-foreground">
+												<Table.Cell
+													class="px-5 py-3.5 align-top leading-relaxed whitespace-normal text-muted-foreground"
+												>
 													{row[2]}
 												</Table.Cell>
 											</Table.Row>
@@ -305,7 +321,9 @@
 
 							{#if post.relatedLinks && post.relatedLinks.length > 0}
 								<div class="border-t border-border pt-4">
-									<p class="m-0 mb-2.5 text-xs font-semibold text-muted-foreground">
+									<p
+										class="m-0 mb-2.5 text-xs font-semibold text-muted-foreground"
+									>
 										{ui.relatedHeading}
 									</p>
 									<div class="flex flex-wrap gap-2">

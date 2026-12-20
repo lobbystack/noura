@@ -2651,6 +2651,23 @@ interface objects {
   // is at `folder` already. Returns the object at its new path.
   move-folder: func(id: string, expected-revision: string, folder: string) -> result<object, error>;
 
+  // Create an empty folder at `folder`, along with any parent folders it
+  // needs. Refuses reserved and instruction paths, and fails with
+  // `already-exists` when a file or folder is already there.
+  create-folder: func(folder: string) -> result<_, error>;
+
+  // Rename or move the folder `source` to `destination`. Allows empty folders.
+  // Every file inside `source` must be an object of one of the plugin's types,
+  // and `source` may hold no nested folder. Refuses reserved and instruction
+  // paths, and fails with `already-exists` when `destination` already exists.
+  rename-folder: func(source: string, destination: string) -> result<_, error>;
+
+  // Move the folder `folder` to the system trash, or to the workspace's
+  // trash folder when the system has none. Allows empty folders. Every
+  // file inside `folder` must be an object of one of the plugin's types,
+  // and `folder` may hold no nested folder.
+  delete-folder: func(folder: string) -> result<_, error>;
+
   // Move an object's file to the system trash, or to the workspace's
   // trash folder when the system has none.
   delete: func(id: string, expected-revision: string) -> result<_, error>;

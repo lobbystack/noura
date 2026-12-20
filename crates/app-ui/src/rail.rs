@@ -1,24 +1,24 @@
 //! The rail: a narrow column of pages, such as Files and the Inbox, with
-//! the Search and Settings buttons at the bottom. A click shows a page,
-//! and you reorder pages by dragging them or with Alt-Up and Alt-Down.
-//! `app-core` owns the pages and their order.
+//! the workspace switcher and Settings buttons at the bottom. A click
+//! shows a page, and you reorder pages by dragging them or with Alt-Up
+//! and Alt-Down. `app-core` owns the pages and their order.
 
-use std::time::Instant;
-
-use app_core::{App, CommandSource, OpenAs, command_id};
+use app_core::{App, OpenAs, command_id};
 use egui::{
-    Align, Align2, Color32, DragAndDrop, FontId, Id, Key, Layout, Modifiers, Rect, Sense, Stroke,
-    Ui, UiBuilder, WidgetInfo,
+    Align, Align2, Color32, CursorIcon, FontId, Id, Key, Layout, Modifiers, PointerButton, Rect,
+    Sense, Stroke, StrokeKind, Theme, Ui, UiBuilder, WidgetInfo,
     accesskit::{Action, AriaCurrent, HasPopup, Role},
     pos2, vec2,
 };
 
 use crate::{
+    NouraUi,
     common::NodeBounds,
     icons, keys,
     platform_metrics::{MAC_WINDOW_BUTTON_FIRST_CENTER, MAC_WINDOW_BUTTON_PITCH},
     theme::{
-        ICON as ICON_SIZE, Palette, RAIL_ITEM as ITEM_SIZE, SPACE_0, SPACE_4, SPACE_8, radius,
+        HAIRLINE, ICON as ICON_SIZE, Palette, RAIL_ITEM as ITEM_SIZE, SPACE_0, SPACE_4, SPACE_8,
+        TITLE_SIZE, Weight, anim_time, contrast_ink, control_radius, font, pill, surface_shadow,
     },
 };
 
@@ -57,15 +57,68 @@ pub(crate) fn settings_button_id() -> Id {
     Id::unique("rail-settings")
 }
 
-/// The page you're dragging to a new place, as egui's drag-and-drop
-/// payload. egui drops the payload when you press Escape.
-struct Dragged {
+/// Live drag state stored in egui memory while reordering the rail.
+#[derive(Clone, Debug, Default)]
+struct RailDrag {
     page_id: String,
     from: usize,
+    target: usize,
+    grab_offset_y: f32,
+    current_y: f32,
+}
+
+fn drag_state_id() -> Id {
+    Id::unique("rail-drag")
 }
 
 fn item_id(page_id: &str) -> Id {
     Id::unique(("rail-page", page_id))
+}
+
+fn reorder_offset_id(id: Id) -> Id {
+    id.with("reorder-offset")
+}
+
+/// Vertical displacement for a non-dragged rail item at `index` while
+/// dragging `from -> target`.
+fn reorder_offset(index: usize, from: usize, target: usize, pitch: f32) -> f32 {
+    if from < target && index > from && index <= target {
+        -pitch
+    } else if target < from && index >= target && index < from {
+        pitch
+    } else {
+        0.0
+    }
+}
+
+fn target_index(current_y: f32, first_center_y: f32, pitch: f32, count: usize) -> usize {
+    let max_index = count.saturating_sub(1) as f32;
+    ((current_y - first_center_y) / pitch)
+        .round()
+        .clamp(0.0, max_index) as usize
+}
+
+fn set_visual_bounds(ctx: &egui::Context, id: Id, rect: Rect) {
+    ctx.accesskit_node_builder(id, |node| {
+        node.set_bounds(egui::accesskit::Rect {
+            x0: rect.min.x.into(),
+            y0: rect.min.y.into(),
+            x1: rect.max.x.into(),
+            y1: rect.max.y.into(),
+        });
+    });
+}
+
+struct RailItem<'a> {
+    index: usize,
+    page_id: &'a str,
+    title: &'a str,
+    id: Id,
+    slot: Rect,
+    rect: Rect,
+    response: egui::Response,
+    is_current: bool,
+    count: Option<u32>,
 }
 
 /// Whether one of the rail's pages has keyboard focus.
@@ -99,45 +152,169 @@ fn paint_symbol(
         rect.center(),
         Align2::CENTER_CENTER,
         letter,
-        FontId::proportional(16.0),
+        FontId::proportional(TITLE_SIZE),
         color,
     );
 }
 
-/// A page's count on its symbol's top right corner: white digits on an
+/// A page's count on its symbol's top right corner: contrasting digits on an
 /// orange dot, as an app icon's badge.
-fn paint_count(painter: &egui::Painter, rect: Rect, count: u32) {
+fn paint_count(painter: &egui::Painter, rect: Rect, count: u32, cutout: Color32) {
     let text = if count > 99 {
         "99+".to_owned()
     } else {
         count.to_string()
     };
-    let galley = painter.layout_no_wrap(text, FontId::proportional(10.0), Color32::WHITE);
-    let width = (galley.size().x + 8.0).max(16.0);
-    let badge = Rect::from_center_size(
-        pos2(rect.right() - 7.0, rect.top() + 7.0),
-        vec2(width, 16.0),
-    );
     let orange = crate::theme::plugin_color(painter.ctx(), app_core::PluginColor::Orange);
-    painter.rect_filled(badge, 8.0, orange);
-    painter.galley(badge.center() - galley.size() / 2.0, galley, Color32::WHITE);
+    let ink = contrast_ink(orange);
+    let galley = painter.layout_no_wrap(text, font(painter.ctx(), 10.0, Weight::Semibold), ink);
+    let height = 14.0;
+    let width = (galley.size().x + SPACE_8).max(height);
+    let max_center_x = rect.right() + SPACE_8 - HAIRLINE - width / 2.0;
+    let badge = Rect::from_center_size(
+        pos2((rect.right() - 5.0).min(max_center_x), rect.top() + 6.0),
+        vec2(width, height),
+    );
+    painter.rect_filled(badge.expand(1.5), pill(), cutout);
+    painter.rect_filled(badge, pill(), orange);
+    painter.galley(badge.center() - galley.size() / 2.0, galley, ink);
 }
 
-pub(crate) fn show(ui: &mut Ui, app: &mut App) {
-    let pages: Vec<(String, String)> = app
+fn paint_item(
+    ui: &Ui,
+    item: &RailItem<'_>,
+    paint_rect: Rect,
+    palette: &Palette,
+    interactive: bool,
+) {
+    if !ui.is_rect_visible(paint_rect) {
+        return;
+    }
+    let time = anim_time(ui.ctx(), 0.14);
+    let hovered = interactive && item.response.hovered();
+    let active_t = if time == 0.0 {
+        f32::from(item.is_current)
+    } else {
+        ui.ctx()
+            .animate_bool_with_time(item.id.with("active"), item.is_current, time)
+    };
+    let hover_t = if time == 0.0 {
+        f32::from(hovered)
+    } else {
+        ui.ctx()
+            .animate_bool_with_time(item.id.with("hover"), hovered, time)
+    };
+    let painter = ui.painter();
+    let corner = control_radius();
+    let pressed = interactive && item.response.is_pointer_button_down_on();
+    if pressed {
+        painter.rect_filled(
+            paint_rect,
+            corner,
+            crate::common::mix(palette.sidebar_accent, palette.foreground, 0.06),
+        );
+    } else {
+        let base = crate::common::mix(
+            Color32::TRANSPARENT,
+            palette.sidebar_accent.gamma_multiply(0.75),
+            hover_t,
+        );
+        let fill = crate::common::mix(base, palette.sidebar_accent, active_t);
+        if fill.a() > 0 {
+            painter.rect_filled(paint_rect, corner, fill);
+        }
+    }
+    if active_t > 0.01 {
+        let cue = Rect::from_center_size(
+            pos2(item.slot.left() + 1.5, paint_rect.center().y),
+            vec2(3.0, 14.0 * active_t),
+        );
+        painter.rect_filled(cue, pill(), palette.brand.gamma_multiply(active_t));
+    }
+    if item.response.has_focus() {
+        crate::common::focus_ring(painter, paint_rect, corner, palette);
+    }
+    let lit = active_t.max(hover_t).max(f32::from(pressed));
+    let color = crate::common::mix(palette.muted_foreground, palette.foreground, lit);
+    paint_symbol(
+        painter,
+        item.page_id,
+        item.title,
+        paint_rect,
+        color,
+        item.is_current,
+    );
+    if let Some(count) = item.count {
+        paint_count(painter, paint_rect, count, palette.sidebar);
+    }
+}
+
+fn paint_dragged_item(ui: &Ui, item: &RailItem<'_>, paint_rect: Rect, palette: &Palette) {
+    if !ui.is_rect_visible(paint_rect) {
+        return;
+    }
+    let dark = ui.ctx().theme() == Theme::Dark;
+    let time = anim_time(ui.ctx(), 0.14);
+    let active_t = if time == 0.0 {
+        f32::from(item.is_current)
+    } else {
+        ui.ctx()
+            .animate_bool_with_time(item.id.with("active"), item.is_current, time)
+    };
+    let painter = ui.painter();
+    let corner = control_radius();
+    let fill = if dark {
+        palette.sidebar_accent
+    } else {
+        palette.surface
+    };
+    painter.add(surface_shadow(dark).as_shape(paint_rect, corner));
+    painter.rect(
+        paint_rect,
+        corner,
+        fill,
+        Stroke::new(HAIRLINE, palette.border),
+        StrokeKind::Inside,
+    );
+    if active_t > 0.01 {
+        let cue = Rect::from_center_size(
+            pos2(item.slot.left() + 1.5, paint_rect.center().y),
+            vec2(3.0, 14.0 * active_t),
+        );
+        painter.rect_filled(cue, pill(), palette.brand.gamma_multiply(active_t));
+    }
+    paint_symbol(
+        painter,
+        item.page_id,
+        item.title,
+        paint_rect,
+        palette.foreground,
+        item.is_current,
+    );
+    if let Some(count) = item.count {
+        paint_count(painter, paint_rect, count, fill);
+    }
+}
+
+pub(crate) fn show(ui: &mut Ui, state: &mut NouraUi) {
+    let pages: Vec<(String, String)> = state
+        .app
         .rail()
         .iter()
         .map(|page| (page.id.clone(), page.title.clone()))
         .collect();
-    let current = app.current_page().to_owned();
+    let current = state.app.current_page().to_owned();
     // A page's count, such as what waits for you in Orbs, sits on its
     // symbol.
-    let counts: Vec<Option<u32>> = pages.iter().map(|(id, _)| app.rail_count(id)).collect();
+    let counts: Vec<Option<u32>> = pages
+        .iter()
+        .map(|(id, _)| state.app.rail_count(id))
+        .collect();
     let palette = Palette::of(ui.ctx());
     let mut open = None;
     let mut open_side = None;
+    let mut hide_page = None;
     let mut moved = None;
-    let dragged = DragAndDrop::payload::<Dragged>(ui.ctx());
     let builder = UiBuilder::new()
         .accessibility_role(Role::Navigation)
         .accessibility_label("Pages");
@@ -146,6 +323,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App) {
     ui.spacing_mut().item_spacing.y = SPACE_0;
     ui.bounded_scope(builder, |ui| {
         ui.add_space(END_INSET);
+        let mut items = Vec::with_capacity(pages.len());
         for (index, (page_id, title)) in pages.iter().enumerate() {
             let (_, slot) = ui.allocate_space(vec2(ui.available_width(), ITEM_SIZE));
             ui.add_space(ITEM_GAP);
@@ -160,41 +338,143 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App) {
                 if is_current {
                     node.set_aria_current(AriaCurrent::Page);
                 }
-            });
-            let response = response.on_hover_text(title);
-            // Screen readers read the count after the page's name.
-            if let Some(count) = count {
-                ui.ctx().accesskit_node_builder(id, |node| {
+                // Screen readers read the count after the page's name.
+                if let Some(count) = count {
                     node.set_description(count.to_string());
-                });
-            }
+                }
+            });
+            items.push(RailItem {
+                index,
+                page_id,
+                title,
+                id,
+                slot,
+                rect,
+                response,
+                is_current,
+                count,
+            });
+        }
 
-            // A page opens in a new tab with Cmd-click (Ctrl-click on
-            // Windows and Linux), a middle-click or its menu.
-            if response.clicked() {
-                let command = ui.input(|input| input.modifiers.command);
-                let how = if command {
-                    OpenAs::Kept
-                } else {
-                    OpenAs::Preview
-                };
-                open = Some((page_id.clone(), how));
-            } else if response.middle_clicked() {
-                open = Some((page_id.clone(), OpenAs::Kept));
+        let drag_id = drag_state_id();
+        let mut drag = ui
+            .ctx()
+            .data(|data| data.get_temp::<RailDrag>(drag_id))
+            .and_then(|mut active| {
+                let from = items
+                    .iter()
+                    .position(|item| item.page_id == active.page_id)?;
+                active.from = from;
+                Some(active)
+            });
+
+        if drag.is_none() && items.len() > 1 {
+            for item in &items {
+                if item.response.drag_started_by(PointerButton::Primary) {
+                    let origin = ui.input(|input| {
+                        input
+                            .pointer
+                            .press_origin()
+                            .or_else(|| input.pointer.interact_pos())
+                            .or_else(|| input.pointer.latest_pos())
+                    });
+                    let grab_offset_y = origin.map_or(0.0, |pos| pos.y - item.rect.center().y);
+                    drag = Some(RailDrag {
+                        page_id: item.page_id.to_owned(),
+                        from: item.index,
+                        target: item.index,
+                        grab_offset_y,
+                        current_y: item.rect.center().y,
+                    });
+                    break;
+                }
             }
-            egui::Popup::context_menu(&response)
+        }
+
+        let pitch = ITEM_SIZE + ITEM_GAP;
+        let first_slot_center_y = items.first().map_or(0.0, |item| item.rect.center().y);
+        let last_slot_center_y = items.last().map_or(0.0, |item| item.rect.center().y);
+        let slot_center_x = items.first().map_or(0.0, |item| item.rect.center().x);
+
+        let mut committed_drag: Option<RailDrag> = None;
+        let had_drag = drag.is_some();
+        if let Some(mut active) = drag.take() {
+            let escaped = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+            if !escaped {
+                let pointer = ui.input(|input| {
+                    input
+                        .pointer
+                        .interact_pos()
+                        .or_else(|| input.pointer.latest_pos())
+                });
+                if let Some(pointer) = pointer {
+                    active.current_y = (pointer.y - active.grab_offset_y)
+                        .clamp(first_slot_center_y, last_slot_center_y);
+                    active.target =
+                        target_index(active.current_y, first_slot_center_y, pitch, items.len());
+                }
+                let released = ui.input(|input| {
+                    input.pointer.primary_released() || !input.pointer.primary_down()
+                });
+                if released {
+                    if active.target != active.from {
+                        moved = Some((active.page_id.clone(), Move::To(active.target)));
+                        committed_drag = Some(active);
+                    }
+                } else {
+                    drag = Some(active);
+                }
+            }
+        }
+
+        if let Some(active) = &drag {
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(drag_id, active.clone()));
+            crate::escape::keep(ui.ctx(), ui.layer_id());
+            ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        } else {
+            ui.ctx()
+                .data_mut(|data| data.remove_temp::<RailDrag>(drag_id));
+        }
+
+        let drag_active = had_drag || drag.is_some() || committed_drag.is_some();
+        for item in &items {
+            if !drag_active {
+                item.response.clone().on_hover_text(item.title);
+                // A page opens in a new tab with Cmd-click (Ctrl-click on
+                // Windows and Linux), a middle-click or its menu.
+                if item.response.clicked() {
+                    let command = ui.input(|input| input.modifiers.command);
+                    let how = if command {
+                        OpenAs::Kept
+                    } else {
+                        OpenAs::Preview
+                    };
+                    open = Some((item.page_id.to_owned(), how));
+                } else if item.response.middle_clicked() {
+                    open = Some((item.page_id.to_owned(), OpenAs::Kept));
+                }
+            }
+            egui::Popup::context_menu(&item.response)
                 .style(crate::theme::menu_style)
                 .show(|ui| {
                     if ui.button("Open in new tab").clicked() {
-                        open = Some((page_id.clone(), OpenAs::Kept));
+                        open = Some((item.page_id.to_owned(), OpenAs::Kept));
                         ui.close();
                     }
                     if ui.button("Open in side panel").clicked() {
-                        open_side = Some(page_id.clone());
+                        open_side = Some(item.page_id.to_owned());
                         ui.close();
                     }
+                    if item.page_id != app_core::FILES_PAGE {
+                        ui.separator();
+                        if ui.button("Hide from rail").clicked() {
+                            hide_page = Some(item.page_id.to_owned());
+                            ui.close();
+                        }
+                    }
                 });
-            if response.has_focus() {
+            if !drag_active && item.response.has_focus() {
                 let step = ui.input_mut(|input| {
                     if input.consume_key(Modifiers::ALT, Key::ArrowUp) {
                         Some(-1)
@@ -205,91 +485,104 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App) {
                     }
                 });
                 if let Some(step) = step {
-                    moved = Some((page_id.clone(), Move::By(step)));
+                    moved = Some((item.page_id.to_owned(), Move::By(step)));
                 }
             }
-            response.dnd_set_drag_payload(Dragged {
-                page_id: page_id.clone(),
-                from: index,
-            });
-            // Dropping on a page's top half puts the dragged page before
-            // it, and on its bottom half after it.
-            let gap = |pointer: Option<egui::Pos2>| {
-                let below = pointer.is_some_and(|pointer| pointer.y > rect.center().y);
-                index + usize::from(below)
-            };
-            let hovering = response
-                .dnd_hover_payload::<Dragged>()
-                .map(|_| gap(response.hover_pos()));
-            if let Some(dropped) = response.dnd_release_payload::<Dragged>() {
-                let gap = gap(response.hover_pos());
-                // The gap counts the dragged page; its new index doesn't.
-                let to = if gap > dropped.from { gap - 1 } else { gap };
-                moved = Some((dropped.page_id.clone(), Move::To(to)));
-            }
-            let dragging = dragged
-                .as_ref()
-                .is_some_and(|dragged| dragged.page_id == *page_id);
+        }
 
-            if ui.is_rect_visible(rect) {
-                let painter = ui.painter();
-                if is_current || response.hovered() {
-                    painter.rect_filled(rect, radius(1.4), palette.sidebar_accent);
+        let time = anim_time(ui.ctx(), 0.14);
+        if let Some(active) = &drag {
+            for item in &items {
+                if item.index == active.from {
+                    ui.ctx()
+                        .animate_value_with_time(reorder_offset_id(item.id), 0.0, 0.0);
+                    continue;
                 }
-                if response.has_focus() {
-                    crate::common::focus_ring(painter, rect, radius(1.4), &palette);
+                let target_offset = reorder_offset(item.index, active.from, active.target, pitch);
+                let offset = ui.ctx().animate_value_with_time(
+                    reorder_offset_id(item.id),
+                    target_offset,
+                    time,
+                );
+                let paint_rect = item.rect.translate(vec2(0.0, offset));
+                if offset != 0.0 {
+                    set_visual_bounds(ui.ctx(), item.id, paint_rect);
                 }
-                let mut color = if is_current || response.hovered() {
-                    palette.foreground
+                paint_item(ui, item, paint_rect, &palette, false);
+            }
+            if let Some(dragged_item) = items.get(active.from) {
+                let dragged_rect = Rect::from_center_size(
+                    pos2(slot_center_x, active.current_y),
+                    vec2(ITEM_SIZE, ITEM_SIZE),
+                );
+                if dragged_rect != dragged_item.rect {
+                    set_visual_bounds(ui.ctx(), dragged_item.id, dragged_rect);
+                }
+                paint_dragged_item(ui, dragged_item, dragged_rect, &palette);
+            }
+        } else if let Some(committed) = &committed_drag {
+            // Paint this release frame at the committed slots, then snap all
+            // reorder offsets back to 0 so the next frame (with updated
+            // indices from `app-core`) doesn't double-shift.
+            for item in &items {
+                let paint_rect = if item.index == committed.from {
+                    Rect::from_center_size(
+                        pos2(
+                            slot_center_x,
+                            first_slot_center_y + committed.target as f32 * pitch,
+                        ),
+                        vec2(ITEM_SIZE, ITEM_SIZE),
+                    )
                 } else {
-                    palette.foreground.gamma_multiply(0.7)
+                    let offset =
+                        reorder_offset(item.index, committed.from, committed.target, pitch);
+                    item.rect.translate(vec2(0.0, offset))
                 };
-                if dragging {
-                    color = color.gamma_multiply(0.4);
+                if paint_rect != item.rect {
+                    set_visual_bounds(ui.ctx(), item.id, paint_rect);
                 }
-                paint_symbol(painter, page_id, title, rect, color, is_current);
-                if let Some(count) = count {
-                    paint_count(painter, rect, count);
+                paint_item(ui, item, paint_rect, &palette, false);
+                ui.ctx()
+                    .animate_value_with_time(reorder_offset_id(item.id), 0.0, 0.0);
+            }
+        } else {
+            for item in &items {
+                let offset =
+                    ui.ctx()
+                        .animate_value_with_time(reorder_offset_id(item.id), 0.0, time);
+                let paint_rect = item.rect.translate(vec2(0.0, offset));
+                if offset != 0.0 {
+                    set_visual_bounds(ui.ctx(), item.id, paint_rect);
                 }
-                if let Some(gap) = hovering {
-                    let y = if gap == index {
-                        rect.top() - ITEM_GAP / 2.0
-                    } else {
-                        rect.bottom() + ITEM_GAP / 2.0
-                    };
-                    painter.line_segment(
-                        [pos2(rect.left(), y), pos2(rect.right(), y)],
-                        Stroke::new(2.0, palette.primary),
-                    );
-                }
+                paint_item(ui, item, paint_rect, &palette, true);
             }
         }
     });
 
     ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
         ui.add_space(END_INSET);
-        if settings_button(ui, app).clicked() {
-            app.open_settings();
+        if settings_button(ui, &state.app).clicked() {
+            state.app.open_settings();
         }
         ui.add_space(ITEM_GAP);
-        if search_button(ui, app).clicked() {
-            app.run_command(
-                command_id::COMMAND_PALETTE,
-                CommandSource::Button,
-                Instant::now(),
-            );
-        }
+        crate::workspace::show_switcher(state, ui);
     });
 
     if let Some((page_id, how)) = open {
-        app.open_page(&page_id, how);
+        state.app.open_page(&page_id, how);
     }
     if let Some(page_id) = open_side {
-        app.open_page_in_side_panel(&page_id);
+        state.app.open_page_in_side_panel(&page_id);
+    }
+    if let Some(page_id) = hide_page {
+        state.app.set_rail_page_visible(&page_id, false);
     }
     match moved {
-        Some((page_id, Move::By(step))) => app.move_page_by(&page_id, step),
-        Some((page_id, Move::To(index))) => app.move_page(&page_id, index),
+        Some((page_id, Move::By(step))) => state.app.move_page_by(&page_id, step),
+        Some((page_id, Move::To(index))) => {
+            state.app.move_page(&page_id, index);
+            ui.ctx().request_repaint();
+        }
         None => {}
     }
 }
@@ -327,18 +620,38 @@ fn foot_button(
     });
     let palette = Palette::of(ui.ctx());
     if ui.is_rect_visible(rect) {
+        let time = anim_time(ui.ctx(), 0.14);
+        let hovered = response.hovered();
+        let hover_t = if time == 0.0 {
+            f32::from(hovered)
+        } else {
+            ui.ctx()
+                .animate_bool_with_time(id.with("hover"), hovered, time)
+        };
         let painter = ui.painter();
-        if response.hovered() {
-            painter.rect_filled(rect, radius(1.4), palette.sidebar_accent);
+        let corner = control_radius();
+        let pressed = response.is_pointer_button_down_on();
+        if pressed {
+            painter.rect_filled(
+                rect,
+                corner,
+                crate::common::mix(palette.sidebar_accent, palette.foreground, 0.06),
+            );
+        } else if hover_t > 0.01 {
+            painter.rect_filled(
+                rect,
+                corner,
+                crate::common::mix(Color32::TRANSPARENT, palette.sidebar_accent, hover_t),
+            );
         }
         if response.has_focus() {
-            crate::common::focus_ring(painter, rect, radius(1.4), &palette);
+            crate::common::focus_ring(painter, rect, corner, &palette);
         }
-        let color = if response.hovered() {
-            palette.foreground
-        } else {
-            palette.foreground.gamma_multiply(0.7)
-        };
+        let color = crate::common::mix(
+            palette.muted_foreground,
+            palette.foreground,
+            hover_t.max(f32::from(pressed)),
+        );
         let square = Rect::from_center_size(rect.center(), vec2(ICON_SIZE, ICON_SIZE));
         icons::paint(painter, icon, square, color, false);
     }
@@ -347,18 +660,6 @@ fn foot_button(
         None => label.to_owned(),
     };
     response.on_hover_text(tooltip)
-}
-
-/// The Search button, which opens the command palette.
-fn search_button(ui: &mut Ui, app: &App) -> egui::Response {
-    foot_button(
-        ui,
-        app,
-        Id::unique("rail-search"),
-        "Search",
-        command_id::COMMAND_PALETTE,
-        icons::SEARCH,
-    )
 }
 
 /// The Settings button: a gear.

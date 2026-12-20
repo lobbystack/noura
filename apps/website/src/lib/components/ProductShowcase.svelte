@@ -4,10 +4,11 @@
 	import { onMount } from 'svelte';
 	import * as Tabs from '$lib/components/ui/tabs';
 	import type { Locale } from '$lib/i18n';
-	import CalendarIcon from '@lucide/svelte/icons/calendar';
-	import CheckSquareIcon from '@lucide/svelte/icons/check-square';
-	import FileTextIcon from '@lucide/svelte/icons/file-text';
-	import MessageSquareIcon from '@lucide/svelte/icons/message-square';
+	import { cn } from '$lib/utils';
+	import CalendarIcon from '$lib/components/icons/calendar.svelte';
+	import CheckSquareIcon from '$lib/components/icons/check-square.svelte';
+	import FileTextIcon from '$lib/components/icons/file-text.svelte';
+	import MessageSquareIcon from '$lib/components/icons/message-square.svelte';
 
 	let { locale = 'en' }: { locale?: Locale } = $props();
 
@@ -178,14 +179,17 @@
 			>
 				<Tabs.List
 					aria-label={locale === 'fr' ? 'Aperçu du produit' : 'Product tour'}
-					class="flex-wrap justify-center gap-1 rounded-2xl bg-background/85 p-1 shadow-[0_1px_3px_rgba(15,15,16,0.04)] group-data-horizontal/tabs:h-auto sm:rounded-full"
+					class="flex-nowrap justify-center gap-1 rounded-full bg-background/85 p-1 shadow-[0_1px_3px_rgba(15,15,16,0.04)] group-data-horizontal/tabs:h-auto"
 				>
 					{#each screens as screen (screen.id)}
 						{@const ScreenIcon = screen.icon}
 						{@const selected = activeId === screen.id}
 						<Tabs.Trigger
 							value={screen.id}
-							class="relative h-auto flex-none overflow-hidden rounded-full px-3 py-2 text-sm font-semibold sm:px-4"
+							class={cn(
+								'relative h-auto flex-none overflow-hidden rounded-full py-2 text-sm font-semibold sm:px-4',
+								selected ? 'px-3.5' : 'gap-0 px-2.5 sm:gap-1.5',
+							)}
 						>
 							{#if selected && cycling}
 								<span
@@ -196,7 +200,9 @@
 								></span>
 							{/if}
 							<ScreenIcon />
-							<span>{screen.label}</span>
+							<span class={cn(!selected && 'sr-only sm:not-sr-only')}>
+								{screen.label}
+							</span>
 						</Tabs.Trigger>
 					{/each}
 				</Tabs.List>

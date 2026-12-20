@@ -96,7 +96,9 @@ fn the_skills_list_turns_a_skill_on_and_opens_its_skill_md() {
     let broken = labels_in(&harness, "broken");
     assert!(broken.contains(&"Invalid".to_owned()), "{broken:?}");
     assert!(
-        broken.contains(&"SKILL.md has no description.".to_owned()),
+        broken.contains(
+            &"SKILL.md has no description; add a description field to its frontmatter.".to_owned()
+        ),
         "{broken:?}"
     );
     assert_eq!(

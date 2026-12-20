@@ -11,14 +11,15 @@
 //! from GitHub; its keyboard starts on Cancel.
 
 use crate::theme::{
-    SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, margin, margin_xy,
+    HAIRLINE, SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32,
+    control_sm_radius, margin, margin_xy, pill,
 };
 use app_core::{
     App, CapabilityLine, Grant, PluginAction, PluginPlatform, PluginRow, PluginSource, UpdateCheck,
 };
 use egui::{
-    Align, Frame, Id, Key, Layout, RichText, Spinner, Stroke, TextEdit, Ui, UiBuilder,
-    accesskit::Role,
+    Align, Frame, Id, Key, Layout, RichText, Sense, Spinner, Stroke, TextEdit, Ui, UiBuilder,
+    WidgetInfo, accesskit::Role, vec2,
 };
 
 /// What the install dialog says about a plugin from GitHub.
@@ -26,10 +27,10 @@ const UNREVIEWED: &str = "Nobody reviewed this plugin. Install it only if you tr
 
 use crate::{
     FolderPicker,
-    common::{Btn, NodeBounds, Size, Variant, description, muted, settings_card, settings_group},
+    common::{Btn, NodeBounds, Size, Variant, description, muted, section_card},
     icons,
     theme::{
-        BODY_SIZE, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE, Weight, font, radius,
+        BODY_SIZE, ICON, ICON_SMALL, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, Weight, font,
     },
 };
 
@@ -134,8 +135,8 @@ fn platform_badges(ui: &mut Ui, platforms: &[PluginPlatform]) {
                 };
                 Frame::new()
                     .fill(palette.muted)
-                    .stroke(Stroke::new(1.0, palette.border))
-                    .corner_radius(radius(1.0))
+                    .stroke(Stroke::new(HAIRLINE, palette.border))
+                    .corner_radius(control_sm_radius())
                     .inner_margin(margin_xy(SPACE_8, SPACE_4))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
@@ -212,24 +213,32 @@ pub(crate) fn section(
     let palette = Palette::of(ui.ctx());
     let builder = UiBuilder::new().accessibility_role(Role::List);
     let mut open = None;
-    ui.bounded_scope(builder, |ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        for (index, row) in rows.iter().enumerate() {
-            if index > 0 {
-                let y = ui.cursor().top();
-                ui.painter()
-                    .hline(ui.max_rect().x_range(), y, Stroke::new(1.0, palette.border));
-            }
-            let builder = UiBuilder::new().accessibility_role(Role::ListItem);
-            ui.push_id(("plugin-row", &row.id), |ui| {
-                ui.bounded_scope(builder, |ui| {
-                    if list_row(ui, app, row, workspace_open) {
-                        open = Some(row.id.clone());
+    if !rows.is_empty() {
+        section_card(ui.ctx()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.bounded_scope(builder, |ui| {
+                ui.spacing_mut().item_spacing.y = SPACE_0;
+                for (index, row) in rows.iter().enumerate() {
+                    if index > 0 {
+                        let y = ui.cursor().top();
+                        ui.painter().hline(
+                            ui.max_rect().x_range(),
+                            y,
+                            Stroke::new(HAIRLINE, palette.border),
+                        );
                     }
-                });
+                    let builder = UiBuilder::new().accessibility_role(Role::ListItem);
+                    ui.push_id(("plugin-row", &row.id), |ui| {
+                        ui.bounded_scope(builder, |ui| {
+                            if list_row(ui, app, row, workspace_open) {
+                                open = Some(row.id.clone());
+                            }
+                        });
+                    });
+                }
             });
-        }
-    });
+        });
+    }
     if let Some(id) = open {
         app.show_plugin_details(Some(&id));
     }
@@ -243,130 +252,150 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
     let palette = Palette::of(ui.ctx());
     let mut enabled = row.enabled;
     let mut open = false;
-    ui.add_space(SPACE_16);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = SPACE_16;
-        let width = ui.available_width() - 32.0 - 16.0;
-        let badges_width = platform_strip_width(&row.platforms);
-        let badges_reserved = if row.platforms.is_empty() {
-            0.0
-        } else {
-            badges_width + SPACE_8
-        };
-        // The name ends 8 points before the chevron; the summary ends 8
-        // points before the platform badges (or chevron when none).
-        let name_room = (width - 40.0 - 16.0 - 16.0 - 8.0).max(0.0);
-        let summary_room = (name_room - badges_reserved).max(0.0);
-        let line = |text: String, font: egui::FontId, max_width: f32| {
-            egui::WidgetText::from(text).into_galley(
-                ui,
-                Some(egui::TextWrapMode::Truncate),
-                max_width,
-                font,
-            )
-        };
-        let name = line(
-            row.name.clone(),
-            font(ui.ctx(), BODY_SIZE, Weight::Medium),
-            name_room,
-        );
-        let summary = line(
-            plugin_summary(row),
-            egui::FontId::proportional(BODY_SIZE),
-            summary_room,
-        );
-        let summary_height = summary.size().y;
-        let (rect, response) =
-            ui.allocate_exact_size(egui::vec2(width, 44.0), egui::Sense::click());
-        let label = format!("{} settings", row.name);
-        response.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, &label));
-        let badge_top = rect.top() + 24.0 + ((summary_height - PLATFORM_ICON_SIDE) / 2.0).max(0.0);
-        if ui.is_rect_visible(rect) {
-            let painter = ui.painter();
-            let icon = egui::Rect::from_center_size(
-                egui::pos2(rect.left() + 20.0, rect.center().y),
-                egui::vec2(20.0, 20.0),
-            );
-            icons::paint(
-                painter,
-                plugin_icon(row),
-                icon,
-                palette.muted_foreground,
-                false,
-            );
-            let left = rect.left() + 40.0 + 16.0;
-            painter.galley(egui::pos2(left, rect.top()), name, palette.foreground);
-            painter.galley(
-                egui::pos2(left, rect.top() + 24.0),
-                summary,
-                palette.muted_foreground,
-            );
-            if !row.platforms.is_empty() {
-                let badges_left = rect.right() - 16.0 - SPACE_8 - badges_width;
-                for (index, &platform) in row.platforms.iter().enumerate() {
-                    let x = badges_left + index as f32 * (PLATFORM_ICON_SIDE + SPACE_4);
-                    let badge_rect = egui::Rect::from_min_size(
-                        egui::pos2(x, badge_top),
-                        egui::vec2(PLATFORM_ICON_SIDE, PLATFORM_ICON_SIDE),
+    // SPACE_4 inset keeps hover fills concentric (6 px inside 10 px card) and focus halos unclipped.
+    Frame::new()
+        .inner_margin(margin_xy(SPACE_4, SPACE_4))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_16;
+                let width = (ui.available_width() - 32.0 - SPACE_16 - SPACE_8).max(0.0);
+                let badges_width = platform_strip_width(&row.platforms);
+                let badges_reserved = if row.platforms.is_empty() {
+                    0.0
+                } else {
+                    badges_width + SPACE_8
+                };
+                // The name ends 8 points before the chevron; the summary ends 8
+                // points before the platform badges (or chevron when none).
+                let name_room = (width - 36.0 - 8.0 - 16.0 - 8.0).max(0.0);
+                let summary_room = (name_room - badges_reserved).max(0.0);
+                let line = |text: String, font: egui::FontId, max_width: f32| {
+                    egui::WidgetText::from(text).into_galley(
+                        ui,
+                        Some(egui::TextWrapMode::Truncate),
+                        max_width,
+                        font,
+                    )
+                };
+                let name = line(
+                    row.name.clone(),
+                    font(ui.ctx(), BODY_SIZE, Weight::Medium),
+                    name_room,
+                );
+                let summary = line(
+                    plugin_summary(row),
+                    egui::FontId::proportional(BODY_SIZE),
+                    summary_room,
+                );
+                let summary_height = summary.size().y;
+                let (rect, response) =
+                    ui.allocate_exact_size(egui::vec2(width, 60.0), egui::Sense::click());
+                let label = format!("{} settings", row.name);
+                response.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, &label));
+                let text_top = rect.top() + SPACE_8;
+                let badge_top =
+                    text_top + 24.0 + ((summary_height - PLATFORM_ICON_SIDE) / 2.0).max(0.0);
+                if ui.is_rect_visible(rect) {
+                    let painter = ui.painter();
+                    let corner = control_sm_radius();
+                    if response.is_pointer_button_down_on() {
+                        painter.rect_filled(
+                            rect,
+                            corner,
+                            crate::common::mix(palette.control_hover, palette.foreground, 0.04),
+                        );
+                    } else if response.hovered() {
+                        painter.rect_filled(rect, corner, palette.control_hover);
+                    }
+                    let icon = egui::Rect::from_center_size(
+                        egui::pos2(rect.left() + 18.0, rect.center().y),
+                        egui::vec2(ICON, ICON),
                     );
                     icons::paint(
                         painter,
-                        platform_icon(platform),
-                        badge_rect,
+                        plugin_icon(row),
+                        icon,
+                        if row.enabled {
+                            palette.foreground
+                        } else {
+                            palette.muted_foreground
+                        },
+                        false,
+                    );
+                    let left = rect.left() + 36.0 + 8.0;
+                    painter.galley(egui::pos2(left, text_top), name, palette.foreground);
+                    painter.galley(
+                        egui::pos2(left, text_top + 24.0),
+                        summary,
+                        palette.muted_foreground,
+                    );
+                    if !row.platforms.is_empty() {
+                        let badges_left = rect.right() - 16.0 - SPACE_8 - badges_width;
+                        for (index, &platform) in row.platforms.iter().enumerate() {
+                            let x = badges_left + index as f32 * (PLATFORM_ICON_SIDE + SPACE_4);
+                            let badge_rect = egui::Rect::from_min_size(
+                                egui::pos2(x, badge_top),
+                                egui::vec2(PLATFORM_ICON_SIDE, PLATFORM_ICON_SIDE),
+                            );
+                            icons::paint(
+                                painter,
+                                platform_icon(platform),
+                                badge_rect,
+                                palette.muted_foreground,
+                                false,
+                            );
+                        }
+                    }
+                    let caret = egui::Rect::from_center_size(
+                        egui::pos2(rect.right() - 8.0, rect.center().y),
+                        egui::vec2(ICON_SMALL, ICON_SMALL),
+                    );
+                    icons::paint(
+                        painter,
+                        icons::CARET_RIGHT,
+                        caret,
                         palette.muted_foreground,
                         false,
                     );
+                    if response.has_focus() {
+                        crate::common::focus_ring(painter, rect, corner, &palette);
+                    }
                 }
-            }
-            let caret = egui::Rect::from_center_size(
-                egui::pos2(rect.right() - 8.0, rect.center().y),
-                egui::vec2(16.0, 16.0),
-            );
-            icons::paint(
-                painter,
-                icons::CARET_RIGHT,
-                caret,
-                palette.muted_foreground,
-                false,
-            );
-            if response.has_focus() {
-                crate::common::focus_ring(painter, rect.expand(2.0), radius(1.0), &palette);
-            }
-        }
-        if !row.platforms.is_empty() {
-            let badges_left = rect.right() - 16.0 - SPACE_8 - badges_width;
-            let badges_rect = egui::Rect::from_min_size(
-                egui::pos2(badges_left, badge_top),
-                egui::vec2(badges_width, PLATFORM_ICON_SIDE),
-            );
-            let group_label = platforms_label(&row.platforms);
-            let builder = UiBuilder::new()
-                .id_salt(("plugin-platforms", &row.id))
-                .max_rect(badges_rect)
-                .accessibility_role(Role::Group)
-                .accessibility_label(&group_label);
-            let mut group_ui = ui.new_child(builder);
-            group_ui.set_node_bounds(badges_rect);
-            for (index, &platform) in row.platforms.iter().enumerate() {
-                let x = badges_left + index as f32 * (PLATFORM_ICON_SIDE + SPACE_4);
-                let badge_rect = egui::Rect::from_min_size(
-                    egui::pos2(x, badges_rect.top()),
-                    egui::vec2(PLATFORM_ICON_SIDE, PLATFORM_ICON_SIDE),
-                );
-                let icon_builder = UiBuilder::new()
-                    .id_salt(("plugin-platform-icon", &row.id, index))
-                    .max_rect(badge_rect)
-                    .accessibility_role(Role::Image)
-                    .accessibility_label(platform_name(platform));
-                group_ui.new_child(icon_builder).set_node_bounds(badge_rect);
-            }
-        }
-        open = response.clicked();
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            crate::common::switch(ui, &mut enabled, &row.name, workspace_open);
+                if !row.platforms.is_empty() {
+                    let badges_left = rect.right() - 16.0 - SPACE_8 - badges_width;
+                    let badges_rect = egui::Rect::from_min_size(
+                        egui::pos2(badges_left, badge_top),
+                        egui::vec2(badges_width, PLATFORM_ICON_SIDE),
+                    );
+                    let group_label = platforms_label(&row.platforms);
+                    let builder = UiBuilder::new()
+                        .id_salt(("plugin-platforms", &row.id))
+                        .max_rect(badges_rect)
+                        .accessibility_role(Role::Group)
+                        .accessibility_label(&group_label);
+                    let mut group_ui = ui.new_child(builder);
+                    group_ui.set_node_bounds(badges_rect);
+                    for (index, &platform) in row.platforms.iter().enumerate() {
+                        let x = badges_left + index as f32 * (PLATFORM_ICON_SIDE + SPACE_4);
+                        let badge_rect = egui::Rect::from_min_size(
+                            egui::pos2(x, badges_rect.top()),
+                            egui::vec2(PLATFORM_ICON_SIDE, PLATFORM_ICON_SIDE),
+                        );
+                        let icon_builder = UiBuilder::new()
+                            .id_salt(("plugin-platform-icon", &row.id, index))
+                            .max_rect(badge_rect)
+                            .accessibility_role(Role::Image)
+                            .accessibility_label(platform_name(platform));
+                        group_ui.new_child(icon_builder).set_node_bounds(badge_rect);
+                    }
+                }
+                open = response.clicked();
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(SPACE_8);
+                    crate::common::switch(ui, &mut enabled, &row.name, workspace_open);
+                });
+            });
         });
-    });
-    ui.add_space(SPACE_16);
     if enabled != row.enabled {
         app.act_on_plugin(&row.id, PluginAction::SetEnabled(enabled));
     }
@@ -386,21 +415,26 @@ fn details_page(
     let palette = Palette::of(ui.ctx());
     let mut back = false;
     ui.horizontal(|ui| {
-        back = Btn::icon_only(icons::BACK, "Back to plugins")
+        let response = Btn::new("Plugins")
+            .icon(icons::BACK)
+            .variant(Variant::Ghost)
             .size(Size::Sm)
-            .show(ui)
-            .clicked();
+            .show(ui);
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_label("Back to plugins");
+        });
+        back = response.clicked();
     });
     if back {
         app.show_plugin_details(None);
         return;
     }
-    ui.add_space(SPACE_8);
+    ui.add_space(SPACE_12);
     let mut enabled = row.enabled;
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_16;
         let (rect, _) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
-        let icon = egui::Rect::from_center_size(rect.center(), egui::vec2(20.0, 20.0));
+        let icon = egui::Rect::from_center_size(rect.center(), egui::vec2(ICON, ICON));
         icons::paint(
             ui.painter(),
             plugin_icon(row),
@@ -409,13 +443,24 @@ fn details_page(
             false,
         );
         ui.vertical(|ui| {
-            ui.set_width(ui.available_width() - 48.0);
+            ui.set_width((ui.available_width() - 48.0).max(0.0));
             ui.spacing_mut().item_spacing.y = SPACE_4;
-            ui.label(RichText::new(&row.name).font(font(
-                ui.ctx(),
-                LARGE_TITLE_SIZE,
-                Weight::Semibold,
-            )));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_8;
+                ui.label(crate::theme::text(
+                    ui.ctx(),
+                    &row.name,
+                    LARGE_TITLE_SIZE,
+                    Weight::Semibold,
+                ));
+                if row.shipped {
+                    status_badge(ui, "Built-in", true);
+                } else if row.release.is_some() {
+                    status_badge(ui, "GitHub", false);
+                } else if row.folder.is_some() {
+                    status_badge(ui, "Local", false);
+                }
+            });
             description(ui, &plugin_summary(row));
             platform_badges(ui, &row.platforms);
         });
@@ -433,9 +478,12 @@ fn details_page(
     // The plugin's own Settings page, when enabled and declared.
     let plugin_section = format!("plugin-settings:{}", row.id);
     if row.enabled && pages.pass.frame.settings(&plugin_section).is_some() {
-        settings_card(ui, |ui| {
-            crate::plugin_view::show_settings(ui, app, pages.pass, &plugin_section);
-        });
+        section_card(ui.ctx())
+            .inner_margin(margin(SPACE_16))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                crate::plugin_view::show_settings(ui, app, pages.pass, &plugin_section);
+            });
         ui.add_space(SPACE_24);
     }
 
@@ -469,7 +517,7 @@ fn install_groups(ui: &mut Ui, app: &mut App, picker: &mut dyn FolderPicker, add
     group(ui, "Install from a folder", |ui| {
         description(
             ui,
-            "A folder with a plugin.toml. Noura reloads each new build.",
+            "Choose a folder with plugin.toml. Noura reloads new builds.",
         );
         pick = Btn::new("Install from folder\u{2026}").show(ui).clicked();
     });
@@ -478,7 +526,7 @@ fn install_groups(ui: &mut Ui, app: &mut App, picker: &mut dyn FolderPicker, add
     }
     let mut download = false;
     group(ui, "Install from GitHub", |ui| {
-        description(ui, "Noura shows what it asks for before installing.");
+        description(ui, "Review requested permissions before installing.");
         let typed = !address.trim().is_empty();
         ui.horizontal(|ui| {
             let button = Btn::new("Install from GitHub\u{2026}").enabled(typed);
@@ -504,7 +552,8 @@ fn install_groups(ui: &mut Ui, app: &mut App, picker: &mut dyn FolderPicker, add
 fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
     let mut action = None;
     let confirm_id = ui.make_persistent_id(("plugin-uninstall-confirm", &row.id));
-    let mut confirm_uninstall = ui.data(|data| data.get_temp::<bool>(confirm_id).unwrap_or(false));
+    let was_confirming = ui.data(|data| data.get_temp::<bool>(confirm_id).unwrap_or(false));
+    let mut confirm_uninstall = was_confirming;
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label(&row.name);
@@ -523,14 +572,14 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                     ui.add_space(SPACE_16);
                 }
                 if !row.approved.is_empty() {
-                    settings_group(ui, "Permissions", |ui| {
+                    group(ui, "Permissions", |ui| {
                         if let Some(grant) = grant_lines(ui, &row.approved, "Revoke") {
                             action = Some(PluginAction::Revoke(grant));
                         }
                     });
                 }
                 if !row.revoked.is_empty() {
-                    settings_group(ui, "Revoked permissions", |ui| {
+                    group(ui, "Revoked permissions", |ui| {
                         if let Some(grant) = grant_lines(ui, &row.revoked, "Allow") {
                             action = Some(PluginAction::Allow(grant));
                         }
@@ -541,7 +590,7 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                         action = Some(update);
                     }
                 } else if !row.update.is_empty() {
-                    settings_group(ui, "Pending update", |ui| {
+                    group(ui, "Pending update", |ui| {
                         capabilities(ui, &row.update);
                         ui.horizontal(|ui| {
                             if Btn::new("Allow and install")
@@ -562,7 +611,7 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                         });
                     });
                 }
-                settings_group(ui, "Details", |ui| {
+                group(ui, "Details", |ui| {
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y =
@@ -620,7 +669,7 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                     crate::common::dialog_title(ui, &format!("Uninstall {}?", row.name));
                     description(
                         ui,
-                        "Its code and permissions leave this computer. Its settings stay in the workspace.",
+                        "Removes the plugin and its permissions from this computer. Workspace settings stay.",
                     );
                     let pressed = crate::common::dialog_footer(
                         ui,
@@ -629,6 +678,9 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                             Btn::new("Uninstall").variant(Variant::Destructive),
                         ],
                     );
+                    if !was_confirming {
+                        pressed[0].request_focus();
+                    }
                     if pressed[1].clicked() {
                         action = Some(PluginAction::Uninstall);
                         confirm_uninstall = false;
@@ -734,7 +786,7 @@ fn release_update(ui: &mut Ui, row: &PluginRow) -> Option<PluginAction> {
     }
     let newer = row.newer.as_ref()?;
     let mut action = None;
-    settings_group(ui, "Update available", |ui| {
+    group(ui, "Update available", |ui| {
         ui.label(format!("Version {newer} is available."));
         let install = if row.update.is_empty() {
             format!("Install version {newer}")
@@ -787,15 +839,11 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
             ui.bounded_scope(builder, |ui| {
                 ui.set_width(420.0);
                 let title = match &install.problem {
-                    Some(_) => "Noura can't install this plugin".to_owned(),
-                    None if install.downloading => "Downloading the plugin\u{2026}".to_owned(),
+                    Some(_) => "Couldn\u{2019}t install plugin".to_owned(),
+                    None if install.downloading => "Downloading plugin\u{2026}".to_owned(),
                     None => format!("Install {}?", install.name),
                 };
-                ui.label(RichText::new(title).font(crate::theme::font(
-                    ui.ctx(),
-                    TITLE_SIZE,
-                    crate::theme::Weight::Medium,
-                )));
+                crate::common::dialog_title(ui, &title);
                 if install.problem.is_none() && !install.downloading {
                     description(ui, &format!("Version {}", install.version));
                 }
@@ -840,25 +888,20 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
 /// What a plugin asks for, and that it gets nothing more.
 fn capability_list(ui: &mut Ui, lines: &[CapabilityLine]) {
     if lines.is_empty() {
-        ui.label("It asks for no capabilities.");
+        ui.label("Requests no capabilities.");
         return;
     }
     ui.label("It asks to:");
     capabilities(ui, lines);
     ui.add_space(SPACE_4);
-    description(ui, "It gets only these capabilities.");
+    description(ui, "Only these capabilities are granted.");
 }
 
 /// A caution in a frame of its own.
 fn warning(ui: &mut Ui, text: &str) {
-    let palette = Palette::of(ui.ctx());
-    Frame::new()
-        .stroke(Stroke::new(1.0, palette.destructive))
-        .corner_radius(radius(1.0))
-        .inner_margin(margin(SPACE_8))
-        .show(ui, |ui| {
-            ui.add(egui::Label::new(text).wrap());
-        });
+    crate::common::status_callout(ui.ctx(), true).show(ui, |ui| {
+        ui.add(egui::Label::new(text).wrap());
+    });
 }
 
 /// Each capability's description, with its manifest name quietly underneath.
@@ -916,16 +959,35 @@ fn review_lines(lines: &[CapabilityLine]) -> Vec<(String, &str)> {
 
 /// A problem, read out by screen readers as it appears.
 fn alert(ui: &mut Ui, text: &str) {
-    let palette = Palette::of(ui.ctx());
-    let builder = UiBuilder::new()
-        .accessibility_role(Role::Alert)
-        .accessibility_label(text);
-    ui.bounded_scope(builder, |ui| {
-        ui.label(RichText::new(text).color(palette.destructive));
-    });
+    crate::settings::alert_box(ui, text);
 }
 
 /// A titled group of controls.
 fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    crate::common::settings_group(ui, title, add);
+    crate::settings::card_group(ui, title, add);
+}
+
+/// A compact pill badge using `brand_soft` when `accent` is true, or `muted`
+/// for secondary tags.
+pub(crate) fn status_badge(ui: &mut Ui, text: &str, accent: bool) -> egui::Response {
+    let palette = Palette::of(ui.ctx());
+    let (fill, ink) = if accent {
+        (palette.brand_soft, palette.brand)
+    } else {
+        (palette.muted, palette.muted_foreground)
+    };
+    let galley = ui.painter().layout_no_wrap(
+        text.to_owned(),
+        font(ui.ctx(), SUPPORTING_SIZE, Weight::Medium),
+        ink,
+    );
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(galley.size().x + SPACE_16, 20.0), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        painter.rect_filled(rect, pill(), fill);
+        painter.galley(rect.center() - galley.size() / 2.0, galley, ink);
+    }
+    response
 }

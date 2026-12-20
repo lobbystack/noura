@@ -519,85 +519,17 @@ async fn an_upgrade_signs_in_then_opens_a_polar_checkout() {
             .contains("Max-Age=0")
     );
 
-    // Signed in, the page shows both intervals' prices, the renewal terms
-    // and the two consents.
-    let consent = site
-        .get("/account/upgrade?plan=plus_year", Some(&session))
-        .await;
-    assert_eq!(consent.status(), StatusCode::OK);
-    let text = consent.text().await.expect("a body");
-    assert!(text.contains("Plus, yearly: USD 96.00 a year, plus tax"));
-    assert!(text.contains("Plus, monthly: USD 10.00 a month, plus tax"));
-    assert!(text.contains("renews automatically at the price in effect until you cancel"));
-    assert!(text.contains("billing@example.com"));
-    assert!(text.contains("name=\"renewal\" value=\"yes\" required"));
-    assert!(text.contains("during the 14-day withdrawal period"));
-    assert!(
-        fake.received
-            .lock()
-            .unwrap()
-            .iter()
-            .all(|r| r.path != "/v1/checkouts/")
-    );
-
-    // Without both boxes, the page asks again and records nothing.
-    let missing = site
-        .post_form(
-            "/account/upgrade",
-            &session,
-            "plan=plus_year&renewal=yes",
-            None,
-        )
-        .await;
-    assert_eq!(missing.status(), StatusCode::BAD_REQUEST);
-    assert!(
-        missing
-            .text()
-            .await
-            .expect("a body")
-            .contains("Check both boxes")
-    );
-    assert_eq!(
-        site.store.latest_consent(account).await.expect("read"),
-        None
-    );
-    let foreign = site
+    // Signed in, GET /account/upgrade redirects straight to Polar checkout
+    // with both intervals of Plus, for the account's ID and locale.
+    let checkout = site
         .http
-        .post(format!("{}/account/upgrade", site.base))
+        .get(format!("{}/account/upgrade?plan=plus_year", site.base))
         .header("cookie", &session)
-        .header("origin", "https://evil.example")
-        .body("plan=plus_year&renewal=yes&immediate=yes")
+        .header("accept-language", "fr-CA,fr;q=0.9,en;q=0.5")
         .send()
         .await
         .expect("an answer");
-    assert_eq!(foreign.status(), StatusCode::FORBIDDEN);
-
-    // With both, the consent is recorded and the checkout offers both
-    // intervals of Plus, for the account's ID.
-    let checkout = site
-        .post_form(
-            "/account/upgrade",
-            &session,
-            "plan=plus_year&renewal=yes&immediate=yes",
-            Some("fr-CA,fr;q=0.9,en;q=0.5"),
-        )
-        .await;
     assert_eq!(checkout.status(), StatusCode::SEE_OTHER);
-    let consent = site
-        .store
-        .latest_consent(account)
-        .await
-        .expect("read")
-        .expect("recorded");
-    assert_eq!(
-        (
-            consent.plan.as_str(),
-            consent.version.as_str(),
-            consent.immediate,
-            consent.renewal
-        ),
-        ("plus_year", "2026-11-27", true, true)
-    );
     assert_eq!(location(&checkout), "https://polar.test/checkout/chk-1");
     let sent = fake.last("/v1/checkouts/");
     assert_eq!(sent.authorization, format!("Bearer {TOKEN}"));
@@ -612,15 +544,27 @@ async fn an_upgrade_signs_in_then_opens_a_polar_checkout() {
     assert_eq!(sent.body["locale"], "fr-CA");
     assert_eq!(sent.body["metadata"]["noura_plan"], "plus_year");
 
-    // An English visitor gets Polar's default language, and a plan the
-    // server doesn't sell gets a not-found page.
-    site.post_form(
-        "/account/upgrade",
-        &session,
-        "plan=standard_year&renewal=yes&immediate=yes",
-        None,
-    )
-    .await;
+    // Cross-origin POST /account/upgrade is refused; same-origin POST
+    // redirects straight to Polar checkout too.
+    let foreign = site
+        .http
+        .post(format!("{}/account/upgrade", site.base))
+        .header("cookie", &session)
+        .header("origin", "https://evil.example")
+        .body("plan=plus_year")
+        .send()
+        .await
+        .expect("an answer");
+    assert_eq!(foreign.status(), StatusCode::FORBIDDEN);
+
+    let post_checkout = site
+        .post_form("/account/upgrade", &session, "plan=standard_year", None)
+        .await;
+    assert_eq!(post_checkout.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        location(&post_checkout),
+        "https://polar.test/checkout/chk-1"
+    );
     let sent = fake.last("/v1/checkouts/");
     assert_eq!(sent.body["products"], json!(["prod-std-year"]));
     assert!(sent.body.get("locale").is_none());
@@ -638,6 +582,10 @@ async fn an_upgrade_signs_in_then_opens_a_polar_checkout() {
     assert!(text.contains("of 100 MB used"));
     assert!(text.contains("/account/upgrade?plan=standard_year"));
     assert!(text.contains("/account/upgrade?plan=plus_year"));
+    assert!(text.contains("/account/upgrade?plan=plus_month"));
+    assert!(text.contains("period-switch"));
+    assert!(text.contains("Save 20%"));
+    assert!(text.contains("10 synced workspaces"));
     assert!(!text.contains("plus_100gb"));
     assert!(!text.contains("Manage billing"));
     assert!(text.contains("billing@example.com"), "the support email");
@@ -663,20 +611,23 @@ async fn an_upgrade_signs_in_then_opens_a_polar_checkout() {
     assert!(french.contains("Gratuit"));
     assert!(french.contains("utilisés sur 100 Mo"));
     assert!(french.contains("Passer à Plus"));
-    let french_consent = site
+    assert!(french.contains("Populaire"));
+    assert!(french.contains("-20 %"));
+    assert!(french.contains("10 espaces de travail synchronisés"));
+    let french_checkout = site
         .http
         .get(format!("{}/account/upgrade?plan=plus_year", site.base))
         .header("cookie", &session)
         .header("accept-language", "fr-CA")
         .send()
         .await
-        .expect("an answer")
-        .text()
-        .await
-        .expect("a body");
-    assert!(french_consent.contains("Plus, annuel : 96,00 USD par année, plus taxes"));
-    assert!(french_consent.contains("pendant le délai de rétractation de 14 jours"));
-    assert!(french_consent.contains("Continuer vers le paiement"));
+        .expect("an answer");
+    assert_eq!(french_checkout.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        location(&french_checkout),
+        "https://polar.test/checkout/chk-1"
+    );
+    assert_eq!(fake.last("/v1/checkouts/").body["locale"], "fr-CA");
     let switch = site
         .get("/account/language?to=en&back=/account", Some(&session))
         .await;

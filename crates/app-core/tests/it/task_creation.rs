@@ -1,18 +1,19 @@
-//! Seam 1: a task is named before its file exists. New task gives the add
-//! field at the top of the list the keyboard and writes nothing; Return in
-//! the field creates the task, its file named after the title you typed,
-//! with a stable ID of its own. The new task joins the list it was added
-//! in and shows selected beside it, and the page stays: nothing opens in
-//! a tab. An empty name creates nothing, and a failed create says why
-//! under the field.
+//! Seam 1: a task is named before its file exists. The name field stays
+//! closed until New task opens it and writes nothing; Return in the field
+//! creates the task, its file named after the title you typed, with a
+//! stable ID of its own, and closes the field. The new task joins the list
+//! it was added in and shows selected beside it, and the page stays:
+//! nothing opens in a tab. An empty name or cancel closes the field and
+//! creates nothing, and a failed create keeps the field open and says why
+//! under it.
 
 use crate::support;
 use app_core::{OpenAs, PluginEvent, PluginPlace};
 use support::{
     Fixture,
     tasks::{
-        self, A, PAGE, add_focused, add_task, labels, project_file, property, selected, sidebar,
-        text, with_tasks,
+        self, A, NEW_TASK_NAME, PAGE, add_focused, add_task, labels, project_file, property,
+        selected, sidebar, text, with_tasks,
     },
 };
 
@@ -37,6 +38,7 @@ fn new_task_readies_the_add_field_and_writes_nothing_until_you_name_the_task() {
     app.open_page(PAGE, OpenAs::Preview);
     support::settle(&mut app);
     let before = fixture.snapshot();
+    assert!(!add_focused(&app));
 
     app.send_plugin_event(
         &PluginPlace::Page(PAGE.to_owned()),
@@ -55,7 +57,7 @@ fn new_task_readies_the_add_field_and_writes_nothing_until_you_name_the_task() {
     assert!(id.starts_with("task_"), "{id}");
     assert_eq!(property(&bytes, "status"), Some("todo".into()));
     assert_eq!(property(&bytes, "priority"), Some("medium".into()));
-    // The field asks for the keyboard once, not on every draw.
+    // The field closes after creating the task.
     assert!(!add_focused(&app));
 }
 
@@ -99,9 +101,16 @@ fn an_empty_name_creates_nothing() {
     support::settle(&mut app);
     let before = fixture.snapshot();
 
-    // A name of only spaces names nothing, even if it reaches the plugin.
+    // A name of only spaces names nothing and closes the field.
     add_task(&mut app, "   ");
+    assert!(!add_focused(&app));
+    assert_eq!(fixture.snapshot(), before);
 
+    // Cancelling closes the field and creates nothing.
+    tasks::send(&mut app, PluginEvent::Pressed("new-task".to_owned()));
+    assert!(add_focused(&app));
+    tasks::send(&mut app, PluginEvent::Cancelled(NEW_TASK_NAME.to_owned()));
+    assert!(!add_focused(&app));
     assert_eq!(fixture.snapshot(), before);
 }
 
@@ -120,6 +129,7 @@ fn a_failed_create_says_why_under_the_field_so_you_can_try_again() {
     add_task(&mut app, "Buy seeds");
 
     let problem = text(&app, "add-problem").expect("the page says why");
+    assert!(add_focused(&app));
     assert!(
         problem.starts_with("Couldn't create \u{201c}Buy seeds\u{201d}."),
         "{problem}"
@@ -129,6 +139,7 @@ fn a_failed_create_says_why_under_the_field_so_you_can_try_again() {
     std::fs::remove_file(fixture.root.join("Tasks")).unwrap();
     add_task(&mut app, "Buy seeds");
 
+    assert!(!add_focused(&app));
     assert_eq!(text(&app, "add-problem"), None);
     assert!(fixture.exists("Tasks/Buy seeds.md"));
 }

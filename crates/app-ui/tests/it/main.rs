@@ -53,7 +53,6 @@ mod renders;
 mod restore;
 mod run_view;
 mod scenes;
-mod scheduled;
 mod settings;
 mod share;
 mod side_panel;

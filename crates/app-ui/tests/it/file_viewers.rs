@@ -238,7 +238,7 @@ fn a_pdf_goes_from_the_click_to_its_page_without_saying_its_opening() {
             .and_then(|tab| harness.state().app().pdf(tab.id()))
             .and_then(|pdf| pdf.waiting_for());
         if opening_for.is_none_or(|waited| waited < app_ui::PDF_WAITING_SHOWS_AFTER) {
-            assert!(harness.query_by_label("Opening the PDF\u{2026}").is_none());
+            assert!(harness.query_by_label("Opening PDF\u{2026}").is_none());
             assert!(harness.query_by_role(Role::ProgressIndicator).is_none());
         }
         if shows_page(&harness, "Page 1 of 3") {
@@ -262,7 +262,7 @@ fn a_page_that_cant_be_drawn_says_so_in_place_of_the_page() {
     open(&mut harness, "text.pdf");
     step_until(&mut harness, |harness| {
         harness
-            .query_by_label("Noura couldn\u{2019}t draw page 1.")
+            .query_by_label("Couldn\u{2019}t load page 1. Reopen the file to try again.")
             .is_some()
     });
     assert!(!shows_page(&harness, "Page 1 of 3"));
@@ -379,7 +379,7 @@ fn a_search_from_the_field_scrolls_between_matches() {
     // The field searches as you type and shows the first match. An Enter
     // before the matches arrive would find none to move to, and one after
     // them moves on, so the test waits for them before it presses Enter.
-    let field = harness.get_by_role_and_label(Role::TextInput, "Search PDF");
+    let field = harness.get_by_role_and_label(Role::TextInput, "Find in PDF");
     field.focus();
     field.type_text("apple");
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -528,7 +528,7 @@ fn command_on(platform: Platform) -> Modifiers {
 }
 
 fn search_field(harness: &Ui) -> egui_kittest::Node<'_> {
-    harness.get_by_role_and_label(Role::TextInput, "Search PDF")
+    harness.get_by_role_and_label(Role::TextInput, "Find in PDF")
 }
 
 /// Run frames until the search's status says `status`.
@@ -717,6 +717,23 @@ fn the_pages_mark_every_match_and_the_current_one_apart_at_any_zoom() {
     harness.key_press(Key::Backspace);
     harness.run_steps(4);
     assert!(marks(&harness).is_empty());
+
+    // The clear button empties a search and clears its marks.
+    let field = search_field(&harness);
+    field.focus();
+    field.type_text("apple");
+    wait_for_status(&mut harness, "1 of 3");
+    harness
+        .get_by_role_and_label(Role::Button, "Clear search")
+        .click();
+    harness.run_steps(4);
+    assert_eq!(search_field(&harness).value().as_deref(), Some(""));
+    assert!(marks(&harness).is_empty());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Clear search")
+            .is_none()
+    );
 }
 
 #[test]
@@ -781,7 +798,7 @@ fn mod_f_leaves_a_locked_pdfs_password_field_the_keyboard() {
     assert!(password(&harness));
     assert!(
         harness
-            .query_by_role_and_label(Role::TextInput, "Search PDF")
+            .query_by_role_and_label(Role::TextInput, "Find in PDF")
             .is_none()
     );
     // What you type still lands in the password field.
@@ -813,9 +830,9 @@ fn the_thumbnails_panel_lists_one_button_per_page_and_scrolls_to_the_page_you_pi
     harness.get_by_label("Page thumbnails");
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
     for number in 1..=3 {
-        harness.get_by_role_and_label(Role::Button, &format!("Go to page {number}"));
+        harness.get_by_role_and_label(Role::Button, &format!("Page {number}"));
     }
-    assert!(harness.query_by_label("Go to page 4").is_none());
+    assert!(harness.query_by_label("Page 4").is_none());
     let tab = active(&harness);
     step_until(&mut harness, |harness| {
         harness
@@ -828,7 +845,7 @@ fn the_thumbnails_panel_lists_one_button_per_page_and_scrolls_to_the_page_you_pi
     });
 
     harness
-        .get_by_role_and_label(Role::Button, "Go to page 2")
+        .get_by_role_and_label(Role::Button, "Page 2")
         .click();
     harness.run_steps(2);
     assert_eq!(page(&harness), 2);
@@ -840,7 +857,7 @@ fn the_thumbnails_panel_lists_one_button_per_page_and_scrolls_to_the_page_you_pi
 /// The thumbnail of page `page` shows whole in the thumbnails panel, which
 /// runs as far down as the pages beside it.
 fn shows_thumbnail(harness: &Ui, page: usize) -> bool {
-    let label = format!("Go to page {page}");
+    let label = format!("Page {page}");
     let Some(thumbnail) = harness.query_by_role_and_label(Role::Button, &label) else {
         return false;
     };
@@ -858,7 +875,7 @@ fn thumbnails_middle(harness: &Ui, page: usize) -> egui::Pos2 {
         .get_by_role_and_label(Role::ScrollView, "Pages")
         .rect();
     let thumbnail = harness
-        .get_by_role_and_label(Role::Button, &format!("Go to page {page}"))
+        .get_by_role_and_label(Role::Button, &format!("Page {page}"))
         .rect();
     egui::pos2(thumbnail.center().x, pages.center().y)
 }
@@ -1405,7 +1422,7 @@ fn an_embed_of_a_locked_pdf_says_so_and_opens_in_a_tab_that_asks_for_the_passwor
 
     step_until(&mut harness, |harness| {
         harness
-            .query_by_label("Locked PDF. Open it in a tab to unlock it.")
+            .query_by_label("Locked PDF. Open in a tab to unlock.")
             .is_some()
     });
     harness

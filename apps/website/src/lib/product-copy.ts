@@ -7,16 +7,16 @@ import type { PartName } from '$lib/components/AppPart.svelte';
 import type { Locale } from '$lib/i18n';
 import type { ProductSlug } from '$lib/product-pages';
 
-import CalendarIcon from '@lucide/svelte/icons/calendar';
-import CheckSquareIcon from '@lucide/svelte/icons/check-square';
-import CodeIcon from '@lucide/svelte/icons/code';
-import CpuIcon from '@lucide/svelte/icons/cpu';
-import MicIcon from '@lucide/svelte/icons/mic';
-import PlugIcon from '@lucide/svelte/icons/plug';
-import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
-import SearchIcon from '@lucide/svelte/icons/search';
-import MessageSquareIcon from '@lucide/svelte/icons/message-square';
-import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
+import CalendarIcon from '$lib/components/icons/calendar.svelte';
+import CheckSquareIcon from '$lib/components/icons/check-square.svelte';
+import CodeIcon from '$lib/components/icons/code.svelte';
+import CpuIcon from '$lib/components/icons/cpu.svelte';
+import MicIcon from '$lib/components/icons/mic.svelte';
+import PlugIcon from '$lib/components/icons/plug.svelte';
+import RefreshCwIcon from '$lib/components/icons/refresh-cw.svelte';
+import SearchIcon from '$lib/components/icons/search.svelte';
+import MessageSquareIcon from '$lib/components/icons/message-square.svelte';
+import StickyNoteIcon from '$lib/components/icons/sticky-note.svelte';
 
 export interface ProductAnchor {
 	id: string;
@@ -122,11 +122,11 @@ export interface ProductCopy {
 const en: ProductCopy = {
 	title: 'Open-Source Local-First Workspace & Plugins · Noura',
 	description:
-		'Notes, tasks, projects, calendar, AI chat, Orbs, on-device speech, WebAssembly plugins, MCP, and end-to-end encrypted sync built on plain Markdown files.',
+		'The open Markdown workspace for your life or company. Starts with notes and six built-in plugins, then grows with WebAssembly plugins, AI, Orbs, and encrypted sync.',
 	eyebrow: 'Noura desktop',
 	heading: ['A tiny Rust core.', 'Everything else is a plugin.'],
 	intro:
-		'Open a folder and write in a clean Markdown editor right away. Turn on Tasks, Projects, Calendar, AI, Dictation, and Transcription as plugins per workspace, or swap in your own.',
+		'Keep your personal second brain or company knowledge in one open, MIT-licensed folder of plain Markdown files. Everything beyond files and the Markdown editor is a plugin. Tasks, Projects, Calendar, AI, Dictation, and Transcription ship built in as your starting point, and new plugins can add whatever else you need.',
 	primaryCta: 'Download Noura',
 	secondaryCta: 'See sync plans',
 	heroAlt:
@@ -142,7 +142,10 @@ const en: ProductCopy = {
 		{ id: 'plugins', label: 'Plugins & MCP', icon: PlugIcon },
 		{ id: 'sync', label: 'Sync', icon: RefreshCwIcon },
 	],
-	bentoLead: ['Files and editor at the core.', 'Built-in plugins on top.'],
+	bentoLead: [
+		'Files and editor at the core.',
+		'Six built-in plugins to start.',
+	],
 	bentoCards: [
 		{
 			id: 'notes',
@@ -156,9 +159,9 @@ const en: ProductCopy = {
 			id: 'tasks',
 			kicker: 'Built-in plugin · Tasks & projects',
 			title: 'Action items linked to the note that created them',
-			body: 'Capture work in an inbox, set priorities and due dates, and track progress on project boards. Each task and project saves as its own readable Markdown file.',
+			body: 'Capture tasks with priorities and due dates, and track progress on project boards. Each task and project saves as its own readable Markdown file.',
 			part: 'task-rows',
-			chips: ['Inbox', 'Project boards'],
+			chips: ['Tasks', 'Project boards'],
 		},
 		{
 			id: 'calendar',
@@ -178,9 +181,9 @@ const en: ProductCopy = {
 		},
 	],
 	flowKicker: 'How it works',
-	flowHeading: ['All your daily tools,', 'in one folder.'],
+	flowHeading: ['One open Markdown folder', 'for your life or company.'],
 	flowIntro:
-		'Keep notes, tasks, boards, calendar, dictation, and transcripts in one folder on disk. Every plugin reads and writes ordinary Markdown files you can open anywhere.',
+		'Start with notes alongside the six built-in plugins for tasks, projects, calendar, AI, dictation, and transcription. Everything lives as plain Markdown in one folder you own, and any plugin you add works on the exact same files.',
 	flowSteps: [
 		{
 			id: 'flow-files',
@@ -216,18 +219,18 @@ const en: ProductCopy = {
 		},
 	],
 	aiKicker: 'AI, Orbs & Voice',
-	aiHeading: ['Bring your own models.', 'Keep speech on your machine.'],
+	aiHeading: ['Everything is Markdown.', 'AI manages the whole folder.'],
 	aiIntro:
-		'Connect keys for 300+ providers, local Ollama models, or ChatGPT Plus or Pro. Automate recurring checks with Orbs and run dictation and transcription with on-device speech models.',
+		'AI models read and write Markdown natively. Since your entire second brain or company workspace lives as plain Markdown in one folder, AI can create and assign tasks, write documentation, update projects, and save things you want it to remember. Orbs automate recurring routines or build new plugins, while speech stays local on your machine.',
 	aiCards: [
 		{
 			id: 'ai',
 			icon: MessageSquareIcon,
 			label: 'AI chat',
-			title: '300+ providers, Ollama, or ChatGPT',
-			body: 'Use a key for any of 300+ providers, including OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI and Mistral, run Ollama locally, or Continue with ChatGPT (Plus or Pro plan). Your API keys stay in your operating system credential store.',
+			title: 'Manage your Markdown folder with any AI',
+			body: 'Since every note, task, and project is plain Markdown, AI can create and assign tasks, write docs, and save things to remember straight into your folder. Connect keys for 300+ providers, including OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI and Mistral, run Ollama locally, or Continue with ChatGPT (Plus or Pro plan).',
 			facts: [
-				'Chat history saves as Markdown in your workspace folder.',
+				'Chat history saves as Markdown; API keys stay in your OS credential store.',
 				'New chats start in Auto; turn on Ask to confirm every change.',
 				'Web search needs no key and shows its sources.',
 			],
@@ -236,8 +239,8 @@ const en: ProductCopy = {
 			id: 'orbs',
 			icon: CpuIcon,
 			label: 'Orbs',
-			title: 'Orbs stored as files',
-			body: 'Describe an Orb in a workspace file, start it from Orbs Home with a question, or let it run on a schedule such as weekdays at 8:30 or after a meeting ends. Each file lists the exact tools that Orb may call.',
+			title: 'Routines and new plugins, stored as files',
+			body: 'Describe an Orb in a workspace file to run routines from Orbs Home, on a schedule like weekdays at 8:30, or after a meeting ends. Orbs can also help you customize Noura by building new plugins for your folder. Each file lists the exact tools an Orb may call.',
 			facts: [
 				'Inspect, edit, or version every Orb alongside your notes.',
 				'Workspace text goes to the AI provider you selected.',
@@ -267,7 +270,7 @@ const en: ProductCopy = {
 			icon: PlugIcon,
 			kicker: 'Wasmtime sandbox',
 			title: 'Toggle first-party and custom plugins per workspace',
-			body: 'Tasks, Projects, Calendar, AI, Dictation, and Transcription run as WebAssembly components inside Wasmtime. Each plugin call checks the capabilities you approved.',
+			body: 'Tasks, Projects, Calendar, AI, Dictation, and Transcription are the six plugins Noura ships built in today. Every plugin runs in Wasmtime with permissions you approve and saves its data as plain Markdown. Add Pomodoro timers, team chat, calls, or custom company tools in the same folder.',
 			steps: [
 				{
 					title: 'Enable per workspace',
@@ -282,7 +285,7 @@ const en: ProductCopy = {
 				{
 					title: 'Build your own',
 					detail:
-						'Author plugins in TypeScript or Rust against the WIT interface and install from a folder or GitHub.',
+						'Write plugins in TypeScript or Rust against the WIT interface, install community plugins from a folder or GitHub, or ask an Orb to help build one for your workspace.',
 				},
 			],
 			part: 'plugins',
@@ -379,7 +382,7 @@ cargo run -p sync-server -- --help`,
 			heading: 'Planning',
 			items: [
 				{
-					name: 'Tasks & inbox',
+					name: 'Tasks',
 					detail: 'Priorities, due dates, and source note links.',
 					slug: 'tasks',
 				},
@@ -410,7 +413,8 @@ cargo run -p sync-server -- --help`,
 				},
 				{
 					name: 'Orbs',
-					detail: 'File-defined agents triggered on schedules or after calls.',
+					detail:
+						'File-defined agents for routines, meeting follow-ups, and new plugins.',
 					slug: 'orbs',
 				},
 				{
@@ -470,6 +474,11 @@ cargo run -p sync-server -- --help`,
 				'Yes. Open Settings > Plugins and switch off any first-party plugin per workspace. Turning a plugin off hides its UI and keeps its existing files on disk.',
 		},
 		{
+			question: 'Can Noura do more than the six built-in plugins?',
+			answer:
+				'Yes. Tasks, Projects, Calendar, AI, Dictation, and Transcription ship built in as a starting point. Everything beyond files and the Markdown editor uses the same WebAssembly plugin interface, so you can add Pomodoro timers, team chat, calls, or custom company tools stored as Markdown. Install community plugins, write your own in TypeScript or Rust, or ask an Orb to help build one.',
+		},
+		{
 			question: 'Where do my AI API keys live?',
 			answer:
 				'Noura saves provider keys in your operating system credential store. Keys are never written into workspace files, local caches, or sync backups.',
@@ -486,11 +495,11 @@ cargo run -p sync-server -- --help`,
 const fr: ProductCopy = {
 	title: 'Produit : espace local modulaire et extensions · Noura',
 	description:
-		'Notes Markdown, tâches, projets, calendrier, clavardage IA, Orbs, dictée et transcription locales, extensions WebAssembly, MCP et synchro chiffrée.',
+		'L’espace Markdown libre pour votre vie personnelle ou votre entreprise. Notes, six extensions intégrées, extensions WebAssembly, IA, Orbs et synchro chiffrée.',
 	eyebrow: 'Noura bureau',
 	heading: ['Un noyau Rust léger.', 'Tout le reste est une extension.'],
 	intro:
-		'Ouvrez un dossier et écrivez immédiatement dans un éditeur Markdown simple. Activez Tâches, Projets, Calendrier, IA, Dictée et Transcription par espace, ou remplacez-les par les vôtres.',
+		'Gardez votre second cerveau ou les connaissances de votre entreprise dans un dossier ouvert de fichiers Markdown, sous licence MIT. Tout ce qui va au-delà des fichiers et de l’éditeur Markdown est une extension. Tâches, Projets, Calendrier, IA, Dictée et Transcription sont inclus au départ, et d’autres extensions peuvent ajouter tout ce dont vous avez besoin.',
 	primaryCta: 'Télécharger Noura',
 	secondaryCta: 'Voir les tarifs',
 	heroAlt:
@@ -508,7 +517,7 @@ const fr: ProductCopy = {
 	],
 	bentoLead: [
 		'Fichiers et éditeur au cœur.',
-		'Des extensions intégrées dessus.',
+		'Six extensions intégrées au départ.',
 	],
 	bentoCards: [
 		{
@@ -523,9 +532,9 @@ const fr: ProductCopy = {
 			id: 'tasks',
 			kicker: 'Extension intégrée · Tâches et projets',
 			title: 'Suivis reliés à la note d’origine',
-			body: 'Capturez vos actions dans une boîte de réception, fixez priorités et échéances, puis suivez l’avancement sur des tableaux de projet. Chaque tâche et chaque projet s’enregistre comme un fichier Markdown lisible.',
+			body: 'Créez des tâches avec priorités et échéances, puis suivez l’avancement sur des tableaux de projet. Chaque tâche et chaque projet s’enregistre comme un fichier Markdown lisible.',
 			part: 'task-rows',
-			chips: ['Boîte de réception', 'Tableaux de projet'],
+			chips: ['Tâches', 'Tableaux de projet'],
 		},
 		{
 			id: 'calendar',
@@ -545,9 +554,12 @@ const fr: ProductCopy = {
 		},
 	],
 	flowKicker: 'Fonctionnement',
-	flowHeading: ['Tous vos outils du quotidien,', 'dans un seul dossier.'],
+	flowHeading: [
+		'Un dossier Markdown ouvert',
+		'pour votre vie ou votre entreprise.',
+	],
 	flowIntro:
-		'Gardez notes, tâches, tableaux, calendrier, dictée et transcriptions dans un même dossier sur votre disque. Chaque extension lit et écrit des fichiers Markdown ordinaires.',
+		'Démarrez avec vos notes et les six extensions intégrées pour les tâches, projets, calendrier, IA, dictée et transcription. Tout vit en Markdown simple dans un dossier qui vous appartient, et chaque nouvelle extension travaille sur les mêmes fichiers.',
 	flowSteps: [
 		{
 			id: 'flow-files',
@@ -583,18 +595,18 @@ const fr: ProductCopy = {
 		},
 	],
 	aiKicker: 'IA, Orbs et voix',
-	aiHeading: ['Apportez vos modèles.', 'Gardez la voix sur votre appareil.'],
+	aiHeading: ['Tout est en Markdown.', 'L’IA gère tout le dossier.'],
 	aiIntro:
-		'Connectez vos clés pour plus de 300 fournisseurs, des modèles Ollama locaux ou votre abonnement ChatGPT Plus ou Pro. Automatisez vos vérifications récurrentes avec des Orbs et transcrivez vos notes grâce à des modèles vocaux sur appareil.',
+		'Les modèles d’IA lisent et écrivent naturellement le Markdown. Comme tout votre second cerveau ou espace d’entreprise vit en Markdown dans un seul dossier, l’IA peut créer et assigner des tâches, rédiger de la documentation, mettre à jour vos projets et enregistrer ce que vous voulez qu’elle retienne. Les Orbs automatisent vos routines ou créent de nouvelles extensions, et la voix reste sur votre appareil.',
 	aiCards: [
 		{
 			id: 'ai',
 			icon: MessageSquareIcon,
 			label: 'Clavardage IA',
-			title: 'Plus de 300 fournisseurs, Ollama ou ChatGPT',
-			body: 'Utilisez une clé pour plus de 300 fournisseurs, dont OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI et Mistral, Ollama en local ou Continuer avec ChatGPT (forfait Plus ou Pro). Vos clés API restent dans le trousseau du système.',
+			title: 'Gérez votre dossier Markdown avec votre IA',
+			body: 'Comme chaque note, tâche et projet est en Markdown, l’IA peut créer et assigner des tâches, rédiger la documentation et enregistrer ce qu’elle doit retenir directement dans votre dossier. Branchez plus de 300 fournisseurs, dont OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI et Mistral, Ollama en local ou Continuer avec ChatGPT (forfait Plus ou Pro).',
 			facts: [
-				'L’historique des échanges s’enregistre en Markdown dans votre espace.',
+				'L’historique s’enregistre en Markdown; vos clés API restent dans le trousseau du système.',
 				'Les nouveaux clavardages démarrent en mode Auto; activez Ask pour confirmer chaque modification.',
 				'La recherche web ne demande aucune clé et affiche ses sources.',
 			],
@@ -603,8 +615,8 @@ const fr: ProductCopy = {
 			id: 'orbs',
 			icon: CpuIcon,
 			label: 'Orbs',
-			title: 'Des Orbs rangés en fichiers',
-			body: 'Décrivez un Orb dans un fichier de l’espace, lancez-le depuis l’accueil des Orbs avec une question, ou laissez-le tourner selon un horaire, par exemple les matins de semaine à 8\u00a0h\u00a030, ou à la fin d’une réunion. Chaque fichier précise les outils autorisés.',
+			title: 'Routines et nouvelles extensions en fichiers',
+			body: 'Décrivez un Orb dans un fichier de l’espace pour lancer une routine depuis l’accueil des Orbs, selon un horaire comme les matins de semaine à 8\u00a0h\u00a030 ou à la fin d’une réunion. Les Orbs peuvent aussi vous aider à personnaliser Noura en créant de nouvelles extensions pour votre dossier. Chaque fichier précise les outils autorisés.',
 			facts: [
 				'Relisez, modifiez ou versionnez chaque Orb avec vos notes.',
 				'Le texte de l’espace est transmis au fournisseur que vous choisissez.',
@@ -637,7 +649,7 @@ const fr: ProductCopy = {
 			icon: PlugIcon,
 			kicker: 'Bac à sable Wasmtime',
 			title: 'Activez des extensions officielles ou maison par espace',
-			body: 'Tâches, Projets, Calendrier, IA, Dictée et Transcription tournent comme composants WebAssembly dans Wasmtime. Chaque appel vérifie les permissions que vous avez approuvées.',
+			body: 'Tâches, Projets, Calendrier, IA, Dictée et Transcription sont les six extensions intégrées livrées dans Noura aujourd’hui. Chaque extension tourne dans Wasmtime selon les permissions que vous approuvez et enregistre ses données en Markdown. Ajoutez des minuteurs Pomodoro, un clavardage d’équipe, des appels ou des outils internes dans le même dossier.',
 			steps: [
 				{
 					title: 'Activer par espace',
@@ -652,7 +664,7 @@ const fr: ProductCopy = {
 				{
 					title: 'Créer les vôtres',
 					detail:
-						'Écrivez des extensions en TypeScript ou Rust selon l’interface WIT et installez-les depuis un dossier ou GitHub.',
+						'Écrivez vos extensions en TypeScript ou Rust selon l’interface WIT, installez celles de la communauté depuis un dossier ou GitHub, ou demandez à un Orb d’en bâtir une pour votre espace.',
 				},
 			],
 			part: 'plugins',
@@ -753,7 +765,7 @@ cargo run -p sync-server -- --help`,
 			heading: 'Planification',
 			items: [
 				{
-					name: 'Tâches et boîte de réception',
+					name: 'Tâches',
 					detail: 'Priorités, échéances et liens vers la note source.',
 					slug: 'tasks',
 				},
@@ -785,7 +797,7 @@ cargo run -p sync-server -- --help`,
 				{
 					name: 'Orbs',
 					detail:
-						'Agents définis par fichier selon un horaire ou après un appel.',
+						'Agents par fichier pour vos routines, suivis et nouvelles extensions.',
 					slug: 'orbs',
 				},
 				{
@@ -843,6 +855,11 @@ cargo run -p sync-server -- --help`,
 			question: 'Puis-je désactiver l’IA, la voix ou les tableaux de projet ?',
 			answer:
 				'Oui. Ouvrez Paramètres > Extensions et désactivez n’importe quelle extension officielle par espace. Son interface disparaît et ses fichiers restent intacts sur le disque.',
+		},
+		{
+			question: 'Noura peut-il aller au-delà des six extensions intégrées ?',
+			answer:
+				'Oui. Tâches, Projets, Calendrier, IA, Dictée et Transcription sont inclus au départ. Tout ce qui va au-delà des fichiers et de l’éditeur Markdown passe par la même interface WebAssembly, ce qui permet d’ajouter des minuteurs Pomodoro, un clavardage d’équipe, des appels ou des outils d’entreprise enregistrés en Markdown. Installez des extensions de la communauté, écrivez les vôtres en TypeScript ou Rust, ou demandez à un Orb d’en créer une.',
 		},
 		{
 			question: 'Où sont conservées mes clés API d’IA ?',

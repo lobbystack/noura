@@ -1,6 +1,5 @@
 //! Shared setup for the Orbs UI tests: a workspace with the AI plugin on,
-//! opened on the Orbs page's Home, and small helpers for reading and
-//! driving it.
+//! opened on the Orbs page, and small helpers for reading and driving it.
 
 use std::path::{Path, PathBuf};
 
@@ -25,8 +24,8 @@ use super::{
     press, settle, wait_until,
 };
 
-/// The box's name while it starts runs of the default Orb.
-pub const BOX: &str = "What should Noura do?";
+/// The box's name while it messages the default Orb.
+pub const BOX: &str = "Message Noura";
 
 /// The default Orb's ID.
 pub const DEFAULT_ORB: &str = "orb_00000000000000000000000000";
@@ -52,8 +51,8 @@ pub struct Setup {
     pub daily_suggestions: bool,
 }
 
-/// A workspace with the AI plugin on, opened on Orbs Home. `None` when
-/// the plugin isn't built.
+/// A workspace with the AI plugin on, opened on Orbs. `None` when the
+/// plugin isn't built.
 pub fn opened(setup: Setup) -> Option<Opened> {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
@@ -84,7 +83,7 @@ pub fn opened(setup: Setup) -> Option<Opened> {
     open_page(&mut harness, "Orbs");
     wait_until(&mut harness, |harness| {
         harness
-            .query_by_role_and_label(egui::accesskit::Role::ListBox, "Home")
+            .query_by_role_and_label(egui::accesskit::Role::ListBox, "Orbs")
             .is_some()
     });
     Some(Opened {
@@ -118,8 +117,8 @@ pub fn write(harness: &mut Ui, name: &str, text: &str) {
     settle(harness);
 }
 
-/// Type in Home's box and press Return.
-pub fn start_from_home(harness: &mut Ui, text: &str) {
+/// Type `text` in the default Orb's composer and press Return.
+pub fn send_to_default_orb(harness: &mut Ui, text: &str) {
     write(harness, BOX, text);
     press(harness, Key::Enter);
 }

@@ -59,8 +59,8 @@ pub(crate) enum Choice {
     Completed,
     /// The tasks of the project with this stable ID.
     Project(String),
-    /// The tasks in this folder: empty for the top level.
-    Folder(String),
+    /// The tasks in this direct subfolder under the tasks root folder.
+    List(String),
 }
 
 /// The views the sidebar lists first, by node ID and name.
@@ -91,14 +91,23 @@ pub(crate) enum AssigneeFilter {
     Is(String),
 }
 
+/// Which list the list filter keeps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ListFilter {
+    Any,
+    /// Tasks directly in the tasks root or outside any list subfolder.
+    Without,
+    /// Tasks inside this list subfolder.
+    Is(String),
+}
+
 /// The filters that narrow the current view. They combine.
 #[derive(Debug, Clone)]
 pub(crate) struct Filters {
     pub(crate) status: Option<String>,
     pub(crate) project: ProjectFilter,
     pub(crate) assignee: AssigneeFilter,
-    /// Tasks in this folder, empty for the top level.
-    pub(crate) folder: Option<String>,
+    pub(crate) list: ListFilter,
     /// Tasks due on or before this day.
     pub(crate) due_by: Option<Date>,
 }
@@ -108,7 +117,7 @@ impl Filters {
         status: None,
         project: ProjectFilter::Any,
         assignee: AssigneeFilter::Any,
-        folder: None,
+        list: ListFilter::Any,
         due_by: None,
     };
 
@@ -117,12 +126,12 @@ impl Filters {
         self.status.is_some()
             || !matches!(self.project, ProjectFilter::Any)
             || !matches!(self.assignee, AssigneeFilter::Any)
-            || self.folder.is_some()
+            || !matches!(self.list, ListFilter::Any)
             || self.due_by.is_some()
     }
 
     /// Whether `task` passes every filter.
-    pub(crate) fn keep(&self, task: &Task, now: &Now) -> bool {
+    pub(crate) fn keep(&self, task: &Task, now: &Now, root: &str) -> bool {
         let status = self
             .status
             .as_ref()
@@ -140,26 +149,30 @@ impl Filters {
                 .as_deref()
                 .is_some_and(|assignee| assignee.to_lowercase() == name.to_lowercase()),
         };
-        let folder = self
-            .folder
-            .as_ref()
-            .is_none_or(|folder| task.folder() == folder);
+        let task_list = crate::settings::list_of_path(&task.path, root);
+        let list = match &self.list {
+            ListFilter::Any => true,
+            ListFilter::Without => task_list.is_none(),
+            ListFilter::Is(name) => task_list == Some(name.as_str()),
+        };
         let due = self
             .due_by
             .is_none_or(|by| task.due.is_some_and(|due| due.day(&now.zone) <= by));
-        status && project && assignee && folder && due
+        status && project && assignee && list && due
     }
 }
 
 /// Whether the view `choice` holds `task`.
-pub(crate) fn holds(choice: &Choice, task: &Task, now: &Now) -> bool {
+pub(crate) fn holds(choice: &Choice, task: &Task, now: &Now, root: &str) -> bool {
     match choice {
         Choice::Today => !task.done() && task.due.is_some_and(|due| due_by_today(due, now)),
         Choice::Week => !task.done() && task.due.is_some_and(|due| within_week(due, now)),
         Choice::All => true,
         Choice::Completed => task.done(),
         Choice::Project(id) => task.project.as_deref() == Some(id.as_str()),
-        Choice::Folder(folder) => task.folder() == folder,
+        Choice::List(list) => {
+            crate::settings::list_of_path(&task.path, root) == Some(list.as_str())
+        }
     }
 }
 

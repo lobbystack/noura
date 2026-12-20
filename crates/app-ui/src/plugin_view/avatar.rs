@@ -13,7 +13,9 @@ use egui::{
 };
 
 use super::Kit;
-use crate::theme::{SPACE_12, SPACE_16};
+use crate::theme::{
+    HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SUBHEADING_SIZE, margin, margin_xy,
+};
 use crate::{
     common::{NodeBounds, mix},
     theme::{BODY_SIZE, Palette, Weight, font, pill as pill_radius},
@@ -23,7 +25,7 @@ use crate::{
 pub(crate) const SMALL: f32 = 9.0;
 
 /// The radius of a large avatar.
-const LARGE: f32 = 36.0;
+const LARGE: f32 = 28.0;
 
 /// The room around a side panel's contents.
 const SIDE_MARGIN: f32 = SPACE_16;
@@ -59,14 +61,26 @@ pub(crate) fn avatar_text(
     drawable(&letter).then_some(letter)
 }
 
-/// Paint `avatar` as a circle of `radius` around `center`, for `name`,
-/// whose first letter it shows when the fonts can't draw its own text.
+/// Paint `avatar` centered at `center` with `radius`. When no custom text
+/// or emoji is set, paint the colored Specular Orb icon; otherwise draw
+/// the colored sphere with the custom text or emoji (falling back to
+/// `name`'s first letter when the fonts can't draw that text).
 pub(crate) fn paint(ui: &Ui, center: Pos2, radius: f32, avatar: &PluginAvatar, name: Option<&str>) {
     let palette = Palette::of(ui.ctx());
     let base = avatar.color.map_or(palette.muted_foreground, |color| {
         crate::theme::plugin_color(ui.ctx(), color)
     });
     let painter = ui.painter();
+    if avatar.text.is_none() {
+        crate::icons::paint(
+            painter,
+            crate::icons::AI,
+            Rect::from_center_size(center, vec2(radius * 2.0, radius * 2.0)),
+            base,
+            true,
+        );
+        return;
+    }
     // A fan of triangles from a light spot up and to the left of the
     // center, so the circle reads as a sphere.
     let light = mix(base, Color32::WHITE, 0.45);
@@ -113,7 +127,7 @@ pub(crate) fn paint(ui: &Ui, center: Pos2, radius: f32, avatar: &PluginAvatar, n
 /// Screen readers skip it: the name under it says who it is.
 pub(super) fn large(ui: &mut Ui, avatar: &PluginAvatar) {
     let width = ui.available_width();
-    let (_, rect) = ui.allocate_space(vec2(width, LARGE * 2.0 + 8.0));
+    let (_, rect) = ui.allocate_space(vec2(width, LARGE * 2.0 + SPACE_4));
     if ui.is_rect_visible(rect) {
         paint(ui, rect.center(), LARGE, avatar, None);
     }
@@ -132,15 +146,19 @@ pub(super) fn pill(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     };
     let palette = Palette::of(ui.ctx());
     let text_font = font(ui.ctx(), BODY_SIZE, Weight::Medium);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.clone(), text_font, palette.foreground);
     let lead = if avatar.is_some() {
         SMALL * 2.0 + 8.0
     } else {
         0.0
     };
     let padding = vec2(if avatar.is_some() { 8.0 } else { 14.0 }, 6.0);
+    let room = (ui.available_width() - padding.x - lead - 14.0).max(0.0);
+    let galley = egui::WidgetText::from(egui::RichText::new(label).font(text_font)).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        room,
+        egui::TextStyle::Body,
+    );
     let size = vec2(
         (lead + galley.size().x + 14.0 + padding.x).min(ui.available_width()),
         SMALL * 2.0 + padding.y * 2.0,
@@ -155,16 +173,31 @@ pub(super) fn pill(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     });
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        let fill = if *open || response.hovered() {
-            palette.secondary
+        let (fill, border) = if response.is_pointer_button_down_on() {
+            (
+                mix(palette.control_hover, palette.foreground, 0.10),
+                mix(palette.border, palette.foreground, 0.16),
+            )
+        } else if *open {
+            (
+                mix(palette.control_hover, palette.foreground, 0.06),
+                mix(palette.border, palette.foreground, 0.14),
+            )
+        } else if response.hovered() {
+            (palette.control_hover, palette.border)
         } else {
-            palette.background
+            (palette.control, palette.border)
         };
+        if !response.is_pointer_button_down_on() && !response.hovered() && !*open {
+            let shadow =
+                crate::theme::surface_shadow(ui.visuals().dark_mode).as_shape(rect, pill_radius());
+            painter.add(shadow);
+        }
         painter.rect_filled(rect, pill_radius(), fill);
         painter.rect_stroke(
             rect,
             pill_radius(),
-            Stroke::new(1.0, palette.border),
+            Stroke::new(HAIRLINE, border),
             egui::StrokeKind::Inside,
         );
         if response.has_focus() {
@@ -236,7 +269,7 @@ pub(super) fn page_with_side_panel(
     ui.painter().vline(
         panel.left(),
         panel.y_range(),
-        Stroke::new(1.0, palette.border),
+        Stroke::new(HAIRLINE, palette.border),
     );
     let inside = Rect::from_min_max(pos2(panel.left() + 1.0, panel.top()), panel.max);
     let mut panel_ui = ui.new_child(
@@ -258,9 +291,9 @@ pub(super) fn page_with_side_panel(
                         .accessibility_label(label);
                     ui.push_id(&side.id, |ui| {
                         ui.bounded_scope(builder, |ui| {
-                            ui.spacing_mut().item_spacing.y = SPACE_12;
+                            ui.spacing_mut().item_spacing.y = SPACE_16;
                             let side_before = std::mem::replace(&mut kit.side, true);
-                            super::children(ui, &side.children, kit);
+                            side_panel_children(ui, &side.children, kit);
                             kit.side = side_before;
                         });
                     });
@@ -268,11 +301,140 @@ pub(super) fn page_with_side_panel(
         });
 }
 
+/// Whether `node` belongs inside the side panel's grouped settings card.
+fn is_side_setting(node: &ViewNode) -> bool {
+    matches!(
+        node.kind,
+        ViewKind::GroupedPicker { .. }
+            | ViewKind::Input {
+                value: app_core::InputValue::Choice(_),
+                ..
+            }
+            | ViewKind::Host(app_core::HostKind::OrbCapabilities(_))
+    )
+}
+
+/// A full-width hairline divider separating rows inside a side panel card.
+fn side_divider(ui: &mut Ui) {
+    let palette = Palette::of(ui.ctx());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HAIRLINE), Sense::hover());
+    ui.painter().hline(
+        rect.x_range(),
+        rect.center().y,
+        Stroke::new(HAIRLINE, palette.border),
+    );
+}
+
+/// Lay out a side panel's nodes as a centered header, a single card for
+/// contiguous settings, and elevated cards under section headings.
+fn side_panel_children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
+    let mut index = 0;
+    while index < nodes.len() {
+        if let ViewKind::Avatar(avatar) = &nodes[index].kind {
+            let mut consumed = 1;
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = SPACE_8;
+                large(ui, avatar);
+                if let Some(next) = nodes.get(index + 1) {
+                    match &next.kind {
+                        ViewKind::Heading {
+                            level: app_core::HeadingLevel::Section,
+                            text,
+                            detail: None,
+                            icon: None,
+                        } if next.children.is_empty() => {
+                            let builder = UiBuilder::new()
+                                .accessibility_role(Role::Heading)
+                                .accessibility_label(text);
+                            ui.bounded_scope(builder, |ui| {
+                                ui.vertical_centered(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(text)
+                                            .font(font(ui.ctx(), SUBHEADING_SIZE, Weight::Semibold))
+                                            .color(Palette::of(ui.ctx()).foreground),
+                                    );
+                                });
+                            });
+                            consumed = 2;
+                        }
+                        ViewKind::Editable {
+                            style: app_core::EditableStyle::Title,
+                            ..
+                        } => {
+                            super::node(ui, next, kit);
+                            consumed = 2;
+                        }
+                        _ => {}
+                    }
+                }
+            });
+            index += consumed;
+            continue;
+        }
+        if is_side_setting(&nodes[index]) {
+            let mut end = index + 1;
+            while end < nodes.len() && is_side_setting(&nodes[end]) {
+                end += 1;
+            }
+            crate::common::section_card(ui.ctx())
+                .inner_margin(margin_xy(SPACE_16, SPACE_12))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = SPACE_8;
+                    for (pos, child) in nodes[index..end].iter().enumerate() {
+                        if pos > 0 {
+                            side_divider(ui);
+                        }
+                        super::node(ui, child, kit);
+                    }
+                });
+            index = end;
+            continue;
+        }
+        if matches!(
+            nodes[index].kind,
+            ViewKind::Heading {
+                level: app_core::HeadingLevel::Section,
+                ..
+            }
+        ) {
+            let mut end = index + 1;
+            while end < nodes.len()
+                && !matches!(
+                    nodes[end].kind,
+                    ViewKind::Heading { .. } | ViewKind::Section { .. } | ViewKind::Avatar(_)
+                )
+                && !is_side_setting(&nodes[end])
+            {
+                end += 1;
+            }
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = SPACE_8;
+                super::node(ui, &nodes[index], kit);
+                if index + 1 < end {
+                    crate::common::section_card(ui.ctx())
+                        .inner_margin(margin(SPACE_12))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.spacing_mut().item_spacing.y = SPACE_8;
+                            super::children(ui, &nodes[index + 1..end], kit);
+                        });
+                }
+            });
+            index = end;
+            continue;
+        }
+        super::node(ui, &nodes[index], kit);
+        index += 1;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use app_core::{PluginAvatar, PluginColor};
+    use egui::{Shape, pos2};
 
-    use super::avatar_text;
+    use super::{avatar_text, paint};
 
     fn avatar(text: &str) -> PluginAvatar {
         PluginAvatar {
@@ -311,5 +473,42 @@ mod tests {
             .as_deref(),
             Some("R")
         );
+    }
+
+    /// Without custom text, painting an avatar draws the colored Specular Orb
+    /// icon (textured mesh, no text shape); with custom text, it draws the
+    /// sphere mesh and text shape.
+    #[test]
+    fn paint_draws_specular_orb_when_text_is_none_and_sphere_when_set() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let orb = PluginAvatar {
+            text: None,
+            color: Some(PluginColor::Blue),
+        };
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            paint(ui, pos2(20.0, 20.0), 9.0, &orb, Some("Noura"));
+        });
+        assert!(
+            !output
+                .shapes
+                .iter()
+                .any(|clipped| matches!(clipped.shape, Shape::Text(_))),
+            "Specular Orb avatar should not paint an initial letter"
+        );
+        output.textures_delta.clear();
+
+        let custom = avatar("📒");
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            paint(ui, pos2(20.0, 20.0), 9.0, &custom, Some("Bookkeeping"));
+        });
+        assert!(
+            output
+                .shapes
+                .iter()
+                .any(|clipped| matches!(clipped.shape, Shape::Text(_))),
+            "custom avatar text should paint text over the sphere"
+        );
+        output.textures_delta.clear();
     }
 }

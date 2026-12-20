@@ -58,11 +58,8 @@ impl<'ast> MdRender {
                 Rect::from_min_size(top_left, Vec2::new(width, self.block_children_height(node)));
             ui.painter().rect_stroke(
                 table,
-                2.,
-                Stroke {
-                    width: 1.,
-                    color: self.theme.neutral_bg_tertiary(),
-                },
+                egui::CornerRadius::same(8),
+                Stroke::new(1., self.theme.border()),
                 egui::epaint::StrokeKind::Inside,
             );
         }

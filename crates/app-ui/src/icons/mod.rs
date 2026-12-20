@@ -1,8 +1,9 @@
-//! Noura's interface icons: Phosphor's outlines, filled for the page you
-//! are on. Each icon renders once per size and stays as a texture, tinted
-//! where it draws.
+//! Noura's interface icons: Heroicons on a 24-unit grid, using the outline
+//! style when inactive and the solid style when active (plus a geometric
+//! circle ring for the orb that fills solid when active). Each icon renders
+//! once per size and stays as a texture, tinted where it draws.
 
-mod phosphor;
+mod heroicons;
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -12,12 +13,12 @@ use egui::{
 };
 use resvg::{tiny_skia, usvg};
 
-/// An icon, as its outline and its filled form.
+/// An icon's outline and solid SVG elements on a 24-unit grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Icon {
     name: &'static str,
-    regular: &'static [&'static str],
-    fill: &'static [&'static str],
+    glyph: heroicons::Glyph,
+    solid: bool,
 }
 
 /// The icon of a page or plugin of `kind`: the kernel's Files page and
@@ -41,70 +42,72 @@ pub(crate) fn of_page(page_id: &str) -> Option<Icon> {
 }
 
 macro_rules! icons {
-    ($($name:ident => $regular:ident, $fill:ident;)*) => {
+    ($($name:ident => $glyph:ident $(, $solid:expr)?;)*) => {
         $(pub(crate) const $name: Icon = Icon {
             name: stringify!($name),
-            regular: phosphor::$regular,
-            fill: phosphor::$fill,
+            glyph: heroicons::$glyph,
+            solid: false $(|| $solid)?,
         };)*
     };
 }
 
 icons! {
-    FILES => FILES_REGULAR, FILES_FILL;
-    TASKS => CHECKS_REGULAR, CHECKS_FILL;
-    CALENDAR => CALENDAR_REGULAR, CALENDAR_FILL;
-    // An orb: a ring, filled while its page shows.
-    AI => CIRCLE_REGULAR, CIRCLE_FILL;
-    PROJECTS => FOLDER_OPEN_REGULAR, FOLDER_OPEN_FILL;
-    SEARCH => MAGNIFYING_GLASS_REGULAR, MAGNIFYING_GLASS_FILL;
-    SETTINGS => GEAR_SIX_REGULAR, GEAR_SIX_FILL;
-    FOLDER => FOLDER_REGULAR, FOLDER_FILL;
-    FOLDER_OPEN => FOLDER_OPEN_REGULAR, FOLDER_OPEN_FILL;
-    NOTE => FILE_TEXT_REGULAR, FILE_TEXT_FILL;
-    PDF => FILE_PDF_REGULAR, FILE_PDF_FILL;
-    IMAGE => FILE_IMAGE_REGULAR, FILE_IMAGE_FILL;
-    CARET_RIGHT => CARET_RIGHT_REGULAR, CARET_RIGHT_FILL;
-    CARET_DOWN => CARET_DOWN_REGULAR, CARET_DOWN_FILL;
-    NEW_NOTE => NOTE_PENCIL_REGULAR, NOTE_PENCIL_FILL;
-    NEW_FOLDER => FOLDER_SIMPLE_PLUS_REGULAR, FOLDER_SIMPLE_PLUS_FILL;
-    COLLAPSE => ARROWS_IN_LINE_VERTICAL_REGULAR, ARROWS_IN_LINE_VERTICAL_FILL;
-    DONE => CHECK_CIRCLE_REGULAR, CHECK_CIRCLE_FILL;
-    PLUS => PLUS_REGULAR, PLUS_FILL;
-    CLOSE => X_REGULAR, X_FILL;
-    CARET_LEFT => CARET_LEFT_REGULAR, CARET_LEFT_FILL;
-    CALENDAR_BLANK => CALENDAR_BLANK_REGULAR, CALENDAR_BLANK_FILL;
-    TEXT_AA => TEXT_AA_REGULAR, TEXT_AA_FILL;
-    KEYBOARD => KEYBOARD_REGULAR, KEYBOARD_FILL;
-    USER_CIRCLE => USER_CIRCLE_REGULAR, USER_CIRCLE_FILL;
-    FOLDER_SIMPLE => FOLDER_SIMPLE_REGULAR, FOLDER_SIMPLE_FILL;
-    PUZZLE_PIECE => PUZZLE_PIECE_REGULAR, PUZZLE_PIECE_FILL;
-    PLUGS_CONNECTED => PLUGS_CONNECTED_REGULAR, PLUGS_CONNECTED_FILL;
-    ARROWS_CLOCKWISE => ARROWS_CLOCKWISE_REGULAR, ARROWS_CLOCKWISE_FILL;
-    INFO => INFO_REGULAR, INFO_FILL;
-    SUN => SUN_REGULAR, SUN_FILL;
-    MOON => MOON_REGULAR, MOON_FILL;
-    DESKTOP => DESKTOP_REGULAR, DESKTOP_FILL;
-    MOBILE => DEVICE_MOBILE_REGULAR, DEVICE_MOBILE_FILL;
-    WEB => GLOBE_REGULAR, GLOBE_FILL;
-    ARROW_UP_RIGHT => ARROW_UP_RIGHT_REGULAR, ARROW_UP_RIGHT_FILL;
-    COPY => COPY_REGULAR, COPY_FILL;
-    CHECK => CHECK_REGULAR, CHECK_FILL;
-    WARNING => WARNING_REGULAR, WARNING_FILL;
-    CIRCLE => CIRCLE_REGULAR, CIRCLE_FILL;
-    FILE => FILE_REGULAR, FILE_FILL;
-    SEND => PAPER_PLANE_TILT_REGULAR, PAPER_PLANE_TILT_FILL;
-    MORE => DOTS_THREE_REGULAR, DOTS_THREE_FILL;
-    TRASH => TRASH_REGULAR, TRASH_FILL;
-    FOLDER_PLUS => FOLDER_PLUS_REGULAR, FOLDER_PLUS_FILL;
-    STOP => STOP_REGULAR, STOP_FILL;
-    SPINNER => SPINNER_REGULAR, SPINNER_FILL;
-    BACK => ARROW_LEFT_REGULAR, ARROW_LEFT_FILL;
-    FAILED => X_CIRCLE_REGULAR, X_CIRCLE_FILL;
-    KEY => KEY_REGULAR, KEY_FILL;
-    DOWNLOAD => DOWNLOAD_SIMPLE_REGULAR, DOWNLOAD_SIMPLE_FILL;
-    TRANSLATE => TRANSLATE_REGULAR, TRANSLATE_FILL;
-    BROADCAST => BROADCAST_REGULAR, BROADCAST_FILL;
+    FILES => DOCUMENT_DUPLICATE;
+    TASKS => CLIPBOARD_DOCUMENT_CHECK;
+    CALENDAR => CALENDAR;
+    // Noura's custom Specular Orb icon.
+    AI => ORB;
+    PROJECTS => VIEW_COLUMNS;
+    SEARCH => MAGNIFYING_GLASS;
+    SETTINGS => COG_6_TOOTH;
+    INTERFACE => VIEW_COLUMNS;
+    FOLDER => FOLDER;
+    FOLDER_OPEN => FOLDER_OPEN;
+    NOTE => DOCUMENT_TEXT;
+    PDF => DOCUMENT;
+    IMAGE => PHOTO;
+    CARET_RIGHT => CHEVRON_RIGHT;
+    CARET_DOWN => CHEVRON_DOWN;
+    NEW_NOTE => PENCIL_SQUARE;
+    NEW_FOLDER => FOLDER_PLUS;
+    COLLAPSE => CHEVRON_UP_DOWN;
+    DONE => CHECK_CIRCLE;
+    PLUS => PLUS;
+    CLOSE => X_MARK;
+    CARET_LEFT => CHEVRON_LEFT;
+    CALENDAR_BLANK => CALENDAR;
+    TEXT_AA => SWATCH;
+    KEYBOARD => COMMAND_LINE;
+    USER_CIRCLE => USER_CIRCLE;
+    FOLDER_SIMPLE => FOLDER;
+    PUZZLE_PIECE => PUZZLE_PIECE;
+    PLUGS_CONNECTED => LINK;
+    ARROWS_CLOCKWISE => ARROW_PATH;
+    INFO => INFORMATION_CIRCLE;
+    SUN => SUN;
+    MOON => MOON;
+    DESKTOP => COMPUTER_DESKTOP;
+    MOBILE => DEVICE_PHONE_MOBILE;
+    WEB => GLOBE_ALT;
+    ARROW_UP_RIGHT => ARROW_UP_RIGHT;
+    COPY => DOCUMENT_DUPLICATE;
+    CHECK => CHECK;
+    WARNING => EXCLAMATION_TRIANGLE;
+    CIRCLE => CIRCLE, true;
+    FILE => DOCUMENT;
+    SEND => PAPER_AIRPLANE;
+    MORE => ELLIPSIS_HORIZONTAL;
+    TRASH => TRASH;
+    STOP => STOP;
+    SPINNER => ARROW_PATH;
+    BACK => ARROW_LEFT;
+    FAILED => X_CIRCLE;
+    KEY => KEY;
+    DOWNLOAD => ARROW_DOWN_TRAY;
+    TRANSLATE => LANGUAGE;
+    BROADCAST => SIGNAL;
+    CHAT => CHAT_BUBBLE_LEFT;
+    MICROPHONE => MICROPHONE;
 }
 
 /// Draw `icon` in `rect`, in `color`, filled when `filled`, centred and
@@ -138,7 +141,7 @@ fn texture(ctx: &Context, icon: Icon, filled: bool, side: u32) -> Option<Texture
     if let Some(texture) = cache.lock().get(&key) {
         return Some(texture.clone());
     }
-    let image = render(if filled { icon.fill } else { icon.regular }, side)?;
+    let image = render(icon.glyph, filled, icon.solid, side)?;
     let texture = ctx.load_texture(
         format!("icon-{}-{filled}-{side}", icon.name),
         image,
@@ -148,18 +151,27 @@ fn texture(ctx: &Context, icon: Icon, filled: bool, side: u32) -> Option<Texture
     Some(texture)
 }
 
-/// Render `paths` white on a transparent square `side` pixels wide.
-fn render(paths: &[&str], side: u32) -> Option<ColorImage> {
-    let body: String = paths
-        .iter()
-        .map(|d| format!(r#"<path d="{d}"/>"#))
-        .collect();
-    let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="white">{body}</svg>"#
-    );
+/// Render `glyph` white on a transparent square `side` pixels wide.
+fn render(glyph: heroicons::Glyph, filled: bool, solid: bool, side: u32) -> Option<ColorImage> {
+    let svg = if !filled {
+        let body = glyph.outline.join("");
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"#
+        )
+    } else if solid {
+        let body = glyph.solid.join("");
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="white" stroke="white" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"#
+        )
+    } else {
+        let body = glyph.solid.join("");
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="white" stroke="none">{body}</svg>"#
+        )
+    };
     let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).ok()?;
     let mut pixmap = tiny_skia::Pixmap::new(side, side)?;
-    let scale = side as f32 / 256.0;
+    let scale = side as f32 / 24.0;
     resvg::render(
         &tree,
         tiny_skia::Transform::from_scale(scale, scale),
@@ -201,6 +213,7 @@ mod tests {
             FOLDER_OPEN,
             NOTE,
             PDF,
+            IMAGE,
             CARET_RIGHT,
             CARET_DOWN,
             NEW_NOTE,
@@ -233,7 +246,6 @@ mod tests {
             SEND,
             MORE,
             TRASH,
-            FOLDER_PLUS,
             STOP,
             SPINNER,
             BACK,
@@ -242,15 +254,26 @@ mod tests {
             DOWNLOAD,
             TRANSLATE,
             BROADCAST,
+            CHAT,
+            MICROPHONE,
         ] {
-            for paths in [icon.regular, icon.fill] {
-                let image = render(paths, 24).expect(icon.name);
+            for filled in [false, true] {
+                let image = render(icon.glyph, filled, icon.solid, 24).expect(icon.name);
                 assert!(
                     image.pixels.iter().any(|pixel| pixel.a() > 0),
-                    "{}",
+                    "{} (filled={filled})",
                     icon.name
                 );
             }
         }
+        let regular_ai = render(AI.glyph, false, AI.solid, 24).expect("AI regular");
+        let filled_ai = render(AI.glyph, true, AI.solid, 24).expect("AI filled");
+        let opaque =
+            |image: &ColorImage| image.pixels.iter().filter(|pixel| pixel.a() > 200).count();
+        assert!(opaque(&filled_ai) > opaque(&regular_ai));
+
+        let regular_tasks = render(TASKS.glyph, false, TASKS.solid, 24).expect("TASKS regular");
+        let filled_tasks = render(TASKS.glyph, true, TASKS.solid, 24).expect("TASKS filled");
+        assert_ne!(regular_tasks.pixels, filled_tasks.pixels);
     }
 }

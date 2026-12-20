@@ -23,13 +23,16 @@ use app_core::{
     date_time_fields, date_time_value,
 };
 use egui::{
-    Id, Key, Modifiers, RichText, TextEdit, Ui, UiBuilder, accesskit::Role,
-    text_edit::TextEditState, vec2,
+    Align2, Color32, Id, Key, Modifiers, Rect, RichText, Sense, Stroke, TextEdit, Ui, UiBuilder,
+    WidgetInfo, accesskit::Role, pos2, text_edit::TextEditState, vec2,
 };
 
 use super::{Kit, boxed};
-use crate::common::{self, NodeBounds, primary_button};
-use crate::theme::{SPACE_4, SPACE_12, margin_xy};
+use crate::common::{self, NodeBounds, mix, primary_button};
+use crate::theme::{
+    BODY_SIZE, HAIRLINE, ICON_XS, Palette, ROW_HEIGHT, SPACE_4, SPACE_8, SPACE_12, Weight, font,
+    margin_xy, popover_frame, spacing,
+};
 
 /// What an input remembers between frames, in egui's memory under its ID.
 #[derive(Clone)]
@@ -217,7 +220,7 @@ pub(super) fn chip(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         node,
         kit,
         egui::RectAlign::TOP_START,
-        common::Variant::Secondary,
+        common::Variant::Ghost,
     );
 }
 
@@ -234,7 +237,7 @@ pub(super) fn setting(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         ui.label(
             RichText::new(label)
                 .size(crate::theme::BODY_SIZE)
-                .color(palette.muted_foreground),
+                .color(palette.foreground),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             picker_at(
@@ -242,7 +245,7 @@ pub(super) fn setting(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 node,
                 kit,
                 egui::RectAlign::BOTTOM_END,
-                common::Variant::Ghost,
+                common::Variant::Secondary,
             );
         });
     });
@@ -279,7 +282,7 @@ fn picker_at(
     let palette = crate::theme::Palette::of(ui.ctx());
     let caret = egui::Rect::from_center_size(
         egui::pos2(trigger.rect.right() - 16.0, trigger.rect.center().y),
-        vec2(12.0, 12.0),
+        vec2(ICON_XS, ICON_XS),
     );
     crate::icons::paint(
         ui.painter(),
@@ -299,21 +302,56 @@ fn picker_at(
         node.set_has_popup(egui::accesskit::HasPopup::Listbox);
     });
     let mut picked = None;
+    let popup_id = id.with("popup");
+    kit.popup_open |= egui::Popup::is_id_open(ui.ctx(), popup_id);
+    let mut shown_popup = false;
+    let label_font = crate::theme::font(
+        ui.ctx(),
+        crate::theme::BODY_SIZE,
+        crate::theme::Weight::Regular,
+    );
+    let widest = choices
+        .iter()
+        .map(|choice| {
+            ui.painter()
+                .layout_no_wrap(
+                    choice.label.clone(),
+                    label_font.clone(),
+                    egui::Color32::PLACEHOLDER,
+                )
+                .size()
+                .x
+        })
+        .fold(0.0_f32, f32::max);
+    let inner_width = (widest + 44.0).ceil().clamp(180.0, 280.0);
     egui::Popup::menu(&trigger)
-        .frame(common::menu_frame(ui.ctx()))
+        .id(popup_id)
+        .width(inner_width + crate::theme::SPACE_8)
+        .frame(popover_frame(ui.ctx()))
         .align(align)
         .gap(SPACE_4)
         .show(|ui| {
-            ui.set_min_width(200.0);
+            shown_popup = true;
+            ui.set_width(inner_width);
             ui.spacing_mut().item_spacing.y = 0.0;
-            for choice in choices {
-                let checked = chosen.is_some_and(|chosen| chosen.id == choice.id);
-                if common::menu_item(ui, None, &choice.label, None, checked, true).clicked() {
-                    picked = Some(choice.id.clone());
-                    ui.close();
+            let mut draw_choices = |ui: &mut Ui| {
+                for choice in choices {
+                    let checked = chosen.is_some_and(|chosen| chosen.id == choice.id);
+                    if common::menu_item(ui, None, &choice.label, None, checked, true).clicked() {
+                        picked = Some(choice.id.clone());
+                        ui.close();
+                    }
                 }
+            };
+            if choices.len() > 8 {
+                egui::ScrollArea::vertical()
+                    .max_height(300.0)
+                    .show(ui, draw_choices);
+            } else {
+                draw_choices(ui);
             }
         });
+    kit.popup_open |= shown_popup;
     if let Some(picked) = picked
         && draft.shown != InputValue::Choice(Some(picked.clone()))
     {
@@ -347,11 +385,15 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     match value {
         InputValue::Checkbox(_) => {
             let mut checked = matches!(draft.shown, InputValue::Checkbox(true));
-            if ui.checkbox(&mut checked, label.as_str()).changed() {
+            if checkbox(ui, &mut checked, label.as_str()).changed() {
                 draft.shown = InputValue::Checkbox(checked);
             }
         }
         InputValue::Choice(_) => {
+            if choices.len() > 6 {
+                setting(ui, node, kit);
+                return;
+            }
             let builder = UiBuilder::new()
                 .accessibility_role(Role::RadioGroup)
                 .accessibility_label(label.as_str());
@@ -372,7 +414,7 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                         let mut picked = None;
                         for choice in choices {
                             let chosen = chosen_id.as_deref() == Some(choice.id.as_str());
-                            if ui.radio(chosen, choice.label.as_str()).clicked() && !chosen {
+                            if radio(ui, chosen, choice.label.as_str()).clicked() && !chosen {
                                 picked = Some(choice.id.clone());
                             }
                         }
@@ -432,7 +474,7 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 kit,
                 id.with("date"),
                 label,
-                "Choose a date",
+                "Choose date",
                 held.as_deref(),
             ) {
                 let next = InputValue::Date(day.map(|day| day.to_string()));
@@ -477,6 +519,7 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 let time_label = format!("{label}, time");
                 if let Some(time) = super::edit::time_control(
                     ui,
+                    kit,
                     id.with("time"),
                     &time_label,
                     "Choose time",
@@ -517,6 +560,28 @@ struct NameDraft {
 /// A name field: it takes the keyboard each time it appears, and leaving
 /// it sends the name it holds, or cancels on Escape or with no new name.
 pub(super) fn name_field(ui: &mut Ui, node: &ViewNode, label: &str, value: &str, kit: &mut Kit) {
+    name_field_layout(ui, node, label, value, kit, false);
+}
+
+/// A name field inside a 28 px list row, sized to fit without overflowing.
+pub(super) fn name_field_in_row(
+    ui: &mut Ui,
+    node: &ViewNode,
+    label: &str,
+    value: &str,
+    kit: &mut Kit,
+) {
+    name_field_layout(ui, node, label, value, kit, true);
+}
+
+fn name_field_layout(
+    ui: &mut Ui,
+    node: &ViewNode,
+    label: &str,
+    value: &str,
+    kit: &mut Kit,
+    compact: bool,
+) {
     let id = kit.id(&node.id);
     let pass = ui.ctx().cumulative_pass_nr();
     let held = ui
@@ -530,21 +595,35 @@ pub(super) fn name_field(ui: &mut Ui, node: &ViewNode, label: &str, value: &str,
         pass,
     });
     draft.pass = pass;
-    ui.add_space(SPACE_4);
+    if !compact {
+        ui.add_space(SPACE_4);
+    }
     let field_id = id.with("name");
     if appeared {
         // The cursor and the undo history of a field that went away, such
         // as one holding a name you cancelled, don't carry over.
         ui.data_mut(|data| data.remove::<TextEditState>(field_id));
     }
-    let response = ui
-        .add(
-            TextEdit::singleline(&mut draft.text)
-                .id(field_id)
-                .hint_text(label)
-                .desired_width(f32::INFINITY),
-        )
-        .accessible_name(label);
+    let edit = if compact {
+        TextEdit::singleline(&mut draft.text)
+            .id(field_id)
+            .hint_text(label)
+            .margin(margin_xy(SPACE_8, SPACE_4))
+            .desired_width(f32::INFINITY)
+    } else {
+        TextEdit::singleline(&mut draft.text)
+            .id(field_id)
+            .hint_text(label)
+            .desired_width(f32::INFINITY)
+    };
+    let response = if compact {
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.add(edit).accessible_name(label)
+        })
+        .inner
+    } else {
+        ui.add(edit).accessible_name(label)
+    };
     if appeared {
         response.request_focus();
     }
@@ -579,4 +658,118 @@ pub(super) fn name_field(ui: &mut Ui, node: &ViewNode, label: &str, value: &str,
         kit.events.push(event);
     }
     ui.data_mut(|data| data.insert_temp(id, draft));
+}
+
+/// A Noura checkbox with its 16 px rounded box and label.
+fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> egui::Response {
+    let palette = Palette::of(ui.ctx());
+    let enabled = ui.is_enabled();
+    let gap = spacing(ui.ctx()).gap_icon;
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        font(ui.ctx(), BODY_SIZE, Weight::Regular),
+        palette.foreground,
+    );
+    let box_side = 16.0;
+    let width = (box_side + gap + galley.size().x).min(ui.available_width());
+    let height = ROW_HEIGHT.max(galley.size().y);
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, mut response) = ui.allocate_exact_size(vec2(width, height), sense);
+    if response.clicked() {
+        *checked = !*checked;
+        response.mark_changed();
+    }
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, *checked, label));
+    if ui.is_rect_visible(rect) {
+        let box_rect = Rect::from_center_size(
+            pos2(rect.left() + box_side / 2.0, rect.center().y),
+            vec2(box_side, box_side),
+        );
+        super::rows::paint_checkbox_box(ui, box_rect, &response, *checked, None, &palette);
+        let at = Align2::LEFT_CENTER
+            .anchor_size(pos2(box_rect.right() + gap, rect.center().y), galley.size());
+        let ink = if enabled {
+            palette.foreground
+        } else {
+            palette.foreground.gamma_multiply(0.5)
+        };
+        ui.painter().galley(at.min, galley, ink);
+    }
+    response
+}
+
+/// A Noura radio button with its 16 px ring and label.
+fn radio(ui: &mut Ui, chosen: bool, label: &str) -> egui::Response {
+    let palette = Palette::of(ui.ctx());
+    let enabled = ui.is_enabled();
+    let gap = spacing(ui.ctx()).gap_icon;
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        font(ui.ctx(), BODY_SIZE, Weight::Regular),
+        palette.foreground,
+    );
+    let side = 16.0;
+    let width = (side + gap + galley.size().x).min(ui.available_width());
+    let height = ROW_HEIGHT.max(galley.size().y);
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
+    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, chosen, label));
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let center = pos2(rect.left() + side / 2.0, rect.center().y);
+        let circle = Rect::from_center_size(center, vec2(side, side));
+        let pressed = enabled && response.is_pointer_button_down_on();
+        let hovered = enabled && response.hovered();
+        if response.has_focus() {
+            common::focus_ring(painter, circle, crate::theme::pill(), &palette);
+        }
+        if chosen {
+            let fill = if pressed {
+                mix(palette.brand, Color32::BLACK, 0.16)
+            } else if hovered {
+                mix(palette.brand, Color32::WHITE, 0.12)
+            } else {
+                palette.brand
+            };
+            painter.circle_filled(center, side / 2.0, fill);
+            painter.circle_filled(center, 3.0, crate::theme::contrast_ink(fill));
+        } else {
+            let fill = if pressed {
+                palette.control_hover
+            } else if hovered {
+                palette.accent
+            } else {
+                palette.control
+            };
+            let stroke_color = if pressed || hovered {
+                palette.brand
+            } else {
+                palette.border
+            };
+            let stroke_width = if pressed || hovered { 1.5 } else { HAIRLINE };
+            painter.circle(
+                center,
+                side / 2.0 - stroke_width / 2.0,
+                fill,
+                Stroke::new(stroke_width, stroke_color),
+            );
+        }
+        let at = Align2::LEFT_CENTER
+            .anchor_size(pos2(circle.right() + gap, rect.center().y), galley.size());
+        let ink = if enabled {
+            palette.foreground
+        } else {
+            palette.foreground.gamma_multiply(0.5)
+        };
+        painter.galley(at.min, galley, ink);
+    }
+    response
 }

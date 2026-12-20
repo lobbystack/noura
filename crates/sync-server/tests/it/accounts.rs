@@ -8,10 +8,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use passkey_authenticator::{Authenticator, MemoryStore, UiHint, UserCheck, UserValidationMethod};
+use passkey_authenticator::{
+    Authenticator, CredentialStore, DiscoverabilitySupport, StoreInfo, UiHint, UserCheck,
+    UserValidationMethod,
+};
 use passkey_client::{Client as PasskeyClient, DefaultClientData};
-use passkey_types::ctap2::{Aaguid, Ctap2Error};
-use passkey_types::webauthn::{CredentialCreationOptions, CredentialRequestOptions};
+use passkey_types::ctap2::{Aaguid, Ctap2Error, StatusCode as Ctap2StatusCode, make_credential};
+use passkey_types::webauthn::{
+    CredentialCreationOptions, CredentialRequestOptions, PublicKeyCredentialDescriptor,
+};
 use reqwest::StatusCode;
 use reqwest::header::HeaderMap;
 use serde_json::{Value, json};
@@ -371,8 +376,86 @@ impl UserValidationMethod for Approve {
     }
 }
 
+/// A virtual authenticator credential store with full discoverability support:
+/// it stores resident keys when requested and returns matching RP credentials
+/// when `allow_credentials` is empty (discoverable sign-in).
+#[derive(Default)]
+struct DiscoverableStore(Vec<passkey_types::Passkey>);
+
+#[async_trait::async_trait]
+impl CredentialStore for DiscoverableStore {
+    type PasskeyItem = passkey_types::Passkey;
+
+    async fn find_credentials(
+        &self,
+        allow_credentials: Option<&[PublicKeyCredentialDescriptor]>,
+        rp_id: &str,
+        user_handle: Option<&[u8]>,
+    ) -> Result<Vec<Self::PasskeyItem>, Ctap2StatusCode> {
+        let creds: Vec<_> = match allow_credentials {
+            Some(allowed) => allowed
+                .iter()
+                .filter_map(|id| {
+                    self.0
+                        .iter()
+                        .find(|p| p.credential_id == id.id && p.rp_id == rp_id)
+                })
+                .cloned()
+                .collect(),
+            None => self
+                .0
+                .iter()
+                .filter(|p| {
+                    p.rp_id == rp_id
+                        && user_handle.is_none_or(|h| {
+                            p.user_handle.as_deref().is_some_and(|u| u.as_slice() == h)
+                        })
+                })
+                .cloned()
+                .collect(),
+        };
+        if creds.is_empty() {
+            Err(Ctap2Error::NoCredentials.into())
+        } else {
+            Ok(creds)
+        }
+    }
+
+    async fn save_credential(
+        &mut self,
+        cred: passkey_types::Passkey,
+        _user: make_credential::PublicKeyCredentialUserEntity,
+        _rp: make_credential::PublicKeyCredentialRpEntity,
+        _options: make_credential::Options,
+    ) -> Result<(), Ctap2StatusCode> {
+        self.0.retain(|p| p.credential_id != cred.credential_id);
+        self.0.push(cred);
+        Ok(())
+    }
+
+    async fn update_credential(
+        &mut self,
+        cred: &passkey_types::Passkey,
+    ) -> Result<(), Ctap2StatusCode> {
+        if let Some(existing) = self
+            .0
+            .iter_mut()
+            .find(|p| p.credential_id == cred.credential_id)
+        {
+            *existing = cred.clone();
+        }
+        Ok(())
+    }
+
+    async fn get_info(&self) -> StoreInfo {
+        StoreInfo {
+            discoverability: DiscoverabilitySupport::Full,
+        }
+    }
+}
+
 type Passkey = PasskeyClient<
-    MemoryStore,
+    DiscoverableStore,
     Approve,
     passkey_crypto::AvailableBackend,
     public_suffix::PublicSuffixList,
@@ -382,7 +465,7 @@ type Passkey = PasskeyClient<
 fn passkey() -> Passkey {
     PasskeyClient::new(Authenticator::new(
         Aaguid::new_empty(),
-        MemoryStore::new(),
+        DiscoverableStore::default(),
         Approve,
         passkey_crypto::AvailableBackend,
     ))
@@ -436,7 +519,7 @@ async fn held_passkey_link(site: &Site, outbox: &Outbox, key: &mut Passkey, emai
     let started = site
         .json(
             "/account/passkeys/sign-up/start",
-            json!({ "email": email }),
+            json!({ "email": email, "terms": true }),
             None,
         )
         .await;
@@ -457,19 +540,21 @@ async fn held_passkey_link(site: &Site, outbox: &Outbox, key: &mut Passkey, emai
     link_in(&mail)
 }
 
-/// Signs in to `email` with `key`, returning the reply of the finish step.
-async fn passkey_sign_in(site: &Site, key: &mut Passkey, email: &str) -> Reply {
+/// Signs in with a discoverable passkey without naming an email, returning
+/// the reply of the finish step.
+async fn passkey_sign_in(site: &Site, key: &mut Passkey) -> Reply {
     let started = site
-        .json(
-            "/account/passkeys/sign-in/start",
-            json!({ "email": email }),
-            None,
-        )
+        .json("/account/passkeys/sign-in/start", json!({}), None)
         .await;
     if started.status != StatusCode::OK {
         return started;
     }
     let started = started.json();
+    assert!(
+        started["options"]["mediation"].is_null(),
+        "modal sign-in omits conditional mediation: {}",
+        started["options"]
+    );
     let credential = assert(key, &site.origin, &started["options"]).await;
     site.json(
         "/account/passkeys/sign-in/finish",
@@ -602,7 +687,7 @@ async fn the_allowlist_admits_only_its_emails_and_answers_every_email_alike() {
         let started = site
             .json(
                 "/account/passkeys/sign-up/start",
-                json!({ "email": email }),
+                json!({ "email": email, "terms": true }),
                 None,
             )
             .await;
@@ -676,11 +761,19 @@ async fn a_passkey_signs_up_after_its_email_confirms_and_signs_in_again() {
     let started = site
         .json(
             "/account/passkeys/sign-up/start",
-            json!({ "email": "Bob@Example.com" }),
+            json!({ "email": "Bob@Example.com", "terms": true }),
             None,
         )
         .await
         .json();
+    assert_eq!(
+        started["options"]["publicKey"]["authenticatorSelection"]["residentKey"],
+        "required"
+    );
+    assert_eq!(
+        started["options"]["publicKey"]["authenticatorSelection"]["requireResidentKey"],
+        true
+    );
     let credential = create(&mut laptop, &site.origin, &started["options"]).await;
     site.json(
         "/account/passkeys/sign-up/finish",
@@ -690,9 +783,9 @@ async fn a_passkey_signs_up_after_its_email_confirms_and_signs_in_again() {
     .await;
     let mail = outbox.take().pop().expect("a confirmation");
     assert_eq!(mail.subject, "Confirm your Noura account");
-    let early = passkey_sign_in(&site, &mut laptop, "bob@example.com").await;
-    assert_eq!(early.status, StatusCode::NOT_FOUND);
-    assert_eq!(early.json()["error"], "no_passkey");
+    let early = passkey_sign_in(&site, &mut laptop).await;
+    assert_eq!(early.status, StatusCode::BAD_REQUEST);
+    assert_eq!(early.json()["error"], "passkey_invalid");
     assert_eq!(count(&site.database(), "account_emails").await, 0);
 
     // The link confirms the email once and signs you in.
@@ -707,20 +800,39 @@ async fn a_passkey_signs_up_after_its_email_confirms_and_signs_in_again() {
     );
     assert_eq!(count(&site.database(), "pending_passkeys").await, 0);
 
-    // The passkey signs in again, with a new web session.
-    let signed_in = passkey_sign_in(&site, &mut laptop, "bob@example.com").await;
+    // The passkey signs in again without naming an email, with a new web session.
+    let signed_in = passkey_sign_in(&site, &mut laptop).await;
     assert_eq!(signed_in.status, StatusCode::OK, "{}", signed_in.body);
     let second = signed_in.session_cookie().expect("a session");
     assert_ne!(second, cookie);
-    account_page(&site, &second).await;
+    assert!(
+        account_page(&site, &second)
+            .await
+            .body
+            .contains("bob@example.com")
+    );
+
+    // A mismatched user handle is refused cleanly.
+    let started = site
+        .json("/account/passkeys/sign-in/start", json!({}), None)
+        .await
+        .json();
+    let mut tampered = assert(&mut laptop, &site.origin, &started["options"]).await;
+    let wrong_handle = sync_protocol::types::to_base64url(&[0u8; 16]);
+    tampered["response"]["userHandle"] = json!(wrong_handle);
+    let mismatched = site
+        .json(
+            "/account/passkeys/sign-in/finish",
+            json!({ "ceremony": started["ceremony"], "credential": tampered }),
+            None,
+        )
+        .await;
+    assert_eq!(mismatched.status, StatusCode::BAD_REQUEST);
+    assert_eq!(mismatched.json()["error"], "passkey_invalid");
 
     // A ceremony works once.
     let started = site
-        .json(
-            "/account/passkeys/sign-in/start",
-            json!({ "email": "bob@example.com" }),
-            None,
-        )
+        .json("/account/passkeys/sign-in/start", json!({}), None)
         .await
         .json();
     let credential = assert(&mut laptop, &site.origin, &started["options"]).await;
@@ -741,7 +853,7 @@ async fn start_passkey_sign_up(site: &Site, key: &mut Passkey, email: &str) -> R
     let started = site
         .json(
             "/account/passkeys/sign-up/start",
-            json!({ "email": email }),
+            json!({ "email": email, "terms": true }),
             None,
         )
         .await
@@ -802,8 +914,9 @@ async fn a_passkey_sign_up_for_an_existing_account_adds_no_passkey() {
 
     // The stranger's passkey signs in to nothing, before or after Alice
     // follows the link, which signs her in.
-    let refused = passkey_sign_in(&site, &mut stranger, "alice@example.com").await;
-    assert_eq!(refused.json()["error"], "no_passkey");
+    let refused = passkey_sign_in(&site, &mut stranger).await;
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused.json()["error"], "passkey_invalid");
     let signed_in = site
         .follow(&link)
         .await
@@ -814,8 +927,9 @@ async fn a_passkey_sign_up_for_an_existing_account_adds_no_passkey() {
         assert!(page.body.contains("alice@example.com"));
         assert!(page.body.contains("You have 0 passkeys."), "{}", page.body);
     }
-    let refused = passkey_sign_in(&site, &mut stranger, "alice@example.com").await;
-    assert_eq!(refused.json()["error"], "no_passkey");
+    let refused = passkey_sign_in(&site, &mut stranger).await;
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused.json()["error"], "passkey_invalid");
     assert_eq!(count(&site.database(), "passkeys").await, 0);
 
     // A stranger's passkey held for Bob's address before Bob signs up with
@@ -835,8 +949,9 @@ async fn a_passkey_sign_up_for_an_existing_account_adds_no_passkey() {
     assert!(late.session_cookie().is_none());
     assert_eq!(count(&site.database(), "passkeys").await, 0);
     assert_eq!(count(&site.database(), "pending_passkeys").await, 0);
-    let refused = passkey_sign_in(&site, &mut stranger, "bob@example.com").await;
-    assert_eq!(refused.json()["error"], "no_passkey");
+    let refused = passkey_sign_in(&site, &mut stranger).await;
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused.json()["error"], "passkey_invalid");
 }
 
 /// A passkey's user handle derives from the server secret, so the sign-up
@@ -853,7 +968,7 @@ async fn passkeys_carry_a_user_handle_and_no_account_id() {
     let started = site
         .json(
             "/account/passkeys/sign-up/start",
-            json!({ "email": "dana@example.com" }),
+            json!({ "email": "dana@example.com", "terms": true }),
             None,
         )
         .await
@@ -887,6 +1002,14 @@ async fn a_second_passkey_signs_in_like_the_first() {
         .await;
     assert_eq!(started.status, StatusCode::OK, "{}", started.body);
     let started = started.json();
+    assert_eq!(
+        started["options"]["publicKey"]["authenticatorSelection"]["residentKey"],
+        "required"
+    );
+    assert_eq!(
+        started["options"]["publicKey"]["authenticatorSelection"]["requireResidentKey"],
+        true
+    );
     let credential = create(&mut phone, &site.origin, &started["options"]).await;
     let added = site
         .json(
@@ -904,7 +1027,7 @@ async fn a_second_passkey_signs_in_like_the_first() {
     );
 
     for key in [&mut laptop, &mut phone] {
-        let signed_in = passkey_sign_in(&site, key, "carol@example.com").await;
+        let signed_in = passkey_sign_in(&site, key).await;
         assert_eq!(signed_in.status, StatusCode::OK, "{}", signed_in.body);
         let session = signed_in.session_cookie().unwrap();
         assert!(
@@ -930,7 +1053,7 @@ async fn passkeys_bind_to_the_public_origin() {
     let started = site
         .json(
             "/account/passkeys/sign-up/start",
-            json!({ "email": "dan@example.com" }),
+            json!({ "email": "dan@example.com", "terms": true }),
             None,
         )
         .await
@@ -960,7 +1083,7 @@ async fn passkeys_bind_to_the_public_origin() {
     let missing = site
         .http
         .post(format!("{}/account/passkeys/sign-up/start", site.base))
-        .body(json!({ "email": "dan@example.com" }).to_string());
+        .body(json!({ "email": "dan@example.com", "terms": true }).to_string());
     assert_eq!(site.send(missing).await.status, StatusCode::FORBIDDEN);
     assert!(outbox.take().is_empty());
 }
@@ -1283,7 +1406,7 @@ async fn a_failed_send_leaves_no_usable_link() {
     let started = site
         .json(
             "/account/passkeys/sign-up/start",
-            json!({ "email": "gina@example.com" }),
+            json!({ "email": "gina@example.com", "terms": true }),
             None,
         )
         .await
@@ -1515,6 +1638,7 @@ async fn the_pages_are_plain_forms_under_a_policy_that_blocks_inline_scripts() {
             "{policy}"
         );
         assert!(!policy.contains("unsafe-inline"), "{policy}");
+        assert!(policy.contains("font-src 'self'"), "{policy}");
         assert!(policy.contains("default-src 'none'"));
         assert_eq!(page.headers["x-content-type-options"], "nosniff");
         // Every script loads from a file; no element carries an inline
@@ -1540,14 +1664,21 @@ async fn the_pages_are_plain_forms_under_a_policy_that_blocks_inline_scripts() {
         assert!(page.body.contains("<form") || path.starts_with("/account/confirm"));
     }
     let sign_in = site.get("/account/sign-in", None).await.body;
-    // The email form posts without script; its passkey button waits
-    // hidden for account-web.
-    assert!(sign_in.contains(
-        "<form method=\"post\" action=\"/account/email-link\" data-passkey=\"sign-in\">"
-    ));
-    assert!(sign_in.contains("<button type=\"button\" data-passkey-start hidden>"));
+    // The email form posts without script; the discoverable passkey form
+    // waits hidden for account-web.
+    assert!(sign_in.contains("<form class=\"passkey-only\" data-passkey=\"sign-in\" hidden>"));
+    assert!(sign_in.contains("<button type=\"button\" data-passkey-start>"));
+    assert!(sign_in.contains("<form method=\"post\" action=\"/account/email-link\">"));
     assert!(sign_in.contains("<button type=\"submit\""));
-    for asset in ["account.css", "account.js"] {
+
+    let sign_up = site.get("/account/sign-up", None).await.body;
+    assert!(!sign_up.contains("We email you a link that confirms your address."));
+    for asset in [
+        "account.css",
+        "account.js",
+        "manrope-latin-wght-normal.woff2",
+        "manrope-latin-ext-wght-normal.woff2",
+    ] {
         let reply = site.get(&format!("/account/assets/{asset}"), None).await;
         assert_eq!(reply.status, StatusCode::OK, "{asset}");
         assert!(reply.headers.contains_key("content-security-policy"));
@@ -1623,4 +1754,58 @@ async fn a_reset_code_goes_to_the_accounts_address() {
     let body = reply.bytes().await.expect("a body");
     let error = sync_protocol::messages::ErrorBody::from_bytes(&body).expect("an error");
     assert_eq!(error.code.as_str(), "reset_code_invalid");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sign_up_requires_accepting_terms_and_privacy() {
+    let outbox = Outbox::default();
+    let site = site("ada@example.com", Box::new(outbox.clone())).await;
+
+    let page = site.get("/account/sign-up", None).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("name=\"flow\" value=\"sign-up\""));
+    assert!(
+        page.body
+            .contains("name=\"terms\" type=\"checkbox\" value=\"yes\" required")
+    );
+    assert!(page.body.contains("https://noura.app/terms/"));
+    assert!(page.body.contains("https://noura.app/privacy/"));
+
+    // Email sign-up without terms=yes returns 400 and sends no mail.
+    let refused = site
+        .form(
+            "/account/email-link",
+            &[("email", "ada@example.com"), ("flow", "sign-up")],
+            None,
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+    assert!(refused.body.contains("Accept the terms"));
+    assert!(outbox.take().is_empty());
+
+    // Email sign-up with terms=yes succeeds and sends mail.
+    let accepted = site
+        .form(
+            "/account/email-link",
+            &[
+                ("email", "ada@example.com"),
+                ("flow", "sign-up"),
+                ("terms", "yes"),
+            ],
+            None,
+        )
+        .await;
+    assert_eq!(accepted.status, StatusCode::OK);
+    assert_eq!(outbox.take().len(), 1);
+
+    // Passkey sign-up without terms=true returns 400 terms_required.
+    let passkey_refused = site
+        .json(
+            "/account/passkeys/sign-up/start",
+            json!({ "email": "ada@example.com" }),
+            None,
+        )
+        .await;
+    assert_eq!(passkey_refused.status, StatusCode::BAD_REQUEST);
+    assert_eq!(passkey_refused.json()["error"], "terms_required");
 }

@@ -322,7 +322,7 @@ fn search_filters_and_states_are_reachable_from_the_keyboard() {
         Some("Remove Contents filter")
     );
     press(&mut harness, Key::Tab);
-    assert_eq!(focused_label(&harness).as_deref(), Some("Any type"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("All"));
     press(&mut harness, Key::Tab);
     assert_eq!(focused_label(&harness).as_deref(), Some("Task"));
     press(&mut harness, Key::Space);
@@ -334,7 +334,7 @@ fn search_filters_and_states_are_reachable_from_the_keyboard() {
 
     // Back to any type, then the folder filter.
     press_shift_tab(&mut harness, 1);
-    assert_eq!(focused_label(&harness).as_deref(), Some("Any type"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("All"));
     press(&mut harness, Key::Space);
     wait_until(&mut harness, |harness| options(harness).len() == 3);
     while focused_label(&harness).as_deref() != Some("Folder") {
@@ -610,13 +610,13 @@ fn mod_o_and_mod_shift_f_open_search_filtered_and_the_chip_removes_the_filter() 
     let field = harness.get_by_role_and_label(Role::TextInput, "Search");
     assert!(field.is_focused());
     assert_eq!(field.value().as_deref(), Some("groc"));
-    assert!(harness.query_by_label("Any type").is_some());
+    assert!(harness.query_by_label("All").is_some());
 
     // A click on the chip removes the filter; commands show again.
     chip(&harness, "Remove Contents filter").unwrap().click();
     run(&mut harness);
     assert!(chip(&harness, "Remove Contents filter").is_none());
-    assert!(harness.query_by_label("Any type").is_none());
+    assert!(harness.query_by_label("All").is_none());
     assert!(
         harness
             .get_by_role_and_label(Role::TextInput, "Search")

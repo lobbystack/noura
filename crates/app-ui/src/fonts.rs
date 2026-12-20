@@ -85,6 +85,9 @@ pub fn definitions() -> FontDefinitions {
         if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
             family.push("fallback".to_owned());
         }
+        if let Some(family) = fonts.families.get_mut(&FontFamily::Monospace) {
+            family.push("fallback".to_owned());
+        }
     }
     crate::theme::add_weights(&mut fonts, &keys);
     let mut italic = Vec::new();

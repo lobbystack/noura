@@ -35,11 +35,29 @@ async function* walk(dir: string): AsyncGenerator<string> {
 	}
 }
 
+/**
+ * Strips fenced code blocks and inline code in Markdown files while preserving
+ * line numbers so code samples do not trigger placeholder warnings.
+ */
+function stripMarkdownCode(text: string): string {
+	const withoutFences = text.replace(
+		/^([ \t]*)(`{3,}|~{3,})[^\n]*\n[\s\S]*?\n\1\2[ \t]*$/gm,
+		(match) => match.replace(/[^\n]/g, ' '),
+	);
+	return withoutFences.replace(/`[^`\n]+`/g, (match) =>
+		' '.repeat(match.length),
+	);
+}
+
 const problems: string[] = [];
 for await (const file of walk(sourceDir)) {
-	const text = await readFile(file, 'utf8');
+	const raw = await readFile(file, 'utf8');
+	const isMarkdown = file.endsWith('.md');
+	const text = isMarkdown ? stripMarkdownCode(raw) : raw;
 	for (const match of text.matchAll(bracketed)) {
 		if (!looksLikeProse(match[1])) continue;
+		// Skip standard Markdown links and images such as [Guide](/docs/) or ![Alt](img.png).
+		if (isMarkdown && text[match.index + match[0].length] === '(') continue;
 		const line = text.slice(0, match.index).split('\n').length;
 		const snippet = match[0].replace(/\s+/g, ' ');
 		problems.push(`${relative(root, file)}:${line}  ${snippet}`);

@@ -1046,8 +1046,21 @@ async fn a_text_mode_note_that_yields_its_path_moves_by_a_text_update() {
     let (_a, _b) = open_both(&mut pair).await;
     let rid = pair.sync_a.rid_at(PLAN).unwrap();
     // Settle the text entries so the note's state is the rename below and
-    // nothing else is waiting to change it.
+    // nothing else is waiting to change it. Ensure its state digest doesn't
+    // start near zero so finding a lower digest on `b` doesn't exhaust 64 tries.
     both_rounds(&mut pair).await;
+    while pair
+        .sync_a
+        .state_digest(&rid)
+        .expect("the note's state")
+        .to_bytes()[0]
+        < 0x40
+    {
+        pair.sync_a
+            .write_snapshot_for_testing(rid)
+            .expect("a snapshot");
+        both_rounds(&mut pair).await;
+    }
     assert!(
         pair.sync_b.outbox().is_empty(),
         "{:?}",

@@ -1,6 +1,6 @@
 //! The title bar row across the window: the window's buttons, the
-//! workspace switcher, the sidebar toggle, the tabs and the side panel
-//! toggle, on macOS, Windows and Linux, through AccessKit.
+//! sidebar toggle, the tabs and the side panel toggle, on macOS,
+//! Windows and Linux, through AccessKit.
 
 use crate::{renders, support};
 use app_core::Platform;
@@ -105,14 +105,24 @@ fn one_row_across_the_window() {
         let files = rect_of(&harness, Role::Button, "Files");
         assert!(files.top() > ROW, "{platform:?}");
         let switcher = switcher(&harness);
+        let search = rect_of(&harness, Role::Button, "Search");
         let toggle = rect_of(&harness, Role::Button, "Hide sidebar");
+        let new_btn = rect_of(&harness, Role::Button, "New");
         let side = rect_of(&harness, Role::Button, "Show side panel");
-        for control in [switcher, toggle, side] {
+        for control in [toggle, new_btn, side] {
             assert!(
                 control.top() >= 0.0 && control.bottom() <= ROW,
                 "{platform:?}: {control:?}"
             );
         }
+        assert!(
+            switcher.top() > ROW && switcher.right() <= 48.0,
+            "{platform:?}: {switcher:?}"
+        );
+        assert!(
+            search.top() > ROW && search.left() > 48.0,
+            "{platform:?}: {search:?}"
+        );
         // Its controls reach to the window's end.
         assert!(side.right() >= window.right() - 8.0 - 90.0, "{platform:?}");
     }
@@ -126,8 +136,8 @@ fn row_order() {
         let Window { mut harness, .. } = window(platform);
         let labels = row_labels(&harness);
         let order = [
-            place(&labels, "Workspace: Garden"),
             place(&labels, "Hide sidebar"),
+            place(&labels, "New"),
             place(&labels, "Back"),
             place(&labels, "Two"),
             place(&labels, "One"),
@@ -135,7 +145,11 @@ fn row_order() {
             place(&labels, "Show side panel"),
         ];
         assert!(order.is_sorted(), "{platform:?}: {labels:?}");
-        for label in ["Hide sidebar", "Show side panel"] {
+        assert!(
+            !labels.iter().any(|label| label.starts_with("Workspace: ")),
+            "{platform:?}: {labels:?}"
+        );
+        for label in ["Hide sidebar", "New", "Show side panel"] {
             assert_eq!(
                 rect_of(&harness, Role::Button, label).size(),
                 vec2(32.0, 32.0),
@@ -147,16 +161,22 @@ fn row_order() {
         let labels = row_labels(&harness);
         let order = [
             place(&labels, "Show sidebar"),
-            place(&labels, "Workspace: Garden"),
+            place(&labels, "New"),
             place(&labels, "Back"),
             place(&labels, "New tab"),
             place(&labels, "Show side panel"),
         ];
         assert!(order.is_sorted(), "{platform:?}: {labels:?}");
-        assert_eq!(
-            rect_of(&harness, Role::Button, "Show sidebar").size(),
-            vec2(32.0, 32.0)
+        assert!(
+            !labels.iter().any(|label| label.starts_with("Workspace: ")),
+            "{platform:?}: {labels:?}"
         );
+        for label in ["Show sidebar", "New"] {
+            assert_eq!(
+                rect_of(&harness, Role::Button, label).size(),
+                vec2(32.0, 32.0)
+            );
+        }
     }
 }
 
@@ -189,11 +209,14 @@ fn linux_layouts() {
         }));
     settle(&mut harness);
     let labels = row_labels(&harness);
-    assert!(place(&labels, "Close") < place(&labels, "Workspace: Garden"));
-    // The switcher starts 8 after the buttons: 7 from the edge, three
-    // 34-point targets 3 apart.
+    assert!(place(&labels, "Close") < place(&labels, "Hide sidebar"));
+    // The sidebar toggle starts 8 after the buttons: 7 from the edge,
+    // three 34-point targets 3 apart.
     let reach = 7.0 + 3.0 * 34.0 + 2.0 * 3.0;
-    assert_eq!(switcher(&harness).left(), reach + 8.0);
+    assert_eq!(
+        rect_of(&harness, Role::Button, "Hide sidebar").left(),
+        reach + 8.0
+    );
     toggle_sidebar(&mut harness);
     assert_eq!(
         rect_of(&harness, Role::Button, "Show sidebar").left(),
@@ -206,8 +229,8 @@ fn linux_layouts() {
     assert_eq!(window.right() - side.right(), 8.0);
 }
 
-/// On macOS the switcher starts 16 after the zoom button, which ends at
-/// 60, and so does the sidebar toggle with the sidebar hidden.
+/// On macOS the sidebar toggle starts 16 after the zoom button, which
+/// ends at 60, whether the sidebar is shown or hidden.
 #[test]
 fn gap_after_the_lights() {
     let lights = app_ui::window_buttons(1.0);
@@ -217,11 +240,19 @@ fn gap_after_the_lights() {
     assert_eq!(zoom_end, 60.0);
 
     let Window { mut harness, .. } = window(Platform::MacOs);
-    assert_eq!(switcher(&harness).left(), zoom_end + 16.0);
+    assert_eq!(
+        rect_of(&harness, Role::Button, "Hide sidebar").left(),
+        zoom_end + 16.0
+    );
     toggle_sidebar(&mut harness);
     let toggle = rect_of(&harness, Role::Button, "Show sidebar");
+    let new_btn = rect_of(&harness, Role::Button, "New");
     assert_eq!(toggle.left(), zoom_end + 16.0);
-    assert_eq!(switcher(&harness).left(), toggle.right() + 4.0);
+    assert_eq!(new_btn.left(), toggle.right() + 4.0);
+    assert_eq!(
+        rect_of(&harness, Role::Button, "Back").left(),
+        new_btn.right() + 8.0
+    );
 }
 
 /// The lights sit where AppKit puts them across at every zoom, and on
@@ -236,73 +267,50 @@ fn the_lights_keep_appkit_s_places() {
     }
 }
 
-/// On Windows and Linux the switcher starts 8 from the window's edge, so
-/// its square, 6 inside it, centers on the rail's icons; with the sidebar
-/// hidden the toggle takes that place.
+/// On Windows and Linux the sidebar toggle starts 8 from the window's
+/// edge and centers on the rail's icons whether the sidebar is shown or
+/// hidden; the workspace switcher at the rail's foot centers there too.
 #[test]
-fn switcher_aligns() {
+fn toggle_and_switcher_align() {
     for platform in [Platform::Windows, Platform::Linux] {
         let Window { mut harness, .. } = window(platform);
-        let switcher_rect = switcher(&harness);
-        assert_eq!(switcher_rect.left(), 8.0, "{platform:?}");
-        let square_center = switcher_rect.left() + 6.0 + 10.0;
         let files = harness
             .get_by_role_and_label(Role::Navigation, "Pages")
             .get_by_role_and_label(Role::Link, "Files")
             .rect();
-        assert_eq!(square_center, files.center().x, "{platform:?}");
+        let hide = rect_of(&harness, Role::Button, "Hide sidebar");
+        assert_eq!(hide.left(), 8.0, "{platform:?}");
+        assert_eq!(hide.center().x, files.center().x, "{platform:?}");
+        let switcher_rect = switcher(&harness);
+        assert_eq!(switcher_rect.center().x, files.center().x, "{platform:?}");
         toggle_sidebar(&mut harness);
-        let toggle = rect_of(&harness, Role::Button, "Show sidebar");
-        assert_eq!(toggle.center().x, files.center().x, "{platform:?}");
+        let show = rect_of(&harness, Role::Button, "Show sidebar");
+        assert_eq!(show.left(), 8.0, "{platform:?}");
+        assert_eq!(show.center().x, files.center().x, "{platform:?}");
     }
 }
 
-/// With the sidebar shown, the switcher fills its zone up to 4 before the
-/// toggle, 32 high; hidden, it takes its contents' width.
+/// The switcher stays a 32-point square at the foot of the rail, even
+/// with a long workspace name or the sidebar hidden.
 #[test]
-fn switcher_fills_the_zone() {
+fn switcher_stays_square_in_the_rail() {
+    let long = "A workspace whose name runs on and on, far past the sidebar's width";
     for platform in ALL {
-        let Window { mut harness, .. } = window(platform);
-        let switcher_rect = switcher(&harness);
-        let toggle = rect_of(&harness, Role::Button, "Hide sidebar");
-        assert_eq!(switcher_rect.height(), 32.0, "{platform:?}");
-        assert_eq!(toggle.left() - switcher_rect.right(), 4.0, "{platform:?}");
-        assert_eq!(switcher_rect.center().y, ROW / 2.0, "{platform:?}");
-
+        let Window { mut harness, .. } = window_named(platform, long);
+        let shown = switcher(&harness);
+        assert_eq!(shown.size(), vec2(32.0, 32.0), "{platform:?}");
+        assert_eq!(shown.left(), 8.0, "{platform:?}");
+        assert!(shown.right() <= 48.0, "{platform:?}");
         toggle_sidebar(&mut harness);
         let hidden = switcher(&harness);
-        assert_eq!(hidden.height(), 32.0, "{platform:?}");
-        // The square, its name and the chevron: far narrower than the
-        // zone, and no wider than 200.
-        assert!(hidden.width() < switcher_rect.width(), "{platform:?}");
-        assert!(hidden.width() <= 200.0, "{platform:?}");
-        assert!(
-            hidden.width() > 6.0 + 20.0 + 6.0 + 16.0 + 12.0 + 8.0,
-            "{platform:?}"
-        );
+        assert_eq!(hidden, shown, "{platform:?}");
     }
 }
 
-/// A long name doesn't push the chevron or the toggle out: the switcher
-/// keeps its zone, and with the sidebar hidden it stops at 200.
+/// The switcher's menu opens to the right of the rail, aligned with the
+/// switcher's bottom edge.
 #[test]
-fn chevron_at_the_end() {
-    let name = "A workspace whose name runs on and on, far past the sidebar's width";
-    assert!(name.len() >= 60);
-    let Window { mut harness, .. } = window_named(Platform::Linux, name);
-    let label = format!("Workspace: {name}");
-    let shown = rect_of(&harness, Role::Button, &label);
-    let toggle = rect_of(&harness, Role::Button, "Hide sidebar");
-    assert_eq!(toggle.left() - shown.right(), 4.0);
-    toggle_sidebar(&mut harness);
-    let hidden = rect_of(&harness, Role::Button, &label);
-    assert_eq!(hidden.width(), 200.0);
-}
-
-/// The switcher's menu opens under it, 4 below, with its left edge on the
-/// switcher's.
-#[test]
-fn menu_opens_downward() {
+fn menu_opens_beside_the_rail() {
     for platform in ALL {
         let Window { mut harness, .. } = window(platform);
         let switcher_rect = switcher(&harness);
@@ -315,26 +323,39 @@ fn menu_opens_downward() {
             .map(|item| item.rect())
             .collect();
         assert!(!items.is_empty(), "{platform:?}");
-        let top = items.iter().map(Rect::top).fold(f32::INFINITY, f32::min);
         let left = items.iter().map(Rect::left).fold(f32::INFINITY, f32::min);
-        assert!(top >= switcher_rect.bottom() + 4.0, "{platform:?}: {top}");
-        // The menu's frame starts on the switcher's left edge, and its
-        // rows 4 inside its hairline ring.
-        assert_eq!(left, switcher_rect.left() + 1.0 + 4.0, "{platform:?}");
+        let bottom = items
+            .iter()
+            .map(Rect::bottom)
+            .fold(f32::NEG_INFINITY, f32::max);
+        let window = harness.ctx.viewport_rect();
+        assert!(left >= switcher_rect.right() + 4.0, "{platform:?}: {left}");
+        assert!(
+            bottom <= window.bottom() && bottom <= switcher_rect.bottom(),
+            "{platform:?}: {bottom} vs {switcher_rect:?}"
+        );
         harness.get_by_role_and_label(Role::MenuItem, "Open folder\u{2026}");
-        harness.get_by_role_and_label(Role::MenuItem, "New workspace\u{2026}");
+        assert!(
+            harness
+                .query_by_role_and_label(Role::MenuItem, "New workspace\u{2026}")
+                .is_none()
+        );
     }
 }
 
-/// The toggle sits 8 before the sidebar's end at any width, and the tabs
-/// start 8 after it, as you resize the sidebar. With the sidebar hidden,
-/// the toggle, the switcher and the tabs follow one another.
+/// The toggle stays anchored at the row's start while the New button and
+/// tabs follow the sidebar's end as you resize it. With the sidebar hidden,
+/// New sits 4 after the toggle and tabs start 8 after New.
 #[test]
 fn toggle_and_tabs_follow_the_sidebar() {
     let Window { mut harness, .. } = window(Platform::Linux);
     let follows = |harness: &Ui, zone_end: f32| {
         let toggle = rect_of(harness, Role::Button, "Hide sidebar");
-        assert_eq!(toggle.right(), zone_end - 8.0, "{zone_end}");
+        let new_btn = rect_of(harness, Role::Button, "New");
+        let search = rect_of(harness, Role::Button, "Search");
+        assert_eq!(toggle.left(), 8.0, "{zone_end}");
+        assert_eq!(new_btn.right(), zone_end - 4.0, "{zone_end}");
+        assert_eq!(new_btn.center().x + 8.0, search.right(), "{zone_end}");
         let back = rect_of(harness, Role::Button, "Back");
         assert_eq!(back.left(), zone_end + 8.0, "{zone_end}");
     };
@@ -355,15 +376,15 @@ fn toggle_and_tabs_follow_the_sidebar() {
 
     toggle_sidebar(&mut harness);
     let toggle = rect_of(&harness, Role::Button, "Show sidebar");
-    let switcher_rect = switcher(&harness);
+    let new_btn = rect_of(&harness, Role::Button, "New");
     let back = rect_of(&harness, Role::Button, "Back");
     assert_eq!(toggle.left(), 8.0);
-    assert_eq!(switcher_rect.left() - toggle.right(), 4.0);
-    assert_eq!(back.left() - switcher_rect.right(), 8.0);
+    assert_eq!(new_btn.left() - toggle.right(), 4.0);
+    assert_eq!(back.left() - new_btn.right(), 8.0);
 }
 
-/// Nothing sits at the sidebar's foot: Search and Settings stay in the
-/// rail.
+/// Nothing sits at the sidebar's foot: the workspace switcher and
+/// Settings stay in the rail, and Search sits at the top of the sidebar.
 #[test]
 fn sidebar_has_no_bottom_row() {
     let Window { harness, .. } = window(Platform::Linux);
@@ -385,9 +406,13 @@ fn sidebar_has_no_bottom_row() {
         .map(|node| node.accesskit_node().label().unwrap_or_default())
         .collect();
     assert_eq!(controls, Vec::<String>::new());
-    let search = rect_of(&harness, Role::Button, "Search");
+    let switcher_rect = switcher(&harness);
     let settings = rect_of(&harness, Role::Button, "Settings");
-    assert!(search.right() <= 48.0 && settings.right() <= 48.0);
+    assert!(switcher_rect.right() <= 48.0 && settings.right() <= 48.0);
+    let search = rect_of(&harness, Role::Button, "Search");
+    // The 28 px search bar sits 8 px under the row.
+    assert_eq!(search.top(), ROW + 8.0);
+    assert!(search.left() > 48.0 && search.right() <= 48.0 + 224.0);
 }
 
 /// Whether the last frame asked to move the window.
@@ -431,20 +456,23 @@ fn drags_window(harness: &mut Ui, at: Pos2) -> bool {
 }
 
 /// The row's empty parts move the window: the 16 after the macOS lights,
-/// the 4 before the sidebar toggle, the 16 between the toggle and the
-/// first tab, and the tab row's empty end. Its controls don't.
+/// the empty stretch between the sidebar toggle and the first tab, and
+/// the tab row's empty end. Its controls don't.
 #[test]
 fn empty_parts_move_the_window() {
     let Window { mut harness, .. } = window(Platform::MacOs);
     let y = ROW / 2.0;
-    let switcher_rect = switcher(&harness);
     let toggle = rect_of(&harness, Role::Button, "Hide sidebar");
+    let new_btn = rect_of(&harness, Role::Button, "New");
+    let back = rect_of(&harness, Role::Button, "Back");
     let new_tab = rect_of(&harness, Role::Button, "New tab");
     let side = rect_of(&harness, Role::Button, "Show side panel");
     for (gap, at) in [
-        ("after the lights", pos2(switcher_rect.left() - 8.0, y)),
-        ("before the toggle", pos2(toggle.left() - 2.0, y)),
-        ("after the toggle", pos2(toggle.right() + 8.0, y)),
+        ("after the lights", pos2(toggle.left() - 8.0, y)),
+        (
+            "between the toggle and the New button",
+            pos2((toggle.right() + new_btn.left()) / 2.0, y),
+        ),
         (
             "the tab row's end",
             pos2((new_tab.right() + side.left()) / 2.0, y),
@@ -452,11 +480,48 @@ fn empty_parts_move_the_window() {
     ] {
         assert!(drags_window(&mut harness, at), "{gap}");
     }
-    assert!(!drags_window(&mut harness, switcher_rect.center()));
     assert!(!drags_window(&mut harness, toggle.center()));
+    assert!(!drags_window(&mut harness, new_btn.center()));
+    let _ = back;
 }
 
-/// In full screen the lights go, and the switcher starts 8 from the edge.
+/// Clicking the sidebar top-right New button opens a menu below it with Note,
+/// Escape closes it, and choosing Note creates a new note.
+#[test]
+fn new_button_menu_opens_closes_on_escape_and_creates_note() {
+    let Window { mut harness, .. } = window(Platform::MacOs);
+    let new_btn = rect_of(&harness, Role::Button, "New");
+    harness.get_by_role_and_label(Role::Button, "New").click();
+    settle(&mut harness);
+
+    let menu = harness.get_by_role_and_label(Role::Menu, "New");
+    let note_item = menu.get_by_role_and_label(Role::MenuItem, "Note");
+    assert!(note_item.rect().top() >= new_btn.bottom());
+
+    harness.key_press(egui::Key::Escape);
+    settle(&mut harness);
+    assert!(harness.query_by_role_and_label(Role::Menu, "New").is_none());
+
+    harness.get_by_role_and_label(Role::Button, "New").click();
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Menu, "New")
+        .get_by_role_and_label(Role::MenuItem, "Note")
+        .click();
+    settle(&mut harness);
+    assert!(harness.query_by_role_and_label(Role::Menu, "New").is_none());
+    assert!(
+        harness
+            .state()
+            .app()
+            .tabs()
+            .iter()
+            .any(|tab| tab.title() == "Untitled")
+    );
+}
+
+/// In full screen the lights go, and the sidebar toggle starts 8 from
+/// the edge.
 #[test]
 fn full_screen_frees_the_lights() {
     let Window { mut harness, .. } = window(Platform::MacOs);
@@ -467,22 +532,22 @@ fn full_screen_frees_the_lights() {
         .or_default()
         .fullscreen = Some(true);
     settle(&mut harness);
-    assert_eq!(switcher(&harness).left(), 8.0);
+    assert_eq!(rect_of(&harness, Role::Button, "Hide sidebar").left(), 8.0);
     toggle_sidebar(&mut harness);
     assert_eq!(rect_of(&harness, Role::Button, "Show sidebar").left(), 8.0);
 }
 
-/// Zoomed out, the row shrinks but the lights don't, and the switcher
-/// still starts 16 points of the screen after them.
+/// Zoomed out, the row shrinks but the lights don't, and the sidebar
+/// toggle still starts 16 points of the screen after them.
 #[test]
-fn switcher_clears_the_lights_when_zoomed() {
+fn toggle_clears_the_lights_when_zoomed() {
     let Window { mut harness, .. } = window(Platform::MacOs);
     harness.state_mut().app_mut().zoom_out();
     settle(&mut harness);
     let zoom = harness.ctx.zoom_factor();
     assert!(zoom < 1.0, "{zoom}");
     // In the window's points, the lights end at 60 / zoom.
-    let left = switcher(&harness).left();
+    let left = rect_of(&harness, Role::Button, "Hide sidebar").left();
     assert!(
         (left - (60.0 / zoom + 16.0)).abs() < 0.01,
         "{left} at {zoom}"

@@ -40,9 +40,16 @@ fn email_input(form: &HtmlFormElement) -> Option<HtmlInputElement> {
         .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
 }
 
-/// Shows each form's passkey button and runs the form's ceremony when you
-/// press it; the form's own submit button still posts it as a plain form.
-/// A browser without WebAuthn keeps the buttons hidden.
+fn terms_input(form: &HtmlFormElement) -> Option<HtmlInputElement> {
+    form.query_selector("input[name=terms]")
+        .ok()
+        .flatten()
+        .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
+}
+
+/// Shows each hidden passkey form and button and runs the form's ceremony when
+/// you press it; a form's own submit button still posts it as a plain form. A
+/// browser without WebAuthn keeps passkey controls hidden.
 #[wasm_bindgen(start)]
 pub fn start() {
     let Some(window) = window() else {
@@ -78,15 +85,14 @@ pub fn start() {
         let Some(button) = form.query_selector("[data-passkey-start]").ok().flatten() else {
             continue;
         };
+        let _ = form.remove_attribute("hidden");
         let _ = button.remove_attribute("hidden");
         let _ = form.class_list().add_1("passkey-ready");
         let target = form.clone();
         let handler = Closure::<dyn FnMut(Event)>::new(move |event: Event| {
             event.prevent_default();
             let form = target.clone();
-            if ceremony.takes_email()
-                && !email_input(&form).is_some_and(|input| input.report_validity())
-            {
+            if ceremony.takes_email() && !form.report_validity() {
                 return;
             }
             spawn_local(async move { run(form, ceremony).await });
@@ -123,7 +129,8 @@ async fn steps(form: &HtmlFormElement, ceremony: Ceremony) -> Result<Outcome, St
         let email = email_input(form)
             .map(|input| input.value())
             .unwrap_or_default();
-        json!({ "email": email })
+        let terms = terms_input(form).is_some_and(|input| input.checked());
+        json!({ "email": email, "terms": terms })
     } else {
         json!({})
     };

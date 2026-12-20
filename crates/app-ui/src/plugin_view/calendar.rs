@@ -5,7 +5,7 @@
 //! side by side.
 //!
 //! On a page the grid takes the rest of the page, edge to edge, with
-//! hairlines between its days and no fills, as Apple's Calendar draws
+//! hairlines between its days and no fills, as a native calendar draws
 //! one: a month's six weeks share the height under the weekday names, and
 //! a week's or a day's hours scroll on their own under its days and its
 //! all-day row. A month's day shows the entries that fit and a line that
@@ -32,7 +32,7 @@ use app_core::{
     grid_days, lay_out,
 };
 use egui::{
-    Align2, Color32, Id, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder,
+    Align2, Color32, CornerRadius, Id, Pos2, Rect, Response, Sense, Stroke, Ui, UiBuilder,
     WidgetInfo,
     accesskit::{Action, AriaCurrent, Role},
     pos2, vec2,
@@ -45,9 +45,12 @@ use super::{
 };
 use crate::theme::{SPACE_24, Spacing};
 use crate::{
-    common::NodeBounds,
+    common::{NodeBounds, mix},
     dates::DateNames,
-    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE, Weight, font, radius},
+    theme::{
+        BODY_SIZE, HAIRLINE, Palette, SUPPORTING_SIZE, TITLE_SIZE, Weight, font, pill,
+        text as themed_text,
+    },
 };
 
 /// The height of an hour in a week or a day, and the hour labels' width.
@@ -62,8 +65,8 @@ const MIN_WEEK_HEIGHT: f32 = DAY_NUMBER_HEIGHT + 2.0 * (MONTH_ENTRY_HEIGHT + ENT
 const MIN_ALL_DAY_HEIGHT: f32 = 32.0;
 /// The height of an entry in a month, and of one in a week's or a day's
 /// all-day row, and the space between entries.
-const MONTH_ENTRY_HEIGHT: f32 = 18.0;
-const ENTRY_HEIGHT: f32 = 22.0;
+const MONTH_ENTRY_HEIGHT: f32 = 20.0;
+const ENTRY_HEIGHT: f32 = 24.0;
 const ENTRY_GAP: f32 = Spacing::DESKTOP.gap_tight;
 /// The least a timed entry is tall in a week or a day.
 const MIN_TIMED_HEIGHT: f32 = 24.0;
@@ -240,7 +243,12 @@ pub(super) fn calendar(
     let titled = kit.page_period || (kit.page_heading && mode != CalendarMode::Day);
     if !titled {
         ui.bounded_scope(builder, |ui| {
-            ui.label(RichText::new(&heading).font(font(ui.ctx(), TITLE_SIZE, Weight::Semibold)));
+            ui.label(themed_text(
+                ui.ctx(),
+                &heading,
+                TITLE_SIZE,
+                Weight::Semibold,
+            ));
         });
     }
     // Under a page header that names the period, the grid starts just
@@ -579,15 +587,30 @@ fn draw_cells(
             if let Some(more) = &cell.more {
                 let label = format!("+{} more", more.entries.len());
                 let id = input.grid_id.with(("more", cell.label.as_str()));
-                let response = cell_ui.interact(more.rect, id, Sense::CLICK);
+                let response = cell_ui.interact(more.rect, id, Sense::click());
                 response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
-                let color = if response.hovered() {
+                let pressed = response.is_pointer_button_down_on();
+                let rounding = CornerRadius::same(4);
+                let painter = cell_ui.painter();
+                if pressed {
+                    painter.rect_filled(
+                        more.rect,
+                        rounding,
+                        mix(palette.accent, palette.foreground, 0.04),
+                    );
+                } else if response.hovered() {
+                    painter.rect_filled(more.rect, rounding, palette.accent);
+                }
+                if response.has_focus() {
+                    crate::common::focus_ring(painter, more.rect, rounding, &palette);
+                }
+                let color = if pressed || response.hovered() || response.has_focus() {
                     palette.foreground
                 } else {
                     palette.muted_foreground
                 };
                 let galley = text(&cell_ui, &label, more.rect.width() - 8.0, SUPPORTING_SIZE);
-                cell_ui.painter().galley(
+                painter.galley(
                     Align2::LEFT_CENTER
                         .anchor_size(
                             pos2(more.rect.left() + 4.0, more.rect.center().y),
@@ -607,7 +630,7 @@ fn draw_cells(
 
 /// A hairline in the grid's color.
 fn hairline(palette: &Palette) -> Stroke {
-    Stroke::new(1.0, palette.border)
+    Stroke::new(HAIRLINE, palette.border)
 }
 
 /// The x of the left edge of each of `count` columns sharing `width` from
@@ -933,6 +956,20 @@ fn hours(
         let (rect, _) = ui.allocate_exact_size(vec2(width, day_height), Sense::hover());
         let rows = hour_rows(ui, grid, rect.min, &xs, width);
         draw_cells(ui, &rows, 2, grid, input, kit, outcome);
+        if let Some(today_index) = grid.days.iter().position(|day| day.date == grid.today) {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs(60));
+            let now = Timestamp::now().to_zoned(grid.time_zone.clone()).time();
+            let minutes = f32::from(now.hour()) * 60.0 + f32::from(now.minute());
+            let y = rect.min.y + minutes / 60.0 * HOUR_HEIGHT;
+            let painter = ui.painter();
+            painter.hline(
+                xs[today_index]..=xs[today_index + 1],
+                y,
+                Stroke::new(1.5, palette.destructive),
+            );
+            painter.circle_filled(pos2(xs[today_index], y), 3.5, palette.destructive);
+        }
     });
     Rect::from_min_max(top_left, pos2(top_left.x + width, viewport.bottom()))
 }
@@ -1057,8 +1094,8 @@ fn day_number(
     let marker = align.anchor_size(at, marker);
     let color = if today {
         ui.painter()
-            .rect_filled(marker, egui::CornerRadius::same(12), palette.destructive);
-        Color32::WHITE
+            .rect_filled(marker, pill(), palette.destructive);
+        crate::theme::contrast_ink(palette.destructive)
     } else if in_month {
         palette.foreground
     } else {
@@ -1094,17 +1131,33 @@ fn paint_entry(
     let color = grid.colors[shown.entry].map(|color| crate::theme::plugin_color(ui.ctx(), color));
     let timed = shown.segment.is_some();
     let in_month = timed && grid.mode == CalendarMode::Month;
-    let rounding = radius(0.4);
+    let rounding = CornerRadius::same(4);
+    let pressed = response.is_pointer_button_down_on();
     let (fill, foreground, quiet) = if selected {
-        let fill = color.unwrap_or(palette.primary);
-        let text = if color.is_some() {
-            Color32::WHITE
+        let base_fill = color.unwrap_or(palette.primary);
+        let shift = if pressed {
+            0.16
+        } else if response.hovered() {
+            0.08
         } else {
-            palette.primary_foreground
+            0.0
+        };
+        let fill = if shift > 0.0 {
+            mix(base_fill, crate::theme::contrast_ink(base_fill), shift)
+        } else {
+            base_fill
+        };
+        let text = match grid.colors[shown.entry] {
+            Some(plugin_color) if shift == 0.0 => {
+                crate::theme::plugin_color_ink(ui.ctx(), plugin_color)
+            }
+            _ => crate::theme::contrast_ink(fill),
         };
         (fill, text, text)
     } else if in_month {
-        let fill = if response.hovered() {
+        let fill = if pressed {
+            mix(palette.accent, palette.foreground, 0.04)
+        } else if response.hovered() {
             palette.accent
         } else {
             Color32::TRANSPARENT
@@ -1113,12 +1166,20 @@ fn paint_entry(
     } else {
         // An opaque tint, so the hour lines under the entry don't show
         // through it.
-        let tint = if response.hovered() { 0.35 } else { 0.22 };
+        let tint = if pressed {
+            0.42
+        } else if response.hovered() {
+            0.35
+        } else {
+            0.22
+        };
         let fill = color.map_or(
-            if response.hovered() {
+            if pressed {
+                mix(palette.accent, palette.foreground, 0.04)
+            } else if response.hovered() {
                 palette.accent
             } else {
-                palette.secondary
+                palette.muted
             },
             |color| palette.background.lerp_to_gamma(color, tint),
         );
@@ -1128,7 +1189,7 @@ fn paint_entry(
     let mut left = rect.left() + 6.0;
     if in_month {
         let dot = if selected {
-            Color32::WHITE
+            foreground
         } else {
             color.unwrap_or(palette.muted_foreground)
         };
@@ -1144,17 +1205,12 @@ fn paint_entry(
                 ne: 0,
                 se: 0,
             },
-            color.unwrap_or(palette.border),
+            color.unwrap_or(palette.muted_foreground.gamma_multiply(0.45)),
         );
         left = rect.left() + 7.0;
     }
     if response.has_focus() {
-        painter.rect_stroke(
-            rect.shrink(1.0),
-            rounding,
-            Stroke::new(1.5, palette.ring),
-            StrokeKind::Inside,
-        );
+        crate::common::focus_ring(painter, rect, rounding, palette);
     }
     let width = rect.right() - left - 4.0;
     let title = text(ui, grid.entries[shown.entry].title, width, SUPPORTING_SIZE);

@@ -340,11 +340,10 @@ fn open_larger_opens_its_own_tab() {
     fake.send_frame("https://shop.example/a", [255, 0, 0]);
     settle(&mut harness);
     wait_until(&mut harness, |h| {
-        h.query_by_role_and_label(Role::Button, "Open larger")
-            .is_some()
+        h.query_by_role_and_label(Role::Button, "Expand").is_some()
     });
     harness
-        .get_by_role_and_label(Role::Button, "Open larger")
+        .get_by_role_and_label(Role::Button, "Expand")
         .click();
     settle(&mut harness);
     let app = harness.state().app();

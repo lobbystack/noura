@@ -525,6 +525,9 @@ pub(crate) struct Ai {
     /// The providers changed since the plugins drew, so every plugin that
     /// holds `ai` draws again.
     settings_changed: std::sync::atomic::AtomicBool,
+    /// Cached provider rows (including keychain key presence), keyed by
+    /// `version`, so settings frames don't hit the keychain on every scroll.
+    provider_rows_cache: Mutex<Option<(u64, Vec<AiProviderRow>)>>,
     /// When the open workspace's chats last expired.
     expired: Mutex<Option<Instant>>,
     /// The expiry threads that may still run. Each holds its workspace's
@@ -720,6 +723,7 @@ impl Ai {
             wake: Mutex::new(None),
             version: AtomicU64::new(0),
             settings_changed: std::sync::atomic::AtomicBool::new(false),
+            provider_rows_cache: Mutex::new(None),
             expired: Mutex::new(None),
             expiries: Mutex::new(Vec::new()),
             web,
@@ -1029,10 +1033,16 @@ impl Ai {
 
     /// Every provider you set up, as Settings lists them.
     pub(crate) fn provider_rows(&self) -> Vec<AiProviderRow> {
+        let version = self.version();
+        if let Some((cached_version, rows)) = lock(&self.provider_rows_cache).as_ref()
+            && *cached_version == version
+        {
+            return rows.clone();
+        }
         let Ok(store) = self.store() else {
             return Vec::new();
         };
-        store
+        let rows: Vec<AiProviderRow> = store
             .list_providers()
             .unwrap_or_default()
             .into_iter()
@@ -1051,7 +1061,9 @@ impl Ai {
                 shown_models: provider.shown_models,
                 hidden_models: provider.hidden_models,
             })
-            .collect()
+            .collect();
+        *lock(&self.provider_rows_cache) = Some((version, rows.clone()));
+        rows
     }
 
     /// The models the provider `id` offers, its own first, with whether
@@ -1286,8 +1298,7 @@ impl Ai {
 
     /// The call the approval sheet shows, if one does: the one you opened
     /// with Details while it still waits, or else the oldest call a plain
-    /// chat waits on, unless Waiting for you shows on screen, which holds
-    /// it already. An Orb's call waits in Waiting for you until you open
+    /// chat waits on. An Orb's call waits in Waiting for you until you open
     /// it.
     pub(crate) fn sheet_prompt(&self) -> Option<AiToolPrompt> {
         #[cfg(feature = "test-hooks")]
@@ -1306,9 +1317,6 @@ impl Ai {
                 return prompt;
             }
             *lock(&self.approval_sheet) = None;
-        }
-        if self.waiting_on_screen.load(Ordering::SeqCst) {
-            return None;
         }
         state
             .approvals

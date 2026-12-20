@@ -18,7 +18,7 @@
 mod badge;
 mod dock;
 mod file_drag;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 mod graphics;
 mod instance;
 mod licenses;
@@ -172,11 +172,6 @@ fn register_editor(
         .wgpu_render_state
         .as_ref()
         .ok_or("Noura needs the wgpu renderer to draw notes")?;
-    if let Some(bytes) = system_symbols_font() {
-        app_ui::fonts::set_fallback(bytes);
-    }
-    // The interface draws in Public Sans, with the system's font behind it.
-    creation.egui_ctx.set_fonts(app_ui::fonts::definitions());
     let mut fonts = editor_egui::fonts::default_font_database();
     fonts.load_system_fonts();
     editor_egui::fonts::prefer_sans(&mut fonts, app_ui::fonts::editor_faces());
@@ -326,6 +321,8 @@ fn run_app(smoke: Option<String>, shortcut: Option<String>) -> eframe::Result {
         renderer: eframe::Renderer::Wgpu,
         #[cfg(target_os = "windows")]
         wgpu_options: graphics::configuration(eframe::wgpu::Backends::from_env()),
+        #[cfg(target_os = "macos")]
+        wgpu_options: graphics::wgpu_options(),
         viewport: windows::builder(None),
         event_loop_builder: Some(Box::new(configure_event_loop)),
         ..Default::default()
@@ -339,6 +336,11 @@ fn run_app(smoke: Option<String>, shortcut: Option<String>) -> eframe::Result {
             let writes = writes.clone();
             let install_at_exit = install_at_exit.clone();
             move |creation| {
+                // Install the system fallback before `theme::install` builds
+                // the interface font definitions once at startup.
+                if let Some(bytes) = system_symbols_font() {
+                    app_ui::fonts::set_fallback(bytes);
+                }
                 app_ui::theme::install(&creation.egui_ctx);
                 register_editor(creation)?;
                 // The last workspace starts reopening now, off the UI thread.

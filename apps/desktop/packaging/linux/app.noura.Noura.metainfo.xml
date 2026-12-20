@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.noura.Noura</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Noura</name>
+  <summary>Plain Markdown workspace for notes, plugins, and AI</summary>
+  <developer id="app.noura">
+    <name>Noura</name>
+  </developer>
+  <description>
+    <p>
+      Noura opens any folder on your computer as a workspace for humans and AI.
+      Everything lives in ordinary Markdown files that stay readable outside
+      the app.
+    </p>
+    <p>
+      Start writing notes in the live Markdown editor, then turn on plugins for
+      each folder as you need them. Built-in plugins cover tasks, projects,
+      calendar, dictation, meeting transcription, and AI, and you can build new
+      WebAssembly plugins with the SDK.
+    </p>
+    <p>
+      Because your notes, tasks, and projects stay in Markdown, AI agents and
+      Orbs can read and update your workspace directly inside the same folder.
+    </p>
+    <ul>
+      <li>Local-first Markdown storage that works offline</li>
+      <li>Sandboxed WebAssembly plugins with per-folder settings and approvals</li>
+      <li>Orbs and MCP support for working with AI agents on your files</li>
+      <li>Optional end-to-end encrypted sync between devices</li>
+      <li>Open source under the MIT license</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">app.noura.Noura.desktop</launchable>
+  <url type="homepage">https://noura.app</url>
+  <url type="bugtracker">https://github.com/lobbystack/noura/issues</url>
+  <url type="vcs-browser">https://github.com/lobbystack/noura</url>
+  <url type="help">https://noura.app/docs</url>
+  <branding>
+    <color type="primary" scheme_preference="light">#e5e5ff</color>
+    <color type="primary" scheme_preference="dark">#1c1b29</color>
+  </branding>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Markdown editor and folder sidebar</caption>
+      <image>https://raw.githubusercontent.com/lobbystack/noura/v0.6.0/apps/desktop/packaging/linux/screenshots/files.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Tasks stored in Markdown files</caption>
+      <image>https://raw.githubusercontent.com/lobbystack/noura/v0.6.0/apps/desktop/packaging/linux/screenshots/tasks.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Calendar view alongside notes and tasks</caption>
+      <image>https://raw.githubusercontent.com/lobbystack/noura/v0.6.0/apps/desktop/packaging/linux/screenshots/calendar.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Orbs and AI chat inside your workspace</caption>
+      <image>https://raw.githubusercontent.com/lobbystack/noura/v0.6.0/apps/desktop/packaging/linux/screenshots/ai.png</image>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="0.6.0" date="2026-12-19">
+      <description>
+        <p>
+          Refreshed desktop layout with a unified sidebar, time-grouped Files
+          gallery, collapsible plugin sections, circular Orb icons, and updated
+          workspace creation controls.
+        </p>
+      </description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1" />
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">640</display_length>
+  </requires>
+</component>

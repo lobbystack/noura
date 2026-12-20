@@ -513,7 +513,7 @@ fn orb_color_index(id: &str) -> usize {
 /// and the color its file gives, as the AI plugin draws it.
 pub(super) fn orb_avatar(
     id: &str,
-    title: &str,
+    _title: &str,
     avatar: Option<&str>,
     color: Option<&str>,
 ) -> crate::PluginAvatar {
@@ -539,13 +539,7 @@ pub(super) fn orb_avatar(
     });
     let text = avatar
         .filter(|text| !text.trim().is_empty())
-        .map(str::to_owned)
-        .or_else(|| {
-            title
-                .chars()
-                .find(|letter| letter.is_alphanumeric())
-                .map(|letter| letter.to_uppercase().collect())
-        });
+        .map(str::to_owned);
     crate::PluginAvatar {
         text,
         color: Some(color),

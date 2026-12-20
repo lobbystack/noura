@@ -34,6 +34,8 @@ impl SettingsGroup {
 pub mod settings_section {
     /// Updates, Appearance and Open at login.
     pub const GENERAL: &str = "general";
+    /// Sidebar, rail icons and the New menu.
+    pub const INTERFACE: &str = "interface";
     /// Text size, line width and spelling.
     pub const EDITOR: &str = "editor";
     /// Every shortcut by area.
@@ -143,8 +145,9 @@ impl SettingsSection {
 /// Where the kernel's sections and the sections later areas register by
 /// a known ID go, in the order Settings lists them. Other sections follow
 /// these in their group, in the order they register.
-const SECTION_ORDER: [&str; 9] = [
+const SECTION_ORDER: [&str; 10] = [
     settings_section::GENERAL,
+    settings_section::INTERFACE,
     settings_section::EDITOR,
     settings_section::SHORTCUTS,
     settings_section::SYNC_ACCOUNT,
@@ -165,16 +168,21 @@ pub(crate) fn section_rank(id: &str) -> Option<usize> {
 pub(crate) fn section_keywords(id: &str) -> &'static str {
     match id {
         settings_section::GENERAL => {
-            "appearance theme dark light system startup login updates version sidebar files tree"
+            "appearance theme dark light system startup login updates version"
         }
-        settings_section::EDITOR => "text size font line width spelling spellcheck",
+        settings_section::INTERFACE => {
+            "rail sidebar navigation new menu button extensions files tree customize"
+        }
+        settings_section::EDITOR => {
+            "font sans serif monospace text size line width spelling spellcheck"
+        }
         settings_section::SHORTCUTS => "keys",
         settings_section::SPEECH => {
             "dictation transcription microphone models parakeet whisper language paste"
         }
         settings_section::SYNC_ACCOUNT => "sign in log out disconnect server",
         settings_section::WORKSPACE => {
-            "location rename folder path ignore gitignore exclude hidden files"
+            "location rename folder path new notes default folder ignore gitignore exclude hidden files"
         }
         settings_section::PLUGINS => "install tasks calendar projects dictation transcription",
         settings_section::AI => {
@@ -197,6 +205,11 @@ pub(crate) fn kernel_sections() -> Vec<SettingsSection> {
         (
             settings_section::GENERAL,
             "General",
+            SettingsGroup::ThisComputer,
+        ),
+        (
+            settings_section::INTERFACE,
+            "Interface",
             SettingsGroup::ThisComputer,
         ),
         (

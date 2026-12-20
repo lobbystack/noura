@@ -21,15 +21,17 @@ use egui::{
 };
 
 use super::Kit;
-use crate::theme::{SPACE_4, SPACE_6, SPACE_8, margin};
+use crate::theme::{
+    HAIRLINE, SPACE_4, SPACE_6, SPACE_8, control_radius, control_sm_radius, margin, popover_frame,
+};
 use crate::{
-    common::{self, NodeBounds},
+    common::{self, NodeBounds, mix},
     icons,
-    theme::{BODY_SIZE, MENU_ROW, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
+    theme::{BODY_SIZE, ICON_SMALL, ICON_XS, MENU_ROW, Palette, SUPPORTING_SIZE, Weight, font},
 };
 
 /// How wide the popup is, its frame included.
-const WIDTH: f32 = 300.0;
+const WIDTH: f32 = 304.0;
 
 /// The tallest the options grow before they scroll.
 const LIST_HEIGHT: f32 = 320.0;
@@ -122,7 +124,7 @@ pub(super) fn grouped_picker(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         ui.label(
             egui::RichText::new(label.as_str())
                 .size(BODY_SIZE)
-                .color(palette.muted_foreground),
+                .color(palette.foreground),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             picker(ui, node, &parts, kit, RectAlign::BOTTOM_END);
@@ -149,7 +151,11 @@ fn picker(ui: &mut Ui, node: &ViewNode, parts: &Parts, kit: &mut Kit, align: Rec
             .flat_map(|section| &section.options)
             .find(|option| option.id == chosen)
     });
-    let response = trigger(ui, current.map_or(parts.label, |option| option.label));
+    let response = trigger(
+        ui,
+        current.map_or(parts.label, |option| option.label),
+        kit.side,
+    );
     let value = current.map(|option| option.label.to_owned());
     let spoken = parts.label.to_owned();
     let expanded = state.is_some() != response.clicked();
@@ -184,7 +190,7 @@ fn picker(ui: &mut Ui, node: &ViewNode, parts: &Parts, kit: &mut Kit, align: Rec
         .kind(PopupKind::Popup)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .style(crate::theme::menu_style)
-        .frame(common::menu_frame(ui.ctx()))
+        .frame(popover_frame(ui.ctx()))
         .align(align)
         .gap(SPACE_4)
         .width(WIDTH)
@@ -229,12 +235,11 @@ fn first_chosen(parts: &Parts) -> usize {
 }
 
 /// The button: the chosen option's label, or the picker's, then a caret
-/// that says it opens a popup. It fills on hover, as a ghost button does,
-/// and cuts a long label short to fit its row.
-fn trigger(ui: &mut Ui, text: &str) -> Response {
+/// that says it opens a popup. In a side panel it renders as a bordered
+/// secondary control; elsewhere it fills on hover as a ghost button.
+fn trigger(ui: &mut Ui, text: &str, bordered: bool) -> Response {
     let palette = Palette::of(ui.ctx());
-    let dark = ui.visuals().dark_mode;
-    let (pad, caret, gap) = (12.0, 12.0, 6.0);
+    let (pad, caret, gap) = (12.0, ICON_XS, 6.0);
     let room = (ui.available_width() - pad * 2.0 - caret - gap).max(24.0);
     let galley = line(ui, text, font(ui.ctx(), BODY_SIZE, Weight::Medium), room);
     let width = pad + galley.size().x + gap + caret + pad - 2.0;
@@ -242,16 +247,36 @@ fn trigger(ui: &mut Ui, text: &str) -> Response {
     response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, text));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if response.has_focus() {
-            common::focus_ring(painter, rect, pill(), &palette);
-        }
-        if response.hovered() || response.is_pointer_button_down_on() {
-            let fill = if dark {
-                palette.muted.gamma_multiply(0.5)
+        let pressed = response.is_pointer_button_down_on();
+        let hovered = response.hovered();
+        if bordered {
+            let (fill, border) = if pressed {
+                (
+                    mix(palette.control_hover, palette.foreground, 0.08),
+                    mix(palette.border, palette.foreground, 0.14),
+                )
+            } else if hovered {
+                (palette.control_hover, palette.border)
             } else {
-                palette.muted
+                (palette.control, palette.border)
             };
-            painter.rect_filled(rect, pill(), fill);
+            painter.rect_filled(rect, control_sm_radius(), fill);
+            painter.rect_stroke(
+                rect,
+                control_sm_radius(),
+                egui::Stroke::new(HAIRLINE, border),
+                egui::StrokeKind::Inside,
+            );
+        } else if hovered || pressed {
+            let fill = if pressed {
+                mix(palette.accent, palette.foreground, 0.05)
+            } else {
+                palette.accent
+            };
+            painter.rect_filled(rect, control_sm_radius(), fill);
+        }
+        if response.has_focus() {
+            common::focus_ring(painter, rect, control_sm_radius(), &palette);
         }
         let at = pos2(rect.left() + pad, rect.center().y - galley.size().y / 2.0);
         painter.galley(at, galley, palette.foreground);
@@ -318,7 +343,7 @@ fn body(ui: &mut Ui, id: Id, search: &mut Search, parts: &Parts) -> Outcome {
         .inner;
     let glass = Rect::from_center_size(
         pos2(field.rect.left() + 16.0, field.rect.center().y),
-        vec2(16.0, 16.0),
+        vec2(ICON_SMALL, ICON_SMALL),
     );
     icons::paint(
         ui.painter(),
@@ -556,8 +581,15 @@ fn option_row(ui: &mut Ui, picker: Id, row: &Row, at: (usize, usize)) -> Respons
     if !ui.is_rect_visible(rect) {
         return response;
     }
-    if row.highlighted {
-        ui.painter().rect_filled(rect, radius(1.4), palette.accent);
+    if response.is_pointer_button_down_on() {
+        ui.painter().rect_filled(
+            rect,
+            control_radius(),
+            mix(palette.accent, palette.foreground, 0.05),
+        );
+    } else if row.highlighted {
+        ui.painter()
+            .rect_filled(rect, control_radius(), palette.accent);
     }
     // Room for the check at the end.
     let inner = Rect::from_min_max(
@@ -588,8 +620,10 @@ fn option_row(ui: &mut Ui, picker: Id, row: &Row, at: (usize, usize)) -> Respons
         }
     }
     if row.chosen {
-        let square =
-            Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(16.0, 16.0));
+        let square = Rect::from_center_size(
+            pos2(rect.right() - 16.0, rect.center().y),
+            vec2(ICON_SMALL, ICON_SMALL),
+        );
         icons::paint(
             ui.painter(),
             icons::CHECK,

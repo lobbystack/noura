@@ -7,7 +7,11 @@ use crate::widget::utils::wrap_layout::{Format, Layout};
 
 impl<'ast> MdRender {
     pub fn background_color_highlight(&self) -> Color32 {
-        self.theme.bg().yellow.gamma_multiply(0.35)
+        if self.theme.dark() {
+            self.theme.fg().yellow.gamma_multiply(0.24)
+        } else {
+            self.theme.bg().yellow.gamma_multiply(0.35)
+        }
     }
 
     pub fn text_format_highlight(&self, parent: &AstNode<'_>) -> Format {

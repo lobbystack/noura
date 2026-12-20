@@ -4,7 +4,7 @@
 use super::{App, Change};
 use crate::{
     FileLink, Inbox, LinkAction, OpenAs, PluginFrame,
-    inbox::{Attention, RecentNote, greeting, ordered},
+    inbox::{Attention, RecentEntry, RecentGroup, RecentNote, greeting, ordered},
 };
 
 impl App {
@@ -12,6 +12,8 @@ impl App {
     /// shows them.
     pub fn inbox(&self, frame: &PluginFrame) -> Inbox {
         let platform = self.platform();
+        let now = self.system.now();
+        let zone = self.system.time_zone();
         Inbox {
             greeting: greeting(self.system.local_hour()),
             waiting: self.waiting(),
@@ -21,8 +23,26 @@ impl App {
                 .map(|problem| Attention::of(problem, platform))
                 .collect(),
             sections: ordered(&self.rail.ordered(), self.plugin_sections(frame)),
-            recent: RecentNote::list(&self.recent),
+            recent: RecentNote::list(&self.recent, now, &zone),
+            recent_groups: RecentGroup::list(&self.gallery, now, &zone),
         }
+    }
+
+    /// Return the thumbnail preview for a Files gallery card, queuing
+    /// background generation on first request.
+    pub fn gallery_preview(
+        &self,
+        relative_path: &str,
+        mtime_ns: i64,
+        kind: crate::FileKind,
+    ) -> crate::GalleryPreview {
+        let Some(workspace) = self.workspace.as_ref() else {
+            return crate::GalleryPreview::None;
+        };
+        let engine = workspace.shared_engine();
+        self.session
+            .gallery_previews
+            .get_or_request(&engine, relative_path, mtime_ns, kind)
     }
 
     /// Follow a link from the Inbox: open its file as `how` says, the way
@@ -73,10 +93,11 @@ impl App {
         self.session.plugins().files_changed(self.listing_seen);
     }
 
-    /// Show the notes changed last in a new listing of the files.
-    pub(super) fn set_recent(&mut self, recent: Vec<String>) {
-        if self.recent != recent {
+    /// Show the notes and files changed last in a new listing of the files.
+    pub(super) fn set_recent(&mut self, recent: Vec<RecentEntry>, gallery: Vec<RecentEntry>) {
+        if self.recent != recent || self.gallery != gallery {
             self.recent = recent;
+            self.gallery = gallery;
             self.listeners.emit(Change::Inbox);
         }
     }

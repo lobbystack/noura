@@ -17,7 +17,7 @@ impl<'ast> MdRender {
         let color = match state {
             LinkState::Normal => theme.fg().blue,
             LinkState::Warning { .. } => theme.fg().yellow,
-            LinkState::Broken { .. } => theme.fg().red,
+            LinkState::Broken { .. } => theme.danger(),
         };
         Format {
             color,

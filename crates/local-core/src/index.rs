@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS files(
   parse_status TEXT NOT NULL, parse_error TEXT, indexed_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS files_recent ON files(kind, mtime_ns DESC, relative_path);
+CREATE INDEX IF NOT EXISTS files_recent_all ON files(mtime_ns DESC, relative_path);
 CREATE TABLE IF NOT EXISTS objects(
   file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
   stable_id TEXT NOT NULL, object_type TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
@@ -75,8 +76,9 @@ const CLEAR_FILES: &str = "DELETE FROM object_fts; DELETE FROM object_tags; DELE
 /// The version of what the index derives from each file. Version 2 adds
 /// tags, the frontmatter of notes without an ID, and paths without `.md`
 /// for search. Version 3 adds each file's `[[…]]` links. Version 4 adds
-/// each file's aliases.
-const INDEX_VERSION: i64 = 4;
+/// each file's aliases. Version 5 indexes non-Markdown files with their
+/// size and modification time for recent-file queries.
+const INDEX_VERSION: i64 = 5;
 
 /// An index from an older version lacks rows this version reads, and a
 /// walk reads again only the files that changed, so the index forgets
@@ -123,7 +125,7 @@ pub(crate) struct IndexedFileMetadata {
     pub parse_status: ParseStatus,
     pub object_id: Option<String>,
     pub object_type: Option<String>,
-    pub revision: String,
+    pub revision: Option<String>,
 }
 
 /// One stable ID that several files use. Operations on that ID stop with
@@ -200,6 +202,28 @@ pub struct ObjectSummary {
     pub updated: Option<String>,
     pub properties: std::collections::BTreeMap<String, serde_json::Value>,
 }
+
+/// Path, modification time and bounded body excerpt for one recent note.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecentNoteSummary {
+    pub relative_path: String,
+    pub mtime_ns: i64,
+    pub body_excerpt: String,
+}
+
+/// Path, index kind, modification time and bounded body excerpt for one
+/// recent workspace file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecentFileSummary {
+    pub relative_path: String,
+    pub kind: String,
+    pub mtime_ns: i64,
+    pub body_excerpt: String,
+}
+
+/// How many leading body characters [`IndexStore::recent_note_summaries`]
+/// reads from the index for one note's preview.
+const RECENT_NOTE_EXCERPT_CHARS: i64 = 2048;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -433,6 +457,15 @@ impl IndexStore {
         changed: &[(String, Vec<u8>, i64, ParsedMarkdown)],
         removed: &[String],
     ) -> Result<()> {
+        self.reconcile_files(changed, &[], removed)
+    }
+
+    pub fn reconcile_files(
+        &mut self,
+        changed_markdown: &[(String, Vec<u8>, i64, ParsedMarkdown)],
+        changed_other: &[(String, i64, i64)],
+        removed: &[String],
+    ) -> Result<()> {
         let tx = self
             .connection
             .transaction()
@@ -460,8 +493,11 @@ impl IndexStore {
                     .map_err(|error| CoreError::index(error, "index_reconcile"))?;
             }
         }
-        for (relative_path, bytes, mtime_ns, parsed) in changed {
+        for (relative_path, bytes, mtime_ns, parsed) in changed_markdown {
             upsert_markdown_tx(&tx, relative_path, bytes, *mtime_ns, parsed, &mut affected)?;
+        }
+        for (relative_path, size, mtime_ns) in changed_other {
+            upsert_other_file_tx(&tx, relative_path, *size, *mtime_ns)?;
         }
         update_identity_status(&tx, &affected)
             .map_err(|error| CoreError::index(error, "index_identity"))?;
@@ -740,13 +776,14 @@ impl IndexStore {
         let rows = statement
             .query_map([], |row| {
                 let status: String = row.get(1)?;
+                let hash: String = row.get(4)?;
                 Ok((
                     row.get(0)?,
                     IndexedFileMetadata {
                         parse_status: stored_parse_status(&status)?,
                         object_id: row.get(2)?,
                         object_type: row.get(3)?,
-                        revision: row.get(4)?,
+                        revision: (!hash.is_empty()).then_some(hash),
                     },
                 ))
             })
@@ -765,13 +802,14 @@ impl IndexStore {
              f.hash FROM files f LEFT JOIN objects o ON o.file_id=f.id";
         let read = |row: &rusqlite::Row<'_>| {
             let status: String = row.get(1)?;
+            let hash: String = row.get(4)?;
             Ok((
                 row.get::<_, String>(0)?,
                 IndexedFileMetadata {
                     parse_status: stored_parse_status(&status)?,
                     object_id: row.get(2)?,
                     object_type: row.get(3)?,
-                    revision: row.get(4)?,
+                    revision: (!hash.is_empty()).then_some(hash),
                 },
             ))
         };
@@ -938,6 +976,63 @@ impl IndexStore {
             .map_err(|error| CoreError::index(error, "recent_notes"))
     }
 
+    /// Path, modification time and bounded body excerpt of the `limit`
+    /// notes whose files changed last, newest first.
+    pub fn recent_note_summaries(&self, limit: usize) -> Result<Vec<RecentNoteSummary>> {
+        let mut statement = self
+            .connection
+            .prepare_cached(
+                "SELECT f.relative_path,f.mtime_ns,COALESCE(substr(fts.body,1,?2),'') \
+                 FROM files f LEFT JOIN objects o ON o.file_id=f.id \
+                 LEFT JOIN object_fts fts ON fts.rowid=f.id \
+                 WHERE f.kind='markdown' AND (o.object_type IS NULL OR o.object_type='note') \
+                 ORDER BY f.mtime_ns DESC,f.relative_path LIMIT ?1",
+            )
+            .map_err(|error| CoreError::index(error, "recent_note_summaries"))?;
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = statement
+            .query_map(params![limit, RECENT_NOTE_EXCERPT_CHARS], |row| {
+                Ok(RecentNoteSummary {
+                    relative_path: row.get(0)?,
+                    mtime_ns: row.get(1)?,
+                    body_excerpt: row.get(2)?,
+                })
+            })
+            .map_err(|error| CoreError::index(error, "recent_note_summaries"))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|error| CoreError::index(error, "recent_note_summaries"))
+    }
+
+    /// Path, index kind, modification time and bounded body excerpt of the
+    /// `limit` workspace files that changed last, newest first. Includes
+    /// ordinary non-Markdown files and Markdown notes, while leaving out
+    /// managed objects of other types such as tasks and chats.
+    pub fn recent_file_summaries(&self, limit: usize) -> Result<Vec<RecentFileSummary>> {
+        let mut statement = self
+            .connection
+            .prepare_cached(
+                "SELECT f.relative_path,f.kind,f.mtime_ns,COALESCE(substr(fts.body,1,?2),'') \
+                 FROM files f LEFT JOIN objects o ON o.file_id=f.id \
+                 LEFT JOIN object_fts fts ON fts.rowid=f.id \
+                 WHERE o.object_type IS NULL OR o.object_type='note' \
+                 ORDER BY f.mtime_ns DESC,f.relative_path LIMIT ?1",
+            )
+            .map_err(|error| CoreError::index(error, "recent_file_summaries"))?;
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = statement
+            .query_map(params![limit, RECENT_NOTE_EXCERPT_CHARS], |row| {
+                Ok(RecentFileSummary {
+                    relative_path: row.get(0)?,
+                    kind: row.get(1)?,
+                    mtime_ns: row.get(2)?,
+                    body_excerpt: row.get(3)?,
+                })
+            })
+            .map_err(|error| CoreError::index(error, "recent_file_summaries"))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|error| CoreError::index(error, "recent_file_summaries"))
+    }
+
     pub fn file_count(&self) -> Result<u64> {
         self.connection
             .query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0))
@@ -988,7 +1083,9 @@ impl IndexStore {
     pub fn markdown_paths(&self) -> Result<Vec<String>> {
         let mut statement = self
             .connection
-            .prepare_cached("SELECT relative_path FROM files ORDER BY relative_path")
+            .prepare_cached(
+                "SELECT relative_path FROM files WHERE kind='markdown' ORDER BY relative_path",
+            )
             .map_err(|error| CoreError::index(error, "links_read"))?;
         let rows = statement
             .query_map([], |row| row.get(0))
@@ -1358,6 +1455,24 @@ fn file_link_targets(parsed: &ParsedMarkdown) -> std::collections::BTreeSet<Stri
         targets.extend(property_links(value).into_iter().map(str::to_owned));
     }
     targets
+}
+
+fn upsert_other_file_tx(
+    tx: &rusqlite::Transaction<'_>,
+    relative_path: &str,
+    size: i64,
+    mtime_ns: i64,
+) -> Result<()> {
+    tx.prepare_cached(
+        "INSERT INTO files(relative_path,kind,size,mtime_ns,hash,parse_status,parse_error,indexed_at) \
+         VALUES(?1,'file',?2,?3,'','binary',NULL,?4) \
+         ON CONFLICT(relative_path) DO UPDATE SET \
+         kind='file',size=excluded.size,mtime_ns=excluded.mtime_ns,hash='',\
+         parse_status='binary',parse_error=NULL,indexed_at=excluded.indexed_at",
+    )
+    .and_then(|mut statement| statement.execute(params![relative_path, size, mtime_ns, crate::now_rfc3339()]))
+    .map_err(|error| CoreError::index(error, "index_upsert"))?;
+    Ok(())
 }
 
 fn upsert_markdown_tx(
@@ -1750,11 +1865,11 @@ mod tests {
             index.aliases().unwrap(),
             [("Plot".to_owned(), "Garden.md".to_owned())]
         );
-        // Version 3 had no aliases table and recorded no version 4.
+        // Version 3 had no aliases table and recorded no version 4 or 5.
         index
             .connection
             .execute_batch(
-                "DROP TABLE file_aliases; DELETE FROM schema_migrations WHERE version=4;",
+                "DROP TABLE file_aliases; DELETE FROM schema_migrations WHERE version>=4;",
             )
             .unwrap();
         drop(index);
@@ -1805,6 +1920,26 @@ mod tests {
         );
         assert!(recent.contains("files_recent"), "{recent}");
         assert!(!recent.contains("TEMP B-TREE"), "{recent}");
+        let summaries = query_plan(
+            &index,
+            "SELECT f.relative_path,f.mtime_ns,COALESCE(substr(fts.body,1,2048),'') \
+             FROM files f LEFT JOIN objects o ON o.file_id=f.id \
+             LEFT JOIN object_fts fts ON fts.rowid=f.id \
+             WHERE f.kind='markdown' AND (o.object_type IS NULL OR o.object_type='note') \
+             ORDER BY f.mtime_ns DESC,f.relative_path LIMIT 60",
+        );
+        assert!(summaries.contains("files_recent"), "{summaries}");
+        assert!(!summaries.contains("TEMP B-TREE"), "{summaries}");
+        let all_files = query_plan(
+            &index,
+            "SELECT f.relative_path,f.kind,f.mtime_ns,COALESCE(substr(fts.body,1,2048),'') \
+             FROM files f LEFT JOIN objects o ON o.file_id=f.id \
+             LEFT JOIN object_fts fts ON fts.rowid=f.id \
+             WHERE o.object_type IS NULL OR o.object_type='note' \
+             ORDER BY f.mtime_ns DESC,f.relative_path LIMIT 60",
+        );
+        assert!(all_files.contains("files_recent_all"), "{all_files}");
+        assert!(!all_files.contains("TEMP B-TREE"), "{all_files}");
     }
 
     #[test]

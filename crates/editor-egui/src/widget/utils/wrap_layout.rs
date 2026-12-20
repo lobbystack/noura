@@ -54,6 +54,7 @@ impl BufferExt for glyphon::Buffer {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FontFamily {
     Sans,
+    Serif,
     Mono,
     Icons,
 }
@@ -62,6 +63,7 @@ impl FontFamily {
     pub(crate) fn glyphon_cache_family(self) -> GlyphonFontFamily {
         match self {
             FontFamily::Sans => GlyphonFontFamily::SansSerif,
+            FontFamily::Serif => GlyphonFontFamily::Serif,
             FontFamily::Mono => GlyphonFontFamily::Monospace,
             // No icon fonts ship with the editor: icon spans shape with the
             // text fonts the embedding app supplies.
@@ -72,6 +74,7 @@ impl FontFamily {
     pub(crate) fn glyphon_family(self) -> glyphon::Family<'static> {
         match self {
             FontFamily::Sans => glyphon::Family::SansSerif,
+            FontFamily::Serif => glyphon::Family::Serif,
             FontFamily::Mono => glyphon::Family::Monospace,
             FontFamily::Icons => glyphon::Family::Monospace,
         }
@@ -1131,6 +1134,36 @@ fn shape_to_items(
         }
     }
 
+    // Keep short interactive override buttons (e.g. "Load image", "Retry image")
+    // unbroken so a button never splits across two wrapped lines.
+    let no_break_ranges: Vec<std::ops::Range<usize>> = {
+        let mut ranges = Vec::new();
+        let mut open_at: Option<usize> = None;
+        for (pos, ev) in &layout.events {
+            match ev {
+                FlowEvent::InteractionOpen(_, sense) if sense.senses_click() => {
+                    open_at = Some(*pos);
+                }
+                FlowEvent::InteractionClose => {
+                    if let Some(start) = open_at.take() {
+                        let span = start..*pos;
+                        if span.len() <= 24
+                            && layout
+                                .source_segments
+                                .iter()
+                                .any(|seg| !seg.one_to_one && seg.visible == span)
+                        {
+                            ranges.push(span);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        ranges
+    };
+    breaks.retain(|&pos| !no_break_ranges.iter().any(|r| r.start < pos && pos < r.end));
+
     let break_points: Vec<usize> = breaks.into_iter().collect();
     let stop = tab_stop_distance(row_height);
     let tab_set: std::collections::HashSet<usize> = layout.tab_positions.iter().copied().collect();
@@ -1268,6 +1301,9 @@ fn shape_to_items(
     Some(items)
 }
 
+/// Scale factor for inline and block monospace relative to surrounding body text.
+pub(crate) const MONO_SCALE: f32 = 0.9;
+
 /// Shape a single chunk of text with a single `Format` into a glyphon
 /// `Buffer`. Routes through `GlyphonCache` so repeat-shapes of the
 /// same (text, format, width) get a cache hit and skip rustybuzz /
@@ -1283,16 +1319,23 @@ fn shape_chunk(
     width: f32,
     ppi: f32,
 ) -> (std::sync::Arc<std::sync::RwLock<glyphon::Buffer>>, f32) {
-    let metric = row_height * ppi;
+    let font_size = if format.family == FontFamily::Mono {
+        row_height * MONO_SCALE
+    } else {
+        row_height
+    };
+    let font_metric = font_size * ppi;
+    let line_metric = row_height * ppi;
     let w = (width * ppi).max(1.0);
-    let key = shape_cache_key(text, format, metric, w);
+    let key = shape_cache_key(text, format, font_metric, line_metric, w);
 
     let buffer = {
         let format = format.clone();
         let fs = fs.clone();
         cache.lock().unwrap().get_or_shape(key, move || {
             let mut guard = fs.lock().unwrap();
-            let mut b = glyphon::Buffer::new(&mut guard, glyphon::Metrics::new(metric, metric));
+            let mut b =
+                glyphon::Buffer::new(&mut guard, glyphon::Metrics::new(font_metric, line_metric));
             b.set_size(Some(w), None);
             b.set_wrap(glyphon::Wrap::None);
             b.set_tab_width(4);
@@ -1301,7 +1344,11 @@ fn shape_chunk(
             // Emoji shape with the format's font like any other text; font
             // fallback finds a color emoji font when the embedding app
             // supplies one.
-            let tracking = crate::style::tracking(row_height);
+            let tracking = if format.family == FontFamily::Mono {
+                0.0
+            } else {
+                crate::style::tracking(row_height)
+            };
             if tracking == 0.0 {
                 b.set_text(text, &plain, glyphon::Shaping::Advanced, None);
             } else {
@@ -1352,15 +1399,21 @@ fn shape_chunk(
 
 /// Build the `GlyphonCache` key for a single-span shape. `width_bits ^ 1`
 /// matches the `Wrap::None` marker convention from `block::height_buffer`.
-fn shape_cache_key(text: &str, format: &Format, metric: f32, width_px: f32) -> GlyphonCacheKey {
+fn shape_cache_key(
+    text: &str,
+    format: &Format,
+    font_metric: f32,
+    line_metric: f32,
+    width_px: f32,
+) -> GlyphonCacheKey {
     GlyphonCacheKey::single(
         text,
         format.family.glyphon_cache_family(),
         format.bold,
         format.italic,
         Some(format.color.to_array()),
-        metric.to_bits(),
-        metric.to_bits(),
+        font_metric.to_bits(),
+        line_metric.to_bits(),
         width_px.to_bits() ^ 1,
     )
 }
@@ -1697,7 +1750,7 @@ fn format_to_attrs(format: &Format) -> glyphon::AttrsOwned {
         .color(color)
         .family(family)
         .weight(if format.bold {
-            glyphon::Weight::BOLD
+            glyphon::Weight::SEMIBOLD
         } else {
             glyphon::Weight::NORMAL
         })
@@ -2306,8 +2359,25 @@ impl MdRender {
                     egui::Pos2::new(chain_right, row_bottom + inline_pad),
                 );
                 if ui.clip_rect().intersects(bg_rect) {
-                    let rounding = egui::CornerRadius::same(2);
-                    ui.painter().rect_filled(bg_rect, rounding, bg);
+                    let hovered = self.interaction_base.is_some_and(|base| {
+                        row.fragments[chain_start..chain_end].iter().any(|frag| {
+                            frag.interaction.is_some_and(|(salt, sense)| {
+                                sense.senses_click()
+                                    && self
+                                        .interaction_responses
+                                        .get(&base.with(salt))
+                                        .is_some_and(|response| response.hovered())
+                            })
+                        })
+                    });
+                    let fill = if hovered {
+                        self.theme
+                            .wash_toward_neutral_fg(bg, crate::palette::Theme::HOVER_WASH)
+                    } else {
+                        bg
+                    };
+                    let rounding = egui::CornerRadius::same(4);
+                    ui.painter().rect_filled(bg_rect, rounding, fill);
                     if border != egui::Color32::TRANSPARENT {
                         ui.painter().rect_stroke(
                             bg_rect,
@@ -2364,7 +2434,7 @@ impl MdRender {
                             embed_ui,
                             url,
                             screen_rect,
-                            egui::CornerRadius::same(2),
+                            egui::CornerRadius::same(8),
                         ),
                         EmbedKind::Missing => crate::widget::inline::image::paint_missing_image(
                             embed_ui.painter(),
@@ -2400,15 +2470,12 @@ impl MdRender {
                             .unwrap_or(self.buffer.current.selection);
                         let sr = frag.source_range;
                         if !sel.is_empty() && sel.contains_range(&sr, true, true) {
-                            let theme = self.theme;
-                            let accent = theme.bg().get_color(theme.prefs().primary);
-                            let tint = egui::Color32::from_rgba_unmultiplied(
-                                accent.r(),
-                                accent.g(),
-                                accent.b(),
-                                90,
+                            let tint = self.theme.accent().gamma_multiply(0.35);
+                            ui.painter().rect_filled(
+                                screen_rect,
+                                egui::CornerRadius::same(8),
+                                tint,
                             );
-                            ui.painter().rect_filled(screen_rect, 2.0, tint);
                         }
                     }
                 }
@@ -2438,7 +2505,7 @@ impl MdRender {
                         self.deco_lines.push(DecoLine {
                             x,
                             y: baseline_top + row_height * 1.05,
-                            color: self.theme.fg().red,
+                            color: self.theme.danger(),
                             wavy: true,
                         });
                     }
@@ -2700,6 +2767,7 @@ impl MdRender {
         let mut per_parent_rects: std::collections::HashMap<egui::Id, Vec<Rect>> =
             std::collections::HashMap::new();
         let parent_base = ui.scope_id();
+        self.interaction_base = Some(parent_base);
         for (i, f) in self.fragments.iter().enumerate() {
             let Some((salt, sense)) = f.interaction else {
                 continue;

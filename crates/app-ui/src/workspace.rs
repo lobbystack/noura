@@ -1,15 +1,16 @@
 //! The workspace screen: the title bar row across the window, the rail
 //! and the sidebar under it, and the document area.
 
-use app_core::{FILES_PAGE, Platform, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, TabContent, TabPlace};
+use std::time::Instant;
+
+use app_core::{
+    CommandSource, CreateIcon, FILES_PAGE, Platform, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH,
+    TabContent, TabPlace, command_id,
+};
 use egui::{
-    CentralPanel, Color32, CornerRadius, Frame, Id, IdSalt, Margin, Panel, Pos2, Rect, RichText,
-    ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo,
-    accesskit::Role,
-    containers::panel::PanelState,
-    pos2,
-    text::{LayoutJob, TextFormat, TextWrapping},
-    vec2,
+    CentralPanel, CornerRadius, Frame, Id, IdSalt, Margin, Panel, Rect, RichText, ScrollArea,
+    Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, accesskit::Role,
+    containers::panel::PanelState, pos2, vec2,
 };
 
 use crate::{
@@ -20,19 +21,13 @@ use crate::{
     rail,
     tab_bar::{self},
     theme::{
-        HAIRLINE, ICON, Palette, RAIL_WIDTH, SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_16,
-        SPACE_24, TITLE_BAR_HEIGHT, TITLE_BUTTON, TITLE_SIZE, Weight, centered, font, margin,
-        radius,
+        HAIRLINE, ICON, ICON_SMALL, Palette, RAIL_ITEM, RAIL_WIDTH, ROW_HEIGHT, SIDEBAR_SIZE,
+        SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SUPPORTING_SIZE,
+        TITLE_BAR_HEIGHT, TITLE_BUTTON, TITLE_SIZE, Weight, centered, control_radius,
+        control_sm_radius, font, margin, margin_xy,
     },
     tree,
 };
-
-/// The widest the workspace switcher grows with the sidebar hidden.
-const SWITCHER_MAX_WIDTH: f32 = 200.0;
-/// The up-and-down chevron at the switcher's end.
-const CHEVRON: f32 = 12.0;
-/// The switcher's name.
-const SWITCHER_NAME_SIZE: f32 = 14.0;
 
 /// How far in from the window's start and end edges the window's own
 /// buttons reach, with the space after them, when the window draws them.
@@ -70,52 +65,59 @@ pub(crate) fn row_start(platform: Platform, zoom: f32, fullscreen: bool, start_r
 /// Where the title bar row puts its controls, from the window's left edge.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct RowPlaces {
-    pub switcher: Rect,
     pub toggle: Rect,
+    pub new_button: Rect,
     /// Where the tabs start.
     pub tabs: f32,
 }
 
-/// Place the switcher, the sidebar toggle and the tabs in `row`. With the
-/// sidebar shown, `zone_end` is where the sidebar ends: the switcher fills
-/// the zone up to the toggle, which sits at the zone's end. With it
-/// hidden, the toggle comes first and the switcher takes `natural` width.
-pub(crate) fn row_places(row: Rect, start: f32, zone_end: Option<f32>, natural: f32) -> RowPlaces {
-    let at = |left: f32, width: f32| {
-        Rect::from_min_size(
-            pos2(left, row.top() + centered(TITLE_BAR_HEIGHT, TITLE_BUTTON)),
-            vec2(width, TITLE_BUTTON),
-        )
-    };
-    match zone_end {
-        Some(end) => {
-            let toggle = at(end - SPACE_8 - TITLE_BUTTON, TITLE_BUTTON);
-            let switcher_end = (toggle.left() - SPACE_4).max(start);
-            RowPlaces {
-                switcher: at(start, switcher_end - start),
-                toggle,
-                tabs: end + SPACE_8,
-            }
-        }
+/// Place the sidebar toggle, the universal New button, and the tabs in `row`.
+/// The toggle stays anchored at `start`. With the sidebar shown, `zone_end` is
+/// where the sidebar ends, New sits right-aligned at `zone_end - SPACE_4 - TITLE_BUTTON`
+/// so its centered 16 px icon edge aligns flush with the Search bar at `zone_end - SPACE_12`,
+/// and tabs start `SPACE_8` after `zone_end`; with the sidebar hidden, New sits
+/// `SPACE_4` after the toggle and tabs start `SPACE_8` after New.
+pub(crate) fn row_places(row: Rect, start: f32, zone_end: Option<f32>) -> RowPlaces {
+    let top = row.top() + centered(TITLE_BAR_HEIGHT, TITLE_BUTTON);
+    let toggle = Rect::from_min_size(pos2(start, top), vec2(TITLE_BUTTON, TITLE_BUTTON));
+    let (new_left, tabs) = match zone_end {
+        Some(end) => (
+            (end - SPACE_4 - TITLE_BUTTON).max(toggle.right() + SPACE_4),
+            end + SPACE_8,
+        ),
         None => {
-            let toggle = at(start, TITLE_BUTTON);
-            let switcher = at(toggle.right() + SPACE_4, natural);
-            RowPlaces {
-                switcher,
-                toggle,
-                tabs: switcher.right() + SPACE_8,
-            }
+            let left = toggle.right() + SPACE_4;
+            (left, left + TITLE_BUTTON + SPACE_8)
         }
+    };
+    let new_button = Rect::from_min_size(pos2(new_left, top), vec2(TITLE_BUTTON, TITLE_BUTTON));
+    RowPlaces {
+        toggle,
+        new_button,
+        tabs,
     }
 }
+
+/// Minimum width reserved for the center pane when sizing side panels.
+pub(crate) const MIN_CENTER_WIDTH: f32 = 360.0;
 
 pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
     let (_, end_reach) = controls_reach(state);
+    // Snapshot before drawing the side panel so clicking Hide side panel inside
+    // `side_panel::show` does not draw a 1-frame Show side panel button in the
+    // shrunk title bar during the same frame.
+    let side_panel_shown = state.app.layout().side_panel_shown;
+    let left_width = RAIL_WIDTH
+        + if state.app.layout().sidebar_shown {
+            sidebar_width(state, ui)
+        } else {
+            0.0
+        };
     // The side panel keeps the window's whole height, and its own bar
     // carries the title bar row on to the window's end.
-    if state.app.layout().side_panel_shown {
-        crate::side_panel::show(state, ui, end_reach);
+    if side_panel_shown {
+        crate::side_panel::show(state, ui, end_reach, left_width);
     }
     let row = title_bar(state, ui);
     Panel::left("rail")
@@ -133,14 +135,14 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
                 rect.y_range(),
                 Stroke::new(HAIRLINE, palette.sidebar_border),
             );
-            rail::show(ui, &mut state.app);
+            rail::show(ui, state);
         });
     if state.app.layout().sidebar_shown {
         sidebar(state, ui);
     }
     // The tabs come after the sidebar, so the Tab key reaches them from
     // the file tree.
-    title_bar_end(state, ui, row);
+    title_bar_end(state, ui, row, side_panel_shown);
     // A page — or the Inbox empty state when no tab is open — scrolls edge
     // to edge, so its header's line runs the page's whole width; its contents
     // keep the 24 px margin inside.
@@ -183,9 +185,8 @@ struct Row {
 }
 
 /// The title bar row across the window, first pass: the window's buttons
-/// at the start, the workspace switcher and the sidebar toggle at the
-/// sidebar's end. Its empty parts move the window. [`title_bar_end`]
-/// draws the rest.
+/// at the start and the sidebar toggle right after them. Its empty parts
+/// move the window. [`title_bar_end`] draws the rest.
 fn title_bar(state: &mut NouraUi, ui: &mut Ui) -> Row {
     let palette = Palette::of(ui.ctx());
     let sidebar_shown = state.app.layout().sidebar_shown;
@@ -205,24 +206,26 @@ fn title_bar(state: &mut NouraUi, ui: &mut Ui) -> Row {
         .show(ui, |ui| {
             ui.set_panel_bounds();
             let row = ui.max_rect();
-            common::title_bar_area(ui, row, "title-bar");
+            let drag_rect = if state.window_controls.is_some() {
+                let band = crate::window_controls::RESIZE_BAND;
+                Rect::from_min_max(
+                    pos2(row.left() + band, row.top() + band),
+                    pos2(row.right() - band, row.bottom()),
+                )
+            } else {
+                row
+            };
+            common::title_bar_area(ui, drag_rect, "title-bar");
             if let Some(controls) = state.window_controls.clone() {
-                crate::window_controls::show_start(ui, &controls);
+                crate::window_controls::show_start(ui, state.window, &controls);
             }
-            let natural = switcher_width(state, ui);
             let places = row_places(
                 row,
                 row.left() + start,
                 zone_end.map(|end| row.left() + end),
-                natural,
             );
-            if sidebar_shown {
-                switcher(state, ui, places.switcher);
-                sidebar_toggle_button(ui, &mut state.app, places.toggle);
-            } else {
-                sidebar_toggle_button(ui, &mut state.app, places.toggle);
-                switcher(state, ui, places.switcher);
-            }
+            sidebar_toggle_button(ui, &mut state.app, places.toggle);
+            new_button(ui, &mut state.app, places.new_button);
             Row {
                 rect: row,
                 tabs: places.tabs,
@@ -233,8 +236,7 @@ fn title_bar(state: &mut NouraUi, ui: &mut Ui) -> Row {
 
 /// The title bar row's second pass: the tabs, then the side panel toggle
 /// and the window's buttons at the row's end, and the row's hairline.
-fn title_bar_end(state: &mut NouraUi, ui: &mut Ui, row: Row) {
-    let side_panel_shown = state.app.layout().side_panel_shown;
+fn title_bar_end(state: &mut NouraUi, ui: &mut Ui, row: Row, side_panel_shown: bool) {
     let (_, end_reach) = controls_reach(state);
     let window = ui.ctx().viewport_rect();
     let Row { rect: row, tabs } = row;
@@ -278,7 +280,7 @@ fn title_bar_end(state: &mut NouraUi, ui: &mut Ui, row: Row) {
         crate::side_panel::toggle_button(&mut toggle_ui, &mut state.app);
     }
     if let Some(controls) = state.window_controls.clone() {
-        crate::window_controls::show_end(ui, &controls);
+        crate::window_controls::show_end(ui, state.window, &controls);
     }
     tab_bar::hairline(ui, row, active);
 }
@@ -318,32 +320,142 @@ fn trash_dialog(state: &mut NouraUi, ui: &mut Ui) {
     }
 }
 
-/// The resizable sidebar under the title bar row: a plugin page's own
-/// section, then the Files section.
+/// The resizable sidebar under the title bar row: the Search bar, a
+/// plugin page's own section, then the Files section.
 fn sidebar(state: &mut NouraUi, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
     let width = state.app.layout().sidebar_width;
+    let max_width =
+        (ui.available_width() - MIN_CENTER_WIDTH).clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
     let panel = Panel::left(SIDEBAR_ID)
         .resizable(true)
-        .default_size(width)
-        .size_range(SIDEBAR_MIN_WIDTH..=SIDEBAR_MAX_WIDTH)
+        .default_size(width.min(max_width))
+        .size_range(SIDEBAR_MIN_WIDTH..=max_width)
+        // Draw the divider inside the sidebar's filled frame rather than in
+        // egui's outer margin, where a translucent border would sit over the
+        // viewport clear color.
+        .show_separator_line(false)
         .frame(Frame::new().fill(palette.sidebar))
         .show(ui, |ui| {
             ui.set_panel_bounds();
+            let rect = ui.max_rect();
             Frame::new()
-                .inner_margin(margin(crate::theme::spacing(ui.ctx()).inset_row))
+                .inner_margin(margin_xy(SPACE_12, SPACE_8))
                 .show(ui, |ui| {
+                    sidebar_search_bar(ui, &mut state.app);
                     let files = state.app.sidebar_shows_files(&state.plugin_frame);
                     plugin_section(state, ui, files);
                     if files {
                         tree::show(ui, &mut state.app, &mut state.tree);
                     }
                 });
+            ui.painter().vline(
+                rect.right() - HAIRLINE / 2.0,
+                rect.y_range(),
+                Stroke::new(HAIRLINE, palette.sidebar_border),
+            );
         });
     // Save the width once a resize ends.
     let shown = panel.response.rect.width().round();
     if shown != width && !ui.input(|input| input.pointer.any_down()) {
         state.app.set_sidebar_width(shown);
+    }
+}
+
+/// The full-width search bar at the top of the sidebar, which opens the
+/// command palette.
+fn sidebar_search_bar(ui: &mut Ui, app: &mut app_core::App) {
+    let shortcut = app
+        .shortcut_of(command_id::COMMAND_PALETTE)
+        .map(|shortcut| crate::keys::shortcut_text(&shortcut, app.platform()));
+    let prev_y = ui.spacing().item_spacing.y;
+    ui.spacing_mut().item_spacing.y = SPACE_0;
+    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), ROW_HEIGHT));
+    ui.add_space(SPACE_8);
+    ui.spacing_mut().item_spacing.y = prev_y;
+
+    let response = ui.interact(rect, Id::unique("sidebar-search"), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Search"));
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_has_popup(egui::accesskit::HasPopup::Dialog);
+        if let Some(shortcut) = &shortcut {
+            node.set_keyboard_shortcut(shortcut.clone());
+        }
+    });
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let palette = Palette::of(ui.ctx());
+        let roles = crate::theme::spacing(ui.ctx());
+        let corner = control_sm_radius();
+        let fill = if response.is_pointer_button_down_on() {
+            common::mix(palette.control_hover, palette.foreground, 0.05)
+        } else if response.hovered() {
+            palette.control_hover
+        } else {
+            palette.control
+        };
+        painter.rect(
+            rect,
+            corner,
+            fill,
+            Stroke::new(HAIRLINE, palette.border),
+            StrokeKind::Inside,
+        );
+        if response.has_focus() && common::focus_visible(ui.ctx()) {
+            common::focus_ring(painter, rect, corner, &palette);
+        }
+        let icon_rect = Rect::from_min_size(
+            pos2(
+                rect.left() + roles.inset_row,
+                rect.center().y - ICON_SMALL / 2.0,
+            ),
+            vec2(ICON_SMALL, ICON_SMALL),
+        );
+        crate::icons::paint(
+            painter,
+            crate::icons::SEARCH,
+            icon_rect,
+            palette.muted_foreground,
+            false,
+        );
+        let label_left = icon_rect.right() + roles.gap_icon;
+        let label = painter.layout_no_wrap(
+            "Search".to_owned(),
+            font(ui.ctx(), SIDEBAR_SIZE, Weight::Regular),
+            palette.muted_foreground,
+        );
+        let label_right = label_left + label.size().x;
+        let clipped = painter.with_clip_rect(rect);
+        clipped.galley(
+            pos2(label_left, rect.center().y - label.size().y / 2.0),
+            label,
+            palette.muted_foreground,
+        );
+        if let Some(shortcut_str) = &shortcut {
+            let shortcut_galley = painter.layout_no_wrap(
+                shortcut_str.clone(),
+                font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular),
+                palette.muted_foreground,
+            );
+            let shortcut_left = rect.right() - roles.inset_row - shortcut_galley.size().x;
+            if shortcut_left >= label_right + roles.gap_inline {
+                clipped.galley(
+                    pos2(
+                        shortcut_left,
+                        rect.center().y - shortcut_galley.size().y / 2.0,
+                    ),
+                    shortcut_galley,
+                    palette.muted_foreground,
+                );
+            }
+        }
+    }
+    if response.clicked() {
+        app.run_command(
+            command_id::COMMAND_PALETTE,
+            CommandSource::Button,
+            Instant::now(),
+        );
     }
 }
 
@@ -355,13 +467,22 @@ fn sidebar_toggle_button(ui: &mut Ui, app: &mut app_core::App, rect: Rect) {
     let response = ui.interact(rect, Id::unique("sidebar-toggle"), Sense::click_and_drag());
     let label = if open { "Hide sidebar" } else { "Show sidebar" };
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
-    if response.hovered() {
-        ui.painter().rect_filled(rect, radius(0.8), palette.accent);
+    let visual = rect.shrink(SPACE_4);
+    let corner = control_sm_radius();
+    let pressed = response.is_pointer_button_down_on();
+    if pressed {
+        ui.painter().rect_filled(
+            visual,
+            corner,
+            common::mix(palette.accent, palette.foreground, 0.05),
+        );
+    } else if response.hovered() {
+        ui.painter().rect_filled(visual, corner, palette.accent);
     }
     if response.has_focus() && common::focus_visible(ui.ctx()) {
-        common::focus_ring(ui.painter(), rect, radius(0.8), &palette);
+        common::focus_ring(ui.painter(), visual, corner, &palette);
     }
-    let color = if response.hovered() {
+    let color = if response.hovered() || pressed {
         palette.foreground
     } else {
         palette.muted_foreground
@@ -369,6 +490,98 @@ fn sidebar_toggle_button(ui: &mut Ui, app: &mut app_core::App, rect: Rect) {
     paint_sidebar_icon(ui.painter(), rect.center(), color, open);
     if response.on_hover_text(label).clicked() {
         app.toggle_sidebar();
+    }
+}
+
+pub(crate) fn create_action_icon(icon: CreateIcon) -> crate::icons::Icon {
+    match icon {
+        CreateIcon::Note => crate::icons::NOTE,
+        CreateIcon::Task => crate::icons::TASKS,
+        CreateIcon::Project => crate::icons::FOLDER,
+        CreateIcon::Event => crate::icons::CALENDAR,
+        CreateIcon::Orb => crate::icons::AI,
+        CreateIcon::Chat => crate::icons::CHAT,
+        CreateIcon::Transcription => crate::icons::MICROPHONE,
+        CreateIcon::Other => crate::icons::PLUS,
+    }
+}
+
+/// The universal New button in `rect`, opening a menu of workspace creation
+/// actions (Note plus every enabled plugin's `new-*` command).
+fn new_button(ui: &mut Ui, app: &mut app_core::App, rect: Rect) {
+    let palette = Palette::of(ui.ctx());
+    // A drag that starts on the button doesn't move the window.
+    let response = ui.interact(rect, Id::unique("sidebar-new"), Sense::click_and_drag());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "New"));
+    let menu_id = egui::Popup::default_response_id(&response);
+    let menu_open = egui::Popup::is_id_open(ui.ctx(), menu_id);
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_has_popup(egui::accesskit::HasPopup::Menu);
+        node.set_expanded(menu_open);
+    });
+    let visual = rect.shrink(SPACE_4);
+    let corner = control_sm_radius();
+    let pressed = response.is_pointer_button_down_on();
+    if pressed {
+        ui.painter().rect_filled(
+            visual,
+            corner,
+            common::mix(palette.accent, palette.foreground, 0.05),
+        );
+    } else if response.hovered() || menu_open {
+        ui.painter().rect_filled(visual, corner, palette.accent);
+    }
+    if response.has_focus() && common::focus_visible(ui.ctx()) {
+        common::focus_ring(ui.painter(), visual, corner, &palette);
+    }
+    let color = if response.hovered() || pressed || menu_open {
+        palette.foreground
+    } else {
+        palette.muted_foreground
+    };
+    crate::icons::paint(
+        ui.painter(),
+        crate::icons::NEW_NOTE,
+        Rect::from_center_size(rect.center(), vec2(ICON_SMALL, ICON_SMALL)),
+        color,
+        false,
+    );
+    let trigger = response.on_hover_text("New");
+    let actions = app.create_actions();
+    let mut chosen: Option<String> = None;
+    egui::Popup::menu(&trigger)
+        .width(196.0)
+        .frame(common::menu_frame(ui.ctx()))
+        .align(egui::RectAlign::BOTTOM_START)
+        .align_alternatives(&[egui::RectAlign::BOTTOM_START, egui::RectAlign::BOTTOM_END])
+        .gap(SPACE_4)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_width(188.0);
+            ui.spacing_mut().item_spacing.y = SPACE_0;
+            let builder = UiBuilder::new()
+                .accessibility_role(Role::Menu)
+                .accessibility_label("New");
+            ui.bounded_scope(builder, |ui| {
+                for action in &actions {
+                    if common::menu_item(
+                        ui,
+                        Some(create_action_icon(action.icon)),
+                        &action.label,
+                        None,
+                        false,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        chosen = Some(action.command_id.clone());
+                        ui.close();
+                    }
+                }
+            });
+        });
+    if let Some(command_id) = chosen {
+        app.run_command(&command_id, CommandSource::Menu, Instant::now());
     }
 }
 
@@ -448,58 +661,10 @@ fn plugin_section(state: &mut NouraUi, ui: &mut Ui, files: bool) {
     }
 }
 
-/// The workspace's name on one line in the switcher's font, truncated
-/// with an ellipsis to `width` when one is given.
-fn switcher_name(
-    ui: &Ui,
-    name: &str,
-    color: Color32,
-    width: Option<f32>,
-) -> std::sync::Arc<egui::Galley> {
-    let mut job = LayoutJob::single_section(
-        name.to_owned(),
-        TextFormat::simple(font(ui.ctx(), SWITCHER_NAME_SIZE, Weight::Medium), color),
-    );
-    if let Some(width) = width {
-        job.wrap = TextWrapping::truncate_at_width(width.max(0.0));
-    }
-    ui.fonts_mut(|fonts| fonts.layout_job(job))
-}
-
-/// How wide the switcher is with the sidebar hidden: its square, its name
-/// and its chevron, up to [`SWITCHER_MAX_WIDTH`].
-fn switcher_width(state: &NouraUi, ui: &Ui) -> f32 {
-    let Some(workspace) = state.app.workspace() else {
-        return 0.0;
-    };
-    let roles = crate::theme::spacing(ui.ctx());
-    let name = switcher_name(ui, &workspace.name(), Color32::WHITE, None);
-    let width = SPACE_6 // half-step: centers the square on the rail's icons
-        + ICON
-        + roles.gap_icon
-        + name.size().x
-        + SPACE_16
-        + CHEVRON
-        + SPACE_8;
-    width.min(SWITCHER_MAX_WIDTH)
-}
-
-/// Paint the up-and-down chevron centered on `center`.
-fn paint_chevron(painter: &egui::Painter, center: Pos2, color: Color32) {
-    let stroke = Stroke::new(1.3, color);
-    let (half, rise, apart) = (3.0, 2.5, 1.5);
-    for direction in [-1.0, 1.0] {
-        let tip = center + vec2(0.0, direction * (apart + rise));
-        let base = center.y + direction * apart;
-        painter.line_segment([pos2(center.x - half, base), tip], stroke);
-        painter.line_segment([tip, pos2(center.x + half, base)], stroke);
-    }
-}
-
-/// The workspace switcher in `rect`: the workspace's square, its name and
-/// an up-and-down chevron at the end. It opens a menu of recent
-/// workspaces and workspace actions under it.
-fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
+/// The workspace switcher at the foot of the rail: the workspace's mark
+/// centered in a square button. It opens a menu of recent workspaces and
+/// workspace actions beside the rail.
+pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
     let Some(workspace) = state.app.workspace() else {
         return;
     };
@@ -511,12 +676,11 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
     let mut open = None;
     let mut remove = None;
     let mut pick = false;
-    let mut create = false;
     let label = format!("Workspace: {name}");
     let palette = Palette::of(ui.ctx());
     let roles = crate::theme::spacing(ui.ctx());
 
-    // A drag that starts on the switcher doesn't move the window.
+    let rect = ui.allocate_space(vec2(RAIL_ITEM, RAIL_ITEM)).1;
     let trigger = ui.interact(
         rect,
         Id::unique("workspace-switcher"),
@@ -533,39 +697,30 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
     let mut options_for = state.switcher_options.take();
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if trigger.hovered() || menu_open {
-            painter.rect_filled(rect, radius(1.0), palette.sidebar_accent);
+        let corner = control_radius();
+        let pressed = trigger.is_pointer_button_down_on();
+        if pressed {
+            painter.rect_filled(
+                rect,
+                corner,
+                common::mix(palette.sidebar_accent, palette.foreground, 0.06),
+            );
+        } else if trigger.hovered() || menu_open {
+            painter.rect_filled(rect, corner, palette.sidebar_accent);
         }
         if trigger.has_focus() && common::focus_visible(ui.ctx()) {
-            common::focus_ring(painter, rect, radius(1.0), &palette);
+            common::focus_ring(painter, rect, corner, &palette);
         }
-        // The square sits as far in from the switcher's start as from its
-        // top and bottom.
-        let inset = centered(rect.height(), ICON);
-        let square = Rect::from_min_size(
-            pos2(rect.left() + inset, rect.top() + inset),
-            vec2(ICON, ICON),
-        );
+        let square = Rect::from_center_size(rect.center(), vec2(ICON, ICON));
         common::paint_mark(painter, square, &mark);
-        let chevron = Rect::from_center_size(
-            pos2(rect.right() - SPACE_8 - CHEVRON / 2.0, rect.center().y),
-            vec2(CHEVRON, CHEVRON),
-        );
-        paint_chevron(painter, chevron.center(), palette.muted_foreground);
-        let name_left = square.right() + roles.gap_icon;
-        let room = chevron.left() - SPACE_8 - name_left;
-        let galley = switcher_name(ui, &name, palette.foreground, Some(room));
-        let at = pos2(name_left, rect.center().y - galley.size().y / 2.0);
-        ui.painter()
-            .with_clip_rect(rect)
-            .galley(at, galley, palette.foreground);
     }
     let trigger = trigger.on_hover_text(&name);
 
     egui::Popup::menu(&trigger)
         .width(320.0)
         .frame(common::menu_frame(ui.ctx()))
-        .align(egui::RectAlign::BOTTOM_START)
+        .align(egui::RectAlign::RIGHT_END)
+        .align_alternatives(&[egui::RectAlign::RIGHT_END, egui::RectAlign::TOP_START])
         .gap(roles.inset_popover)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
@@ -678,19 +833,6 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
                 pick = true;
                 ui.close();
             }
-            if common::menu_item(
-                ui,
-                Some(crate::icons::FOLDER_PLUS),
-                "New workspace\u{2026}",
-                None,
-                false,
-                !busy,
-            )
-            .clicked()
-            {
-                create = true;
-                ui.close();
-            }
             if remove.is_some() {
                 ui.close();
             }
@@ -704,9 +846,6 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
     }
     if pick {
         state.pick_and_open();
-    }
-    if create {
-        state.pick_and_create();
     }
 }
 
@@ -727,7 +866,9 @@ fn page_content(state: &mut NouraUi, ui: &mut Ui, content: &TabContent, is_inbox
             )));
             muted(ui, &file.relative_path);
         }
-        TabContent::Page { .. } if is_inbox => inbox::show(ui, &mut state.app, pass),
+        TabContent::Page { .. } if is_inbox => {
+            inbox::show(ui, &mut state.app, &mut state.gallery, pass)
+        }
         TabContent::Page { title, page_id } => {
             if let Some(run) = crate::browser_pane::run_of_page(page_id) {
                 crate::browser_pane::larger(ui, &mut state.app, run);
@@ -772,13 +913,17 @@ fn content(state: &mut NouraUi, ui: &mut Ui) {
                 window: state.window,
                 frame: &frame,
             };
+            let inbox_margin = Margin {
+                top: crate::theme::SPACE_12 as i8,
+                ..margin(SPACE_24)
+            };
             ScrollArea::vertical()
                 .id_salt("empty-inbox")
                 .auto_shrink(false)
                 .show(ui, |ui| {
-                    Frame::new()
-                        .inner_margin(margin(SPACE_24))
-                        .show(ui, |ui| inbox::show(ui, &mut state.app, pass));
+                    Frame::new().inner_margin(inbox_margin).show(ui, |ui| {
+                        inbox::show(ui, &mut state.app, &mut state.gallery, pass)
+                    });
                 });
             return;
         };
@@ -813,6 +958,33 @@ pub(crate) fn render_tab_content(
         content,
         TabContent::Page { page_id, .. } if page_id == FILES_PAGE
     );
+    let fills = matches!(
+        content,
+        TabContent::Page { page_id, .. }
+            if state.app.is_plugin_page(page_id)
+                && crate::plugin_view::fills_viewport(&state.plugin_frame, page_id)
+    );
+    if fills {
+        *shown_slot = Some(id);
+        let top = match content {
+            TabContent::Page { page_id, .. }
+                if crate::plugin_view::has_page_heading(&state.plugin_frame, page_id) =>
+            {
+                crate::theme::SPACE_12 as i8
+            }
+            _ => SPACE_24 as i8,
+        };
+        let margin = Margin {
+            top,
+            left: SPACE_24 as i8,
+            right: SPACE_24 as i8,
+            bottom: 0,
+        };
+        Frame::new()
+            .inner_margin(margin)
+            .show(ui, |ui| page_content(state, ui, content, false));
+        return;
+    }
     // The Inbox's text wraps to the window, so it scrolls only down.
     let scroll = if is_inbox {
         ScrollArea::vertical()
@@ -829,12 +1001,13 @@ pub(crate) fn render_tab_content(
         *shown_slot = Some(id);
         scroll = scroll.scroll_offset(vec2(place.scroll[0], place.scroll[1]));
     }
-    // A plugin page's header sits in the top 56 px, as the legacy page
-    // header did; the Files/Inbox overview and other pages keep 24 px all round.
+    // Pages with a page header (Files, Tasks, Calendar, etc.) sit in the top
+    // 56 px; other pages keep 24 px all round.
     let margin = match content {
         TabContent::Page { page_id, .. }
-            if state.app.is_plugin_page(page_id)
-                && crate::plugin_view::has_page_heading(&state.plugin_frame, page_id) =>
+            if is_inbox
+                || (state.app.is_plugin_page(page_id)
+                    && crate::plugin_view::has_page_heading(&state.plugin_frame, page_id)) =>
         {
             Margin {
                 top: crate::theme::SPACE_12 as i8,
@@ -858,5 +1031,30 @@ pub(crate) fn render_tab_content(
                 view: place.view.clone(),
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn row_places_pins_new_button_inside_sidebar_when_shown() {
+        let row = Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, TITLE_BAR_HEIGHT));
+        let places = row_places(row, 8.0, Some(272.0));
+        assert_eq!(places.toggle.left(), 8.0);
+        assert_eq!(places.toggle.size(), vec2(TITLE_BUTTON, TITLE_BUTTON));
+        assert_eq!(places.new_button.right(), 272.0 - SPACE_4);
+        assert_eq!(places.new_button.size(), vec2(TITLE_BUTTON, TITLE_BUTTON));
+        assert_eq!(places.tabs, 272.0 + SPACE_8);
+    }
+
+    #[test]
+    fn row_places_shifts_tabs_after_new_button_when_sidebar_hidden() {
+        let row = Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, TITLE_BAR_HEIGHT));
+        let places = row_places(row, 76.0, None);
+        assert_eq!(places.toggle.left(), 76.0);
+        assert_eq!(places.new_button.left(), places.toggle.right() + SPACE_4);
+        assert_eq!(places.tabs, places.new_button.right() + SPACE_8);
     }
 }

@@ -1,19 +1,139 @@
-//! The Inbox: one place to start the day. It greets you, lists workspace
-//! problems you can fix yourself, holds the sections enabled plugins add,
-//! and shows the notes you changed last.
+//! The Files home page view state: Waiting for you, Needs attention,
+//! and recent notes grouped chronologically.
 
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
+use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use plugin_host::View;
 #[cfg(feature = "test-hooks")]
 use plugin_host::{Node, NodeKind};
 
 use crate::{EntryKind, Page, Platform, Problem, files::shown_name, plugins::PluginSection};
 
-/// How many notes Recent lists.
+/// How many notes Search's empty state and [`Inbox::recent`] list.
 pub const RECENT_NOTES: usize = 5;
 
-/// What the Inbox page shows.
+/// How many recent notes the Files home gallery lists.
+pub const GALLERY_NOTES: usize = 60;
+
+const PREVIEW_MAX_CHARS: usize = 240;
+const PREVIEW_MAX_LINES: usize = 6;
+
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+/// Kind of workspace file shown in the Files gallery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FileKind {
+    Markdown,
+    Pdf,
+    Document,
+    Presentation,
+    Spreadsheet,
+    Image,
+    Other,
+}
+
+impl FileKind {
+    /// Classify a workspace file from its index kind and workspace-relative
+    /// path.
+    pub fn of(index_kind: &str, relative_path: &str) -> Self {
+        if index_kind == "markdown" || crate::files::is_markdown(relative_path) {
+            return Self::Markdown;
+        }
+        Self::from_path(relative_path)
+    }
+
+    /// Classify a workspace file from its file extension alone.
+    pub fn from_path(relative_path: &str) -> Self {
+        if crate::files::is_markdown(relative_path) {
+            return Self::Markdown;
+        }
+        let name = relative_path.rsplit('/').next().unwrap_or(relative_path);
+        match extension_without_dot(name)
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Some("pdf") => Self::Pdf,
+            Some("docx" | "doc" | "odt" | "rtf") => Self::Document,
+            Some("pptx" | "ppt" | "odp" | "key") => Self::Presentation,
+            Some("xlsx" | "xls" | "ods" | "csv") => Self::Spreadsheet,
+            Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico") => Self::Image,
+            _ => Self::Other,
+        }
+    }
+}
+
+fn extension_without_dot(file_name: &str) -> Option<&str> {
+    let (stem, ext) = file_name.rsplit_once('.')?;
+    (!stem.is_empty() && !ext.is_empty()).then_some(ext)
+}
+
+fn lowercase_extension(file_name: &str) -> Option<String> {
+    extension_without_dot(file_name).map(|ext| format!(".{}", ext.to_ascii_lowercase()))
+}
+
+/// Cached metadata for one recent file in a workspace snapshot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RecentEntry {
+    pub(crate) relative_path: String,
+    pub(crate) mtime_ns: i64,
+    pub(crate) preview: String,
+    pub(crate) file_kind: FileKind,
+}
+
+impl RecentEntry {
+    pub(crate) fn from_note_summary(summary: local_core::RecentNoteSummary) -> Self {
+        let name = summary
+            .relative_path
+            .rsplit('/')
+            .next()
+            .unwrap_or(&summary.relative_path);
+        let title = shown_name(name, EntryKind::File);
+        let preview = extract_preview_for(&summary.body_excerpt, Some(&title));
+        Self {
+            relative_path: summary.relative_path,
+            mtime_ns: summary.mtime_ns,
+            preview,
+            file_kind: FileKind::Markdown,
+        }
+    }
+
+    pub(crate) fn from_file_summary(summary: local_core::RecentFileSummary) -> Self {
+        let file_kind = FileKind::of(&summary.kind, &summary.relative_path);
+        let preview = if file_kind == FileKind::Markdown {
+            let name = summary
+                .relative_path
+                .rsplit('/')
+                .next()
+                .unwrap_or(&summary.relative_path);
+            let title = shown_name(name, EntryKind::File);
+            extract_preview_for(&summary.body_excerpt, Some(&title))
+        } else {
+            String::new()
+        };
+        Self {
+            relative_path: summary.relative_path,
+            mtime_ns: summary.mtime_ns,
+            preview,
+            file_kind,
+        }
+    }
+}
+
+/// What the Files home page shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inbox {
     /// Today's greeting for the time of day.
@@ -25,8 +145,11 @@ pub struct Inbox {
     pub needs_attention: Vec<Attention>,
     /// The enabled plugins' sections, in their plugins' rail order.
     pub sections: Vec<InboxSection>,
-    /// The notes whose files changed last, newest first.
+    /// The [`RECENT_NOTES`] notes whose files changed last, newest first.
     pub recent: Vec<RecentNote>,
+    /// Up to [`GALLERY_NOTES`] recent notes grouped chronologically for
+    /// the Files home gallery.
+    pub recent_groups: Vec<RecentGroup>,
 }
 
 /// The greeting at `hour` o'clock: Working late before 5 am, Good
@@ -178,37 +301,682 @@ fn reveal_label(path: &str, platform: Platform) -> String {
     format!("Show {path} in {manager}")
 }
 
-/// A note in Recent.
+/// A file in Recent and in the Files home gallery.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecentNote {
-    /// The note's title: its file name without the extension.
+    /// The file's display name: Markdown notes omit `.md`, other files keep
+    /// their full name.
     pub title: String,
     pub relative_path: String,
-    /// Whether another note in Recent has the same title, such as
-    /// `Plan.md` and `Ideas/Plan.md`, so the note shows its path to tell
+    /// Kind of workspace file, used to choose a thumbnail preview style.
+    pub file_kind: FileKind,
+    /// Lowercase file extension with a leading dot (such as `".pdf"` or
+    /// `".docx"`), or `None` when the file name has no extension.
+    pub extension: Option<String>,
+    /// Whether another file in the list has the same title, such as
+    /// `Plan.md` and `Ideas/Plan.md`, so the card shows its path to tell
     /// them apart.
     pub shares_title: bool,
+    /// Immediate parent folder name, or `None` when the file sits at the
+    /// workspace root.
+    pub folder: Option<String>,
+    /// When the file was last modified.
+    pub modified: Timestamp,
+    /// Raw file modification time in nanoseconds, used as a preview cache key.
+    pub mtime_ns: i64,
+    /// Concise date or time label formatted relative to now.
+    pub date_label: String,
+    /// Bounded plain-text preview for Markdown notes; empty for other files.
+    pub preview: String,
+}
+
+/// Chronological bucket for grouping recent notes on the Files home page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TimeBucket {
+    Today,
+    Yesterday,
+    Previous7Days,
+    Previous30Days,
+    Month { year: i16, month: i8 },
+    Year(i16),
+}
+
+impl TimeBucket {
+    /// The chronological bucket `date` falls into relative to `today`.
+    pub fn of(date: Date, today: Date) -> Self {
+        let days_ago = today
+            .since(date)
+            .map(|span| i64::from(span.get_days()))
+            .unwrap_or(0);
+        match days_ago {
+            ..=0 => Self::Today,
+            1 => Self::Yesterday,
+            2..=7 => Self::Previous7Days,
+            8..=30 => Self::Previous30Days,
+            _ if date.year() == today.year() => Self::Month {
+                year: date.year(),
+                month: date.month(),
+            },
+            _ => Self::Year(date.year()),
+        }
+    }
+
+    /// Section heading text for this bucket.
+    pub fn label(self) -> String {
+        match self {
+            Self::Today => "Today".to_owned(),
+            Self::Yesterday => "Yesterday".to_owned(),
+            Self::Previous7Days => "Previous 7 Days".to_owned(),
+            Self::Previous30Days => "Previous 30 Days".to_owned(),
+            Self::Month { month, .. } => month_name(month).to_owned(),
+            Self::Year(year) => year.to_string(),
+        }
+    }
+}
+
+/// One chronological group of recent notes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecentGroup {
+    pub bucket: TimeBucket,
+    pub label: String,
+    pub notes: Vec<RecentNote>,
+}
+
+fn month_name(month: i8) -> &'static str {
+    let index = usize::try_from(month.saturating_sub(1)).unwrap_or(0);
+    MONTHS.get(index).copied().unwrap_or("January")
+}
+
+fn timestamp_from_mtime_ns(mtime_ns: i64) -> Timestamp {
+    Timestamp::from_nanosecond(i128::from(mtime_ns)).unwrap_or(Timestamp::UNIX_EPOCH)
+}
+
+/// Immediate parent folder name of `relative_path`, or `None` at the
+/// workspace root.
+pub(crate) fn folder_name(relative_path: &str) -> Option<String> {
+    let (parent, _) = relative_path.rsplit_once('/')?;
+    let name = parent.rsplit('/').next().unwrap_or(parent);
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// Concise date or time label for a recent note card relative to `now`.
+pub(crate) fn format_date_label(modified: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
+    let local = modified.to_zoned(zone.clone());
+    let date = local.date();
+    let today = now.to_zoned(zone.clone()).date();
+    let days_ago = today
+        .since(date)
+        .map(|span| i64::from(span.get_days()))
+        .unwrap_or(0);
+    match days_ago {
+        0 => local.strftime("%H:%M").to_string(),
+        1 => "Yesterday".to_owned(),
+        _ if date.year() == today.year() => date.strftime("%b %-d").to_string(),
+        _ => date.strftime("%b %-d, %Y").to_string(),
+    }
 }
 
 impl RecentNote {
-    /// The notes at `paths`, in their order, each marked when its title
+    /// The notes from `entries`, in their order, each marked when its title
     /// isn't unique among them.
-    pub(crate) fn list(paths: &[String]) -> Vec<Self> {
-        let titles: Vec<String> = paths
+    pub(crate) fn list(entries: &[RecentEntry], now: Timestamp, zone: &TimeZone) -> Vec<Self> {
+        let titles: Vec<String> = entries
             .iter()
-            .map(|path| {
-                let name = path.rsplit('/').next().unwrap_or(path);
+            .map(|entry| {
+                let name = entry
+                    .relative_path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&entry.relative_path);
                 shown_name(name, EntryKind::File)
             })
             .collect();
-        paths
+        entries
             .iter()
             .zip(&titles)
-            .map(|(path, title)| Self {
-                title: title.clone(),
-                relative_path: path.clone(),
-                shares_title: titles.iter().filter(|other| *other == title).count() > 1,
+            .map(|(entry, title)| {
+                let name = entry
+                    .relative_path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&entry.relative_path);
+                let modified = timestamp_from_mtime_ns(entry.mtime_ns);
+                Self {
+                    title: title.clone(),
+                    relative_path: entry.relative_path.clone(),
+                    file_kind: entry.file_kind,
+                    extension: lowercase_extension(name),
+                    shares_title: titles.iter().filter(|other| *other == title).count() > 1,
+                    folder: folder_name(&entry.relative_path),
+                    modified,
+                    mtime_ns: entry.mtime_ns,
+                    date_label: format_date_label(modified, now, zone),
+                    preview: entry.preview.clone(),
+                }
             })
             .collect()
+    }
+}
+
+impl RecentGroup {
+    /// Group `entries` (ordered newest-first) into chronological sections
+    /// relative to `now` in `zone`.
+    pub(crate) fn list(entries: &[RecentEntry], now: Timestamp, zone: &TimeZone) -> Vec<Self> {
+        let today = now.to_zoned(zone.clone()).date();
+        let notes = RecentNote::list(entries, now, zone);
+        let mut groups: Vec<Self> = Vec::new();
+        for note in notes {
+            let date = note.modified.to_zoned(zone.clone()).date();
+            let bucket = TimeBucket::of(date, today);
+            if let Some(group) = groups.iter_mut().find(|group| group.bucket == bucket) {
+                group.notes.push(note);
+            } else {
+                groups.push(Self {
+                    bucket,
+                    label: bucket.label(),
+                    notes: vec![note],
+                });
+            }
+        }
+        groups
+    }
+}
+
+/// Plain-text preview of a Markdown note body with YAML frontmatter and
+/// common Markdown syntax stripped, bounded to 6 lines and 240 characters.
+pub fn extract_preview(body: &str) -> String {
+    extract_preview_for(body, None)
+}
+
+/// [`extract_preview`], also skipping a leading `# Title` heading line when
+/// it matches `title` (case-insensitively) so the thumbnail doesn't repeat
+/// the note's title right below it.
+pub(crate) fn extract_preview_for(body: &str, title: Option<&str>) -> String {
+    let text = body.strip_prefix('\u{feff}').unwrap_or(body);
+    let normalized: Cow<'_, str> = if text.contains('\r') {
+        Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
+    } else {
+        Cow::Borrowed(text)
+    };
+    let mut rest = normalized.as_ref();
+    if rest.starts_with("---\n")
+        && let Some(end) = local_core::frontmatter_end(rest)
+    {
+        rest = &rest[end..];
+    }
+
+    let mut out = String::new();
+    let mut lines_kept = 0_usize;
+    let mut chars_kept = 0_usize;
+    let mut saw_content = false;
+
+    for raw_line in rest.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty()
+            || trimmed.starts_with("```")
+            || trimmed.starts_with("~~~")
+            || is_horizontal_rule(trimmed)
+        {
+            continue;
+        }
+        let is_h1 = trimmed.starts_with("# ") || trimmed.starts_with("#\t");
+        let stripped = strip_block_prefixes(trimmed);
+        let cleaned = clean_inline_markdown(stripped);
+        if cleaned.is_empty() {
+            continue;
+        }
+        if !saw_content {
+            saw_content = true;
+            if is_h1 && title.is_some_and(|t| cleaned.eq_ignore_ascii_case(t)) {
+                continue;
+            }
+        }
+        let separator_chars = usize::from(lines_kept > 0);
+        let budget = PREVIEW_MAX_CHARS.saturating_sub(chars_kept + separator_chars);
+        if budget == 0 {
+            break;
+        }
+        if lines_kept > 0 {
+            out.push('\n');
+            chars_kept += 1;
+        }
+        let line_chars = cleaned.chars().count();
+        if line_chars <= budget {
+            out.push_str(&cleaned);
+            chars_kept += line_chars;
+            lines_kept += 1;
+            if lines_kept >= PREVIEW_MAX_LINES || chars_kept >= PREVIEW_MAX_CHARS {
+                break;
+            }
+        } else {
+            out.push_str(truncate_at_chars(&cleaned, budget));
+            break;
+        }
+    }
+    out
+}
+
+fn is_horizontal_rule(line: &str) -> bool {
+    let mut marker: Option<char> = None;
+    let mut count = 0_usize;
+    for ch in line.chars() {
+        if ch.is_whitespace() {
+            continue;
+        }
+        if !matches!(ch, '-' | '*' | '_') {
+            return false;
+        }
+        match marker {
+            None => {
+                marker = Some(ch);
+                count = 1;
+            }
+            Some(prev) if prev == ch => count += 1,
+            Some(_) => return false,
+        }
+    }
+    count >= 3
+}
+
+fn strip_block_prefixes(mut line: &str) -> &str {
+    loop {
+        let before = line;
+        line = line.trim_start();
+        if let Some(after) = line.strip_prefix('>') {
+            line = after.trim_start();
+            continue;
+        }
+        let hashes = line.bytes().take_while(|b| *b == b'#').count();
+        if (1..=6).contains(&hashes) {
+            let after = &line[hashes..];
+            if after.is_empty() || after.starts_with([' ', '\t']) {
+                line = after.trim_start();
+                continue;
+            }
+        }
+        for checkbox in [
+            "- [ ] ", "- [x] ", "- [X] ", "* [ ] ", "* [x] ", "* [X] ", "+ [ ] ", "+ [x] ",
+            "+ [X] ",
+        ] {
+            if let Some(after) = line.strip_prefix(checkbox) {
+                line = after;
+                break;
+            }
+        }
+        if line != before {
+            continue;
+        }
+        for bullet in ["- ", "* ", "+ ", "-\t", "*\t", "+\t"] {
+            if let Some(after) = line.strip_prefix(bullet) {
+                line = after;
+                break;
+            }
+        }
+        if line != before {
+            continue;
+        }
+        let digits = line.bytes().take_while(|b| b.is_ascii_digit()).count();
+        if digits > 0 {
+            let after = &line[digits..];
+            if let Some(rest) = after
+                .strip_prefix(". ")
+                .or_else(|| after.strip_prefix(") "))
+            {
+                line = rest;
+                continue;
+            }
+        }
+        break;
+    }
+    line.trim()
+}
+
+fn clean_inline_markdown(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    let mut prev_space = true;
+    let mut prev_alnum = false;
+
+    let push_char = |out: &mut String, ch: char, prev_space: &mut bool, prev_alnum: &mut bool| {
+        if ch.is_whitespace() {
+            if !*prev_space {
+                out.push(' ');
+                *prev_space = true;
+                *prev_alnum = false;
+            }
+        } else {
+            out.push(ch);
+            *prev_space = false;
+            *prev_alnum = ch.is_alphanumeric();
+        }
+    };
+
+    while i < bytes.len() {
+        // Wikilink: [[target|alias]] or [[target]]
+        if bytes[i..].starts_with(b"[[")
+            && let Some(end_rel) = input[i + 2..].find("]]")
+        {
+            let inner = &input[i + 2..i + 2 + end_rel];
+            let shown = inner
+                .split_once('|')
+                .map_or(inner, |(_, alias)| alias)
+                .trim();
+            for ch in shown.chars() {
+                push_char(&mut out, ch, &mut prev_space, &mut prev_alnum);
+            }
+            i += 2 + end_rel + 2;
+            continue;
+        }
+        // Image: ![alt](url) -> alt
+        if bytes[i..].starts_with(b"![")
+            && let Some((label, consumed)) = parse_md_link(&input[i + 1..])
+        {
+            let cleaned = clean_inline_markdown(label);
+            for ch in cleaned.chars() {
+                push_char(&mut out, ch, &mut prev_space, &mut prev_alnum);
+            }
+            i += 1 + consumed;
+            continue;
+        }
+        // Link: [label](url) -> label
+        if bytes[i] == b'['
+            && let Some((label, consumed)) = parse_md_link(&input[i..])
+        {
+            let cleaned = clean_inline_markdown(label);
+            for ch in cleaned.chars() {
+                push_char(&mut out, ch, &mut prev_space, &mut prev_alnum);
+            }
+            i += consumed;
+            continue;
+        }
+        // Strikethrough ~~
+        if bytes[i..].starts_with(b"~~") {
+            i += 2;
+            continue;
+        }
+        // Emphasis/code markers: `*` and `` ` ``
+        if matches!(bytes[i], b'*' | b'`') {
+            i += 1;
+            continue;
+        }
+        // Underscore emphasis, preserving snake_case identifiers.
+        if bytes[i] == b'_' {
+            let next_alnum = input[i + 1..]
+                .chars()
+                .next()
+                .is_some_and(char::is_alphanumeric);
+            if prev_alnum && next_alnum {
+                push_char(&mut out, '_', &mut prev_space, &mut prev_alnum);
+            }
+            i += 1;
+            continue;
+        }
+        let ch = input[i..].chars().next().unwrap_or(' ');
+        push_char(&mut out, ch, &mut prev_space, &mut prev_alnum);
+        i += ch.len_utf8();
+    }
+    out.trim().to_owned()
+}
+
+fn parse_md_link(input: &str) -> Option<(&str, usize)> {
+    let rest = input.strip_prefix('[')?;
+    let close_bracket = rest.find("](")?;
+    let label = &rest[..close_bracket];
+    let after_open = &rest[close_bracket + 2..];
+    let close_paren = after_open.find(')')?;
+    let consumed = 1 + close_bracket + 2 + close_paren + 1;
+    Some((label, consumed))
+}
+
+fn truncate_at_chars(text: &str, max_chars: usize) -> &str {
+    let mut end = text.len();
+    for (count, (index, _)) in text.char_indices().enumerate() {
+        if count == max_chars {
+            end = index;
+            break;
+        }
+    }
+    let slice = &text[..end];
+    if end < text.len()
+        && let Some(space) = slice.rfind(char::is_whitespace)
+        && space > slice.len() / 2
+    {
+        return slice[..space].trim_end();
+    }
+    slice.trim_end()
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::civil::date;
+
+    use super::*;
+
+    fn entry(path: &str, instant: &str, preview: &str) -> RecentEntry {
+        let ts: Timestamp = instant.parse().unwrap();
+        RecentEntry {
+            relative_path: path.to_owned(),
+            mtime_ns: i64::try_from(ts.as_nanosecond()).unwrap(),
+            preview: preview.to_owned(),
+            file_kind: FileKind::from_path(path),
+        }
+    }
+
+    #[test]
+    fn file_kind_and_lowercase_extension_classify_workspace_files() {
+        assert_eq!(
+            FileKind::of("markdown", "Notes/Plan.md"),
+            FileKind::Markdown
+        );
+        assert_eq!(FileKind::of("file", "Docs/Report.PDF"), FileKind::Pdf);
+        assert_eq!(FileKind::of("file", "Docs/Brief.docx"), FileKind::Document);
+        assert_eq!(FileKind::of("file", "Docs/Legacy.doc"), FileKind::Document);
+        assert_eq!(FileKind::of("file", "Docs/Memo.rtf"), FileKind::Document);
+        assert_eq!(
+            FileKind::of("file", "Slides/Deck.PPTX"),
+            FileKind::Presentation
+        );
+        assert_eq!(
+            FileKind::of("file", "Slides/Talk.key"),
+            FileKind::Presentation
+        );
+        assert_eq!(
+            FileKind::of("file", "Data/Budget.xlsx"),
+            FileKind::Spreadsheet
+        );
+        assert_eq!(
+            FileKind::of("file", "Data/Export.CSV"),
+            FileKind::Spreadsheet
+        );
+        assert_eq!(FileKind::of("file", "Media/Photo.PNG"), FileKind::Image);
+        assert_eq!(FileKind::of("file", "Media/Vector.svg"), FileKind::Image);
+        assert_eq!(FileKind::of("file", "Notes/readme.txt"), FileKind::Other);
+        assert_eq!(FileKind::of("file", "Makefile"), FileKind::Other);
+
+        assert_eq!(lowercase_extension("Report.PDF").as_deref(), Some(".pdf"));
+        assert_eq!(lowercase_extension("Deck.PPTX").as_deref(), Some(".pptx"));
+        assert_eq!(lowercase_extension("Makefile"), None);
+        assert_eq!(lowercase_extension(".env"), None);
+
+        let pdf = RecentEntry::from_file_summary(local_core::RecentFileSummary {
+            relative_path: "Docs/Report.PDF".to_owned(),
+            kind: "file".to_owned(),
+            mtime_ns: 0,
+            body_excerpt: "ignored".to_owned(),
+        });
+        assert_eq!(pdf.file_kind, FileKind::Pdf);
+        assert!(pdf.preview.is_empty());
+    }
+
+    #[test]
+    fn time_buckets_classify_dates_across_ranges_and_year_boundaries() {
+        let today = date(2026, 12, 18);
+        assert_eq!(TimeBucket::of(date(2026, 12, 19), today), TimeBucket::Today);
+        assert_eq!(TimeBucket::of(date(2026, 12, 18), today), TimeBucket::Today);
+        assert_eq!(
+            TimeBucket::of(date(2026, 12, 17), today),
+            TimeBucket::Yesterday
+        );
+        assert_eq!(
+            TimeBucket::of(date(2026, 12, 16), today),
+            TimeBucket::Previous7Days
+        );
+        assert_eq!(
+            TimeBucket::of(date(2026, 12, 11), today),
+            TimeBucket::Previous7Days
+        );
+        assert_eq!(
+            TimeBucket::of(date(2026, 12, 10), today),
+            TimeBucket::Previous30Days
+        );
+        assert_eq!(
+            TimeBucket::of(date(2026, 11, 18), today),
+            TimeBucket::Previous30Days
+        );
+        assert_eq!(
+            TimeBucket::of(date(2026, 11, 17), today),
+            TimeBucket::Month {
+                year: 2026,
+                month: 11
+            }
+        );
+        assert_eq!(
+            TimeBucket::of(date(2026, 1, 5), today),
+            TimeBucket::Month {
+                year: 2026,
+                month: 1
+            }
+        );
+        assert_eq!(
+            TimeBucket::of(date(2025, 12, 31), today),
+            TimeBucket::Year(2025)
+        );
+        assert_eq!(
+            TimeBucket::of(date(2024, 6, 1), today),
+            TimeBucket::Year(2024)
+        );
+
+        assert_eq!(TimeBucket::Today.label(), "Today");
+        assert_eq!(TimeBucket::Yesterday.label(), "Yesterday");
+        assert_eq!(TimeBucket::Previous7Days.label(), "Previous 7 Days");
+        assert_eq!(TimeBucket::Previous30Days.label(), "Previous 30 Days");
+        assert_eq!(
+            TimeBucket::Month {
+                year: 2026,
+                month: 11
+            }
+            .label(),
+            "November"
+        );
+        assert_eq!(TimeBucket::Year(2025).label(), "2025");
+
+        // Early January still groups late December into Previous 7 / 30 Days
+        // before falling back to the earlier year bucket.
+        let jan = date(2026, 1, 5);
+        assert_eq!(
+            TimeBucket::of(date(2025, 12, 30), jan),
+            TimeBucket::Previous7Days
+        );
+        assert_eq!(
+            TimeBucket::of(date(2025, 12, 15), jan),
+            TimeBucket::Previous30Days
+        );
+        assert_eq!(
+            TimeBucket::of(date(2025, 12, 1), jan),
+            TimeBucket::Year(2025)
+        );
+    }
+
+    #[test]
+    fn recent_groups_bucket_notes_format_dates_and_disambiguate_across_groups() {
+        let now: Timestamp = "2026-12-18T19:00:00Z".parse().unwrap();
+        let zone = TimeZone::UTC;
+        let entries = vec![
+            entry("Plan.md", "2026-12-18T14:32:00Z", "Today plan"),
+            entry("Daily/Log.md", "2026-12-17T09:00:00Z", "Yesterday log"),
+            entry("Work/Q4/Draft.md", "2026-12-14T11:00:00Z", "Draft"),
+            entry("Notes/Review.md", "2026-12-01T11:00:00Z", "Review"),
+            entry("Archive/Plan.md", "2026-10-12T11:00:00Z", "Old plan"),
+            entry("Legacy.md", "2025-08-03T11:00:00Z", "Last year"),
+        ];
+
+        let groups = RecentGroup::list(&entries, now, &zone);
+        let labels: Vec<&str> = groups.iter().map(|group| group.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Today",
+                "Yesterday",
+                "Previous 7 Days",
+                "Previous 30 Days",
+                "October",
+                "2025",
+            ]
+        );
+        assert_eq!(groups[0].notes[0].date_label, "14:32");
+        assert_eq!(groups[0].notes[0].folder, None);
+        assert!(groups[0].notes[0].shares_title);
+        assert_eq!(groups[1].notes[0].date_label, "Yesterday");
+        assert_eq!(groups[1].notes[0].folder.as_deref(), Some("Daily"));
+        assert!(!groups[1].notes[0].shares_title);
+        assert_eq!(groups[2].notes[0].date_label, "Dec 14");
+        assert_eq!(groups[2].notes[0].folder.as_deref(), Some("Q4"));
+        assert_eq!(groups[3].notes[0].date_label, "Dec 1");
+        assert_eq!(groups[4].notes[0].date_label, "Oct 12");
+        assert!(groups[4].notes[0].shares_title);
+        assert_eq!(groups[5].notes[0].date_label, "Aug 3, 2025");
+    }
+
+    #[test]
+    fn extract_preview_strips_frontmatter_and_markdown_syntax_and_bounds_length() {
+        let md = "\
+---
+id: note_01k00000000000000000000001
+type: note
+---
+
+# Plan
+
+> - **Buy** *fresh* seeds for `bed_north`
+- [ ] Water [tomatoes](https://example.com/t)
+1. Check [[Garden/Compost|compost bin]]
+---
+```rust
+let x = 1;
+```
+![Photo](garden.png) ready for ~~winter~~ spring.
+";
+        assert_eq!(
+            extract_preview_for(md, Some("Plan")),
+            "Buy fresh seeds for bed_north\n\
+             Water tomatoes\n\
+             Check compost bin\n\
+             let x = 1;\n\
+             Photo ready for winter spring."
+        );
+        assert_eq!(extract_preview("# Plan\n\nBody text."), "Plan\nBody text.");
+        assert_eq!(extract_preview_for("# Plan\n", Some("Plan")), "");
+
+        // Line cap (6 lines) and char cap (240 chars) with multi-byte UTF-8.
+        let many_lines = (1..=10)
+            .map(|n| format!("Line {n}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(
+            extract_preview(&many_lines),
+            "Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6"
+        );
+        let long_utf8 = "café ".repeat(80);
+        let truncated = extract_preview(&long_utf8);
+        assert!(truncated.chars().count() <= PREVIEW_MAX_CHARS);
+        assert!(truncated.ends_with("café"));
+    }
+
+    #[test]
+    fn folder_name_returns_immediate_parent_or_none_at_root() {
+        assert_eq!(folder_name("Plan.md"), None);
+        assert_eq!(folder_name("Ideas/Plan.md").as_deref(), Some("Ideas"));
+        assert_eq!(folder_name("Work/2026/Q4/Plan.md").as_deref(), Some("Q4"));
     }
 }

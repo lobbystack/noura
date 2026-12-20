@@ -710,17 +710,17 @@ impl WorkspaceEngine {
     /// the views, which list the workspace again. An index that can't follow
     /// catches up on the next read.
     fn follow_sync_change(&self, paths: &[&str]) {
-        let markdown: Vec<String> = paths
+        let indexed: Vec<String> = paths
             .iter()
             .filter(|path| {
-                is_markdown_path(path)
+                is_index_candidate(Path::new(path))
                     && !is_in_plugin_settings_folder(path)
                     && !is_consent_file(path)
                     && !is_synced_skill_file(path)
             })
             .map(|path| (*path).to_owned())
             .collect();
-        if let Err(error) = self.reconcile_paths(&markdown, EventSource::Sync) {
+        if let Err(error) = self.reconcile_paths(&indexed, EventSource::Sync) {
             tracing::warn!(code = %error.code, "the index couldn't follow a synced change");
             self.dirty.store(true, Ordering::SeqCst);
         }

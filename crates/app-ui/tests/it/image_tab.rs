@@ -289,3 +289,83 @@ fn command_c_copies_the_focused_image() {
     step_until(&mut harness, |_| !image_copies(&system).is_empty());
     assert_eq!(image_copies(&system), ["copy image 300x200"]);
 }
+
+#[test]
+fn the_zoom_pill_and_drag_panning_control_a_zoomed_image() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let mut harness = window(
+        app_data.path(),
+        &parent.path().join("Garden"),
+        &[("map.png", &png_at(1600, 800, None))],
+        [1000.0, 700.0],
+        1.0,
+    );
+    harness
+        .state_mut()
+        .app_mut()
+        .open_file("map.png", OpenAs::Kept);
+    step_until(&mut harness, |harness| drawn(harness, "map.png").is_some());
+    let fit = drawn(&harness, "map.png").unwrap();
+
+    harness.get_by_role_and_label(Role::Toolbar, "Image zoom");
+    assert!(harness.unnamed_widgets().is_empty());
+
+    // At Fit, Actual switches to 100% and exposes Fit to return.
+    harness
+        .get_by_role_and_label(Role::Button, "Actual")
+        .click();
+    harness.run_steps(4);
+    let actual = drawn(&harness, "map.png").unwrap();
+    assert!((actual.width() - 1600.0).abs() < 1.0, "{actual:?}");
+    harness.get_by_label("100%");
+
+    // Dragging the zoomed image pans it.
+    let from = harness
+        .get_by_role_and_label(Role::Image, "map.png")
+        .rect()
+        .center();
+    let before = actual.left();
+    harness.input_mut().events.extend([
+        Event::PointerMoved(from),
+        Event::PointerButton {
+            pos: from,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        },
+    ]);
+    harness.step();
+    harness.event(Event::PointerMoved(from + vec2(-120.0, 0.0)));
+    harness.step();
+    harness.event(Event::PointerButton {
+        pos: from + vec2(-120.0, 0.0),
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run_steps(4);
+    let panned = drawn(&harness, "map.png").unwrap();
+    assert!(panned.left() < before - 50.0, "{before} -> {panned:?}");
+
+    // Zoom out and Zoom in step the magnification via the pill.
+    harness
+        .get_by_role_and_label(Role::Button, "Zoom out")
+        .click();
+    harness.run_steps(4);
+    harness.get_by_label("90%");
+    harness
+        .get_by_role_and_label(Role::Button, "Zoom in")
+        .click();
+    harness.run_steps(4);
+    harness.get_by_label("100%");
+
+    // Fit restores the fit scale.
+    harness.get_by_role_and_label(Role::Button, "Fit").click();
+    harness.run_steps(4);
+    let restored = drawn(&harness, "map.png").unwrap();
+    assert!(
+        (restored.width() - fit.width()).abs() < 1.5,
+        "{restored:?} vs {fit:?}"
+    );
+}

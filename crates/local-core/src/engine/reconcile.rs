@@ -369,12 +369,14 @@ impl WorkspaceEngine {
         let removed = scan.removed(metadata.keys());
         self.store_scan_state(&scan);
         let changed = std::mem::take(&mut scan.changed);
+        let changed_files = std::mem::take(&mut scan.changed_files);
         scan.touched = changed
             .iter()
             .map(|(path, ..)| path.clone())
+            .chain(changed_files.iter().map(|(path, ..)| path.clone()))
             .chain(removed.iter().cloned())
             .collect();
-        if let Err(error) = self.apply_index_changes(changed, removed, source) {
+        if let Err(error) = self.apply_index_changes(changed, changed_files, removed, source) {
             self.dirty.store(true, Ordering::SeqCst);
             return Err(error);
         }
@@ -444,12 +446,14 @@ impl WorkspaceEngine {
         let removed = scan.removed(metadata.keys());
         self.merge_scan_state(&scope.paths, &scan);
         let changed = std::mem::take(&mut scan.changed);
+        let changed_files = std::mem::take(&mut scan.changed_files);
         let touched = changed
             .iter()
             .map(|(path, ..)| path.clone())
+            .chain(changed_files.iter().map(|(path, ..)| path.clone()))
             .chain(removed.iter().cloned())
             .collect();
-        if let Err(error) = self.apply_index_changes(changed, removed, source) {
+        if let Err(error) = self.apply_index_changes(changed, changed_files, removed, source) {
             self.dirty.store(true, Ordering::SeqCst);
             return Err(error);
         }
@@ -477,17 +481,23 @@ impl WorkspaceEngine {
         }
     }
 
-    /// Re-read specific Markdown files and update only their index rows.
+    /// Re-read specific files and update only their index rows.
     /// A missing file counts as removed unless iCloud still holds it.
     pub(super) fn reconcile_paths(&self, paths: &[String], source: EventSource) -> Result<()> {
         let _changes = self.hold_changes();
         let mut changed = Vec::new();
+        let mut changed_files = Vec::new();
         let mut removed = Vec::new();
         for relative in paths {
             let path = self.root.join(relative);
             match std::fs::symlink_metadata(&path) {
                 Ok(metadata) if metadata.is_file() => {
                     if is_dataless(&metadata) {
+                        continue;
+                    }
+                    if !is_markdown_path(relative) {
+                        let size = metadata.len().min(i64::MAX as u64) as i64;
+                        changed_files.push((relative.clone(), size, modified_ns(&metadata)));
                         continue;
                     }
                     match std::fs::read(&path) {
@@ -507,11 +517,11 @@ impl WorkspaceEngine {
                     }
                 }
                 Err(error) => {
-                    tracing::warn!(path = ?relative, %error, "a Markdown file could not be inspected");
+                    tracing::warn!(path = ?relative, %error, "a workspace file could not be inspected");
                 }
             }
         }
-        self.apply_index_changes(changed, removed, source)
+        self.apply_index_changes(changed, changed_files, removed, source)
     }
 
     /// Write scanned changes into the index and announce the objects whose
@@ -520,6 +530,7 @@ impl WorkspaceEngine {
     pub(super) fn apply_index_changes(
         &self,
         changed: Vec<MarkdownIndexEntry>,
+        changed_files: Vec<OtherFileIndexEntry>,
         removed: Vec<String>,
         source: EventSource,
     ) -> Result<()> {
@@ -532,7 +543,7 @@ impl WorkspaceEngine {
         if !stale_records.is_empty() {
             changed.retain(|(path, ..)| !stale_records.contains(path));
         }
-        if changed.is_empty() && removed.is_empty() {
+        if changed.is_empty() && changed_files.is_empty() && removed.is_empty() {
             return Ok(());
         }
         let mut index = self
@@ -542,6 +553,7 @@ impl WorkspaceEngine {
         let touched = changed
             .iter()
             .map(|(path, ..)| path.clone())
+            .chain(changed_files.iter().map(|(path, ..)| path.clone()))
             .chain(removed.iter().cloned())
             .collect::<Vec<_>>();
         let mut ids = index.stable_ids_at_paths(&touched)?;
@@ -550,7 +562,7 @@ impl WorkspaceEngine {
             _ => None,
         }));
         let before = index.object_heads(&ids)?;
-        index.reconcile_markdown(&changed, &removed)?;
+        index.reconcile_files(&changed, &changed_files, &removed)?;
         let after = index.object_heads(&ids)?;
         // Under the index lock, so the files remembered change in the
         // order the index does: `read_canonical_file` updates the index

@@ -1,12 +1,12 @@
-//! Search: one dialog with one field, like Spotlight. As you type it
-//! lists files by name, files by contents with the matching text, and
-//! commands with their shortcuts, each group under a heading when more
-//! than one shows. Mod-O and Mod-Shift-F open it filtered to names or
-//! contents, and the filter shows as a chip in the field that a click or
-//! Backspace in the empty field removes. `app-core` keeps the query, the
-//! filter, the rows and the highlighted row; Enter opens the highlighted
-//! file the way the file tree opens one, or runs the highlighted command
-//! through the same dispatch as keys and menus.
+//! Search: one dialog with one field. As you type it lists files by name,
+//! files by contents with the matching text, and commands with their
+//! shortcuts, each group under a heading when more than one shows. Mod-O
+//! and Mod-Shift-F open it filtered to names or contents, and the filter
+//! shows as a chip in the field that a click or Backspace in the empty
+//! field removes. `app-core` keeps the query, the filter, the rows and
+//! the highlighted row; Enter opens the highlighted file the way the file
+//! tree opens one, or runs the highlighted command through the same
+//! dispatch as keys and menus.
 //!
 //! Filtered, search says how many files it found and lists them a page at
 //! a time, the next page once you scroll or move the highlight near the
@@ -23,11 +23,11 @@ use egui::{
     pos2, vec2,
 };
 
-use crate::theme::{SPACE_4, SPACE_6, SPACE_8, margin};
+use crate::theme::{SPACE_4, SPACE_6, SPACE_8, control_sm_radius, margin, modal_frame};
 use crate::{
     common::{BoundedModal, NodeBounds},
     finder, keys,
-    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, radius},
+    theme::{BODY_SIZE, ICON_SMALL, ICON_XS, Palette, SUPPORTING_SIZE},
 };
 
 const WIDTH: f32 = 576.0 - 16.0;
@@ -142,9 +142,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
     // search input never jumps as results shrink while typing.
     let top = ((ctx.content_rect().height() - (LIST_HEIGHT + 72.0)) / 2.0).max(48.0);
     let id = Id::unique("palette");
-    let frame = crate::common::menu_frame(&ctx)
-        .corner_radius(radius(2.2))
-        .inner_margin(margin(SPACE_8));
+    let frame = modal_frame(&ctx).inner_margin(margin(SPACE_8));
     let modal = BoundedModal::new(id, frame, crate::common::BACKDROP)
         .anchor(Align2::CENTER_TOP, vec2(0.0, top))
         .show(&ctx, |ui| {
@@ -195,7 +193,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
                     .accessible_name("Search");
                 let glass = Rect::from_center_size(
                     pos2(field.rect.left() + 16.0, field.rect.center().y),
-                    vec2(16.0, 16.0),
+                    vec2(ICON_SMALL, ICON_SMALL),
                 );
                 crate::icons::paint(
                     ui.painter(),
@@ -284,15 +282,24 @@ fn chip_button(
         .on_hover_cursor(CursorIcon::PointingHand);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     let painter = ui.painter();
-    let fill = if response.hovered() {
+    let corner = control_sm_radius();
+    let fill = if response.is_pointer_button_down_on() {
+        crate::common::mix(theme.muted, theme.foreground, 0.12)
+    } else if response.hovered() {
         crate::common::mix(theme.muted, theme.foreground, 0.08)
     } else {
         theme.muted
     };
-    painter.rect_filled(rect, radius(1.0), fill);
+    painter.rect_filled(rect, corner, fill);
+    if response.has_focus() {
+        crate::common::focus_ring(painter, rect, corner, theme);
+    }
     let text_at = pos2(rect.left() + 8.0, rect.center().y - galley.size().y / 2.0);
     painter.galley(text_at, galley, theme.foreground);
-    let mark = Rect::from_center_size(pos2(rect.right() - 10.0, rect.center().y), vec2(10.0, 10.0));
+    let mark = Rect::from_center_size(
+        pos2(rect.right() - 10.0, rect.center().y),
+        vec2(ICON_XS, ICON_XS),
+    );
     crate::icons::paint(
         painter,
         crate::icons::CLOSE,
@@ -513,15 +520,40 @@ fn draw_row(
         response.scroll_to_me(None);
     }
     if ui.is_rect_visible(rect) {
-        paint_row(ui, rect, row, is_selected || response.hovered(), theme);
+        paint_row(
+            ui,
+            rect,
+            row,
+            is_selected,
+            response.hovered(),
+            response.is_pointer_button_down_on(),
+            theme,
+        );
     }
     response.clicked().then_some(index)
 }
 
-fn paint_row(ui: &Ui, rect: Rect, row: &Row, highlighted: bool, theme: &Palette) {
+fn paint_row(
+    ui: &Ui,
+    rect: Rect,
+    row: &Row,
+    selected: bool,
+    hovered: bool,
+    pressed: bool,
+    theme: &Palette,
+) {
     let painter = ui.painter();
-    if highlighted {
-        painter.rect_filled(rect, radius(1.0), theme.muted);
+    let corner = control_sm_radius();
+    if pressed {
+        painter.rect_filled(
+            rect,
+            corner,
+            crate::common::mix(theme.brand_soft, theme.foreground, 0.06),
+        );
+    } else if selected {
+        painter.rect_filled(rect, corner, theme.brand_soft);
+    } else if hovered {
+        painter.rect_filled(rect, corner, theme.accent);
     }
     let inner = rect.shrink2(vec2(8.0, 0.0));
     let detail = (!row.detail.is_empty())

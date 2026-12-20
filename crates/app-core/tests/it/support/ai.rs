@@ -411,6 +411,12 @@ pub fn open_panel(app: &mut App) {
     }
 }
 
+/// The AI plugin's sidebar view, if it draws.
+fn sidebar(app: &App) -> Option<ViewNode> {
+    let view = app.plugin_frame().sidebar(PAGE).cloned()?.ok()?;
+    Some(view.root().clone())
+}
+
 /// The open Orb's side panel, which must show.
 fn side_panel(app: &App) -> Option<ViewNode> {
     let view = app.plugin_frame().page(PAGE).cloned()?.ok()?;
@@ -435,11 +441,16 @@ pub fn page(app: &App) -> app_core::View {
 }
 
 /// Every text and Markdown node of the page, top to bottom, Markdown as
-/// `md: <text>`.
+/// `md: <text>`, plus any notice shown in the AI sidebar.
 pub fn lines(app: &App) -> Vec<String> {
     let view = page(app);
     let mut lines = Vec::new();
     collect(view.root(), &mut lines);
+    if let Some(sb) = sidebar(app)
+        && let Some(notice) = find(&sb, "orbs-notice")
+    {
+        collect(notice, &mut lines);
+    }
     lines
 }
 
@@ -513,15 +524,16 @@ fn buttons_under(node: &ViewNode, found: &mut Vec<String>) {
     }
 }
 
-/// The titles the default Orb's panel lists, top to bottom.
+/// The titles the AI sidebar lists under Chats, top to bottom.
 pub fn chat_titles(app: &App) -> Vec<String> {
-    let Some(panel) = side_panel(app) else {
+    let Some(sb) = sidebar(app) else {
         return Vec::new();
     };
-    find(&panel, "chats")
+    find(&sb, "chats")
         .map(|list| {
             list.children
                 .iter()
+                .filter(|item| item.id != "new-chat-draft")
                 .filter_map(|item| match &item.kind {
                     ViewKind::Item { label, .. } => Some(label.clone()),
                     _ => None,
@@ -531,13 +543,19 @@ pub fn chat_titles(app: &App) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The chat IDs the default Orb's panel lists, top to bottom.
+/// The chat IDs the AI sidebar lists under Chats, top to bottom.
 pub fn chat_ids(app: &App) -> Vec<String> {
-    let Some(panel) = side_panel(app) else {
+    let Some(sb) = sidebar(app) else {
         return Vec::new();
     };
-    find(&panel, "chats")
-        .map(|list| list.children.iter().map(|item| item.id.clone()).collect())
+    find(&sb, "chats")
+        .map(|list| {
+            list.children
+                .iter()
+                .filter(|item| item.id != "new-chat-draft")
+                .map(|item| item.id.clone())
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -790,11 +808,13 @@ pub fn tool_result(app: &mut App, root: &std::path::Path, call: &str) -> serde_j
     serde_json::from_str(body(&text).trim()).unwrap_or_else(|_| panic!("not JSON: {text}"))
 }
 
-/// The ID of the menu item in the default Orb's panel whose ID starts
+/// The ID of the menu item in the AI sidebar (or side panel) whose ID starts
 /// with `prefix`, such as `rename:` and a chat's ID, and whether it's
 /// enabled.
 pub fn menu_item(app: &App, prefix: &str) -> Option<(String, bool)> {
-    find_menu_item(&side_panel(app)?, prefix)
+    sidebar(app)
+        .and_then(|sb| find_menu_item(&sb, prefix))
+        .or_else(|| find_menu_item(&side_panel(app)?, prefix))
 }
 
 fn find_menu_item(node: &ViewNode, prefix: &str) -> Option<(String, bool)> {
@@ -819,11 +839,13 @@ pub fn choose(app: &mut App, prefix: &str) {
     super::settle(app);
 }
 
-/// The name field the panel shows to rename a chat, with what it holds.
+/// The name field shown to rename a chat, with what it holds.
 pub fn name_field(app: &App) -> Option<String> {
-    let panel = side_panel(app)?;
-    match &find(&panel, "chat-name")?.kind {
-        ViewKind::NameField { value, .. } => Some(value.clone()),
+    let node = sidebar(app)
+        .and_then(|sb| find(&sb, "chat-name").cloned())
+        .or_else(|| find(&side_panel(app)?, "chat-name").cloned())?;
+    match node.kind {
+        ViewKind::NameField { value, .. } => Some(value),
         _ => None,
     }
 }
@@ -841,15 +863,16 @@ pub fn name_chat(app: &mut App, name: &str) {
     super::settle(app);
 }
 
-/// The detail the panel shows beside each chat, top to bottom.
+/// The detail the AI sidebar shows beside each chat, top to bottom.
 pub fn chat_details(app: &App) -> Vec<Option<String>> {
-    let Some(panel) = side_panel(app) else {
+    let Some(sb) = sidebar(app) else {
         return Vec::new();
     };
-    find(&panel, "chats")
+    find(&sb, "chats")
         .map(|list| {
             list.children
                 .iter()
+                .filter(|item| item.id != "new-chat-draft")
                 .filter_map(|item| match &item.kind {
                     ViewKind::Item { detail, .. } => Some(detail.clone()),
                     _ => None,

@@ -12,6 +12,12 @@ use crate::{
     },
 };
 
+/// The tray menu as `versions` showed it.
+pub(super) struct TrayMenuSeen {
+    versions: super::waiting::Versions,
+    menu: TrayMenu,
+}
+
 /// Noura's menu in the menu bar or tray: Waiting for you, then the runs
 /// under way with where each runs, then Open Noura and Stop all Orbs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,8 +141,18 @@ impl App {
         }
     }
 
-    /// Noura's menu in the menu bar or tray.
+    /// Noura's menu in the menu bar or tray, cached until `waiting_versions()` changes.
     pub fn orbs_tray_menu(&self) -> TrayMenu {
+        let versions = self.waiting_versions();
+        {
+            let seen = self
+                .tray_menu
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(seen) = seen.as_ref().filter(|seen| seen.versions == versions) {
+                return seen.menu.clone();
+            }
+        }
         let waiting = self
             .waiting()
             .iter()
@@ -149,8 +165,7 @@ impl App {
         let running = self
             .session
             .ai
-            .orbs_home()
-            .map(|home| home.running)
+            .running_orbs()
             .unwrap_or_default()
             .iter()
             .map(|row: &RunRow| TrayEntry {
@@ -162,7 +177,16 @@ impl App {
                     .map(|place| place.name(self.system.platform())),
             })
             .collect();
-        TrayMenu { waiting, running }
+        let menu = TrayMenu { waiting, running };
+        let mut seen = self
+            .tray_menu
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *seen = Some(TrayMenuSeen {
+            versions,
+            menu: menu.clone(),
+        });
+        menu
     }
 
     /// Choose the entry `id` of the menu bar's or tray's menu: open the
@@ -178,9 +202,9 @@ impl App {
             let row = self
                 .session
                 .ai
-                .orbs_home()
+                .running_orbs()
                 .ok()
-                .and_then(|home| home.running.into_iter().find(|row| row.id == run));
+                .and_then(|running| running.into_iter().find(|row| row.id == run));
             if let Some(row) = row {
                 let opened = crate::RunRef {
                     run: row.id.clone(),

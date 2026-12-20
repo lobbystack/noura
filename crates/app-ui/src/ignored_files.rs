@@ -5,11 +5,11 @@
 use app_core::App;
 use egui::{Frame, Key, RichText, Stroke, TextEdit, Ui, UiBuilder, accesskit::Role};
 
-use crate::theme::{SPACE_6, SPACE_8, SPACE_12, margin_xy};
+use crate::theme::{HAIRLINE, SPACE_0, SPACE_4, SPACE_8, margin_xy};
 use crate::{
     common::{Btn, NodeBounds, Size},
     icons,
-    theme::{BODY_SIZE, Palette, pill},
+    theme::{BODY_SIZE, Palette},
 };
 
 /// What the page remembers between frames.
@@ -31,30 +31,42 @@ pub(crate) fn page(ui: &mut Ui, app: &mut App, view: &mut IgnoredFilesView) {
     let palette = Palette::of(ui.ctx());
     let mut removed = None;
     if !list.patterns.is_empty() {
-        ui.spacing_mut().item_spacing.y = SPACE_8;
-        for pattern in &list.patterns {
-            Frame::new()
-                .stroke(Stroke::new(1.0, palette.border))
-                .corner_radius(pill())
-                .inner_margin(margin_xy(SPACE_12, SPACE_8))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(pattern).monospace().size(BODY_SIZE));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let label = format!("Stop ignoring {pattern}");
-                            let remove = Btn::icon_only(icons::CLOSE, &label)
-                                .size(Size::Sm)
-                                .show(ui)
-                                .on_hover_text("Stop ignoring");
-                            if remove.clicked() {
-                                removed = Some(pattern.clone());
-                            }
+        ui.vertical(|ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = SPACE_0;
+            for (index, pattern) in list.patterns.iter().enumerate() {
+                if index > 0 {
+                    let y = ui.cursor().top();
+                    ui.painter().hline(
+                        ui.max_rect().x_range(),
+                        y,
+                        Stroke::new(HAIRLINE, palette.border),
+                    );
+                }
+                Frame::new()
+                    .inner_margin(margin_xy(SPACE_0, SPACE_4))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(pattern).monospace().size(BODY_SIZE));
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let label = format!("Stop ignoring {pattern}");
+                                    let remove = Btn::icon_only(icons::CLOSE, &label)
+                                        .size(Size::Sm)
+                                        .show(ui)
+                                        .on_hover_text("Stop ignoring");
+                                    if remove.clicked() {
+                                        removed = Some(pattern.clone());
+                                    }
+                                },
+                            );
                         });
                     });
-                });
-        }
-        ui.add_space(SPACE_6); // half-step: the list to the field under it
+            }
+        });
+        ui.add_space(SPACE_8);
     }
     let mut add = false;
     ui.horizontal(|ui| {

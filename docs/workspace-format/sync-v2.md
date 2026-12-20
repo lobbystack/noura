@@ -1668,8 +1668,8 @@ A server sells plans when its operator configures a payment provider; the provid
 
 | Route | Purpose |
 |---|---|
-| `GET /account/upgrade?plan={plan}` | signs the visitor in first if needed, then shows the plan's renewal terms and asks for consent; an account whose subscription is active or past due goes to the portal instead, where plan changes happen |
-| `POST /account/upgrade` | records the consent, then sends the account to the provider's checkout for that plan ID |
+| `GET /account/upgrade?plan={plan}` | signs the visitor in first if needed, then sends the account straight to the provider's checkout (`303 See Other`); an account whose subscription is active or past due goes to the portal instead, where plan changes happen |
+| `POST /account/upgrade` | sends the signed-in account straight to the provider's checkout (`303 See Other`) for that plan ID |
 | `GET /account/billing` | sends the signed-in account to the provider's customer portal |
 | `GET`, `POST /account/cancel` | asks, then cancels the subscription |
 | `GET`, `POST /account/withdraw` | asks, then withdraws from the contract, for a customer in the EU or the UK within 14 days of the subscription's start |
@@ -1680,7 +1680,7 @@ A server that sells plans also names who sells them, with a street address, an e
 
 Each `POST` route takes the web session and refuses a request whose `Origin` isn't the server's own. The pages and the mail about plans follow the account's language: the language switch on the account pages, or else the browser's first preference, which the server records each time the account opens its account page. A customer whose billing address is in Québec gets each message in French, with the English after it.
 
-**Consent.** Before the checkout, the upgrade page shows the price and billing period of each plan the checkout offers, as the provider reports them, that the plan renews at the price in effect until the account cancels, and how to cancel. It asks for two checked boxes: agreement to the renewal, and a request that the service start right away, during the 14-day withdrawal period, with the understanding that a withdrawal within 14 days refunds everything. The server stores each consent with its time, the plan, and the version of the text, and deletes it after 3 years.
+**Checkout.** `/account/upgrade` sends the signed-in account straight to the payment provider's checkout (`303 See Other`) without an intermediate consent screen; Polar acts as Merchant of Record for checkout, taxes, and terms. When historical consent rows exist from earlier subscriptions, the server retains each consent with its time, the plan, and the version of the text for up to 3 years.
 
 **Contract email.** When the provider reports the first paid order of a subscription, the server mails the account its contract: the customer's name and billing address as the provider reports them, the date, the plan, the price before tax, the tax and the total, the currency, the billing period, the renewal and cancellation terms with the steps to cancel, the refund policy, the consent with its time, the merchant's name, address, email and phone, and the link to the terms in the account's language. For a customer in Québec it also gives the monthly rate and the date the period ends, and puts the French terms first.
 

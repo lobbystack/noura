@@ -1,9 +1,8 @@
-//! Conversations, after the chat layout of shadcn's AI Elements: a column
-//! of messages in the middle of the page that scrolls on its own and keeps
-//! to its end, your messages in a bubble at the end of the line and the
-//! others as Markdown at the start, quiet rows for the steps taken along
-//! the way that open to show what they did, and a box to write the next
-//! message in, pinned under the column.
+//! Conversations: a column of messages in the middle of the page that
+//! scrolls on its own and keeps to its end, your messages in a bubble at
+//! the end of the line and the others as Markdown at the start, quiet
+//! rows for the steps taken along the way that open to show what they
+//! did, and a box to write the next message in, pinned under the column.
 //!
 //! The composer's text stays until the plugin draws the box with another
 //! value or you send it, as a form's input does. Enter sends and
@@ -13,17 +12,19 @@ use app_core::{
     ActivityState, Field, InputValue, MessageAuthor, PluginEvent, Submission, ViewKind, ViewNode,
 };
 use egui::{
-    Align, Color32, Frame, Key, KeyboardShortcut, Label, Layout, Margin, Modifiers, Rect, RichText,
-    ScrollArea, Sense, Shadow, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2,
-    vec2,
+    Align, Color32, Frame, Key, KeyboardShortcut, Label, Layout, Modifiers, Rect, RichText,
+    ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
 use super::{Kit, form};
-use crate::theme::{SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, margin, margin_xy};
+use crate::theme::{
+    HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, TITLE_SIZE, card_radius,
+    control_sm_radius, margin, margin_xy, modal_radius, popover_frame, surface_shadow,
+};
 use crate::{
-    common::{Btn, NodeBounds, Size, Variant},
+    common::{Btn, NodeBounds, Size, Variant, mix},
     icons, markdown,
-    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
+    theme::{BODY_SIZE, ICON_SMALL, ICON_XS, Palette, SUPPORTING_SIZE, Weight, font, pill},
 };
 
 /// The widest a conversation's column runs, as in the chat apps it
@@ -56,8 +57,6 @@ struct Held {
     to_end: bool,
     /// How tall its composer drew last frame.
     composer: f32,
-    /// How tall an empty conversation's contents drew last frame.
-    empty: f32,
     /// How tall its messages drew last frame.
     content: f32,
 }
@@ -106,11 +105,8 @@ pub(super) fn conversation(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut 
     let empty = body
         .iter()
         .all(|child| matches!(child.kind, ViewKind::Empty { .. }));
-    if empty {
-        // An empty conversation and its composer stand together a little
-        // above the middle of the page.
-        let top = rect.top() + ((rect.height() - held.empty) / 2.0 - 48.0).max(GUTTER);
-        let area = Rect::from_min_max(pos2(left, top), pos2(left + column, rect.bottom()));
+    if empty && composer.is_none() {
+        let area = Rect::from_min_max(pos2(left, rect.top()), pos2(left + column, rect.bottom()));
         let mut column_ui = log.new_child(
             UiBuilder::new()
                 .max_rect(area)
@@ -119,14 +115,6 @@ pub(super) fn conversation(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut 
         column_ui.spacing_mut().item_spacing.y = SPACE_16;
         for child in body {
             super::node(&mut column_ui, child, kit);
-        }
-        if let Some(composer) = composer {
-            super::node(&mut column_ui, composer, kit);
-        }
-        let drawn = column_ui.min_rect().height();
-        if (drawn - held.empty).abs() > 0.5 {
-            held.empty = drawn;
-            ui.ctx().request_repaint();
         }
     } else {
         let composer_top = match composer {
@@ -147,19 +135,56 @@ pub(super) fn conversation(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut 
                     held.composer = drawn;
                     ui.ctx().request_repaint();
                 }
-                top - 8.0
+                top - SPACE_8
             }
             None => rect.bottom(),
         };
-        let messages = Rect::from_min_max(rect.min, pos2(rect.right(), composer_top));
-        messages_area(
-            &mut log,
-            node,
-            body,
-            (messages, left, column),
-            &mut held,
-            kit,
-        );
+        if empty {
+            let area = Rect::from_min_max(
+                pos2(left, rect.top() + SPACE_32),
+                pos2(left + column, composer_top),
+            );
+            let mut empty_ui = log.new_child(
+                UiBuilder::new()
+                    .max_rect(area)
+                    .layout(Layout::top_down(Align::Min)),
+            );
+            empty_ui.spacing_mut().item_spacing.y = SPACE_16;
+            for child in body {
+                if let ViewKind::Empty { title, detail, .. } = &child.kind {
+                    let builder = UiBuilder::new().accessibility_role(Role::Group);
+                    empty_ui.bounded_scope(builder, |ui| {
+                        ui.vertical_centered(|ui| {
+                            ui.spacing_mut().item_spacing.y = SPACE_8;
+                            ui.label(RichText::new(title).font(font(
+                                ui.ctx(),
+                                TITLE_SIZE,
+                                Weight::Semibold,
+                            )));
+                            if let Some(detail) = detail {
+                                ui.label(
+                                    RichText::new(detail)
+                                        .size(BODY_SIZE)
+                                        .color(Palette::of(ui.ctx()).muted_foreground),
+                                );
+                            }
+                        });
+                    });
+                } else {
+                    super::node(&mut empty_ui, child, kit);
+                }
+            }
+        } else {
+            let messages = Rect::from_min_max(rect.min, pos2(rect.right(), composer_top));
+            messages_area(
+                &mut log,
+                node,
+                body,
+                (messages, left, column),
+                &mut held,
+                kit,
+            );
+        }
     }
     kit.quiet = quiet;
     held.first = body.first().map(|child| child.id.clone());
@@ -235,18 +260,49 @@ fn messages_area(
     }
     held.content = output.content_size.y;
     if output.state.clamped_offset().y < end - 4.0 {
-        let button = Rect::from_center_size(
+        let button_rect = Rect::from_center_size(
             pos2(area.center().x, area.bottom() - 24.0),
             vec2(32.0, 32.0),
         );
-        let mut button_ui = ui.new_child(UiBuilder::new().max_rect(button));
+        let mut button_ui = ui.new_child(UiBuilder::new().max_rect(button_rect));
         let palette = Palette::of(ui.ctx());
-        if Btn::icon_only(icons::CARET_DOWN, "Scroll to end")
-            .variant(Variant::Outline)
-            .fill(palette.background)
-            .show(&mut button_ui)
-            .clicked()
-        {
+        let dark = ui.visuals().dark_mode;
+        let (rect, response) = button_ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Scroll to end"));
+        if button_ui.is_rect_visible(rect) {
+            let painter = button_ui.painter();
+            let pressed = response.is_pointer_button_down_on();
+            let hovered = response.hovered();
+            let fill = if pressed {
+                mix(palette.control_hover, palette.foreground, 0.04)
+            } else if hovered {
+                palette.control_hover
+            } else {
+                palette.surface
+            };
+            let paint_rect = if pressed { rect.shrink(0.5) } else { rect };
+            painter.add(surface_shadow(dark).as_shape(paint_rect, pill()));
+            painter.rect(
+                paint_rect,
+                pill(),
+                fill,
+                Stroke::new(HAIRLINE, palette.border),
+                egui::StrokeKind::Inside,
+            );
+            if response.has_focus() {
+                crate::common::focus_ring(painter, paint_rect, pill(), &palette);
+            }
+            let icon_rect =
+                Rect::from_center_size(paint_rect.center(), vec2(ICON_SMALL, ICON_SMALL));
+            icons::paint(
+                painter,
+                icons::CARET_DOWN,
+                icon_rect,
+                palette.foreground,
+                false,
+            );
+        }
+        if response.clicked() {
             held.to_end = true;
             ui.ctx().request_repaint();
         }
@@ -303,7 +359,7 @@ pub(super) fn quiet_line(ui: &mut Ui, text: &str) {
     ui.add(
         Label::new(
             RichText::new(text)
-                .size(SUPPORTING_SIZE + 1.0)
+                .size(SUPPORTING_SIZE)
                 .color(palette.muted_foreground),
         )
         .wrap(),
@@ -361,7 +417,8 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             if let Some(warning) = warning {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_icon;
-                    let (rect, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                    let (rect, _) =
+                        ui.allocate_exact_size(vec2(ICON_SMALL, ICON_SMALL), Sense::hover());
                     icons::paint(
                         ui.painter(),
                         icons::WARNING,
@@ -372,7 +429,7 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                     ui.add(
                         Label::new(
                             RichText::new(warning)
-                                .size(SUPPORTING_SIZE + 1.0)
+                                .size(SUPPORTING_SIZE)
                                 .color(palette.destructive),
                         )
                         .wrap(),
@@ -383,8 +440,8 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     });
 }
 
-/// Your message in its bubble: the secondary fill, as wide as its text
-/// up to most of the column.
+/// Your message in its bubble: a rounded message card as wide as its
+/// text up to most of the column.
 fn bubble(ui: &mut Ui, text: &str, palette: &Palette) {
     let room = (ui.available_width() * BUBBLE_SHARE - 32.0).max(48.0);
     let body = font(ui.ctx(), BODY_SIZE, Weight::Regular);
@@ -394,8 +451,13 @@ fn bubble(ui: &mut Ui, text: &str, palette: &Palette) {
     let text_size = vec2(wrapped.size().x.ceil().min(room), wrapped.size().y.ceil());
     let padding = vec2(16.0, 10.0);
     let (rect, _) = ui.allocate_exact_size(text_size + padding * 2.0, Sense::hover());
-    // A one-line message is a pill; a longer one keeps the same corners.
-    ui.painter().rect_filled(rect, pill(), palette.secondary);
+    ui.painter().rect(
+        rect,
+        card_radius(),
+        palette.muted,
+        Stroke::new(HAIRLINE, palette.border),
+        egui::StrokeKind::Inside,
+    );
     let inner = Rect::from_min_size(rect.min + padding, text_size);
     ui.bounded_scope(
         UiBuilder::new()
@@ -407,14 +469,30 @@ fn bubble(ui: &mut Ui, text: &str, palette: &Palette) {
     );
 }
 
-/// Three dots that say an answer has started and more is coming.
+/// Three dots that say an answer has started and more is coming, animated
+/// in a wave unless reduced motion is enabled.
 fn coming(ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
-    let (rect, _) = ui.allocate_exact_size(vec2(32.0, 20.0), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(32.0, 20.0), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Status, true, "Thinking"));
+    let reduced = crate::theme::prefers_reduced_motion(ui.ctx());
+    let time = if reduced {
+        0.0
+    } else {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(16));
+        ui.input(|input| input.time) as f32
+    };
     for index in 0..3 {
-        let center = pos2(rect.left() + 6.0 + index as f32 * 10.0, rect.center().y);
+        let phase = (time * 4.5 - index as f32 * 0.7).sin() * 0.5 + 0.5;
+        let dy = if reduced { 0.0 } else { -phase * 3.0 };
+        let alpha = if reduced { 0.7 } else { 0.4 + phase * 0.5 };
+        let center = pos2(
+            rect.left() + 6.0 + index as f32 * 10.0,
+            rect.center().y + dy,
+        );
         ui.painter()
-            .circle_filled(center, 3.0, palette.muted_foreground.gamma_multiply(0.7));
+            .circle_filled(center, 3.0, palette.muted_foreground.gamma_multiply(alpha));
     }
 }
 
@@ -444,7 +522,7 @@ pub(super) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     let (said, icon, color) = state_look(*state, &palette);
     let height = 28.0;
     let width = ui.available_width();
-    let text_font = font(ui.ctx(), SUPPORTING_SIZE + 1.0, Weight::Regular);
+    let text_font = font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular);
     let badge_font = font(ui.ctx(), SUPPORTING_SIZE, Weight::Medium);
     let badge = (*state != ActivityState::Done).then(|| {
         ui.painter()
@@ -480,15 +558,31 @@ pub(super) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     });
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if opens && response.hovered() {
-            painter.rect_filled(rect, radius(0.8), palette.accent);
+        if opens {
+            if response.is_pointer_button_down_on() {
+                painter.rect_filled(
+                    rect,
+                    control_sm_radius(),
+                    mix(palette.accent, palette.foreground, 0.04),
+                );
+            } else if response.hovered() {
+                painter.rect_filled(rect, control_sm_radius(), palette.accent);
+            }
         }
         if response.has_focus() {
-            crate::common::focus_ring(painter, rect, radius(0.8), &palette);
+            crate::common::focus_ring(painter, rect, control_sm_radius(), &palette);
         }
         let mut x = rect.left() + 8.0;
-        let square = Rect::from_center_size(pos2(x + 7.0, rect.center().y), vec2(14.0, 14.0));
-        icons::paint(painter, icon, square, color, false);
+        let square = Rect::from_center_size(
+            pos2(x + ICON_SMALL / 2.0, rect.center().y),
+            vec2(ICON_SMALL, ICON_SMALL),
+        );
+        if *state == ActivityState::Running {
+            crate::common::paint_spinner(ui, square, color);
+        } else {
+            icons::paint(ui.painter(), icon, square, color, false);
+        }
+        let painter = ui.painter();
         x += 22.0;
         let text_color = if *state == ActivityState::Failed {
             palette.destructive
@@ -504,7 +598,13 @@ pub(super) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 pos2(x, rect.center().y - 10.0),
                 vec2(badge.size().x + 16.0, 20.0),
             );
-            painter.rect_filled(pill_rect, pill(), palette.secondary);
+            painter.rect(
+                pill_rect,
+                pill(),
+                palette.muted,
+                Stroke::new(HAIRLINE, palette.border),
+                egui::StrokeKind::Inside,
+            );
             painter.galley(pill_rect.center() - badge.size() / 2.0, badge, color);
             x = pill_rect.right() + 8.0;
         }
@@ -514,7 +614,8 @@ pub(super) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             } else {
                 icons::CARET_RIGHT
             };
-            let square = Rect::from_center_size(pos2(x + 6.0, rect.center().y), vec2(12.0, 12.0));
+            let square =
+                Rect::from_center_size(pos2(x + 6.0, rect.center().y), vec2(ICON_XS, ICON_XS));
             icons::paint(painter, caret, square, palette.muted_foreground, false);
         }
     }
@@ -525,10 +626,13 @@ pub(super) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         ui.data_mut(|data| data.insert_temp(id, open));
     }
     if open {
+        let dark = ui.visuals().dark_mode;
         Frame::new()
-            .stroke(Stroke::new(1.0, palette.border))
-            .corner_radius(radius(1.0))
+            .fill(palette.surface)
+            .stroke(Stroke::new(HAIRLINE, palette.border))
+            .corner_radius(card_radius())
             .inner_margin(margin(SPACE_12))
+            .shadow(surface_shadow(dark))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_stack;
@@ -572,34 +676,23 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
     let entered =
         focused && ui.input(|input| input.key_pressed(Key::Enter) && input.modifiers.is_none());
     let dark = ui.visuals().dark_mode;
-    let fill = if dark {
-        crate::common::mix(palette.background, palette.input, 0.3)
+    let stroke = if focused {
+        palette.brand
     } else {
-        palette.background
+        palette.border
     };
-    let stroke = if focused { palette.ring } else { palette.input };
     let mut send = false;
     let mut stop = false;
     let builder = UiBuilder::new()
         .accessibility_role(Role::Form)
         .accessibility_label(parts.label);
     ui.bounded_scope(builder, |ui| {
-        Frame::new()
-            .fill(fill)
-            .stroke(Stroke::new(1.0, stroke))
-            .corner_radius(radius(2.4))
-            .inner_margin(Margin {
-                left: 8,
-                right: 8,
-                top: 6,
-                bottom: 8,
-            })
-            .shadow(Shadow {
-                offset: [0, 2],
-                blur: 8,
-                spread: 0,
-                color: Color32::from_black_alpha(if dark { 40 } else { 12 }),
-            })
+        let frame = Frame::new()
+            .fill(palette.surface)
+            .stroke(Stroke::new(HAIRLINE, stroke))
+            .corner_radius(modal_radius())
+            .inner_margin(margin(SPACE_8))
+            .shadow(surface_shadow(dark))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ScrollArea::vertical()
@@ -646,7 +739,8 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                                 }
                                 ViewKind::Button { label } => tool_button(ui, child, label, kit),
                                 ViewKind::Host(app_core::HostKind::ComposerLocation) => {
-                                    crate::location::composer_chip(ui, kit.app, &child.id);
+                                    kit.popup_open |=
+                                        crate::location::composer_chip(ui, kit.app, &child.id);
                                 }
                                 _ => {}
                             });
@@ -673,6 +767,14 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                     });
                 });
             });
+        if focused {
+            ui.painter().rect_stroke(
+                frame.response.rect.expand(1.5),
+                crate::theme::focus_halo_radius(modal_radius()),
+                Stroke::new(3.0, palette.brand.gamma_multiply(0.3)),
+                egui::StrokeKind::Middle,
+            );
+        }
     });
     if stop {
         kit.events.push(PluginEvent::Pressed(node.id.clone()));
@@ -711,7 +813,7 @@ fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     });
     let mut events = Vec::new();
     egui::Popup::menu(&trigger)
-        .frame(crate::common::menu_frame(ui.ctx()))
+        .frame(popover_frame(ui.ctx()))
         .align(egui::RectAlign::TOP_START)
         .gap(SPACE_4)
         .show(|ui| {
@@ -756,17 +858,27 @@ fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                     ViewKind::Host(app_core::HostKind::ComposerLocation) => {
                         let menu = kit.app.composer_move_menu();
                         let platform = kit.app.platform();
-                        crate::common::menu_label(ui, "Where it runs");
+                        crate::common::menu_label(ui, "Run on");
                         for place in &menu.places {
                             let checked = place.current;
-                            let enabled = place.unavailable.is_none() && !place.current;
+                            let enabled = match place.unavailable {
+                                Some(app_core::PlaceUnavailable::NeedsPlan) => true,
+                                Some(_) => false,
+                                None => !place.current,
+                            };
                             let detail = place.unavailable.map(|reason| reason.label());
                             let label = place.location.name(platform);
                             let item = crate::common::menu_item(
                                 ui, None, &label, detail, checked, enabled,
                             );
                             if item.clicked() {
-                                let _ = kit.app.pick_composer_place(&place.location.id());
+                                if place.unavailable == Some(app_core::PlaceUnavailable::NeedsPlan)
+                                {
+                                    kit.app
+                                        .open_settings_at(app_core::settings_section::SYNC_ACCOUNT);
+                                } else {
+                                    let _ = kit.app.pick_composer_place(&place.location.id());
+                                }
                                 ui.close();
                             }
                         }

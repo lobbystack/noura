@@ -143,6 +143,135 @@ fn the_list_follows_the_files_through_moves_a_stale_index_and_rebuilds() {
     assert_eq!(engine.recent_notes(5).unwrap(), expected);
 }
 
+#[test]
+fn recent_note_summaries_include_mtime_and_bounded_body_for_managed_and_unmanaged_notes() {
+    let (workspace, _app_data, engine) = engine();
+    let root = workspace.path();
+    let long_body = format!("# Long\n\n{}", "word ".repeat(1_000));
+    write(root, "plain.md", b"# Plain\n\nHello **world**.\n", 0);
+    write(
+        root,
+        "Notes/managed.md",
+        &note("01k00000000000000000000001"),
+        10,
+    );
+    write(
+        root,
+        "unmanaged-fm.md",
+        b"---\ntags: [garden]\n---\n\nSpring planting.\n",
+        20,
+    );
+    write(root, "long.md", long_body.as_bytes(), 30);
+    write(root, "Tasks/ship.md", TASK, 40);
+    engine.reconcile().unwrap();
+
+    let summaries = engine.recent_note_summaries(10).unwrap();
+    let paths: Vec<&str> = summaries
+        .iter()
+        .map(|item| item.relative_path.as_str())
+        .collect();
+    assert_eq!(
+        paths,
+        ["long.md", "unmanaged-fm.md", "Notes/managed.md", "plain.md"]
+    );
+    assert!(summaries[0].mtime_ns > summaries[1].mtime_ns);
+    assert!(summaries[1].mtime_ns > summaries[2].mtime_ns);
+    assert!(summaries[2].mtime_ns > summaries[3].mtime_ns);
+    assert_eq!(summaries[0].body_excerpt.chars().count(), 2048);
+    assert_eq!(summaries[1].body_excerpt.trim(), "Spring planting.");
+    assert_eq!(summaries[2].body_excerpt.trim(), "A note.");
+    assert_eq!(
+        summaries[3].body_excerpt.trim(),
+        "# Plain\n\nHello **world**."
+    );
+    assert!(engine.recent_note_summaries(0).unwrap().is_empty());
+}
+
+#[test]
+fn recent_file_summaries_include_all_ordinary_files_and_notes_while_excluding_managed_types() {
+    let (workspace, app_data, engine) = engine();
+    let root = workspace.path();
+    write(root, "plain.md", b"# Plain\n\nHello **world**.\n", 0);
+    write(
+        root,
+        "Notes/managed.md",
+        &note("01k00000000000000000000001"),
+        10,
+    );
+    write(root, "Docs/Report.pdf", b"%PDF-1.7\n", 20);
+    write(root, "Docs/Proposal.docx", b"PK\x03\x04docx", 30);
+    write(root, "Slides/Deck.pptx", b"PK\x03\x04pptx", 40);
+    write(root, "Data/Budget.xlsx", b"PK\x03\x04xlsx", 50);
+    write(root, "Images/Photo.png", b"\x89PNG\r\n", 60);
+    write(root, "Notes/readme.txt", b"plain text\n", 60);
+    write(root, "Tasks/ship.md", TASK, 70);
+    write(root, "Projects/launch.md", PROJECT, 80);
+    write(root, ".hidden/secret.pdf", b"%PDF-1.7\n", 90);
+    engine.reconcile().unwrap();
+
+    let summaries = engine.recent_file_summaries(20).unwrap();
+    let paths: Vec<&str> = summaries
+        .iter()
+        .map(|item| item.relative_path.as_str())
+        .collect();
+    let expected = [
+        "Images/Photo.png",
+        "Notes/readme.txt",
+        "Data/Budget.xlsx",
+        "Slides/Deck.pptx",
+        "Docs/Proposal.docx",
+        "Docs/Report.pdf",
+        "Notes/managed.md",
+        "plain.md",
+    ];
+    assert_eq!(paths, expected);
+    assert_eq!(summaries[0].kind, "file");
+    assert!(summaries[0].body_excerpt.is_empty());
+    assert_eq!(summaries[5].kind, "file");
+    assert!(summaries[5].body_excerpt.is_empty());
+    assert_eq!(summaries[6].kind, "markdown");
+    assert_eq!(summaries[6].body_excerpt.trim(), "A note.");
+    assert_eq!(summaries[7].kind, "markdown");
+    assert_eq!(
+        summaries[7].body_excerpt.trim(),
+        "# Plain\n\nHello **world**."
+    );
+    assert!(engine.recent_file_summaries(0).unwrap().is_empty());
+
+    // Markdown-only queries still omit non-Markdown files.
+    assert_eq!(
+        engine.recent_notes(10).unwrap(),
+        ["Notes/managed.md", "plain.md"]
+    );
+
+    // Rebuilding or deleting the index reproduces the exact same list.
+    engine.rebuild_index().unwrap();
+    let rebuilt: Vec<String> = engine
+        .recent_file_summaries(20)
+        .unwrap()
+        .into_iter()
+        .map(|item| item.relative_path)
+        .collect();
+    assert_eq!(rebuilt, expected);
+    drop(engine);
+
+    for file in files_named(app_data.path(), "index.sqlite") {
+        for suffix in ["", "-wal", "-shm"] {
+            let mut path = file.clone().into_os_string();
+            path.push(suffix);
+            let _ = std::fs::remove_file(path);
+        }
+    }
+    let engine = WorkspaceEngine::open_with_app_data(root, app_data.path()).unwrap();
+    let reopened: Vec<String> = engine
+        .recent_file_summaries(20)
+        .unwrap()
+        .into_iter()
+        .map(|item| item.relative_path)
+        .collect();
+    assert_eq!(reopened, expected);
+}
+
 /// Every file called `name` under `root`.
 fn files_named(root: &Path, name: &str) -> Vec<std::path::PathBuf> {
     let mut found = Vec::new();

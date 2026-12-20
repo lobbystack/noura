@@ -137,7 +137,7 @@ fn a_signed_out_computer_says_members_need_an_account() {
     harness.get_by_label(NEEDS_ACCOUNT);
     assert!(
         harness
-            .query_by_role_and_label(accesskit::Role::Button, "Invite an editor")
+            .query_by_role_and_label(accesskit::Role::Button, "Invite editor")
             .is_none()
     );
     assert_eq!(members.taken(), vec![MembersAction::Refresh]);
@@ -211,7 +211,7 @@ fn an_admin_invites_editors_and_viewers_with_a_name() {
     members.taken();
     assert!(
         harness
-            .query_by_role_and_label(accesskit::Role::Button, "Invite an admin")
+            .query_by_role_and_label(accesskit::Role::Button, "Invite admin")
             .is_none(),
         "only the owner invites admins"
     );
@@ -224,7 +224,7 @@ fn an_admin_invites_editors_and_viewers_with_a_name() {
         .type_text("Cleo");
     harness.run();
     harness
-        .get_by_role_and_label(accesskit::Role::Button, "Invite an editor")
+        .get_by_role_and_label(accesskit::Role::Button, "Invite editor")
         .click();
     harness.run();
     assert_eq!(
@@ -359,7 +359,7 @@ fn the_owner_transfers_ownership_before_leaving() {
     let mut harness = harness(app_data.path(), members.clone());
     members.taken();
     harness.get_by_label("Make another member the owner first.");
-    harness.get_by_role_and_label(accesskit::Role::Button, "Invite an admin");
+    harness.get_by_role_and_label(accesskit::Role::Button, "Invite admin");
     let ben =
         harness.get_by_role_and_label(accesskit::Role::Group, "Account 02020202, editor, 1 device");
     ben.get_by_role_and_label(accesskit::Role::Button, "Make admin");
@@ -426,7 +426,7 @@ fn moves_and_held_folders_wait_with_their_counts_and_the_warning_shows() {
             accesskit::Role::Group,
             "Salaries.md left a restricted folder. Moving it shows it to 1 more person.",
         )
-        .get_by_role_and_label(accesskit::Role::Button, "Move it")
+        .get_by_role_and_label(accesskit::Role::Button, "Move")
         .click();
     harness.run();
     assert_eq!(members.taken(), vec![MembersAction::ConfirmMove(PENDING)]);

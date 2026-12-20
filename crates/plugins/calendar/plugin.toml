@@ -20,3 +20,7 @@ name = "views"
 # Next 7 days in the Inbox.
 [[capabilities]]
 name = "inbox-sections"
+
+# New event from the command palette and New menu.
+[[capabilities]]
+name = "commands"

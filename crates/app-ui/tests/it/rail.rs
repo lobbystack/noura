@@ -129,9 +129,10 @@ fn width_is_the_same_everywhere() {
     }
 }
 
-/// Each item, Search and Settings included, is 32 points square, 8 from
-/// each of the rail's edges and 4 from the next. The first starts 8 under
-/// the title bar row, and Settings ends 8 above the window's bottom.
+/// Each item, the workspace switcher and Settings included, is 32 points
+/// square, 8 from each of the rail's edges and 4 from the next. The
+/// first starts 8 under the title bar row, and Settings ends 8 above the
+/// window's bottom.
 #[test]
 fn items_sit_on_the_scale() {
     for platform in [app_core::Platform::MacOs, app_core::Platform::Linux] {
@@ -157,21 +158,28 @@ fn items_sit_on_the_scale() {
         for pair in items.windows(2) {
             assert_eq!(pair[1].top() - pair[0].bottom(), 4.0, "{platform:?}");
         }
-        let search = harness.get_by_role_and_label(Role::Button, "Search").rect();
+        let switcher = harness
+            .get_by_role_and_label(Role::Button, "Workspace: Garden")
+            .rect();
         let settings = harness
             .get_by_role_and_label(Role::Button, "Settings")
             .rect();
         let window = harness.ctx.viewport_rect();
-        for foot in [search, settings] {
+        for foot in [switcher, settings] {
             assert_eq!(foot.size(), egui::vec2(32.0, 32.0), "{platform:?}");
             assert_eq!(foot.left(), 8.0, "{platform:?}");
         }
-        assert_eq!(settings.top() - search.bottom(), 4.0, "{platform:?}");
+        assert_eq!(settings.top() - switcher.bottom(), 4.0, "{platform:?}");
         assert_eq!(window.bottom() - settings.bottom(), 8.0, "{platform:?}");
-        // The sidebar's first row, the Files heading, sits level with the
-        // first item.
+        // The sidebar's top Search bar (28 tall) starts level with the first
+        // item, and the Files header row (32 tall, 24 heading centered in it)
+        // starts 8 below it.
+        let search = harness.get_by_role_and_label(Role::Button, "Search").rect();
+        assert_eq!(search.height(), 28.0, "{platform:?}");
+        assert_eq!(search.top(), items[0].top(), "{platform:?}");
         let files = harness.get_by_role_and_label(Role::Button, "Files").rect();
-        assert_eq!(files.center().y, items[0].center().y, "{platform:?}");
+        assert_eq!(files.height(), 24.0, "{platform:?}");
+        assert_eq!(files.top(), search.bottom() + 8.0 + 4.0, "{platform:?}");
     }
 }
 
@@ -234,7 +242,7 @@ fn files_opens_its_own_tab_as_the_other_pages_do() {
     assert_eq!(selected(&harness).as_deref(), Some("Files (preview)"));
     assert_eq!(current(&harness).as_deref(), Some("Files"));
     let doc = harness.get_by_role_and_label(Role::Region, "Document");
-    doc.get_by_role_and_label(Role::Heading, "Recent");
+    doc.get_by_role_and_label(Role::Heading, "Files");
     let mut rows: Vec<_> = doc
         .get_all_by_role(Role::Link)
         .filter_map(|row| row.accesskit_node().label())
@@ -349,4 +357,124 @@ fn dragging_a_page_moves_it_and_escape_cancels_the_drag() {
     });
     assert_eq!(rail(&harness), ["Beta", "Files", "Alpha"]);
     assert_eq!(tabs(&harness), ["Files"], "a drag must not open the page");
+}
+
+#[test]
+fn dragging_past_a_neighbor_slides_it_live_and_clamps_to_the_rail() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let mut harness = opened(app_data.path(), &parent.path().join("Garden"));
+
+    let slot_x = page(&harness, "Files").rect().center().x;
+    let slot_0 = page(&harness, "Files").rect().center().y;
+    let slot_1 = page(&harness, "Alpha").rect().center().y;
+    let slot_2 = page(&harness, "Beta").rect().center().y;
+    let pitch = slot_1 - slot_0;
+    assert_eq!(slot_2 - slot_1, pitch);
+
+    // Drag Beta far above the first slot: Beta clamps to slot 0 while
+    // Files and Alpha shift down live before release.
+    let far_above = egui::pos2(slot_x, slot_0 - pitch * 2.0);
+    drag_page(&mut harness, "Beta", far_above, |harness| {
+        assert_eq!(rail(harness), ["Files", "Alpha", "Beta"]);
+        assert_eq!(page(harness, "Beta").rect().center().y, slot_0);
+        assert_eq!(page(harness, "Files").rect().center().y, slot_1);
+        assert_eq!(page(harness, "Alpha").rect().center().y, slot_2);
+        assert!(harness.query_by_role(Role::Tooltip).is_none());
+    });
+    assert_eq!(rail(&harness), ["Beta", "Files", "Alpha"]);
+    assert_eq!(page(&harness, "Beta").rect().center().y, slot_0);
+    assert_eq!(page(&harness, "Files").rect().center().y, slot_1);
+    assert_eq!(page(&harness, "Alpha").rect().center().y, slot_2);
+
+    // Drag Beta down by one slot: Files shifts up live while Alpha stays put.
+    let onto_slot_1 = egui::pos2(slot_x, slot_1);
+    drag_page(&mut harness, "Beta", onto_slot_1, |harness| {
+        assert_eq!(page(harness, "Beta").rect().center().y, slot_1);
+        assert_eq!(page(harness, "Files").rect().center().y, slot_0);
+        assert_eq!(page(harness, "Alpha").rect().center().y, slot_2);
+    });
+    assert_eq!(rail(&harness), ["Files", "Beta", "Alpha"]);
+    assert_eq!(page(&harness, "Files").rect().center().y, slot_0);
+    assert_eq!(page(&harness, "Beta").rect().center().y, slot_1);
+    assert_eq!(page(&harness, "Alpha").rect().center().y, slot_2);
+
+    // Drag Files down past Alpha and cancel with Escape: neighbors slide
+    // up live during the drag, then return to their original slots on Escape.
+    let far_below = egui::pos2(slot_x, slot_2 + pitch * 2.0);
+    drag_page(&mut harness, "Files", far_below, |harness| {
+        assert_eq!(page(harness, "Files").rect().center().y, slot_2);
+        assert_eq!(page(harness, "Beta").rect().center().y, slot_0);
+        assert_eq!(page(harness, "Alpha").rect().center().y, slot_1);
+        harness.key_press(Key::Escape);
+        harness.run();
+    });
+    assert_eq!(rail(&harness), ["Files", "Beta", "Alpha"]);
+    assert_eq!(page(&harness, "Files").rect().center().y, slot_0);
+    assert_eq!(page(&harness, "Beta").rect().center().y, slot_1);
+    assert_eq!(page(&harness, "Alpha").rect().center().y, slot_2);
+}
+
+#[test]
+fn live_drag_snaps_immediately_under_reduced_motion() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let mut harness = opened(app_data.path(), &parent.path().join("Garden"));
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = 0.0);
+    harness.run();
+
+    let slot_x = page(&harness, "Files").rect().center().x;
+    let slot_0 = page(&harness, "Files").rect().center().y;
+    let slot_1 = page(&harness, "Alpha").rect().center().y;
+    let slot_2 = page(&harness, "Beta").rect().center().y;
+
+    let from = egui::pos2(slot_x, slot_2);
+    let to = egui::pos2(slot_x, slot_0);
+    harness.hover_at(from);
+    harness.step();
+    harness.drag_at(from);
+    harness.step();
+    harness.hover_at(to);
+    harness.step();
+
+    // With reduced motion, neighbors reach their shifted positions in a single step.
+    assert_eq!(page(&harness, "Beta").rect().center().y, slot_0);
+    assert_eq!(page(&harness, "Files").rect().center().y, slot_1);
+    assert_eq!(page(&harness, "Alpha").rect().center().y, slot_2);
+
+    harness.drop_at(to);
+    harness.run();
+    assert_eq!(rail(&harness), ["Beta", "Files", "Alpha"]);
+    assert_eq!(page(&harness, "Beta").rect().center().y, slot_0);
+    assert_eq!(page(&harness, "Files").rect().center().y, slot_1);
+    assert_eq!(page(&harness, "Alpha").rect().center().y, slot_2);
+}
+
+#[test]
+fn right_click_hides_a_plugin_page_but_not_files() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let mut harness = opened(app_data.path(), &parent.path().join("Garden"));
+
+    // Files cannot be hidden from the rail.
+    page(&harness, "Files").click_secondary();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Hide from rail")
+            .is_none()
+    );
+    harness.key_press(Key::Escape);
+    harness.run();
+
+    // A plugin page offers Hide from rail and disappears once chosen.
+    page(&harness, "Alpha").click_secondary();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Hide from rail")
+        .click();
+    harness.run();
+    assert_eq!(rail(&harness), ["Files", "Beta"]);
 }

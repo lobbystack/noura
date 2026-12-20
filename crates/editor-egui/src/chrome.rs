@@ -15,12 +15,45 @@ use egui::accesskit::Role;
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
 use egui::{
-    Align2, Button, Context, Frame, Key, Margin, ModifierNames, Modifiers, Order, Pos2, Rect,
-    Response, RichText, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, vec2,
+    Button, Color32, Context, Frame, Key, Margin, ModifierNames, Modifiers, Order, Pos2, Rect,
+    Response, RichText, Shadow, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, vec2,
 };
 
 use crate::input::Event;
+use crate::palette::Theme;
 use crate::{Editor, ScrollTarget};
+
+/// Unified height for toolbar buttons, dropdowns, and find-bar inputs.
+pub(crate) const TOOLBAR_HEIGHT: f32 = 28.0;
+
+/// Minimum width for the find-bar match count so buttons beside it do not shift.
+const FIND_COUNT_WIDTH: f32 = 76.0;
+
+/// Shared elevated popover frame matching Noura's 12px radius, hairline border,
+/// and soft adaptive shadow.
+pub(crate) fn popover_frame(theme: Theme) -> Frame {
+    Frame::new()
+        .fill(theme.popover())
+        .stroke(Stroke::new(1.0, theme.border()))
+        .corner_radius(egui::CornerRadius::same(12))
+        .inner_margin(Margin::same(4))
+        .shadow(Shadow {
+            offset: [0, 10],
+            blur: 15,
+            spread: 0,
+            color: Color32::from_black_alpha(if theme.dark() { 96 } else { 26 }),
+        })
+}
+
+/// Clamps a left-aligned floating popover's `x` so its right edge stays inside `bounds`.
+pub(crate) fn clamp_popover_x(x: f32, width: f32, bounds: Rect, pad: f32) -> f32 {
+    if !bounds.is_finite() {
+        return x;
+    }
+    let min_x = bounds.left() + pad;
+    let max_x = (bounds.right() - width - pad).max(min_x);
+    x.clamp(min_x, max_x)
+}
 
 /// The text version and selection formats were read at.
 type FormatsKey = (u64, (Grapheme, Grapheme));
@@ -69,9 +102,7 @@ pub(crate) struct FindBar {
     was_focused: bool,
 }
 
-/// What a button shows: a letter or two, or a painted icon. Icons are
-/// painted so the toolbar needs no icon font; the app's icon set comes with
-/// the theme work.
+/// What a button shows: a letter for inline text styles, or a painted vector icon.
 #[derive(Clone)]
 enum Glyph {
     Text(RichText),
@@ -81,6 +112,8 @@ enum Glyph {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Icon {
     Link,
+    Quote,
+    Code,
     BulletList,
     NumberedList,
     CheckList,
@@ -110,75 +143,155 @@ impl From<Icon> for Glyph {
     }
 }
 
-/// Paints `icon` in a 16-point square centered in `rect`.
+/// Paints an arc sampled into `steps` line segments.
+fn arc_points(center: Pos2, radius: f32, start_deg: f32, end_deg: f32, steps: usize) -> Vec<Pos2> {
+    (0..=steps)
+        .map(|i| {
+            let t = i as f32 / steps as f32;
+            let rad = (start_deg + (end_deg - start_deg) * t).to_radians();
+            center + vec2(rad.cos() * radius, rad.sin() * radius)
+        })
+        .collect()
+}
+
+/// Paints a balanced vector icon inside a 16-point square centered in `rect`.
 fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, stroke: Stroke) {
     let c = rect.center();
     let at = |x: f32, y: f32| c + vec2(x, y);
     let fill = stroke.color;
     match icon {
         Icon::Link => {
-            for x in [-3.0, 3.0] {
-                let link = Rect::from_center_size(at(x, 0.0), vec2(9.0, 6.0));
-                painter.rect_stroke(link, 3.0, stroke, StrokeKind::Middle);
+            let rot = |x: f32, y: f32| {
+                let s = std::f32::consts::FRAC_1_SQRT_2;
+                at((x + y) * s, (-x + y) * s)
+            };
+            // Two opposing rounded chain ends joined by a centered diagonal bar.
+            let left_arc: Vec<Pos2> = (0..=8)
+                .map(|i| {
+                    let angle = (90.0 + 180.0 * i as f32 / 8.0).to_radians();
+                    rot(-3.2 + 2.3 * angle.cos(), 2.3 * angle.sin())
+                })
+                .collect();
+            let right_arc: Vec<Pos2> = (0..=8)
+                .map(|i| {
+                    let angle = (-90.0 + 180.0 * i as f32 / 8.0).to_radians();
+                    rot(3.2 + 2.3 * angle.cos(), 2.3 * angle.sin())
+                })
+                .collect();
+            painter.add(egui::Shape::line(left_arc, stroke));
+            painter.line_segment([rot(-3.2, -2.3), rot(-1.2, -2.3)], stroke);
+            painter.line_segment([rot(-3.2, 2.3), rot(-1.2, 2.3)], stroke);
+            painter.add(egui::Shape::line(right_arc, stroke));
+            painter.line_segment([rot(1.2, -2.3), rot(3.2, -2.3)], stroke);
+            painter.line_segment([rot(1.2, 2.3), rot(3.2, 2.3)], stroke);
+            painter.line_segment([rot(-2.0, 0.0), rot(2.0, 0.0)], stroke);
+        }
+        Icon::Quote => {
+            for x in [-2.8, 2.8] {
+                painter.circle_filled(at(x, 1.4), 1.85, fill);
+                let tail = arc_points(at(x + 1.1, 0.6), 2.9, 175.0, 240.0, 8);
+                painter.add(egui::Shape::line(tail, Stroke::new(1.5, fill)));
             }
         }
-        Icon::BulletList | Icon::NumberedList | Icon::CheckList => {
-            for (row, y) in [-4.5, 0.0, 4.5].into_iter().enumerate() {
-                match icon {
-                    Icon::BulletList => {
-                        painter.circle_filled(at(-5.0, y), 1.3, fill);
-                    }
-                    Icon::NumberedList => {
-                        painter.text(
-                            at(-5.0, y),
-                            Align2::CENTER_CENTER,
-                            (row + 1).to_string(),
-                            egui::FontId::proportional(6.5),
-                            fill,
-                        );
-                    }
-                    _ => {
-                        let box_rect = Rect::from_center_size(at(-5.0, y), vec2(3.4, 3.4));
-                        painter.rect_stroke(box_rect, 0.5, stroke, StrokeKind::Middle);
-                    }
-                }
-                painter.line_segment([at(-2.0, y), at(7.0, y)], stroke);
+        Icon::Code => {
+            painter.add(egui::Shape::line(
+                vec![at(-3.2, -3.2), at(-6.2, 0.0), at(-3.2, 3.2)],
+                stroke,
+            ));
+            painter.line_segment([at(1.1, -4.4), at(-1.1, 4.4)], stroke);
+            painter.add(egui::Shape::line(
+                vec![at(3.2, -3.2), at(6.2, 0.0), at(3.2, 3.2)],
+                stroke,
+            ));
+        }
+        Icon::BulletList => {
+            for y in [-4.2, 0.0, 4.2] {
+                painter.circle_filled(at(-5.2, y), 1.15, fill);
+                painter.line_segment([at(-2.0, y), at(5.8, y)], stroke);
             }
+        }
+        Icon::NumberedList => {
+            let num_stroke = Stroke::new(1.2, fill);
+            // Row 1: crisp geometric "1".
+            painter.add(egui::Shape::line(
+                vec![at(-5.9, -4.6), at(-4.8, -5.5), at(-4.8, -1.1)],
+                num_stroke,
+            ));
+            painter.line_segment([at(-5.9, -1.1), at(-3.7, -1.1)], num_stroke);
+            painter.line_segment([at(-1.4, -3.3), at(5.8, -3.3)], stroke);
+            // Row 2: crisp geometric "2".
+            painter.add(egui::Shape::line(
+                vec![
+                    at(-6.1, 2.0),
+                    at(-5.5, 1.2),
+                    at(-4.2, 1.2),
+                    at(-3.7, 2.0),
+                    at(-6.1, 5.4),
+                    at(-3.6, 5.4),
+                ],
+                num_stroke,
+            ));
+            painter.line_segment([at(-1.4, 3.3), at(5.8, 3.3)], stroke);
+        }
+        Icon::CheckList => {
+            // Checked top row and open rounded box on bottom row.
+            painter.add(egui::Shape::line(
+                vec![at(-6.0, -3.2), at(-4.7, -1.9), at(-2.9, -4.4)],
+                stroke,
+            ));
+            painter.line_segment([at(-1.0, -3.2), at(5.8, -3.2)], stroke);
+            let box_rect = Rect::from_center_size(at(-4.5, 3.2), vec2(3.6, 3.6));
+            painter.rect_stroke(box_rect, 1.0, Stroke::new(1.25, fill), StrokeKind::Middle);
+            painter.line_segment([at(-1.0, 3.2), at(5.8, 3.2)], stroke);
         }
         Icon::Undo | Icon::Redo => {
             let flip = if icon == Icon::Undo { 1.0 } else { -1.0 };
-            let points: Vec<Pos2> = (0..=12)
-                .map(|step| {
-                    let angle = std::f32::consts::PI * (1.15 - 1.3 * step as f32 / 12.0);
-                    at(flip * 5.0 * angle.cos(), 1.5 - 5.0 * angle.sin())
+            let mut path = vec![at(flip * -4.2, -2.1), at(flip * 1.4, -2.1)];
+            let arc: Vec<Pos2> = (1..=10)
+                .map(|i| {
+                    let rad = (-90.0 + 180.0 * i as f32 / 10.0).to_radians();
+                    at(flip * (1.4 + 3.1 * rad.cos()), 1.0 + 3.1 * rad.sin())
                 })
                 .collect();
-            let tip = points[0];
-            painter.add(egui::Shape::line(points, stroke));
-            painter.line_segment([tip, tip + vec2(flip * 3.2, -0.6)], stroke);
-            painter.line_segment([tip, tip + vec2(flip * 0.4, -3.2)], stroke);
+            path.extend(arc);
+            path.push(at(flip * -1.8, 4.1));
+            painter.add(egui::Shape::line(path, stroke));
+            painter.add(egui::Shape::line(
+                vec![
+                    at(flip * -1.5, -4.7),
+                    at(flip * -4.3, -2.1),
+                    at(flip * -1.5, 0.5),
+                ],
+                stroke,
+            ));
         }
         Icon::Find => {
-            painter.circle_stroke(at(-1.5, -1.5), 4.5, stroke);
-            painter.line_segment([at(1.8, 1.8), at(5.5, 5.5)], stroke);
+            painter.circle_stroke(at(-1.2, -1.2), 4.2, stroke);
+            painter.line_segment([at(1.9, 1.9), at(5.4, 5.4)], stroke);
         }
         Icon::Up | Icon::Down => {
             let y = if icon == Icon::Up { 1.0 } else { -1.0 };
             painter.add(egui::Shape::line(
-                vec![at(-4.0, 2.0 * y), at(0.0, -2.0 * y), at(4.0, 2.0 * y)],
+                vec![at(-4.0, 1.9 * y), at(0.0, -2.1 * y), at(4.0, 1.9 * y)],
                 stroke,
             ));
         }
         Icon::Close => {
-            painter.line_segment([at(-4.0, -4.0), at(4.0, 4.0)], stroke);
-            painter.line_segment([at(-4.0, 4.0), at(4.0, -4.0)], stroke);
+            painter.line_segment([at(-3.8, -3.8), at(3.8, 3.8)], stroke);
+            painter.line_segment([at(-3.8, 3.8), at(3.8, -3.8)], stroke);
         }
     }
 }
 
-/// A frameless button showing `glyph`, framed while `selected` is true.
+/// A frameless button showing `glyph`, filled with `brand_soft` while `selected` is true.
 /// `selected` makes it a toggle for assistive technology.
-fn glyph_button(ui: &mut Ui, glyph: &Glyph, selected: Option<bool>, enabled: bool) -> Response {
+fn glyph_button(
+    ui: &mut Ui,
+    theme: Theme,
+    glyph: &Glyph,
+    selected: Option<bool>,
+    enabled: bool,
+) -> Response {
     let text = match glyph {
         Glyph::Text(text) => text.clone(),
         Glyph::Icon(_) => RichText::new(""),
@@ -188,32 +301,32 @@ fn glyph_button(ui: &mut Ui, glyph: &Glyph, selected: Option<bool>, enabled: boo
         Some(selected) => button.selected(selected).frame_when_inactive(selected),
         None => button.frame_when_inactive(false),
     };
-    // Every button is one size whatever its glyph, as the legacy toolbar's
-    // were: an inline format 36 by 28 points, any other button 28 square.
     let size = if matches!(glyph, Glyph::Text(text) if INLINE_GLYPHS.contains(&text.text())) {
-        vec2(36.0, 28.0)
+        vec2(36.0, TOOLBAR_HEIGHT)
     } else {
-        vec2(28.0, 28.0)
+        vec2(TOOLBAR_HEIGHT, TOOLBAR_HEIGHT)
     };
-    // No padding or row height of its own, so the glyph can't make the
-    // button any bigger than its size. The spacing changes in place and
-    // comes back after: a nested scope would stop a wrapping toolbar from
-    // wrapping the button, which then spills past the editor's edge.
+    // Restore spacing and selection visuals in place so wrapping toolbars keep
+    // flowing and active toggles stay borderless with Noura's soft brand fill.
     let spacing = ui.spacing().clone();
+    let prev_selection = ui.visuals().selection;
     ui.spacing_mut().button_padding = vec2(0.0, 0.0);
     ui.spacing_mut().interact_size.y = size.y;
+    ui.visuals_mut().selection.bg_fill = theme.accent_soft();
+    ui.visuals_mut().selection.stroke = Stroke::NONE;
     let response = ui.add_enabled(enabled, button.min_size(size));
     *ui.spacing_mut() = spacing;
+    ui.visuals_mut().selection = prev_selection;
     if let Glyph::Icon(icon) = glyph {
-        let visuals = ui
-            .style()
-            .interact_selectable(&response, selected.unwrap_or(false));
-        let color = if enabled {
-            visuals.fg_stroke.color
-        } else {
+        let is_selected = selected.unwrap_or(false);
+        let color = if !enabled {
             ui.visuals().weak_text_color()
+        } else if is_selected {
+            theme.accent()
+        } else {
+            theme.neutral_fg()
         };
-        paint_icon(ui.painter(), response.rect, *icon, Stroke::new(1.3, color));
+        paint_icon(ui.painter(), response.rect, *icon, Stroke::new(1.4, color));
     }
     response
 }
@@ -267,12 +380,8 @@ fn inline_tools() -> [Tool; 4] {
 fn block_tools() -> [Tool; 6] {
     [
         tool(Command::Format(Format::Link), Icon::Link, "Link"),
-        tool(
-            Command::Format(Format::BlockQuote),
-            RichText::new("“").size(18.0),
-            "Quote",
-        ),
-        tool(Command::Format(Format::Code), "</>", "Inline code"),
+        tool(Command::Format(Format::BlockQuote), Icon::Quote, "Quote"),
+        tool(Command::Format(Format::Code), Icon::Code, "Inline code"),
         tool(
             Command::Format(Format::BulletList),
             Icon::BulletList,
@@ -509,14 +618,15 @@ impl Editor {
         ctx.request_repaint();
     }
 
-    /// One toolbar button, labeled with its name and shortcut.
+    /// One toolbar button, with its plain control name for accessibility and
+    /// its shortcut in the tooltip.
     fn tool_button(&self, ui: &mut Ui, tool: &Tool, toggles: bool, enabled: bool) -> bool {
         let apple = self.edit.renderer.mac_keys();
-        let name = named_with_shortcut(tool.name, tool.command, apple);
+        let tooltip = named_with_shortcut(tool.name, tool.command, apple);
         let pressed = toggles.then(|| self.pressed(tool.command));
-        glyph_button(ui, &tool.glyph, pressed, enabled)
-            .on_hover_text(&name)
-            .accessible_name(name)
+        glyph_button(ui, self.edit.renderer.theme, &tool.glyph, pressed, enabled)
+            .on_hover_text(tooltip)
+            .accessible_name(tool.name)
             .clicked()
     }
 
@@ -535,24 +645,29 @@ impl Editor {
         crate::node_bounds::bounded_scope(ui, builder, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
+                ui.spacing_mut().interact_size.y = TOOLBAR_HEIGHT;
                 let style = self.edit.renderer.doc.paragraph_style();
+                let combo_spacing = ui.spacing().clone();
+                ui.spacing_mut().button_padding = vec2(8.0, 4.0);
                 let combo = egui::ComboBox::from_id_salt(self.id().with("paragraph-style"))
                     .selected_text(Format::Heading(style).label())
                     .width(110.0)
+                    .height(TOOLBAR_HEIGHT)
                     .show_ui(ui, |ui| {
                         for level in 0..=3 {
                             let format = Format::Heading(level);
-                            let name =
+                            let tooltip =
                                 named_with_shortcut(format.label(), Command::Format(format), apple);
                             let item = ui
                                 .selectable_label(style == level, format.label())
-                                .on_hover_text(&name)
-                                .accessible_name(name);
+                                .on_hover_text(tooltip)
+                                .accessible_name(format.label());
                             if item.clicked() {
                                 run = Some(Command::Format(format));
                             }
                         }
                     });
+                *ui.spacing_mut() = combo_spacing;
                 let combo = combo.response.accessible_name("Paragraph style");
                 ui.ctx().accesskit_node_builder(combo.id, |node| {
                     node.set_value(Format::Heading(style).label());
@@ -644,13 +759,18 @@ impl Editor {
                 .inner_margin(Margin::symmetric(4, 2))
                 .show(ui, |ui| {
                     let has_matches = !bar.find.matches().is_empty();
+                    let theme = self.edit.renderer.theme;
+                    ui.spacing_mut().interact_size.y = TOOLBAR_HEIGHT;
+                    ui.spacing_mut().button_padding = vec2(10.0, 4.0);
                     ui.horizontal(|ui| {
                         let field = ui
                             .add(
                                 TextEdit::singleline(&mut bar.query)
                                     .id(query_id)
                                     .hint_text("Find in note")
-                                    .desired_width(220.0),
+                                    .desired_width(220.0)
+                                    .min_size(vec2(220.0, TOOLBAR_HEIGHT))
+                                    .margin(Margin::symmetric(8, 5)),
                             )
                             .accessible_name("Find in note");
                         query_changed = field.changed();
@@ -664,8 +784,27 @@ impl Editor {
                                 .set_char_range(Some(CCursorRange::two(CCursor::new(0), end)));
                             state.store(ui.ctx(), query_id);
                         }
-                        ui.label(bar.find.count_label());
-                        let previous = glyph_button(ui, &Icon::Up.into(), None, has_matches)
+                        let count_text = bar.find.count_label();
+                        let count_resp = ui
+                            .allocate_ui_with_layout(
+                                vec2(FIND_COUNT_WIDTH, TOOLBAR_HEIGHT),
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&count_text)
+                                                .color(theme.neutral_fg_secondary()),
+                                        )
+                                        .wrap_mode(egui::TextWrapMode::Extend),
+                                    )
+                                },
+                            )
+                            .inner;
+                        ui.ctx().accesskit_node_builder(count_resp.id, |node| {
+                            node.set_role(Role::Status);
+                            node.set_label(count_text);
+                        });
+                        let previous = glyph_button(ui, theme, &Icon::Up.into(), None, has_matches)
                             .on_hover_text(named_with_key(
                                 "Previous match",
                                 Key::Enter,
@@ -679,14 +818,14 @@ impl Editor {
                             // Escape keep working.
                             ui.memory_mut(|memory| memory.request_focus(query_id));
                         }
-                        let next = glyph_button(ui, &Icon::Down.into(), None, has_matches)
+                        let next = glyph_button(ui, theme, &Icon::Down.into(), None, has_matches)
                             .on_hover_text(named_with_key("Next match", Key::Enter, false, apple))
                             .accessible_name("Next match");
                         if next.clicked() {
                             step = Some(false);
                             ui.memory_mut(|memory| memory.request_focus(query_id));
                         }
-                        let close_button = glyph_button(ui, &Icon::Close.into(), None, true)
+                        let close_button = glyph_button(ui, theme, &Icon::Close.into(), None, true)
                             .on_hover_text(named_with_key("Close", Key::Escape, false, apple))
                             .accessible_name("Close");
                         close |= close_button.clicked();
@@ -696,14 +835,22 @@ impl Editor {
                             TextEdit::singleline(&mut bar.replacement)
                                 .id(replace_id)
                                 .hint_text("Replace with")
-                                .desired_width(220.0),
+                                .desired_width(220.0)
+                                .min_size(vec2(220.0, TOOLBAR_HEIGHT))
+                                .margin(Margin::symmetric(8, 5)),
                         )
                         .accessible_name("Replace with");
                         let one = ui
-                            .add_enabled(has_matches, Button::new("Replace"))
+                            .add_enabled(
+                                has_matches,
+                                Button::new("Replace").min_size(vec2(0.0, TOOLBAR_HEIGHT)),
+                            )
                             .clicked();
                         let all = ui
-                            .add_enabled(has_matches, Button::new("Replace all"))
+                            .add_enabled(
+                                has_matches,
+                                Button::new("Replace all").min_size(vec2(0.0, TOOLBAR_HEIGHT)),
+                            )
                             .clicked();
                         if one || all {
                             ui.memory_mut(|memory| memory.request_focus(replace_id));
@@ -763,8 +910,12 @@ impl Editor {
         let from = matches.partition_point(|found| found.1 < first);
         let to = matches.partition_point(|found| found.0 <= last);
         let theme = self.edit.renderer.theme;
-        let other = theme.neutral_bg_tertiary();
-        let current = theme.fg().yellow.lerp_to_gamma(theme.neutral_bg(), 0.5);
+        let other = theme.neutral_fg().gamma_multiply(0.14);
+        let current = if theme.dark() {
+            theme.fg().yellow.gamma_multiply(0.32)
+        } else {
+            theme.dim.yellow.gamma_multiply(0.45)
+        };
         for found in &matches[from..to.max(from)] {
             let color = if Some(*found) == bar.find.current() {
                 current
@@ -829,14 +980,23 @@ impl Editor {
             .chrome
             .selection_toolbar
             .map_or(36.0, |rect| rect.height());
-        let (pos, pivot) = if top.top() - height - 6.0 >= text_rect.top() {
-            (Pos2::new(top.left(), top.top() - 6.0), Align2::LEFT_BOTTOM)
+        let width = self
+            .chrome
+            .selection_toolbar
+            .map_or(188.0, |rect| rect.width());
+        let bounds = if text_rect.is_finite() {
+            text_rect.intersect(ctx.content_rect())
         } else {
-            (
-                Pos2::new(bottom.left(), bottom.bottom() + 6.0),
-                Align2::LEFT_TOP,
-            )
+            ctx.content_rect()
         };
+        let (pos, pivot) = if top.top() - height - 6.0 >= text_rect.top() {
+            let x = clamp_popover_x(top.left(), width, bounds, 6.0);
+            (Pos2::new(x, top.top() - 6.0), egui::Align2::LEFT_BOTTOM)
+        } else {
+            let x = clamp_popover_x(bottom.left(), width, bounds, 6.0);
+            (Pos2::new(x, bottom.bottom() + 6.0), egui::Align2::LEFT_TOP)
+        };
+        let theme = self.edit.renderer.theme;
         let apple = self.edit.renderer.mac_keys();
         let mut run = None;
         let tools = inline_tools().into_iter().chain([tool(
@@ -849,7 +1009,7 @@ impl Editor {
             .fixed_pos(pos)
             .pivot(pivot)
             .show(ctx, |ui| {
-                Frame::popup(ui.style()).show(ui, |ui| {
+                popover_frame(theme).show(ui, |ui| {
                     let builder = UiBuilder::new()
                         .accessibility_role(Role::Toolbar)
                         .accessibility_label("Selection formatting");
@@ -857,11 +1017,11 @@ impl Editor {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 2.0;
                             for tool in tools {
-                                let name = format!("{} selection", tool.name);
                                 let hover = named_with_shortcut(tool.name, tool.command, apple);
-                                let clicked = glyph_button(ui, &tool.glyph, None, true)
+                                let pressed = Some(self.pressed(tool.command));
+                                let clicked = glyph_button(ui, theme, &tool.glyph, pressed, true)
                                     .on_hover_text(hover)
-                                    .accessible_name(name)
+                                    .accessible_name(tool.name)
                                     .clicked();
                                 if clicked {
                                     run = Some(tool.command);
@@ -911,5 +1071,13 @@ mod tests {
         let check = keymap::Shortcut::command(keymap::Key::Enter);
         assert_eq!(shortcut_text(check, true), "\u{2318}\u{21a9}");
         assert_eq!(shortcut_text(check, false), "Ctrl+Enter");
+    }
+
+    #[test]
+    fn clamp_popover_x_keeps_popover_inside_bounds() {
+        let bounds = Rect::from_min_max(Pos2::new(100.0, 0.0), Pos2::new(500.0, 400.0));
+        assert_eq!(clamp_popover_x(420.0, 200.0, bounds, 6.0), 294.0);
+        assert_eq!(clamp_popover_x(50.0, 200.0, bounds, 6.0), 106.0);
+        assert_eq!(clamp_popover_x(200.0, 200.0, bounds, 6.0), 200.0);
     }
 }

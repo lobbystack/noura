@@ -80,7 +80,9 @@ fn the_toolbar_and_find_work_on_the_open_note() {
     );
 
     press_with(&mut harness, Modifiers::COMMAND, egui::Key::A);
-    harness.get_by_label("Numbered list (Ctrl+Shift+7)").click();
+    harness
+        .get_by_role_and_label(Role::Button, "Numbered list")
+        .click();
     harness.run_steps(3);
     assert_eq!(note_text(&harness), "1. one two one\n");
 
@@ -90,29 +92,18 @@ fn the_toolbar_and_find_work_on_the_open_note() {
     harness.get_by_label("1/2");
 }
 
-/// The toolbar names each button's shortcut as the app's platform writes
-/// it, and the note takes those keys.
+/// Each toolbar button names its command in AccessKit, and the note takes
+/// the platform's shortcuts.
 #[test]
 fn the_toolbar_shows_the_platform_s_shortcuts() {
-    for (platform, bold, numbered) in [
-        (
-            Platform::MacOs,
-            "Bold (\u{2318}B)",
-            "Numbered list (\u{21e7}\u{2318}7)",
-        ),
-        (
-            Platform::Windows,
-            "Bold (Ctrl+B)",
-            "Numbered list (Ctrl+Shift+7)",
-        ),
-    ] {
+    for platform in [Platform::MacOs, Platform::Windows] {
         let app_data = tempfile::tempdir().unwrap();
         let parent = tempfile::tempdir().unwrap();
         let folder = parent.path().join("Garden");
         let mut harness = opened_note_on(app_data.path(), &folder, "one", platform);
         let toolbar = harness.get_by_role_and_label(Role::Toolbar, "Formatting");
-        toolbar.get_by_role_and_label(Role::Button, bold);
-        toolbar.get_by_role_and_label(Role::Button, numbered);
+        toolbar.get_by_role_and_label(Role::Button, "Bold");
+        toolbar.get_by_role_and_label(Role::Button, "Numbered list");
 
         // Mod-B is ⌘B on macOS and Ctrl+B elsewhere.
         let mod_key = match platform {

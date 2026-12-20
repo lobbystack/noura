@@ -7,41 +7,91 @@
 use app_core::{App, MoveMenu, PlaceUnavailable};
 
 use crate::{
-    common::{Btn, Size, Variant, menu_item, menu_separator},
-    theme::SPACE_4,
+    common::{Btn, Size, Variant, focus_ring, menu_item, menu_separator, mix, paint_spinner},
+    theme::{
+        BODY_SIZE, Palette, ROW_HEIGHT, SPACE_4, SPACE_6, SPACE_8, SPACE_12, Weight,
+        control_sm_radius, font, margin_xy, popover_frame,
+    },
 };
 
-/// The chip on the run `run`'s bar.
-pub(crate) fn run_chip(ui: &mut egui::Ui, app: &mut App, run: &str) {
+/// The chip on the run `run`'s bar. Returns whether its menu is open.
+pub(crate) fn run_chip(ui: &mut egui::Ui, app: &mut App, run: &str) -> bool {
     let Some(menu) = app.run_move_menu(run) else {
-        return;
+        return false;
     };
     ui.push_id(("run-location", run), |ui| {
-        draw(ui, app, &menu, Some(run), false);
-    });
+        draw(ui, app, &menu, Some(run), false)
+    })
+    .inner
 }
 
-/// The chip on Home's composer.
-pub(crate) fn composer_chip(ui: &mut egui::Ui, app: &mut App, id: &str) {
+/// The chip on Home's composer. Returns whether its menu is open.
+pub(crate) fn composer_chip(ui: &mut egui::Ui, app: &mut App, id: &str) -> bool {
     let menu = app.composer_move_menu();
-    ui.push_id(id, |ui| {
-        draw(ui, app, &menu, None, true);
-    });
+    ui.push_id(id, |ui| draw(ui, app, &menu, None, true)).inner
 }
 
-fn draw(ui: &mut egui::Ui, app: &mut App, menu: &MoveMenu, run: Option<&str>, composer: bool) {
+/// A ghost chip button showing an animated spinner before `text`.
+fn moving_chip(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let palette = Palette::of(ui.ctx());
+    let galley = ui.painter().layout_no_wrap(
+        text.to_owned(),
+        font(ui.ctx(), BODY_SIZE, Weight::Medium),
+        egui::Color32::PLACEHOLDER,
+    );
+    let lead = SPACE_8 + 16.0 + SPACE_4;
+    let width = lead + galley.size().x + SPACE_12;
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let pressed = response.is_pointer_button_down_on();
+        let hovered = response.hovered();
+        let fill = if pressed {
+            mix(palette.accent, palette.foreground, 0.05)
+        } else if hovered {
+            palette.accent
+        } else {
+            egui::Color32::TRANSPARENT
+        };
+        let paint_rect = if pressed { rect.shrink(0.5) } else { rect };
+        ui.painter()
+            .rect_filled(paint_rect, control_sm_radius(), fill);
+        if response.has_focus() {
+            focus_ring(ui.painter(), paint_rect, control_sm_radius(), &palette);
+        }
+        let spinner_rect = egui::Rect::from_center_size(
+            egui::pos2(rect.left() + SPACE_8 + 8.0, rect.center().y),
+            egui::vec2(16.0, 16.0),
+        );
+        paint_spinner(ui, spinner_rect, palette.foreground);
+        let at = egui::pos2(rect.left() + lead, rect.center().y - galley.size().y / 2.0);
+        ui.painter().galley(at, galley, palette.foreground);
+    }
+    response
+}
+
+fn draw(
+    ui: &mut egui::Ui,
+    app: &mut App,
+    menu: &MoveMenu,
+    run: Option<&str>,
+    composer: bool,
+) -> bool {
     let platform = app.platform();
     let chip = menu.chip(platform);
     let moving = menu.moving();
-    let mut button = Btn::new(&chip).variant(Variant::Ghost).size(Size::Sm);
-    if moving {
-        button = button.icon(crate::icons::SPINNER);
-    }
-    let response = button.show(ui);
-    let name = if composer {
-        "Where it runs".to_owned()
+    let response = if moving {
+        moving_chip(ui, &chip)
     } else {
-        format!("Where it runs: {chip}")
+        Btn::new(&chip)
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+            .show(ui)
+    };
+    let name = if composer {
+        "Run on".to_owned()
+    } else {
+        format!("Run on: {chip}")
     };
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label(&name);
@@ -53,14 +103,15 @@ fn draw(ui: &mut egui::Ui, app: &mut App, menu: &MoveMenu, run: Option<&str>, co
         }
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
     });
+    let open_key = response.id.with("location-open");
     let open = ui
         .ctx()
-        .data(|data| data.get_temp::<bool>(egui::Id::unique(("location-open", &name))))
+        .data(|data| data.get_temp::<bool>(open_key))
         .unwrap_or(false);
     ui.ctx()
         .accesskit_node_builder(response.id, |node| node.set_expanded(open));
     let popup = egui::Popup::menu(&response)
-        .frame(crate::common::menu_frame(ui.ctx()))
+        .frame(popover_frame(ui.ctx()))
         .align(egui::RectAlign::BOTTOM_END)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .gap(SPACE_4);
@@ -89,37 +140,43 @@ fn draw(ui: &mut egui::Ui, app: &mut App, menu: &MoveMenu, run: Option<&str>, co
                 }
             }
             menu_separator(ui);
-            ui.add_space(SPACE_4);
-            ui.label(
-                egui::RichText::new(stuck)
-                    .size(crate::theme::BODY_SIZE)
-                    .color(crate::theme::Palette::of(ui.ctx()).muted_foreground),
-            );
+            egui::Frame::new()
+                .inner_margin(margin_xy(SPACE_8, SPACE_4))
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(stuck)
+                            .size(BODY_SIZE)
+                            .color(Palette::of(ui.ctx()).muted_foreground),
+                    );
+                });
             return;
         }
         if let Some(line) = &menu.confirm {
-            ui.add_space(SPACE_4);
-            ui.label(
-                egui::RichText::new(line)
-                    .size(crate::theme::BODY_SIZE)
-                    .color(crate::theme::Palette::of(ui.ctx()).foreground),
-            );
-            ui.add_space(SPACE_4);
-            ui.horizontal(|ui| {
-                if Btn::new("Cancel").size(Size::Sm).show(ui).clicked() {
-                    cancel = true;
-                    ui.close();
-                }
-                if Btn::new("Move")
-                    .variant(Variant::Default)
-                    .size(Size::Sm)
-                    .show(ui)
-                    .clicked()
-                {
-                    confirm = true;
-                    ui.close();
-                }
-            });
+            egui::Frame::new()
+                .inner_margin(margin_xy(SPACE_8, SPACE_6)) // half-step: popover confirmation inset
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = SPACE_8;
+                    ui.label(
+                        egui::RichText::new(line)
+                            .size(BODY_SIZE)
+                            .color(Palette::of(ui.ctx()).foreground),
+                    );
+                    ui.horizontal(|ui| {
+                        if Btn::new("Cancel").size(Size::Sm).show(ui).clicked() {
+                            cancel = true;
+                            ui.close();
+                        }
+                        if Btn::new("Move")
+                            .variant(Variant::Default)
+                            .size(Size::Sm)
+                            .show(ui)
+                            .clicked()
+                        {
+                            confirm = true;
+                            ui.close();
+                        }
+                    });
+                });
             return;
         }
         for place in &menu.places {
@@ -143,8 +200,7 @@ fn draw(ui: &mut egui::Ui, app: &mut App, menu: &MoveMenu, run: Option<&str>, co
             }
         }
     });
-    ui.ctx()
-        .data_mut(|data| data.insert_temp(egui::Id::unique(("location-open", &name)), opened));
+    ui.ctx().data_mut(|data| data.insert_temp(open_key, opened));
     if see_plans {
         app.open_settings_at(app_core::settings_section::SYNC_ACCOUNT);
     }
@@ -178,4 +234,5 @@ fn draw(ui: &mut egui::Ui, app: &mut App, menu: &MoveMenu, run: Option<&str>, co
             ui.ctx().request_repaint();
         }
     }
+    open || opened
 }

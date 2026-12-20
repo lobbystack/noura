@@ -22,11 +22,15 @@ use egui::{
 };
 use zeroize::Zeroizing;
 
-use crate::theme::{SPACE_0, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, margin_xy};
+use crate::theme::{
+    HAIRLINE, SPACE_0, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, control_radius,
+    control_sm_radius, margin_xy,
+};
 use crate::{
-    common::{Btn, NodeBounds, Size, Variant, badge},
+    common::{Btn, NodeBounds, Size, Variant, badge, section_card},
     icons,
-    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, radius},
+    plugins::status_badge,
+    theme::{BODY_SIZE, ICON_SMALL, Palette, SUPPORTING_SIZE, Weight, font},
 };
 
 /// The height of a provider's row.
@@ -56,8 +60,31 @@ pub(crate) struct AiSettingsView {
     models_open: BTreeSet<String>,
     /// Each provider's models, read again once its row changes.
     models: HashMap<String, Listed>,
+    /// Cached provider snapshot, rebuilt only when `app.ai_version()` moves.
+    cached: Option<CachedProviders>,
     /// Why the last change to a model didn't go in.
     models_problem: Option<String>,
+}
+
+/// Provider rows, choices, and ChatGPT status cached by `app.ai_version()`.
+struct CachedProviders {
+    version: u64,
+    rows: Vec<AiProviderRow>,
+    choices: Vec<AiProviderChoice>,
+    chatgpt: ChatGptStatus,
+}
+
+fn cached_providers<'a>(app: &App, slot: &'a mut Option<CachedProviders>) -> &'a CachedProviders {
+    let version = app.ai_version();
+    if slot.as_ref().is_none_or(|cached| cached.version != version) {
+        *slot = Some(CachedProviders {
+            version,
+            rows: app.ai_providers(),
+            choices: app.ai_provider_choices(),
+            chatgpt: app.chatgpt_status(),
+        });
+    }
+    slot.as_ref().expect("provider cache was populated")
 }
 
 /// One provider's models as the Models list last read them.
@@ -184,11 +211,15 @@ fn row(
     response.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, name));
     ui.ctx()
         .accesskit_node_builder(response.id, |node| node.set_expanded(open));
+    // SPACE_4 inset keeps hover fills concentric (6 px inside 10 px card) and focus halos unclipped.
+    let paint_rect = rect.shrink2(vec2(SPACE_4, SPACE_4));
     // The caret, then More, then the badge, from the row's end.
-    let caret =
-        Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(16.0, 16.0));
+    let caret = Rect::from_center_size(
+        pos2(paint_rect.right() - 12.0, paint_rect.center().y),
+        vec2(ICON_SMALL, ICON_SMALL),
+    );
     let more_rect = Rect::from_center_size(
-        pos2(caret.left() - 8.0 - 14.0, rect.center().y),
+        pos2(caret.left() - 8.0 - 14.0, paint_rect.center().y),
         vec2(28.0, 28.0),
     );
     let end = if more {
@@ -198,11 +229,18 @@ fn row(
     };
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if response.hovered() {
-            painter.rect_filled(rect, radius(1.0), palette.muted.gamma_multiply(0.5));
+        let corner = control_sm_radius();
+        if response.is_pointer_button_down_on() {
+            painter.rect_filled(
+                paint_rect,
+                corner,
+                crate::common::mix(palette.control_hover, palette.foreground, 0.04),
+            );
+        } else if response.hovered() {
+            painter.rect_filled(paint_rect, corner, palette.control_hover);
         }
         if response.has_focus() {
-            crate::common::focus_ring(painter, rect, radius(1.0), &palette);
+            crate::common::focus_ring(painter, paint_rect, corner, &palette);
         }
         let title = painter.layout_no_wrap(
             name.to_owned(),
@@ -210,7 +248,10 @@ fn row(
             palette.foreground,
         );
         painter.galley(
-            pos2(rect.left() + 8.0, rect.center().y - title.size().y / 2.0),
+            pos2(
+                paint_rect.left() + SPACE_8,
+                paint_rect.center().y - title.size().y / 2.0,
+            ),
             title,
             palette.foreground,
         );
@@ -227,11 +268,12 @@ fn row(
             font(ui.ctx(), SUPPORTING_SIZE, Weight::Medium),
             palette.foreground,
         );
-        let width = galley.size().x + 16.0;
+        let width = galley.size().x + SPACE_16;
         let badge_rect =
             Rect::from_center_size(pos2(end - width / 2.0, rect.center().y), vec2(width, 20.0));
         let mut badge_ui = ui.new_child(UiBuilder::new().max_rect(badge_rect));
-        badge(&mut badge_ui, text);
+        let accent = matches!(text, "Connected" | "ChatGPT plan");
+        status_badge(&mut badge_ui, text, accent);
     }
     let more = more.then(|| {
         let mut more_ui = ui.new_child(UiBuilder::new().max_rect(more_rect));
@@ -266,7 +308,8 @@ pub(crate) fn key_field(
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 let palette = Palette::of(ui.ctx());
-                let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                let (rect, _) =
+                    ui.allocate_exact_size(vec2(ICON_SMALL, ICON_SMALL), Sense::hover());
                 icons::paint(
                     ui.painter(),
                     icons::KEY,
@@ -320,10 +363,26 @@ fn providers_and_models(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
         alert(ui, &problem);
         return;
     }
-    let rows = app.ai_providers();
-    providers(ui, app, view, &rows);
-    // Read again: a key saved above adds a provider.
-    let rows = app.ai_providers();
+    let _ = cached_providers(app, &mut view.cached);
+    let snapshot = view.cached.take().expect("provider cache was populated");
+    providers(
+        ui,
+        app,
+        view,
+        &snapshot.rows,
+        &snapshot.choices,
+        &snapshot.chatgpt,
+    );
+    if view.cached.is_none() && app.ai_version() == snapshot.version {
+        view.cached = Some(snapshot);
+    }
+    // Re-check version: a key saved above increments ai_version().
+    let _ = cached_providers(app, &mut view.cached);
+    let rows = view
+        .cached
+        .as_ref()
+        .map(|cached| cached.rows.clone())
+        .unwrap_or_default();
     if !rows.is_empty() {
         ui.add_space(SECTION_GAP);
         models(ui, app, view, &rows);
@@ -332,9 +391,14 @@ fn providers_and_models(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
 
 /// The Providers part: Search providers, then the catalog's providers,
 /// then Local or custom.
-fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiProviderRow]) {
-    let choices = app.ai_provider_choices();
-    let chatgpt = app.chatgpt_status();
+fn providers(
+    ui: &mut Ui,
+    app: &mut App,
+    view: &mut AiSettingsView,
+    rows: &[AiProviderRow],
+    choices: &[AiProviderChoice],
+    chatgpt: &ChatGptStatus,
+) {
     if chatgpt.first_sign_in {
         plan_notice(ui, app);
     }
@@ -345,54 +409,9 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiPr
         alert(ui, problem);
     }
     search_field(ui, &mut view.search, "Search providers");
-    ui.spacing_mut().item_spacing.y = 0.0;
     let mut toggled = None;
     let mut connect = None;
-    let shown = shown_choices(&choices, &view.search);
-    if shown.is_empty() {
-        Frame::new()
-            .inner_margin(margin_xy(SPACE_8, SPACE_16))
-            .show(ui, |ui| crate::common::muted(ui, "No providers"));
-    }
-    for (index, choice) in shown.into_iter().enumerate() {
-        if index > 0 {
-            row_line(ui);
-        }
-        let row = OpenRow::Provider(choice.id.to_owned());
-        let open = view.open.as_ref() == Some(&row);
-        let builder = UiBuilder::new()
-            .accessibility_role(Role::Group)
-            .accessibility_label(choice.name);
-        ui.push_id(("ai-provider", choice.id), |ui| {
-            ui.bounded_scope(builder, |ui| {
-                // Only a connected provider says so. OpenAI says when your
-                // ChatGPT plan answers in place of a key.
-                let plan = choice.id == "openai" && chatgpt.signed_in;
-                let status = if choice.connected {
-                    Some("Connected")
-                } else {
-                    plan.then_some("ChatGPT plan")
-                };
-                if provider_row(ui, choice.name, status, open) {
-                    toggled = Some(row);
-                }
-                if open && choice.id == "openai" {
-                    chatgpt_plan(ui, app, &chatgpt);
-                }
-                if open {
-                    let mut remove = false;
-                    if key_field(ui, &mut view.key, "sk-...", choice.connected, &mut remove) {
-                        connect = Some(choice.id);
-                    }
-                    if remove && let Some(id) = &choice.provider {
-                        change = Some(Change::RemoveKey(id.clone()));
-                    }
-                }
-            });
-        });
-    }
-    // Local or custom, last: providers that need an address.
-    row_line(ui);
+    let shown = shown_choices(choices, &view.search);
     // Your ChatGPT plan shows under OpenAI.
     let custom_rows: Vec<&AiProviderRow> = rows
         .iter()
@@ -403,41 +422,89 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiPr
                 .any(|choice| choice.provider.as_deref() == Some(row.id.as_str()))
         })
         .collect();
-    let open = view.open == Some(OpenRow::Custom);
-    let builder = UiBuilder::new()
-        .accessibility_role(Role::Group)
-        .accessibility_label("Local or custom");
-    ui.bounded_scope(builder, |ui| {
-        let count = (!custom_rows.is_empty()).then(|| format!("{} set up", custom_rows.len()));
-        let status = count.as_deref();
-        if provider_row(ui, "Local or custom", status, open) {
-            toggled = Some(OpenRow::Custom);
+    section_card(ui.ctx()).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = SPACE_0;
+        if shown.is_empty() {
+            Frame::new()
+                .inner_margin(margin_xy(SPACE_8, SPACE_16))
+                .show(ui, |ui| crate::common::muted(ui, "No providers"));
         }
-        if open {
-            for row in &custom_rows {
-                ui.horizontal(|ui| {
-                    ui.add_space(SPACE_8);
-                    ui.label(RichText::new(&row.name).size(BODY_SIZE));
-                    crate::common::muted(ui, &row.model);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let label = format!("Remove {}", row.name);
-                        let response = Btn::new("Remove")
-                            .variant(Variant::Ghost)
-                            .size(Size::Sm)
-                            .show(ui);
-                        ui.ctx().accesskit_node_builder(response.id, |node| {
-                            node.set_label(label);
-                        });
-                        if response.clicked() {
-                            change = Some(Change::Remove(row.id.clone()));
+        for (index, choice) in shown.into_iter().enumerate() {
+            if index > 0 {
+                row_line(ui);
+            }
+            let row = OpenRow::Provider(choice.id.to_owned());
+            let open = view.open.as_ref() == Some(&row);
+            let builder = UiBuilder::new()
+                .accessibility_role(Role::Group)
+                .accessibility_label(choice.name);
+            ui.push_id(("ai-provider", choice.id), |ui| {
+                ui.bounded_scope(builder, |ui| {
+                    // Only a connected provider says so. OpenAI says when your
+                    // ChatGPT plan answers in place of a key.
+                    let plan = choice.id == "openai" && chatgpt.signed_in;
+                    let status = if choice.connected {
+                        Some("Connected")
+                    } else {
+                        plan.then_some("ChatGPT plan")
+                    };
+                    if provider_row(ui, choice.name, status, open) {
+                        toggled = Some(row);
+                    }
+                    if open && choice.id == "openai" {
+                        chatgpt_plan(ui, app, chatgpt);
+                    }
+                    if open {
+                        let mut remove = false;
+                        if key_field(ui, &mut view.key, "sk-...", choice.connected, &mut remove) {
+                            connect = Some(choice.id);
                         }
-                    });
+                        if remove && let Some(id) = &choice.provider {
+                            change = Some(Change::RemoveKey(id.clone()));
+                        }
+                    }
                 });
-            }
-            if custom_form(ui, app, &mut view.custom, &mut view.problem) {
-                view.open = None;
-            }
+            });
         }
+        // Local or custom, last: providers that need an address.
+        row_line(ui);
+        let open = view.open == Some(OpenRow::Custom);
+        let builder = UiBuilder::new()
+            .accessibility_role(Role::Group)
+            .accessibility_label("Local or custom");
+        ui.bounded_scope(builder, |ui| {
+            let count = (!custom_rows.is_empty()).then(|| format!("{} set up", custom_rows.len()));
+            let status = count.as_deref();
+            if provider_row(ui, "Local or custom", status, open) {
+                toggled = Some(OpenRow::Custom);
+            }
+            if open {
+                for row in &custom_rows {
+                    ui.horizontal(|ui| {
+                        ui.add_space(SPACE_8);
+                        ui.label(RichText::new(&row.name).size(BODY_SIZE));
+                        crate::common::muted(ui, &row.model);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let label = format!("Remove {}", row.name);
+                            let response = Btn::new("Remove")
+                                .variant(Variant::Ghost)
+                                .size(Size::Sm)
+                                .show(ui);
+                            ui.ctx().accesskit_node_builder(response.id, |node| {
+                                node.set_label(label);
+                            });
+                            if response.clicked() {
+                                change = Some(Change::Remove(row.id.clone()));
+                            }
+                        });
+                    });
+                }
+                if custom_form(ui, app, &mut view.custom, &mut view.problem) {
+                    view.open = None;
+                }
+            }
+        });
     });
     if let Some(id) = connect {
         match app.connect_ai_provider(id, &view.key) {
@@ -518,7 +585,7 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
                         }
                     });
                 } else {
-                    if Btn::new("Continue with ChatGPT")
+                    if Btn::new("Sign in with ChatGPT")
                         .variant(Variant::Default)
                         .show(ui)
                         .clicked()
@@ -536,7 +603,7 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
 /// The notice after your first ChatGPT sign-in, once: Noura now uses
 /// your plan, and where to manage it.
 fn plan_notice(ui: &mut Ui, app: &mut App) {
-    let title = "You're using your ChatGPT plan";
+    let title = "You\u{2019}re using your ChatGPT plan";
     let mut manage = false;
     let mut done = false;
     let modal =
@@ -608,61 +675,64 @@ fn models(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiProvi
         alert(ui, problem);
     }
     search_field(ui, &mut view.model_search, "Search models");
-    ui.spacing_mut().item_spacing.y = 0.0;
     let query = view.model_search.trim().to_lowercase();
     let searching = !query.is_empty();
     let mut change = None;
     let mut toggled = None;
     let mut shown_any = false;
-    for row in rows {
-        let listed = listed(&mut view.models, app, row);
-        let matching: Vec<&AiProviderModel> = listed
-            .models
-            .iter()
-            .zip(&listed.folded)
-            .filter(|(_, folded)| folded.contains(&query))
-            .map(|(model, _)| model)
-            .collect();
-        if searching && matching.is_empty() {
-            continue;
-        }
-        if shown_any {
-            row_line(ui);
-        }
-        shown_any = true;
-        let open = searching || view.models_open.contains(&row.id);
-        let label = format!("{} models", row.name);
-        let builder = UiBuilder::new()
-            .accessibility_role(Role::Group)
-            .accessibility_label(&label);
-        ui.push_id(("ai-models", &row.id), |ui| {
-            ui.bounded_scope(builder, |ui| {
-                let (clicked, more) = self::row(ui, &row.name, None, open, true);
-                if clicked {
-                    toggled = Some(row.id.clone());
-                }
-                if let Some(more) = more {
-                    let id = row.id.clone();
-                    more_menu(ui, &more, &mut change, id);
-                }
-                if open {
-                    if let Some(chosen) = model_rows(ui, &matching) {
-                        change = Some(ModelChange::One {
-                            provider: row.id.clone(),
-                            model: chosen.0,
-                            on: chosen.1,
-                        });
+    section_card(ui.ctx()).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = SPACE_0;
+        for row in rows {
+            let listed = listed(&mut view.models, app, row);
+            let matching: Vec<&AiProviderModel> = listed
+                .models
+                .iter()
+                .zip(&listed.folded)
+                .filter(|(_, folded)| folded.contains(&query))
+                .map(|(model, _)| model)
+                .collect();
+            if searching && matching.is_empty() {
+                continue;
+            }
+            if shown_any {
+                row_line(ui);
+            }
+            shown_any = true;
+            let open = searching || view.models_open.contains(&row.id);
+            let label = format!("{} models", row.name);
+            let builder = UiBuilder::new()
+                .accessibility_role(Role::Group)
+                .accessibility_label(&label);
+            ui.push_id(("ai-models", &row.id), |ui| {
+                ui.bounded_scope(builder, |ui| {
+                    let (clicked, more) = self::row(ui, &row.name, None, open, true);
+                    if clicked {
+                        toggled = Some(row.id.clone());
                     }
-                    ui.add_space(SPACE_8);
-                }
+                    if let Some(more) = more {
+                        let id = row.id.clone();
+                        more_menu(ui, &more, &mut change, id);
+                    }
+                    if open {
+                        if let Some(chosen) = model_rows(ui, &matching) {
+                            change = Some(ModelChange::One {
+                                provider: row.id.clone(),
+                                model: chosen.0,
+                                on: chosen.1,
+                            });
+                        }
+                        ui.add_space(SPACE_8);
+                    }
+                });
             });
-        });
-    }
-    if !shown_any {
-        Frame::new()
-            .inner_margin(margin_xy(SPACE_8, SPACE_16))
-            .show(ui, |ui| crate::common::muted(ui, "No models"));
-    }
+        }
+        if !shown_any {
+            Frame::new()
+                .inner_margin(margin_xy(SPACE_8, SPACE_16))
+                .show(ui, |ui| crate::common::muted(ui, "No models"));
+        }
+    });
     if let Some(id) = toggled
         && !view.models_open.remove(&id)
     {
@@ -748,8 +818,8 @@ fn model_rows(ui: &mut Ui, models: &[&AiProviderModel]) -> Option<(String, bool)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
         // The switch ends where the caret above it does.
-        let switch_left = row_rect.right() - 8.0 - 32.0;
-        let left = row_rect.left() + 8.0 + MODEL_INDENT;
+        let switch_left = row_rect.right() - SPACE_8 - 32.0;
+        let left = row_rect.left() + SPACE_12 + MODEL_INDENT;
         let badge_room = if model.default { 72.0 } else { 0.0 };
         let name = egui::WidgetText::from(RichText::new(&model.name).size(BODY_SIZE)).into_galley(
             &row_ui,
@@ -891,11 +961,7 @@ fn custom_form(
 }
 
 pub(crate) fn alert(ui: &mut Ui, message: &str) {
-    let palette = Palette::of(ui.ctx());
-    let builder = UiBuilder::new().accessibility_role(Role::Alert);
-    ui.bounded_scope(builder, |ui| {
-        ui.label(RichText::new(message).color(palette.destructive));
-    });
+    crate::settings::alert_box(ui, message);
 }
 
 /// What the approval sheet remembers between frames.
@@ -968,10 +1034,14 @@ fn sheet(
             .id_salt("ai-tool-input")
             .max_height(TOOL_INPUT_HEIGHT)
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = roles.gap_stack;
-                for detail in &prompt.details {
-                    sheet_detail(ui, detail);
-                }
+                Frame::new()
+                    .inner_margin(margin_xy(SPACE_4, SPACE_4))
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = roles.gap_stack;
+                        for detail in &prompt.details {
+                            sheet_detail(ui, detail);
+                        }
+                    });
             });
     }
     ui.add_space((SPACE_24 - ui.spacing().item_spacing.y).max(SPACE_0));
@@ -1046,9 +1116,20 @@ fn sheet_header(ui: &mut Ui, prompt: &app_core::AiToolPrompt) {
     });
 }
 
+/// Highlight background for marked approval-sheet spans, calibrated for both themes.
+fn mark_bg(ctx: &egui::Context, palette: &Palette) -> egui::Color32 {
+    let alpha = if ctx.theme() == egui::Theme::Dark {
+        0.35
+    } else {
+        0.18
+    };
+    palette.brand.gamma_multiply(alpha)
+}
+
 /// One detail of the call, as [`app_core::AiToolDetail`] describes it.
 fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
     let palette = Palette::of(ui.ctx());
+    let highlight = mark_bg(ui.ctx(), &palette);
     match detail {
         app_core::AiToolDetail::MarkedLink { url, marks } => {
             let font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
@@ -1059,13 +1140,15 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
                         marks,
                         font,
                         palette.muted_foreground,
-                        palette.current_search_match,
+                        highlight,
                     ))
                     .wrap()
                     .sense(Sense::click()),
                 )
                 .accessible_name(url);
             response.context_menu(|ui| {
+                ui.set_width(120.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
                 if crate::common::menu_item(ui, None, "Copy", None, false, true).clicked() {
                     ui.ctx().copy_text(url.clone());
                     ui.close();
@@ -1074,7 +1157,7 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
         }
         app_core::AiToolDetail::Link(url) => {
             let font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
-            let width = ui.available_width();
+            let width = ui.available_width().max(0.0);
             let shown = middle_cut(url, |text| {
                 ui.painter()
                     .layout_no_wrap(text.to_owned(), font.clone(), palette.muted_foreground)
@@ -1098,6 +1181,8 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
                 response.on_hover_text(url)
             };
             response.context_menu(|ui| {
+                ui.set_width(120.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
                 if crate::common::menu_item(ui, None, "Copy", None, false, true).clicked() {
                     ui.ctx().copy_text(url.clone());
                     ui.close();
@@ -1107,7 +1192,8 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
         app_core::AiToolDetail::Command(line) => {
             Frame::new()
                 .fill(palette.muted)
-                .corner_radius(radius(0.8))
+                .stroke(Stroke::new(HAIRLINE, palette.border))
+                .corner_radius(control_radius())
                 .inner_margin(crate::theme::margin(SPACE_8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -1118,7 +1204,8 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
         app_core::AiToolDetail::MarkedCommand { line, marks } => {
             Frame::new()
                 .fill(palette.muted)
-                .corner_radius(radius(0.8))
+                .stroke(Stroke::new(HAIRLINE, palette.border))
+                .corner_radius(control_radius())
                 .inner_margin(crate::theme::margin(SPACE_8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -1130,7 +1217,7 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
                             marks,
                             monospace,
                             palette.foreground,
-                            palette.current_search_match,
+                            highlight,
                         ))
                         .wrap(),
                     )
@@ -1148,7 +1235,7 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
                     marks,
                     font,
                     palette.foreground,
-                    palette.current_search_match,
+                    highlight,
                 ))
                 .wrap(),
             )
@@ -1177,7 +1264,7 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
                         marks,
                         font,
                         palette.foreground,
-                        palette.current_search_match,
+                        highlight,
                     ))
                     .wrap(),
                 )
@@ -1336,9 +1423,10 @@ fn allow_button(ui: &mut Ui, choices: &[(ApprovalScope, String)]) -> Option<Appr
     });
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        let corner = crate::theme::pill();
+        let corner = control_radius();
         painter.rect_filled(rect, corner, palette.primary);
-        let lighter = palette.primary_foreground.gamma_multiply(0.15);
+        let hover_tint = palette.primary_foreground.gamma_multiply(0.15);
+        let press_tint = palette.primary_foreground.gamma_multiply(0.28);
         let (start, end) = (
             egui::CornerRadius {
                 ne: 0,
@@ -1351,11 +1439,15 @@ fn allow_button(ui: &mut Ui, choices: &[(ApprovalScope, String)]) -> Option<Appr
                 ..corner
             },
         );
-        if allow.hovered() {
-            painter.rect_filled(left, start, lighter);
+        if allow.is_pointer_button_down_on() {
+            painter.rect_filled(left, start, press_tint);
+        } else if allow.hovered() {
+            painter.rect_filled(left, start, hover_tint);
         }
-        if more.hovered() || open {
-            painter.rect_filled(right, end, lighter);
+        if more.is_pointer_button_down_on() {
+            painter.rect_filled(right, end, press_tint);
+        } else if more.hovered() || open {
+            painter.rect_filled(right, end, hover_tint);
         }
         let font = font(ui.ctx(), BODY_SIZE, Weight::Medium);
         painter.text(
@@ -1520,15 +1612,11 @@ fn review_header(ui: &mut Ui, orb: &app_core::OrbBadge, title: &str, under: &str
 /// What changed in what an Orb may do, as a bordered list: a plus before
 /// each addition, a minus before each removal.
 fn changes(ui: &mut Ui, changes: &[app_core::grants::CapabilityChange]) {
-    let palette = Palette::of(ui.ctx());
     let builder = UiBuilder::new()
         .accessibility_role(Role::List)
         .accessibility_label("Changes");
     ui.bounded_scope(builder, |ui| {
-        Frame::new()
-            .fill(palette.sidebar)
-            .stroke(Stroke::new(1.0, palette.border))
-            .corner_radius(radius(1.0))
+        section_card(ui.ctx())
             .inner_margin(margin_xy(SPACE_16, SPACE_4))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());

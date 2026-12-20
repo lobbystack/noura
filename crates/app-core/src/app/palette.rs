@@ -417,7 +417,8 @@ impl App {
     fn recent_files(&self) -> impl Iterator<Item = PaletteItem> + '_ {
         self.recent
             .iter()
-            .map(|path| PaletteItem::File(quick_open::file_match(path)))
+            .take(crate::inbox::RECENT_NOTES)
+            .map(|entry| PaletteItem::File(quick_open::file_match(&entry.relative_path)))
     }
 
     /// Whether search shows rows, or what it shows instead.

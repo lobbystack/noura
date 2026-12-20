@@ -1,0 +1,101 @@
+# Flathub manifest for Noura (app.noura.Noura).
+#
+# In the flathub/flathub submission repository, add flathub/shared-modules as
+# the `shared-modules` submodule (checked at commit
+# 34add58f536223b780a3c9f077980cdaa51fc81f), generate `cargo-sources.json`
+# with scripts/generate-flathub-sources.sh, and place the files from
+# apps/desktop/packaging/linux/ alongside this manifest.
+app-id: app.noura.Noura
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: noura
+finish-args:
+  # Shared memory for X11 fallback rendering.
+  - --share=ipc
+  # Native Wayland window support, with X11 fallback when Wayland is unavailable.
+  - --socket=wayland
+  - --socket=fallback-x11
+  # GPU access for wgpu rendering.
+  - --device=dri
+  # Microphone capture and playback for Dictation and Meeting Transcription.
+  - --socket=pulseaudio
+  # AI providers, optional end-to-end encrypted sync, and MCP connections.
+  - --share=network
+  # Open user-chosen Markdown workspace folders anywhere in home and watch
+  # them for edits from outside the app.
+  - --filesystem=home
+  # Store sync keys and AI provider credentials in the Secret Service keyring.
+  - --talk-name=org.freedesktop.secrets
+  # Show desktop notifications with actions for plugins and Orbs.
+  - --talk-name=org.freedesktop.Notifications
+  # Register the tray menu via StatusNotifierWatcher / libappindicator3.
+  - --talk-name=org.kde.StatusNotifierWatcher
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /share/gtk-doc
+  - /share/man
+  - '*.la'
+  - '*.a'
+modules:
+  # libappindicator-sys loads libappindicator3.so.1 at runtime for the tray icon.
+  - shared-modules/libappindicator/libappindicator-gtk3-12.10.json
+  - name: noura
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/noura/cargo
+        RUST_BACKTRACE: '1'
+    build-commands:
+      # Combine the SDK's read-only sysroot with the pre-fetched wasm32-wasip2
+      # target standard library so the shipped plugins compile offline.
+      - mkdir -p /run/build/noura/sysroot/lib/rustlib
+      - ln -s /usr/lib/sdk/rust-stable/lib/rustlib/* /run/build/noura/sysroot/lib/rustlib/
+      - cp -a rust-std-wasm32-wasip2/rust-std-wasm32-wasip2/lib/rustlib/wasm32-wasip2 /run/build/noura/sysroot/lib/rustlib/
+      - >-
+        CARGO_PROFILE_RELEASE_STRIP=debuginfo
+        CARGO_TARGET_WASM32_WASIP2_RUSTFLAGS="--sysroot=/run/build/noura/sysroot"
+        cargo --offline build --release --locked --target wasm32-wasip2
+        -p ai-plugin
+        -p calendar-plugin
+        -p dictation-plugin
+        -p projects-plugin
+        -p tasks-plugin
+        -p transcription-plugin
+      - cargo --offline build --release --locked -p desktop
+      - install -Dm755 target/release/noura /app/bin/noura
+      - |
+        for id in ai calendar dictation projects tasks transcription; do
+          install -Dm644 "crates/plugins/${id}/plugin.toml" "/app/lib/noura/plugins/${id}/plugin.toml"
+          install -Dm644 "target/wasm32-wasip2/release/${id}_plugin.wasm" "/app/lib/noura/plugins/${id}/${id}_plugin.wasm"
+        done
+      - install -Dm644 LICENSE /app/lib/noura/LICENSE
+      - install -Dm644 third-party-licenses-linux.html /app/lib/noura/THIRD_PARTY_LICENSES.html
+      - install -Dm644 app.noura.Noura.desktop /app/share/applications/app.noura.Noura.desktop
+      - install -Dm644 app.noura.Noura.metainfo.xml /app/share/metainfo/app.noura.Noura.metainfo.xml
+      - install -Dm644 app.noura.Noura.png /app/share/icons/hicolor/512x512/apps/app.noura.Noura.png
+    sources:
+      - type: git
+        url: https://github.com/lobbystack/noura.git
+        tag: v0.6.0
+        commit: 7c18a9cde5b82a1b3b7610b4858f26de643f9ee7
+      # Matches Rust 1.100.1 from org.freedesktop.Sdk.Extension.rust-stable//26.08.
+      - type: archive
+        url: https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-wasm32-wasip2.tar.xz
+        sha256: 02c3a3669db66716b1b0eb2b2c713f3e120cd606b3132b156dc5e3159030b1b8
+        dest: rust-std-wasm32-wasip2
+      - cargo-sources.json
+      - type: file
+        url: https://github.com/lobbystack/noura/releases/download/v0.6.0/third-party-licenses-linux.html
+        sha256: e569d344f1fee6e42b132c4e5f53d76718dfb0e27b966fdf8b147f5880d637d6
+        dest-filename: third-party-licenses-linux.html
+      - type: file
+        path: app.noura.Noura.desktop
+      - type: file
+        path: app.noura.Noura.metainfo.xml
+      - type: file
+        path: app.noura.Noura.png

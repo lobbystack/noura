@@ -197,7 +197,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Can I keep large PDFs in a synced workspace?',
 				answer:
-					'Free and Standard plans support files up to 25 MB, and Plus supports individual files up to 200 MB.',
+					'Free and Standard plans support files up to 5 MB, and Plus supports individual files up to 200 MB.',
 			},
 			{
 				question: 'What if I edit a file elsewhere while Noura is open?',
@@ -505,14 +505,14 @@ const en: Record<ProductSlug, ProductDetailData> = {
 		slug: 'ai',
 		name: 'AI chat',
 		shortSummary:
-			'300+ cloud providers, Ollama local models, or ChatGPT Plus or Pro.',
+			'Manage your Markdown folder with 300+ providers, Ollama, or ChatGPT.',
 		title: 'Local-First AI Chat for Your Workspace · Noura',
 		description:
-			'Chat with your notes, tasks, and projects using 300+ AI providers, local Ollama models, or ChatGPT Plus or Pro, with keys saved in your OS keychain.',
+			'Because every note, task, and project is plain Markdown, AI manages your second brain or company folder directly using 300+ providers, Ollama, or ChatGPT.',
 		category: 'AI & voice',
-		heading: ['Chat with your files.', 'Choose your provider.'],
+		heading: ['Everything is Markdown.', 'AI manages your whole folder.'],
 		intro:
-			'Ask questions across your notes, tasks, and projects, and let the AI create or update tasks in your folder. Connect keys for 300+ providers, run local models with Ollama, or sign in with ChatGPT Plus or Pro.',
+			'AI models read and write Markdown natively. Because your whole second brain or company workspace lives as plain Markdown in one folder, AI can create and assign tasks, write documentation, update projects, and save anything you want it to remember. Connect keys for 300+ providers, run Ollama locally, or sign in with ChatGPT Plus or Pro.',
 		visual: {
 			kind: 'screen',
 			file: 'ai',
@@ -532,26 +532,26 @@ const en: Record<ProductSlug, ProductDetailData> = {
 				body: 'New chats start in Auto: Noura asks before deleting a file, stepping outside the task’s scope, or acting on a new site. Turn on Ask before the AI changes your workspace on the AI plugin’s page to confirm every change.',
 			},
 		],
-		howHeading: ['Context from your folder,', 'control in your hands.'],
+		howHeading: ['Plain Markdown in one folder,', 'control in your hands.'],
 		howIntro:
-			'AI chat reads your workspace notes and tasks so you get concrete answers instead of generic summaries.',
+			'Every note, task, project, and chat lives as Markdown in the same folder, so AI reads real context and writes back clean files you can edit yourself.',
 		steps: [
 			{
 				title: 'Connect a provider',
 				body: 'Open Settings > Plugins > AI, choose your provider, Ollama, or Continue with ChatGPT, and save your key in the OS credential store.',
 			},
 			{
-				title: 'Ask across notes and tasks',
-				body: 'Ask what is due this week or turn open questions from a meeting note into scheduled tasks.',
+				title: 'Manage notes, tasks, and documentation',
+				body: 'Ask AI to create and assign tasks from a meeting, write or update project docs, summarize open work, or save details you want it to remember for next time.',
 			},
 			{
 				title: 'Choose what needs approval',
 				body: 'Stay in Auto and approve only the calls that ask, or turn on Ask to confirm every change. An approval can last for one call, this run, an hour, or the day. Chat transcripts save as Markdown.',
 			},
 		],
-		darkHeading: ['Plain chat logs.', 'Clear permission boundaries.'],
+		darkHeading: ['Plain Markdown files.', 'Clear permission boundaries.'],
 		darkBody:
-			'Chat conversations save as Markdown files inside your workspace. Hosted sync servers never read plaintext workspace content.',
+			'Notes, tasks, saved context, and chat logs all live as plain Markdown files inside your folder. Hosted sync servers never read plaintext workspace content.',
 		darkFacts: [
 			'In chat, the AI sends only what it reads to the provider you chose.',
 			'You can turn the AI plugin off completely per workspace.',
@@ -564,6 +564,11 @@ const en: Record<ProductSlug, ProductDetailData> = {
 				question: 'Which AI providers are supported?',
 				answer:
 					'Keys for 300+ providers through models.dev, including OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI, Mistral, Cohere and OpenRouter, plus local models through Ollama, a server at an address you set, and Continue with ChatGPT (Plus or Pro plan).',
+			},
+			{
+				question: 'What can AI manage inside my workspace folder?',
+				answer:
+					'Because notes, tasks, projects, and plugin files are plain Markdown, AI can read your folder, create and assign tasks, draft or update documentation, and save details you want it to remember. You can also ask an Orb to build a new plugin for your workspace.',
 			},
 			{
 				question: 'Does web search need an API key?',
@@ -587,14 +592,14 @@ const en: Record<ProductSlug, ProductDetailData> = {
 		slug: 'orbs',
 		name: 'Orbs',
 		shortSummary:
-			'File-defined agents you start from Home, on a schedule, or after a meeting.',
-		title: 'Orbs: Scheduled AI Workspace Agents · Noura',
+			'File-defined agents for routines, meeting follow-ups, and building new plugins.',
+		title: 'Orbs: File-Defined AI Workspace Agents · Noura',
 		description:
-			'Define workspace agents in plain files. Start any Orb from Orbs Home, or let it run on a schedule or after a meeting, with explicit tool permissions.',
+			'Define workspace agents in plain files. Run Orbs from Home, on a schedule, or after a meeting, or use them to customize Noura by building new plugins for your folder.',
 		category: 'AI & voice',
 		heading: ['Agents you define', 'in plain files.'],
 		intro:
-			'An Orb is an AI routine described in a workspace file. Start one from Orbs Home with a question, schedule it for weekdays at 8:30, or trigger it when a meeting finishes, with a declared list of the tools it may run.',
+			'An Orb is an AI agent described in a plain workspace file. Start one from Orbs Home with a question, schedule it for weekdays at 8:30, or trigger it after a meeting ends. Alongside recurring routines, Orbs can help you customize Noura by building new plugins for your workspace. Each Orb can call only the tools listed in its file.',
 		visual: { kind: 'part', name: 'ai-chat' },
 		pillars: [
 			{
@@ -602,17 +607,17 @@ const en: Record<ProductSlug, ProductDetailData> = {
 				body: 'Every Orb lives in your workspace folder, so you can read, edit, or track its instructions in Git.',
 			},
 			{
-				title: 'Orbs Home, schedules and triggers',
-				body: 'Start any Orb from Home with a question, or let it run every weekday morning to summarize overdue tasks, or right after a meeting recording ends.',
+				title: 'Routines, triggers, and new plugins',
+				body: 'Start any Orb from Home with a question, run a weekday morning check on overdue tasks, or trigger follow-ups after a meeting ends. You can also ask an Orb to help build a new plugin tailored to your workspace.',
 			},
 			{
 				title: 'Scoped tool allowlists',
 				body: 'Each Orb file declares the exact tools it may call, such as reading notes, writing files or creating tasks. Auto asks before anything outside the Orb’s scope.',
 			},
 		],
-		howHeading: ['Routines you can', 'audit in seconds.'],
+		howHeading: ['Agents you can', 'audit in seconds.'],
 		howIntro:
-			'Instead of hiding automation rules in a cloud dashboard, Noura keeps every Orb visible in your workspace.',
+			'Noura keeps every Orb in your workspace folder rather than a hidden cloud dashboard, whether it runs a morning check or helps build a new plugin.',
 		steps: [
 			{
 				title: 'Write the Orb instructions',
@@ -620,11 +625,11 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			},
 			{
 				title: 'Run from Home, on schedule or on event',
-				body: 'Start the Orb from Orbs Home, at the configured time, or when a transcription session finishes.',
+				body: 'Start the Orb from Orbs Home to answer a question or build a custom plugin, run it at a set time, or trigger it when a transcription ends.',
 			},
 			{
 				title: 'Inspect outputs in your workspace',
-				body: 'Review generated summaries, updated tasks, and run logs in your Markdown folder. Undo run reverses the files a run changed.',
+				body: 'Review generated summaries, updated tasks, new plugin files, and run logs in your Markdown folder. Undo run reverses the files a run changed.',
 			},
 		],
 		codeTitle: 'Example Orb file',
@@ -641,19 +646,24 @@ triggers:
 ---
 Turn meetings into follow-ups. When a transcription ends,
 create a task for each commitment.`,
-		darkHeading: ['Automated checks', 'with explicit limits.'],
+		darkHeading: ['Automated work', 'with explicit limits.'],
 		darkBody:
 			'An Orb uses only the tools listed in its file and sends context only to the AI provider configured on your machine.',
 		darkFacts: [
 			'Turn Orbs off or edit their allowed tools at any time.',
 			'Runs using your chosen provider or local Ollama model.',
-			'No opaque cloud workflow builder required.',
+			'Works for recurring routines and for customizing Noura with new plugins.',
 		],
 		faqs: [
 			{
 				question: 'Do Orbs prompt before calling tools?',
 				answer:
 					'Only when a call is consequential. In Auto, reads and edits inside the Orb’s scope run, and Noura asks before deleting files, reaching outside the scope, or taking the first action on a site. Set the Orb to Ask to confirm every change.',
+			},
+			{
+				question: 'Can Orbs help me customize Noura?',
+				answer:
+					'Yes. Because everything beyond files and the Markdown editor is a plugin, you can work with an Orb to build a new plugin for your workspace, such as a Pomodoro timer, tracker, or internal company tool.',
 			},
 			{
 				question: 'Can I run Orbs with a local Ollama model?',
@@ -812,59 +822,65 @@ create a task for each commitment.`,
 	plugins: {
 		slug: 'plugins',
 		name: 'WebAssembly plugins',
-		shortSummary: 'Capability-checked plugins built in TypeScript or Rust.',
+		shortSummary:
+			'Markdown-backed Wasm plugins built in TypeScript, Rust, or with Orbs.',
 		title: 'Sandboxed WebAssembly Plugins (TS & Rust) · Noura',
 		description:
-			'Enable modular first-party plugins per workspace or build sandboxed WebAssembly extensions in TypeScript or Rust with Wasmtime.',
+			'Everything beyond files and the Markdown editor is a plugin. Start with six built-in plugins, then add Pomodoro timers, team chat, calls, or custom tools in Markdown.',
 		category: 'Platform',
-		heading: ['Built from plugins.', 'Made for everyday work.'],
+		heading: ['Everything is a plugin.', 'Start with six, add anything.'],
 		intro:
-			'Your files and Markdown editor form a tiny Rust core. Tasks, Projects, Calendar, AI, Dictation, and Transcription ship as replaceable WebAssembly plugins on the exact same interface as third-party plugins.',
+			'Your files and Markdown editor form a tiny Rust core. Everything else is a WebAssembly plugin stored as plain Markdown in the same folder. Tasks, Projects, Calendar, AI, Dictation, and Transcription ship built in as a starting point. Add Pomodoro timers, team chat, calls, or custom company tools through community plugins, your own TypeScript or Rust code, or an Orb.',
 		visual: { kind: 'part', name: 'plugins' },
 		pillars: [
 			{
-				title: 'Ready-made defaults, toggleable per folder',
-				body: 'Start with plain notes, then turn on Tasks, Calendar, Projects, Voice, or AI where you need them. Turning a plugin off hides its screen and leaves its files intact.',
+				title: 'Six built-in plugins to start',
+				body: 'Tasks, Projects, Calendar, AI, Dictation, and Transcription come ready to toggle per folder. Turning any plugin off hides its screen and leaves its Markdown files intact.',
 			},
 			{
-				title: 'Shared tools for you and your AI',
-				body: 'Enabling a plugin adds its view to your sidebar and exposes its tools to your AI for that folder, with explicit permissions.',
+				title: 'One app that grows with your folder',
+				body: 'Every plugin reads and writes Markdown in your workspace and exposes its tools to your AI with explicit permissions. Add Pomodoro timers, team chat, calls, or internal company tools without splitting your data across separate apps.',
 			},
 			{
-				title: 'Same boundary for built-in and custom plugins',
-				body: 'First-party and custom plugins compile to WebAssembly against the same WIT interface in TypeScript or Rust inside Wasmtime.',
+				title: 'Built by you, the community, or Orbs',
+				body: 'Built-in and custom plugins share the exact same WIT interface inside Wasmtime. Write plugins in TypeScript or Rust, install them from a folder or GitHub, or ask an Orb to help build one.',
 			},
 		],
 		howHeading: ['One widget kit,', 'built into the desktop UI.'],
 		howIntro:
-			'Plugins draw native egui screens through a typed widget kit instead of shipping separate browser bundles.',
+			'Plugins draw native egui screens through a typed widget kit instead of shipping separate browser bundles, and every plugin stores its durable state in Markdown.',
 		steps: [
 			{
-				title: 'Toggle first-party modules',
-				body: 'Switch Tasks, Projects, Calendar, AI, Dictation, and Transcription on or off in Settings > Plugins.',
+				title: 'Toggle the six built-in plugins',
+				body: 'Switch Tasks, Projects, Calendar, AI, Dictation, and Transcription on or off per workspace in Settings > Plugins.',
 			},
 			{
-				title: 'Install from a folder or GitHub',
-				body: 'Add community or internal WebAssembly components and inspect the permissions they request.',
+				title: 'Install community or company plugins',
+				body: 'Install WebAssembly plugins from a folder or GitHub to add tools like Pomodoro timers, team chat, or calls, and review every permission they request.',
 			},
 			{
-				title: 'Author your own component',
-				body: 'Use the Rust SDK or TypeScript kit (verified against kit-host) to build views and tools for your team.',
+				title: 'Build your own, or ask an Orb',
+				body: 'Author views and AI tools in TypeScript or Rust (verified against kit-host), or work with an Orb to build a new plugin for your folder.',
 			},
 		],
 		codeTitle: 'Install the TypeScript plugin template',
 		code: `npx @noura/create-plugin my-plugin
 cd my-plugin
 npm run build`,
-		darkHeading: ['Plugins store data', 'in workspace files.'],
+		darkHeading: ['Plugins store data', 'in Markdown files.'],
 		darkBody:
-			'By architecture, plugins store durable state inside workspace files through verified host APIs rather than private database tables or raw secrets.',
+			'By architecture, every plugin saves durable state as Markdown inside your workspace folder through verified host APIs. Plugins keep no private database tables and never see raw secrets, so your data stays readable in any editor and ready for your AI.',
 		darkFacts: [
 			'Secrets stay in the OS credential store and never pass to plugins.',
 			'Every workspace path crossing the plugin boundary is validated.',
 			'Source and WIT specs are open under the MIT license.',
 		],
 		faqs: [
+			{
+				question: 'What kinds of plugins can be added to Noura?',
+				answer:
+					'Anything that fits a workspace folder. Noura ships with Tasks, Projects, Calendar, AI, Dictation, and Transcription, and the same plugin boundary supports additions like Pomodoro timers, team chat, calls, or custom company tools stored as Markdown. You can install community plugins, code your own, or ask an Orb to help build one.',
+			},
 			{
 				question: 'Which languages can I use to write a Noura plugin?',
 				answer:
@@ -1495,14 +1511,14 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 		slug: 'ai',
 		name: 'Clavardage IA',
 		shortSummary:
-			'Plus de 300 fournisseurs, modèles Ollama locaux ou ChatGPT Plus ou Pro.',
+			'Gérez votre dossier Markdown avec plus de 300 fournisseurs, Ollama ou ChatGPT.',
 		title: 'Clavardage IA local pour votre espace · Noura',
 		description:
-			'Interrogez vos notes, tâches et projets avec plus de 300 fournisseurs d’IA, des modèles Ollama locaux ou ChatGPT Plus ou Pro, clés protégées dans votre trousseau système.',
+			'Comme chaque note, tâche et projet est en Markdown, l’IA gère votre second cerveau ou votre dossier d’entreprise avec plus de 300 fournisseurs, Ollama ou ChatGPT.',
 		category: 'IA et voix',
-		heading: ['Discutez avec vos fichiers.', 'Choisissez votre fournisseur.'],
+		heading: ['Tout est en Markdown.', 'L’IA gère tout votre dossier.'],
 		intro:
-			'Posez des questions sur vos notes, tâches et projets, puis demandez à l’IA de créer ou modifier des tâches dans votre dossier. Branchez vos clés pour plus de 300 fournisseurs infonuagiques, Ollama en local ou votre compte ChatGPT Plus ou Pro.',
+			'Les modèles d’IA lisent et écrivent naturellement le Markdown. Comme tout votre second cerveau ou espace d’entreprise vit en Markdown dans un seul dossier, l’IA peut créer et assigner des tâches, rédiger de la documentation, mettre à jour vos projets et enregistrer ce que vous voulez qu’elle retienne. Branchez vos clés pour plus de 300 fournisseurs, lancez Ollama en local ou connectez ChatGPT Plus ou Pro.',
 		visual: {
 			kind: 'screen',
 			file: 'ai',
@@ -1522,26 +1538,29 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 				body: 'Les nouveaux clavardages démarrent en mode Auto : Noura demande avant de supprimer un fichier, de sortir du périmètre prévu ou d’agir sur un nouveau site. Activez Ask before the AI changes your workspace dans la page de l’extension IA pour confirmer chaque modification.',
 			},
 		],
-		howHeading: ['Le contexte du dossier,', 'le contrôle entre vos mains.'],
+		howHeading: [
+			'Du Markdown dans un seul dossier,',
+			'le contrôle entre vos mains.',
+		],
 		howIntro:
-			'L’IA lit vos notes et tâches afin de produire des réponses et actions ancrées dans votre travail réel.',
+			'Chaque note, tâche, projet et conversation vit en Markdown dans le même dossier, donc l’IA lit votre vrai contexte et écrit des fichiers propres que vous pouvez relire et modifier.',
 		steps: [
 			{
 				title: 'Connecter un fournisseur',
 				body: 'Ouvrez Paramètres > Extensions > IA, choisissez votre fournisseur, Ollama ou ChatGPT, et enregistrez votre clé dans le trousseau système.',
 			},
 			{
-				title: 'Interroger notes et tâches',
-				body: 'Demandez ce qui arrive à échéance cette semaine ou transformez des points ouverts en tâches datées.',
+				title: 'Gérer notes, tâches et documentation',
+				body: 'Demandez à l’IA de créer et d’assigner des tâches après une réunion, de rédiger ou mettre à jour la documentation d’un projet, ou d’enregistrer ce qu’elle doit retenir pour la suite.',
 			},
 			{
 				title: 'Choisir ce qui demande une approbation',
 				body: 'Restez en mode Auto et approuvez seulement les appels qui le demandent, ou activez Ask pour confirmer chaque modification. Une approbation peut durer un appel, cette exécution, une heure ou la journée. L’historique des échanges reste en Markdown.',
 			},
 		],
-		darkHeading: ['Historique Markdown.', 'Permissions claires.'],
+		darkHeading: ['Fichiers Markdown simples.', 'Permissions claires.'],
 		darkBody:
-			'Les conversations s’enregistrent en Markdown dans votre espace. Le serveur de synchronisation ne voit jamais le texte clair.',
+			'Notes, tâches, contexte enregistré et conversations s’enregistrent en Markdown dans votre dossier. Le serveur de synchronisation ne voit jamais le texte clair.',
 		darkFacts: [
 			'En clavardage, l’IA envoie ce qu’elle lit uniquement au fournisseur choisi.',
 			'Vous pouvez éteindre l’extension IA dans n’importe quel espace.',
@@ -1554,6 +1573,11 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 				question: 'Quels fournisseurs d’IA sont pris en charge ?',
 				answer:
 					'Des clés pour plus de 300 fournisseurs, dont OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI, Mistral et Cohere, des modèles locaux avec Ollama, un serveur à l’adresse que vous choisissez, et Continuer avec ChatGPT (forfait Plus ou Pro).',
+			},
+			{
+				question: 'Que peut gérer l’IA dans mon dossier d’espace ?',
+				answer:
+					'Comme vos notes, tâches, projets et données d’extensions sont en Markdown, l’IA peut lire votre dossier, créer et assigner des tâches, rédiger ou mettre à jour de la documentation et enregistrer ce qu’elle doit retenir. Vous pouvez aussi demander à un Orb de créer une nouvelle extension pour votre espace.',
 			},
 			{
 				question: 'La recherche web demande-t-elle une clé API ?',
@@ -1577,14 +1601,14 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 		slug: 'orbs',
 		name: 'Orbs',
 		shortSummary:
-			'Agents décrits par fichier, lancés depuis l’accueil, selon horaire ou événement.',
-		title: 'Orbs : agents IA planifiés sur fichiers · Noura',
+			'Agents par fichier pour vos routines, suivis de réunion et nouvelles extensions.',
+		title: 'Orbs : agents IA sur fichiers · Noura',
 		description:
-			'Définissez des agents dans de simples fichiers. Lancez-les depuis l’accueil des Orbs ou laissez-les tourner selon un horaire ou après une réunion, avec des outils explicites.',
+			'Définissez des agents dans de simples fichiers. Lancez vos Orbs depuis l’accueil, selon un horaire ou après une réunion, ou personnalisez Noura en créant de nouvelles extensions.',
 		category: 'IA et voix',
 		heading: ['Des agents décrits', 'dans de simples fichiers.'],
 		intro:
-			'Un Orb est une routine d’IA écrite dans un fichier de l’espace. Lancez-la depuis l’accueil des Orbs avec une question, planifiez son exécution les matins de semaine à 8\u00a0h\u00a030 ou déclenchez-la après une réunion, avec la liste exacte des outils autorisés.',
+			'Un Orb est un agent d’IA écrit dans un simple fichier de l’espace. Lancez-le depuis l’accueil des Orbs avec une question, planifiez-le les matins de semaine à 8\u00a0h\u00a030 ou déclenchez-le après une réunion. En plus des routines récurrentes, les Orbs peuvent vous aider à personnaliser Noura en créant de nouvelles extensions pour votre espace. Chaque Orb appelle uniquement les outils listés dans son fichier.',
 		visual: { kind: 'part', name: 'ai-chat' },
 		pillars: [
 			{
@@ -1592,17 +1616,17 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 				body: 'Chaque Orb réside dans votre dossier de travail, prêt à être relu, édité ou suivi dans Git.',
 			},
 			{
-				title: 'Accueil des Orbs, horaires et déclencheurs',
-				body: 'Lancez un Orb depuis l’accueil avec une question, un bilan matinal les jours de semaine ou après une réunion sitôt la transcription terminée.',
+				title: 'Routines, déclencheurs et nouvelles extensions',
+				body: 'Lancez un Orb depuis l’accueil avec une question, un bilan matinal des tâches en retard ou un suivi dès la fin d’une transcription. Vous pouvez aussi demander à un Orb de bâtir une nouvelle extension adaptée à votre espace.',
 			},
 			{
 				title: 'Outils explicitement listés',
 				body: 'Le fichier précise exactement quels outils cet Orb peut appeler, comme lire des notes, écrire des fichiers ou créer des tâches. Le mode Auto demande avant tout ce qui sort de son périmètre.',
 			},
 		],
-		howHeading: ['Des automatisations', 'lisibles en quelques secondes.'],
+		howHeading: ['Des agents lisibles', 'en quelques secondes.'],
 		howIntro:
-			'Plutôt que d’enfouir vos règles dans un tableau infonuagique, Noura garde chaque Orb visible dans votre espace.',
+			'Noura garde chaque Orb dans votre dossier de travail plutôt que dans un tableau infonuagique caché, qu’il lance un bilan matinal ou crée une nouvelle extension.',
 		steps: [
 			{
 				title: 'Rédiger le fichier Orb',
@@ -1610,11 +1634,11 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			},
 			{
 				title: 'Lancer depuis l’accueil, selon l’horaire ou l’événement',
-				body: 'Lancez l’Orb depuis l’accueil des Orbs, à l’heure prévue ou à la fin d’une séance de transcription.',
+				body: 'Lancez l’Orb depuis l’accueil des Orbs pour poser une question ou bâtir une extension sur mesure, à l’heure prévue ou à la fin d’une transcription.',
 			},
 			{
 				title: 'Consulter le résultat',
-				body: 'Relisez résumés générés, tâches ajoutées et traces dans vos fichiers Markdown. Undo run rétablit les fichiers qu’une exécution a modifiés.',
+				body: 'Relisez résumés générés, tâches ajoutées, fichiers d’extension et traces dans votre dossier Markdown. Undo run rétablit les fichiers qu’une exécution a modifiés.',
 			},
 		],
 		codeTitle: 'Exemple de fichier Orb',
@@ -1631,19 +1655,24 @@ triggers:
 ---
 Turn meetings into follow-ups. When a transcription ends,
 create a task for each commitment.`,
-		darkHeading: ['Vérifications automatiques,', 'limites précises.'],
+		darkHeading: ['Travail automatisé,', 'limites précises.'],
 		darkBody:
 			'Un Orb n’utilise que les outils déclarés dans son fichier et communique uniquement avec le fournisseur IA configuré sur votre poste.',
 		darkFacts: [
 			'Modifiez les outils autorisés ou désactivez un Orb à tout moment.',
 			'Compatible avec vos clés API comme avec Ollama en local.',
-			'Aucun constructeur propriétaire dans le nuage.',
+			'Sert autant aux routines récurrentes qu’à personnaliser Noura avec de nouvelles extensions.',
 		],
 		faqs: [
 			{
 				question: 'Les Orbs demandent-ils une confirmation à chaque action ?',
 				answer:
 					'Seulement pour les appels conséquents. En mode Auto, les lectures et modifications dans le périmètre de l’Orb s’exécutent, et Noura demande avant de supprimer des fichiers, de sortir de ce périmètre ou d’agir d’abord sur un site. Passez l’Orb en mode Ask pour confirmer chaque changement.',
+			},
+			{
+				question: 'Les Orbs peuvent-ils m’aider à personnaliser Noura ?',
+				answer:
+					'Oui. Comme tout ce qui dépasse les fichiers et l’éditeur Markdown fonctionne par extension, vous pouvez demander à un Orb de bâtir une nouvelle extension pour votre espace, par exemple un minuteur Pomodoro, un suivi personnalisé ou un outil interne d’entreprise.',
 			},
 			{
 				question: 'Puis-je utiliser Ollama avec un Orb ?',
@@ -1802,59 +1831,68 @@ create a task for each commitment.`,
 	plugins: {
 		slug: 'plugins',
 		name: 'Extensions Wasm',
-		shortSummary: 'Extensions isolées à permissions vérifiées en TS ou Rust.',
+		shortSummary:
+			'Extensions Wasm sur Markdown en TypeScript, Rust ou créées avec un Orb.',
 		title: 'Extensions WebAssembly (TS et Rust) · Noura',
 		description:
-			'Activez les extensions officielles par espace ou créez des composants WebAssembly isolés en TypeScript ou Rust avec Wasmtime.',
+			'Tout ce qui dépasse vos fichiers et l’éditeur Markdown est une extension. Partez des six extensions intégrées et ajoutez Pomodoro, clavardage, appels ou outils internes en Markdown.',
 		category: 'Plateforme',
-		heading: ['Bâti avec des extensions.', 'Pensé pour le quotidien.'],
+		heading: [
+			'Tout est une extension.',
+			'Six au départ, le reste selon vos besoins.',
+		],
 		intro:
-			'Vos fichiers et l’éditeur Markdown forment un noyau Rust léger. Tâches, Projets, Calendrier, IA, Dictée et Transcription tournent comme extensions WebAssembly remplaçables sur la même interface que les extensions tierces.',
+			'Vos fichiers et l’éditeur Markdown forment un noyau Rust léger. Tout le reste est une extension WebAssembly qui stocke ses données en Markdown dans le même dossier. Tâches, Projets, Calendrier, IA, Dictée et Transcription sont inclus au départ. Ajoutez des minuteurs Pomodoro, un clavardage d’équipe, des appels ou des outils internes grâce aux extensions de la communauté, à votre code TypeScript ou Rust, ou à un Orb.',
 		visual: { kind: 'part', name: 'plugins' },
 		pillars: [
 			{
-				title: 'Réglages prêts à l’emploi par dossier',
-				body: 'Commencez avec de simples notes, puis activez Tâches, Calendrier, Projets, Voix ou IA selon vos besoins. Désactiver une extension masque son écran et laisse ses fichiers intacts.',
+				title: 'Six extensions intégrées au départ',
+				body: 'Tâches, Projets, Calendrier, IA, Dictée et Transcription s’activent dossier par dossier. Désactiver une extension masque son écran et laisse ses fichiers Markdown intacts.',
 			},
 			{
-				title: 'Mêmes outils pour vous et votre IA',
-				body: 'Activer une extension ajoute sa vue à la barre latérale et met ses outils à disposition de votre IA pour ce dossier, avec permissions explicites.',
+				title: 'Une application qui grandit avec votre dossier',
+				body: 'Chaque extension lit et écrit en Markdown dans votre espace et expose ses outils à votre IA selon vos permissions. Ajoutez des minuteurs Pomodoro, un clavardage d’équipe, des appels ou des outils d’entreprise sans disperser vos données dans plusieurs logiciels.',
 			},
 			{
-				title: 'Même frontière pour toutes les extensions',
-				body: 'Les extensions officielles et tierces compilent en WebAssembly sur la même interface WIT en TypeScript ou en Rust dans Wasmtime.',
+				title: 'Créées par vous, la communauté ou un Orb',
+				body: 'Les extensions intégrées et personnalisées partagent la même interface WIT dans Wasmtime. Écrivez les vôtres en TypeScript ou Rust, installez-les depuis un dossier ou GitHub, ou demandez à un Orb d’en bâtir une.',
 			},
 		],
 		howHeading: ['Un seul kit d’interface', 'intégré à l’application.'],
 		howIntro:
-			'Les extensions affichent de vraies vues egui via un kit typé plutôt que des cadres web lourds.',
+			'Les extensions affichent de vraies vues egui via un kit typé plutôt que des cadres web lourds, et chacune enregistre ses données durables en Markdown.',
 		steps: [
 			{
-				title: 'Activer les modules officiels',
-				body: 'Allumez Tâches, Projets, Calendrier, IA, Dictée ou Transcription dans Paramètres > Extensions.',
+				title: 'Activer les six modules intégrés',
+				body: 'Allumez ou éteignez Tâches, Projets, Calendrier, IA, Dictée et Transcription espace par espace dans Paramètres > Extensions.',
 			},
 			{
-				title: 'Installer depuis un dossier ou GitHub',
-				body: 'Ajoutez des extensions WebAssembly et vérifiez les permissions demandées avant l’activation.',
+				title: 'Installer des extensions communautaires ou internes',
+				body: 'Installez des extensions WebAssembly depuis un dossier ou GitHub pour ajouter des minuteurs Pomodoro, un clavardage d’équipe ou des appels, en vérifiant chaque permission demandée.',
 			},
 			{
-				title: 'Écrire vos propres composants',
-				body: 'Utilisez le SDK Rust ou le kit TypeScript (testé avec kit-host) pour adapter Noura à votre flux.',
+				title: 'Écrire vos composants ou demander à un Orb',
+				body: 'Créez des vues et outils IA en TypeScript ou Rust (testés avec kit-host), ou demandez à un Orb d’aider à bâtir une nouvelle extension pour votre dossier.',
 			},
 		],
 		codeTitle: 'Démarrer avec le modèle TypeScript',
 		code: `npx @noura/create-plugin mon-extension
 cd mon-extension
 npm run build`,
-		darkHeading: ['Les extensions écrivent', 'dans vos fichiers d’espace.'],
+		darkHeading: ['Les extensions écrivent', 'en fichiers Markdown.'],
 		darkBody:
-			'Par architecture, les extensions enregistrent leurs données durables dans les fichiers de l’espace via des API vérifiées, jamais dans des tables privées ni avec des secrets.',
+			'Par architecture, chaque extension enregistre ses données durables en Markdown dans votre dossier via des API vérifiées. Aucune extension ne tient de table privée ni n’accède à vos secrets, si bien que vos données restent lisibles dans tout éditeur et prêtes pour votre IA.',
 		darkFacts: [
 			'Les clés secrètes restent dans le trousseau système, hors d’atteinte des extensions.',
 			'Chaque chemin traversant la frontière d’extension est validé.',
 			'Code source et spécifications WIT ouverts sous licence MIT.',
 		],
 		faqs: [
+			{
+				question: 'Quels types d’extensions peut-on ajouter à Noura ?',
+				answer:
+					'Tout ce qui a sa place dans un dossier de travail. Noura livre Tâches, Projets, Calendrier, IA, Dictée et Transcription, et la même interface d’extension permet d’ajouter des minuteurs Pomodoro, un clavardage d’équipe, des appels ou des outils internes stockés en Markdown. Installez des extensions de la communauté, codez les vôtres ou demandez à un Orb d’en bâtir une.',
+			},
 			{
 				question: 'Avec quels langages écrire une extension Noura ?',
 				answer:

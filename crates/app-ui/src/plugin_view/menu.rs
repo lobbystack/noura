@@ -4,15 +4,20 @@
 
 use app_core::{PluginEvent, ViewKind, ViewNode};
 use egui::{
-    Align, Button, Event, Key, Layout, Modifiers, Popup, PopupKind, Pos2, Response, Stroke, Ui,
-    accesskit::HasPopup,
+    Align, Align2, Event, Key, Layout, Modifiers, Popup, PopupKind, Pos2, Rect, Response, Sense,
+    Stroke, Ui, WidgetInfo,
+    accesskit::{HasPopup, Role},
+    pos2, vec2,
 };
 
 use super::Kit;
 use crate::{
     common::{Btn, Size, Variant},
     icons,
-    theme::{Palette, SUPPORTING_SIZE, radius},
+    theme::{
+        HAIRLINE, ICON_SMALL, Palette, SIDEBAR_SIZE, SPACE_8, SUPPORTING_SIZE, Weight,
+        control_sm_radius, font, popover_frame,
+    },
 };
 
 /// What happened to an open menu this frame.
@@ -36,28 +41,48 @@ pub(super) fn show(
     let ViewKind::Menu { label } = &menu.kind else {
         return Outcome::Closed;
     };
+    let label_font = font(ui.ctx(), crate::theme::BODY_SIZE, Weight::Regular);
+    let widest_label = menu
+        .children
+        .iter()
+        .filter_map(|item| match &item.kind {
+            ViewKind::MenuItem { label, .. } => Some(
+                ui.painter()
+                    .layout_no_wrap(
+                        label.clone(),
+                        label_font.clone(),
+                        egui::Color32::PLACEHOLDER,
+                    )
+                    .size()
+                    .x,
+            ),
+            _ => None,
+        })
+        .fold(0.0_f32, f32::max);
+    let inner_width = (widest_label + 44.0).ceil().clamp(160.0, 260.0);
+    let popup_width = inner_width + SPACE_8;
     let mut open = true;
     let mut chosen = None;
     let mut popup = Popup::from_response(response)
         .id(response.id.with("menu"))
         .kind(PopupKind::Menu)
+        .width(popup_width)
         .layout(Layout::top_down_justified(Align::Min))
         .style(crate::theme::menu_style)
-        .frame(crate::common::menu_frame(ui.ctx()))
+        .frame(popover_frame(ui.ctx()))
         .open_bool(&mut open)
         .accessible_name(label.clone());
     if let Some(at) = at {
         popup = popup.at_position(at);
     }
     popup.show(|ui| {
-        ui.set_min_width(180.0);
+        ui.set_width(inner_width);
+        ui.spacing_mut().item_spacing.y = 0.0;
         let mut first = true;
         for item in &menu.children {
             match &item.kind {
                 ViewKind::MenuItem { label, enabled } => {
-                    let response = ui
-                        .add_enabled(*enabled, Button::new(label))
-                        .accessible_name(label);
+                    let response = crate::common::menu_item(ui, None, label, None, false, *enabled);
                     if first && *enabled && *focus_first {
                         response.request_focus();
                         *focus_first = false;
@@ -133,6 +158,9 @@ pub(super) enum Look {
     Plain,
     /// The one action that stands out, as a page heading's first button.
     Primary,
+    /// A subtle secondary/outline button matching [`Look::Primary`]'s size,
+    /// as a follow-up action in a stacked empty state.
+    Secondary,
     /// No fill until hovered, as a page heading's other buttons.
     Ghost,
     /// Muted text, as a section heading's buttons.
@@ -144,8 +172,41 @@ pub(super) enum Look {
     Sidebar,
 }
 
+/// Measure a button's natural width for `look` and `label`.
+pub(super) fn measure_button(ui: &Ui, label: &str, look: Look) -> f32 {
+    let creates = label.starts_with("New ") || label.starts_with("Add ");
+    match look {
+        Look::Primary => {
+            let button = Btn::new(label).variant(Variant::Default).size(Size::Sm);
+            if creates {
+                button.icon(icons::PLUS).measure(ui)
+            } else {
+                button.measure(ui)
+            }
+        }
+        Look::Secondary | Look::Small => Btn::new(label)
+            .variant(Variant::Secondary)
+            .size(Size::Sm)
+            .measure(ui),
+        _ => Btn::new(label).measure(ui),
+    }
+}
+
 /// A plugin's button drawn the way `look` says.
 pub(super) fn styled_button(ui: &mut Ui, node: &ViewNode, label: &str, look: Look, kit: &mut Kit) {
+    styled_button_with_width(ui, node, label, look, None, kit);
+}
+
+/// A plugin's button drawn the way `look` says, stretched to `width` with
+/// centered text when `width` is `Some`.
+pub(super) fn styled_button_with_width(
+    ui: &mut Ui,
+    node: &ViewNode,
+    label: &str,
+    look: Look,
+    width: Option<f32>,
+    kit: &mut Kit,
+) {
     // As in the legacy app, a heading's Previous and Next show as arrows,
     // and a button that creates something starts with a plus.
     let step = if label.starts_with("Previous ") {
@@ -160,6 +221,12 @@ pub(super) fn styled_button(ui: &mut Ui, node: &ViewNode, label: &str, look: Loo
     // named Repeat as a loop of arrows.
     let more = label == "More" && !node.children.is_empty();
     let repeat = label == "Repeat" && !node.children.is_empty();
+    fn sized<'a>(button: Btn<'a>, width: Option<f32>) -> Btn<'a> {
+        match width {
+            Some(width) => button.width(width).centered(),
+            None => button,
+        }
+    }
     let draw = |ui: &mut Ui| match (look, step) {
         _ if more => Btn::icon_only(icons::MORE, label).size(Size::Sm).show(ui),
         _ if repeat => Btn::icon_only(icons::ARROWS_CLOCKWISE, label)
@@ -167,32 +234,31 @@ pub(super) fn styled_button(ui: &mut Ui, node: &ViewNode, label: &str, look: Loo
             .size(Size::Sm)
             .show(ui),
         (Look::Ghost, Some(icon)) => Btn::icon_only(icon, label).size(Size::Sm).show(ui),
-        (Look::Plain, _) => Btn::new(label).show(ui),
+        (Look::Plain, _) => sized(Btn::new(label), width).show(ui),
         (Look::Primary, _) => {
-            let button = Btn::new(label).variant(Variant::Default).size(Size::Sm);
+            let button = sized(
+                Btn::new(label).variant(Variant::Default).size(Size::Sm),
+                width,
+            );
             if creates {
                 button.icon(icons::PLUS).show(ui)
             } else {
                 button.show(ui)
             }
         }
-        (Look::Ghost, None) => Btn::new(label)
-            .variant(Variant::Ghost)
-            .size(Size::Sm)
-            .show(ui),
+        (Look::Secondary, _) => sized(
+            Btn::new(label).variant(Variant::Secondary).size(Size::Sm),
+            width,
+        )
+        .show(ui),
+        (Look::Ghost, None) => sized(
+            Btn::new(label).variant(Variant::Ghost).size(Size::Sm),
+            width,
+        )
+        .show(ui),
         (Look::Quiet, _) => quiet_link(ui, label),
-        (Look::Small, _) => Btn::new(label).size(Size::Sm).show(ui),
-        (Look::Sidebar, _) => {
-            let button = Btn::new(label)
-                .variant(Variant::Ghost)
-                .size(Size::Sm)
-                .width(ui.available_width());
-            if creates {
-                button.icon(icons::PLUS).show(ui)
-            } else {
-                button.show(ui)
-            }
-        }
+        (Look::Small, _) => sized(Btn::new(label).size(Size::Sm), width).show(ui),
+        (Look::Sidebar, _) => sidebar_action_button(ui, label, creates),
     };
     let menu = node
         .children
@@ -252,6 +318,71 @@ pub(super) fn styled_button(ui: &mut Ui, node: &ViewNode, label: &str, look: Loo
 
 /// A link-like button in 12 px muted text that turns the foreground color
 /// and underlines on hover, as the legacy section links did.
+/// A sidebar action row aligned with list rows and section headers:
+/// 28 px tall, muted at rest, brightening on hover, with an 8 px row inset.
+fn sidebar_action_button(ui: &mut Ui, label: &str, creates: bool) -> Response {
+    let palette = Palette::of(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(ui.available_width(), crate::tree::ROW_HEIGHT),
+        Sense::click(),
+    );
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let corner = control_sm_radius();
+        let pressed = response.is_pointer_button_down_on();
+        let hovered = response.hovered();
+        if pressed {
+            painter.rect_filled(
+                rect,
+                corner,
+                crate::common::mix(palette.sidebar_accent, palette.foreground, 0.05),
+            );
+        } else if hovered {
+            painter.rect_filled(rect, corner, palette.sidebar_accent);
+        }
+        if response.has_focus() {
+            crate::common::focus_ring(painter, rect, corner, &palette);
+        }
+        let color = if hovered || pressed {
+            palette.foreground
+        } else {
+            palette.muted_foreground
+        };
+        let inset = crate::theme::spacing(ui.ctx()).inset_row;
+        let text_left = if creates {
+            let icon_rect = Rect::from_min_size(
+                pos2(rect.left() + inset, rect.center().y - ICON_SMALL / 2.0),
+                vec2(ICON_SMALL, ICON_SMALL),
+            );
+            icons::paint(painter, icons::PLUS, icon_rect, color, false);
+            icon_rect.right() + SPACE_8
+        } else {
+            rect.left() + inset
+        };
+        let room = (rect.right() - inset - text_left).max(0.0);
+        let galley = egui::WidgetText::from(egui::RichText::new(label).font(font(
+            ui.ctx(),
+            SIDEBAR_SIZE,
+            Weight::Regular,
+        )))
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            room,
+            egui::TextStyle::Button,
+        );
+        painter.galley(
+            Align2::LEFT_CENTER
+                .anchor_size(pos2(text_left, rect.center().y), galley.size())
+                .min,
+            galley,
+            color,
+        );
+    }
+    response
+}
+
 fn quiet_link(ui: &mut Ui, label: &str) -> Response {
     let palette = Palette::of(ui.ctx());
     let galley = ui.painter().layout_no_wrap(
@@ -262,19 +393,27 @@ fn quiet_link(ui: &mut Ui, label: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(galley.size(), egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, label));
     if ui.is_rect_visible(rect) {
+        let pressed = response.is_pointer_button_down_on();
         let hovered = response.hovered();
-        let color = if hovered {
+        let color = if pressed {
+            palette.foreground.gamma_multiply(0.75)
+        } else if hovered {
             palette.foreground
         } else {
             palette.muted_foreground
         };
         ui.painter().galley(rect.min, galley, color);
-        if hovered {
+        if hovered || pressed {
             ui.painter()
-                .hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, color));
+                .hline(rect.x_range(), rect.bottom(), Stroke::new(HAIRLINE, color));
         }
         if response.has_focus() {
-            crate::common::focus_ring(ui.painter(), rect.expand(2.0), radius(0.4), &palette);
+            crate::common::focus_ring(
+                ui.painter(),
+                rect.expand(2.0),
+                control_sm_radius(),
+                &palette,
+            );
         }
     }
     response

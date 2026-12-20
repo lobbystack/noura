@@ -187,7 +187,7 @@ fn a_word_already_in_the_list_says_so_and_a_menu_removes_one() {
     assert!(
         harness
             .get_by_label("Actions for Noura")
-            .get_by_role_and_label(Role::Button, "Remove")
+            .get_by_role_and_label(Role::MenuItem, "Remove")
             .is_focused()
     );
     press(harness, Key::Enter);

@@ -4,13 +4,17 @@
 use super::*;
 
 pub(super) type MarkdownIndexEntry = (String, Vec<u8>, i64, ParsedMarkdown);
+pub(super) type OtherFileIndexEntry = (String, i64, i64);
 
 /// What one walk of the workspace found.
 #[derive(Default)]
 pub(super) struct WorkspaceScan {
     /// Markdown files whose bytes changed since they were indexed.
     pub(super) changed: Vec<MarkdownIndexEntry>,
-    /// Markdown paths that still exist, including files that could not be
+    /// Non-Markdown files whose size or modification time changed since they
+    /// were indexed.
+    pub(super) changed_files: Vec<OtherFileIndexEntry>,
+    /// Visible file paths that still exist, including files that could not be
     /// read and files that iCloud has not downloaded.
     pub(super) seen: HashSet<String>,
     /// Folders the walk could not enter. Indexed files below them are kept.
@@ -66,9 +70,10 @@ pub(super) struct ScanState {
 pub(super) const REBUILD_BATCH: usize = 256;
 
 /// The index rows a full walk changes, in batches of [`REBUILD_BATCH`].
-type Batches<'a> = &'a mut dyn FnMut(Vec<MarkdownIndexEntry>) -> Result<()>;
+type Batches<'a> =
+    &'a mut dyn FnMut(Vec<MarkdownIndexEntry>, Vec<OtherFileIndexEntry>) -> Result<()>;
 
-/// Replace what `index` holds with every visible Markdown file, written in
+/// Replace what `index` holds with every visible workspace file, written in
 /// batches as the walk reads them. A rebuild writes into a new database and
 /// puts it in place only once this returns, so an interrupted rebuild
 /// leaves the index it replaces as it was. Returns the files it found
@@ -81,14 +86,15 @@ pub(super) fn scan_into(
     index.replace_markdown(&[])?;
     let ignores = Arc::new(compile_workspace_ignores(root, ignore_patterns)?);
     let mut malformed = HashSet::new();
-    let mut write = |batch: Vec<MarkdownIndexEntry>| {
+    let mut write = |markdown_batch: Vec<MarkdownIndexEntry>,
+                     other_batch: Vec<OtherFileIndexEntry>| {
         malformed.extend(
-            batch
+            markdown_batch
                 .iter()
                 .filter(|(_, bytes, _, parsed)| super::reconcile::reads_malformed(bytes, parsed))
                 .map(|(path, ..)| path.clone()),
         );
-        index.reconcile_markdown(&batch, &[])
+        index.reconcile_files(&markdown_batch, &other_batch, &[])
     };
     let mut scan = scan_with(
         root,
@@ -97,7 +103,10 @@ pub(super) fn scan_into(
         false,
         Some(&mut write),
     )?;
-    write(std::mem::take(&mut scan.changed))?;
+    write(
+        std::mem::take(&mut scan.changed),
+        std::mem::take(&mut scan.changed_files),
+    )?;
     Ok(malformed)
 }
 
@@ -318,8 +327,8 @@ fn scan_with(
                 Some((parent, _)) => format!("{parent}/{real_name}"),
                 None => real_name.to_owned(),
             };
+            scan.seen.insert(real.clone());
             if is_markdown_path(&real) {
-                scan.seen.insert(real.clone());
                 scan.not_downloaded.insert(real.clone());
             }
             if list_entries {
@@ -333,26 +342,17 @@ fn scan_with(
             continue;
         }
         let markdown = is_markdown_path(&relative);
-        let metadata = if markdown {
-            match entry.metadata() {
-                Ok(metadata) => Some(metadata),
-                Err(error) => {
-                    scan.seen.insert(relative.clone());
+        let metadata = match entry.metadata() {
+            Ok(metadata) => Some(metadata),
+            Err(error) => {
+                scan.seen.insert(relative.clone());
+                if markdown {
                     unreadable_file(&relative, &error.to_string(), &mut scan);
-                    None
                 }
+                None
             }
-        } else {
-            None
         };
-        let dataless = match &metadata {
-            Some(metadata) => is_dataless(metadata),
-            // The listing marks every file that isn't downloaded yet.
-            None if list_entries && !markdown => entry
-                .metadata()
-                .is_ok_and(|metadata| is_dataless(&metadata)),
-            None => false,
-        };
+        let dataless = metadata.as_ref().is_some_and(is_dataless);
         if list_entries {
             scan.entries.push(ScannedEntry {
                 relative_path: relative.clone(),
@@ -365,7 +365,9 @@ fn scan_with(
         scan.seen.insert(relative.clone());
         if dataless {
             // Reading would start a download and block; keep the last index.
-            scan.not_downloaded.insert(relative);
+            if markdown {
+                scan.not_downloaded.insert(relative);
+            }
             continue;
         }
         let Some((indexed, forced)) = index else {
@@ -376,14 +378,29 @@ fn scan_with(
         if !forced.contains(&relative) && indexed.get(&relative) == Some(&(size, modified)) {
             continue;
         }
+        if !markdown {
+            scan.changed_files.push((relative, size, modified));
+            if let Some(write) = batches.as_mut()
+                && scan.changed.len() + scan.changed_files.len() >= REBUILD_BATCH
+            {
+                write(
+                    std::mem::take(&mut scan.changed),
+                    std::mem::take(&mut scan.changed_files),
+                )?;
+            }
+            continue;
+        }
         match std::fs::read(entry.path()) {
             Ok(bytes) => {
                 let parsed = markdown::parse_markdown(&relative, &bytes);
                 scan.changed.push((relative, bytes, modified, parsed));
                 if let Some(write) = batches.as_mut()
-                    && scan.changed.len() >= REBUILD_BATCH
+                    && scan.changed.len() + scan.changed_files.len() >= REBUILD_BATCH
                 {
-                    write(std::mem::take(&mut scan.changed))?;
+                    write(
+                        std::mem::take(&mut scan.changed),
+                        std::mem::take(&mut scan.changed_files),
+                    )?;
                 }
             }
             Err(error) => unreadable_file(&relative, &error.to_string(), &mut scan),
@@ -660,13 +677,6 @@ pub(super) fn dirty_marker(
                 continue;
             };
             if relative.as_os_str().is_empty() || !is_index_candidate(relative) {
-                continue;
-            }
-            let relevant = path
-                .extension()
-                .is_some_and(|extension| extension == "md" || extension == "icloud")
-                || !path.is_file();
-            if !relevant {
                 continue;
             }
             let key = relative.to_string_lossy().replace('\\', "/");

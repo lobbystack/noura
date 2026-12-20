@@ -32,8 +32,8 @@ use std::sync::Mutex;
 
 use jiff::{ToSpan, civil::Date};
 use plugin_sdk::{
-    CalendarMode, Color, Event, Icon, InboxSection, Node, ObjectType, Page, Plugin, Target, Value,
-    View,
+    CalendarMode, Color, Command, Event, Icon, InboxSection, Node, ObjectType, Page, Plugin,
+    Target, Value, View,
     config::ConfigError,
     navigation::{self, Placement},
     objects,
@@ -272,6 +272,27 @@ impl Plugin for Calendar {
                 state().notice = Some("Noura couldn't open the calendar.".to_owned());
             }
             _ => {}
+        }
+    }
+
+    fn commands() -> Vec<Command> {
+        vec![Command {
+            id: "new-event".into(),
+            title: "New event".into(),
+            palette: true,
+            plugins: false,
+        }]
+    }
+
+    fn run_command(id: String, _input: String) -> Result<String, String> {
+        match id.as_str() {
+            "new-event" => {
+                new_event();
+                navigation::open_page(PAGE)
+                    .map_err(|_| "Noura couldn't open the calendar.".to_owned())?;
+                Ok(String::new())
+            }
+            _ => Err(format!("Calendar has no command {id}.")),
         }
     }
 }

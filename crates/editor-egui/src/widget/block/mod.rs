@@ -423,7 +423,7 @@ impl MdRender {
             let attrs = glyphon::Attrs::new()
                 .family(format.family.glyphon_family())
                 .weight(if format.bold {
-                    glyphon::Weight::BOLD
+                    glyphon::Weight::SEMIBOLD
                 } else {
                     glyphon::Weight::NORMAL
                 })

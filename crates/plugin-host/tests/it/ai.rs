@@ -592,7 +592,12 @@ fn the_ai_plugin_declares_the_chat_types_its_page_and_the_ai_capability() {
     assert_eq!(manifest.id, "ai");
     assert_eq!(
         manifest.capabilities,
-        [Capability::ObjectTypes, Capability::Views, Capability::Ai]
+        [
+            Capability::ObjectTypes,
+            Capability::Views,
+            Capability::Ai,
+            Capability::Commands { targets: vec![] },
+        ]
     );
     let types = ObjectTypes::new();
     let Some((plugin, _folders)) = ai_plugin(&types) else {

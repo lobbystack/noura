@@ -851,6 +851,7 @@ impl WorkspaceEngine {
                 self.apply_index_changes(
                     vec![(relative, bytes.clone(), modified, parsed)],
                     Vec::new(),
+                    Vec::new(),
                     EventSource::Reconciliation,
                 )?;
             }

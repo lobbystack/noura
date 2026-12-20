@@ -115,8 +115,8 @@ fn the_report_describes_the_app_and_the_workspace_s_health_without_naming_anythi
         )),
         "{report}"
     );
-    // The four notes; the index leaves the PDF out.
-    assert!(report.contains("Indexed files: 4"), "{report}");
+    // The four notes and the PDF indexed by version 5.
+    assert!(report.contains("Indexed files: 5"), "{report}");
     assert!(
         report.contains("Problems: identity_conflict 1, parse_error 1"),
         "{report}"

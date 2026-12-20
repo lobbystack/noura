@@ -11,28 +11,28 @@
 	import { localeFromPath } from '$lib/i18n';
 	import { siteConfig } from '$lib/site-config';
 	import { cn } from '$lib/utils';
+	import Icon from '$lib/components/Icon.svelte';
 
-	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
-	import BookOpenIcon from '@lucide/svelte/icons/book-open';
-	import BriefcaseIcon from '@lucide/svelte/icons/briefcase';
-	import CalendarIcon from '@lucide/svelte/icons/calendar';
-	import CheckSquareIcon from '@lucide/svelte/icons/check-square';
-	import CircleUserRoundIcon from '@lucide/svelte/icons/circle-user-round';
-	import CodeIcon from '@lucide/svelte/icons/code';
-	import CpuIcon from '@lucide/svelte/icons/cpu';
-	import FileTextIcon from '@lucide/svelte/icons/file-text';
-	import InfoIcon from '@lucide/svelte/icons/info';
-	import KanbanIcon from '@lucide/svelte/icons/kanban';
-	import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
-	import MenuIcon from '@lucide/svelte/icons/menu';
-	import MicIcon from '@lucide/svelte/icons/mic';
-	import PlugIcon from '@lucide/svelte/icons/plug';
-	import RadioIcon from '@lucide/svelte/icons/radio';
-	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
-	import SearchIcon from '@lucide/svelte/icons/search';
-	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
-	import MessageSquareIcon from '@lucide/svelte/icons/message-square';
-	import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
+	import ArrowUpRightIcon from '$lib/components/icons/arrow-up-right.svelte';
+	import BookOpenIcon from '$lib/components/icons/book-open.svelte';
+	import BriefcaseIcon from '$lib/components/icons/briefcase.svelte';
+	import CalendarIcon from '$lib/components/icons/calendar.svelte';
+	import CheckSquareIcon from '$lib/components/icons/check-square.svelte';
+	import CodeIcon from '$lib/components/icons/code.svelte';
+	import CpuIcon from '$lib/components/icons/cpu.svelte';
+	import FileTextIcon from '$lib/components/icons/file-text.svelte';
+	import InfoIcon from '$lib/components/icons/info.svelte';
+	import KanbanIcon from '$lib/components/icons/kanban.svelte';
+	import LayoutGridIcon from '$lib/components/icons/layout-grid.svelte';
+	import MenuIcon from '$lib/components/icons/menu.svelte';
+	import MicIcon from '$lib/components/icons/mic.svelte';
+	import PlugIcon from '$lib/components/icons/plug.svelte';
+	import RadioIcon from '$lib/components/icons/radio.svelte';
+	import RefreshCwIcon from '$lib/components/icons/refresh-cw.svelte';
+	import SearchIcon from '$lib/components/icons/search.svelte';
+	import ShieldCheckIcon from '$lib/components/icons/shield-check.svelte';
+	import MessageSquareIcon from '$lib/components/icons/message-square.svelte';
+	import StickyNoteIcon from '$lib/components/icons/sticky-note.svelte';
 
 	interface MenuItem {
 		label: string;
@@ -93,6 +93,8 @@
 			solutions: 'Solutions',
 			pricing: 'Pricing',
 			resources: 'Resources',
+			docs: 'Docs',
+			docsDesc: 'Guides, self-hosting, plugins, and workspace format.',
 			blog: 'Blog',
 			blogDesc: 'Product comparisons, architecture notes, and workflow essays.',
 			about: 'About',
@@ -112,6 +114,8 @@
 			solutions: 'Solutions',
 			pricing: 'Tarifs',
 			resources: 'Ressources',
+			docs: 'Documentation',
+			docsDesc: 'Guides, auto-hébergement, extensions et format de fichiers.',
 			blog: 'Blogue',
 			blogDesc: 'Comparatifs, notes d’architecture et guides de travail.',
 			about: 'À propos',
@@ -494,6 +498,12 @@
 
 	const resourceItems = $derived([
 		{
+			label: t.docs,
+			description: t.docsDesc,
+			href: resolve('/docs/'),
+			icon: FileTextIcon,
+		},
+		{
 			label: t.blog,
 			description: t.blogDesc,
 			href: paths.blog,
@@ -750,7 +760,7 @@
 				title={t.account}
 				class="rounded-full"
 			>
-				<CircleUserRoundIcon class="size-5" />
+				<Icon name="account" size={22} class="size-[22px]" />
 			</Button>
 
 			<Button

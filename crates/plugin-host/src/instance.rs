@@ -405,6 +405,18 @@ impl HostState {
         let object_type = type_of_id(id).unwrap_or_default();
         self.objects_to_write(object_type)
     }
+
+    /// The object service for folder calls, which hold no object type of their
+    /// own but still require the `object-types` capability.
+    fn objects_for_folder(&self) -> Result<Arc<dyn WorkspaceObjects>, types::Error> {
+        if !self.holds(OBJECT_TYPES) {
+            return Err(types::Error::CapabilityNotDeclared(OBJECT_TYPES.to_owned()));
+        }
+        self.services
+            .objects
+            .clone()
+            .ok_or_else(|| types::Error::Failed("No workspace is open.".to_owned()))
+    }
 }
 
 impl types::Host for HostState {}
@@ -1200,6 +1212,37 @@ impl objects::Host for HostState {
             service.move_folder(&id, &expected_revision, &folder, &may_write)
         })
         .map(wit_object)
+    }
+
+    fn create_folder(&mut self, folder: String) -> Result<(), types::Error> {
+        let service = self.objects_for_folder()?;
+        let folder = WorkspacePath::new(&folder).map_err(wit_error)?;
+        self.with_objects(service, |service| service.create_folder(&folder))
+    }
+
+    fn rename_folder(&mut self, from: String, to: String) -> Result<(), types::Error> {
+        let service = self.objects_for_folder()?;
+        let from = WorkspacePath::new(&from).map_err(wit_error)?;
+        let to = WorkspacePath::new(&to).map_err(wit_error)?;
+        let (types, instance) = (self.services.types.clone(), self.instance);
+        let may_write = |object_type: &str| {
+            types.held_by(object_type, instance) && !SERVICE_WRITTEN_TYPES.contains(&object_type)
+        };
+        self.with_objects(service, |service| {
+            service.rename_folder(&from, &to, &may_write)
+        })
+    }
+
+    fn delete_folder(&mut self, folder: String) -> Result<(), types::Error> {
+        let service = self.objects_for_folder()?;
+        let folder = WorkspacePath::new(&folder).map_err(wit_error)?;
+        let (types, instance) = (self.services.types.clone(), self.instance);
+        let may_write = |object_type: &str| {
+            types.held_by(object_type, instance) && !SERVICE_WRITTEN_TYPES.contains(&object_type)
+        };
+        self.with_objects(service, |service| {
+            service.delete_folder(&folder, &may_write)
+        })
     }
 }
 

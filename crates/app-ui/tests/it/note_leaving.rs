@@ -249,7 +249,7 @@ fn trashing_the_open_note_saves_its_typing_and_the_next_tab_shows_its_own_text()
     assert_eq!(selected(&harness).as_deref(), Some("Files"));
     harness
         .get_by_role_and_label(Role::Region, "Document")
-        .get_by_role_and_label(Role::Heading, "Recent");
+        .get_by_role_and_label(Role::Heading, "Files");
     assert!(
         harness
             .query_by_role_and_label(Role::MultilineTextInput, "Note text")

@@ -37,7 +37,13 @@ fn calendar_declares_workspace_reads_its_types_a_view_and_an_inbox_section() {
     let names: Vec<&str> = manifest.capabilities.iter().map(Capability::name).collect();
     assert_eq!(
         names,
-        ["workspace-read", "object-types", "views", "inbox-sections"]
+        [
+            "workspace-read",
+            "object-types",
+            "views",
+            "inbox-sections",
+            "commands",
+        ]
     );
 }
 

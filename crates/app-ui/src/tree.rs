@@ -23,14 +23,15 @@ use crate::{
     common::NodeBounds,
     icons,
     theme::{
-        ICON_SMALL, Palette, SIDEBAR_SIZE, SPACE_4, SPACE_8, SPACE_12, SUPPORTING_SIZE, radius,
+        HAIRLINE, ICON_SMALL, ICON_XS, Palette, SIDEBAR_SIZE, SPACE_4, SPACE_8, SPACE_12,
+        SUPPORTING_SIZE, control_radius, control_sm_radius,
     },
 };
 
 /// The height of one row.
 pub const ROW_HEIGHT: f32 = crate::theme::ROW_HEIGHT;
 /// The caret before a section's title.
-const HEADING_CARET: f32 = 12.0;
+const HEADING_CARET: f32 = ICON_XS;
 const INDENT: f32 = 12.0;
 
 /// What the tree remembers between frames.
@@ -168,13 +169,12 @@ fn take_input(ui: &Ui, platform: Platform) -> Vec<Input> {
     })
 }
 
-/// The Files section's heading, which folds the section, with New note,
-/// New folder and Collapse all beside it. Returns whether the section is
-/// folded.
+/// The Files section's heading, which folds the section, with New folder
+/// and Collapse all beside it. Returns whether the section is folded.
 fn header(ui: &mut Ui, app: &mut App) -> bool {
     ui.horizontal(|ui| {
         let spacing = crate::theme::spacing(ui.ctx()).gap_tight;
-        let actions = 3.0 * ICON_SIZE + 2.0 * spacing + ui.spacing().item_spacing.x;
+        let actions = 2.0 * ICON_SIZE + spacing + ui.spacing().item_spacing.x;
         let collapsed = section_heading(ui, app, (ui.available_width() - actions).max(0.0));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = spacing;
@@ -184,14 +184,14 @@ fn header(ui: &mut Ui, app: &mut App) -> bool {
             if icon_button(ui, "New folder", icons::NEW_FOLDER).clicked() {
                 app.new_folder(None);
             }
-            if icon_button(ui, "New note", icons::NEW_NOTE).clicked() {
-                app.new_note(None);
-            }
         });
         collapsed
     })
     .inner
 }
+
+/// Height of the Files section heading, matching plugin sidebar headers.
+const SECTION_HEIGHT: f32 = 24.0;
 
 /// The Files heading: a button that folds and unfolds the section.
 /// Returns whether the section is folded.
@@ -199,17 +199,24 @@ fn section_heading(ui: &mut Ui, app: &mut App, width: f32) -> bool {
     let title = "Files";
     let collapsed = app.is_section_collapsed(FILES_SECTION);
     let palette = Palette::of(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(width, SECTION_HEIGHT), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, title));
     ui.ctx()
         .accesskit_node_builder(response.id, |node| node.set_expanded(!collapsed));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if response.hovered() {
-            painter.rect_filled(rect, crate::theme::pill(), palette.sidebar_accent);
+        let corner = control_sm_radius();
+        if response.is_pointer_button_down_on() {
+            painter.rect_filled(
+                rect,
+                corner,
+                crate::common::mix(palette.sidebar_accent, palette.foreground, 0.05),
+            );
+        } else if response.hovered() {
+            painter.rect_filled(rect, corner, palette.sidebar_accent);
         }
         if response.has_focus() {
-            crate::common::focus_ring(painter, rect, crate::theme::pill(), &palette);
+            crate::common::focus_ring(painter, rect, corner, &palette);
         }
         // The legacy section label: a caret, then the title in 12 px
         // medium, faded.
@@ -218,7 +225,7 @@ fn section_heading(ui: &mut Ui, app: &mut App, width: f32) -> bool {
         } else {
             icons::CARET_DOWN
         };
-        let color = palette.foreground.gamma_multiply(0.7);
+        let color = palette.muted_foreground;
         // The caret sits a row's inset in, and the title just after it.
         let inset = crate::theme::spacing(ui.ctx()).inset_row;
         let caret_rect = Rect::from_min_size(
@@ -241,7 +248,7 @@ fn section_heading(ui: &mut Ui, app: &mut App, width: f32) -> bool {
 }
 
 /// The size of the header's buttons.
-const ICON_SIZE: f32 = 28.0;
+const ICON_SIZE: f32 = 24.0;
 
 /// A small button that shows an icon and names itself for screen readers
 /// and in its tooltip.
@@ -251,13 +258,20 @@ fn icon_button(ui: &mut Ui, label: &str, icon: icons::Icon) -> Response {
     let palette = Palette::of(ui.ctx());
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if response.hovered() {
-            painter.rect_filled(rect, crate::theme::pill(), palette.sidebar_accent);
+        let corner = control_sm_radius();
+        if response.is_pointer_button_down_on() {
+            painter.rect_filled(
+                rect,
+                corner,
+                crate::common::mix(palette.sidebar_accent, palette.foreground, 0.05),
+            );
+        } else if response.hovered() {
+            painter.rect_filled(rect, corner, palette.sidebar_accent);
         }
         if response.has_focus() {
-            crate::common::focus_ring(painter, rect, crate::theme::pill(), &palette);
+            crate::common::focus_ring(painter, rect, corner, &palette);
         }
-        let square = Rect::from_center_size(rect.center(), vec2(16.0, 16.0));
+        let square = Rect::from_center_size(rect.center(), vec2(ICON_SMALL, ICON_SMALL));
         icons::paint(painter, icon, square, palette.muted_foreground, false);
     }
     response.on_hover_text(label)
@@ -276,8 +290,8 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
     if header(ui, app) {
         return;
     }
-    // The heading sits on its rows like one of them.
-    ui.add_space(-ui.spacing().item_spacing.y);
+    // Keep the heading a tight step above its rows.
+    ui.add_space(-ui.spacing().item_spacing.y + crate::theme::spacing(ui.ctx()).gap_tight);
     follow_rename(app, view);
 
     // The tree has the keyboard when one of last frame's rows has focus, or
@@ -383,6 +397,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
     let mut drawn = Vec::new();
     let menu = view.menu.clone();
     let rename = &mut view.rename;
+    let show_extensions = app.preferences().show_file_extensions;
     let mut row_ui = |ui: &mut Ui, index: usize, rect: Rect| {
         let row = &rows[index];
         let id = row_id(&row.relative_path);
@@ -394,6 +409,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
                 .is_some_and(|field| field.relative_path == row.relative_path),
             drop_target: drop_target.as_deref() == Some(row.relative_path.as_str()),
             dragged: dragging.as_deref() == Some(row.relative_path.as_str()),
+            show_extensions,
         };
         let response = draw_row(ui, rect, id, row, &state, &palette);
         // A double-click keeps the preview tab the first click opened; avoid
@@ -493,7 +509,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
     if drop_target.as_deref() == Some("") {
         ui.painter().rect_stroke(
             area,
-            radius(0.6),
+            control_sm_radius(),
             Stroke::new(1.5, palette.ring),
             StrokeKind::Inside,
         );
@@ -607,7 +623,7 @@ const SCROLL_FASTEST: f32 = 1200.0;
 /// `from_bottom` above its bottom edge scrolls the tree, in points a
 /// second: down when positive. Within [`SCROLL_EDGE`] of an edge it
 /// scrolls toward that edge, faster the closer the pointer gets, and at
-/// full speed on or past it, as Finder does.
+/// full speed on or past it, as the system file manager does.
 pub(crate) fn edge_scroll_speed(from_top: f32, from_bottom: f32) -> f32 {
     let speed = |distance: f32| {
         let depth = ((SCROLL_EDGE - distance) / SCROLL_EDGE).clamp(0.0, 1.0);
@@ -768,11 +784,11 @@ fn drag(ui: &mut Ui, app: &mut App, started: Option<usize>, rects: &[(usize, Rec
         );
         let label =
             Rect::from_min_size(pointer + vec2(12.0, 8.0), galley.size()).expand2(vec2(8.0, 4.0));
-        painter.rect_filled(label, radius(0.8), palette.popover);
+        painter.rect_filled(label, control_radius(), palette.popover);
         painter.rect_stroke(
             label,
-            radius(0.8),
-            Stroke::new(1.0, palette.border),
+            control_radius(),
+            Stroke::new(HAIRLINE, palette.border),
             StrokeKind::Inside,
         );
         painter.galley(label.min + vec2(8.0, 4.0), galley, palette.foreground);
@@ -909,7 +925,7 @@ fn rename_field(
     // focus arrives.
     if field.select && ui.memory(|memory| memory.has_focus(id)) {
         field.select = false;
-        // Select the name without a file's extension, as Finder does.
+        // Select the name without a file's extension, as the system file manager does.
         let end = match (row.kind, field.text.rfind('.')) {
             (EntryKind::File, Some(dot)) if dot > 0 => dot,
             _ => field.text.len(),
@@ -987,6 +1003,17 @@ struct RowState {
     /// A drag would drop into this folder.
     drop_target: bool,
     dragged: bool,
+    show_extensions: bool,
+}
+
+fn display_name(row: &TreeRow, show_extensions: bool) -> &str {
+    if show_extensions && row.kind == EntryKind::File {
+        row.relative_path
+            .rsplit_once('/')
+            .map_or(row.relative_path.as_str(), |(_, name)| name)
+    } else {
+        row.name.as_str()
+    }
 }
 
 /// One row at `rect`.
@@ -1003,8 +1030,9 @@ fn draw_row(
     } else {
         Sense::CLICK | Sense::DRAG
     };
+    let name = display_name(row, state.show_extensions);
     let mut response = ui.interact(rect, id, sense);
-    response.widget_info(|| WidgetInfo::labeled(Role::TreeItem, true, &row.name));
+    response.widget_info(|| WidgetInfo::labeled(Role::TreeItem, true, name));
     let description = row_description(row, state.drop_target);
     ui.ctx().accesskit_node_builder(id, |node| {
         node.add_action(Action::Focus);
@@ -1026,12 +1054,20 @@ fn draw_row(
         return response;
     }
     let painter = ui.painter();
-    // The rows: pills, names in the sidebar's size, a folder's caret at
-    // the end.
-    let inner = rect.shrink2(vec2(0.0, 1.0));
-    let corner = crate::theme::pill();
-    if state.selected || response.hovered() || state.drop_target {
+    // Horizontal inset keeps 3 px focus halos inside the scroll clip rect.
+    let inner = rect.shrink2(vec2(SPACE_4, 1.0));
+    let corner = control_sm_radius();
+    let pressed = response.is_pointer_button_down_on();
+    if pressed {
+        painter.rect_filled(
+            inner,
+            corner,
+            crate::common::mix(palette.sidebar_accent, palette.foreground, 0.05),
+        );
+    } else if state.selected || state.drop_target {
         painter.rect_filled(inner, corner, palette.sidebar_accent);
+    } else if response.hovered() {
+        painter.rect_filled(inner, corner, palette.accent);
     }
     if state.drop_target {
         painter.rect_stroke(
@@ -1050,7 +1086,12 @@ fn draw_row(
         pos2(left, center_y - ICON_SMALL / 2.0),
         vec2(ICON_SMALL, ICON_SMALL),
     );
-    icons::paint(painter, icon, icon_rect, palette.muted_foreground, false);
+    let icon_color = if state.selected && !row.not_downloaded && !state.dragged {
+        palette.foreground
+    } else {
+        palette.muted_foreground
+    };
+    icons::paint(painter, icon, icon_rect, icon_color, false);
     let mut right = inner.right() - SPACE_12;
     if let Some(expanded) = row.expanded {
         let caret = if expanded {
@@ -1071,7 +1112,7 @@ fn draw_row(
     }
     let text_left = left + ICON_SMALL + SPACE_8;
     let width = (right - text_left).max(0.0);
-    let galley = WidgetText::from(row.name.as_str()).into_galley(
+    let galley = WidgetText::from(name).into_galley(
         ui,
         Some(TextWrapMode::Truncate),
         width,

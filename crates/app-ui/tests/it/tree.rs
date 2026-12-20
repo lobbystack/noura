@@ -378,11 +378,14 @@ fn many_notes(
     harness
 }
 
-/// The part of the window the tree can show: below the workspace switcher.
+/// The part of the window the tree can show: below the sidebar search bar.
 fn tree_area(harness: &Harness<'static, app_ui::NouraUi>) -> egui::Rect {
-    let switcher = harness.get_by_label_contains("Workspace: ").rect().bottom();
+    let search = harness
+        .get_by_role_and_label(Role::Button, "Search")
+        .rect()
+        .bottom();
     let mut area = harness.ctx.content_rect();
-    area.min.y = switcher;
+    area.min.y = search;
     area
 }
 

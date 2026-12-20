@@ -1,4 +1,4 @@
-//! Where it runs through AccessKit (ticket 15): the location chip's
+//! Run on through AccessKit (ticket 15): the location chip's
 //! words for this device, another device, Noura Cloud, a runner and a
 //! move under way; the menu of places with the current one checked and
 //! the unavailable ones marked; See plans opening Settings > Account;
@@ -84,7 +84,7 @@ fn chip_words() {
         let name = app_core::copy::this_device(platform);
         wait_until(harness, |harness| {
             harness
-                .query_by_role_and_label(Role::Button, &format!("Where it runs: {name}"))
+                .query_by_role_and_label(Role::Button, &format!("Run on: {name}"))
                 .is_some()
         });
         assert_eq!(
@@ -124,7 +124,7 @@ fn chip_words() {
         open(harness, id);
         wait_until(harness, |harness| {
             harness
-                .query_by_role_and_label(Role::Button, &format!("Where it runs: {name}"))
+                .query_by_role_and_label(Role::Button, &format!("Run on: {name}"))
                 .is_some()
         });
     }
@@ -132,7 +132,7 @@ fn chip_words() {
     open(harness, run);
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Button, "Where it runs: Moving…")
+            .query_by_role_and_label(Role::Button, "Run on: Moving…")
             .is_some()
     });
     let menu = app(harness).run_move_menu(run).unwrap();
@@ -207,12 +207,12 @@ fn menu_places() {
 
     let chip = |harness: &support::kit::Ui| {
         harness
-            .query_by_role_and_label(Role::Button, "Where it runs: This Mac")
+            .query_by_role_and_label(Role::Button, "Run on: This Mac")
             .is_some()
     };
     wait_until(harness, chip);
     harness
-        .get_by_role_and_label(Role::Button, "Where it runs: This Mac")
+        .get_by_role_and_label(Role::Button, "Run on: This Mac")
         .click();
     settle(harness);
 
@@ -257,7 +257,7 @@ fn menu_places() {
     // Picking an available device moves the run at once; the chip follows.
     wait_until(harness, chip);
     harness
-        .get_by_role_and_label(Role::Button, "Where it runs: This Mac")
+        .get_by_role_and_label(Role::Button, "Run on: This Mac")
         .click();
     settle(harness);
     harness
@@ -266,7 +266,7 @@ fn menu_places() {
     settle(harness);
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Button, "Where it runs: Work Mac")
+            .query_by_role_and_label(Role::Button, "Run on: Work Mac")
             .is_some()
     });
 }
@@ -301,7 +301,7 @@ fn confirm_names_what_stays() {
     settle(harness);
     open(harness, run);
     let here = format!(
-        "Where it runs: {}",
+        "Run on: {}",
         app_core::copy::this_device(Platform::current())
     );
     wait_until(harness, |harness| {
@@ -353,7 +353,7 @@ fn confirm_names_what_stays() {
     wait_until(harness, |harness| has_text(harness, moved));
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Button, "Where it runs: Home server")
+            .query_by_role_and_label(Role::Button, "Run on: Home server")
             .is_some()
     });
 }
@@ -376,7 +376,7 @@ fn stuck_runs_say_why() {
     open(harness, run);
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Button, "Where it runs: This Mac")
+            .query_by_role_and_label(Role::Button, "Run on: This Mac")
             .is_some()
     });
     let here = sentence_name(Platform::MacOs);
@@ -405,7 +405,7 @@ fn stuck_runs_say_why() {
         );
         settle(harness);
         harness
-            .get_by_role_and_label(Role::Button, "Where it runs: This Mac")
+            .get_by_role_and_label(Role::Button, "Run on: This Mac")
             .click();
         settle(harness);
         wait_until(harness, |harness| has_text(harness, &line));

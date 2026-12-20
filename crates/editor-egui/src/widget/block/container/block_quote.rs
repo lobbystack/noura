@@ -59,8 +59,11 @@ impl<'ast> MdRender {
                     // A callout draws on a tint of its color.
                     let color = self.callout_color(callout.family());
                     let tint = Rect::from_min_size(top_left, Vec2::new(self.width(node), height));
-                    ui.painter()
-                        .rect_filled(tint, 2., color.gamma_multiply(0.08));
+                    ui.painter().rect_filled(
+                        tint,
+                        egui::CornerRadius::same(6),
+                        color.gamma_multiply(0.08),
+                    );
                     color
                 }
                 None => self.theme.neutral_bg_tertiary(),

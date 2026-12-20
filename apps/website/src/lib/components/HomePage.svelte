@@ -25,9 +25,9 @@
 	import { detectPlatform, siteConfig, type Platform } from '$lib/site-config';
 	import { cn } from '$lib/utils';
 
-	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
-	import CheckIcon from '@lucide/svelte/icons/check';
-	import CopyIcon from '@lucide/svelte/icons/copy';
+	import ArrowUpRightIcon from '$lib/components/icons/arrow-up-right.svelte';
+	import CheckIcon from '$lib/components/icons/check.svelte';
+	import CopyIcon from '$lib/components/icons/copy.svelte';
 
 	type DisplayRelease = ReleaseMeta & { longDate: string };
 
@@ -333,7 +333,6 @@ cargo run -p desktop`;
 					>
 						<ProofIcon
 							class="mt-1 size-8 text-[#978eff] transition-transform duration-300 ease-out group-hover:scale-105"
-							strokeWidth={1.65}
 						/>
 						<div class="flex flex-col gap-2">
 							<h3

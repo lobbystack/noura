@@ -2,14 +2,14 @@
 	import type { Component } from 'svelte';
 	import type { Locale } from '$lib/i18n';
 
-	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
-	import CalendarIcon from '@lucide/svelte/icons/calendar';
-	import CheckSquareIcon from '@lucide/svelte/icons/check-square';
-	import KanbanIcon from '@lucide/svelte/icons/kanban';
-	import MicIcon from '@lucide/svelte/icons/mic';
-	import RadioIcon from '@lucide/svelte/icons/radio';
-	import MessageSquareIcon from '@lucide/svelte/icons/message-square';
-	import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
+	import ArrowDownIcon from '$lib/components/icons/arrow-down.svelte';
+	import CalendarIcon from '$lib/components/icons/calendar.svelte';
+	import CheckSquareIcon from '$lib/components/icons/check-square.svelte';
+	import KanbanIcon from '$lib/components/icons/kanban.svelte';
+	import MicIcon from '$lib/components/icons/mic.svelte';
+	import RadioIcon from '$lib/components/icons/radio.svelte';
+	import MessageSquareIcon from '$lib/components/icons/message-square.svelte';
+	import StickyNoteIcon from '$lib/components/icons/sticky-note.svelte';
 
 	interface ConvergenceItem {
 		label: string;
@@ -24,16 +24,16 @@
 			? {
 					heading: [
 						'Remplacez vos outils épars',
-						'par un seul dossier à vous.',
+						'par un dossier Markdown ouvert.',
 					],
 					intro:
-						'Notes, tâches, tableaux, calendrier, dictée et transcriptions finissent souvent dans des applications isolées aux bases fermées. Noura les réunit dans une seule application sur des fichiers Markdown ordinaires.',
+						'Notes, tâches, projets, calendriers, dictée et transcriptions vivent souvent dans des bases fermées et séparées. Noura réunit d’abord ces six outils dans un seul dossier Markdown. Ajoutez ensuite des extensions pour un minuteur Pomodoro, un clavardage d’équipe, des appels ou des outils internes.',
 					beforeLabel: 'Avant · Outils séparés',
 					beforeFooter:
-						'Changements d’onglets constants, notes en double et contexte fragmenté pour l’IA.',
-					afterLabel: 'Après · Un dossier Noura',
+						'Bases fermées, onglets éparpillés et une IA qui ne voit qu’une fraction de votre vie ou de votre entreprise.',
+					afterLabel: 'Après · Un dossier Markdown, ouvert aux extensions',
 					aiBar:
-						'Un seul clavardage IA lit et met à jour le dossier, avec votre accord avant chaque écriture.',
+						'Comme chaque fichier est en Markdown, l’IA agit dans tout le dossier pour créer des tâches, rédiger des documents et retenir ce qui compte.',
 					beforeItems: [
 						{
 							label: 'App de notes',
@@ -100,15 +100,15 @@
 					] satisfies ReadonlyArray<ConvergenceItem>,
 				}
 			: {
-					heading: ['Replace scattered apps', 'with one folder you own.'],
+					heading: ['Replace scattered apps', 'with one open Markdown folder.'],
 					intro:
-						'Notes, tasks, project boards, calendars, dictation, and call transcripts usually live in separate apps with separate databases. Noura brings them into one app backed by plain Markdown files on your computer.',
+						'Notes, tasks, projects, calendars, dictation, and transcripts usually live in separate closed databases. Noura starts by bringing all six into one plain Markdown folder. Add more plugins over time for Pomodoro timers, team chat, calls, or custom company tools.',
 					beforeLabel: 'Before · Separate apps',
 					beforeFooter:
-						'Constant tab-switching, duplicated notes, and AI with only a sliver of context.',
-					afterLabel: 'After · One Noura folder',
+						'Closed databases, split tabs, and an AI that can only see a fraction of your life or company.',
+					afterLabel: 'After · One Markdown folder, open to any plugin',
 					aiBar:
-						'One AI chat reads and updates the whole folder, and asks before editing a file.',
+						'Because every file is Markdown, AI works across the whole folder to create tasks, write docs, and save what you want it to remember.',
 					beforeItems: [
 						{
 							label: 'Notes app',

@@ -29,8 +29,8 @@ use std::{
 use app_core::App;
 use app_ui::{FolderPicker, NouraUi, SpellChecker};
 use eframe::egui::{
-    self, Context, Pos2, ViewportBuilder, ViewportCommand, ViewportId, ViewportInfo, mutex::Mutex,
-    vec2,
+    self, Context, Pos2, Vec2, ViewportBuilder, ViewportCommand, ViewportId, ViewportInfo,
+    mutex::Mutex, pos2, vec2,
 };
 
 use crate::{
@@ -45,6 +45,10 @@ const KEEPS_RUNNING: bool = cfg!(target_os = "macos");
 
 /// How far each new window sits from the window that opened it.
 const CASCADE: f32 = 28.0;
+
+/// Default and minimum inner window sizes, in logical points.
+const DEFAULT_SIZE: [f32; 2] = [1100.0, 720.0];
+const MIN_SIZE: [f32; 2] = [640.0, 420.0];
 
 /// How often Noura lets the windows that wait for notes to save catch up,
 /// in case nothing else wakes it.
@@ -68,32 +72,72 @@ const MENU_RETRY: Duration = Duration::from_millis(100);
 fn icon() -> Arc<egui::IconData> {
     static ICON: OnceLock<Arc<egui::IconData>> = OnceLock::new();
     ICON.get_or_init(|| {
-        let none = || egui::IconData {
-            rgba: Vec::new(),
-            width: 1,
-            height: 1,
-        };
         if cfg!(target_os = "macos") {
-            return Arc::new(none());
+            return Arc::new(egui::IconData::default());
         }
         let png = include_bytes!("../icons/128x128@2x.png");
         Arc::new(
             eframe::icon_data::from_png_bytes(png).unwrap_or_else(|error| {
                 tracing::warn!(%error, "the window icon could not be read");
-                none()
+                egui::IconData::default()
             }),
         )
     })
     .clone()
 }
 
-/// A window's frame: its title, size and, for a new window, its place.
+/// Resolve a new window's inner size, inheriting `size` when valid and
+/// clamping it to [`MIN_SIZE`].
+fn window_size(size: Option<Vec2>) -> Vec2 {
+    match size {
+        Some(size) if size.x.is_finite() && size.y.is_finite() => {
+            vec2(size.x.max(MIN_SIZE[0]), size.y.max(MIN_SIZE[1]))
+        }
+        _ => Vec2::from(DEFAULT_SIZE),
+    }
+}
+
+/// Offset a new window from `origin` by `cascade` points, clamping to the
+/// primary monitor bounds when `monitor` is known and `origin` is on it.
+fn cascade_position(origin: Pos2, cascade: f32, size: Vec2, monitor: Option<Vec2>) -> Pos2 {
+    let next = origin + vec2(cascade, cascade);
+    match monitor {
+        Some(monitor)
+            if monitor.x.is_finite()
+                && monitor.y.is_finite()
+                && origin.x >= 0.0
+                && origin.y >= 0.0 =>
+        {
+            let max_x = (monitor.x - size.x).max(0.0);
+            let max_y = (monitor.y - size.y).max(0.0);
+            pos2(next.x.clamp(0.0, max_x), next.y.clamp(0.0, max_y))
+        }
+        _ => next,
+    }
+}
+
+/// A window's frame: its title, default size and, for a new window, its place.
 pub fn builder(position: Option<Pos2>) -> ViewportBuilder {
+    builder_with_size(position, None)
+}
+
+/// The Flatpak application ID, when running inside a Flatpak sandbox.
+#[cfg(any(target_os = "linux", test))]
+fn flatpak_app_id(env_val: Option<&str>) -> Option<String> {
+    env_val
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+/// A window's frame: its title, size and, for a new window, its place.
+pub fn builder_with_size(position: Option<Pos2>, size: Option<Vec2>) -> ViewportBuilder {
+    let size = window_size(size);
     let builder = ViewportBuilder::default()
         .with_title("Noura")
         .with_icon(icon())
-        .with_inner_size([1100.0, 720.0])
-        .with_min_inner_size([640.0, 420.0])
+        .with_inner_size([size.x, size.y])
+        .with_min_inner_size(MIN_SIZE)
         // On macOS the window's content runs under a transparent title
         // bar, and Noura draws its own title bar row there, as the
         // legacy app did.
@@ -103,7 +147,13 @@ pub fn builder(position: Option<Pos2>) -> ViewportBuilder {
     // On Linux the window has no frame: Noura's title bar row carries the
     // window's buttons, as GNOME's own apps' header bars do.
     #[cfg(target_os = "linux")]
-    let builder = builder.with_decorations(false);
+    let builder = {
+        let builder = builder.with_decorations(false);
+        match flatpak_app_id(std::env::var("FLATPAK_ID").ok().as_deref()) {
+            Some(id) => builder.with_app_id(id),
+            None => builder,
+        }
+    };
     match position {
         Some(position) => builder.with_position(position),
         None => builder,
@@ -214,10 +264,14 @@ struct Window {
 
 struct WindowState {
     ui: Option<NouraUi>,
-    /// Windows this one opened, and where it sat then, until the root
+    /// Windows this one opened, and its geometry then, until the root
     /// viewport shows them.
     opened: Vec<App>,
     origin: Option<Pos2>,
+    size: Option<Vec2>,
+    monitor: Option<Vec2>,
+    /// A right click on this window's title bar asked for the window menu.
+    window_menu: bool,
 }
 
 impl Windows {
@@ -381,10 +435,15 @@ impl Windows {
         if let Some(first) = &mut self.first {
             let new = first.take_new_windows();
             if !new.is_empty() {
-                let origin = ctx.input_for(ViewportId::ROOT, |input| {
-                    input.viewport().outer_rect.map(|rect| rect.min)
+                let (origin, size, monitor) = ctx.input_for(ViewportId::ROOT, |input| {
+                    let viewport = input.viewport();
+                    (
+                        viewport.outer_rect.map(|rect| rect.min),
+                        viewport.inner_rect.map(|rect| rect.size()),
+                        viewport.monitor_size,
+                    )
                 });
-                opened.extend(new.into_iter().map(|app| (app, origin)));
+                opened.extend(new.into_iter().map(|app| (app, origin, size, monitor)));
             }
             if first.is_closed() {
                 self.first = None;
@@ -394,7 +453,14 @@ impl Windows {
         for window in &self.others {
             let mut state = window.state.lock();
             let origin = state.origin;
-            opened.extend(state.opened.drain(..).map(|app| (app, origin)));
+            let size = state.size;
+            let monitor = state.monitor;
+            opened.extend(
+                state
+                    .opened
+                    .drain(..)
+                    .map(|app| (app, origin, size, monitor)),
+            );
         }
         let file_drags = &self.file_drags;
         self.others.retain(|window| {
@@ -406,10 +472,12 @@ impl Windows {
         });
         self.follow_hidden(ctx);
         let mut cascade = 0.0;
-        for (app, origin) in opened {
+        for (app, origin, size, monitor) in opened {
             cascade += CASCADE;
-            let position = origin.map(|origin| origin + vec2(cascade, cascade));
-            self.add(app, position);
+            let resolved_size = window_size(size);
+            let position =
+                origin.map(|origin| cascade_position(origin, cascade, resolved_size, monitor));
+            self.add(app, position, Some(resolved_size));
         }
         if self.first.is_none() && self.others.is_empty() {
             self.ending = true;
@@ -454,19 +522,22 @@ impl Windows {
         }
     }
 
-    fn add(&mut self, app: App, position: Option<Pos2>) {
+    fn add(&mut self, app: App, position: Option<Pos2>, size: Option<Vec2>) {
         let id = ViewportId::from_hash_of(("noura window", self.next_id));
         self.next_id += 1;
         let mut ui = NouraUi::new(app, (self.picker)());
         ui.set_spell_checker(self.spell_checker.clone());
         self.others.push(Window {
             id,
-            builder: builder(position),
+            builder: builder_with_size(position, size),
             hidden: false,
             state: Arc::new(Mutex::new(WindowState {
                 ui: Some(ui),
                 opened: Vec::new(),
                 origin: None,
+                size: None,
+                monitor: None,
+                window_menu: false,
             })),
         });
     }
@@ -956,9 +1027,11 @@ impl Window {
             window.set_window_controls(current(controls.as_ref()));
             window.ui(ui);
             let ctx = ui.ctx();
-            // A deferred viewport has no winit window to show the window
-            // menu from.
-            let _ = app_ui::take_window_menu_request(ctx, id);
+            crate::title_bar::sync_appearance(ctx);
+            if app_ui::take_window_menu_request(ctx, id).is_some() {
+                state.window_menu = true;
+                ctx.request_repaint_of(ViewportId::ROOT);
+            }
             crate::title_bar::double_click(ctx, id);
             note_focus(ctx, id, &recent, window);
             file_drags
@@ -968,7 +1041,17 @@ impl Window {
                 .after_frame(window, ctx, DragSource::Focused);
             let opened = window.take_new_windows();
             if !opened.is_empty() {
-                state.origin = ctx.input(|input| input.viewport().outer_rect.map(|rect| rect.min));
+                let (origin, size, monitor) = ctx.input(|input| {
+                    let viewport = input.viewport();
+                    (
+                        viewport.outer_rect.map(|rect| rect.min),
+                        viewport.inner_rect.map(|rect| rect.size()),
+                        viewport.monitor_size,
+                    )
+                });
+                state.origin = origin;
+                state.size = size;
+                state.monitor = monitor;
                 state.opened.extend(opened);
             }
             if window.is_closed() || window.is_quitting() || !state.opened.is_empty() {
@@ -984,6 +1067,21 @@ fn current(
     controls: Option<&Arc<Mutex<app_ui::WindowControls>>>,
 ) -> Option<app_ui::WindowControls> {
     controls.map(|controls| controls.lock().clone())
+}
+
+/// Drain forwarded title-bar window menu requests from secondary windows
+/// outside their state locks, then show the native system menu where supported.
+fn show_secondary_window_menus(others: &[Window]) {
+    let mut requested = false;
+    for window in others {
+        let mut state = window.state.lock();
+        if std::mem::take(&mut state.window_menu) {
+            requested = true;
+        }
+    }
+    if requested {
+        crate::title_bar::show_secondary_window_menu();
+    }
 }
 
 /// Show the window menu where a right click on the title bar row of the
@@ -1043,9 +1141,15 @@ impl eframe::App for Windows {
         crate::window_buttons::place(ui.ctx());
         crate::title_bar::claim_mouse_downs(frame);
         self.show(ui, frame);
+        crate::title_bar::sync_appearance(ui.ctx());
         show_window_menu(ui.ctx(), frame);
+        show_secondary_window_menus(&self.others);
         crate::title_bar::double_click(ui.ctx(), ViewportId::ROOT);
         self.report_smoke(ui.ctx());
+    }
+
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        visuals.panel_fill.to_normalized_gamma_f32()
     }
 
     fn raw_input_hook(&mut self, ctx: &Context, raw_input: &mut egui::RawInput) {
@@ -2078,5 +2182,37 @@ mod tests {
             "Other\ntyped\n"
         );
         assert!(harness.state().first.is_none());
+    }
+
+    #[test]
+    fn cascaded_positions_clamp_to_primary_monitor_and_preserve_negative_origins() {
+        let size = window_size(Some(vec2(1200.0, 800.0)));
+        assert_eq!(size, vec2(1200.0, 800.0));
+        assert_eq!(window_size(Some(vec2(300.0, 200.0))), vec2(640.0, 420.0));
+        assert_eq!(window_size(None), vec2(1100.0, 720.0));
+
+        let clamped = cascade_position(pos2(400.0, 200.0), 28.0, size, Some(vec2(1440.0, 900.0)));
+        assert_eq!(clamped, pos2(240.0, 100.0));
+
+        let negative = cascade_position(pos2(-900.0, 40.0), 28.0, size, Some(vec2(1440.0, 900.0)));
+        assert_eq!(negative, pos2(-872.0, 68.0));
+    }
+
+    #[test]
+    fn macos_empty_window_icon_matches_default_icon_data() {
+        if cfg!(target_os = "macos") {
+            assert_eq!(*icon(), egui::IconData::default());
+        }
+    }
+
+    #[test]
+    fn flatpak_app_id_trims_and_skips_empty_values() {
+        assert_eq!(flatpak_app_id(None), None);
+        assert_eq!(flatpak_app_id(Some("")), None);
+        assert_eq!(flatpak_app_id(Some("   ")), None);
+        assert_eq!(
+            flatpak_app_id(Some(" app.noura.Noura ")),
+            Some("app.noura.Noura".to_owned())
+        );
     }
 }

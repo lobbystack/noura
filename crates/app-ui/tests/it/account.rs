@@ -165,7 +165,7 @@ fn a_kit_the_server_lost_offers_reset_devices() {
     });
     let mut harness = harness(app_data.path(), account.clone());
     harness.run();
-    harness.get_by_role_and_label(Role::Group, "This kit can't recover your account");
+    harness.get_by_role_and_label(Role::Group, "This kit can\u{2019}t recover your account");
     harness
         .get_by_role_and_label(Role::Button, "Reset devices")
         .click();
@@ -497,11 +497,16 @@ fn the_device_list_alerts_and_signs_out_a_device_nobody_approved() {
     harness.get_by_role_and_label(Role::Alert, changed);
     assert_no_fingerprint(&harness, PHONE);
     let sign_outs = harness
-        .query_all_by_role_and_label(Role::Button, "Sign that device out")
+        .query_all_by_role_and_label(Role::Button, "Sign out")
         .count();
-    assert_eq!(sign_outs, 1, "only the unknown card's alert offers it");
+    assert_eq!(
+        sign_outs, 2,
+        "the unknown card's alert and the Sign out group offer it"
+    );
     harness
-        .get_by_role_and_label(Role::Button, "Sign that device out")
+        .query_all_by_role_and_label(Role::Button, "Sign out")
+        .next()
+        .unwrap()
         .click_accesskit();
     harness.run();
     assert_eq!(
@@ -640,7 +645,7 @@ fn the_export_screen_asks_you_to_keep_the_kit_and_secret_apart() {
         ..SignedInView::default()
     }));
     harness.run();
-    harness.get_by_label("Write this secret down now. Noura won't show it again:");
+    harness.get_by_label("Write this secret down now. Noura won\u{2019}t show it again:");
     harness.get_by_label("ABCD EFGH IJKL MNOP QRST UVWX YZ23 4567");
     harness
         .get_by_role_and_label(Role::Button, "I wrote it down")
@@ -737,7 +742,7 @@ fn the_recovery_review_shows_members_unverified_workspaces_and_your_devices() {
     });
     let mut harness = harness(app_data.path(), account.clone());
     harness.get_by_label(change);
-    harness.get_by_role_and_label(Role::Group, "Workspaces your kit doesn't list");
+    harness.get_by_role_and_label(Role::Group, "Workspaces your kit doesn\u{2019}t list");
     harness.get_by_label(members);
     harness.get_by_role_and_label(Role::Alert, unverified);
     assert_no_fingerprint(&harness, PHONE);
@@ -746,7 +751,7 @@ fn the_recovery_review_shows_members_unverified_workspaces_and_your_devices() {
         .click_accesskit();
     harness.run();
     harness
-        .get_by_role_and_label(Role::Button, "Recover this account")
+        .get_by_role_and_label(Role::Button, "Recover")
         .click_accesskit();
     harness.run();
     assert_eq!(
@@ -790,7 +795,7 @@ fn replacing_a_kit_lists_the_devices_it_recovered_with_keep_choices() {
         .click_accesskit();
     harness.run();
     harness
-        .get_by_role_and_label(Role::Button, "Export the new kit")
+        .get_by_role_and_label(Role::Button, "Export new kit")
         .click_accesskit();
     harness.run();
     harness
@@ -955,7 +960,7 @@ fn a_retired_device_signs_in_again_without_showing_a_fingerprint() {
     harness.run();
     assert!(
         harness
-            .query_all_by_label("Your account's devices were reset")
+            .query_all_by_label("Your account\u{2019}s devices were reset")
             .next()
             .is_some()
     );
@@ -1043,7 +1048,9 @@ fn the_reset_screens_ask_for_the_code_and_show_what_comes_next() {
             .next()
             .is_some()
     );
-    harness.get_by_label("Accept this reset").click();
+    harness
+        .get_by_role_and_label(Role::Button, "Accept")
+        .click();
     harness.run();
     assert!(
         account

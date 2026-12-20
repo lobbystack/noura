@@ -96,4 +96,24 @@ impl WorkspaceEngine {
             .map_err(|_| lock_error("recent_notes"))?
             .recent_notes(limit)
     }
+
+    /// Path, modification time and bounded body excerpt of the `limit`
+    /// notes whose files changed last, newest first.
+    pub fn recent_note_summaries(&self, limit: usize) -> Result<Vec<crate::RecentNoteSummary>> {
+        self.index
+            .lock()
+            .map_err(|_| lock_error("recent_note_summaries"))?
+            .recent_note_summaries(limit)
+    }
+
+    /// Path, index kind, modification time and bounded body excerpt of the
+    /// `limit` workspace files that changed last, newest first. Includes
+    /// ordinary non-Markdown files and Markdown notes, while leaving out
+    /// managed objects of other types such as tasks and chats.
+    pub fn recent_file_summaries(&self, limit: usize) -> Result<Vec<crate::RecentFileSummary>> {
+        self.index
+            .lock()
+            .map_err(|_| lock_error("recent_file_summaries"))?
+            .recent_file_summaries(limit)
+    }
 }

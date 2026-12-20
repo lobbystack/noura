@@ -1,21 +1,15 @@
 //! Settings' Updates section, and the Restart offer every screen shows
 //! once an update is ready.
 
-use egui::{
-    Align2, Area, Frame, Id, Order, RichText, Spinner, Stroke, Ui, UiBuilder, Widget,
-    accesskit::Role,
-};
+use egui::{Align2, Area, Id, Order, RichText, Spinner, Ui, UiBuilder, Widget, accesskit::Role};
 
 use app_core::{App, UpdateStatus};
 
-use crate::theme::{SPACE_0, SPACE_8, SPACE_12, SPACE_16, margin};
-use crate::{
-    common::{
-        Btn, NodeBounds, TOAST_INSET, TOAST_WIDTH, Variant, description, notice_height,
-        primary_button, toast_frame,
-    },
-    theme::{Palette, radius},
+use crate::common::{
+    Btn, NodeBounds, TOAST_INSET, TOAST_WIDTH, Variant, callout_frame, description, notice_height,
+    primary_button, toast_frame,
 };
+use crate::theme::{Palette, SPACE_0, SPACE_8, SPACE_12, SPACE_16, margin};
 
 /// The Updates section: the running version, Check for updates and where
 /// updating stands, or Restart to update once a new version is ready.
@@ -38,9 +32,7 @@ pub(crate) fn update_settings(ui: &mut Ui, app: &mut App) {
         problem,
     } = &status
     {
-        Frame::new()
-            .stroke(Stroke::new(1.0, palette.border))
-            .corner_radius(radius(1.0))
+        callout_frame(ui.ctx())
             .inner_margin(margin(SPACE_12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -150,7 +142,7 @@ pub(crate) fn restart_offer(ui: &mut Ui, app: &mut App) {
 fn alert(ui: &mut Ui, text: &str, palette: &Palette) {
     let builder = UiBuilder::new().accessibility_role(Role::Alert);
     ui.bounded_scope(builder, |ui| {
-        ui.label(RichText::new(text).color(palette.destructive));
+        ui.add(egui::Label::new(RichText::new(text).color(palette.destructive)).wrap());
     });
 }
 

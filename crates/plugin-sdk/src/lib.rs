@@ -88,7 +88,8 @@ pub mod workspace {
 /// the plugin registered. Needs the `object-types` capability.
 pub mod objects {
     pub use crate::noura::plugin::objects::{
-        Changes, NewObject, Object, create, delete, get, list, move_folder, move_to, update,
+        Changes, NewObject, Object, create, create_folder, delete, delete_folder, get, list,
+        move_folder, move_to, rename_folder, update,
     };
 }
 

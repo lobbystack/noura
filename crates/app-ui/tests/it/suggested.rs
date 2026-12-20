@@ -1,4 +1,4 @@
-//! Suggested through AccessKit (ticket 18): Home shows up to three
+//! Suggested through AccessKit (ticket 18): the Orb panel shows up to three
 //! suggestions from `Orbs/Suggested.md` with Show all when there are
 //! more, each with Start and Hide; Hide moves the title to `hidden`, and
 //! Start runs the Default Orb on it and removes the item.
@@ -35,8 +35,18 @@ fn read(root: &std::path::Path) -> String {
     std::fs::read_to_string(root.join(SUGGESTIONS)).unwrap_or_default()
 }
 
+fn open_noura_panel(harness: &mut support::kit::Ui) {
+    harness.get_by_role_and_label(Role::Button, "Noura").click();
+    settle(harness);
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Complementary, "Noura")
+            .is_some()
+    });
+}
+
 #[test]
-fn home_shows_three_and_show_all() {
+fn panel_shows_three_and_show_all() {
     let Some(mut opened) = opened(Setup {
         provider: true,
         files: vec![(SUGGESTIONS.into(), file().into())],
@@ -45,6 +55,7 @@ fn home_shows_three_and_show_all() {
         return;
     };
     let harness = &mut opened.harness;
+    open_noura_panel(harness);
     wait_until(harness, |harness| {
         has_text(harness, "Suggested") && has_text(harness, "Draft the launch email")
     });
@@ -55,14 +66,10 @@ fn home_shows_three_and_show_all() {
     assert!(has_text(harness, "Water the plants"));
     assert!(
         !has_text(harness, "Review notes"),
-        "Home shows at most three"
+        "the panel shows at most three"
     );
     assert_eq!(buttons(harness, "Hide"), 3);
-    assert_eq!(
-        buttons(harness, "Start"),
-        4,
-        "the composer's Start and one each"
-    );
+    assert_eq!(buttons(harness, "Start"), 3);
     harness.get_by_role_and_label(Role::Button, "Show all");
 
     harness
@@ -71,7 +78,7 @@ fn home_shows_three_and_show_all() {
     settle(harness);
     wait_until(harness, |harness| has_text(harness, "Review notes"));
     assert_eq!(buttons(harness, "Hide"), 4);
-    assert_eq!(buttons(harness, "Start"), 5);
+    assert_eq!(buttons(harness, "Start"), 4);
     assert!(
         harness
             .query_by_role_and_label(Role::Button, "Show all")
@@ -80,7 +87,7 @@ fn home_shows_three_and_show_all() {
 }
 
 #[test]
-fn start_and_hide_on_home() {
+fn start_and_hide_in_panel() {
     let Some(mut opened) = opened(Setup {
         provider: true,
         files: vec![(SUGGESTIONS.into(), file().into())],
@@ -91,6 +98,7 @@ fn start_and_hide_on_home() {
     let harness = &mut opened.harness;
     app(harness).set_ai_client(scripted(|_| say("Done.")));
     settle(harness);
+    open_noura_panel(harness);
     wait_until(harness, |harness| {
         has_text(harness, "Draft the launch email")
     });
@@ -116,8 +124,7 @@ fn start_and_hide_on_home() {
     settle(harness);
     harness
         .query_all(By::new().role(Role::Button))
-        .filter(|node| node.accesskit_node().label().as_deref() == Some("Start"))
-        .nth(1)
+        .find(|node| node.accesskit_node().label().as_deref() == Some("Start"))
         .unwrap()
         .click();
     settle(harness);
@@ -131,8 +138,8 @@ fn start_and_hide_on_home() {
     let before = read(&opened.root);
     app(harness).set_ai_suggestions(false).unwrap();
     harness
-        .get_by_role_and_label(Role::ListBox, "Home")
-        .get_by_role_and_label(Role::ListBoxOption, "Home")
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, "Noura")
         .click();
     settle(harness);
     wait_until(harness, |harness| {
@@ -140,6 +147,7 @@ fn start_and_hide_on_home() {
             .query_by_role_and_label(Role::Form, orbs::BOX)
             .is_some()
     });
+    open_noura_panel(harness);
     assert!(!app(harness).ai_suggestions_on());
     assert!(!has_text(harness, "Suggested"));
     assert!(!has_text(harness, "Water the plants"));

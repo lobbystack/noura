@@ -158,8 +158,7 @@ impl<'ast> MdRender {
                 && search_range.contains_range(&piece, true, true)
                 && !search_range.is_empty()
             {
-                let theme = self.theme;
-                format.color = theme.fg().get_color(theme.prefs().primary);
+                format.color = self.theme.accent();
             }
             match misspelled
                 .iter()
@@ -208,7 +207,7 @@ impl<'ast> MdRender {
             CalloutFamily::Tip => fg.cyan,
             CalloutFamily::Success => fg.green,
             CalloutFamily::Question | CalloutFamily::Warning => fg.yellow,
-            CalloutFamily::Danger => fg.red,
+            CalloutFamily::Danger => self.theme.danger(),
             CalloutFamily::Example => fg.magenta,
             CalloutFamily::Quote => self.theme.neutral_fg_secondary(),
         }

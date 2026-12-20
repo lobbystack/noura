@@ -301,6 +301,8 @@ export class MockWorkspace {
 	readonly files = new Map<string, Uint8Array>();
 	/** The objects of the plugin's types, by ID. */
 	readonly objects = new Map<string, MockObject>();
+	/** Empty folders created explicitly. */
+	readonly folders = new Set<string>();
 	/** The properties each of the plugin's types declares, in order, by type. */
 	private readonly declared = new Map<string, string[]>();
 
@@ -347,6 +349,10 @@ export class MockWorkspace {
 				entries.set(folder, { path: folder, kind: 'folder' });
 			}
 		};
+		for (const folder of this.folders) {
+			addFolders(`${folder}/_`);
+			entries.set(folder, { path: folder, kind: 'folder' });
+		}
 		for (const [path, bytes] of this.files) {
 			addFolders(path);
 			const object = isMarkdown(path) ? parseObject(path, bytes) : undefined;
@@ -617,6 +623,126 @@ export class MockWorkspace {
 			}
 		}
 		return this.get(id);
+	}
+
+	createFolder(folder: string): void {
+		checkPath(folder);
+		const prefix = `${folder}/`;
+		const exists =
+			this.folders.has(folder) ||
+			this.paths().some((path) => path === folder || path.startsWith(prefix));
+		if (exists) {
+			refuse('already-exists', folder);
+		}
+		const parts = folder.split('/');
+		for (let end = 1; end <= parts.length; end += 1) {
+			this.folders.add(parts.slice(0, end).join('/'));
+		}
+	}
+
+	renameFolder(
+		source: string,
+		destination: string,
+		mayWrite: (objectType: string) => boolean,
+	): void {
+		checkPath(source);
+		checkPath(destination);
+		if (source === destination) {
+			refuse('already-exists', destination);
+		}
+		const from = `${source}/`;
+		const to = `${destination}/`;
+		const objects = [...this.objects.values()].filter((known) =>
+			known.path.startsWith(from),
+		);
+		const files = [...this.files.keys()].filter((path) => path.startsWith(from));
+		const nestedFolders = [...this.folders].filter((path) =>
+			path.startsWith(from),
+		);
+		const exists =
+			this.folders.has(source) ||
+			objects.length > 0 ||
+			files.length > 0 ||
+			nestedFolders.length > 0;
+		if (!exists) {
+			refuse('not-found', source);
+		}
+		if (nestedFolders.length > 0) {
+			refuse('failed', 'The folder holds another folder.');
+		}
+		for (const path of [...objects.map((known) => known.path), ...files]) {
+			if (path.slice(from.length).includes('/')) {
+				refuse('failed', 'The folder holds another folder.');
+			}
+		}
+		if (files.length > 0) {
+			refuse('failed', "The folder holds a file this plugin can't change.");
+		}
+		if (objects.some((known) => !mayWrite(known.objectType))) {
+			refuse('failed', "The folder holds a file this plugin can't change.");
+		}
+		const taken =
+			this.folders.has(destination) ||
+			this.paths().some(
+				(path) => path === destination || path.startsWith(to),
+			);
+		if (taken) {
+			refuse('already-exists', destination);
+		}
+		this.folders.delete(source);
+		const parts = destination.split('/');
+		for (let end = 1; end <= parts.length; end += 1) {
+			this.folders.add(parts.slice(0, end).join('/'));
+		}
+		for (const known of objects) {
+			const path = to + known.path.slice(from.length);
+			const moved = { ...known, path, title: titleOf(path) };
+			moved.revision = this.revise(moved);
+			this.objects.set(known.id, moved);
+		}
+	}
+
+	deleteFolder(
+		folder: string,
+		mayWrite: (objectType: string) => boolean,
+	): void {
+		checkPath(folder);
+		const prefix = `${folder}/`;
+		const objects = [...this.objects.values()].filter((known) =>
+			known.path.startsWith(prefix),
+		);
+		const files = [...this.files.keys()].filter((path) =>
+			path.startsWith(prefix),
+		);
+		const nestedFolders = [...this.folders].filter((path) =>
+			path.startsWith(prefix),
+		);
+		const exists =
+			this.folders.has(folder) ||
+			objects.length > 0 ||
+			files.length > 0 ||
+			nestedFolders.length > 0;
+		if (!exists) {
+			refuse('not-found', folder);
+		}
+		if (nestedFolders.length > 0) {
+			refuse('failed', 'The folder holds another folder.');
+		}
+		for (const path of [...objects.map((known) => known.path), ...files]) {
+			if (path.slice(prefix.length).includes('/')) {
+				refuse('failed', 'The folder holds another folder.');
+			}
+		}
+		if (files.length > 0) {
+			refuse('failed', "The folder holds a file this plugin can't change.");
+		}
+		if (objects.some((known) => !mayWrite(known.objectType))) {
+			refuse('failed', "The folder holds a file this plugin can't change.");
+		}
+		this.folders.delete(folder);
+		for (const known of objects) {
+			this.objects.delete(known.id);
+		}
 	}
 
 	delete(id: string, expectedRevision: string): void {

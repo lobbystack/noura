@@ -13,10 +13,17 @@
 
 use editor_core::resolvers::LinkSuggestion;
 use egui::accesskit::Role;
-use egui::{Align2, Atom, Button, Context, Frame, Key, Order, Pos2, Rect, RichText, UiBuilder};
+use egui::{
+    Align2, Context, CursorIcon, Key, Order, Pos2, Rect, ScrollArea, Sense, UiBuilder, vec2,
+};
 
 use crate::Editor;
+use crate::chrome::{clamp_popover_x, popover_frame};
 use crate::input::Event;
+
+const ROW_HEIGHT: f32 = 28.0;
+const MIN_POPOVER_WIDTH: f32 = 240.0;
+const MAX_VISIBLE_ROWS: f32 = 8.0;
 
 /// The list of files for the `[[` link being typed.
 #[derive(Default)]
@@ -25,6 +32,8 @@ pub(crate) struct LinkCompletion {
     open: bool,
     /// The highlighted file.
     selected: usize,
+    /// Scroll the highlighted row into view after keyboard navigation.
+    scroll_to_selected: bool,
     /// The files offered, with what was typed and the resolver's sequence
     /// number when they were found.
     found: Option<(String, u64, Vec<LinkSuggestion>)>,
@@ -41,6 +50,7 @@ impl LinkCompletion {
         self.open = false;
         self.found = None;
         self.selected = 0;
+        self.scroll_to_selected = false;
     }
 }
 
@@ -87,9 +97,11 @@ impl Editor {
         let completion = &mut self.chrome.completion;
         if up {
             completion.selected = completion.selected.checked_sub(1).unwrap_or(count - 1);
+            completion.scroll_to_selected = true;
         }
         if down {
             completion.selected = (completion.selected + 1) % count;
+            completion.scroll_to_selected = true;
         }
         if escape {
             completion.close();
@@ -171,53 +183,116 @@ impl Editor {
             return;
         };
         let text_rect = self.chrome.text_rect.unwrap_or(Rect::EVERYTHING);
+        let bounds = if text_rect.is_finite() {
+            text_rect.intersect(ctx.content_rect())
+        } else {
+            ctx.content_rect()
+        };
+        let estimated_height =
+            (found.len() as f32 * ROW_HEIGHT).min(ROW_HEIGHT * MAX_VISIBLE_ROWS) + 8.0;
         let height = self
             .chrome
             .completion
             .rect
-            .map_or(found.len() as f32 * 24.0 + 12.0, |rect| rect.height());
+            .map_or(estimated_height, |rect| rect.height());
+        let width = self
+            .chrome
+            .completion
+            .rect
+            .map_or(MIN_POPOVER_WIDTH + 8.0, |rect| rect.width());
+        let x = clamp_popover_x(top.x, width, bounds, 6.0);
         let (pos, pivot) = if bottom.y + 4.0 + height <= text_rect.bottom() {
-            (Pos2::new(top.x, bottom.y + 4.0), Align2::LEFT_TOP)
+            (Pos2::new(x, bottom.y + 4.0), Align2::LEFT_TOP)
         } else {
-            (Pos2::new(top.x, top.y - 4.0), Align2::LEFT_BOTTOM)
+            (Pos2::new(x, top.y - 4.0), Align2::LEFT_BOTTOM)
         };
+        let theme = self.edit.renderer.theme;
         let selected = self.chrome.completion.selected;
+        let scroll_to_selected = std::mem::take(&mut self.chrome.completion.scroll_to_selected);
+        let pointer_moved = ctx.input(|input| input.pointer.delta().length_sq() > 0.0);
+        let mut hovered = None;
         let mut clicked = None;
         let area = egui::Area::new(self.id().with("link-suggestions"))
             .order(Order::Foreground)
             .fixed_pos(pos)
             .pivot(pivot)
             .show(ctx, |ui| {
-                Frame::popup(ui.style()).show(ui, |ui| {
+                popover_frame(theme).show(ui, |ui| {
                     let builder = UiBuilder::new()
                         .accessibility_role(Role::ListBox)
                         .accessibility_label("Link suggestions");
                     crate::node_bounds::bounded_scope(ui, builder, |ui| {
-                        ui.set_min_width(240.0);
+                        ui.set_min_width(MIN_POPOVER_WIDTH);
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        for (index, suggestion) in found.iter().enumerate() {
-                            let button = Button::selectable(
-                                index == selected,
-                                (
-                                    RichText::new(&suggestion.name),
-                                    Atom::grow(),
-                                    RichText::new(beside_column(suggestion)).weak(),
-                                ),
-                            )
-                            .min_size(egui::vec2(ui.available_width(), 24.0));
-                            let row = ui.add(button).accessible_name(accessible_name(suggestion));
-                            ui.ctx().accesskit_node_builder(row.id, |node| {
-                                node.set_role(Role::ListBoxOption);
-                                node.set_selected(index == selected);
+                        ScrollArea::vertical()
+                            .max_height(ROW_HEIGHT * MAX_VISIBLE_ROWS)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                let row_width = ui.available_width().max(MIN_POPOVER_WIDTH);
+                                for (index, suggestion) in found.iter().enumerate() {
+                                    let is_selected = index == selected;
+                                    let (rect, row) = ui.allocate_exact_size(
+                                        vec2(row_width, ROW_HEIGHT),
+                                        Sense::click(),
+                                    );
+                                    if row.hovered() {
+                                        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                                        if pointer_moved {
+                                            hovered = Some(index);
+                                        }
+                                    }
+                                    if scroll_to_selected && is_selected {
+                                        row.scroll_to_me(None);
+                                    }
+                                    if is_selected {
+                                        ui.painter().rect_filled(
+                                            rect,
+                                            egui::CornerRadius::same(8),
+                                            theme.accent_soft(),
+                                        );
+                                    } else if row.hovered() {
+                                        ui.painter().rect_filled(
+                                            rect,
+                                            egui::CornerRadius::same(8),
+                                            theme.neutral_fg().gamma_multiply(0.05),
+                                        );
+                                    }
+                                    let content = rect.shrink2(vec2(8.0, 0.0));
+                                    let font = egui::FontId::proportional(14.0);
+                                    let beside = beside_column(suggestion);
+                                    ui.painter().text(
+                                        content.left_center(),
+                                        Align2::LEFT_CENTER,
+                                        &suggestion.name,
+                                        font.clone(),
+                                        theme.neutral_fg(),
+                                    );
+                                    if !beside.is_empty() {
+                                        ui.painter().text(
+                                            content.right_center(),
+                                            Align2::RIGHT_CENTER,
+                                            beside,
+                                            font,
+                                            theme.neutral_fg_secondary(),
+                                        );
+                                    }
+                                    let row = row.accessible_name(accessible_name(suggestion));
+                                    ui.ctx().accesskit_node_builder(row.id, |node| {
+                                        node.set_role(Role::ListBoxOption);
+                                        node.set_selected(is_selected);
+                                    });
+                                    if row.clicked() {
+                                        clicked = Some(suggestion.link.clone());
+                                    }
+                                }
                             });
-                            if row.clicked() {
-                                clicked = Some(suggestion.link.clone());
-                            }
-                        }
                     });
                 });
             });
         self.chrome.completion.rect = Some(area.response.rect);
+        if let Some(index) = hovered {
+            self.chrome.completion.selected = index;
+        }
         if let Some(link) = clicked {
             self.pick_link(ctx, link);
         }

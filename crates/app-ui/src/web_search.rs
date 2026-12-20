@@ -4,10 +4,10 @@
 use app_core::App;
 use egui::{Ui, UiBuilder, accesskit::Role};
 
-use crate::theme::SPACE_4;
+use crate::theme::{SPACE_4, SPACE_16, margin};
 use crate::{
     ai::alert,
-    common::{NodeBounds, field_label, settings_card, switch},
+    common::{NodeBounds, field_label, section_card, switch},
 };
 
 /// The switch's label.
@@ -32,22 +32,25 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut WebSettingsView) {
         .accessibility_role(Role::Group)
         .accessibility_label(WEB_SEARCH);
     ui.bounded_scope(builder, |ui| {
-        settings_card(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                let width = (ui.available_width() - 32.0 - 16.0).max(0.0);
-                ui.vertical(|ui| {
-                    ui.set_width(width);
-                    ui.spacing_mut().item_spacing.y = SPACE_4;
-                    field_label(ui, WEB_SEARCH);
-                    if let Some(problem) = &view.problem {
-                        alert(ui, problem);
-                    }
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                    flipped = switch(ui, &mut on, WEB_SEARCH, true).changed();
+        section_card(ui.ctx())
+            .inner_margin(margin(SPACE_16))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal_top(|ui| {
+                    let width = (ui.available_width() - 32.0 - 16.0).max(0.0);
+                    ui.vertical(|ui| {
+                        ui.set_width(width);
+                        ui.spacing_mut().item_spacing.y = SPACE_4;
+                        field_label(ui, WEB_SEARCH);
+                        if let Some(problem) = &view.problem {
+                            alert(ui, problem);
+                        }
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                        flipped = switch(ui, &mut on, WEB_SEARCH, true).changed();
+                    });
                 });
             });
-        });
     });
     if flipped {
         view.problem = app.set_web_search(on).err().map(|error| error.message);

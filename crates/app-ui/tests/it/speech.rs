@@ -434,7 +434,8 @@ fn a_shortcut_whose_plugin_is_off_says_so_and_turns_it_on() {
         .shortcut_registered("probe", "paste", false);
     settle(&mut harness);
     assert!(
-        shortcut_lines(&harness).contains(&"These keys didn't register. Choose others.".to_owned())
+        shortcut_lines(&harness)
+            .contains(&"These keys didn\u{2019}t register. Choose others.".to_owned())
     );
 
     assert!(

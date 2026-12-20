@@ -1,6 +1,6 @@
 //! The window's own buttons in the title bar row, for a window with no
-//! frame, as on Linux, through AccessKit; and the workspace switcher lined
-//! up with the sidebar's rows.
+//! frame, as on Linux, through AccessKit; and the sidebar toggle and
+//! workspace switcher lined up with the rail's icons.
 
 use crate::support;
 use app_core::Platform;
@@ -90,9 +90,9 @@ fn a_layout_without_maximize_shows_none_and_the_system_frame_shows_none_at_all()
     }
 }
 
-/// Buttons at the start of the row push the workspace switcher past them.
+/// Buttons at the start of the row push the sidebar toggle past them.
 #[test]
-fn buttons_at_the_start_leave_the_switcher_room() {
+fn buttons_at_the_start_leave_the_toggle_room() {
     let (harness, _app_data, _parent) = opened(Some(WindowControls {
         start: vec![
             WindowControl::Close,
@@ -104,17 +104,14 @@ fn buttons_at_the_start_leave_the_switcher_room() {
     let maximize = harness
         .get_by_role_and_label(Role::Button, "Maximize")
         .rect();
-    let switcher = harness
-        .get_by_role_and_label(Role::Button, "Workspace: Garden")
+    let toggle = harness
+        .get_by_role_and_label(Role::Button, "Hide sidebar")
         .rect();
-    assert!(
-        maximize.right() < switcher.left(),
-        "{maximize:?} {switcher:?}"
-    );
+    assert!(maximize.right() < toggle.left(), "{maximize:?} {toggle:?}");
 }
 
-/// The switcher's square centers on the rail's icons, 6 inside the
-/// switcher, and the switcher sits in the middle of the row.
+/// The switcher sits at the foot of the rail, centered on the rail's
+/// icons, and the sidebar toggle sits in the middle of the row.
 #[test]
 fn the_switcher_lines_up_with_the_rail_s_icons() {
     let (harness, _app_data, _parent) = opened(Some(WindowControls {
@@ -124,12 +121,16 @@ fn the_switcher_lines_up_with_the_rail_s_icons() {
     let switcher = harness
         .get_by_role_and_label(Role::Button, "Workspace: Garden")
         .rect();
+    let toggle = harness
+        .get_by_role_and_label(Role::Button, "Hide sidebar")
+        .rect();
     let files = harness
         .get_by_role_and_label(Role::Navigation, "Pages")
         .get_by_role_and_label(Role::Link, "Files")
         .rect();
-    assert_eq!(switcher.left() + 6.0 + 10.0, files.center().x);
+    assert_eq!(switcher.size(), egui::vec2(32.0, 32.0));
+    assert_eq!(switcher.center().x, files.center().x);
     let row = 36.0;
     let top = harness.ctx.viewport_rect().top();
-    assert_eq!(switcher.center().y - top, row / 2.0);
+    assert_eq!(toggle.center().y - top, row / 2.0);
 }

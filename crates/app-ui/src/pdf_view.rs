@@ -16,22 +16,38 @@ use app_core::{
     PdfTileKey, PdfView, THUMBNAIL_MAX_HEIGHT, THUMBNAIL_WIDTH, TabId,
 };
 use egui::{
-    Align, Button, Color32, ColorImage, CursorIcon, Event, EventFilter, Frame, Id, Key, Layout,
-    Modifiers, Panel, PointerButton, Popup, Pos2, Rect, RichText, ScrollArea, Sense, Spinner,
-    Stroke, StrokeKind, TextEdit, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, WidgetInfo,
-    accesskit::Role, emath::GuiRounding, load::SizedTexture, pos2, text_edit::TextEditState,
-    text_selection::CCursorRange, vec2,
+    Align, Align2, Color32, ColorImage, CornerRadius, CursorIcon, Event, EventFilter, Frame, Id,
+    Key, Layout, Modifiers, Panel, PointerButton, Popup, Pos2, Rect, RichText, ScrollArea, Sense,
+    Shadow, Stroke, StrokeKind, TextEdit, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2,
+    WidgetInfo, accesskit::Role, accesskit::Toggled, emath::GuiRounding, load::SizedTexture, pos2,
+    text_edit::TextEditState, text_selection::CCursorRange, vec2,
 };
 use zeroize::Zeroize;
 
-use crate::theme::{SPACE_0, SPACE_4, SPACE_8, margin_xy};
 use crate::{
-    common::{NodeBounds, muted, primary_button},
-    theme::{Palette, radius},
+    common::{
+        Btn, NodeBounds, Size, Variant, focus_ring, muted, paint_spinner, primary_button,
+        status_callout,
+    },
+    icons::{self, Icon},
+    theme::{
+        BODY_SIZE, HAIRLINE, ICON, ICON_SMALL, Palette, ROW_HEIGHT, SIDEBAR_SIZE, SPACE_0, SPACE_4,
+        SPACE_8, SPACE_12, SPACE_16, SPACE_24, SUPPORTING_SIZE, TITLE_SIZE, Weight, card_frame,
+        control_radius, control_sm_radius, font, margin_xy, spacing, surface_shadow,
+    },
 };
 
 /// How wide the thumbnails panel is, in points.
 const THUMBNAILS_WIDTH: f32 = THUMBNAIL_WIDTH + 32.0;
+
+/// Fixed width for the zoom percentage readout so nearby controls stay put.
+const ZOOM_LABEL_WIDTH: f32 = 48.0;
+
+/// Width of the PDF search field, including its leading icon and clear button.
+const SEARCH_WIDTH: f32 = 176.0;
+
+/// Width of the locked-PDF password card.
+const LOCKED_CARD_WIDTH: f32 = 320.0;
 
 /// How far an arrow key scrolls the pages, in points.
 const LINE_SCROLL: f32 = 40.0;
@@ -165,28 +181,59 @@ pub(crate) fn show(
         PdfState::Opening | PdfState::Unlocking => {
             // Most PDFs open within a frame or two: the tab stays blank
             // until then, and says it's opening only past a moment.
+            let palette = Palette::of(ui.ctx());
             let waited = pdf.waiting_for().unwrap_or_default();
-            if waited < SHOW_WAITING_AFTER {
-                ui.ctx()
-                    .request_repaint_after(SHOW_WAITING_AFTER.saturating_sub(waited));
-            } else {
-                ui.vertical_centered(|ui| {
-                    ui.add_space(ui.available_height() / 3.0);
-                    ui.add(Spinner::new().size(20.0));
-                    muted(ui, "Opening the PDF\u{2026}");
-                });
-            }
+            Frame::new().fill(palette.muted).show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                if waited < SHOW_WAITING_AFTER {
+                    ui.ctx()
+                        .request_repaint_after(SHOW_WAITING_AFTER.saturating_sub(waited));
+                } else {
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(ui.available_height() / 3.0);
+                        let (rect, response) =
+                            ui.allocate_exact_size(Vec2::splat(ICON), Sense::hover());
+                        response.widget_info(|| {
+                            WidgetInfo::labeled(Role::ProgressIndicator, true, "Opening PDF")
+                        });
+                        paint_spinner(ui, rect, palette.muted_foreground);
+                        ui.add_space(SPACE_8);
+                        muted(ui, "Opening PDF\u{2026}");
+                    });
+                }
+            });
         }
         PdfState::Locked { wrong } => password_form(ui, view, window, tab, *wrong, &mut actions),
         PdfState::Failed { message } => {
             let message = message.clone();
-            ui.vertical_centered(|ui| {
-                ui.add_space(ui.available_height() / 3.0);
-                muted(ui, &message);
-                ui.add_space(SPACE_8);
-                if ui.button("Try again").clicked() {
-                    actions.push(Action::Retry);
-                }
+            let palette = Palette::of(ui.ctx());
+            Frame::new().fill(palette.muted).show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                ui.vertical_centered(|ui| {
+                    ui.add_space(ui.available_height() / 3.0);
+                    ui.scope(|ui| {
+                        ui.set_max_width(LOCKED_CARD_WIDTH);
+                        status_callout(ui.ctx(), true).show(ui, |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&message)
+                                        .size(BODY_SIZE)
+                                        .color(palette.destructive),
+                                )
+                                .wrap(),
+                            );
+                        });
+                    });
+                    ui.add_space(SPACE_12);
+                    if Btn::new("Try again")
+                        .variant(Variant::Outline)
+                        .size(Size::Sm)
+                        .show(ui)
+                        .clicked()
+                    {
+                        actions.push(Action::Retry);
+                    }
+                });
             });
         }
         PdfState::Ready => {
@@ -198,7 +245,6 @@ pub(crate) fn show(
             }
             let fields = [page_field_id(window, tab), search_id(window, tab)];
             toolbar(ui, pdf, view, fields, &mut actions);
-            ui.add_space(SPACE_8);
             if pdf.thumbnails_shown() {
                 thumbnails(ui, pdf, view, tab, &mut actions);
             } else {
@@ -209,16 +255,20 @@ pub(crate) fn show(
             }
             // The pages lay out for the width that's left, before they
             // draw.
-            let width = (ui.available_width() - 2.0 * PAGE_GAP).max(1.0);
-            app.size_pdf(
-                tab,
-                width,
-                ui.ctx().pixels_per_point(),
-                ui.ctx().zoom_factor(),
-            );
-            if let Some(pdf) = app.pdf(tab) {
-                pages(ui, pdf, view, tab, &mut actions);
-            }
+            let palette = Palette::of(ui.ctx());
+            Frame::new().fill(palette.muted).show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                let width = (ui.available_width() - 2.0 * PAGE_GAP).max(1.0);
+                app.size_pdf(
+                    tab,
+                    width,
+                    ui.ctx().pixels_per_point(),
+                    ui.ctx().zoom_factor(),
+                );
+                if let Some(pdf) = app.pdf(tab) {
+                    pages(ui, pdf, view, tab, &mut actions);
+                }
+            });
         }
     }
     for action in actions {
@@ -308,38 +358,82 @@ fn password_form(
     actions: &mut Vec<Action>,
 ) {
     let palette = Palette::of(ui.ctx());
-    ui.vertical_centered(|ui| {
-        ui.add_space(ui.available_height() / 4.0);
-        ui.label(RichText::new("This PDF is locked").strong());
-        ui.add_space(SPACE_8);
-        if wrong {
-            let builder = UiBuilder::new().accessibility_role(Role::Alert);
-            ui.bounded_scope(builder, |ui| {
-                ui.label(RichText::new("Wrong password").color(palette.destructive));
-            });
-            ui.add_space(SPACE_4);
-        }
-        make_room(&mut view.password);
-        let field = ui
-            .add(
-                TextEdit::singleline(&mut view.password)
-                    .id(password_id(window, tab))
-                    .password(true)
-                    .char_limit(PASSWORD_CHARS)
-                    .hint_text("Password")
-                    .desired_width(220.0),
-            )
-            .accessible_name("PDF password");
-        if !view.password_focused {
-            field.request_focus();
-            view.password_focused = true;
-        }
-        let entered = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-        ui.add_space(SPACE_8);
-        let unlock = primary_button(ui, "Unlock", !view.password.is_empty()).clicked();
-        if (entered || unlock) && !view.password.is_empty() {
-            actions.push(Action::Unlock);
-        }
+    Frame::new().fill(palette.muted).show(ui, |ui| {
+        ui.set_min_size(ui.available_size());
+        ui.vertical_centered(|ui| {
+            ui.add_space((ui.available_height() / 4.0).max(SPACE_24));
+            let card = card_frame(ui.ctx());
+            let inner_width = LOCKED_CARD_WIDTH - 2.0 * SPACE_16;
+            ui.allocate_ui_with_layout(
+                vec2(LOCKED_CARD_WIDTH, 0.0),
+                Layout::top_down(Align::Center),
+                |ui| {
+                    card.show(ui, |ui| {
+                        ui.set_width(inner_width);
+                        ui.vertical_centered(|ui| {
+                            ui.spacing_mut().item_spacing.y = SPACE_8;
+                            let (tile, _) =
+                                ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
+                            ui.painter().rect(
+                                tile,
+                                control_radius(),
+                                palette.muted,
+                                Stroke::new(HAIRLINE, palette.border),
+                                StrokeKind::Inside,
+                            );
+                            let icon_rect =
+                                Rect::from_center_size(tile.center(), Vec2::splat(ICON));
+                            paint_lock(ui.painter(), icon_rect, palette.foreground);
+                            ui.add_space(SPACE_4);
+                            ui.label(RichText::new("This PDF is locked").font(font(
+                                ui.ctx(),
+                                TITLE_SIZE,
+                                Weight::Semibold,
+                            )));
+                            if wrong {
+                                let builder = UiBuilder::new().accessibility_role(Role::Alert);
+                                ui.bounded_scope(builder, |ui| {
+                                    status_callout(ui.ctx(), true).show(ui, |ui| {
+                                        ui.set_width(inner_width - 2.0 * SPACE_12);
+                                        ui.centered_and_justified(|ui| {
+                                            ui.label(
+                                                RichText::new("Wrong password")
+                                                    .size(SUPPORTING_SIZE)
+                                                    .color(palette.destructive),
+                                            );
+                                        });
+                                    });
+                                });
+                            }
+                            ui.add_space(SPACE_4);
+                            make_room(&mut view.password);
+                            let field = ui
+                                .add(
+                                    TextEdit::singleline(&mut view.password)
+                                        .id(password_id(window, tab))
+                                        .password(true)
+                                        .char_limit(PASSWORD_CHARS)
+                                        .hint_text("Password")
+                                        .desired_width(inner_width),
+                                )
+                                .accessible_name("PDF password");
+                            if !view.password_focused {
+                                field.request_focus();
+                                view.password_focused = true;
+                            }
+                            let entered = field.lost_focus()
+                                && ui.input(|input| input.key_pressed(Key::Enter));
+                            ui.add_space(SPACE_4);
+                            let unlock =
+                                primary_button(ui, "Unlock", !view.password.is_empty()).clicked();
+                            if (entered || unlock) && !view.password.is_empty() {
+                                actions.push(Action::Unlock);
+                            }
+                        });
+                    });
+                },
+            );
+        });
     });
 }
 
@@ -355,31 +449,137 @@ fn make_room(password: &mut String) {
     std::mem::replace(password, roomy).zeroize();
 }
 
-/// A button that shows `icon` and reads as `label`.
-fn icon_button(ui: &mut Ui, icon: &str, label: &str, enabled: bool) -> egui::Response {
-    ui.add_enabled(enabled, Button::new(icon).min_size(vec2(28.0, 0.0)))
-        .accessible_name(label)
-        .on_hover_text(label)
+/// Paint a horizontal minus stroke matching the regular icon weight and width
+/// inside `rect`.
+pub(crate) fn paint_minus(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let ppp = painter.pixels_per_point();
+    let side = rect.width().min(rect.height());
+    let half = (side * (88.0 / 256.0)).max(4.0);
+    let thickness = (side * (16.0 / 256.0)).max(1.0);
+    let center_y = rect.center().y.round_to_pixels(ppp);
+    let bar = Rect::from_min_max(
+        pos2(
+            (rect.center().x - half).round_to_pixels(ppp),
+            center_y - thickness * 0.5,
+        ),
+        pos2(
+            (rect.center().x + half).round_to_pixels(ppp),
+            center_y + thickness * 0.5,
+        ),
+    );
+    painter.rect_filled(
+        bar,
+        CornerRadius::same((thickness * 0.5).ceil() as u8),
+        color,
+    );
 }
 
-/// A button with a chevron pointing up or down, which reads as `label`.
-/// egui's own fonts have no arrows, so it paints one.
-fn chevron_button(ui: &mut Ui, up: bool, label: &str, enabled: bool) -> egui::Response {
-    let response = icon_button(ui, " ", label, enabled);
+/// Paint a padlock outline matching the regular icon weight inside `rect`.
+pub(crate) fn paint_lock(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let side = rect.width().min(rect.height());
+    let scale = side / 256.0;
+    let origin = rect.center() - Vec2::splat(side * 0.5);
+    let pt = |x: f32, y: f32| origin + vec2(x, y) * scale;
+    let stroke = Stroke::new((16.0 * scale).max(1.2), color);
+    let body = Rect::from_min_max(pt(40.0, 96.0), pt(216.0, 224.0));
+    painter.rect_stroke(
+        body,
+        CornerRadius::same((16.0 * scale).round().max(2.0) as u8),
+        stroke,
+        StrokeKind::Middle,
+    );
+    let mut shackle = Vec::with_capacity(17);
+    shackle.push(pt(88.0, 96.0));
+    shackle.push(pt(88.0, 56.0));
+    let arc_center = pt(128.0, 56.0);
+    let arc_radius = 40.0 * scale;
+    for step in 1..12 {
+        let angle = std::f32::consts::PI + std::f32::consts::PI * (step as f32 / 12.0);
+        shackle.push(pos2(
+            arc_center.x + arc_radius * angle.cos(),
+            arc_center.y + arc_radius * angle.sin(),
+        ));
+    }
+    shackle.push(pt(168.0, 56.0));
+    shackle.push(pt(168.0, 96.0));
+    painter.add(egui::Shape::line(shackle, stroke));
+    painter.circle_filled(pt(128.0, 160.0), (14.0 * scale).max(1.5), color);
+}
+
+/// What glyph a square toolbar icon button draws.
+pub(crate) enum ToolbarGlyph {
+    Icon(Icon),
+    Minus,
+}
+
+/// A square ghost toolbar button using [`Btn`] with `muted_foreground`
+/// dimmed when disabled.
+pub(crate) fn toolbar_icon_btn(
+    ui: &mut Ui,
+    glyph: ToolbarGlyph,
+    label: &str,
+    enabled: bool,
+) -> egui::Response {
+    if enabled && let ToolbarGlyph::Icon(icon) = glyph {
+        return Btn::icon_only(icon, label)
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+            .show(ui)
+            .on_hover_text(label);
+    }
+    let palette = Palette::of(ui.ctx());
+    let response = Btn::new("")
+        .variant(Variant::Ghost)
+        .size(Size::Sm)
+        .width(ROW_HEIGHT)
+        .enabled(enabled)
+        .show(ui)
+        .accessible_name(label)
+        .on_hover_text(label);
     let color = if enabled {
-        ui.style().interact(&response).fg_stroke.color
+        palette.foreground
     } else {
-        ui.visuals().widgets.noninteractive.fg_stroke.color
+        palette.muted_foreground.gamma_multiply(0.45)
     };
-    let center = response.rect.center();
-    let rise = if up { -2.5 } else { 2.5 };
-    ui.painter().line(
-        vec![
-            center + vec2(-4.0, -rise),
-            center + vec2(0.0, rise),
-            center + vec2(4.0, -rise),
-        ],
-        Stroke::new(1.5, color),
+    let square = Rect::from_center_size(response.rect.center(), Vec2::splat(ICON_SMALL));
+    match glyph {
+        ToolbarGlyph::Icon(icon) => icons::paint(ui.painter(), icon, square, color, false),
+        ToolbarGlyph::Minus => paint_minus(ui.painter(), square, color),
+    }
+    response
+}
+
+/// A sidebar-styled toggle button for the Thumbnails and Outline panels.
+fn toggle_btn(ui: &mut Ui, active: bool, label: &str) -> egui::Response {
+    let palette = Palette::of(ui.ctx());
+    let mut button = Btn::new(label).variant(Variant::Ghost).size(Size::Sm);
+    if active {
+        button = button.fill(palette.sidebar_accent);
+    }
+    let response = button.show(ui);
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_toggled(if active {
+            Toggled::True
+        } else {
+            Toggled::False
+        });
+    });
+    response
+}
+
+/// Paint a fixed-width zoom percentage label exposed to screen readers.
+pub(crate) fn zoom_readout(ui: &mut Ui, magnification: f32) -> egui::Response {
+    let palette = Palette::of(ui.ctx());
+    let text = format!("{:.0}%", magnification * 100.0);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ZOOM_LABEL_WIDTH, ROW_HEIGHT), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        &text,
+        font(ui.ctx(), SIDEBAR_SIZE, Weight::Medium),
+        palette.foreground,
     );
     response
 }
@@ -393,41 +593,70 @@ fn toolbar(
     [page_field, field]: [Id; 2],
     actions: &mut Vec<Action>,
 ) {
+    let palette = Palette::of(ui.ctx());
+    let roles = spacing(ui.ctx());
     let builder = UiBuilder::new()
         .accessibility_role(Role::Toolbar)
         .accessibility_label("PDF navigation");
-    // Each group wraps to the next row whole when the tab is narrow.
-    ui.bounded_scope(builder, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add(Button::selectable(pdf.thumbnails_shown(), "Thumbnails"))
-                .clicked()
-            {
-                actions.push(Action::ToggleThumbnails);
-            }
-            if !pdf.outline().is_empty()
-                && ui
-                    .add(Button::selectable(pdf.outline_shown(), "Outline"))
-                    .clicked()
-            {
-                actions.push(Action::ToggleOutline);
-            }
-            ui.horizontal(|ui| page_controls(ui, pdf, view, page_field, actions));
-            ui.horizontal(|ui| {
-                if icon_button(ui, "\u{2212}", "Zoom out", true).clicked() {
-                    actions.push(Action::ZoomOut);
-                }
-                ui.label(format!("{:.0}%", pdf.magnification() * 100.0));
-                if icon_button(ui, "+", "Zoom in", true).clicked() {
-                    actions.push(Action::ZoomIn);
-                }
-                if ui.button("Fit width").clicked() {
-                    actions.push(Action::FitWidth);
-                }
+    let frame = Frame::new()
+        .fill(palette.sidebar)
+        .inner_margin(margin_xy(SPACE_12, SPACE_4))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            // Each group wraps to the next row whole when the tab is narrow.
+            ui.bounded_scope(builder, |ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_12;
+                ui.spacing_mut().item_spacing.y = SPACE_4;
+                ui.horizontal_wrapped(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = roles.gap_tight;
+                        if toggle_btn(ui, pdf.thumbnails_shown(), "Thumbnails").clicked() {
+                            actions.push(Action::ToggleThumbnails);
+                        }
+                        if !pdf.outline().is_empty()
+                            && toggle_btn(ui, pdf.outline_shown(), "Outline").clicked()
+                        {
+                            actions.push(Action::ToggleOutline);
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = roles.gap_tight;
+                        page_controls(ui, pdf, view, page_field, actions);
+                    });
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = roles.gap_tight;
+                        if toolbar_icon_btn(ui, ToolbarGlyph::Minus, "Zoom out", true).clicked() {
+                            actions.push(Action::ZoomOut);
+                        }
+                        zoom_readout(ui, pdf.magnification());
+                        if toolbar_icon_btn(ui, ToolbarGlyph::Icon(icons::PLUS), "Zoom in", true)
+                            .clicked()
+                        {
+                            actions.push(Action::ZoomIn);
+                        }
+                        ui.add_space(roles.gap_tight);
+                        if Btn::new("Fit width")
+                            .variant(Variant::Outline)
+                            .size(Size::Sm)
+                            .show(ui)
+                            .clicked()
+                        {
+                            actions.push(Action::FitWidth);
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = roles.gap_tight;
+                        search(ui, pdf, view, field, actions);
+                    });
+                });
             });
-            ui.horizontal(|ui| search(ui, pdf, view, field, actions));
         });
-    });
+    let rect = frame.response.rect;
+    ui.painter().hline(
+        rect.x_range(),
+        rect.bottom() - HAIRLINE * 0.5,
+        Stroke::new(HAIRLINE, palette.sidebar_border),
+    );
 }
 
 /// Previous page, the page field `field` and how many pages there are,
@@ -443,7 +672,14 @@ fn page_controls(
 ) {
     let page = pdf.page_at_top();
     let count = pdf.page_count();
-    if chevron_button(ui, true, "Previous page", page > 1).clicked() {
+    if toolbar_icon_btn(
+        ui,
+        ToolbarGlyph::Icon(icons::CARET_LEFT),
+        "Previous page",
+        page > 1,
+    )
+    .clicked()
+    {
         actions.push(Action::Step(PdfPageStep::Previous));
     }
     if !ui.memory(|memory| memory.has_focus(field)) {
@@ -454,8 +690,8 @@ fn page_controls(
             TextEdit::singleline(&mut view.page_field)
                 .id(field)
                 .char_limit(9)
-                .align(egui::Align2::CENTER_CENTER)
-                .desired_width(36.0),
+                .align(Align2::CENTER_CENTER)
+                .desired_width(40.0),
         )
         .accessible_name("Page number");
     if std::mem::take(&mut view.go_to_page) {
@@ -474,8 +710,16 @@ fn page_controls(
             actions.push(Action::GoTo(asked));
         }
     }
+    ui.add_space(spacing(ui.ctx()).gap_tight);
     muted(ui, &format!("of {count}"));
-    if chevron_button(ui, false, "Next page", page < count).clicked() {
+    if toolbar_icon_btn(
+        ui,
+        ToolbarGlyph::Icon(icons::CARET_RIGHT),
+        "Next page",
+        page < count,
+    )
+    .clicked()
+    {
         actions.push(Action::Step(PdfPageStep::Next));
     }
 }
@@ -484,15 +728,89 @@ fn page_controls(
 /// how many there are. Enter goes to the next match, Shift-Enter to the
 /// one before. Mod-F gives the field the keyboard and selects its text.
 fn search(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &mut Vec<Action>) {
+    let palette = Palette::of(ui.ctx());
+    let roles = spacing(ui.ctx());
     let search = pdf.search();
-    let response = ui
-        .add(
-            TextEdit::singleline(&mut view.search)
-                .id(field)
-                .hint_text("Find in PDF")
-                .desired_width(110.0),
-        )
-        .accessible_name("Search PDF");
+    let focused = ui.memory(|memory| memory.has_focus(field));
+    let has_query = !view.search.is_empty();
+    let stroke = if focused {
+        Stroke::new(HAIRLINE, palette.brand)
+    } else {
+        Stroke::new(HAIRLINE, palette.input)
+    };
+    let shadow = if focused {
+        Shadow {
+            offset: [0, 0],
+            blur: 0,
+            spread: 3,
+            color: palette.brand.gamma_multiply(0.3),
+        }
+    } else {
+        Shadow::NONE
+    };
+    let mut cleared = false;
+    let right_margin = if has_query { SPACE_0 } else { SPACE_8 };
+    let response = Frame::new()
+        .fill(palette.control)
+        .stroke(stroke)
+        .corner_radius(control_radius())
+        .inner_margin(egui::Margin {
+            left: SPACE_8 as i8,
+            right: right_margin as i8,
+            top: SPACE_0 as i8,
+            bottom: SPACE_0 as i8,
+        })
+        .shadow(shadow)
+        .show(ui, |ui| {
+            let inner_width = SEARCH_WIDTH - SPACE_8 - right_margin;
+            ui.set_width(inner_width);
+            ui.set_height(ROW_HEIGHT);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_4;
+                let (icon_rect, _) =
+                    ui.allocate_exact_size(Vec2::splat(ICON_SMALL), Sense::hover());
+                icons::paint(
+                    ui.painter(),
+                    icons::SEARCH,
+                    icon_rect,
+                    palette.muted_foreground,
+                    false,
+                );
+                let clear_room = if has_query {
+                    ROW_HEIGHT + SPACE_4
+                } else {
+                    SPACE_0
+                };
+                let text_width = (inner_width - ICON_SMALL - SPACE_4 - clear_room).max(24.0);
+                let response = ui
+                    .add(
+                        TextEdit::singleline(&mut view.search)
+                            .id(field)
+                            .frame(Frame::NONE)
+                            .hint_text("Find in PDF")
+                            .desired_width(text_width),
+                    )
+                    .accessible_name("Find in PDF");
+                if has_query
+                    && Btn::icon_only(icons::CLOSE, "Clear search")
+                        .variant(Variant::Ghost)
+                        .size(Size::Sm)
+                        .show(ui)
+                        .on_hover_text("Clear search")
+                        .clicked()
+                {
+                    cleared = true;
+                }
+                response
+            })
+            .inner
+        })
+        .inner;
+    if cleared {
+        view.search.clear();
+        actions.push(Action::Search(String::new()));
+        response.request_focus();
+    }
     if std::mem::take(&mut view.find) {
         response.request_focus();
         let mut state = TextEditState::load(ui.ctx(), field).unwrap_or_default();
@@ -503,7 +821,7 @@ fn search(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &mu
     }
     let query = view.search.trim();
     let entered = response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-    if response.changed() || (entered && query != search.query) {
+    if !cleared && (response.changed() || (entered && query != search.query)) {
         actions.push(Action::Search(query.to_owned()));
     } else if entered {
         if ui.input(|input| input.modifiers.shift) {
@@ -517,10 +835,24 @@ fn search(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &mu
         response.request_focus();
     }
     let any = !search.matches.is_empty();
-    if chevron_button(ui, true, "Previous match", any).clicked() {
+    if toolbar_icon_btn(
+        ui,
+        ToolbarGlyph::Icon(icons::CARET_LEFT),
+        "Previous match",
+        any,
+    )
+    .clicked()
+    {
         actions.push(Action::PreviousMatch);
     }
-    if chevron_button(ui, false, "Next match", any).clicked() {
+    if toolbar_icon_btn(
+        ui,
+        ToolbarGlyph::Icon(icons::CARET_RIGHT),
+        "Next match",
+        any,
+    )
+    .clicked()
+    {
         actions.push(Action::NextMatch);
     }
     let status = if search.searching {
@@ -533,6 +865,7 @@ fn search(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &mu
         "No matches".to_owned()
     };
     if !status.is_empty() {
+        ui.add_space(roles.gap_tight);
         let builder = UiBuilder::new().accessibility_role(Role::Status);
         ui.bounded_scope(builder, |ui| muted(ui, &status));
     }
@@ -601,6 +934,7 @@ fn thumbnails(
     actions: &mut Vec<Action>,
 ) {
     let palette = Palette::of(ui.ctx());
+    let dark = ui.visuals().dark_mode;
     let pixels_per_point = ui.ctx().pixels_per_point();
     let size_of = |page: usize| pdf.page_size(page).unwrap_or([612.0, 792.0]);
     // Rows share one height so the panel scrolls without measuring every
@@ -618,9 +952,15 @@ fn thumbnails(
     Panel::left(("pdf-thumbnails", tab))
         .resizable(false)
         .exact_size(THUMBNAILS_WIDTH)
-        .frame(Frame::new().inner_margin(margin_xy(SPACE_4, SPACE_0)))
+        .frame(
+            Frame::new()
+                .fill(palette.sidebar)
+                .inner_margin(margin_xy(SPACE_4, SPACE_4)),
+        )
         .show(ui, |ui| {
             ui.set_panel_bounds();
+            let panel_border_x = ui.max_rect().right() + SPACE_4 - HAIRLINE * 0.5;
+            let panel_y = ui.clip_rect().y_range();
             let builder = UiBuilder::new()
                 .accessibility_role(Role::List)
                 .accessibility_label("Page thumbnails");
@@ -651,37 +991,55 @@ fn thumbnails(
                         let current = page == pdf.page();
                         let (rect, response) =
                             ui.allocate_exact_size(vec2(ui.available_width(), row), Sense::click());
-                        let response = response.accessible_name(format!("Go to page {page}"));
+                        let response = response.accessible_name(format!("Page {page}"));
                         ui.ctx().accesskit_node_builder(response.id, |node| {
                             node.set_role(Role::Button);
                             node.set_selected(current);
                         });
                         let frame = Rect::from_center_size(
-                            rect.center_top() + vec2(0.0, 4.0 + box_height / 2.0),
+                            rect.center_top() + vec2(0.0, SPACE_4 + box_height / 2.0),
                             size,
                         );
+                        let corner = control_sm_radius();
                         let painter = ui.painter();
-                        painter.rect_filled(frame, radius(0.25), Color32::WHITE);
+                        painter.add(surface_shadow(dark).as_shape(frame, corner));
+                        painter.rect_filled(frame, corner, Color32::WHITE);
                         let slot = view.thumbnails.entry(page).or_default();
                         if let Some(texture) = pdf
                             .thumbnail(page)
                             .and_then(|picture| upload(ui, slot, picture, "pdf-thumbnail"))
                         {
                             egui::Image::from_texture(SizedTexture::new(texture.id(), size))
+                                .corner_radius(corner)
                                 .paint_at(ui, frame);
                         }
-                        let stroke = if current || response.hovered() {
+                        let stroke = if current {
                             Stroke::new(2.0, palette.ring)
+                        } else if response.hovered() {
+                            Stroke::new(1.5, palette.foreground.gamma_multiply(0.35))
                         } else {
-                            Stroke::new(1.0, palette.border)
+                            Stroke::new(HAIRLINE, palette.border)
                         };
-                        painter.rect_stroke(frame, radius(0.25), stroke, StrokeKind::Outside);
+                        painter.rect_stroke(frame, corner, stroke, StrokeKind::Outside);
+                        if response.has_focus() {
+                            focus_ring(painter, frame, corner, &palette);
+                        }
+                        let label_color = if current {
+                            palette.foreground
+                        } else {
+                            palette.muted_foreground
+                        };
+                        let label_weight = if current {
+                            Weight::Semibold
+                        } else {
+                            Weight::Regular
+                        };
                         painter.text(
-                            pos2(rect.center().x, rect.top() + box_height + 8.0),
-                            egui::Align2::CENTER_TOP,
+                            pos2(rect.center().x, rect.top() + box_height + SPACE_8),
+                            Align2::CENTER_TOP,
                             page.to_string(),
-                            egui::FontId::proportional(12.0),
-                            palette.muted_foreground,
+                            font(ui.ctx(), SUPPORTING_SIZE, label_weight),
+                            label_color,
                         );
                         if response.clicked() {
                             actions.push(Action::GoTo(page));
@@ -691,27 +1049,39 @@ fn thumbnails(
                 view.thumbnails_offset = output.state.clamped_offset().y;
                 view.thumbnails_height = output.inner_rect.height();
             });
+            ui.painter().vline(
+                panel_border_x,
+                panel_y,
+                Stroke::new(HAIRLINE, palette.sidebar_border),
+            );
         });
 }
 
 /// How wide the outline panel is, in points, and how tall each entry,
 /// and how far each level of entries sits in from the one above it.
 const OUTLINE_WIDTH: f32 = 240.0;
-const OUTLINE_ROW: f32 = 24.0;
+const OUTLINE_ROW: f32 = ROW_HEIGHT;
 const OUTLINE_INDENT: f32 = 14.0;
 
 /// The outline in a panel beside the pages, each entry under the one it
-/// belongs to. The triangle before an entry with entries under it shows
+/// belongs to. The caret before an entry with entries under it shows
 /// or hides them, and a click elsewhere on an entry goes where it leads.
 fn outline(ui: &mut Ui, pdf: &PdfView, tab: TabId, actions: &mut Vec<Action>) {
+    let palette = Palette::of(ui.ctx());
     let items = pdf.outline();
     let rows = pdf.outline_rows();
     Panel::left(("pdf-outline", tab))
         .resizable(false)
         .exact_size(OUTLINE_WIDTH)
-        .frame(Frame::new().inner_margin(margin_xy(SPACE_4, SPACE_0)))
+        .frame(
+            Frame::new()
+                .fill(palette.sidebar)
+                .inner_margin(margin_xy(SPACE_4, SPACE_4)),
+        )
         .show(ui, |ui| {
             ui.set_panel_bounds();
+            let panel_border_x = ui.max_rect().right() + SPACE_4 - HAIRLINE * 0.5;
+            let panel_y = ui.clip_rect().y_range();
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Tree)
                 .accessibility_label("Outline");
@@ -728,6 +1098,11 @@ fn outline(ui: &mut Ui, pdf: &PdfView, tab: TabId, actions: &mut Vec<Action>) {
                         }
                     });
             });
+            ui.painter().vline(
+                panel_border_x,
+                panel_y,
+                Stroke::new(HAIRLINE, palette.sidebar_border),
+            );
         });
 }
 
@@ -739,6 +1114,7 @@ fn outline_row(
     actions: &mut Vec<Action>,
 ) {
     use egui::accesskit::Action as Access;
+    let palette = Palette::of(ui.ctx());
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), OUTLINE_ROW), Sense::click());
     let title = if item.title.is_empty() {
@@ -761,9 +1137,9 @@ fn outline_row(
             });
         }
     });
-    let indent = item.depth.min(12) as f32 * OUTLINE_INDENT + 4.0;
+    let indent = item.depth.min(12) as f32 * OUTLINE_INDENT + SPACE_4;
     let toggle = Rect::from_min_size(
-        rect.min + vec2(indent, 0.0),
+        rect.min + vec2(indent, SPACE_0),
         vec2(OUTLINE_INDENT, rect.height()),
     );
     let toggled = row.expanded.is_some()
@@ -779,34 +1155,39 @@ fn outline_row(
     } else if response.clicked() {
         actions.push(Action::FollowOutline(row.index));
     }
-    let visuals = ui.style().interact(&response);
+    let corner = control_sm_radius();
     let painter = ui.painter();
     if response.hovered() {
-        painter.rect_filled(rect, radius(0.25), visuals.weak_bg_fill);
+        painter.rect_filled(rect, corner, palette.sidebar_accent);
     }
-    let color = visuals.text_color();
+    if response.has_focus() {
+        focus_ring(painter, rect, corner, &palette);
+    }
+    let color = palette.foreground;
     if let Some(expanded) = row.expanded {
-        let center = toggle.center();
-        let points = if expanded {
-            vec![
-                center + vec2(-4.0, -2.0),
-                center + vec2(4.0, -2.0),
-                center + vec2(0.0, 3.0),
-            ]
+        let icon = if expanded {
+            icons::CARET_DOWN
         } else {
-            vec![
-                center + vec2(-2.0, -4.0),
-                center + vec2(3.0, 0.0),
-                center + vec2(-2.0, 4.0),
-            ]
+            icons::CARET_RIGHT
         };
-        painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+        let icon_color = if response.hovered() {
+            palette.foreground
+        } else {
+            palette.muted_foreground
+        };
+        let icon_rect = Rect::from_center_size(toggle.center(), Vec2::splat(ICON_SMALL));
+        icons::paint(painter, icon, icon_rect, icon_color, false);
     }
-    let left = toggle.right() + 2.0;
-    let galley = egui::WidgetText::from(title).into_galley(
+    let left = toggle.right() + SPACE_4;
+    let galley = egui::WidgetText::from(RichText::new(title).font(font(
+        ui.ctx(),
+        SIDEBAR_SIZE,
+        Weight::Regular,
+    )))
+    .into_galley(
         ui,
         Some(egui::TextWrapMode::Truncate),
-        (rect.right() - left - 4.0).max(1.0),
+        (rect.right() - left - SPACE_4).max(1.0),
         egui::TextStyle::Body,
     );
     let top = rect.center().y - galley.size().y / 2.0;
@@ -1104,6 +1485,8 @@ fn draw_page(
     let rect = Rect::from_min_size(corner, vec2(width, height));
     let clip = ui.clip_rect();
     let painter = ui.painter().clone();
+    let dark = ui.visuals().dark_mode;
+    painter.add(surface_shadow(dark).as_shape(rect, CornerRadius::ZERO));
     painter.rect_filled(rect, 0.0, Color32::WHITE);
     let density = pdf.density();
     let mut drawn = false;
@@ -1255,8 +1638,8 @@ fn draw_page(
         .accessibility_role(Role::Status);
     ui.bounded_scope(builder, |ui| {
         ui.add_space((shows.height() / 3.0).min(120.0));
-        let text = format!("Noura couldn\u{2019}t draw page {page}.");
-        ui.label(RichText::new(text).color(Color32::from_gray(90)));
+        let text = format!("Couldn\u{2019}t load page {page}. Reopen the file to try again.");
+        ui.label(RichText::new(text).color(Palette::light().muted_foreground));
     });
 }
 

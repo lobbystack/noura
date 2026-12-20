@@ -3,6 +3,75 @@ use egui::{
     style::{self},
 };
 
+/// Colors the editor draws with for one appearance (light or dark).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EditorTheme {
+    pub dark_mode: bool,
+    pub background: Color32,
+    pub foreground: Color32,
+    pub muted_foreground: Color32,
+    pub muted: Color32,
+    pub popover: Color32,
+    pub border: Color32,
+    pub brand: Color32,
+    pub brand_soft: Color32,
+    pub destructive: Color32,
+}
+
+impl Default for EditorTheme {
+    fn default() -> Self {
+        Self::light()
+    }
+}
+
+impl EditorTheme {
+    pub const fn light() -> Self {
+        Self {
+            dark_mode: false,
+            background: Color32::from_rgb(0xff, 0xff, 0xff),
+            foreground: Color32::from_rgb(0x21, 0x1d, 0x1d),
+            muted_foreground: Color32::from_rgb(0x63, 0x61, 0x61),
+            muted: Color32::from_rgb(0xf4, 0xf4, 0xf7),
+            popover: Color32::from_rgb(0xf7, 0xf7, 0xfa),
+            border: Color32::from_rgba_unmultiplied_const(0x21, 0x1d, 0x1d, 20),
+            brand: Color32::from_rgb(0x66, 0x63, 0xd8),
+            brand_soft: Color32::from_rgba_unmultiplied_const(0x66, 0x63, 0xd8, 26),
+            destructive: Color32::from_rgb(0xd9, 0x2d, 0x20),
+        }
+    }
+
+    pub const fn dark() -> Self {
+        Self {
+            dark_mode: true,
+            background: Color32::from_rgb(0x0b, 0x0b, 0x0d),
+            foreground: Color32::from_rgb(0xf6, 0xf7, 0xf4),
+            muted_foreground: Color32::from_rgb(0xa8, 0xa5, 0xb5),
+            muted: Color32::from_rgb(0x18, 0x18, 0x1d),
+            popover: Color32::from_rgb(0x0f, 0x0f, 0x13),
+            border: Color32::from_rgba_unmultiplied_const(0xff, 0xff, 0xff, 20),
+            brand: Color32::from_rgb(0x93, 0x91, 0xfe),
+            brand_soft: Color32::from_rgba_unmultiplied_const(0x93, 0x91, 0xfe, 36),
+            destructive: Color32::from_rgb(0xff, 0x6b, 0x6b),
+        }
+    }
+}
+
+fn editor_theme_id(dark_mode: bool) -> Id {
+    if dark_mode {
+        Id::unique("noura_editor_theme_dark")
+    } else {
+        Id::unique("noura_editor_theme_light")
+    }
+}
+
+/// Sets the editor's colors for `theme.dark_mode` (light or dark appearance).
+/// Calling it once for light and once for dark during setup lets the editor
+/// follow live appearance changes automatically without modifying egui's global
+/// `Visuals`.
+pub fn set_theme(ctx: &egui::Context, theme: EditorTheme) {
+    ctx.data_mut(|data| data.insert_temp(editor_theme_id(theme.dark_mode), theme));
+}
+
 #[derive(Clone, Copy)]
 pub struct Theme {
     pub current: Mode,
@@ -12,6 +81,8 @@ pub struct Theme {
 
     pub bright: ThemeVariant,
     pub dark_prefs: Preferences,
+
+    editor: EditorTheme,
 }
 
 #[derive(Clone, Copy)]
@@ -50,14 +121,39 @@ impl Theme {
         }
     }
 
-    /// Theme primary hue (selection, folders).
-    pub fn accent(&self) -> Color32 {
-        self.fg().get_color(self.prefs().primary)
+    /// The surface tokens backing this theme.
+    pub fn editor_theme(&self) -> EditorTheme {
+        self.editor
     }
 
-    /// Destructive ink — theme red.
+    /// Theme brand accent (caret, checkboxes, active emphasis).
+    pub fn accent(&self) -> Color32 {
+        self.editor.brand
+    }
+
+    /// Soft brand wash (text selection, active completion rows).
+    pub fn accent_soft(&self) -> Color32 {
+        self.editor.brand_soft
+    }
+
+    /// Muted surface fill (code blocks, table headers, inline code pills).
+    pub fn muted(&self) -> Color32 {
+        self.editor.muted
+    }
+
+    /// Elevated popover surface fill (completion list, selection toolbar).
+    pub fn popover(&self) -> Color32 {
+        self.editor.popover
+    }
+
+    /// Hairline border stroke color.
+    pub fn border(&self) -> Color32 {
+        self.editor.border
+    }
+
+    /// Destructive ink.
     pub fn danger(&self) -> Color32 {
-        self.fg().red
+        self.editor.destructive
     }
 
     pub fn bg(&self) -> ThemeVariant {
@@ -78,31 +174,20 @@ impl Theme {
         !self.light()
     }
 
-    /// Returns the foreground neutral color i.e. black in light mode, white in
-    /// dark mode. Used for text and icons.
+    /// Returns the foreground neutral color used for text and icons.
     pub fn neutral_fg(&self) -> Color32 {
-        match self.current {
-            Mode::Light => self.bright.black,
-            Mode::Dark => self.dim.white,
-        }
+        self.editor.foreground
     }
 
-    /// Returns the secondary foreground neutral color i.e. off-black in light
-    /// mode, off-white in dark mode. Used for de-emphasized foreground elements
-    /// like markdown list markers and file tree icons.
+    /// Returns the muted foreground color used for de-emphasized elements
+    /// like markdown list markers, comments, and find counts.
     pub fn neutral_fg_secondary(&self) -> Color32 {
-        match self.current {
-            Mode::Light => self.bright.grey.lerp_to_gamma(self.bright.black, 0.5),
-            Mode::Dark => self.dim.grey.lerp_to_gamma(self.dim.white, 0.5),
-        }
+        self.editor.muted_foreground
     }
 
-    /// Mid neutral (grey) — borders / strokes.
+    /// Hairline border / rule stroke color.
     pub fn neutral(&self) -> Color32 {
-        match self.current {
-            Mode::Light => self.bright.grey.lerp_to_gamma(self.bright.black, 0.3),
-            Mode::Dark => self.dim.grey.lerp_to_gamma(self.dim.white, 0.25),
-        }
+        self.editor.border
     }
 
     /// Wash amount: rest → `neutral_fg` on hover.
@@ -115,28 +200,22 @@ impl Theme {
         rest.lerp_to_gamma(self.neutral_fg(), amount.clamp(0.0, 1.0))
     }
 
-    /// Tertiary background — controls / raised plates on secondary bg.
+    /// Solid subtle neutral tone derived from muted and foreground — used for
+    /// blockquote bars and non-hairline dividers.
     pub fn neutral_bg_tertiary(&self) -> Color32 {
-        match self.current {
-            Mode::Light => self.bright.grey.lerp_to_gamma(self.bright.black, 0.15),
-            Mode::Dark => self.dim.grey.lerp_to_gamma(self.dim.white, 0.15),
-        }
+        self.editor
+            .muted
+            .lerp_to_gamma(self.editor.foreground, 0.14)
     }
 
-    /// Secondary background — panels / chrome.
+    /// Secondary background — muted surfaces such as code blocks and headers.
     pub fn neutral_bg_secondary(&self) -> Color32 {
-        match self.current {
-            Mode::Light => self.bright.grey,
-            Mode::Dark => self.dim.grey,
-        }
+        self.editor.muted
     }
 
-    /// Primary background — editable content / extreme bg.
+    /// Primary background — editable note surface.
     pub fn neutral_bg(&self) -> Color32 {
-        match self.current {
-            Mode::Light => self.bright.white,
-            Mode::Dark => self.dim.black,
-        }
+        self.editor.background
     }
 }
 
@@ -224,6 +303,20 @@ pub fn contrast_ratio(a: Color32, b: Color32) -> ContrastRatio {
     }
 }
 
+/// Chooses dark ink (`#16161a`) or white for higher WCAG 2.1 contrast on `bg`.
+pub fn contrast_ink(bg: Color32) -> Color32 {
+    const DARK_INK: Color32 = Color32::from_rgb(0x16, 0x16, 0x1a);
+    let bg_l = relative_luminance(bg);
+    let dark_l = relative_luminance(DARK_INK);
+    let dark_ratio = (bg_l.max(dark_l) + 0.05) / (bg_l.min(dark_l) + 0.05);
+    let white_ratio = 1.05 / (bg_l + 0.05);
+    if dark_ratio >= white_ratio {
+        DARK_INK
+    } else {
+        Color32::WHITE
+    }
+}
+
 fn relative_luminance(color: Color32) -> f32 {
     fn channel(c: u8) -> f32 {
         let c = c as f32 / 255.0;
@@ -276,20 +369,25 @@ impl Theme {
         Self::default_theme(current)
     }
 
-    /// The default theme is mnemonic by travis
     pub fn default_theme(current: Mode) -> Self {
+        let light = EditorTheme::light();
+        let dark = EditorTheme::dark();
+        let editor = match current {
+            Mode::Light => light,
+            Mode::Dark => dark,
+        };
         Self {
             current,
             dim: ThemeVariant {
-                black: Color32::from_rgb(0x0A, 0x0A, 0x0A),
-                red: Color32::from_rgb(0xDF, 0x20, 0x40),
+                black: dark.background,
+                red: light.destructive,
                 green: Color32::from_rgb(0x00, 0xB3, 0x71),
                 yellow: Color32::from_rgb(0xE6, 0xAC, 0x00),
                 blue: Color32::from_rgb(0x20, 0x7F, 0xDF),
                 magenta: Color32::from_rgb(0x78, 0x55, 0xAA),
                 cyan: Color32::from_rgb(0x00, 0xBB, 0xCC),
-                white: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-                grey: Color32::from_rgb(0x1D, 0x1D, 0x1D),
+                white: dark.foreground,
+                grey: dark.muted,
             },
             light_prefs: Preferences {
                 primary: Palette::Blue,
@@ -298,15 +396,15 @@ impl Theme {
                 quaternary: Palette::Cyan,
             },
             bright: ThemeVariant {
-                black: Color32::from_rgb(0x10, 0x10, 0x10),
-                grey: Color32::from_rgb(0xF6, 0xF6, 0xF6),
-                red: Color32::from_rgb(0xFF, 0x66, 0x80),
+                black: light.foreground,
+                grey: light.muted,
+                red: dark.destructive,
                 green: Color32::from_rgb(0x67, 0xE4, 0xB6),
                 yellow: Color32::from_rgb(0xFF, 0xDB, 0x70),
                 blue: Color32::from_rgb(0x66, 0xB2, 0xFF),
                 magenta: Color32::from_rgb(0xAC, 0x8C, 0xD9),
                 cyan: Color32::from_rgb(0x6E, 0xEC, 0xF7),
-                white: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+                white: light.background,
             },
             dark_prefs: Preferences {
                 primary: Palette::Blue,
@@ -314,7 +412,32 @@ impl Theme {
                 tertiary: Palette::Magenta,
                 quaternary: Palette::Cyan,
             },
+            editor,
         }
+    }
+
+    /// Builds a [`Theme`] carrying the given [`EditorTheme`] surface tokens
+    /// while preserving readable syntax and callout hues for that appearance.
+    pub fn from_editor_theme(editor: EditorTheme) -> Self {
+        let mode = if editor.dark_mode {
+            Mode::Dark
+        } else {
+            Mode::Light
+        };
+        let mut theme = Self::default_theme(mode);
+        if editor.dark_mode {
+            theme.dim.black = editor.background;
+            theme.dim.grey = editor.muted;
+            theme.dim.white = editor.foreground;
+            theme.bright.red = editor.destructive;
+        } else {
+            theme.bright.white = editor.background;
+            theme.bright.grey = editor.muted;
+            theme.bright.black = editor.foreground;
+            theme.dim.red = editor.destructive;
+        }
+        theme.editor = editor;
+        theme
     }
 }
 
@@ -329,16 +452,17 @@ impl ThemeExt for egui::Context {
         self.set_visuals(t.base_visuals());
     }
 
-    /// The theme an app set with [`ThemeExt::set_lb_theme`], or the default
-    /// theme for egui's light or dark mode.
+    /// The theme an app set with [`set_theme`] (for the current light or dark
+    /// appearance), then [`ThemeExt::set_lb_theme`], or the default theme for
+    /// egui's light or dark mode.
     fn get_lb_theme(&self) -> Theme {
+        let dark_mode = self.global_style().visuals.dark_mode;
+        if let Some(editor) = self.data(|d| d.get_temp::<EditorTheme>(editor_theme_id(dark_mode))) {
+            return Theme::from_editor_theme(editor);
+        }
         self.memory_mut(|m| m.data.get_temp(Id::unique("theme")))
             .unwrap_or_else(|| {
-                let mode = if self.global_style().visuals.dark_mode {
-                    Mode::Dark
-                } else {
-                    Mode::Light
-                };
+                let mode = if dark_mode { Mode::Dark } else { Mode::Light };
                 Theme::default(mode)
             })
     }
@@ -351,15 +475,11 @@ impl Theme {
             override_text_color: None,
             window_fill: self.neutral_bg_secondary(),
             extreme_bg_color: self.neutral_bg(),
-            selection: {
-                let accent = self.fg().get_color(self.prefs().primary);
-                let paper = self.neutral_bg();
-                style::Selection {
-                    bg_fill: paper.lerp_to_gamma(accent, 0.18),
-                    stroke: Stroke::new(1.0_f32, paper.lerp_to_gamma(accent, 0.45)),
-                }
+            selection: style::Selection {
+                bg_fill: self.accent_soft(),
+                stroke: Stroke::new(1.0_f32, self.neutral_fg()),
             },
-            hyperlink_color: self.fg().get_color(self.prefs().secondary),
+            hyperlink_color: self.accent(),
             faint_bg_color: self.neutral_bg_secondary(),
             code_bg_color: self.neutral_bg_secondary(),
             warn_fg_color: self.fg().yellow,

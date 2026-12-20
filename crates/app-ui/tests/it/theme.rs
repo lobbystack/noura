@@ -22,15 +22,18 @@ fn the_window_follows_the_system_appearance() {
         harness.run();
 
         assert_eq!(harness.ctx.theme(), system);
+        let dark = system == Theme::Dark;
         let visuals = harness.ctx.global_style().visuals.clone();
         assert_eq!(visuals.panel_fill, palette.background);
         assert_eq!(visuals.window_fill, palette.popover);
+        assert_ne!(palette.surface, palette.popover);
+        assert_eq!(visuals.window_shadow, app_ui::theme::modal_shadow(dark));
+        assert_eq!(visuals.popup_shadow, app_ui::theme::popup_shadow(dark));
         assert_eq!(visuals.widgets.inactive.fg_stroke.color, palette.foreground);
     }
 }
 
-/// Tailwind's type scale, as the legacy app uses it: 12, 14 and 16 px
-/// text.
+/// Noura's UI type scale: 12, 14 and 16 px text.
 #[test]
 fn the_type_scale_keeps_the_legacy_values() {
     let app_data = tempfile::tempdir().unwrap();

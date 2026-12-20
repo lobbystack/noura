@@ -9,7 +9,10 @@ use egui::{Frame, Label, RichText, Stroke, Ui, UiBuilder, accesskit::Role, vec2}
 
 use crate::{
     common::{Btn, NodeBounds, Size, Variant},
-    theme::{BODY_SIZE, Palette, SPACE_4, SPACE_8, SPACE_12, SPACE_16, Weight, font, radius},
+    theme::{
+        BODY_SIZE, HAIRLINE, Palette, SPACE_4, SPACE_8, SPACE_12, SPACE_16, Weight, card_radius,
+        font, surface_shadow,
+    },
 };
 
 /// The heading of the list, and its name for screen readers.
@@ -78,12 +81,15 @@ fn card(ui: &mut Ui, item: &WaitingItem, detail: &str, width: f32) -> Option<Wai
         .accessibility_role(Role::Group)
         .accessibility_label(format!("{line}, {}", item.orb.name));
     let mut pressed = None;
-    let border = Stroke::new(1.0, palette.border);
+    let border = Stroke::new(HAIRLINE, palette.border);
+    let dark = ui.visuals().dark_mode;
     ui.bounded_scope(builder, |ui| {
         Frame::new()
+            .fill(palette.surface)
             .stroke(border)
-            .corner_radius(radius(1.2))
+            .corner_radius(card_radius())
             .inner_margin(crate::theme::margin_xy(SPACE_16, SPACE_12))
+            .shadow(surface_shadow(dark))
             .show(ui, |ui| {
                 let inner = (width - 2.0 * (SPACE_16 + border.width)).max(0.0);
                 ui.set_width(inner);

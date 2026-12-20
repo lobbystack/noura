@@ -478,11 +478,43 @@ impl App {
         )
     }
 
-    fn target_folder(&self) -> String {
+    /// Every folder in the open workspace, in natural tree order.
+    pub fn workspace_folders(&self) -> Vec<String> {
         self.tree
             .as_ref()
-            .map(|tree| tree.target_folder())
+            .map(crate::FileTree::folders)
             .unwrap_or_default()
+    }
+
+    /// Where new notes go when no folder is chosen explicitly.
+    pub fn new_note_location(&self) -> &crate::NewNoteLocation {
+        &self.new_note_location
+    }
+
+    /// Set where new notes go when no folder is chosen explicitly.
+    pub fn set_new_note_location(&mut self, location: crate::NewNoteLocation) {
+        if self.new_note_location != location {
+            self.new_note_location = location;
+            self.sync_workspace_ui();
+        }
+    }
+
+    fn target_folder(&self) -> String {
+        match &self.new_note_location {
+            crate::NewNoteLocation::CurrentFolder => self
+                .tree
+                .as_ref()
+                .map(|tree| tree.target_folder())
+                .unwrap_or_default(),
+            crate::NewNoteLocation::WorkspaceRoot => String::new(),
+            crate::NewNoteLocation::Folder(path) => {
+                if self.tree.as_ref().is_some_and(|tree| tree.has_folder(path)) {
+                    path.clone()
+                } else {
+                    String::new()
+                }
+            }
+        }
     }
 
     /// Open the folders above the item at `relative_path` and make its row

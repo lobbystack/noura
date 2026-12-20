@@ -61,7 +61,7 @@ fn conflict_review_labels_both_versions_and_escape_leaves_a_banner_that_opens_it
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 
     let dialog = harness.get_by_role_and_label(Role::Dialog, "Choose a version");
-    let mine = dialog.get_by_role_and_label(Role::MultilineTextInput, "Your version");
+    let mine = dialog.get_by_role_and_label(Role::MultilineTextInput, "My version");
     assert!(
         mine.accesskit_node()
             .value()
@@ -69,13 +69,12 @@ fn conflict_review_labels_both_versions_and_escape_leaves_a_banner_that_opens_it
         "{:?}",
         mine.accesskit_node().value()
     );
-    let theirs =
-        dialog.get_by_role_and_label(Role::MultilineTextInput, "The file\u{2019}s version");
+    let theirs = dialog.get_by_role_and_label(Role::MultilineTextInput, "File\u{2019}s version");
     assert_eq!(
         theirs.accesskit_node().value().as_deref(),
         Some("First line, theirs\n")
     );
-    dialog.get_by_role_and_label(Role::Button, "Use the file\u{2019}s version");
+    dialog.get_by_role_and_label(Role::Button, "Use file\u{2019}s version");
     dialog.get_by_role_and_label(Role::Button, "Use my version");
     assert!(
         dialog
@@ -111,14 +110,14 @@ fn use_my_version_from_the_keyboard_asks_first_then_writes_it() {
     let mut harness = opened(app_data.path(), &folder);
     in_conflict(&folder, &mut harness);
 
-    // Keep editing, Use the file's version, then Use my version.
+    // Keep editing, Use file's version, then Use my version.
     harness.key_press(Key::Tab);
     harness.key_press(Key::Tab);
     harness.run_steps(2);
     harness.key_press(Key::Enter);
     harness.run_steps(4);
 
-    let confirm = harness.get_by_role_and_label(Role::AlertDialog, "Use your version?");
+    let confirm = harness.get_by_role_and_label(Role::AlertDialog, "Use my version?");
     confirm.get_by_label("The file\u{2019}s version is kept as a backup first.");
     confirm.get_by_role_and_label(Role::Button, "Cancel");
     assert!(
@@ -130,7 +129,7 @@ fn use_my_version_from_the_keyboard_asks_first_then_writes_it() {
     // Escape takes the choice back, and the review stays.
     harness.key_press(Key::Escape);
     harness.run_steps(4);
-    assert!(!has(&harness, Role::AlertDialog, "Use your version?"));
+    assert!(!has(&harness, Role::AlertDialog, "Use my version?"));
     assert!(has(&harness, Role::Dialog, "Choose a version"));
     assert_eq!(
         std::fs::read_to_string(folder.join("Plan.md")).unwrap(),

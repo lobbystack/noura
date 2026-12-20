@@ -233,24 +233,39 @@ impl Import<'_> {
         let operation = self.operation;
         let destination = resolve_for_write(&self.engine.root, relative, operation)?;
         let _guard = self.engine.write_lock(operation)?;
-        let mut file = atomic_write_file::AtomicWriteFile::open(&destination)
-            .map_err(|error| CoreError::io(error, operation, Some(relative)))?;
-        std::io::copy(reader, &mut file)
-            .map_err(|error| CoreError::io(error, operation, Some(relative)))?;
-        // Checked under the lock, just before the rename, so a file that
-        // appeared meanwhile is never replaced.
-        if std::fs::symlink_metadata(&destination).is_ok() {
-            return Err(CoreError::new(
+        let path_exists = || {
+            CoreError::new(
                 "path_exists",
                 ErrorCategory::Conflict,
                 "A file already exists at the destination",
                 operation,
-            ));
+            )
+        };
+        if std::fs::symlink_metadata(&destination).is_ok() {
+            return Err(path_exists());
         }
-        file.commit()
-            .map_err(|error| CoreError::io(error, operation, Some(relative)))?;
-        // The import holds the change gate, so the entry is in place before
-        // the watcher thread checks any report of the file.
+        // Reserve the path before touching disk because `dirty_marker` checks
+        // `covers` on the watcher thread without holding `change_gate`.
+        // `expect_own_file` replaces this placeholder with the committed stat
+        // before `change_gate` is released for `poll_external_changes`.
+        self.engine.expect_own_write(relative, None);
+        let result = (|| {
+            let mut file = atomic_write_file::AtomicWriteFile::open(&destination)
+                .map_err(|error| CoreError::io(error, operation, Some(relative)))?;
+            std::io::copy(reader, &mut file)
+                .map_err(|error| CoreError::io(error, operation, Some(relative)))?;
+            // Checked under the lock, just before the rename, so a file that
+            // appeared meanwhile is never replaced.
+            if std::fs::symlink_metadata(&destination).is_ok() {
+                return Err(path_exists());
+            }
+            file.commit()
+                .map_err(|error| CoreError::io(error, operation, Some(relative)))
+        })();
+        if let Err(error) = result {
+            self.engine.forget_own_write(relative);
+            return Err(error);
+        }
         self.engine.expect_own_file(relative);
         sync_parent(&destination, operation)
     }

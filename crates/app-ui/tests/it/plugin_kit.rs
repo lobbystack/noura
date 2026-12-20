@@ -118,16 +118,16 @@ fn an_items_menu_opens_from_the_keyboard_and_sends_the_chosen_item() {
 
     let menu = harness.get_by_label("Actions for South bed");
     assert_eq!(
-        labels(menu.get_all_by_role(Role::Button)),
+        labels(menu.get_all_by_role(Role::MenuItem)),
         ["Water", "Harvest", "Remove"]
     );
     assert!(
-        menu.get_by_role_and_label(Role::Button, "Harvest")
+        menu.get_by_role_and_label(Role::MenuItem, "Harvest")
             .accesskit_node()
             .is_disabled()
     );
     assert!(
-        menu.get_by_role_and_label(Role::Button, "Water")
+        menu.get_by_role_and_label(Role::MenuItem, "Water")
             .is_focused()
     );
     assert!(harness.unnamed_widgets().is_empty());
@@ -150,7 +150,7 @@ fn an_items_menu_opens_from_the_keyboard_and_sends_the_chosen_item() {
     settle(harness);
     harness
         .get_by_label("Actions for North bed")
-        .get_by_role_and_label(Role::Button, "Water")
+        .get_by_role_and_label(Role::MenuItem, "Water")
         .click();
     settle(harness);
     assert_eq!(last_event(harness), "chose north-water");
@@ -171,16 +171,16 @@ fn a_menu_button_opens_its_menu_from_the_keyboard() {
 
     let menu = harness.get_by_label("More actions");
     assert_eq!(
-        labels(menu.get_all_by_role(Role::Button)),
+        labels(menu.get_all_by_role(Role::MenuItem)),
         ["Refresh", "Export"]
     );
     assert!(
-        menu.get_by_role_and_label(Role::Button, "Export")
+        menu.get_by_role_and_label(Role::MenuItem, "Export")
             .accesskit_node()
             .is_disabled()
     );
     assert!(
-        menu.get_by_role_and_label(Role::Button, "Refresh")
+        menu.get_by_role_and_label(Role::MenuItem, "Refresh")
             .is_focused()
     );
     press(harness, Key::Enter);
@@ -315,7 +315,7 @@ fn table_rows_select_from_the_keyboard_and_open_their_menu_by_right_click_or_key
     assert!(
         harness
             .get_by_label("Actions for Bean")
-            .get_by_role_and_label(Role::Button, "Open")
+            .get_by_role_and_label(Role::MenuItem, "Open")
             .is_focused()
     );
     press(harness, Key::Enter);
@@ -325,7 +325,7 @@ fn table_rows_select_from_the_keyboard_and_open_their_menu_by_right_click_or_key
     settle(harness);
     harness
         .get_by_label("Actions for Tomato")
-        .get_by_role_and_label(Role::Button, "Remove")
+        .get_by_role_and_label(Role::MenuItem, "Remove")
         .click();
     settle(harness);
     assert_eq!(last_event(harness), "chose tomato-remove");

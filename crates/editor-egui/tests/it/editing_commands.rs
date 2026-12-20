@@ -84,29 +84,29 @@ fn click(harness: &mut EditorHarness, label: &str) {
 }
 
 const TOOLBAR: [&str; 13] = [
-    "Bold (Ctrl+B)",
-    "Italic (Ctrl+I)",
-    "Underline (Ctrl+U)",
-    "Strikethrough (Ctrl+Shift+X)",
-    "Link (Ctrl+K)",
-    "Quote (Ctrl+Alt+Q)",
-    "Inline code (Ctrl+Shift+C)",
-    "Bulleted list (Ctrl+Shift+8)",
-    "Numbered list (Ctrl+Shift+7)",
-    "Checklist (Ctrl+Shift+9)",
-    "Undo (Ctrl+Z)",
-    "Redo (Ctrl+Shift+Z)",
-    "Find (Ctrl+F)",
+    "Bold",
+    "Italic",
+    "Underline",
+    "Strikethrough",
+    "Link",
+    "Quote",
+    "Inline code",
+    "Bulleted list",
+    "Numbered list",
+    "Checklist",
+    "Undo",
+    "Redo",
+    "Find",
 ];
 
 #[test]
-fn the_toolbar_offers_every_command_labeled_with_its_shortcut() {
+fn the_toolbar_offers_every_command_with_plain_accessible_names() {
     let harness = harness("plain text\n");
 
-    harness.get_by_role_and_label(Role::Toolbar, "Formatting");
-    harness.get_by_label("Paragraph style");
+    let toolbar = harness.get_by_role_and_label(Role::Toolbar, "Formatting");
+    toolbar.get_by_label("Paragraph style");
     for label in TOOLBAR {
-        harness.get_by_label(label);
+        toolbar.get_by_label(label);
     }
 }
 
@@ -115,21 +115,40 @@ fn toolbar_buttons_show_pressed_states_that_follow_the_selection() {
     let mut harness = harness("a **bold** word\n\n- [ ] task\n");
 
     select(&mut harness, 5, 7);
-    assert_eq!(toggled(&harness, "Bold (Ctrl+B)"), Some(Toggled::True));
-    assert_eq!(toggled(&harness, "Italic (Ctrl+I)"), Some(Toggled::False));
+    let formatting = harness.get_by_role_and_label(Role::Toolbar, "Formatting");
     assert_eq!(
-        toggled(&harness, "Checklist (Ctrl+Shift+9)"),
+        formatting.get_by_label("Bold").accesskit_node().toggled(),
+        Some(Toggled::True)
+    );
+    assert_eq!(
+        formatting.get_by_label("Italic").accesskit_node().toggled(),
+        Some(Toggled::False)
+    );
+    assert_eq!(
+        formatting
+            .get_by_label("Checklist")
+            .accesskit_node()
+            .toggled(),
         Some(Toggled::False)
     );
     // Undo, redo and find are actions, not formats.
-    assert_eq!(toggled(&harness, "Undo (Ctrl+Z)"), None);
-
-    select(&mut harness, 24, 24);
-    assert_eq!(toggled(&harness, "Bold (Ctrl+B)"), Some(Toggled::False));
     assert_eq!(
-        toggled(&harness, "Checklist (Ctrl+Shift+9)"),
+        formatting.get_by_label("Undo").accesskit_node().toggled(),
+        None
+    );
+    let selection = harness.get_by_role_and_label(Role::Toolbar, "Selection formatting");
+    assert_eq!(
+        selection.get_by_label("Bold").accesskit_node().toggled(),
         Some(Toggled::True)
     );
+    assert_eq!(
+        selection.get_by_label("Italic").accesskit_node().toggled(),
+        Some(Toggled::False)
+    );
+
+    select(&mut harness, 24, 24);
+    assert_eq!(toggled(&harness, "Bold"), Some(Toggled::False));
+    assert_eq!(toggled(&harness, "Checklist"), Some(Toggled::True));
 }
 
 #[test]
@@ -137,17 +156,28 @@ fn toolbar_buttons_format_the_selection_and_undo_and_redo_step_through_it() {
     let mut harness = harness("make this bold\n");
     select(&mut harness, 10, 14);
 
-    click(&mut harness, "Bold (Ctrl+B)");
+    harness
+        .get_by_role_and_label(Role::Toolbar, "Formatting")
+        .get_by_label("Bold")
+        .click();
+    harness.run_steps(2);
     assert_eq!(text(&harness), "make this **bold**\n");
-    assert_eq!(toggled(&harness, "Bold (Ctrl+B)"), Some(Toggled::True));
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::Toolbar, "Formatting")
+            .get_by_label("Bold")
+            .accesskit_node()
+            .toggled(),
+        Some(Toggled::True)
+    );
     assert!(
         editor(&harness).focused(&harness.ctx),
         "the text keeps the keyboard"
     );
 
-    click(&mut harness, "Undo (Ctrl+Z)");
+    click(&mut harness, "Undo");
     assert_eq!(text(&harness), "make this bold\n");
-    click(&mut harness, "Redo (Ctrl+Shift+Z)");
+    click(&mut harness, "Redo");
     assert_eq!(text(&harness), "make this **bold**\n");
 }
 
@@ -162,7 +192,7 @@ fn the_paragraph_style_menu_shows_and_sets_the_line_style() {
 
     harness.get_by_label("Paragraph style").click();
     harness.run_steps(2);
-    harness.get_by_label("Heading 1 (Ctrl+Alt+1)").click();
+    harness.get_by_label("Heading 1").click();
     harness.run_steps(2);
 
     assert_eq!(text(&harness), "# Section\n");
@@ -175,17 +205,13 @@ fn a_selection_shows_its_own_toolbar() {
     assert!(harness.query_by_label("Selection formatting").is_none());
 
     select(&mut harness, 4, 7);
-    for label in [
-        "Bold selection",
-        "Italic selection",
-        "Underline selection",
-        "Strikethrough selection",
-        "Link selection",
-    ] {
-        harness.get_by_label(label);
+    let selection = harness.get_by_role_and_label(Role::Toolbar, "Selection formatting");
+    for label in ["Bold", "Italic", "Underline", "Strikethrough", "Link"] {
+        selection.get_by_label(label);
     }
 
-    click(&mut harness, "Italic selection");
+    selection.get_by_label("Italic").click();
+    harness.run_steps(2);
     assert_eq!(text(&harness), "one *two* three\n");
 }
 
@@ -193,21 +219,21 @@ fn a_selection_shows_its_own_toolbar() {
 fn the_selection_toolbar_hides_while_an_input_method_composes() {
     let mut harness = harness("one two three\n");
     select(&mut harness, 4, 7);
-    harness.get_by_label("Bold selection");
+    harness.get_by_role_and_label(Role::Toolbar, "Selection formatting");
 
     harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
         text: "に".into(),
         active_range_chars: None,
     }));
     harness.run_steps(2);
-    assert!(harness.query_by_label("Bold selection").is_none());
+    assert!(harness.query_by_label("Selection formatting").is_none());
 
     harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
         text: String::new(),
         active_range_chars: None,
     }));
     harness.run_steps(2);
-    harness.get_by_label("Bold selection");
+    harness.get_by_role_and_label(Role::Toolbar, "Selection formatting");
 }
 
 /// Opening find mid-composition moves the keyboard to the query, and the
@@ -222,7 +248,7 @@ fn the_selection_toolbar_shows_again_after_find_interrupts_a_composition() {
         active_range_chars: None,
     }));
     harness.run_steps(2);
-    assert!(harness.query_by_label("Bold selection").is_none());
+    assert!(harness.query_by_label("Selection formatting").is_none());
 
     press(&mut harness, Modifiers::COMMAND, Key::F);
     assert!(harness.get_by_label("Find in note").is_focused());
@@ -232,7 +258,7 @@ fn the_selection_toolbar_shows_again_after_find_interrupts_a_composition() {
     assert!(editor(&harness).focused(&harness.ctx));
     assert_eq!(editor(&harness).selection(), (Grapheme(4), Grapheme(7)));
     assert_eq!(text(&harness), "one two three\n");
-    harness.get_by_label("Bold selection");
+    harness.get_by_role_and_label(Role::Toolbar, "Selection formatting");
 }
 
 #[test]
@@ -254,7 +280,7 @@ fn the_selection_toolbar_hides_during_a_pointer_drag() {
     harness.hover_at(end);
     harness.run_steps(2);
     assert!(
-        harness.query_by_label("Bold selection").is_none(),
+        harness.query_by_label("Selection formatting").is_none(),
         "hidden while the pointer drags"
     );
 
@@ -266,7 +292,7 @@ fn the_selection_toolbar_hides_during_a_pointer_drag() {
             .0
             .eq(&editor(&harness).selection().1)
     );
-    harness.get_by_label("Bold selection");
+    harness.get_by_role_and_label(Role::Toolbar, "Selection formatting");
 }
 
 #[test]
@@ -342,7 +368,10 @@ fn find_opens_with_the_selection_and_steps_through_matches() {
     let field = harness.get_by_label("Find in note");
     assert_eq!(field.value().as_deref(), Some("beta"));
     assert!(field.is_focused());
-    harness.get_by_label("1/3");
+    harness.get_by_role_and_label(Role::Status, "1/3");
+    let prev_x = harness.get_by_label("Previous match").rect().left();
+    let next_x = harness.get_by_label("Next match").rect().left();
+    let close_x = harness.get_by_label("Close").rect().left();
     for label in [
         "Previous match",
         "Next match",
@@ -354,13 +383,23 @@ fn find_opens_with_the_selection_and_steps_through_matches() {
         harness.get_by_label(label);
     }
 
+    // Match count status uses a fixed min-width so adjacent controls never shift.
+    assert_eq!(harness.get_by_label("Find in note").rect().height(), 28.0);
+    assert_eq!(harness.get_by_label("Replace with").rect().height(), 28.0);
+    assert_eq!(harness.get_by_label("Previous match").rect().height(), 28.0);
+    assert_eq!(harness.get_by_label("Replace").rect().height(), 28.0);
+    assert_eq!(harness.get_by_label("Replace all").rect().height(), 28.0);
+
     press(&mut harness, Modifiers::NONE, Key::Enter);
-    harness.get_by_label("2/3");
+    harness.get_by_role_and_label(Role::Status, "2/3");
+    assert_eq!(harness.get_by_label("Previous match").rect().left(), prev_x);
+    assert_eq!(harness.get_by_label("Next match").rect().left(), next_x);
+    assert_eq!(harness.get_by_label("Close").rect().left(), close_x);
     press(&mut harness, Modifiers::SHIFT, Key::Enter);
     press(&mut harness, Modifiers::SHIFT, Key::Enter);
-    harness.get_by_label("3/3");
+    harness.get_by_role_and_label(Role::Status, "3/3");
     click(&mut harness, "Next match");
-    harness.get_by_label("1/3");
+    harness.get_by_role_and_label(Role::Status, "1/3");
 
     // Escape closes the bar and hands the keyboard back with the match
     // selected.
@@ -377,11 +416,13 @@ fn typing_a_query_counts_literal_matches() {
 
     harness.get_by_label("Find in note").type_text("a.b");
     harness.run_steps(2);
-    harness.get_by_label("1/2");
+    harness.get_by_role_and_label(Role::Status, "1/2");
+    let prev_x = harness.get_by_label("Previous match").rect().left();
 
     harness.get_by_label("Find in note").type_text("z");
     harness.run_steps(2);
-    harness.get_by_label("No results");
+    harness.get_by_role_and_label(Role::Status, "No results");
+    assert_eq!(harness.get_by_label("Previous match").rect().left(), prev_x);
 }
 
 #[test]
@@ -428,15 +469,10 @@ fn assert_bounds_hold(harness: &EditorHarness, role: Role, label: &str, control:
 #[test]
 fn the_toolbars_and_the_find_bar_have_bounds_around_their_controls() {
     let mut harness = harness("beta alpha beta\n");
-    assert_bounds_hold(&harness, Role::Toolbar, "Formatting", "Bold (Ctrl+B)");
+    assert_bounds_hold(&harness, Role::Toolbar, "Formatting", "Bold");
 
     select(&mut harness, 0, 4);
-    assert_bounds_hold(
-        &harness,
-        Role::Toolbar,
-        "Selection formatting",
-        "Bold selection",
-    );
+    assert_bounds_hold(&harness, Role::Toolbar, "Selection formatting", "Bold");
 
     press(&mut harness, Modifiers::COMMAND, Key::F);
     assert_bounds_hold(&harness, Role::Search, "Find and replace", "Find in note");
@@ -446,6 +482,8 @@ fn the_toolbars_and_the_find_bar_have_bounds_around_their_controls() {
 fn every_toolbar_button_is_one_height_on_one_line_whatever_its_glyph() {
     let harness = harness("Some text\n");
     let toolbar = harness.get_by_role_and_label(Role::Toolbar, "Formatting");
+    let combo_rect = toolbar.get_by_label("Paragraph style").rect();
+    assert_eq!(combo_rect.height(), 28.0, "Paragraph style");
     let buttons: Vec<_> = toolbar
         .query_all_by_role(Role::Button)
         .map(|button| {
@@ -459,10 +497,11 @@ fn every_toolbar_button_is_one_height_on_one_line_whatever_its_glyph() {
     for (name, rect) in &buttons {
         assert_eq!(rect.height(), 28.0, "{name}");
         assert_eq!(rect.top(), buttons[0].1.top(), "{name}");
-        // The inline formats are wider, as the legacy toggles were.
+        assert_eq!(rect.top(), combo_rect.top(), "{name}");
+        // The inline formats are wider, matching the toolbar proportions.
         let width = if ["Bold", "Italic", "Underline", "Strikethrough"]
             .iter()
-            .any(|format| name.starts_with(format))
+            .any(|format| name == *format)
         {
             36.0
         } else {
@@ -470,4 +509,38 @@ fn every_toolbar_button_is_one_height_on_one_line_whatever_its_glyph() {
         };
         assert_eq!(rect.width(), width, "{name}");
     }
+}
+
+#[test]
+fn editor_theme_overrides_follow_live_appearance_without_clobbering_visuals() {
+    let ctx = egui::Context::default();
+    let sentinel_radius = egui::CornerRadius::same(11);
+    ctx.all_styles_mut(|style| {
+        style.visuals.widgets.inactive.corner_radius = sentinel_radius;
+    });
+    let light = editor_egui::EditorTheme {
+        brand: egui::Color32::from_rgb(0x11, 0x22, 0x33),
+        ..editor_egui::EditorTheme::light()
+    };
+    let dark = editor_egui::EditorTheme {
+        brand: egui::Color32::from_rgb(0x44, 0x55, 0x66),
+        ..editor_egui::EditorTheme::dark()
+    };
+    editor_egui::set_theme(&ctx, light);
+    editor_egui::set_theme(&ctx, dark);
+
+    // Calling set_theme must leave egui's global visuals untouched.
+    assert_eq!(
+        ctx.global_style().visuals.widgets.inactive.corner_radius,
+        sentinel_radius
+    );
+
+    use editor_egui::palette::ThemeExt as _;
+    ctx.set_theme(egui::Theme::Light);
+    assert_eq!(ctx.get_lb_theme().accent(), light.brand);
+    assert_eq!(ctx.get_lb_theme().neutral_bg(), light.background);
+    ctx.set_theme(egui::Theme::Dark);
+    assert_eq!(ctx.get_lb_theme().accent(), dark.brand);
+    assert_eq!(ctx.get_lb_theme().neutral_bg(), dark.background);
+    assert_eq!(ctx.get_lb_theme().muted(), dark.muted);
 }

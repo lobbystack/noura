@@ -7,7 +7,7 @@
 	import * as Table from '$lib/components/ui/table';
 	import * as ToggleGroup from '$lib/components/ui/toggle-group';
 	import SeoHead from '$lib/components/SeoHead.svelte';
-	import CheckIcon from '@lucide/svelte/icons/check';
+	import CheckIcon from '$lib/components/icons/check.svelte';
 	import {
 		breadcrumbSchema,
 		faqPageSchema,

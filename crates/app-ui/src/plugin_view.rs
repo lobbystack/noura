@@ -37,11 +37,11 @@ use app_core::{
 };
 use egui::{Frame, Id, RichText, Stroke, Ui, UiBuilder, accesskit::Role};
 
-use crate::theme::{SPACE_4, SPACE_8, SPACE_12, SPACE_16, margin};
+use crate::theme::{HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, card_frame, margin};
 use crate::{
     common::{NodeBounds, muted},
     markdown,
-    theme::{Palette, radius},
+    theme::{ICON_XS, Palette},
 };
 
 /// Two panes side by side, as the legacy Tasks page's list and detail:
@@ -56,12 +56,7 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
     // above them ends.
     let mut available = ui.available_rect_before_wrap();
     available.min.y -= ui.spacing().item_spacing.y;
-    let height = ui
-        .clip_rect()
-        .bottom()
-        .min(available.bottom() + 24.0)
-        .max(available.top() + 240.0)
-        - available.top();
+    let height = (ui.clip_rect().bottom().min(available.bottom()) - available.top()).max(0.0);
     let rect = egui::Rect::from_min_size(
         available.min - egui::vec2(24.0, 0.0),
         egui::vec2(available.width() + 48.0, height),
@@ -75,7 +70,7 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
     let first = (first_width as f32).min(rect.width() / 2.0);
     let line = rect.left() + first;
     ui.painter()
-        .vline(line, rect.y_range(), Stroke::new(1.0, palette.border));
+        .vline(line, rect.y_range(), Stroke::new(HAIRLINE, palette.border));
     let panes = [
         egui::Rect::from_min_max(rect.min, egui::pos2(line, rect.bottom())),
         egui::Rect::from_min_max(egui::pos2(line + 1.0, rect.top()), rect.max),
@@ -112,30 +107,76 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
     }
 }
 
-/// A title over a group in the sidebar, as the legacy sidebar's section
-/// labels: 12 px medium in the faded foreground, after a caret. It is a
-/// row as tall as the group's and sits right on top of it, so it reads
-/// as the group's title rather than the end of the group above.
-fn sidebar_label(ui: &mut Ui, text: &str) {
+/// The stable memory ID storing whether the sidebar section for `list_id`
+/// is expanded.
+fn sidebar_section_id(kit: &Kit<'_>, list_id: &str) -> Id {
+    Id::unique(("sidebar-section", kit.window, kit.place, list_id))
+}
+
+/// Height of a collapsible section header in the sidebar.
+const SIDEBAR_HEADER_HEIGHT: f32 = 24.0;
+
+/// A collapsible title over a group in the sidebar, matching the Files
+/// section header: 12 px medium in the muted foreground after a caret.
+/// Returns whether the section is expanded.
+fn sidebar_label(ui: &mut Ui, id: Id, text: &str) -> bool {
+    let mut open = ui
+        .ctx()
+        .data(|data| data.get_temp::<bool>(id))
+        .unwrap_or(true);
     let palette = Palette::of(ui.ctx());
-    ui.horizontal(|ui| {
-        ui.set_height(crate::tree::ROW_HEIGHT);
-        ui.spacing_mut().item_spacing.x = SPACE_4;
-        ui.add_space(crate::theme::spacing(ui.ctx()).inset_row);
-        let color = palette.foreground.gamma_multiply(0.7);
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
-        crate::icons::paint(ui.painter(), crate::icons::CARET_DOWN, rect, color, false);
-        ui.label(
-            RichText::new(text)
-                .font(crate::theme::font(
-                    ui.ctx(),
-                    crate::theme::SUPPORTING_SIZE,
-                    crate::theme::Weight::Medium,
-                ))
-                .color(color),
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(width, SIDEBAR_HEADER_HEIGHT),
+        egui::Sense::click(),
+    );
+    if response.clicked() {
+        open = !open;
+        ui.ctx().data_mut(|data| data.insert_temp(id, open));
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, text));
+    ui.ctx()
+        .accesskit_node_builder(response.id, |node| node.set_expanded(open));
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let corner = crate::theme::control_sm_radius();
+        if response.is_pointer_button_down_on() {
+            painter.rect_filled(
+                rect,
+                corner,
+                crate::common::mix(palette.sidebar_accent, palette.foreground, 0.05),
+            );
+        } else if response.hovered() {
+            painter.rect_filled(rect, corner, palette.sidebar_accent);
+        }
+        if response.has_focus() {
+            crate::common::focus_ring(painter, rect, corner, &palette);
+        }
+        let caret = if open {
+            crate::icons::CARET_DOWN
+        } else {
+            crate::icons::CARET_RIGHT
+        };
+        let color = palette.muted_foreground;
+        let inset = crate::theme::spacing(ui.ctx()).inset_row;
+        let caret_rect = egui::Rect::from_min_size(
+            egui::pos2(rect.left() + inset, rect.center().y - ICON_XS / 2.0),
+            egui::vec2(ICON_XS, ICON_XS),
         );
-    });
-    ui.add_space(-ui.spacing().item_spacing.y);
+        crate::icons::paint(painter, caret, caret_rect, color, false);
+        painter.text(
+            egui::pos2(caret_rect.right() + SPACE_4, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            text,
+            crate::theme::font(
+                ui.ctx(),
+                crate::theme::SUPPORTING_SIZE,
+                crate::theme::Weight::Medium,
+            ),
+            color,
+        );
+    }
+    open
 }
 
 /// Where a plugin's view shows.
@@ -147,8 +188,6 @@ enum Place<'a> {
     Sidebar(&'a str),
     /// The properties panel of the object open in this tab.
     Panel(TabId),
-    /// The Inbox section of a plugin: (plugin ID, section ID).
-    Section(&'a str, &'a str),
     /// A plugin's page in Settings, by its section ID.
     Settings(&'a str),
 }
@@ -224,7 +263,6 @@ impl Kit<'_> {
             // App-core refuses these views when they hold a virtual list.
             Place::Sidebar(_) => "in the sidebar",
             Place::Panel(_) => "in a properties panel",
-            Place::Section(..) => "in an Inbox section",
             Place::Settings(_) => "on a page in Settings",
         };
         Err(format!("The virtual list {list} can't show {elsewhere}."))
@@ -238,10 +276,6 @@ impl Place<'_> {
             Self::Page(page) => PluginPlace::Page(page.to_owned()),
             Self::Sidebar(page) => PluginPlace::Sidebar(page.to_owned()),
             Self::Panel(tab) => PluginPlace::Panel(tab),
-            Self::Section(plugin, section) => PluginPlace::Inbox {
-                plugin: plugin.to_owned(),
-                section: section.to_owned(),
-            },
             Self::Settings(section) => PluginPlace::Settings(section.to_owned()),
         }
     }
@@ -289,10 +323,24 @@ pub(crate) fn has_page_heading(frame: &PluginFrame, page_id: &str) -> bool {
         .is_some_and(|view| view.root().children.first().is_some_and(titles))
 }
 
+/// Whether the plugin page `page_id` lays out a full-height split view that
+/// fills the tab and manages scrolling inside its own panes.
+pub(crate) fn fills_viewport(frame: &PluginFrame, page_id: &str) -> bool {
+    frame
+        .page(page_id)
+        .and_then(|view| view.as_ref().ok())
+        .is_some_and(|view| {
+            view.root()
+                .children
+                .iter()
+                .any(|node| matches!(node.kind, ViewKind::Split { .. }))
+        })
+}
+
 /// The plugin page `page_id`.
 pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str) {
     let Some(view) = pass.frame.page(page_id) else {
-        muted(ui, "Its plugin isn't running.");
+        muted(ui, "This plugin is off. Enable it in Settings > Plugins.");
         return;
     };
     show_view(ui, app, pass.window, Place::Page(page_id), view);
@@ -305,23 +353,11 @@ pub(crate) fn show_panel(ui: &mut Ui, app: &mut App, window: Id, tab: TabId, vie
     show_view(ui, app, window, Place::Panel(tab), view);
 }
 
-/// A plugin's section in the Inbox, in the window whose ID salt is
-/// `window`. Events go back to the plugin by node ID.
-pub(crate) fn show_section(
-    ui: &mut Ui,
-    app: &mut App,
-    window: Id,
-    (plugin, section): (&str, &str),
-    view: &PluginView,
-) {
-    show_view(ui, app, window, Place::Section(plugin, section), view);
-}
-
 /// A plugin's page in Settings, by its section ID. Events go back to the
 /// plugin by node ID.
 pub(crate) fn show_settings(ui: &mut Ui, app: &mut App, pass: Pass, section_id: &str) {
     let Some(view) = pass.frame.settings(section_id) else {
-        muted(ui, "Its plugin isn't running.");
+        muted(ui, "This plugin is off. Enable it in Settings > Plugins.");
         return;
     };
     show_view(ui, app, pass.window, Place::Settings(section_id), view);
@@ -400,14 +436,12 @@ fn problem(ui: &mut Ui, reason: &str) {
         .accessibility_role(Role::Alert)
         .accessibility_label(reason);
     ui.bounded_scope(builder, |ui| {
-        Frame::new()
-            .stroke(Stroke::new(1.0, palette.border))
-            .corner_radius(radius(1.0))
+        card_frame(ui.ctx())
             .inner_margin(margin(SPACE_12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(
-                    RichText::new("Noura can't show this")
+                    RichText::new("Noura can\u{2019}t show this")
                         .strong()
                         .color(palette.destructive),
                 );
@@ -422,11 +456,8 @@ fn boxed(ui: &mut Ui, role: Role, label: Option<&str>, add: impl FnOnce(&mut Ui)
     if let Some(label) = label {
         builder = builder.accessibility_label(label);
     }
-    let palette = Palette::of(ui.ctx());
     ui.bounded_scope(builder, |ui| {
-        Frame::new()
-            .stroke(Stroke::new(1.0, palette.border))
-            .corner_radius(radius(1.0))
+        card_frame(ui.ctx())
             .inner_margin(margin(SPACE_12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -451,8 +482,11 @@ fn inline(node: &ViewNode) -> bool {
 /// cleanly on its own line with its label).
 fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
     let settings = matches!(kit.place, Place::Settings(_));
+    let sidebar = matches!(kit.place, Place::Sidebar(_));
     if settings {
         ui.spacing_mut().item_spacing.y = SPACE_16;
+    } else if sidebar {
+        ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
     }
     let mut index = 0;
     while index < nodes.len() {
@@ -473,7 +507,6 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
             });
             index += run;
         } else {
-            let sidebar = matches!(kit.place, Place::Sidebar(_));
             // In the sidebar, text over a list titles it, and a list that
             // no text titles shows its own label as its title, as the
             // legacy sidebar's Views and Folders did.
@@ -483,20 +516,45 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
             );
             match &nodes[index].kind {
                 ViewKind::Text(text) if sidebar && list_next => {
-                    sidebar_label(ui, text);
+                    if index > 0 {
+                        ui.add_space(SPACE_12);
+                    }
+                    let list = &nodes[index + 1];
+                    let id = sidebar_section_id(kit, &list.id);
+                    let open = ui
+                        .push_id(("sidebar-section", &list.id), |ui| {
+                            sidebar_label(ui, id, text)
+                        })
+                        .inner;
+                    if open {
+                        self::node(ui, list, kit);
+                    }
+                    index += 2;
+                    continue;
                 }
                 ViewKind::List { label, .. } => {
-                    let titled = index > 0 && matches!(nodes[index - 1].kind, ViewKind::Text(_));
                     // A list of one item that bears the list's name, such
                     // as Home, names itself.
                     let named_by_item = matches!(
                         nodes[index].children.as_slice(),
                         [only] if matches!(&only.kind, ViewKind::Item { label: item, .. } if item == label)
                     );
-                    if sidebar && !titled && !named_by_item {
-                        sidebar_label(ui, label);
+                    let open = if sidebar && !named_by_item {
+                        if index > 0 {
+                            ui.add_space(SPACE_12);
+                        }
+                        let list = &nodes[index];
+                        let id = sidebar_section_id(kit, &list.id);
+                        ui.push_id(("sidebar-section", &list.id), |ui| {
+                            sidebar_label(ui, id, label)
+                        })
+                        .inner
+                    } else {
+                        true
+                    };
+                    if open {
+                        self::node(ui, &nodes[index], kit);
                     }
-                    self::node(ui, &nodes[index], kit);
                 }
                 // A section stands apart from what comes before it.
                 ViewKind::Section { .. } if index > 0 => {
@@ -693,10 +751,10 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             crate::browser_pane::part(ui, kit.app, run);
         }
         ViewKind::Host(app_core::HostKind::RunLocation(run)) => {
-            crate::location::run_chip(ui, kit.app, run);
+            kit.popup_open |= crate::location::run_chip(ui, kit.app, run);
         }
         ViewKind::Host(app_core::HostKind::ComposerLocation) => {
-            crate::location::composer_chip(ui, kit.app, &node.id);
+            kit.popup_open |= crate::location::composer_chip(ui, kit.app, &node.id);
         }
         ViewKind::Popover { .. }
         | ViewKind::Item { .. }

@@ -114,13 +114,13 @@
 	--color-card: var(--card);
 	--color-foreground: var(--foreground);
 	--color-background: var(--background);
-	--radius-sm: calc(var(--radius) * 0.6);
-	--radius-md: calc(var(--radius) * 0.8);
-	--radius-lg: var(--radius);
-	--radius-xl: calc(var(--radius) * 1.4);
-	--radius-2xl: calc(var(--radius) * 1.8);
-	--radius-3xl: calc(var(--radius) * 2.2);
-	--radius-4xl: calc(var(--radius) * 2.6);
+	--radius-sm: 0.5rem;
+	--radius-md: 0.625rem;
+	--radius-lg: 0.75rem;
+	--radius-xl: 1rem;
+	--radius-2xl: 1.25rem;
+	--radius-3xl: 1.5rem;
+	--radius-4xl: 2rem;
 }
 
 @layer base {
@@ -196,6 +196,334 @@
 		background-clip: text;
 		-webkit-background-clip: text;
 		color: transparent;
+	}
+
+	/* Documentation prose and syntax highlighting */
+	.docs-prose {
+		max-width: 740px;
+		color: var(--foreground);
+		font-size: 1rem;
+		line-height: 1.7;
+	}
+	.docs-prose > :first-child {
+		margin-top: 0;
+	}
+	.docs-prose > :last-child {
+		margin-bottom: 0;
+	}
+	.docs-prose h2 {
+		position: relative;
+		margin: 2.35rem 0 0.85rem;
+		padding-top: 0.25rem;
+		font-size: 1.5rem;
+		line-height: 1.25;
+		font-weight: 700;
+		letter-spacing: -0.025em;
+		scroll-margin-top: 84px;
+	}
+	.docs-prose h3 {
+		position: relative;
+		margin: 1.75rem 0 0.65rem;
+		font-size: 1.25rem;
+		line-height: 1.32;
+		font-weight: 650;
+		letter-spacing: -0.015em;
+		scroll-margin-top: 84px;
+	}
+	.docs-prose h4 {
+		margin: 1.4rem 0 0.5rem;
+		font-size: 1rem;
+		line-height: 1.4;
+		font-weight: 650;
+	}
+	.docs-prose .docs-heading-anchor {
+		margin-left: 0.45rem;
+		color: var(--muted-foreground);
+		font-weight: 500;
+		text-decoration: none;
+		opacity: 0;
+		transition:
+			opacity 140ms ease,
+			color 140ms ease;
+	}
+	.docs-prose h2:hover .docs-heading-anchor,
+	.docs-prose h3:hover .docs-heading-anchor,
+	.docs-prose .docs-heading-anchor:focus-visible {
+		opacity: 1;
+	}
+	.docs-prose .docs-heading-anchor:hover {
+		color: var(--brand);
+	}
+	.docs-prose p {
+		margin: 0 0 1.05rem;
+	}
+	.docs-prose a:not(.docs-heading-anchor) {
+		color: var(--brand);
+		font-weight: 550;
+		text-decoration: underline;
+		text-decoration-color: color-mix(in srgb, var(--brand) 38%, transparent);
+		text-underline-offset: 3px;
+		transition: text-decoration-color 140ms ease;
+	}
+	.docs-prose a:not(.docs-heading-anchor):hover {
+		text-decoration-color: var(--brand);
+	}
+	.docs-prose ul,
+	.docs-prose ol {
+		margin: 0 0 1.1rem;
+		padding-left: 1.45rem;
+	}
+	.docs-prose ul {
+		list-style-type: disc;
+	}
+	.docs-prose ol {
+		list-style-type: decimal;
+	}
+	.docs-prose li {
+		margin: 0.35rem 0;
+		padding-left: 0.15rem;
+	}
+	.docs-prose li > ul,
+	.docs-prose li > ol {
+		margin: 0.35rem 0 0.25rem;
+	}
+	.docs-prose strong {
+		font-weight: 650;
+		color: var(--foreground);
+	}
+	.docs-prose hr {
+		margin: 2rem 0;
+		border: 0;
+		border-top: 1px solid var(--border);
+	}
+	.docs-prose blockquote {
+		margin: 1.25rem 0;
+		padding: 0.15rem 0 0.15rem 1rem;
+		border-left: 2px solid var(--border);
+		color: var(--muted-foreground);
+	}
+	.docs-prose blockquote p:last-child {
+		margin-bottom: 0;
+	}
+	.docs-prose :not(pre) > code {
+		padding: 0.14rem 0.38rem;
+		border: 1px solid var(--border);
+		border-radius: 5px;
+		background: var(--muted);
+		color: var(--foreground);
+		font-family:
+			ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
+			monospace;
+		font-size: 0.875em;
+		font-weight: 500;
+	}
+	.docs-prose kbd {
+		display: inline-flex;
+		align-items: center;
+		padding: 0.1rem 0.42rem;
+		border: 1px solid var(--border);
+		border-bottom-width: 2px;
+		border-radius: 5px;
+		background: var(--card);
+		color: var(--foreground);
+		font-family: 'Manrope Variable', sans-serif;
+		font-size: 0.75rem;
+		font-weight: 600;
+		line-height: 1.35;
+		vertical-align: 0.04em;
+	}
+	.docs-prose img {
+		max-width: 100%;
+		height: auto;
+		margin: 1.25rem 0;
+		border: 1px solid var(--border);
+		border-radius: 1rem;
+	}
+
+	/* Code blocks */
+	.docs-prose .docs-code-block {
+		margin: 1.25rem 0;
+		overflow: hidden;
+		border: 1px solid var(--border);
+		border-radius: 1rem;
+		background: var(--card);
+	}
+	.docs-prose .docs-code-header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		padding: 0.45rem 0.75rem 0.45rem 0.9rem;
+		border-bottom: 1px solid var(--border);
+		background: color-mix(in srgb, var(--muted) 70%, var(--card));
+	}
+	.docs-prose .docs-code-lang {
+		color: var(--muted-foreground);
+		font-family:
+			ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+		font-size: 0.75rem;
+		font-weight: 600;
+		letter-spacing: 0.02em;
+	}
+	.docs-prose .docs-copy-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		padding: 0.3rem 0.65rem;
+		border: 1px solid transparent;
+		border-radius: 9999px;
+		background: transparent;
+		color: var(--muted-foreground);
+		font-size: 0.75rem;
+		font-weight: 550;
+		line-height: 1;
+		cursor: pointer;
+		transition:
+			background-color 140ms ease,
+			border-color 140ms ease,
+			color 140ms ease;
+	}
+	.docs-prose .docs-copy-btn:hover {
+		border-color: var(--border);
+		background: var(--background);
+		color: var(--foreground);
+	}
+	.docs-prose .docs-copy-icon {
+		display: inline-flex;
+		align-items: center;
+	}
+	.docs-prose .docs-copy-icon-done {
+		display: none;
+	}
+	.docs-prose .docs-copy-btn[data-copied='true'] {
+		color: var(--brand);
+	}
+	.docs-prose .docs-copy-btn[data-copied='true'] .docs-copy-icon-default {
+		display: none;
+	}
+	.docs-prose .docs-copy-btn[data-copied='true'] .docs-copy-icon-done {
+		display: inline-flex;
+	}
+	.docs-prose .docs-code-body {
+		overflow-x: auto;
+	}
+	.docs-prose .docs-code-body pre {
+		margin: 0;
+		padding: 0.95rem 1rem;
+		background: transparent !important;
+		font-family:
+			ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
+			monospace;
+		font-size: 0.875rem;
+		line-height: 1.62;
+	}
+	.docs-prose .docs-code-body pre code {
+		display: block;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		font-size: inherit;
+	}
+	.docs-prose .shiki,
+	.docs-prose .shiki span {
+		color: var(--shiki-light);
+		background-color: transparent;
+	}
+	.dark .docs-prose .shiki,
+	.dark .docs-prose .shiki span {
+		color: var(--shiki-dark);
+	}
+
+	/* Tables */
+	.docs-prose .docs-table-wrap {
+		margin: 1.35rem 0;
+		overflow-x: auto;
+		border: 1px solid var(--border);
+		border-radius: 1rem;
+	}
+	.docs-prose table {
+		width: 100%;
+		margin: 0;
+		border-collapse: collapse;
+		font-size: 0.875rem;
+		line-height: 1.5;
+	}
+	.docs-prose th {
+		padding: 0.65rem 0.85rem;
+		border-bottom: 1px solid var(--border);
+		background: var(--card);
+		color: var(--foreground);
+		font-weight: 650;
+		text-align: left;
+		white-space: nowrap;
+	}
+	.docs-prose td {
+		padding: 0.65rem 0.85rem;
+		border-bottom: 1px solid var(--border);
+		vertical-align: top;
+	}
+	.docs-prose td code {
+		overflow-wrap: break-word;
+	}
+	.docs-prose tbody tr:last-child td {
+		border-bottom: 0;
+	}
+
+	/* GitHub-style callouts */
+	.docs-prose .docs-callout {
+		--callout-accent: var(--brand);
+		margin: 1.35rem 0;
+		padding: 0.9rem 1rem;
+		border: 1px solid
+			color-mix(in srgb, var(--callout-accent) 28%, var(--border));
+		border-radius: 1rem;
+		background: color-mix(in srgb, var(--callout-accent) 6%, var(--background));
+		font-size: 0.875rem;
+		line-height: 1.6;
+	}
+	.docs-prose .docs-callout-note {
+		--callout-accent: var(--brand);
+	}
+	.docs-prose .docs-callout-tip {
+		--callout-accent: #1e8a5e;
+	}
+	.docs-prose .docs-callout-important {
+		--callout-accent: #7c3aed;
+	}
+	.docs-prose .docs-callout-warning {
+		--callout-accent: #b7791f;
+	}
+	.docs-prose .docs-callout-caution {
+		--callout-accent: var(--destructive);
+	}
+	.dark .docs-prose .docs-callout-tip {
+		--callout-accent: #4cc38a;
+	}
+	.dark .docs-prose .docs-callout-important {
+		--callout-accent: #c099ff;
+	}
+	.dark .docs-prose .docs-callout-warning {
+		--callout-accent: #e5b34f;
+	}
+	.docs-prose .docs-callout-title {
+		display: flex;
+		align-items: center;
+		gap: 0.45rem;
+		margin-bottom: 0.35rem;
+		color: var(--callout-accent);
+		font-size: 0.875rem;
+		font-weight: 700;
+		letter-spacing: 0.01em;
+	}
+	.docs-prose .docs-callout-icon {
+		display: inline-flex;
+		align-items: center;
+	}
+	.docs-prose .docs-callout-body > :first-child {
+		margin-top: 0;
+	}
+	.docs-prose .docs-callout-body > :last-child {
+		margin-bottom: 0;
 	}
 }
 

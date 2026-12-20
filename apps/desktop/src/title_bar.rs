@@ -12,6 +12,8 @@
 //! the row asks for a move with `ViewportCommand::StartDrag`, as on
 //! Windows and Linux.
 
+#[cfg(any(target_os = "windows", test))]
+use eframe::egui::Color32;
 use eframe::egui::{Context, ViewportId};
 use winit::raw_window_handle::HasWindowHandle;
 
@@ -26,14 +28,89 @@ pub fn claim_mouse_downs(window: &impl HasWindowHandle) {
 #[cfg(not(target_os = "macos"))]
 pub fn claim_mouse_downs(_window: &impl HasWindowHandle) {}
 
+/// Match each window's native AppKit appearance to Noura's active theme
+/// preference on macOS. In System mode, clears the override so AppKit and
+/// winit continue following system appearance changes.
+#[cfg(target_os = "macos")]
+pub fn sync_appearance(ctx: &Context) {
+    let preference = ctx.options(|options| options.theme_preference);
+    mac::sync_appearance(preference);
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn sync_appearance(_ctx: &Context) {}
+
+/// Show the native window menu for a secondary window when requested.
+/// On macOS winit has no native title-bar window menu; on Linux deferred
+/// viewports do not expose a winit window handle to eframe.
+#[cfg(target_os = "windows")]
+pub fn show_secondary_window_menu() {
+    use windows_sys::Win32::{
+        Foundation::POINT,
+        System::Threading::GetCurrentThreadId,
+        UI::WindowsAndMessaging::{
+            GetCursorPos, GetForegroundWindow, GetSystemMenu, GetWindowThreadProcessId,
+            PostMessageW, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenu,
+            WM_SYSCOMMAND,
+        },
+    };
+
+    // SAFETY: `GetForegroundWindow` and `GetCurrentThreadId` take no pointers
+    // and only query window ownership for the current thread.
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null()
+            || GetWindowThreadProcessId(hwnd, std::ptr::null_mut()) != GetCurrentThreadId()
+        {
+            return;
+        }
+        let mut cursor = POINT { x: 0, y: 0 };
+        if GetCursorPos(&raw mut cursor) == 0 {
+            return;
+        }
+        let menu = GetSystemMenu(hwnd, 0);
+        if menu.is_null() {
+            return;
+        }
+        let command = TrackPopupMenu(
+            menu,
+            TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN,
+            cursor.x,
+            cursor.y,
+            0,
+            hwnd,
+            std::ptr::null(),
+        );
+        if command != 0 {
+            PostMessageW(hwnd, WM_SYSCOMMAND, command as usize, 0);
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn show_secondary_window_menu() {}
+
+/// Composite a translucent `top` color over an opaque `base` color for APIs
+/// like Win32 `COLORREF` that expect RGB channels without alpha.
+#[cfg(any(target_os = "windows", test))]
+fn composite_rgb(base: Color32, top: Color32) -> Color32 {
+    let [br, bg, bb, _] = base.to_srgba_unmultiplied();
+    let [tr, tg, tb, ta] = top.to_srgba_unmultiplied();
+    let alpha = f32::from(ta) / 255.0;
+    let channel =
+        |b: u8, t: u8| (f32::from(b) * (1.0 - alpha) + f32::from(t) * alpha).round() as u8;
+    Color32::from_rgb(channel(br, tr), channel(bg, tg), channel(bb, tb))
+}
+
 /// Tint the title bar Windows draws above Noura's title bar row with the
-/// row's own color, and its title with Noura's text color, in the
-/// appearance `theme`, so the two read as one band. Windows 10 ignores
-/// the colors and keeps its own.
+/// row's own color, its border color, immersive dark mode, and its text color,
+/// in the appearance `theme`, so the two read as one band. Windows 10 ignores
+/// the newer colors and keeps its own.
 #[cfg(target_os = "windows")]
 pub fn tint_caption(hwnd: isize, theme: eframe::egui::Theme) {
     use windows_sys::Win32::Graphics::Dwm::{
-        DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute,
+        DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
+        DwmSetWindowAttribute,
     };
 
     let palette = match theme {
@@ -41,14 +118,17 @@ pub fn tint_caption(hwnd: isize, theme: eframe::egui::Theme) {
         eframe::egui::Theme::Light => app_ui::theme::Palette::light(),
     };
     // A COLORREF holds red in its low byte.
-    let colorref = |color: eframe::egui::Color32| {
+    let colorref = |color: Color32| {
         u32::from(color.r()) | (u32::from(color.g()) << 8) | (u32::from(color.b()) << 16)
     };
-    for (attribute, color) in [
-        (DWMWA_CAPTION_COLOR, palette.sidebar),
-        (DWMWA_TEXT_COLOR, palette.foreground),
+    let dark = u32::from(theme == eframe::egui::Theme::Dark);
+    let border = composite_rgb(palette.sidebar, palette.sidebar_border);
+    for (attribute, value) in [
+        (DWMWA_USE_IMMERSIVE_DARK_MODE, dark),
+        (DWMWA_CAPTION_COLOR, colorref(palette.sidebar)),
+        (DWMWA_TEXT_COLOR, colorref(palette.foreground)),
+        (DWMWA_BORDER_COLOR, colorref(border)),
     ] {
-        let value = colorref(color);
         // SAFETY: the handle is one of this thread's live windows, and
         // the attribute reads the four bytes of `value` during the call.
         let result = unsafe {
@@ -60,7 +140,11 @@ pub fn tint_caption(hwnd: isize, theme: eframe::egui::Theme) {
             )
         };
         if result < 0 {
-            tracing::debug!(result, "Windows kept its own title bar color");
+            tracing::debug!(
+                result,
+                attribute,
+                "Windows kept its own title bar attribute"
+            );
         }
     }
 }
@@ -86,13 +170,15 @@ pub fn double_click(ctx: &Context, viewport: ViewportId) {
 mod mac {
     use std::{
         ffi::CString,
-        sync::atomic::{AtomicBool, Ordering},
+        sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering},
     };
 
+    use eframe::egui::ThemePreference;
     use objc2::{
         ClassType, MainThreadMarker,
         encode::Encode,
         ffi, msg_send,
+        rc::Retained,
         runtime::{AnyClass, AnyObject, Bool, Imp, NSObjectProtocol, Sel},
         sel,
     };
@@ -102,6 +188,59 @@ mod mac {
 
     /// Whether winit's view class has the answer, or refused it.
     static DONE: AtomicBool = AtomicBool::new(false);
+
+    /// Last theme preference pushed to `NSWindow.appearance`, and how many
+    /// windows AppKit reported then, so steady-state frames skip AppKit calls.
+    static LAST_PREFERENCE: AtomicU8 = AtomicU8::new(0);
+    static LAST_WINDOW_COUNT: AtomicUsize = AtomicUsize::new(0);
+
+    pub fn sync_appearance(preference: ThemePreference) {
+        let Some(main_thread) = MainThreadMarker::new() else {
+            return;
+        };
+        let encoded = match preference {
+            ThemePreference::System => 1,
+            ThemePreference::Light => 2,
+            ThemePreference::Dark => 3,
+        };
+        let windows = NSApplication::sharedApplication(main_thread).windows();
+        let count = windows.len();
+        if LAST_PREFERENCE.load(Ordering::Relaxed) == encoded
+            && LAST_WINDOW_COUNT.load(Ordering::Relaxed) == count
+        {
+            return;
+        }
+        let appearance: Option<Retained<AnyObject>> = match preference {
+            ThemePreference::System => None,
+            ThemePreference::Light | ThemePreference::Dark => {
+                let name = match preference {
+                    ThemePreference::Dark => ns_string!("NSAppearanceNameDarkAqua"),
+                    ThemePreference::Light => ns_string!("NSAppearanceNameAqua"),
+                    ThemePreference::System => unreachable!(),
+                };
+                let Some(cls) = AnyClass::get(c"NSAppearance") else {
+                    return;
+                };
+                // SAFETY: `+[NSAppearance appearanceNamed:]` takes an `NSString *`
+                // and returns an autoreleased `NSAppearance *` or nil.
+                unsafe { msg_send![cls, appearanceNamed: name] }
+            }
+        };
+        let appearance_ptr: *const AnyObject = appearance
+            .as_deref()
+            .map_or(std::ptr::null(), std::ptr::from_ref);
+        for window in windows {
+            if !crate::window_buttons::is_noura_window(&window) {
+                continue;
+            }
+            // SAFETY: `-[NSWindow setAppearance:]` accepts a nullable `NSAppearance *`.
+            unsafe {
+                let _: () = msg_send![&*window, setAppearance: appearance_ptr];
+            }
+        }
+        LAST_PREFERENCE.store(encoded, Ordering::Relaxed);
+        LAST_WINDOW_COUNT.store(count, Ordering::Relaxed);
+    }
 
     /// `-[NSView mouseDownCanMoveWindow]` for winit's view: no, Noura
     /// handles every mouse down.
@@ -267,5 +406,22 @@ mod mac {
             // A value macOS adds later does nothing.
             assert_eq!(action(Some("Tile"), false), Action::Nothing);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::composite_rgb;
+    use eframe::egui::Color32;
+
+    #[test]
+    fn composite_rgb_blends_translucent_border_over_sidebar() {
+        let base = Color32::from_rgb(0x10, 0x10, 0x13);
+        let border = Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 18);
+        let out = composite_rgb(base, border);
+        assert_eq!(out.a(), 255);
+        assert!(out.r() > base.r() && out.r() < 0x30);
+        assert!(out.g() > base.g() && out.g() < 0x30);
+        assert!(out.b() > base.b() && out.b() < 0x35);
     }
 }

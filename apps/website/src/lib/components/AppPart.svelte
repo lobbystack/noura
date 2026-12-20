@@ -23,28 +23,28 @@
 	export const parts = {
 		'ai-chat': {
 			width: 1494,
-			height: 560,
+			height: 656,
 			alt: 'An AI chat in Noura: a request to turn the open questions in the Website relaunch note into tasks, the answer, a finished “create from Tasks” step, and the reply “Added Decide on the shop redirects to Spring launch, due Monday”',
 		},
 		plugins: {
-			width: 1416,
-			height: 1048,
+			width: 1414,
+			height: 990,
 			alt: 'Plugin settings in Noura: AI, Calendar, Projects and Tasks turned on, Dictation and Transcription turned off',
-			compact: { file: 'plugins-compact', width: 680, height: 904 },
+			compact: { file: 'plugins-compact', width: 676, height: 872 },
 		},
 		'task-rows': {
 			width: 878,
-			height: 450,
+			height: 448,
 			alt: 'Three upcoming tasks with their due dates and one completed task',
 		},
 		'file-tree': {
-			width: 444,
+			width: 430,
 			height: 948,
 			alt: 'The sidebar’s list of folders and notes, with the Website relaunch note selected',
 		},
 		mcp: {
 			width: 1416,
-			height: 794,
+			height: 710,
 			alt: 'The MCP configuration in Noura’s settings, with a Copy button and a warning to connect only assistants you trust',
 		},
 		palette: {
@@ -53,7 +53,7 @@
 			alt: 'Search for “journal”, listing four matching files, then a task and a note that mention it, such as the line “Move the journal off the old CMS without breaking a single link”',
 		},
 		'calendar-day': {
-			width: 1142,
+			width: 1170,
 			height: 866,
 			alt: 'Monday in the calendar’s day view, with a task due that day and three events',
 		},

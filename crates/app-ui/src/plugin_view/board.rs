@@ -11,8 +11,7 @@
 
 use app_core::{PluginColor, PluginEvent, PluginMove, Target, ViewKind, ViewNode};
 use egui::{
-    Align2, Color32, Pos2, Rect, Response, ScrollArea, Sense, Shadow, Stroke, Ui, UiBuilder,
-    WidgetInfo,
+    Align2, Pos2, Rect, Response, ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo,
     accesskit::{Action, HasPopup, Role},
     pos2, vec2,
 };
@@ -21,15 +20,18 @@ use super::{
     Kit, drag, menu,
     rows::{ListKey, key_filter, take_keys, text},
 };
-use crate::common::NodeBounds;
-use crate::theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, pill, plugin_color, radius};
+use crate::common::{NodeBounds, mix};
+use crate::theme::{
+    BODY_SIZE, HAIRLINE, Palette, SUPPORTING_SIZE, Weight, control_radius, font, modal_radius,
+    pill, plugin_color, surface_shadow,
+};
 use crate::theme::{SPACE_8, SPACE_16};
 
 /// A column's width and the space between columns.
 const COLUMN_WIDTH: f32 = 264.0;
 const COLUMN_GAP: f32 = SPACE_16;
 /// The height of a column's header.
-const HEADER_HEIGHT: f32 = 42.0;
+const HEADER_HEIGHT: f32 = 40.0;
 /// The space inside a column around its cards, and between cards.
 const PADDING: f32 = SPACE_8;
 const CARD_GAP: f32 = SPACE_8;
@@ -287,6 +289,9 @@ fn draw(ui: &mut Ui, board: &ViewNode, kit: &mut Kit) {
     ui.allocate_rect(whole, Sense::hover());
     let palette = Palette::of(ui.ctx());
     let dragging = drag::dragging(ui, board_id);
+    let drop_target = dragging
+        .as_ref()
+        .and_then(|dragged| drop_target(&columns, &layout, dragged, drag::pointer(ui)));
     let selected_place = state
         .selected
         .as_deref()
@@ -300,7 +305,8 @@ fn draw(ui: &mut Ui, board: &ViewNode, kit: &mut Kit) {
     let mut menu_closed = false;
     for (column_index, column) in columns.iter().enumerate() {
         let (rect, body) = layout.columns[column_index];
-        paint_column(ui, rect, body, column, &palette);
+        let is_target = drop_target.is_some_and(|(to, _)| to == column_index);
+        paint_column(ui, rect, body, column, is_target, &palette);
         let builder = UiBuilder::new()
             .id_salt(("column", column.id))
             .max_rect(rect)
@@ -400,7 +406,7 @@ fn draw(ui: &mut Ui, board: &ViewNode, kit: &mut Kit) {
         kit.events.push(PluginEvent::Chosen(item));
     }
     if let Some(dragged) = dragging {
-        drop_on_board(ui, kit, board, &columns, &layout, &dragged);
+        drop_on_board(ui, kit, board, &columns, &layout, &dragged, drop_target);
     }
 
     // Pointer and focus changes, then what the keys asked for.
@@ -445,30 +451,19 @@ fn draw(ui: &mut Ui, board: &ViewNode, kit: &mut Kit) {
     ui.data_mut(|data| data.insert_temp(board_id, state));
 }
 
-/// While a card of `board` is dragged, the line where it would land, and
-/// on release the move event, unless it would land where it is.
-fn drop_on_board(
-    ui: &mut Ui,
-    kit: &mut Kit,
-    board: &ViewNode,
+/// Compute the column and card index where `dragged` would land at `pointer`.
+fn drop_target(
     columns: &[Column],
     layout: &Layout,
     dragged: &drag::Dragged,
-) {
-    drag::follow_pointer(ui, &dragged.label);
-    let Some(from) = find(columns, &dragged.item) else {
-        return;
-    };
-    let Some(pointer) = drag::pointer(ui) else {
-        return;
-    };
-    let Some(to) = layout
+    pointer: Option<Pos2>,
+) -> Option<(usize, usize)> {
+    let from = find(columns, &dragged.item)?;
+    let pointer = pointer?;
+    let to = layout
         .columns
         .iter()
-        .position(|(rect, _)| rect.contains(pointer))
-    else {
-        return;
-    };
+        .position(|(rect, _)| rect.contains(pointer))?;
     // The cards the dragged card would land among, and how many of them
     // sit above the pointer.
     let others: Vec<Rect> = layout.cards[to]
@@ -481,9 +476,33 @@ fn drop_on_board(
         .iter()
         .take_while(|rect| rect.center().y < pointer.y)
         .count();
-    if (to, position) == from {
+    ((to, position) != from).then_some((to, position))
+}
+
+/// While a card of `board` is dragged, draw the line where it would land, and
+/// emit one move event on release unless it would land where it started.
+fn drop_on_board(
+    ui: &mut Ui,
+    kit: &mut Kit,
+    board: &ViewNode,
+    columns: &[Column],
+    layout: &Layout,
+    dragged: &drag::Dragged,
+    target: Option<(usize, usize)>,
+) {
+    drag::follow_pointer(ui, dragged);
+    let Some(from) = find(columns, &dragged.item) else {
         return;
-    }
+    };
+    let Some((to, position)) = target else {
+        return;
+    };
+    let others: Vec<Rect> = layout.cards[to]
+        .iter()
+        .enumerate()
+        .filter(|&(index, _)| (to, index) != from)
+        .map(|(_, rect)| *rect)
+        .collect();
     let body = layout.columns[to].1;
     let y = match (
         position.checked_sub(1).map(|above| others[above]),
@@ -517,20 +536,35 @@ fn drop_on_board(
     }
 }
 
-/// A column's rounded surface, its optional status dot, label and count pill.
-fn paint_column(ui: &Ui, rect: Rect, _body: Rect, column: &Column, palette: &Palette) {
+/// A recessed column container with its optional status dot, label and count pill.
+fn paint_column(
+    ui: &Ui,
+    rect: Rect,
+    _body: Rect,
+    column: &Column,
+    target: bool,
+    palette: &Palette,
+) {
     if !ui.is_rect_visible(rect) {
         return;
     }
     let painter = ui.painter();
-    let corner = radius(1.2);
+    let corner = modal_radius();
+    let stroke_color = if target {
+        palette.brand.gamma_multiply(0.5)
+    } else {
+        palette.border
+    };
     painter.rect(
         rect,
         corner,
-        palette.sidebar,
-        Stroke::new(1.0, palette.border.gamma_multiply(0.75)),
+        palette.muted,
+        Stroke::new(HAIRLINE, stroke_color),
         egui::StrokeKind::Inside,
     );
+    if target {
+        painter.rect_filled(rect, corner, palette.brand_soft);
+    }
     let count = text(
         ui,
         &column.cards.len().to_string(),
@@ -543,11 +577,11 @@ fn paint_column(ui: &Ui, rect: Rect, _body: Rect, column: &Column, palette: &Pal
         pos2(rect.right() - 12.0 - pill_w / 2.0, header_mid),
         vec2(pill_w, 20.0),
     );
-    painter.rect_filled(pill_rect, pill(), palette.background);
+    painter.rect_filled(pill_rect, pill(), palette.muted);
     painter.rect_stroke(
         pill_rect,
         pill(),
-        Stroke::new(1.0, palette.border.gamma_multiply(0.7)),
+        Stroke::new(HAIRLINE, palette.border),
         egui::StrokeKind::Inside,
     );
     let at = Align2::CENTER_CENTER.anchor_size(pill_rect.center(), count.size());
@@ -591,47 +625,52 @@ fn paint_card(
     }
     let painter = ui.painter();
     let dark = ui.visuals().dark_mode;
-    let corner = radius(0.9);
-    let base_fill = if dark {
-        palette.popover
-    } else {
-        palette.background
-    };
+    let corner = control_radius();
+    let pressed = !lifted && response.is_pointer_button_down_on();
+    let hovered = !lifted && response.hovered();
     let (fill, stroke_color, foreground) = if lifted {
         (
             palette.muted.gamma_multiply(0.6),
             palette.border.gamma_multiply(0.6),
             palette.muted_foreground,
         )
-    } else if selected {
-        (base_fill, palette.ring, palette.foreground)
-    } else if response.hovered() {
+    } else if selected && pressed {
         (
-            base_fill,
-            palette.ring.gamma_multiply(0.65),
+            mix(palette.control_hover, palette.foreground, 0.04),
+            palette.brand,
+            palette.foreground,
+        )
+    } else if selected && hovered {
+        (palette.control_hover, palette.brand, palette.foreground)
+    } else if selected {
+        (palette.surface, palette.brand, palette.foreground)
+    } else if pressed {
+        (
+            mix(palette.control_hover, palette.foreground, 0.04),
+            mix(palette.border, palette.foreground, 0.16),
+            palette.foreground,
+        )
+    } else if hovered {
+        (
+            palette.control_hover,
+            mix(palette.border, palette.foreground, 0.12),
             palette.foreground,
         )
     } else {
-        (base_fill, palette.border, palette.foreground)
+        (palette.surface, palette.border, palette.foreground)
     };
-    if !dark && !lifted {
-        let shadow = Shadow {
-            offset: [0, 1],
-            blur: 3,
-            spread: 0,
-            color: Color32::from_black_alpha(12),
-        };
-        painter.add(shadow.as_shape(rect, corner));
+    if !lifted {
+        painter.add(surface_shadow(dark).as_shape(rect, corner));
     }
     painter.rect(
         rect,
         corner,
         fill,
-        Stroke::new(1.0, stroke_color),
+        Stroke::new(HAIRLINE, stroke_color),
         egui::StrokeKind::Inside,
     );
     if response.has_focus() {
-        crate::common::focus_ring(painter, rect.expand(1.0), corner, palette);
+        crate::common::focus_ring(painter, rect, corner, palette);
     }
     let width = rect.width() - 24.0;
     let label = egui::WidgetText::from(egui::RichText::new(card.label).font(font(

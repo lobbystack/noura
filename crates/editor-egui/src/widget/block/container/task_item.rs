@@ -39,7 +39,7 @@ impl<'ast> MdRender {
                 annotation_space.center(),
                 Vec2::splat(annotation_space.size().min_elem()),
             );
-            let border_radius = 2.0;
+            let border_radius = egui::CornerRadius::same(4);
 
             let checkbox_id = ui.scope_id().with(self.node_range(node));
 
@@ -86,21 +86,25 @@ impl<'ast> MdRender {
             // above distinguishes the two).
             self.handle_item_drag_resp(ui, node, &checkbox_response);
 
+            let anim_secs = if ui.ctx().global_style().animation_time <= 0.0 {
+                0.0
+            } else {
+                0.2
+            };
             let how_on = ui.ctx().animate_value_with_time(
                 checkbox_id.with("animation"),
                 if checked { 1.0 } else { 0.0 },
-                0.2,
+                anim_secs,
             );
+
+            let brand = theme.accent();
 
             // draw rect background for checkbox
             ui.painter().rect(
                 checkbox_space.shrink(2. * how_on), // anticipation for the main animation
                 border_radius,
-                theme
-                    .bg()
-                    .get_color(theme.prefs().primary)
-                    .gamma_multiply(0.1),
-                Stroke::new(0.5_f32, theme.fg().get_color(theme.prefs().primary)),
+                theme.accent_soft(),
+                Stroke::new(1.0_f32, brand),
                 StrokeKind::Inside,
             );
 
@@ -108,7 +112,7 @@ impl<'ast> MdRender {
             ui.painter().rect_filled(
                 checkbox_space.expand2(checkbox_space.size() * how_on - checkbox_space.size()),
                 border_radius,
-                theme.fg().get_color(theme.prefs().primary),
+                brand,
             );
 
             // draw check
@@ -124,10 +128,7 @@ impl<'ast> MdRender {
                 ],
                 Stroke::new(
                     2_f32,
-                    theme
-                        .fg()
-                        .get_color(crate::palette::Palette::White)
-                        .linear_multiply(how_on),
+                    crate::palette::contrast_ink(brand).linear_multiply(how_on),
                 ),
             ));
         }

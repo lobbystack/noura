@@ -26,7 +26,7 @@ const PAGE_FIT_SHAPE: f32 = std::f32::consts::SQRT_2;
 /// The button a remote image draws until you load it.
 pub const LOAD_IMAGE: &str = "Load image";
 /// The button a remote image draws after its load failed.
-pub const RETRY_IMAGE: &str = "Couldn\u{2019}t load image. Try again";
+pub const RETRY_IMAGE: &str = "Retry image";
 
 /// Paints the marker for an image the embedding app can't find: a framed
 /// picture crossed out.
@@ -34,8 +34,8 @@ pub(crate) fn paint_missing_image(painter: &egui::Painter, rect: egui::Rect, the
     let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
     painter.rect_stroke(
         rect,
-        2.0,
-        egui::Stroke::new(1.0, theme.neutral_bg_tertiary()),
+        egui::CornerRadius::same(8),
+        egui::Stroke::new(1.0, theme.border()),
         egui::StrokeKind::Inside,
     );
 
@@ -199,8 +199,8 @@ impl<'ast> MdRender {
         let theme = self.theme;
         let format = Format {
             color: theme.accent(),
-            background: theme.neutral_bg_secondary(),
-            border: theme.neutral_bg_tertiary(),
+            background: theme.muted(),
+            border: theme.border(),
             ..self.text_format_document()
         };
         layout.interaction_open(Self::image_load_id_salt(source_range), egui::Sense::click());
@@ -243,6 +243,10 @@ impl<'ast> MdRender {
                 continue;
             };
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+            if response.hovered() {
+                ui.ctx()
+                    .output_mut(|o| o.cursor_icon = egui::CursorIcon::PointingHand);
+            }
             if response.clicked() {
                 self.embeds.load(&url);
                 ui.ctx().request_repaint();

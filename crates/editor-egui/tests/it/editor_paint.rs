@@ -208,13 +208,13 @@ fn a_checked_box_paints_its_mark_in_light_and_dark() {
             )
         };
 
-        let white = [255, 255, 255, 255];
         let accent = editor_egui::palette::Theme::default(match theme {
             egui::Theme::Light => editor_egui::palette::Mode::Light,
             egui::Theme::Dark => editor_egui::palette::Mode::Dark,
         })
-        .accent()
-        .to_array();
+        .accent();
+        let mark = editor_egui::palette::contrast_ink(accent).to_array();
+        let accent = accent.to_array();
         let count = |pixels: &[[u8; 4]], color: [u8; 4]| {
             pixels
                 .iter()
@@ -224,7 +224,7 @@ fn a_checked_box_paints_its_mark_in_light_and_dark() {
         let size = (image.width(), image.height());
         let read = |x, y| image.get_pixel(x, y).0;
         let checked = pixels_in(&harness, size, read, box_left_of("done"));
-        assert!(count(&checked, white) > 3, "{theme:?}: no mark");
+        assert!(count(&checked, mark) > 3, "{theme:?}: no mark");
         assert!(count(&checked, accent) > 10, "{theme:?}: no fill");
         let open = pixels_in(&harness, size, read, box_left_of("open"));
         assert_eq!(count(&open, accent), 0, "{theme:?}: an open box is filled");

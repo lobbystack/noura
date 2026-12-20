@@ -1,33 +1,35 @@
-//! The docked right side panel (like Antigravity, Obsidian, and OpenCode):
-//! a full-height, resizable pane with its own tab strip, `+` quick-open menu,
-//! an inner collapsible menu button (showing the active tab's own plugin
-//! sidebar — Tasks views, Calendars, Projects, Chats — or a filterable file
-//! browser for files), and a top-right toggle button.
+//! The docked right side panel: a full-height, resizable pane with its own
+//! tab strip, `+` quick-open menu, an inner collapsible menu button
+//! (showing the active tab's own plugin sidebar — Tasks views, Calendars,
+//! Projects, Chats — or a filterable file browser for files), and a
+//! top-right toggle button.
 
 use app_core::{
     App, EntryKind, SIDE_PANEL_MAX_WIDTH, SIDE_PANEL_MIN_WIDTH, SideFileRow, TabContent,
 };
 use egui::{
-    CornerRadius, FontId, Frame, Margin, Panel, Popup, Rect, Response, RichText, ScrollArea, Sense,
-    Stroke, StrokeKind, TextEdit, Ui, UiBuilder, accesskit::Role,
+    CornerRadius, FontId, Frame, Panel, Popup, Rect, Response, RichText, ScrollArea, Sense, Stroke,
+    StrokeKind, TextEdit, Ui, UiBuilder, accesskit::Role,
     containers::scroll_area::ScrollBarVisibility, pos2, vec2,
 };
 
-use crate::theme::{SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_24, margin};
+use crate::theme::{
+    HAIRLINE, SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_16, SPACE_24, control_sm_radius, margin,
+};
 use crate::{
     NouraUi,
     common::{self, Btn, NodeBounds, Size, Variant, muted},
     icons,
     tab_bar::{BAR_HEIGHT, Look, Shown, draw_tab},
-    theme::{Palette, SIDEBAR_SIZE, Weight, font, radius},
+    theme::{ICON_SMALL, ICON_XS, Palette, SIDEBAR_SIZE, Weight, font},
     workspace,
 };
 
 const TAB_MIN_WIDTH: f32 = 96.0;
-const TAB_MAX_WIDTH: f32 = 180.0;
+const TAB_MAX_WIDTH: f32 = 168.0;
 /// The side of the panel bar's icon buttons, as the title bar row's.
 const ICON_BTN_SIZE: f32 = crate::theme::TITLE_BUTTON;
-const INNER_MENU_WIDTH: f32 = 204.0;
+const INNER_MENU_WIDTH: f32 = 208.0;
 
 /// UI state remembered by the docked right side panel between frames.
 #[derive(Default)]
@@ -55,13 +57,22 @@ pub(crate) fn toggle_button(ui: &mut Ui, app: &mut App) {
         node.set_role(Role::Button);
         node.set_label(label);
     });
-    if response.hovered() {
-        ui.painter().rect_filled(rect, radius(0.8), palette.accent);
+    let visual = rect.shrink(SPACE_4);
+    let corner = control_sm_radius();
+    let pressed = response.is_pointer_button_down_on();
+    if pressed {
+        ui.painter().rect_filled(
+            visual,
+            corner,
+            common::mix(palette.accent, palette.foreground, 0.06),
+        );
+    } else if response.hovered() {
+        ui.painter().rect_filled(visual, corner, palette.accent);
     }
     if response.has_focus() && common::focus_visible(ui.ctx()) {
-        common::focus_ring(ui.painter(), rect, radius(0.8), &palette);
+        common::focus_ring(ui.painter(), visual, corner, &palette);
     }
-    let color = if open || response.hovered() {
+    let color = if open || response.hovered() || pressed {
         palette.foreground
     } else {
         palette.muted_foreground
@@ -74,7 +85,7 @@ pub(crate) fn toggle_button(ui: &mut Ui, app: &mut App) {
 
 /// Draw the compact inner menu toggle button inside the side panel's top bar
 /// (toggles the active side tab's plugin sidebar or the side panel's file
-/// browser, inspired by OpenCode's side-panel file-browser toggle).
+/// browser).
 fn menu_toggle_button(ui: &mut Ui, view: &mut SidePanelView) {
     let open = view.menu_open;
     let palette = Palette::of(ui.ctx());
@@ -89,13 +100,25 @@ fn menu_toggle_button(ui: &mut Ui, view: &mut SidePanelView) {
         node.set_role(Role::Button);
         node.set_label(label);
     });
-    if response.hovered() {
-        ui.painter().rect_filled(rect, radius(0.8), palette.accent);
+    let visual = rect.shrink(SPACE_4);
+    let corner = control_sm_radius();
+    let pressed = response.is_pointer_button_down_on();
+    if pressed {
+        ui.painter().rect_filled(
+            visual,
+            corner,
+            common::mix(palette.accent, palette.foreground, 0.06),
+        );
+    } else if response.hovered() {
+        ui.painter().rect_filled(visual, corner, palette.accent);
+    } else if open {
+        ui.painter()
+            .rect_filled(visual, corner, palette.sidebar_accent);
     }
     if response.has_focus() && common::focus_visible(ui.ctx()) {
-        common::focus_ring(ui.painter(), rect, radius(0.8), &palette);
+        common::focus_ring(ui.painter(), visual, corner, &palette);
     }
-    let color = if open || response.hovered() {
+    let color = if open || response.hovered() || pressed {
         palette.foreground
     } else {
         palette.muted_foreground
@@ -168,18 +191,22 @@ fn paint_panel_icon(painter: &egui::Painter, center: egui::Pos2, color: egui::Co
 }
 
 /// Draw the docked full-height right side panel.
-pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
+pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui, end_reach: f32, left_width: f32) {
     let palette = Palette::of(ui.ctx());
     let width = state.app.layout().side_panel_width;
     let viewport_width = ui.ctx().viewport_rect().width();
-    let max_width = (viewport_width * 0.65).clamp(SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_MAX_WIDTH);
+    let max_width = (viewport_width - left_width - crate::workspace::MIN_CENTER_WIDTH)
+        .min(viewport_width * 0.65)
+        .clamp(SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_MAX_WIDTH);
     let panel = Panel::right("side-panel")
         .resizable(true)
         .default_size(width.min(max_width))
         .size_range(SIDE_PANEL_MIN_WIDTH..=max_width)
+        .show_separator_line(false)
         .frame(Frame::new().fill(palette.background))
         .show(ui, |ui| {
             ui.set_panel_bounds();
+            let rect = ui.max_rect();
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Complementary)
                 .accessibility_label("Side panel");
@@ -188,6 +215,11 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
                 header_bar(state, ui, end_reach);
                 body(state, ui);
             });
+            ui.painter().vline(
+                rect.left() + HAIRLINE / 2.0,
+                rect.y_range(),
+                Stroke::new(HAIRLINE, palette.border),
+            );
         });
     let shown = panel.response.rect.width().round();
     if shown != width && !ui.input(|input| input.pointer.any_down()) {
@@ -207,6 +239,11 @@ fn header_bar(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
     // Keep the panel's left resize grab zone free of window-drag handling.
     let mut title_bar = bar_rect;
     title_bar.min.x += ui.style().interaction.resize_grab_radius_side;
+    if state.window_controls.is_some() {
+        let band = crate::window_controls::RESIZE_BAND;
+        title_bar.min.y += band;
+        title_bar.max.x -= band;
+    }
     common::title_bar_area(ui, title_bar, "side-panel-bar");
 
     let tabs: Vec<Shown> = state
@@ -342,10 +379,22 @@ fn add_button(ui: &mut Ui, app: &mut App) {
         node.set_label("New side tab");
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
     });
-    if response.hovered() {
-        ui.painter().rect_filled(rect, radius(0.8), palette.accent);
+    let visual = rect.shrink(SPACE_4);
+    let corner = control_sm_radius();
+    let pressed = response.is_pointer_button_down_on();
+    if pressed {
+        ui.painter().rect_filled(
+            visual,
+            corner,
+            common::mix(palette.accent, palette.foreground, 0.06),
+        );
+    } else if response.hovered() {
+        ui.painter().rect_filled(visual, corner, palette.accent);
     }
-    let color = if response.hovered() {
+    if response.has_focus() && common::focus_visible(ui.ctx()) {
+        common::focus_ring(ui.painter(), visual, corner, &palette);
+    }
+    let color = if response.hovered() || pressed {
         palette.foreground
     } else {
         palette.muted_foreground
@@ -353,13 +402,13 @@ fn add_button(ui: &mut Ui, app: &mut App) {
     icons::paint(
         ui.painter(),
         icons::PLUS,
-        Rect::from_center_size(rect.center(), vec2(14.0, 14.0)),
+        Rect::from_center_size(rect.center(), vec2(ICON_SMALL, ICON_SMALL)),
         color,
         false,
     );
     let response = response.on_hover_text("New side tab");
     let pages: Vec<(String, String)> = app
-        .rail()
+        .all_pages()
         .into_iter()
         .map(|page| (page.id.clone(), page.title.clone()))
         .collect();
@@ -430,7 +479,7 @@ fn body(state: &mut NouraUi, ui: &mut Ui) {
         ui.painter().vline(
             menu_rect.right() - 0.5,
             menu_rect.y_range(),
-            Stroke::new(1.0, palette.border),
+            Stroke::new(HAIRLINE, palette.sidebar_border),
         );
         let mut menu_ui = ui.new_child(
             UiBuilder::new()
@@ -457,9 +506,9 @@ fn body(state: &mut NouraUi, ui: &mut Ui) {
         return;
     };
     let page = matches!(content, TabContent::Page { .. });
-    let margin = if page { 0 } else { 16 };
+    let content_margin = if page { SPACE_0 } else { SPACE_16 };
     Frame::new()
-        .inner_margin(Margin::same(margin))
+        .inner_margin(margin(content_margin))
         .show(&mut content_ui, |ui| {
             workspace::render_tab_content(state, ui, id, &content, &place, true);
         });
@@ -501,7 +550,7 @@ fn inner_menu(state: &mut NouraUi, ui: &mut Ui, active: Option<&TabContent>) {
 }
 
 /// Height of a file browser row, before the gap between rows.
-const BROWSER_ROW_HEIGHT: f32 = 24.0;
+const BROWSER_ROW_HEIGHT: f32 = crate::theme::ROW_HEIGHT;
 
 /// Compact filterable workspace file browser inside the side panel. Clicking
 /// any file opens it directly in the side panel. `app-core` keeps the rows
@@ -540,27 +589,34 @@ fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
             .map(|file| file.relative_path.clone());
         let mut open_path = None;
         let mut toggle_folder = None;
+        let show_extensions = state.app.preferences().show_file_extensions;
         let rows = state.app.side_files();
         if rows.is_empty() {
             muted(ui, if filtering { "No matches" } else { "No files" });
             return;
         }
         ui.spacing_mut().item_spacing.y = SPACE_0;
-        ScrollArea::vertical()
-            .id_salt("side-panel-files")
-            .auto_shrink(false)
-            .show_rows(ui, BROWSER_ROW_HEIGHT, rows.len(), |ui, range| {
-                for row in &rows[range] {
-                    let selected = active_path.as_deref() == Some(row.relative_path.as_str());
-                    if draw_browser_row(ui, row, selected, &palette).clicked() {
-                        if row.kind == EntryKind::Folder {
-                            toggle_folder = Some(row.relative_path.clone());
-                        } else {
-                            open_path = Some(row.relative_path.clone());
+        let tree = UiBuilder::new()
+            .accessibility_role(Role::Tree)
+            .accessibility_label("Side panel files");
+        ui.bounded_scope(tree, |ui| {
+            ScrollArea::vertical()
+                .id_salt("side-panel-files")
+                .auto_shrink(false)
+                .show_rows(ui, BROWSER_ROW_HEIGHT, rows.len(), |ui, range| {
+                    for row in &rows[range] {
+                        let selected = active_path.as_deref() == Some(row.relative_path.as_str());
+                        if draw_browser_row(ui, row, selected, show_extensions, &palette).clicked()
+                        {
+                            if row.kind == EntryKind::Folder {
+                                toggle_folder = Some(row.relative_path.clone());
+                            } else {
+                                open_path = Some(row.relative_path.clone());
+                            }
                         }
                     }
-                }
-            });
+                });
+        });
         if let Some(folder) = toggle_folder {
             state.app.toggle_side_folder(&folder);
         }
@@ -570,18 +626,51 @@ fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
     });
 }
 
-fn draw_browser_row(ui: &mut Ui, row: &SideFileRow, selected: bool, palette: &Palette) -> Response {
+fn draw_browser_row(
+    ui: &mut Ui,
+    row: &SideFileRow,
+    selected: bool,
+    show_extensions: bool,
+    palette: &Palette,
+) -> Response {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(vec2(width, BROWSER_ROW_HEIGHT), Sense::click());
+    let name = if show_extensions && row.kind == EntryKind::File {
+        row.relative_path
+            .rsplit_once('/')
+            .map_or(row.relative_path.as_str(), |(_, name)| name)
+    } else {
+        row.name.as_str()
+    };
     ui.ctx().accesskit_node_builder(response.id, |node| {
-        node.set_role(Role::Button);
-        node.set_label(row.name.clone());
+        node.set_role(Role::TreeItem);
+        node.set_label(name.to_owned());
+        node.set_level(row.depth);
+        if row.kind == EntryKind::Folder {
+            node.set_expanded(row.expanded);
+        }
+        if selected {
+            node.set_selected(true);
+        }
     });
-    if selected {
+    // Horizontal inset keeps 3 px focus halos inside the scroll clip rect.
+    let inner = rect.shrink2(vec2(SPACE_4, 0.0));
+    let corner = control_sm_radius();
+    let pressed = response.is_pointer_button_down_on();
+    if pressed {
+        ui.painter().rect_filled(
+            inner,
+            corner,
+            common::mix(palette.sidebar_accent, palette.foreground, 0.05),
+        );
+    } else if selected {
         ui.painter()
-            .rect_filled(rect, radius(0.8), palette.sidebar_accent);
+            .rect_filled(inner, corner, palette.sidebar_accent);
     } else if response.hovered() {
-        ui.painter().rect_filled(rect, radius(0.8), palette.accent);
+        ui.painter().rect_filled(inner, corner, palette.accent);
+    }
+    if response.has_focus() {
+        common::focus_ring(ui.painter(), inner, corner, palette);
     }
     let indent = 6.0 + row.depth as f32 * 12.0;
     let icon_color = if selected {
@@ -601,19 +690,19 @@ fn draw_browser_row(ui: &mut Ui, row: &SideFileRow, selected: bool, palette: &Pa
         icons::NOTE
     };
     let icon_rect = Rect::from_center_size(
-        pos2(rect.left() + indent + 6.0, rect.center().y),
-        vec2(12.0, 12.0),
+        pos2(inner.left() + indent + 6.0, inner.center().y),
+        vec2(ICON_XS, ICON_XS),
     );
     icons::paint(ui.painter(), icon, icon_rect, icon_color, false);
 
-    let text_left = rect.left() + indent + 18.0;
+    let text_left = inner.left() + indent + 18.0;
     let text_color = if selected || response.hovered() {
         palette.foreground
     } else {
         palette.muted_foreground
     };
     let mut job = egui::text::LayoutJob::single_section(
-        row.name.clone(),
+        name.to_owned(),
         egui::TextFormat {
             font_id: FontId::proportional(SIDEBAR_SIZE),
             color: text_color,
@@ -621,14 +710,14 @@ fn draw_browser_row(ui: &mut Ui, row: &SideFileRow, selected: bool, palette: &Pa
         },
     );
     job.wrap = egui::text::TextWrapping {
-        max_width: (rect.right() - text_left - 6.0).max(1.0),
+        max_width: (inner.right() - text_left - 6.0).max(1.0),
         max_rows: 1,
         break_anywhere: true,
         ..Default::default()
     };
     let galley = ui.painter().layout_job(job);
     ui.painter().galley(
-        pos2(text_left, rect.center().y - galley.size().y / 2.0),
+        pos2(text_left, inner.center().y - galley.size().y / 2.0),
         galley,
         text_color,
     );
@@ -649,22 +738,46 @@ fn empty(state: &mut NouraUi, ui: &mut Ui) {
             ui,
             Some(icons::FILES),
             "Open a page",
-            Some("Choose a page to show in the side panel."),
+            None,
             Some(|ui: &mut Ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(SPACE_8, SPACE_8);
-                    for (id, title) in &pages {
-                        if Btn::new(title)
-                            .icon(page_icon(id))
-                            .variant(Variant::Outline)
-                            .size(Size::Sm)
-                            .show(ui)
-                            .clicked()
-                        {
-                            open_page = Some(id.clone());
+                let gap = SPACE_8;
+                let max_row_width = ui.available_width().max(0.0);
+                let mut rows: Vec<(Vec<(&str, &str)>, f32)> = Vec::new();
+                for (id, title) in &pages {
+                    let width = Btn::new(title)
+                        .icon(page_icon(id))
+                        .variant(Variant::Outline)
+                        .size(Size::Sm)
+                        .measure(ui);
+                    match rows.last_mut() {
+                        Some((items, row_width)) if *row_width + gap + width <= max_row_width => {
+                            *row_width += gap + width;
+                            items.push((id.as_str(), title.as_str()));
                         }
+                        _ => rows.push((vec![(id.as_str(), title.as_str())], width)),
                     }
-                });
+                }
+                ui.spacing_mut().item_spacing = vec2(gap, gap);
+                for (items, row_width) in rows {
+                    ui.allocate_ui_with_layout(
+                        vec2(row_width.min(max_row_width), crate::theme::ROW_HEIGHT),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.spacing_mut().item_spacing.x = gap;
+                            for (id, title) in items {
+                                if Btn::new(title)
+                                    .icon(page_icon(id))
+                                    .variant(Variant::Outline)
+                                    .size(Size::Sm)
+                                    .show(ui)
+                                    .clicked()
+                                {
+                                    open_page = Some(id.to_owned());
+                                }
+                            }
+                        },
+                    );
+                }
             }),
         );
     });

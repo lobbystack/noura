@@ -6,12 +6,12 @@
 //! changes alone.
 
 use app_core::{App, CapabilityChoice, OrbCapabilities};
-use egui::{Layout, RichText, Ui, UiBuilder, accesskit::Role, vec2};
+use egui::{Layout, RichText, Sense, Stroke, Ui, UiBuilder, accesskit::Role, vec2};
 
 use crate::{
     ai::alert,
     common::{self, Btn, NodeBounds, Size, Variant},
-    theme::{BODY_SIZE, Palette, SPACE_4, SPACE_12, SUPPORTING_SIZE},
+    theme::{BODY_SIZE, HAIRLINE, ICON_XS, Palette, SPACE_4, SPACE_8, SPACE_12, SUPPORTING_SIZE},
 };
 
 /// The switches' labels, which name them for screen readers.
@@ -40,19 +40,25 @@ pub(crate) fn controls(ui: &mut Ui, app: &mut App, orb: &str) {
     let choice = ui
         .bounded_scope(builder, |ui| {
             let mut choice = None;
-            ui.spacing_mut().item_spacing.y = SPACE_12;
+            let mut drew_row = false;
+            ui.spacing_mut().item_spacing.y = SPACE_8;
             let problem: Option<String> = ui.data(|data| data.get_temp(problem_id));
             if let Some(problem) = problem {
                 alert(ui, &problem);
             }
             if !shown.runs_on.is_empty() {
                 choice = choice.or(runs_on(ui, &shown));
+                drew_row = true;
+            }
+            if drew_row {
+                divider(ui);
             }
             let mut ask = shown.ask_before_changes;
             if switch_line(ui, ASK_BEFORE_CHANGES, None, &mut ask) {
                 choice = Some(CapabilityChoice::AskBeforeChanges(ask));
             }
             if !shown.default {
+                divider(ui);
                 let mut full = shown.full_access;
                 if switch_line(ui, FULL_ACCESS, Some(FULL_ACCESS_LINE), &mut full) {
                     choice = Some(CapabilityChoice::FullAccess(full));
@@ -73,6 +79,17 @@ pub(crate) fn controls(ui: &mut Ui, app: &mut App, orb: &str) {
             None => data.remove::<String>(problem_id),
         });
     }
+}
+
+/// A full-width hairline divider separating rows inside the capabilities card.
+fn divider(ui: &mut Ui) {
+    let palette = Palette::of(ui.ctx());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HAIRLINE), Sense::hover());
+    ui.painter().hline(
+        rect.x_range(),
+        rect.center().y,
+        Stroke::new(HAIRLINE, palette.border),
+    );
 }
 
 /// A switch with its label at the start of its line, and `line` under the
@@ -138,7 +155,7 @@ fn runs_on(ui: &mut Ui, shown: &OrbCapabilities) -> Option<CapabilityChoice> {
             let trigger = button.width(width).show(ui);
             let caret = egui::Rect::from_center_size(
                 egui::pos2(trigger.rect.right() - 16.0, trigger.rect.center().y),
-                vec2(12.0, 12.0),
+                vec2(ICON_XS, ICON_XS),
             );
             crate::icons::paint(
                 ui.painter(),
@@ -154,12 +171,29 @@ fn runs_on(ui: &mut Ui, shown: &OrbCapabilities) -> Option<CapabilityChoice> {
                 node.set_value(value);
                 node.set_has_popup(egui::accesskit::HasPopup::Listbox);
             });
+            let label_font = crate::theme::font(ui.ctx(), BODY_SIZE, crate::theme::Weight::Regular);
+            let widest = shown
+                .runs_on
+                .iter()
+                .map(|place| {
+                    ui.painter()
+                        .layout_no_wrap(
+                            place.name.clone(),
+                            label_font.clone(),
+                            egui::Color32::PLACEHOLDER,
+                        )
+                        .size()
+                        .x
+                })
+                .fold(0.0_f32, f32::max);
+            let inner_width = (widest + 44.0).ceil().clamp(180.0, 260.0);
             egui::Popup::menu(&trigger)
+                .width(inner_width + SPACE_8)
                 .frame(common::menu_frame(ui.ctx()))
                 .align(egui::RectAlign::BOTTOM_END)
                 .gap(SPACE_4)
                 .show(|ui| {
-                    ui.set_min_width(200.0);
+                    ui.set_width(inner_width);
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for place in &shown.runs_on {
                         if common::menu_item(ui, None, &place.name, None, place.current, true)

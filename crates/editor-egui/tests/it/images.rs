@@ -83,11 +83,20 @@ fn a_remote_image_waits_for_load_image_and_a_failed_one_offers_a_retry() {
 
     assert_eq!(
         support::drawn_in_place(editor(&harness)),
-        vec!["Load image", "Couldn\u{2019}t load image. Try again"]
+        vec!["Load image", "Retry image"]
     );
     assert!(
         remote.loads.lock().unwrap().is_empty(),
         "nothing loads by itself"
+    );
+
+    harness
+        .get_by_role_and_label(Role::Button, "Load image")
+        .hover();
+    harness.step();
+    assert_eq!(
+        harness.output().platform_output.cursor_icon,
+        egui::CursorIcon::PointingHand
     );
 
     harness
@@ -101,7 +110,7 @@ fn a_remote_image_waits_for_load_image_and_a_failed_one_offers_a_retry() {
     drawn_image(editor(&harness), "![remote](https://example.com/pic.png)");
 
     harness
-        .get_by_role_and_label(Role::Button, "Couldn\u{2019}t load image. Try again")
+        .get_by_role_and_label(Role::Button, "Retry image")
         .click();
     harness.run_steps(3);
     assert_eq!(remote.loads.lock().unwrap().len(), 2);

@@ -40,7 +40,7 @@ pub struct WindowControls {
 
 /// How far from the window's edges a press resizes it, and how far along
 /// an edge from a corner it resizes both ways.
-const RESIZE_BAND: f32 = 5.0;
+pub(crate) const RESIZE_BAND: f32 = 5.0;
 const RESIZE_CORNER: f32 = 16.0;
 
 /// How far `controls` reach in from the window's edge, the space before
@@ -69,49 +69,57 @@ fn name(control: WindowControl, maximized: bool) -> &'static str {
 /// Draw `controls` in the title bar row of the window `ui` draws, and do
 /// what they ask. Call this after the row's empty part, which moves the
 /// window, so the buttons sit over it.
-pub(crate) fn show(ui: &mut Ui, controls: &WindowControls) {
-    show_start(ui, controls);
-    show_end(ui, controls);
+pub(crate) fn show(ui: &mut Ui, window_id: Id, controls: &WindowControls) {
+    show_start(ui, window_id, controls);
+    show_end(ui, window_id, controls);
 }
 
 /// Draw the buttons at the row's start.
-pub(crate) fn show_start(ui: &mut Ui, controls: &WindowControls) {
+pub(crate) fn show_start(ui: &mut Ui, window_id: Id, controls: &WindowControls) {
     let window = ui.ctx().viewport_rect();
     let maximized = ui.input(|input| input.viewport().maximized == Some(true));
     let top = window.top() + (TITLE_BAR_HEIGHT - BUTTON) / 2.0;
     let mut x = window.left() + EDGE;
     for control in &controls.start {
-        button(ui, *control, pos2(x, top), maximized);
+        button(ui, window_id, *control, pos2(x, top), maximized);
         x += BUTTON + SPACING;
     }
 }
 
 /// Draw the buttons at the row's end.
-pub(crate) fn show_end(ui: &mut Ui, controls: &WindowControls) {
+pub(crate) fn show_end(ui: &mut Ui, window_id: Id, controls: &WindowControls) {
     let window = ui.ctx().viewport_rect();
     let maximized = ui.input(|input| input.viewport().maximized == Some(true));
     let top = window.top() + (TITLE_BAR_HEIGHT - BUTTON) / 2.0;
     let mut x = window.right() - reach(&controls.end);
     for control in &controls.end {
-        button(ui, *control, pos2(x, top), maximized);
+        button(ui, window_id, *control, pos2(x, top), maximized);
         x += BUTTON + SPACING;
     }
 }
 
-fn button(ui: &mut Ui, control: WindowControl, at: Pos2, maximized: bool) {
+fn button(ui: &mut Ui, window_id: Id, control: WindowControl, at: Pos2, maximized: bool) {
     let rect = Rect::from_min_size(at, vec2(BUTTON, BUTTON));
-    let id = Id::unique(("window-control", control));
+    let id = Id::unique(("window-control", window_id, control));
     let response = ui.interact(rect, id, Sense::click());
     let label = name(control, maximized);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     let response = response.on_hover_text(label);
     if ui.is_rect_visible(rect) {
         let palette = Palette::of(ui.ctx());
+        let unfocused = ui.input(|input| input.viewport().focused == Some(false));
+        let pressed = response.is_pointer_button_down_on();
+        let hovered = response.hovered();
+        let dim = if unfocused && !hovered && !pressed {
+            0.5
+        } else {
+            1.0
+        };
         // libadwaita mixes the circle from the text color: 10 %, 15 %
         // under the pointer and 30 % while pressed.
-        let strength = if response.is_pointer_button_down_on() {
+        let strength = if pressed {
             0.30
-        } else if response.hovered() {
+        } else if hovered {
             0.15
         } else {
             0.10
@@ -120,7 +128,7 @@ fn button(ui: &mut Ui, control: WindowControl, at: Pos2, maximized: bool) {
         painter.circle_filled(
             rect.center(),
             CIRCLE / 2.0,
-            palette.foreground.gamma_multiply(strength),
+            palette.foreground.gamma_multiply(strength * dim),
         );
         if response.has_focus() {
             crate::common::focus_ring(
@@ -130,7 +138,13 @@ fn button(ui: &mut Ui, control: WindowControl, at: Pos2, maximized: bool) {
                 &palette,
             );
         }
-        icon(ui, control, rect.center(), maximized, palette.foreground);
+        icon(
+            ui,
+            control,
+            rect.center(),
+            maximized,
+            palette.foreground.gamma_multiply(dim),
+        );
     }
     if response.clicked() {
         let command = match control {
@@ -177,6 +191,10 @@ fn icon(ui: &Ui, control: WindowControl, center: Pos2, maximized: bool, color: C
 /// the pointer shows which way near an edge, and a press there starts the
 /// system's resize. A maximized or full-screen window doesn't resize.
 pub(crate) fn resize_from_edges(ui: &Ui) {
+    let ctx = ui.ctx();
+    if ctx.any_popup_open() || ctx.memory(|memory| memory.top_modal_layer().is_some()) {
+        return;
+    }
     let (maximized, fullscreen) = ui.input(|input| {
         let viewport = input.viewport();
         (
@@ -187,17 +205,19 @@ pub(crate) fn resize_from_edges(ui: &Ui) {
     if maximized || fullscreen {
         return;
     }
-    let window = ui.ctx().viewport_rect();
+    let window = ctx.viewport_rect();
     let Some(pointer) = ui.input(|input| input.pointer.hover_pos()) else {
         return;
     };
     let Some(direction) = edge(window, pointer) else {
         return;
     };
-    ui.ctx().set_cursor_icon(cursor(direction));
+    if ctx.egui_is_using_pointer() {
+        return;
+    }
+    ctx.set_cursor_icon(cursor(direction));
     if ui.input(|input| input.pointer.primary_pressed()) {
-        ui.ctx()
-            .send_viewport_cmd(ViewportCommand::BeginResize(direction));
+        ctx.send_viewport_cmd(ViewportCommand::BeginResize(direction));
     }
 }
 

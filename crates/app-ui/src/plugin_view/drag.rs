@@ -6,30 +6,44 @@
 use std::sync::Arc;
 
 use egui::{
-    Align2, DragAndDrop, FontId, Id, LayerId, Order, Pos2, Rect, Response, Stroke, StrokeKind, Ui,
-    UiBuilder, accesskit::Role, pos2, vec2,
+    CornerRadius, DragAndDrop, FontId, Id, LayerId, Order, Pos2, Rect, Response, Stroke,
+    StrokeKind, Ui, UiBuilder, Vec2, accesskit::Role, pos2, vec2,
 };
 
 use crate::common::NodeBounds;
-use crate::theme::{BODY_SIZE, Palette, radius};
+use crate::theme::{BODY_SIZE, HAIRLINE, Palette, control_radius, popup_shadow};
 
-/// What a drag carries: the board or list it started in, and the card or
-/// item, by node ID, with the label it shows.
+/// What a drag carries: the board or list it started in, the card or
+/// item by node ID, the label it shows, and where the pointer grabbed it.
 pub(super) struct Dragged {
     pub owner: Id,
     pub item: String,
     pub label: String,
+    pub grab_offset: Vec2,
 }
 
 /// Start dragging `item` when `response` starts a drag.
 pub(super) fn start(response: &Response, owner: Id, item: &str, label: &str) {
     if response.drag_started() {
+        let origin = response.ctx.input(|input| {
+            input
+                .pointer
+                .press_origin()
+                .or_else(|| input.pointer.interact_pos())
+        });
+        let grab_offset = origin.map_or(vec2(12.0, 12.0), |at| {
+            vec2(
+                (at.x - response.rect.left()).max(0.0),
+                (at.y - response.rect.top()).max(0.0),
+            )
+        });
         DragAndDrop::set_payload(
             &response.ctx,
             Dragged {
                 owner,
                 item: item.to_owned(),
                 label: label.to_owned(),
+                grab_offset,
             },
         );
     }
@@ -55,12 +69,14 @@ pub(super) fn finish(ui: &Ui) {
     DragAndDrop::clear_payload(ui.ctx());
 }
 
-/// The line where a drop would land, `width` wide from `left`, named for
-/// screen readers by `label`.
+/// The line where a drop would land, `width` wide from `left`, with a 6 px
+/// end-cap dot, named for screen readers by `label`.
 pub(super) fn indicator(ui: &mut Ui, left: Pos2, width: f32, label: &str) {
     let palette = Palette::of(ui.ctx());
     let rect = Rect::from_min_size(left - vec2(0.0, 1.0), vec2(width, 2.0));
-    ui.painter().rect_filled(rect, radius(0.2), palette.primary);
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(1), palette.brand);
+    painter.circle_filled(pos2(left.x, left.y), 3.0, palette.brand);
     let builder = UiBuilder::new()
         .id_salt("drop-indicator")
         .max_rect(rect)
@@ -69,9 +85,9 @@ pub(super) fn indicator(ui: &mut Ui, left: Pos2, width: f32, label: &str) {
     ui.new_child(builder).set_node_bounds(rect);
 }
 
-/// The dragged card's or item's label, following the pointer above
-/// everything else.
-pub(super) fn follow_pointer(ui: &Ui, label: &str) {
+/// The dragged card's or item's ghost, preserving its grab offset and
+/// floating above everything else with the popup shadow.
+pub(super) fn follow_pointer(ui: &Ui, dragged: &Dragged) {
     let Some(at) = pointer(ui) else {
         return;
     };
@@ -80,18 +96,25 @@ pub(super) fn follow_pointer(ui: &Ui, label: &str) {
         .ctx()
         .layer_painter(LayerId::new(Order::Tooltip, Id::unique("plugin-drag")));
     let galley = painter.layout_no_wrap(
-        label.to_owned(),
+        dragged.label.clone(),
         FontId::proportional(BODY_SIZE),
         palette.foreground,
     );
-    let size = galley.size() + vec2(20.0, 12.0);
-    let rect = Align2::LEFT_TOP.anchor_size(pos2(at.x + 12.0, at.y + 8.0), size);
+    let size = galley.size() + vec2(24.0, 16.0);
+    let offset = vec2(
+        dragged.grab_offset.x.clamp(0.0, (size.x - 16.0).max(0.0)),
+        dragged.grab_offset.y.clamp(0.0, (size.y - 8.0).max(0.0)),
+    );
+    let rect = Rect::from_min_size(at - offset, size);
+    let dark = ui.visuals().dark_mode;
+    let corner = control_radius();
+    painter.add(popup_shadow(dark).as_shape(rect, corner));
     painter.rect(
         rect,
-        radius(0.6),
-        palette.popover,
-        Stroke::new(1.0, palette.border),
+        corner,
+        palette.surface,
+        Stroke::new(HAIRLINE, palette.border),
         StrokeKind::Inside,
     );
-    painter.galley(rect.min + vec2(10.0, 6.0), galley, palette.foreground);
+    painter.galley(rect.min + vec2(12.0, 8.0), galley, palette.foreground);
 }
