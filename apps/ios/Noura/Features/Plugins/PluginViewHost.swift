@@ -592,11 +592,36 @@ private struct TasksListDetailScreen: View {
         PluginViewHost(
             place: .page(pageID: pageID),
             reloadToken: reloadToken + localReloadToken,
-            suppressTitle: route.title
+            suppressTitle: route.title,
+            hiddenNodeIDs: ["toggle-filters", "new-task"]
         )
         .navigationTitle(route.title)
         .navigationBarTitleDisplayMode(.inline)
         .hidesUniversalNewButton()
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    Task { @MainActor in
+                        await app.sendPluginEvent(place: .page(pageID: pageID), event: .pressed(node: "toggle-filters"))
+                        localReloadToken &+= 1
+                    }
+                } label: {
+                    Image(systemName: "line.3.horizontal.decrease")
+                }
+                .accessibilityLabel("Filters")
+                .accessibilityIdentifier("tasks-filters-button")
+
+                Button {
+                    Task { @MainActor in
+                        await app.sendPluginEvent(place: .page(pageID: pageID), event: .pressed(node: "new-task"))
+                        localReloadToken &+= 1
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("New task")
+            }
+        }
         .task(id: route.id) {
             await app.sendPluginEvent(
                 place: .sidebar(pageID: pageID),

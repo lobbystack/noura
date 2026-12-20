@@ -176,10 +176,12 @@ private struct PluginNodeView: View {
         case .heading(let text, let level, let detail, let icon):
             let hideTitle = level == "page" && suppressTitle?.caseInsensitiveCompare(text) == .orderedSame
             let buttonChildren = node.children.filter {
+                guard !hiddenNodeIDs.contains($0.id) else { return false }
                 if case .button = $0.kind { return true }
                 return false
             }
             let otherChildren = node.children.filter {
+                guard !hiddenNodeIDs.contains($0.id) else { return false }
                 if case .button = $0.kind { return false }
                 return true
             }

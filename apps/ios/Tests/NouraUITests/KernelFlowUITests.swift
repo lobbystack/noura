@@ -154,6 +154,7 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(todayCard.waitForExistence(timeout: 8), "Today smart card should appear")
         todayCard.tap()
         XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 8), "Pushing Today should show its title")
+        XCTAssertTrue(app.buttons["tasks-filters-button"].waitForExistence(timeout: 5), "Filters button should sit in the toolbar")
 
         var addField = app.textFields.firstMatch
         if !addField.waitForExistence(timeout: 3) {
@@ -170,18 +171,25 @@ final class KernelFlowUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts[marker].firstMatch.waitForExistence(timeout: 15), "The plugin should draw the new task")
         }
 
-        // Open Calendar tab and verify inline controls without any drawer button.
+        // Open Calendar tab and verify Apple Calendar-style grid and top-right view/filter menu.
         calendarTab.tap()
         XCTAssertTrue(app.buttons["search-button"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["workspace-menu-button"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["universal-new-button"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.navigationBars["Calendar"].waitForExistence(timeout: 8), "Calendar large title should show")
         XCTAssertFalse(app.buttons["plugin-sidebar-button"].exists, "Calendar should not use a sidebar drawer button")
-        let modePicker = app.segmentedControls["calendar-mode-picker"].firstMatch
-        XCTAssertTrue(modePicker.waitForExistence(timeout: 8), "Inline Month/Week/Day picker should show")
-        modePicker.buttons["Week"].tap()
-        modePicker.buttons["Day"].tap()
-        modePicker.buttons["Month"].tap()
+        XCTAssertFalse(app.segmentedControls["calendar-mode-picker"].exists, "Calendar should not show a segmented bar")
+
+        let viewMenu = app.buttons["calendar-view-menu"]
+        XCTAssertTrue(viewMenu.waitForExistence(timeout: 8), "Calendar view/filters menu should sit left of Search")
+        viewMenu.tap()
+        XCTAssertTrue(app.buttons["Week"].waitForExistence(timeout: 5))
+        app.buttons["Week"].tap()
+        viewMenu.tap()
+        XCTAssertTrue(app.buttons["Day"].waitForExistence(timeout: 5))
+        app.buttons["Day"].tap()
+        viewMenu.tap()
+        XCTAssertTrue(app.buttons["Month"].waitForExistence(timeout: 5))
+        app.buttons["Month"].tap()
 
         // Open AI tab directly and verify standardized large title and Orbs content.
         aiTab.tap()

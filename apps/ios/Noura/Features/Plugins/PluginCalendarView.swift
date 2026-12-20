@@ -10,14 +10,6 @@ struct ParsedCalendarEntry: Identifiable, Hashable {
     let endDate: Date
     let colorName: String?
 
-    var startDay: Date {
-        Calendar.current.startOfDay(for: startDate)
-    }
-
-    var endDay: Date {
-        Calendar.current.startOfDay(for: endDate)
-    }
-
     func occurs(on day: Date, calendar: Calendar = .current) -> Bool {
         let target = calendar.startOfDay(for: day)
         let first = calendar.startOfDay(for: startDate)
@@ -146,6 +138,11 @@ private struct CalendarFilterItem: Identifiable {
     var id: String { "\(listNodeID):\(itemID)" }
 }
 
+private struct SelectedDaySheet: Identifiable {
+    let day: Date
+    var id: TimeInterval { day.timeIntervalSince1970 }
+}
+
 // MARK: - Apple Calendar-style plugin screen
 
 struct CalendarPluginView: View {
@@ -156,10 +153,11 @@ struct CalendarPluginView: View {
 
     @State private var pageState: PluginViewState?
     @State private var sidebarState: PluginViewState?
-    @State private var selectedDay = Calendar.current.startOfDay(for: Date())
+    @State private var selectedDaySheet: SelectedDaySheet?
     @State private var showingDetailPopover = false
 
     private let calendar = Calendar.current
+    private let todayCircleColor = Color(light: 0x5B58D6, dark: 0x6B68E8)
 
     private struct ReloadKey: Hashable {
         let pageID: String
@@ -173,15 +171,6 @@ struct CalendarPluginView: View {
 
     private var periodHeadingNode: PluginViewNode? {
         pageRoot?.children.first(where: { $0.id == "title" })
-    }
-
-    private var periodLabel: String {
-        guard let node = periodHeadingNode,
-              case .heading(let text, _, let detail, _) = node.kind else {
-            return DateText.monthAndYear(focusDate)
-        }
-        let joined = [text, detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
-        return joined.isEmpty ? DateText.monthAndYear(focusDate) : joined
     }
 
     private var modeChoiceNode: (id: String, options: [PluginChoiceView], selected: String)? {
@@ -219,7 +208,34 @@ struct CalendarPluginView: View {
            let parsed = CalendarEntryParser.parseDay(rawDate, calendar: calendar) {
             return parsed
         }
-        return selectedDay
+        return calendar.startOfDay(for: Date())
+    }
+
+    /// Single bold Apple Calendar-style title: month name in current year, or
+    /// month + year otherwise. Falls back to `title` while loading.
+    private var navTitle: String {
+        guard pageRoot != nil else { return title }
+        let sameYear = calendar.component(.year, from: focusDate) == calendar.component(.year, from: Date())
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        switch currentMode {
+        case "day":
+            formatter.dateFormat = sameYear ? "MMMM d" : "MMM d, yyyy"
+        default:
+            formatter.dateFormat = sameYear ? "MMMM" : "MMMM yyyy"
+        }
+        return formatter.string(from: focusDate)
+    }
+
+    private var isViewingTodayPeriod: Bool {
+        switch currentMode {
+        case "day":
+            return calendar.isDateInToday(focusDate)
+        case "week":
+            return calendar.isDate(focusDate, equalTo: Date(), toGranularity: .weekOfYear)
+        default:
+            return calendar.isDate(focusDate, equalTo: Date(), toGranularity: .month)
+        }
     }
 
     private var entries: [ParsedCalendarEntry] {
@@ -277,11 +293,6 @@ struct CalendarPluginView: View {
         Group {
             if pageRoot != nil {
                 VStack(spacing: 0) {
-                    inlineControls
-                        .padding(.horizontal, 16)
-                        .padding(.top, 4)
-                        .padding(.bottom, 10)
-
                     if !noticeNodes.isEmpty {
                         noticesBanner
                             .padding(.horizontal, 16)
@@ -292,8 +303,8 @@ struct CalendarPluginView: View {
                     case "week":
                         WeekCalendarView(
                             focusDate: focusDate,
-                            selectedDay: $selectedDay,
                             entries: entries,
+                            todayCircleColor: todayCircleColor,
                             onSelectEntry: selectEntry,
                             onStep: stepPeriod
                         )
@@ -307,9 +318,11 @@ struct CalendarPluginView: View {
                     default:
                         MonthCalendarView(
                             focusDate: focusDate,
-                            selectedDay: $selectedDay,
                             entries: entries,
-                            onSelectEntry: selectEntry,
+                            todayCircleColor: todayCircleColor,
+                            onSelectDay: { day in
+                                selectedDaySheet = SelectedDaySheet(day: day)
+                            },
                             onStep: stepPeriod
                         )
                     }
@@ -325,18 +338,31 @@ struct CalendarPluginView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(Theme.groupedBackground)
-        .navigationTitle(title)
+        .background(Color(uiColor: .systemBackground))
+        .navigationTitle(navTitle)
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if showsRootChrome {
                 ToolbarItem(placement: .topBarLeading) {
                     WorkspaceMenuButton()
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                viewAndFiltersMenu
+                if showsRootChrome {
                     SearchToolbarButton()
                 }
             }
+        }
+        .sheet(item: $selectedDaySheet) { sheet in
+            DayAgendaSheet(
+                day: sheet.day,
+                entries: entries.filter { $0.occurs(on: sheet.day, calendar: calendar) },
+                onSelectEntry: { entry in
+                    selectedDaySheet = nil
+                    selectEntry(entry)
+                }
+            )
         }
         .sheet(isPresented: $showingDetailPopover) {
             if let popover = popoverNode {
@@ -361,92 +387,73 @@ struct CalendarPluginView: View {
         .onChange(of: popoverNode?.id) { _, newValue in
             showingDetailPopover = (newValue != nil)
         }
-        .onChange(of: focusDate) { _, newFocus in
-            if !calendar.isDate(selectedDay, inSameDayAs: newFocus) && currentMode == "day" {
-                selectedDay = newFocus
-            }
-        }
         .task(id: ReloadKey(pageID: pageID, generation: app.refreshGeneration)) {
             await reloadAll()
         }
     }
 
-    private var inlineControls: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private var viewAndFiltersMenu: some View {
+        Menu {
             if let mode = modeChoiceNode {
-                Picker("View", selection: Binding(
-                    get: { mode.selected },
-                    set: { newValue in
-                        sendPageEvent(.changed(node: mode.id, value: .choice(newValue)))
-                    }
-                )) {
+                Section("View") {
                     ForEach(mode.options) { option in
-                        Text(option.label).tag(option.id)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("calendar-mode-picker")
-            }
-
-            HStack(spacing: 8) {
-                Text(periodLabel)
-                    .font(.title3.bold())
-                    .lineLimit(1)
-
-                Spacer(minLength: 8)
-
-                if !calendarFilters.isEmpty {
-                    Menu {
-                        ForEach(calendarFilters) { filter in
-                            Button {
-                                sendSidebarEvent(.checked(
-                                    node: filter.listNodeID,
-                                    item: filter.itemID,
-                                    checked: !filter.checked
-                                ))
-                            } label: {
-                                if filter.checked {
-                                    Label(filter.title, systemImage: "checkmark")
-                                } else {
-                                    Text(filter.title)
-                                }
+                        Button {
+                            sendPageEvent(.changed(node: mode.id, value: .choice(option.id)))
+                        } label: {
+                            if option.id == mode.selected {
+                                Label(option.label, systemImage: "checkmark")
+                            } else {
+                                Text(option.label)
                             }
                         }
-                    } label: {
-                        Image(systemName: "line.3.horizontal.decrease.circle")
-                            .font(.system(size: 19, weight: .regular))
                     }
-                    .accessibilityLabel("Calendars")
                 }
-
-                HStack(spacing: 4) {
-                    Button {
-                        stepPeriod(forward: false)
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.footnote.weight(.semibold))
-                            .frame(width: 28, height: 28)
-                    }
-                    .accessibilityLabel("Previous")
-
-                    Button("Today") {
-                        selectedDay = calendar.startOfDay(for: Date())
-                        sendPageEvent(.pressed(node: "today"))
-                    }
-                    .font(.subheadline.weight(.medium))
-
-                    Button {
-                        stepPeriod(forward: true)
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.semibold))
-                            .frame(width: 28, height: 28)
-                    }
-                    .accessibilityLabel("Next")
-                }
-                .buttonStyle(.borderless)
             }
+
+            if !calendarFilters.isEmpty {
+                Section("Calendars") {
+                    ForEach(calendarFilters) { filter in
+                        Button {
+                            sendSidebarEvent(.checked(
+                                node: filter.listNodeID,
+                                item: filter.itemID,
+                                checked: !filter.checked
+                            ))
+                        } label: {
+                            if filter.checked {
+                                Label(filter.title, systemImage: "checkmark")
+                            } else {
+                                Text(filter.title)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Section {
+                if !isViewingTodayPeriod {
+                    Button {
+                        sendPageEvent(.pressed(node: "today"))
+                    } label: {
+                        Label("Today", systemImage: "calendar")
+                    }
+                }
+                Button {
+                    stepPeriod(forward: false)
+                } label: {
+                    Label("Previous", systemImage: "chevron.left")
+                }
+                Button {
+                    stepPeriod(forward: true)
+                } label: {
+                    Label("Next", systemImage: "chevron.right")
+                }
+            }
+        } label: {
+            Image(systemName: "rectangle.grid.1x2")
         }
+        .accessibilityLabel("View and filters")
+        .accessibilityIdentifier("calendar-view-menu")
     }
 
     private var noticesBanner: some View {
@@ -505,17 +512,17 @@ struct CalendarPluginView: View {
     }
 }
 
-// MARK: - Month Grid (Apple Calendar style)
+// MARK: - Full-bleed Month Grid (Apple Calendar style)
 
 private struct MonthCalendarView: View {
     let focusDate: Date
-    @Binding var selectedDay: Date
     let entries: [ParsedCalendarEntry]
-    let onSelectEntry: (ParsedCalendarEntry) -> Void
+    let todayCircleColor: Color
+    let onSelectDay: (Date) -> Void
     let onStep: (Bool) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     private let calendar = Calendar.current
-    private let maxPillsPerCell = 3
 
     private var weekdaySymbols: [String] {
         let symbols = calendar.veryShortWeekdaySymbols
@@ -523,7 +530,7 @@ private struct MonthCalendarView: View {
         return Array(symbols[start...] + symbols[..<start])
     }
 
-    private var weeks: [[Date]] {
+    private var weeks: [[Date?]] {
         let components = calendar.dateComponents([.year, .month], from: focusDate)
         guard let firstOfMonth = calendar.date(from: components),
               let monthRange = calendar.range(of: .day, in: .month, for: firstOfMonth) else {
@@ -531,46 +538,58 @@ private struct MonthCalendarView: View {
         }
         let weekdayOfFirst = calendar.component(.weekday, from: firstOfMonth)
         let leading = (weekdayOfFirst - calendar.firstWeekday + 7) % 7
-        guard let gridStart = calendar.date(byAdding: .day, value: -leading, to: firstOfMonth) else {
-            return []
-        }
-        let totalDays = leading + monthRange.count
-        let weekCount = totalDays > 35 ? 6 : 5
-        return (0..<weekCount).map { week in
-            (0..<7).compactMap { offset in
-                calendar.date(byAdding: .day, value: week * 7 + offset, to: gridStart)
-            }
-        }
-    }
+        let totalCells = leading + monthRange.count
+        let weekCount = totalCells > 35 ? 6 : 5
 
-    private var selectedDayEntries: [ParsedCalendarEntry] {
-        entries
-            .filter { $0.occurs(on: selectedDay, calendar: calendar) }
-            .sorted { lhs, rhs in
-                if lhs.isAllDay != rhs.isAllDay { return lhs.isAllDay }
-                return lhs.startDate < rhs.startDate
+        return (0..<weekCount).map { week in
+            (0..<7).map { offset in
+                let index = week * 7 + offset
+                let dayNumber = index - leading + 1
+                guard dayNumber >= 1, dayNumber <= monthRange.count else {
+                    return nil
+                }
+                return calendar.date(byAdding: .day, value: dayNumber - 1, to: firstOfMonth)
             }
+        }
     }
 
     var body: some View {
-        ScrollView {
+        GeometryReader { geometry in
+            let headerHeight: CGFloat = 24
+            let bottomReserve: CGFloat = 10
+            let rowCount = max(1, weeks.count)
+            let rowHeight = max(88, floor((geometry.size.height - headerHeight - bottomReserve) / CGFloat(rowCount)))
+            let maxPills = rowHeight >= 112 ? 4 : 3
+
             VStack(spacing: 0) {
                 weekdayHeader
-                    .padding(.bottom, 6)
+                    .frame(height: headerHeight)
 
-                Divider()
+                Rectangle()
+                    .fill(Color(uiColor: .separator).opacity(0.45))
+                    .frame(height: 0.5)
 
                 VStack(spacing: 0) {
-                    ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
+                    ForEach(Array(weeks.enumerated()), id: \.offset) { index, week in
                         HStack(alignment: .top, spacing: 0) {
-                            ForEach(week, id: \.self) { day in
-                                monthCell(day)
+                            ForEach(0..<7, id: \.self) { col in
+                                if let day = week[col] {
+                                    monthCell(day, rowHeight: rowHeight, maxPills: maxPills)
+                                } else {
+                                    Color.clear
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: rowHeight)
+                                }
                             }
                         }
-                        Divider()
+                        if index < weeks.count - 1 {
+                            Rectangle()
+                                .fill(Color(uiColor: .separator).opacity(0.38))
+                                .frame(height: 0.5)
+                        }
                     }
                 }
-                .background(Theme.cardBackground)
+                .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 44)
                         .onEnded { value in
@@ -580,134 +599,116 @@ private struct MonthCalendarView: View {
                         }
                 )
 
-                selectedAgenda
-                    .padding(.horizontal, 16)
-                    .padding(.top, 16)
-                    .padding(.bottom, 108)
+                Spacer(minLength: 0)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
+        .background(Color(uiColor: .systemBackground))
     }
 
     private var weekdayHeader: some View {
         HStack(spacing: 0) {
             ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
                 Text(symbol)
-                    .font(.caption2.weight(.semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
             }
         }
-        .padding(.horizontal, 4)
     }
 
-    private func monthCell(_ day: Date) -> some View {
-        let isCurrentMonth = calendar.isDate(day, equalTo: focusDate, toGranularity: .month)
+    private func monthCell(_ day: Date, rowHeight: CGFloat, maxPills: Int) -> some View {
         let isToday = calendar.isDateInToday(day)
-        let isSelected = calendar.isDate(day, inSameDayAs: selectedDay)
         let isWeekend = calendar.isDateInWeekend(day)
         let dayEntries = entries.filter { $0.occurs(on: day, calendar: calendar) }
-        let overflow = max(0, dayEntries.count - maxPillsPerCell)
+        let overflow = max(0, dayEntries.count - maxPills)
 
         return Button {
-            selectedDay = calendar.startOfDay(for: day)
+            onSelectDay(day)
         } label: {
             VStack(spacing: 3) {
                 Text("\(calendar.component(.day, from: day))")
-                    .font(.system(size: 13, weight: isToday || isSelected ? .bold : .medium, design: .rounded))
-                    .foregroundStyle(dayNumberColor(isToday: isToday, isSelected: isSelected, isWeekend: isWeekend, isCurrentMonth: isCurrentMonth))
-                    .frame(width: 24, height: 24)
-                    .background(dayNumberBackground(isToday: isToday, isSelected: isSelected))
+                    .font(.system(size: 17, weight: isToday ? .bold : .semibold))
+                    .foregroundStyle(isToday ? Color.white : (isWeekend ? Color.secondary : Color.primary))
+                    .frame(width: 32, height: 32)
+                    .background {
+                        if isToday {
+                            Circle().fill(todayCircleColor)
+                        }
+                    }
 
                 VStack(spacing: 2) {
-                    ForEach(dayEntries.prefix(maxPillsPerCell)) { entry in
+                    ForEach(dayEntries.prefix(maxPills)) { entry in
                         let tint = Theme.tint(named: entry.colorName ?? "indigo")
                         Text(entry.title)
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(tint)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(colorScheme == .dark ? .white.opacity(0.95) : tint)
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 3)
-                            .padding(.vertical, 1.5)
+                            .padding(.horizontal, 4)
+                            .frame(height: 18)
                             .background(
-                                RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                                    .fill(tint.opacity(isCurrentMonth ? 0.17 : 0.08))
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .fill(tint.opacity(colorScheme == .dark ? 0.34 : 0.18))
                             )
                     }
                     if overflow > 0 {
                         Text("+\(overflow)")
-                            .font(.system(size: 9, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 2)
+                            .padding(.horizontal, 3)
                     }
                 }
+                .padding(.horizontal, 1.5)
+
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 2)
-            .padding(.top, 5)
-            .padding(.bottom, 4)
-            .frame(maxWidth: .infinity, minHeight: 70, alignment: .top)
-            .background(isSelected && !isToday ? Theme.brand.opacity(0.06) : Color.clear)
+            .padding(.top, 6)
+            .frame(maxWidth: .infinity, alignment: .top)
+            .frame(height: rowHeight, alignment: .top)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(DateText.fullDay(day))\(isToday ? ", today" : "")\(dayEntries.isEmpty ? "" : ", \(dayEntries.count) items")")
     }
+}
 
-    private func dayNumberColor(isToday: Bool, isSelected: Bool, isWeekend: Bool, isCurrentMonth: Bool) -> Color {
-        if isToday { return .white }
-        if !isCurrentMonth { return .secondary.opacity(0.35) }
-        if isSelected { return Theme.brand }
-        return isWeekend ? .secondary : .primary
-    }
+// MARK: - Day agenda sheet (opened on tapping a day in Month view)
 
-    @ViewBuilder
-    private func dayNumberBackground(isToday: Bool, isSelected: Bool) -> some View {
-        if isToday {
-            Circle().fill(Color(light: 0x5B58D6, dark: 0x6B68E8))
-        } else if isSelected {
-            Circle().stroke(Theme.brand, lineWidth: 1.5)
-        } else {
-            Color.clear
+private struct DayAgendaSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let day: Date
+    let entries: [ParsedCalendarEntry]
+    let onSelectEntry: (ParsedCalendarEntry) -> Void
+
+    private var sortedEntries: [ParsedCalendarEntry] {
+        entries.sorted { lhs, rhs in
+            if lhs.isAllDay != rhs.isAllDay { return lhs.isAllDay }
+            return lhs.startDate < rhs.startDate
         }
     }
 
-    private var selectedAgenda: some View {
-        let items = selectedDayEntries
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(calendar.isDateInToday(selectedDay) ? "Today · \(DateText.fullDay(selectedDay))" : DateText.fullDay(selectedDay))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-
-            if items.isEmpty {
-                HStack {
-                    Text("No events")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Theme.cardBackground)
-                )
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
+    var body: some View {
+        NavigationStack {
+            Group {
+                if sortedEntries.isEmpty {
+                    ContentUnavailableView("No events", systemImage: "calendar")
+                } else {
+                    List(sortedEntries) { entry in
                         Button {
                             onSelectEntry(entry)
                         } label: {
                             HStack(spacing: 12) {
                                 RoundedRectangle(cornerRadius: 2, style: .continuous)
                                     .fill(Theme.tint(named: entry.colorName ?? "indigo"))
-                                    .frame(width: 3, height: 32)
+                                    .frame(width: 3.5, height: 34)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(entry.title)
                                         .font(.body)
                                         .foregroundStyle(.primary)
-                                        .lineLimit(1)
+                                        .lineLimit(2)
                                     Text(entry.timeLabel)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
@@ -717,35 +718,36 @@ private struct MonthCalendarView: View {
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.tertiary)
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
+                            .padding(.vertical, 2)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-
-                        if index < items.count - 1 {
-                            Divider().padding(.leading, 29)
-                        }
                     }
+                    .listStyle(.insetGrouped)
                 }
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Theme.cardBackground)
-                )
+            }
+            .navigationTitle(Calendar.current.isDateInToday(day) ? "Today" : DateText.fullDay(day))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
             }
         }
+        .presentationDetents([.medium, .large])
     }
 }
 
-// MARK: - Week View (7-day strip + all-day row + hourly grid)
+// MARK: - Full-bleed Week View
 
 private struct WeekCalendarView: View {
     let focusDate: Date
-    @Binding var selectedDay: Date
     let entries: [ParsedCalendarEntry]
+    let todayCircleColor: Color
     let onSelectEntry: (ParsedCalendarEntry) -> Void
     let onStep: (Bool) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     private let calendar = Calendar.current
     private let hourHeight: CGFloat = 48
 
@@ -767,7 +769,7 @@ private struct WeekCalendarView: View {
     var body: some View {
         VStack(spacing: 0) {
             dayStrip
-                .padding(.bottom, 6)
+                .padding(.vertical, 6)
 
             if hasAllDayEntries {
                 Divider()
@@ -793,8 +795,8 @@ private struct WeekCalendarView: View {
                     proxy.scrollTo(7, anchor: .top)
                 }
             }
-            .background(Theme.cardBackground)
         }
+        .background(Color(uiColor: .systemBackground))
         .gesture(
             DragGesture(minimumDistance: 44)
                 .onEnded { value in
@@ -810,25 +812,22 @@ private struct WeekCalendarView: View {
             Spacer().frame(width: 44)
             ForEach(weekDays, id: \.self) { day in
                 let isToday = calendar.isDateInToday(day)
-                let isSelected = calendar.isDate(day, inSameDayAs: selectedDay)
-                Button {
-                    selectedDay = day
-                } label: {
-                    VStack(spacing: 4) {
-                        Text(DateText.weekdayInitial(day))
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(isToday ? Theme.brand : .secondary)
-                        Text("\(calendar.component(.day, from: day))")
-                            .font(.system(size: 14, weight: isToday || isSelected ? .bold : .medium, design: .rounded))
-                            .foregroundStyle(isToday ? .white : (isSelected ? Theme.brand : .primary))
-                            .frame(width: 28, height: 28)
-                            .background(
-                                Circle().fill(isToday ? Color(light: 0x5B58D6, dark: 0x6B68E8) : (isSelected ? Theme.brand.opacity(0.14) : Color.clear))
-                            )
-                    }
-                    .frame(maxWidth: .infinity)
+                let isWeekend = calendar.isDateInWeekend(day)
+                VStack(spacing: 4) {
+                    Text(DateText.weekdayInitial(day))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(isToday ? todayCircleColor : .secondary)
+                    Text("\(calendar.component(.day, from: day))")
+                        .font(.system(size: 16, weight: isToday ? .bold : .semibold))
+                        .foregroundStyle(isToday ? .white : (isWeekend ? .secondary : .primary))
+                        .frame(width: 30, height: 30)
+                        .background {
+                            if isToday {
+                                Circle().fill(todayCircleColor)
+                            }
+                        }
                 }
-                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
             }
         }
     }
@@ -851,13 +850,13 @@ private struct WeekCalendarView: View {
                             onSelectEntry(entry)
                         } label: {
                             Text(entry.title)
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(tint)
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(colorScheme == .dark ? .white.opacity(0.95) : tint)
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 2)
-                                .padding(.vertical, 2)
-                                .background(RoundedRectangle(cornerRadius: 3).fill(tint.opacity(0.18)))
+                                .padding(.horizontal, 3)
+                                .frame(height: 17)
+                                .background(RoundedRectangle(cornerRadius: 3.5).fill(tint.opacity(colorScheme == .dark ? 0.34 : 0.18)))
                         }
                         .buttonStyle(.plain)
                     }
@@ -898,12 +897,12 @@ private struct WeekCalendarView: View {
                     onSelectEntry(entry)
                 } label: {
                     Text(entry.title)
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(tint)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(colorScheme == .dark ? .white.opacity(0.95) : tint)
                         .lineLimit(2)
                         .padding(2)
                         .frame(maxWidth: .infinity, minHeight: metrics.height, maxHeight: metrics.height, alignment: .topLeading)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(tint.opacity(0.2)))
+                        .background(RoundedRectangle(cornerRadius: 4).fill(tint.opacity(colorScheme == .dark ? 0.34 : 0.2)))
                         .overlay(alignment: .leading) {
                             RoundedRectangle(cornerRadius: 1).fill(tint).frame(width: 2)
                         }
@@ -920,7 +919,7 @@ private struct WeekCalendarView: View {
     }
 }
 
-// MARK: - Day Timeline (Apple Calendar style)
+// MARK: - Full-bleed Day Timeline
 
 private struct DayCalendarView: View {
     let day: Date
@@ -928,6 +927,7 @@ private struct DayCalendarView: View {
     let onSelectEntry: (ParsedCalendarEntry) -> Void
     let onStep: (Bool) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     private let calendar = Calendar.current
     private let hourHeight: CGFloat = 54
 
@@ -959,12 +959,12 @@ private struct DayCalendarView: View {
                             } label: {
                                 Text(entry.title)
                                     .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(tint)
+                                    .foregroundStyle(colorScheme == .dark ? .white.opacity(0.95) : tint)
                                     .lineLimit(1)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 5)
-                                    .background(RoundedRectangle(cornerRadius: 6).fill(tint.opacity(0.16)))
+                                    .background(RoundedRectangle(cornerRadius: 6).fill(tint.opacity(colorScheme == .dark ? 0.34 : 0.16)))
                             }
                             .buttonStyle(.plain)
                         }
@@ -1008,18 +1008,18 @@ private struct DayCalendarView: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(entry.title)
                                             .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(tint)
+                                            .foregroundStyle(colorScheme == .dark ? .white.opacity(0.95) : tint)
                                             .lineLimit(1)
                                         if metrics.height >= 38 {
                                             Text(entry.timeLabel)
                                                 .font(.caption2)
-                                                .foregroundStyle(tint.opacity(0.85))
+                                                .foregroundStyle(colorScheme == .dark ? .white.opacity(0.8) : tint.opacity(0.85))
                                         }
                                     }
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 6)
                                     .frame(maxWidth: .infinity, minHeight: metrics.height, maxHeight: metrics.height, alignment: .topLeading)
-                                    .background(RoundedRectangle(cornerRadius: 8).fill(tint.opacity(0.18)))
+                                    .background(RoundedRectangle(cornerRadius: 8).fill(tint.opacity(colorScheme == .dark ? 0.34 : 0.18)))
                                     .overlay(alignment: .leading) {
                                         RoundedRectangle(cornerRadius: 2).fill(tint).frame(width: 3)
                                     }
@@ -1038,13 +1038,13 @@ private struct DayCalendarView: View {
                     .padding(.top, 10)
                     .padding(.bottom, 108)
                 }
-                .background(Theme.cardBackground)
                 .clipped()
                 .onAppear {
                     proxy.scrollTo(7, anchor: .top)
                 }
             }
         }
+        .background(Color(uiColor: .systemBackground))
         .gesture(
             DragGesture(minimumDistance: 44)
                 .onEnded { value in
