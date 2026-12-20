@@ -102,7 +102,7 @@
 								height={post.heroVisual.height}
 								loading="eager"
 								decoding="async"
-								class="block aspect-[16/10] w-full object-cover object-top transition-transform duration-300 ease-out group-hover:scale-[1.015]"
+								class="block aspect-[1200/630] w-full object-cover object-top transition-transform duration-300 ease-out group-hover:scale-[1.015]"
 							/>
 						</div>
 						<Card.Header class="gap-3 pt-6">
