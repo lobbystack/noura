@@ -16,12 +16,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'Noura Team',
 		lead: 'Noura started as a TypeScript desktop interface running inside Tauri over a Rust backend. On November 14, 2026, after signing off on feature parity, we merged PR #16 and deleted the legacy TypeScript and Tauri app. Moving the interface to pure Rust with egui, eframe, and wgpu removed the embedded WebView and IPC layer, and it also handed us desktop plumbing that browsers normally hide.',
 		heroVisual: {
-			src: '/screens/files.webp',
-			alt: 'Noura pure Rust desktop app showing workspace folders and the custom Markdown editor rendered with wgpu',
+			src: '/blog/rewriting-from-typescript-and-tauri-to-rust-and-egui.webp',
+			alt: 'Transition from the previous TypeScript and WebView stack to a native Rust and egui desktop binary',
 			caption:
 				'The rewritten desktop app runs directly on eframe and wgpu with no embedded browser process between your keyboard and your Markdown files.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -182,12 +182,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'L’équipe Noura',
 		lead: 'Noura a commencé comme une interface TypeScript hébergée dans Tauri au-dessus d’un moteur Rust. Le 14 novembre 2026, après validation de la parité fonctionnelle, nous avons fusionné la PR #16 et supprimé l’ancienne application TypeScript et Tauri. Passer à du Rust pur avec egui, eframe et wgpu a éliminé la WebView et la couche IPC, tout en nous confiant la plomberie desktop que les navigateurs masquent d’ordinaire.',
 		heroVisual: {
-			src: '/screens/files.webp',
-			alt: 'L’application Noura en Rust pur affichant les dossiers de l’espace et l’éditeur Markdown rendu avec wgpu',
+			src: '/blog/rewriting-from-typescript-and-tauri-to-rust-and-egui.webp',
+			alt: 'Passage de l’ancienne pile TypeScript et WebView vers un binaire natif Rust et egui',
 			caption:
 				'La nouvelle application de bureau tourne directement sur eframe et wgpu, sans processus navigateur intercalé entre votre clavier et vos fichiers Markdown.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{

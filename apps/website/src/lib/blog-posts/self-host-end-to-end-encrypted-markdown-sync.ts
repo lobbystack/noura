@@ -16,12 +16,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'Noura Team',
 		lead: 'End-to-end encrypted sync works on small hardware because the server never parses your files, builds search indexes, or runs AI models. Noura’s official sync-server binary is MIT open source, written in Rust, and stores ciphertext and routing metadata only. A single $5 VPS running SQLite handles solo setups and small teams, and the same binary moves to PostgreSQL and S3-compatible object storage when you need multiple nodes.',
 		heroVisual: {
-			src: '/screens/files.webp',
-			alt: 'Noura desktop app showing plain Markdown workspace folders synced through an encrypted server',
+			src: '/blog/self-host-end-to-end-encrypted-markdown-sync.webp',
+			alt: 'Local Markdown files encrypted on device and relayed over E2EE to a self-hosted MIT sync-server using SQLite or Postgres',
 			caption:
 				'Your Markdown folder stays readable on disk, while sync-server relays encrypted updates between devices that hold the keys.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -176,12 +176,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'L’équipe Noura',
 		lead: 'La synchronisation chiffrée de bout en bout tient sur un petit serveur parce qu’il ne lit jamais vos fichiers, ne construit aucun index et n’exécute aucun modèle d’IA. Le binaire officiel sync-server de Noura est libre sous licence MIT, écrit en Rust, et ne stocke que du texte chiffré et des métadonnées de routage. Un VPS à 5 $ avec SQLite suffit pour un usage solo ou une petite équipe, et le même binaire passe à PostgreSQL et au stockage S3 lorsque vous ajoutez des nœuds.',
 		heroVisual: {
-			src: '/screens/files.webp',
-			alt: 'Application de bureau Noura affichant des dossiers Markdown synchronisés via un serveur chiffré',
+			src: '/blog/self-host-end-to-end-encrypted-markdown-sync.webp',
+			alt: 'Fichiers Markdown chiffrés localement puis relayés de bout en bout vers un sync-server MIT auto-hébergé sur SQLite ou Postgres',
 			caption:
 				'Votre dossier Markdown reste lisible sur le disque, tandis que sync-server relaie des mises à jour chiffrées entre les appareils qui détiennent les clés.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{

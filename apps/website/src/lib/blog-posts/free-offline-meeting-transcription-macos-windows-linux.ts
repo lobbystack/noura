@@ -16,12 +16,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'Noura Team',
 		lead: 'Most meeting transcribers join your call as an extra participant, upload the audio to a vendor server, and lock transcripts behind a monthly seat fee. Noura includes a free, MIT-licensed Transcription plugin on macOS, Windows, and Linux that captures your microphone and system audio on your computer, works offline after a model download, and writes Markdown transcripts into your workspace folder.',
 		heroVisual: {
-			src: '/screens/files.webp',
-			alt: 'Noura desktop app showing workspace folders and plain Markdown notes beside the file tree',
+			src: '/blog/free-offline-meeting-transcription-macos-windows-linux.webp',
+			alt: 'Local offline audio waveform recorder showing 24:18 alongside a meeting.md transcript file',
 			caption:
 				'Meeting notes and transcripts land as ordinary Markdown files in your workspace folder, ready to read, search, or edit in any text editor.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -168,12 +168,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'L’équipe Noura',
 		lead: 'La plupart des outils de transcription rejoignent votre appel comme un participant de plus, envoient le son vers un serveur tiers et bloquent vos notes derrière un abonnement mensuel. Noura intègre une extension Transcription gratuite sous licence MIT sur macOS, Windows et Linux qui capte le microphone et l’audio système en local, fonctionne hors ligne après téléchargement d’un modèle et range vos transcriptions en Markdown dans votre dossier.',
 		heroVisual: {
-			src: '/screens/files.webp',
-			alt: 'Application de bureau Noura affichant des dossiers et des notes Markdown ordinaires',
+			src: '/blog/free-offline-meeting-transcription-macos-windows-linux.webp',
+			alt: 'Enregistreur audio local hors ligne à 24:18 accompagné d’une transcription meeting.md',
 			caption:
 				'Les notes et transcriptions de réunion sont écrites en fichiers Markdown ordinaires dans votre espace, lisibles et modifiables dans n’importe quel éditeur.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{

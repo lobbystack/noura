@@ -16,12 +16,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'Noura Team',
 		lead: 'Noura stores every note, task, project, calendar item, transcript, and AI chat as an ordinary file inside one folder on your disk. A local SQLite file called index.sqlite sits beside the app to power search and queries, and Noura treats it as disposable cache state. Delete every index.sqlite file on disk and Noura rebuilds the exact same workspace state from your Markdown folder.',
 		heroVisual: {
-			src: '/screens/files.webp',
-			alt: 'Noura desktop app showing a folder of plain Markdown files next to an open note',
+			src: '/blog/sqlite-is-a-disposable-cache-not-our-database.webp',
+			alt: 'Canonical workspace Markdown files notes.md and projects.md beside a dashed index.sqlite rebuildable cache card',
 			caption:
 				'Files on disk hold every byte of canonical workspace state. Search and query views run from index.sqlite, which rebuilds from those files whenever needed.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -173,12 +173,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'L’équipe Noura',
 		lead: 'Noura stocke chaque note, tâche, projet, entrée de calendrier, transcription et conversation IA sous forme de fichier ordinaire dans un seul dossier sur votre disque. Un fichier SQLite local nommé index.sqlite accélère la recherche et les requêtes, mais reste un cache jetable. Supprimez tous les fichiers index.sqlite du disque : Noura reconstruit exactement le même espace à partir de votre dossier Markdown.',
 		heroVisual: {
-			src: '/screens/files.webp',
-			alt: 'Application de bureau Noura affichant un dossier de fichiers Markdown à côté d’une note ouverte',
+			src: '/blog/sqlite-is-a-disposable-cache-not-our-database.webp',
+			alt: 'Fichiers canoniques notes.md et projects.md dans workspace/ à côté d’un cache index.sqlite reconstructible en pointillés',
 			caption:
 				'Les fichiers sur disque contiennent l’intégralité de l’état durable. La recherche et les vues s’appuient sur index.sqlite, qui se reconstruit depuis ces fichiers au besoin.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{

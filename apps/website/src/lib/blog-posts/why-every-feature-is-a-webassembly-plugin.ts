@@ -16,12 +16,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'Noura Team',
 		lead: 'Most desktop workspace apps bolt a plugin API onto the side of a monolith. Third-party extensions get narrow hooks while the built-in features keep private access to the database, filesystem, and UI. Noura takes the opposite route: a small Rust core handles files, search, and the Markdown editor, while Tasks, Projects, Calendar, Dictation, Transcription, and AI all compile to WebAssembly components and run on the exact same capability boundary as third-party code.',
 		heroVisual: {
-			src: '/screens/tasks.webp',
-			alt: 'Noura desktop app showing the Tasks plugin rendered with native desktop widgets beside workspace folders',
+			src: '/blog/why-every-feature-is-a-webassembly-plugin.webp',
+			alt: 'Plugins card listing Tasks, Calendar, Projects, Orbs, and Transcription as sandboxed WebAssembly modules',
 			caption:
 				'Tasks compiles to a WebAssembly component under crates/plugins/tasks and renders through the native egui widget kit while writing plain Markdown files.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -174,12 +174,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'L’équipe Noura',
 		lead: 'La plupart des applications de bureau ajoutent une API d’extensions en marge d’un bloc monolithique. Les modules tiers reçoivent quelques points d’entrée limités pendant que les fonctions intégrées gardent un accès privé à la base de données, aux fichiers et à l’interface. Noura suit la voie inverse : un noyau Rust réduit gère les fichiers, la recherche et l’éditeur Markdown, tandis que Tâches, Projets, Calendrier, Dictée, Transcription et IA sont compilées en composants WebAssembly sur la même frontière de permissions que les extensions tierces.',
 		heroVisual: {
-			src: '/screens/tasks.webp',
-			alt: 'L’application Noura affichant l’extension Tâches rendue avec des composants natifs à côté des dossiers de l’espace',
+			src: '/blog/why-every-feature-is-a-webassembly-plugin.webp',
+			alt: 'Carte Extensions listant Tâches, Calendrier, Projets, Orbs et Transcription en modules WebAssembly isolés',
 			caption:
 				'L’extension Tâches est compilée en composant WebAssembly depuis crates/plugins/tasks et s’affiche avec les composants egui natifs tout en écrivant du Markdown ordinaire.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{

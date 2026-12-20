@@ -2,6 +2,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SCENE_CSS, renderScene, type SceneId } from './scenes';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const WEBSITE_DIR = resolve(SCRIPT_DIR, '../..');
@@ -25,7 +26,14 @@ const BRAVE_CANDIDATES = [
 	'/Applications/Chromium.app/Contents/MacOS/Chromium',
 ].filter((p): p is string => Boolean(p));
 
-type LogoId = 'noura' | 'obsidian' | 'notion' | 'joplin' | 'logseq' | 'trilium';
+type LogoId =
+	| 'noura'
+	| 'obsidian'
+	| 'notion'
+	| 'joplin'
+	| 'logseq'
+	| 'trilium'
+	| 'clickup';
 
 interface BrandSide {
 	logo: LogoId;
@@ -48,10 +56,19 @@ interface TitleCover {
 	lines: ReadonlyArray<string>;
 }
 
+interface SceneCover {
+	id: string;
+	type: 'scene';
+	variant: number;
+	scene: SceneId;
+}
+
+type CoverEntry = ComparisonCover | TitleCover | SceneCover;
+
 interface Manifest {
 	width: number;
 	height: number;
-	covers: ReadonlyArray<ComparisonCover | TitleCover>;
+	covers: ReadonlyArray<CoverEntry>;
 }
 
 const LOGO_COLORS: Record<Exclude<LogoId, 'noura'>, string> = {
@@ -60,6 +77,7 @@ const LOGO_COLORS: Record<Exclude<LogoId, 'noura'>, string> = {
 	joplin: '#1071D3',
 	logseq: '#4EA3A3',
 	trilium: '#16161A',
+	clickup: '#7B68EE',
 };
 
 const LOGO_SCALES: Record<LogoId, number> = {
@@ -69,6 +87,7 @@ const LOGO_SCALES: Record<LogoId, number> = {
 	joplin: 46,
 	logseq: 48,
 	trilium: 50,
+	clickup: 48,
 };
 
 function escapeHtml(text: string): string {
@@ -158,10 +177,11 @@ function buildDappledOverlay(variant: number): string {
 }
 
 function renderHtml(
-	cover: ComparisonCover | TitleCover,
+	cover: CoverEntry,
 	fontLatinB64: string,
 	fontLatinExtB64: string,
 	logoMarkup: Record<LogoId, string>,
+	nouraDataUrl: string,
 ): string {
 	const fontFaces = `
 		@font-face {
@@ -198,7 +218,7 @@ function renderHtml(
 				<span class="brand-name" style="font-size: ${labelSize}px">${escapeHtml(cover.right.label)}</span>
 			</div>
 		</div>`;
-	} else {
+	} else if (cover.type === 'title') {
 		const longest = Math.max(...cover.lines.map((line) => line.length));
 		const fontSize = longest >= 25 ? 58 : longest >= 22 ? 62 : 66;
 		bodyContent = `
@@ -207,6 +227,8 @@ function renderHtml(
 				${cover.lines.map((line) => `<span class="title-line">${escapeHtml(line)}</span>`).join('\n')}
 			</h1>
 		</div>`;
+	} else {
+		bodyContent = renderScene(cover.scene, { nouraDataUrl });
 	}
 
 	return `<!doctype html>
@@ -325,6 +347,7 @@ function renderHtml(
 		display: block;
 		white-space: nowrap;
 	}
+	${SCENE_CSS}
 </style>
 </head>
 <body>
@@ -388,15 +411,19 @@ async function main(): Promise<void> {
 		'joplin',
 		'logseq',
 		'trilium',
+		'clickup',
 	];
 
+	const nouraDataUrl = `data:image/png;base64,${nouraB64}`;
+
 	const logoMarkup: Record<LogoId, string> = {
-		noura: `<img src="data:image/png;base64,${nouraB64}" width="${LOGO_SCALES.noura}" height="${LOGO_SCALES.noura}" alt="" />`,
+		noura: `<img src="${nouraDataUrl}" width="${LOGO_SCALES.noura}" height="${LOGO_SCALES.noura}" alt="" />`,
 		obsidian: '',
 		notion: '',
 		joplin: '',
 		logseq: '',
 		trilium: '',
+		clickup: '',
 	};
 
 	for (const id of logoIds) {
@@ -418,7 +445,13 @@ async function main(): Promise<void> {
 			const pngPath = join(workDir, `${cover.id}.png`);
 			const webpPath = join(OUT_DIR, `${cover.id}.webp`);
 
-			const html = renderHtml(cover, fontLatinB64, fontLatinExtB64, logoMarkup);
+			const html = renderHtml(
+				cover,
+				fontLatinB64,
+				fontLatinExtB64,
+				logoMarkup,
+				nouraDataUrl,
+			);
 			await writeFile(htmlPath, html, 'utf8');
 
 			await runCommand([

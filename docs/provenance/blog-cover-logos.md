@@ -1,6 +1,6 @@
 # Simple Icons brand marks for blog covers
 
-The blog cover generator renders comparison thumbnails with monochrome SVG marks for Obsidian, Notion, Joplin, Logseq, and Trilium from Simple Icons.
+The blog cover generator renders comparison thumbnails with monochrome SVG marks for Obsidian, Notion, Joplin, Logseq, Trilium, and ClickUp from Simple Icons.
 
 ## Source
 
@@ -13,6 +13,7 @@ The blog cover generator renders comparison thumbnails with monochrome SVG marks
   - `icons/joplin.svg`: `032a1e670d1d2725e4ced83335c02db468f80435d27877a32c012b0e1106b5b3`
   - `icons/logseq.svg`: `5888e86163ec7064fa77d4eb7825b1782ae26600888397f7fce25c7f26d6df1c`
   - `icons/trilium.svg`: `d11d41f9a32ba0e1c2a2484a19cd40fe96918cde21f74fcd86eee4345f4de22b`
+  - `icons/clickup.svg`: `bc5f176ff57afa4a9cc83ec916d5c1a4cb968e6dcb7644b1c548e738734fff74`
 
 ## Destination
 
@@ -21,6 +22,7 @@ The blog cover generator renders comparison thumbnails with monochrome SVG marks
 - `apps/website/scripts/covers/logos/joplin.svg`
 - `apps/website/scripts/covers/logos/logseq.svg`
 - `apps/website/scripts/covers/logos/trilium.svg`
+- `apps/website/scripts/covers/logos/clickup.svg`
 
 The generator reads these files at build time and outputs rasterized WebP covers under `apps/website/static/blog/`.
 
@@ -33,12 +35,13 @@ The SVG files are copied unmodified. When rendering covers, `apps/website/script
 - Joplin: `#1071D3` (Simple Icons listed brand color)
 - Logseq: `#4EA3A3` (darkened from Simple Icons `#85C8C8` for contrast on white tiles)
 - Trilium: `#16161A` (matches Noura `--primary` token; Simple Icons lists `#000000`)
+- ClickUp: `#7B68EE` (Simple Icons listed brand color)
 
-The sixth logo, `apps/website/scripts/covers/logos/noura.png`, is a copy of Noura's own `assets/brand/noura-icon-1024.png`.
+The seventh logo, `apps/website/scripts/covers/logos/noura.png`, is a copy of Noura's own `assets/brand/noura-icon-1024.png`.
 
 ## Notices
 
-CC0 1.0 Universal carries no attribution obligation for the SVG files themselves. Each logo remains a trademark of its owner (Obsidian, Notion Labs, Laurent Cozic / Joplin, Logseq, and Trilium / TriliumNext). These covers use the marks only to identify the products compared in Noura's blog posts.
+CC0 1.0 Universal carries no attribution obligation for the SVG files themselves. Each logo remains a trademark of its owner (Obsidian, Notion Labs, Laurent Cozic / Joplin, Logseq, Trilium / TriliumNext, and ClickUp). These covers use the marks only to identify the products compared in Noura's blog posts.
 
 ## Review
 

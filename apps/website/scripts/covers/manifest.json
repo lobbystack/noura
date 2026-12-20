@@ -106,6 +106,87 @@
 			"lang": "fr",
 			"variant": 2,
 			"lines": ["7 meilleures alternatives", "à Trilium Notes en 2026"]
+		},
+		{
+			"id": "noura-vs-obsidian",
+			"type": "comparison",
+			"variant": 1,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "obsidian", "label": "Obsidian" }
+		},
+		{
+			"id": "noura-vs-notion",
+			"type": "comparison",
+			"variant": 2,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "notion", "label": "Notion" }
+		},
+		{
+			"id": "noura-vs-clickup",
+			"type": "comparison",
+			"variant": 3,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "clickup", "label": "ClickUp" }
+		},
+		{
+			"id": "interoperable-context-needs-more-than-local-notes",
+			"type": "scene",
+			"variant": 0,
+			"scene": "workspace-folder"
+		},
+		{
+			"id": "connect-claude-cursor-local-llms-to-markdown-via-mcp",
+			"type": "scene",
+			"variant": 1,
+			"scene": "mcp-bridge"
+		},
+		{
+			"id": "free-offline-meeting-transcription-macos-windows-linux",
+			"type": "scene",
+			"variant": 2,
+			"scene": "meeting-transcription"
+		},
+		{
+			"id": "rewriting-from-typescript-and-tauri-to-rust-and-egui",
+			"type": "scene",
+			"variant": 3,
+			"scene": "rust-rewrite"
+		},
+		{
+			"id": "sandboxing-ai-agents-with-the-rule-of-two",
+			"type": "scene",
+			"variant": 0,
+			"scene": "rule-of-two"
+		},
+		{
+			"id": "self-host-end-to-end-encrypted-markdown-sync",
+			"type": "scene",
+			"variant": 1,
+			"scene": "e2ee-sync"
+		},
+		{
+			"id": "sqlite-is-a-disposable-cache-not-our-database",
+			"type": "scene",
+			"variant": 2,
+			"scene": "sqlite-cache"
+		},
+		{
+			"id": "what-a-10-person-team-pays-for-notes-tasks-ai-meetings-2026",
+			"type": "scene",
+			"variant": 3,
+			"scene": "team-pricing"
+		},
+		{
+			"id": "why-every-feature-is-a-webassembly-plugin",
+			"type": "scene",
+			"variant": 0,
+			"scene": "wasm-plugins"
+		},
+		{
+			"id": "noura-for-linux",
+			"type": "scene",
+			"variant": 1,
+			"scene": "linux-packages"
 		}
 	]
 }

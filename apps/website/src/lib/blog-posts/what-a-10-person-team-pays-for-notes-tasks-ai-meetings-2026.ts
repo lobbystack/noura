@@ -17,12 +17,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'Noura Team',
 		lead: 'Per-seat pricing looks small at $4 to $20 per month until you multiply by ten teammates and twelve months. When a team needs shared notes, tasks, projects, calendar, AI, and meeting transcripts, annual bills climb from $480 for notes alone to $2,400 before extra add-ons. Noura prices hosted sync per workspace owner instead of per invited member, which drops a shared 10-person workspace to $48 or $96 per year, or $0 in software license cost when self-hosted.',
 		heroVisual: {
-			src: '/screens/tasks.webp',
-			alt: 'Noura desktop app showing Tasks, notes, and workspace folders included in the free MIT client',
+			src: '/blog/what-a-10-person-team-pays-for-notes-tasks-ai-meetings-2026.webp',
+			alt: 'Separate per-seat tools for Notes, Tasks, AI, and Meetings contrasted with Noura combining all four for 10 seats',
 			caption:
 				'Every teammate runs the free MIT desktop app with Notes, Tasks, Projects, Calendar, local Dictation, Meeting Transcription, AI chat, Orbs, and MCP.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -188,12 +188,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'L’équipe Noura',
 		lead: 'Un abonnement à 4 $ ou 20 $ par mois paraît modeste tant qu’on ne le multiplie pas par dix collègues et douze mois. Pour réunir notes, tâches, projets, calendrier, IA et transcriptions de réunions, la facture annuelle grimpe de 480 $ (notes seules) à 2 400 $ avant modules complémentaires. Noura facture la synchronisation hébergée par propriétaire d’espace plutôt que par siège, ce qui ramène un espace partagé de 10 personnes à 48 $ ou 96 $ par année, ou 0 $ de licence en auto-hébergement.',
 		heroVisual: {
-			src: '/screens/tasks.webp',
-			alt: 'Application de bureau Noura affichant les tâches, notes et dossiers inclus dans le client MIT gratuit',
+			src: '/blog/what-a-10-person-team-pays-for-notes-tasks-ai-meetings-2026.webp',
+			alt: 'Outils séparés facturés par siège pour Notes, Tâches, IA et Réunions comparés à Noura qui réunit les quatre pour 10 personnes',
 			caption:
 				'Chaque collègue utilise l’application de bureau MIT gratuite avec Notes, Tâches, Projets, Calendrier, Dictée locale, Transcription de réunions, chat IA, Orbs et MCP.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{

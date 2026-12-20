@@ -16,12 +16,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'Noura Team',
 		lead: 'Local notes only get an AI so far if your tasks, calendar, and transcripts still sit behind cloud APIs. Noura keeps all of them in one Markdown folder and exposes them to Claude Desktop, Cursor, or any MCP client over local stdio, while letting you run Ollama or your own API keys inside Noura with no cloud connector in the middle.',
 		heroVisual: {
-			src: '/screens/ai.webp',
-			alt: 'Noura AI interface working directly alongside plain Markdown files inside a local workspace',
+			src: '/blog/connect-claude-cursor-local-llms-to-markdown-via-mcp.webp',
+			alt: 'Claude, Cursor, and Ollama connecting over local stdio through noura mcp to notes.md and tasks.md',
 			caption:
 				'Noura exposes the same local Rust workspace services to its built-in AI chat, Orbs, and external MCP clients over stdio.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -181,12 +181,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'L’équipe Noura',
 		lead: 'Des notes locales ne mènent pas loin une IA si vos tâches, votre calendrier et vos transcriptions restent derrière des API infonuagiques. Noura rassemble le tout dans un dossier Markdown et l’expose à Claude Desktop, Cursor ou tout client MCP en stdio local, tout en vous laissant utiliser Ollama ou vos propres clés API dans Noura sans connecteur externe.',
 		heroVisual: {
-			src: '/screens/ai.webp',
-			alt: 'Interface IA de Noura travaillant directement sur des fichiers Markdown dans un dossier local',
+			src: '/blog/connect-claude-cursor-local-llms-to-markdown-via-mcp.webp',
+			alt: 'Claude, Cursor et Ollama reliés en local via stdio et noura mcp aux fichiers notes.md et tasks.md',
 			caption:
 				'Noura expose les mêmes services Rust locaux à son chat IA, à ses Orbs et aux clients MCP externes via stdio.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{

@@ -16,12 +16,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'Noura Team',
 		lead: 'No language model reliably refuses hostile instructions planted inside a web page, a shared note, or a tool response. System prompts cannot enforce a security boundary against adversarial text. In Noura, enforcement lives in the kernel runtime outside the prompt, built around the Rule of Two, OS command sandboxes, signed device grants, and hard run budgets.',
 		heroVisual: {
-			src: '/screens/ai.webp',
-			alt: 'Noura AI chat and Orbs interface working on a local Markdown workspace under permission controls',
+			src: '/blog/sandboxing-ai-agents-with-the-rule-of-two.webp',
+			alt: 'Rule of Two sandbox card flagging untrusted input and gating outbound tools behind a Review step',
 			caption:
 				'Orbs run inside Noura’s kernel loop with signed capability grants, OS sandboxes, and taint tracking across every untrusted source.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -172,12 +172,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'L’équipe Noura',
 		lead: 'Aucun modèle de langage ne refuse de façon fiable des instructions hostiles cachées dans une page web, une note partagée ou la sortie d’un outil. Une consigne système ne forme pas une frontière de sécurité face à du texte hostile. Dans Noura, le contrôle s’applique dans le noyau hors du prompt grâce à la règle des deux, aux bacs à sable système, aux mandats signés et à des budgets stricts.',
 		heroVisual: {
-			src: '/screens/ai.webp',
-			alt: 'Interface de chat IA et d’Orbs de Noura travaillant dans un espace Markdown sous contrôle de permissions',
+			src: '/blog/sandboxing-ai-agents-with-the-rule-of-two.webp',
+			alt: 'Carte de bac à sable Règle des deux signalant une entrée non fiable et bloquant l’outil sortant jusqu’à validation',
 			caption:
 				'Les Orbs s’exécutent dans la boucle noyau de Noura avec mandats signés, bacs à sable OS et suivi de contamination sur chaque source non fiable.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
