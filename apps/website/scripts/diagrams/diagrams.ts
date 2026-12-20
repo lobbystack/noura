@@ -8,7 +8,6 @@ export type DiagramIcon =
 	| 'calendar'
 	| 'check-square'
 	| 'mic'
-	| 'sparkles'
 	| 'code'
 	| 'terminal'
 	| 'shield'
@@ -899,7 +898,7 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 				{ icon: 'check-square', label: 'Tasks', detail: 'Cloud task tracker', badge: { label: 'OAuth API', tone: 'warning' } },
 				{ icon: 'calendar', label: 'Calendar', detail: 'Hosted calendar service', badge: { label: 'Hosted API', tone: 'warning' } },
 				{ icon: 'mic', label: 'Meetings', detail: 'Cloud recorder & transcripts', badge: { label: 'Cloud silo', tone: 'warning' } },
-				{ icon: 'sparkles', label: 'AI chats & memory', detail: 'Locked inside chat host', badge: { label: 'Closed', tone: 'danger' } },
+				{ icon: 'cpu', label: 'AI chats & memory', detail: 'Locked inside chat host', badge: { label: 'Closed', tone: 'danger' } },
 			],
 		},
 		right: {
@@ -912,7 +911,7 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 				{ icon: 'layers', label: 'projects/' },
 				{ icon: 'calendar', label: 'calendar/' },
 				{ icon: 'mic', label: 'transcripts/' },
-				{ icon: 'sparkles', label: 'ai-memory/' },
+				{ icon: 'cpu', label: 'ai-memory/' },
 			],
 			points: [
 				'Notes, tasks, projects, calendar, and transcripts stay as plain Markdown files.',
@@ -937,7 +936,7 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 				{ icon: 'check-square', label: 'Tâches', detail: 'Outil en ligne séparé', badge: { label: 'API OAuth', tone: 'warning' } },
 				{ icon: 'calendar', label: 'Calendrier', detail: 'Agenda hébergé', badge: { label: 'API distante', tone: 'warning' } },
 				{ icon: 'mic', label: 'Réunions', detail: 'Enregistreur infonuagique', badge: { label: 'Silo cloud', tone: 'warning' } },
-				{ icon: 'sparkles', label: 'Chats et mémoire IA', detail: 'Enfermés chez l’éditeur', badge: { label: 'Fermé', tone: 'danger' } },
+				{ icon: 'cpu', label: 'Chats et mémoire IA', detail: 'Enfermés chez l’éditeur', badge: { label: 'Fermé', tone: 'danger' } },
 			],
 		},
 		right: {
@@ -950,7 +949,7 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 				{ icon: 'layers', label: 'projets/' },
 				{ icon: 'calendar', label: 'calendrier/' },
 				{ icon: 'mic', label: 'transcriptions/' },
-				{ icon: 'sparkles', label: 'memoire-ia/' },
+				{ icon: 'cpu', label: 'memoire-ia/' },
 			],
 			points: [
 				'Notes, tâches, projets, calendrier et transcriptions restent en Markdown.',
@@ -1573,7 +1572,7 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 					label: 'Step 2',
 					title: 'Orb wakes with scoped tools',
 					detail: 'Only its declared tasks tools are loaded to read the new transcript.',
-					icon: 'sparkles',
+					icon: 'cpu',
 				},
 				{
 					label: 'Step 3',
@@ -1636,7 +1635,7 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 					label: 'Étape 2',
 					title: 'L’Orb lit avec ses outils déclarés',
 					detail: 'Seuls les outils tasks autorisés sont exposés au modèle.',
-					icon: 'sparkles',
+					icon: 'cpu',
 				},
 				{
 					label: 'Étape 3',
@@ -2109,7 +2108,7 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 				{ icon: 'layers', label: 'Projects' },
 				{ icon: 'calendar', label: 'Calendar' },
 				{ icon: 'mic', label: 'Voice' },
-				{ icon: 'sparkles', label: 'AI & MCP' },
+				{ icon: 'cpu', label: 'AI & MCP' },
 			],
 			points: [
 				'One native Rust binary with lower memory use than Electron apps.',
@@ -2146,7 +2145,7 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 				{ icon: 'layers', label: 'Projets' },
 				{ icon: 'calendar', label: 'Calendrier' },
 				{ icon: 'mic', label: 'Voix' },
-				{ icon: 'sparkles', label: 'IA & MCP' },
+				{ icon: 'cpu', label: 'IA & MCP' },
 			],
 			points: [
 				'Un binaire Rust natif plus léger que les applications Electron.',

@@ -62,8 +62,6 @@ function iconSvg(icon: DiagramIcon, size = 24, stroke = 'currentColor'): string 
 			return `<svg ${attrs}><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8.5 12.2 2.3 2.3 4.7-5"/></svg>`;
 		case 'mic':
 			return `<svg ${attrs}><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`;
-		case 'sparkles':
-			return `<svg ${attrs}><path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z"/></svg>`;
 		case 'code':
 			return `<svg ${attrs}><path d="m8 17-5-5 5-5M16 7l5 5-5 5M13.5 4l-3 16"/></svg>`;
 		case 'terminal':
@@ -377,7 +375,7 @@ function renderKvVsPoints(spec: Extract<DiagramSpec, { kind: 'kv-vs-points' }>):
 			<section class="panel">
 				<div class="panel-head">
 					<div class="panel-head-left">
-						<span class="icon-tile icon-tile-neutral">${iconSvg(spec.left.icon, 24, '#b45309')}</span>
+						<span class="icon-tile icon-tile-neutral">${iconSvg(spec.left.icon, 24, '#525158')}</span>
 						<h2 class="panel-title">${escapeHtml(spec.left.title)}</h2>
 					</div>
 					${renderBadge(spec.left.badge)}
@@ -406,7 +404,7 @@ function renderFlowLane(lane: Extract<DiagramSpec, { kind: 'flow-compare' }>['to
 			n.icon === 'database'
 				? lane.accent
 					? '#6663d8'
-					: '#b45309'
+					: '#525158'
 				: n.icon === 'folder'
 					? '#4f4cc4'
 					: '#211d1d';
@@ -468,7 +466,7 @@ function renderSilosVsHub(spec: Extract<DiagramSpec, { kind: 'silos-vs-hub' }>):
 		.map(
 			(item) => `
 				<div class="icon-card">
-					<span class="icon-tile ${item.badge.tone === 'positive' ? 'icon-tile-pos' : item.badge.tone === 'danger' ? 'icon-tile-danger' : 'icon-tile-neutral'}">${iconSvg(item.icon, 24, item.badge.tone === 'positive' ? '#15803d' : item.badge.tone === 'danger' ? '#b91c1c' : '#4a4950')}</span>
+					<span class="icon-tile icon-tile-neutral">${iconSvg(item.icon, 24, '#211d1d')}</span>
 					<div class="icon-card-meta">
 						<div class="icon-card-top">
 							<span class="icon-card-title">${escapeHtml(item.label)}</span>
@@ -1057,9 +1055,9 @@ function renderHtml(spec: DiagramSpec, fontLatinB64: string, fontLatinExtB64: st
 	}
 	.pill-neutral { background: #f4f4f7; color: #525158; border: 1px solid #e7e6ec; }
 	.pill-brand { background: #f1efff; color: #4f4cc4; border: 1px solid rgba(102, 99, 216, 0.2); }
-	.pill-positive { background: #ecfdf5; color: #15803d; border: 1px solid #bbf7d0; }
-	.pill-warning { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
-	.pill-danger { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+	.pill-positive { background: #f4f4f7; color: #211d1d; border: 1px solid #dcdbe4; }
+	.pill-warning { background: #f4f4f7; color: #525158; border: 1px solid #e2e1ea; }
+	.pill-danger { background: #ecebf1; color: #0f0f10; border: 1px solid #d5d3df; }
 
 	/* Soft square icon tiles (DeepSeek Harness craft!) */
 	.icon-tile {
@@ -1073,10 +1071,10 @@ function renderHtml(spec: DiagramSpec, fontLatinB64: string, fontLatinExtB64: st
 		border: 1px solid #e9e8ef;
 		box-shadow: 0 3px 8px rgba(44, 42, 58, 0.04), inset 0 1px 0 #ffffff;
 	}
-	.icon-tile-neutral { background: #f7f7fa; }
+	.icon-tile-neutral { background: #f4f4f7; }
 	.icon-tile-brand { background: #f1efff; border-color: rgba(102, 99, 216, 0.18); }
-	.icon-tile-pos { background: #ecfdf5; border-color: #bbf7d0; }
-	.icon-tile-danger { background: #fef2f2; border-color: #fecaca; }
+	.icon-tile-pos { background: #f4f4f7; border-color: #e2e1ea; }
+	.icon-tile-danger { background: #efedf4; border-color: #d8d6e2; }
 
 	/* Colored file-type badges (MD, DB, BAK, ID, JSON, TOML, SH) */
 	.ftype {
@@ -1100,13 +1098,13 @@ function renderHtml(spec: DiagramSpec, fontLatinB64: string, fontLatinExtB64: st
 		font-size: 10px;
 		box-shadow: none;
 	}
-	.ftype-md { background: linear-gradient(145deg, #7d7af0 0%, #5652cf 100%); }
-	.ftype-db { background: linear-gradient(145deg, #f59e0b 0%, #d97706 100%); }
-	.ftype-bak { background: linear-gradient(145deg, #64748b 0%, #475569 100%); }
-	.ftype-uuid { background: linear-gradient(145deg, #ef4444 0%, #dc2626 100%); }
-	.ftype-json { background: linear-gradient(145deg, #8b5cf6 0%, #6d28d9 100%); }
-	.ftype-toml { background: linear-gradient(145deg, #14b8a6 0%, #0f766e 100%); }
-	.ftype-sh { background: linear-gradient(145deg, #34343c 0%, #16161a 100%); }
+	.ftype-md { background: #6663d8; }
+	.ftype-db { background: #525158; }
+	.ftype-bak { background: #74727e; }
+	.ftype-uuid { background: #211d1d; }
+	.ftype-json { background: #4f4cc4; }
+	.ftype-toml { background: #3f3d47; }
+	.ftype-sh { background: #16161a; }
 	.ftype-dir {
 		background: #f1efff;
 		border: 1px solid rgba(102, 99, 216, 0.22);
@@ -1250,7 +1248,7 @@ function renderHtml(spec: DiagramSpec, fontLatinB64: string, fontLatinExtB64: st
 	}
 	.fc-normal { color: #0f0f10; font-weight: 600; }
 	.fc-muted { color: #636161; }
-	.fc-warn { color: #b91c1c; font-weight: 600; }
+	.fc-warn { color: #0f0f10; font-weight: 700; }
 
 	/* Panel footer bullets */
 	.panel-footer {
@@ -1283,7 +1281,7 @@ function renderHtml(spec: DiagramSpec, fontLatinB64: string, fontLatinExtB64: st
 		margin-top: 1px;
 	}
 	.fp-positive .fp-dot { background: #f1efff; color: #5d5ad6; }
-	.fp-warning .fp-dot { background: #fffbeb; color: #b45309; }
+	.fp-warning .fp-dot { background: #ecebf1; color: #211d1d; }
 	.fp-neutral .fp-dot { background: #f2f2f6; color: #636161; }
 
 	/* Three-col comparison */
@@ -1427,7 +1425,7 @@ function renderHtml(spec: DiagramSpec, fontLatinB64: string, fontLatinExtB64: st
 		color: #6663d8;
 		font-weight: 700;
 	}
-	.flow-conn-dashed .flow-arrow { color: #b45309; }
+	.flow-conn-dashed .flow-arrow { color: #636161; }
 	.flow-conn-accent .flow-arrow { color: #6663d8; }
 	.flow-conn-accent .flow-conn-pill { color: #4f4cc4; }
 	.lane-notes {
@@ -1445,8 +1443,8 @@ function renderHtml(spec: DiagramSpec, fontLatinB64: string, fontLatinExtB64: st
 		font-size: 17px;
 		font-weight: 520;
 	}
-	.lane-note-warning { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
-	.lane-note-warning .fp-dot { background: #fef3c7; color: #b45309; }
+	.lane-note-warning { background: #f4f4f7; color: #211d1d; border: 1px solid #e2e1ea; }
+	.lane-note-warning .fp-dot { background: #e8e7ef; color: #211d1d; }
 	.lane-note-positive { background: #f4f2ff; color: #3f3ca8; border: 1px solid rgba(102, 99, 216, 0.2); }
 	.lane-note-positive .fp-dot { background: #e5e5ff; color: #4f4cc4; }
 
@@ -1639,14 +1637,14 @@ function renderHtml(spec: DiagramSpec, fontLatinB64: string, fontLatinExtB64: st
 	.line-src { color: #211d1d; }
 	.code-spacer { height: 14px; }
 	.tok-key { color: #4f4cc4; font-weight: 600; }
-	.tok-string { color: #0f766e; }
-	.tok-section { color: #7c3aed; font-weight: 700; }
+	.tok-string { color: #211d1d; }
+	.tok-section { color: #6663d8; font-weight: 700; }
 	.tok-flag { color: #636161; }
 	.tok-cmd { color: #0f0f10; font-weight: 700; }
 	.tok-comment { color: #8c8a96; font-style: italic; }
 	.tok-meta { color: #9c9aa8; }
 	.tok-punct { color: #7a7885; }
-	.tok-num { color: #b45309; }
+	.tok-num { color: #0f0f10; font-weight: 600; }
 
 	/* Dark-ink accent terminal kept light-editorial for Noura consistency */
 	.code-win-term .code-win-body {
@@ -1676,8 +1674,8 @@ function renderHtml(spec: DiagramSpec, fontLatinB64: string, fontLatinExtB64: st
 		border-color: rgba(102, 99, 216, 0.28);
 	}
 	.stack-warn {
-		background: #fffbeb;
-		border-color: #fde68a;
+		background: #f4f4f7;
+		border-color: #dcdbe4;
 	}
 	.stack-muted {
 		background: #f5f5f8;
@@ -1757,8 +1755,8 @@ function renderHtml(spec: DiagramSpec, fontLatinB64: string, fontLatinExtB64: st
 		color: #3a383c;
 		border: 1px solid #e4e2ec;
 	}
-	.tl-warning { background: #fffbeb; color: #b45309; border-color: #fde68a; }
-	.tl-danger { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+	.tl-warning { background: #f4f4f7; color: #211d1d; border-color: #dcdbe4; }
+	.tl-danger { background: #211d1d; color: #ffffff; border-color: #211d1d; }
 	.tl-brand { background: #6663d8; color: #ffffff; border-color: #6663d8; }
 	.tl-line {
 		flex: 1;
@@ -1784,12 +1782,12 @@ function renderHtml(spec: DiagramSpec, fontLatinB64: string, fontLatinExtB64: st
 		border-color: rgba(102, 99, 216, 0.3);
 	}
 	.tl-card-danger {
-		background: #fff9f9;
-		border-color: #fecaca;
+		background: #f7f7fa;
+		border-color: #d5d3df;
 	}
 	.tl-card-warning {
-		background: #fffdf5;
-		border-color: #fde68a;
+		background: #fafafc;
+		border-color: #e2e1ea;
 	}
 	.tl-top {
 		display: flex;
@@ -1816,22 +1814,22 @@ function renderHtml(spec: DiagramSpec, fontLatinB64: string, fontLatinExtB64: st
 		gap: 14px;
 		padding: 14px 18px;
 		border-radius: 15px;
-		background: #fef2f2;
-		border: 1px solid #fecaca;
+		background: #f4f4f7;
+		border: 1px solid #d5d3df;
 	}
 	.tl-callout-label {
 		font-size: 14px;
 		font-weight: 750;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
-		color: #b91c1c;
+		color: #0f0f10;
 		white-space: nowrap;
 	}
 	.tl-callout-text {
 		font-family: ui-monospace, 'SF Mono', Menlo, monospace;
 		font-size: 16px;
 		font-weight: 650;
-		color: #7f1d1d;
+		color: #211d1d;
 	}
 
 	/* Bar chart */
@@ -1889,7 +1887,7 @@ function renderHtml(spec: DiagramSpec, fontLatinB64: string, fontLatinExtB64: st
 	}
 	.bar-muted { background: #c9c7d6; }
 	.bar-brand { background: linear-gradient(90deg, #6663d8 0%, #8f8cff 100%); }
-	.bar-free { background: #16a34a; }
+	.bar-free { background: #16161a; }
 	.bar-val {
 		text-align: right;
 		font-family: ui-monospace, 'SF Mono', Menlo, monospace;
@@ -1899,7 +1897,7 @@ function renderHtml(spec: DiagramSpec, fontLatinB64: string, fontLatinExtB64: st
 		white-space: nowrap;
 	}
 	.bar-val-brand { color: #4f4cc4; }
-	.bar-val-free { color: #15803d; }
+	.bar-val-free { color: #0f0f10; }
 	.bar-footer {
 		flex-shrink: 0;
 		padding-top: 14px;
@@ -2025,8 +2023,8 @@ function renderHtml(spec: DiagramSpec, fontLatinB64: string, fontLatinExtB64: st
 		font-weight: 650;
 	}
 	.tpill-date { background: #f4f4f7; color: #3a383c; }
-	.tpill-high { background: #fef2f2; color: #b91c1c; }
-	.tpill-medium { background: #fffbeb; color: #b45309; }
+	.tpill-high { background: #211d1d; color: #ffffff; }
+	.tpill-medium { background: #ecebf1; color: #525158; }
 	.tpill-repeat { background: #f1efff; color: #4f4cc4; }
 </style>
 </head>
