@@ -312,6 +312,55 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         XCTAssertNotNil(app.pendingNoteID)
     }
 
+    func testCalendarEntryParserAllDayAndTimed() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+
+        let allDay = CalendarEntryParser.parseEntry(
+            id: "task-1",
+            title: "Submit report",
+            start: "2026-12-20",
+            end: "2026-12-22",
+            color: "orange",
+            calendar: calendar
+        )
+        XCTAssertNotNil(allDay)
+        XCTAssertEqual(allDay?.isAllDay, true)
+        XCTAssertEqual(allDay?.timeLabel, "All day")
+        let dec20 = CalendarEntryParser.parseDay("2026-12-20", calendar: calendar)!
+        let dec21 = CalendarEntryParser.parseDay("2026-12-21", calendar: calendar)!
+        let dec22 = CalendarEntryParser.parseDay("2026-12-22", calendar: calendar)!
+        let dec23 = CalendarEntryParser.parseDay("2026-12-23", calendar: calendar)!
+        XCTAssertTrue(allDay!.occurs(on: dec20, calendar: calendar))
+        XCTAssertTrue(allDay!.occurs(on: dec21, calendar: calendar))
+        XCTAssertTrue(allDay!.occurs(on: dec22, calendar: calendar))
+        XCTAssertFalse(allDay!.occurs(on: dec23, calendar: calendar))
+
+        let timed = CalendarEntryParser.parseEntry(
+            id: "evt-1",
+            title: "Design sync",
+            start: "2026-12-20T14:00:00",
+            end: "2026-12-20T15:30:00",
+            color: "indigo",
+            calendar: calendar
+        )
+        XCTAssertNotNil(timed)
+        XCTAssertEqual(timed?.isAllDay, false)
+        XCTAssertTrue(timed!.occurs(on: dec20, calendar: calendar))
+        XCTAssertEqual(timed!.endDate.timeIntervalSince(timed!.startDate), 5400, accuracy: 1)
+
+        let isoTimed = CalendarEntryParser.parseEntry(
+            id: "evt-2",
+            title: "Standup",
+            start: "2026-12-20T09:00:00Z",
+            end: nil,
+            color: "green",
+            calendar: calendar
+        )
+        XCTAssertNotNil(isoTimed)
+        XCTAssertEqual(isoTimed!.endDate.timeIntervalSince(isoTimed!.startDate), 3600, accuracy: 1)
+    }
+
     func testFilePresenterDetectsExternalCoordinatedWrite() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("noura-presenter-test-\(UUID().uuidString)", isDirectory: true)

@@ -177,7 +177,11 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["universal-new-button"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.navigationBars["Calendar"].waitForExistence(timeout: 8), "Calendar large title should show")
         XCTAssertFalse(app.buttons["plugin-sidebar-button"].exists, "Calendar should not use a sidebar drawer button")
-        XCTAssertTrue(app.segmentedControls["calendar-mode-picker"].firstMatch.waitForExistence(timeout: 8), "Inline Month/Week/Day picker should show")
+        let modePicker = app.segmentedControls["calendar-mode-picker"].firstMatch
+        XCTAssertTrue(modePicker.waitForExistence(timeout: 8), "Inline Month/Week/Day picker should show")
+        modePicker.buttons["Week"].tap()
+        modePicker.buttons["Day"].tap()
+        modePicker.buttons["Month"].tap()
 
         // Open AI tab directly and verify standardized large title and Orbs content.
         aiTab.tap()
