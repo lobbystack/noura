@@ -128,6 +128,96 @@ enum CalendarEntryParser {
     }
 }
 
+// MARK: - Month grid & vertical scroll helpers
+
+enum CalendarMonthHelper {
+    private static let keyFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM"
+        return formatter
+    }()
+
+    static func monthStart(for date: Date, calendar: Calendar = .current) -> Date {
+        let components = calendar.dateComponents([.year, .month], from: date)
+        return calendar.date(from: components).map { calendar.startOfDay(for: $0) }
+            ?? calendar.startOfDay(for: date)
+    }
+
+    static func monthKey(for date: Date, calendar: Calendar = .current) -> String {
+        keyFormatter.string(from: monthStart(for: date, calendar: calendar))
+    }
+
+    static func monthDate(fromKey key: String, calendar: Calendar = .current) -> Date? {
+        keyFormatter.date(from: key).map { monthStart(for: $0, calendar: calendar) }
+    }
+
+    static func monthRange(around reference: Date, radius: Int = 24, calendar: Calendar = .current) -> [Date] {
+        let anchor = monthStart(for: reference, calendar: calendar)
+        return (-radius...radius).compactMap { offset in
+            calendar.date(byAdding: .month, value: offset, to: anchor)
+                .map { monthStart(for: $0, calendar: calendar) }
+        }
+    }
+
+    static func monthDelta(from source: Date, to target: Date, calendar: Calendar = .current) -> Int {
+        let s = calendar.dateComponents([.year, .month], from: source)
+        let t = calendar.dateComponents([.year, .month], from: target)
+        return ((t.year ?? 0) - (s.year ?? 0)) * 12 + ((t.month ?? 0) - (s.month ?? 0))
+    }
+
+    static func weeks(for monthStart: Date, calendar: Calendar = .current) -> [[Date?]] {
+        let first = Self.monthStart(for: monthStart, calendar: calendar)
+        guard let monthRange = calendar.range(of: .day, in: .month, for: first) else {
+            return []
+        }
+        let weekdayOfFirst = calendar.component(.weekday, from: first)
+        let leading = (weekdayOfFirst - calendar.firstWeekday + 7) % 7
+        let totalCells = leading + monthRange.count
+        let weekCount = Int(ceil(Double(totalCells) / 7.0))
+
+        return (0..<weekCount).map { week in
+            (0..<7).map { offset in
+                let dayNumber = week * 7 + offset - leading + 1
+                guard dayNumber >= 1, dayNumber <= monthRange.count else {
+                    return nil
+                }
+                return calendar.date(byAdding: .day, value: dayNumber - 1, to: first)
+            }
+        }
+    }
+
+    static func monthTitle(for monthStart: Date, referenceDate: Date = Date(), calendar: Calendar = .current) -> String {
+        let sameYear = calendar.component(.year, from: monthStart) == calendar.component(.year, from: referenceDate)
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        formatter.dateFormat = sameYear ? "MMMM" : "MMMM yyyy"
+        return formatter.string(from: monthStart)
+    }
+
+    static func visiblePillLayout(
+        entryCount: Int,
+        rowHeight: CGFloat,
+        headerReserve: CGFloat = 38,
+        bottomPadding: CGFloat = 6,
+        pillHeight: CGFloat = 16,
+        pillSpacing: CGFloat = 2,
+        overflowHeight: CGFloat = 14
+    ) -> (shown: Int, overflow: Int) {
+        guard entryCount > 0 else { return (0, 0) }
+        let available = max(0, rowHeight - headerReserve - bottomPadding)
+        let step = pillHeight + pillSpacing
+        let maxFitAll = max(0, Int(floor((available + pillSpacing) / step)))
+        if entryCount <= maxFitAll {
+            return (entryCount, 0)
+        }
+        let maxWithOverflow = max(1, Int(floor((available - overflowHeight) / step)))
+        let shown = min(entryCount, maxWithOverflow)
+        return (shown, max(0, entryCount - shown))
+    }
+}
+
 private struct CalendarFilterItem: Identifiable {
     let listNodeID: String
     let itemID: String
@@ -143,6 +233,26 @@ private struct SelectedDaySheet: Identifiable {
     var id: TimeInterval { day.timeIntervalSince1970 }
 }
 
+private struct ScrollToMonthRequest: Equatable {
+    let monthID: String
+    let animated: Bool
+    let token = UUID()
+}
+
+private struct MonthFrame: Equatable {
+    let id: String
+    let minY: CGFloat
+    let maxY: CGFloat
+}
+
+private struct MonthFramesPreferenceKey: PreferenceKey {
+    static let defaultValue: [MonthFrame] = []
+
+    static func reduce(value: inout [MonthFrame], nextValue: () -> [MonthFrame]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
 // MARK: - Apple Calendar-style plugin screen
 
 struct CalendarPluginView: View {
@@ -155,13 +265,22 @@ struct CalendarPluginView: View {
     @State private var sidebarState: PluginViewState?
     @State private var selectedDaySheet: SelectedDaySheet?
     @State private var showingDetailPopover = false
+    @State private var entriesByMonth: [String: [ParsedCalendarEntry]] = [:]
+    @State private var visibleMonthID: String = CalendarMonthHelper.monthKey(for: Date())
+    @State private var scrollToMonthRequest: ScrollToMonthRequest?
+    @State private var syncTask: Task<Void, Never>?
 
     private let calendar = Calendar.current
     private let todayCircleColor = Color(light: 0x5B58D6, dark: 0x6B68E8)
+    private let months: [Date] = CalendarMonthHelper.monthRange(around: Date(), radius: 12)
 
     private struct ReloadKey: Hashable {
         let pageID: String
         let generation: Int
+    }
+
+    private var currentMonthID: String {
+        CalendarMonthHelper.monthKey(for: Date(), calendar: calendar)
     }
 
     private var pageRoot: PluginViewNode? {
@@ -211,20 +330,28 @@ struct CalendarPluginView: View {
         return calendar.startOfDay(for: Date())
     }
 
-    /// Single bold Apple Calendar-style title: month name in current year, or
-    /// month + year otherwise. Falls back to `title` while loading.
+    private var activePluginMonthKey: String? {
+        guard pageRoot != nil else { return nil }
+        return CalendarMonthHelper.monthKey(for: focusDate, calendar: calendar)
+    }
+
+    /// Single bold Apple Calendar-style title: visible month in Month mode,
+    /// active week's month in Week mode, or specific day in Day mode.
     private var navTitle: String {
         guard pageRoot != nil else { return title }
-        let sameYear = calendar.component(.year, from: focusDate) == calendar.component(.year, from: Date())
-        let formatter = DateFormatter()
-        formatter.locale = .current
         switch currentMode {
         case "day":
+            let sameYear = calendar.component(.year, from: focusDate) == calendar.component(.year, from: Date())
+            let formatter = DateFormatter()
+            formatter.locale = .current
             formatter.dateFormat = sameYear ? "MMMM d" : "MMM d, yyyy"
+            return formatter.string(from: focusDate)
+        case "week":
+            return CalendarMonthHelper.monthTitle(for: focusDate, calendar: calendar)
         default:
-            formatter.dateFormat = sameYear ? "MMMM" : "MMMM yyyy"
+            let displayDate = CalendarMonthHelper.monthDate(fromKey: visibleMonthID, calendar: calendar) ?? focusDate
+            return CalendarMonthHelper.monthTitle(for: displayDate, calendar: calendar)
         }
-        return formatter.string(from: focusDate)
     }
 
     private var isViewingTodayPeriod: Bool {
@@ -234,12 +361,22 @@ struct CalendarPluginView: View {
         case "week":
             return calendar.isDate(focusDate, equalTo: Date(), toGranularity: .weekOfYear)
         default:
-            return calendar.isDate(focusDate, equalTo: Date(), toGranularity: .month)
+            return visibleMonthID == currentMonthID
         }
     }
 
     private var entries: [ParsedCalendarEntry] {
-        guard let calNode = calendarNode else { return [] }
+        Self.parseEntries(from: pageState, calendar: calendar)
+    }
+
+    private static func parseEntries(from state: PluginViewState?, calendar: Calendar) -> [ParsedCalendarEntry] {
+        guard case .loaded(let root) = state,
+              let calNode = root.children.first(where: {
+                  if case .calendar = $0.kind { return true }
+                  return false
+              }) else {
+            return []
+        }
         return calNode.children.compactMap { child in
             guard case .entry(let title, let start, let end, let color) = child.kind else {
                 return nil
@@ -253,6 +390,19 @@ struct CalendarPluginView: View {
                 calendar: calendar
             )
         }
+    }
+
+    private static func monthKey(from state: PluginViewState?, calendar: Calendar) -> String? {
+        guard case .loaded(let root) = state,
+              let calNode = root.children.first(where: {
+                  if case .calendar = $0.kind { return true }
+                  return false
+              }),
+              case .calendar(_, _, let rawDate) = calNode.kind,
+              let parsed = CalendarEntryParser.parseDay(rawDate, calendar: calendar) else {
+            return nil
+        }
+        return CalendarMonthHelper.monthKey(for: parsed, calendar: calendar)
     }
 
     private var popoverNode: PluginViewNode? {
@@ -292,40 +442,36 @@ struct CalendarPluginView: View {
     var body: some View {
         Group {
             if pageRoot != nil {
-                VStack(spacing: 0) {
-                    if !noticeNodes.isEmpty {
-                        noticesBanner
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 8)
-                    }
-
-                    switch currentMode {
-                    case "week":
-                        WeekCalendarView(
-                            focusDate: focusDate,
-                            entries: entries,
-                            todayCircleColor: todayCircleColor,
-                            onSelectEntry: selectEntry,
-                            onStep: stepPeriod
-                        )
-                    case "day":
-                        DayCalendarView(
-                            day: focusDate,
-                            entries: entries,
-                            onSelectEntry: selectEntry,
-                            onStep: stepPeriod
-                        )
-                    default:
-                        MonthCalendarView(
-                            focusDate: focusDate,
-                            entries: entries,
-                            todayCircleColor: todayCircleColor,
-                            onSelectDay: { day in
-                                selectedDaySheet = SelectedDaySheet(day: day)
-                            },
-                            onStep: stepPeriod
-                        )
-                    }
+                switch currentMode {
+                case "week":
+                    WeekCalendarView(
+                        focusDate: focusDate,
+                        entries: entries,
+                        todayCircleColor: todayCircleColor,
+                        onSelectEntry: { selectEntry($0, on: nil) },
+                        onStep: stepPeriod
+                    )
+                case "day":
+                    DayCalendarView(
+                        day: focusDate,
+                        entries: entries,
+                        onSelectEntry: { selectEntry($0, on: focusDate) },
+                        onStep: stepPeriod
+                    )
+                default:
+                    MonthCalendarView(
+                        months: months,
+                        entriesByMonth: entriesByMonth,
+                        fallbackEntries: entries,
+                        fallbackMonthID: activePluginMonthKey,
+                        visibleMonthID: $visibleMonthID,
+                        scrollToMonthRequest: $scrollToMonthRequest,
+                        navTitle: navTitle,
+                        todayCircleColor: todayCircleColor,
+                        onSelectDay: { day in
+                            selectedDaySheet = SelectedDaySheet(day: day)
+                        }
+                    )
                 }
             } else if case .failed(let message) = pageState {
                 ContentUnavailableView(
@@ -338,13 +484,36 @@ struct CalendarPluginView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if pageRoot != nil && !noticeNodes.isEmpty {
+                noticesBanner
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                    .background(Color(uiColor: .systemBackground))
+            }
+        }
         .background(Color(uiColor: .systemBackground))
+        .overlay(alignment: .bottomLeading) {
+            if pageRoot != nil && !isViewingTodayPeriod {
+                todayFloatingButton
+                    .padding(.leading, 20)
+                    .padding(.bottom, todayButtonBottomPadding)
+                    .transition(.scale(scale: 0.88).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.18), value: isViewingTodayPeriod)
         .navigationTitle(navTitle)
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(currentMode == "month" && pageRoot != nil ? .inline : .large)
         .toolbar {
             if showsRootChrome {
                 ToolbarItem(placement: .topBarLeading) {
                     WorkspaceMenuButton()
+                }
+            }
+            if currentMode == "month" && pageRoot != nil {
+                ToolbarItem(placement: .principal) {
+                    Color.clear.frame(width: 0, height: 0)
+                        .accessibilityHidden(true)
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -357,10 +526,10 @@ struct CalendarPluginView: View {
         .sheet(item: $selectedDaySheet) { sheet in
             DayAgendaSheet(
                 day: sheet.day,
-                entries: entries.filter { $0.occurs(on: sheet.day, calendar: calendar) },
+                entries: entriesForDay(sheet.day),
                 onSelectEntry: { entry in
                     selectedDaySheet = nil
-                    selectEntry(entry)
+                    selectEntry(entry, on: sheet.day)
                 }
             )
         }
@@ -387,8 +556,57 @@ struct CalendarPluginView: View {
         .onChange(of: popoverNode?.id) { _, newValue in
             showingDetailPopover = (newValue != nil)
         }
+        .onChange(of: visibleMonthID) { _, newValue in
+            guard currentMode == "month", pageRoot != nil else { return }
+            scheduleMonthSync(for: newValue, debounce: true)
+        }
+        .onDisappear {
+            syncTask?.cancel()
+            syncTask = nil
+        }
         .task(id: ReloadKey(pageID: pageID, generation: app.refreshGeneration)) {
-            await reloadAll()
+            await reloadAll(invalidateCache: true)
+        }
+    }
+
+    private var todayButtonBottomPadding: CGFloat {
+        // Aligns vertically with UniversalNewButton floating above the tab bar.
+        if #available(iOS 26.0, *) {
+            return 20
+        }
+        return 18
+    }
+
+    private var todayFloatingButton: some View {
+        Button {
+            jumpToToday()
+        } label: {
+            todayButtonSurface
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Today")
+        .accessibilityIdentifier("calendar-today-button")
+    }
+
+    @ViewBuilder
+    private var todayButtonSurface: some View {
+        if #available(iOS 26.0, *) {
+            Text("Today")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 18)
+                .frame(height: 50)
+                .contentShape(Capsule())
+                .glassEffect(.regular.interactive(), in: .capsule)
+        } else {
+            Text("Today")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 18)
+                .frame(height: 50)
+                .background(.regularMaterial, in: Capsule())
+                .overlay(Capsule().stroke(Theme.cardStroke, lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.14), radius: 10, x: 0, y: 4)
         }
     }
 
@@ -398,7 +616,7 @@ struct CalendarPluginView: View {
                 Section("View") {
                     ForEach(mode.options) { option in
                         Button {
-                            sendPageEvent(.changed(node: mode.id, value: .choice(option.id)))
+                            switchMode(option.id, nodeID: mode.id)
                         } label: {
                             if option.id == mode.selected {
                                 Label(option.label, systemImage: "checkmark")
@@ -429,26 +647,6 @@ struct CalendarPluginView: View {
                     }
                 }
             }
-
-            Section {
-                if !isViewingTodayPeriod {
-                    Button {
-                        sendPageEvent(.pressed(node: "today"))
-                    } label: {
-                        Label("Today", systemImage: "calendar")
-                    }
-                }
-                Button {
-                    stepPeriod(forward: false)
-                } label: {
-                    Label("Previous", systemImage: "chevron.left")
-                }
-                Button {
-                    stepPeriod(forward: true)
-                } label: {
-                    Label("Next", systemImage: "chevron.right")
-                }
-            }
         } label: {
             Image(systemName: "rectangle.grid.1x2")
         }
@@ -468,15 +666,136 @@ struct CalendarPluginView: View {
         }
     }
 
+    private func entriesForDay(_ day: Date) -> [ParsedCalendarEntry] {
+        let key = CalendarMonthHelper.monthKey(for: day, calendar: calendar)
+        var candidates: [String: ParsedCalendarEntry] = [:]
+        if let monthEntries = entriesByMonth[key] {
+            for entry in monthEntries where entry.occurs(on: day, calendar: calendar) {
+                candidates[entry.id] = entry
+            }
+        }
+        for entry in entries where entry.occurs(on: day, calendar: calendar) {
+            candidates[entry.id] = entry
+        }
+        return Array(candidates.values)
+    }
+
+    private func switchMode(_ modeID: String, nodeID: String) {
+        sendPageEvent(.changed(node: nodeID, value: .choice(modeID))) {
+            if modeID == "month", let pluginMonth = activePluginMonthKey {
+                visibleMonthID = pluginMonth
+                scrollToMonthRequest = ScrollToMonthRequest(monthID: pluginMonth, animated: false)
+                recordPluginEntries(from: pageState)
+            }
+        }
+    }
+
+    private func jumpToToday() {
+        let target = currentMonthID
+        if currentMode == "month" {
+            visibleMonthID = target
+            scrollToMonthRequest = ScrollToMonthRequest(monthID: target, animated: true)
+            if activePluginMonthKey != target {
+                scheduleMonthSync(for: target, debounce: false)
+            }
+        } else {
+            sendPageEvent(.pressed(node: "today"))
+        }
+    }
+
     private func stepPeriod(forward: Bool) {
         sendPageEvent(.pressed(node: forward ? "next" : "previous"))
     }
 
-    private func selectEntry(_ entry: ParsedCalendarEntry) {
-        sendPageEvent(.selected(node: calendarNodeID, item: entry.id))
+    private func selectEntry(_ entry: ParsedCalendarEntry, on day: Date?) {
+        let targetMonthID = day.map { CalendarMonthHelper.monthKey(for: $0, calendar: calendar) }
+            ?? CalendarMonthHelper.monthKey(for: entry.startDate, calendar: calendar)
+
+        Task { @MainActor in
+            if currentMode == "month", activePluginMonthKey != targetMonthID {
+                _ = await stepPluginToMonth(targetMonthID)
+            }
+            sendPageEvent(.selected(node: calendarNodeID, item: entry.id))
+        }
     }
 
-    private func reloadAll() async {
+    private func recordPluginEntries(from state: PluginViewState?) {
+        guard case .loaded(let root) = state,
+              let calNode = root.children.first(where: {
+                  if case .calendar = $0.kind { return true }
+                  return false
+              }),
+              case .calendar(_, let mode, let rawDate) = calNode.kind,
+              mode == "month",
+              let parsedDay = CalendarEntryParser.parseDay(rawDate, calendar: calendar) else {
+            return
+        }
+        let key = CalendarMonthHelper.monthKey(for: parsedDay, calendar: calendar)
+        entriesByMonth[key] = Self.parseEntries(from: state, calendar: calendar)
+    }
+
+    private func scheduleMonthSync(for targetMonthID: String, debounce: Bool) {
+        syncTask?.cancel()
+        if entriesByMonth[targetMonthID] != nil {
+            return
+        }
+        syncTask = Task { @MainActor in
+            if debounce {
+                try? await Task.sleep(nanoseconds: 180_000_000)
+            }
+            guard !Task.isCancelled, currentMode == "month" else { return }
+            _ = await stepPluginToMonth(targetMonthID)
+        }
+    }
+
+    @discardableResult
+    private func stepPluginToMonth(_ targetMonthID: String) async -> Bool {
+        guard let targetStart = CalendarMonthHelper.monthDate(fromKey: targetMonthID, calendar: calendar) else {
+            return false
+        }
+        let todayStart = CalendarMonthHelper.monthStart(for: Date(), calendar: calendar)
+
+        for _ in 0..<30 {
+            guard !Task.isCancelled, currentMode == "month" else { return false }
+            guard let currentKey = Self.monthKey(from: pageState, calendar: calendar),
+                  let currentStart = CalendarMonthHelper.monthDate(fromKey: currentKey, calendar: calendar) else {
+                return false
+            }
+            let delta = CalendarMonthHelper.monthDelta(from: currentStart, to: targetStart, calendar: calendar)
+            if delta == 0 {
+                recordPluginEntries(from: pageState)
+                return true
+            }
+            let todayDelta = abs(CalendarMonthHelper.monthDelta(from: todayStart, to: targetStart, calendar: calendar))
+            let eventName: String
+            if todayDelta + 1 < abs(delta) {
+                eventName = "today"
+            } else {
+                eventName = delta > 0 ? "next" : "previous"
+            }
+            let beforeKey = currentKey
+            await app.sendPluginEvent(place: .page(pageID: pageID), event: .pressed(node: eventName))
+            var updated = false
+            for _ in 0..<8 {
+                let nextPage = await app.pluginView(place: .page(pageID: pageID))
+                if nextPage.isLoaded {
+                    pageState = nextPage
+                    recordPluginEntries(from: nextPage)
+                    if Self.monthKey(from: nextPage, calendar: calendar) != beforeKey {
+                        updated = true
+                        break
+                    }
+                }
+                try? await Task.sleep(nanoseconds: 60_000_000)
+            }
+            if !updated {
+                return false
+            }
+        }
+        return Self.monthKey(from: pageState, calendar: calendar) == targetMonthID
+    }
+
+    private func reloadAll(invalidateCache: Bool) async {
         let nextPage = await app.pluginView(place: .page(pageID: pageID))
         if !(nextPage.isFailed && pageState?.isLoaded == true) {
             pageState = nextPage
@@ -485,17 +804,28 @@ struct CalendarPluginView: View {
         if !(nextSidebar.isFailed && sidebarState?.isLoaded == true) {
             sidebarState = nextSidebar
         }
+        if invalidateCache {
+            entriesByMonth.removeAll()
+        }
+        recordPluginEntries(from: pageState)
+        if currentMode == "month",
+           let pluginMonth = activePluginMonthKey,
+           entriesByMonth[visibleMonthID] == nil,
+           visibleMonthID != pluginMonth {
+            scheduleMonthSync(for: visibleMonthID, debounce: false)
+        }
     }
 
-    private func sendPageEvent(_ event: PluginEvent) {
+    private func sendPageEvent(_ event: PluginEvent, onComplete: (() -> Void)? = nil) {
         Task { @MainActor in
             let before = pageState
             await app.sendPluginEvent(place: .page(pageID: pageID), event: event)
-            await reloadAll()
+            await reloadAll(invalidateCache: false)
             for _ in 0..<8 where pageState == before {
                 try? await Task.sleep(nanoseconds: 80_000_000)
-                await reloadAll()
+                await reloadAll(invalidateCache: false)
             }
+            onComplete?()
         }
     }
 
@@ -503,25 +833,31 @@ struct CalendarPluginView: View {
         Task { @MainActor in
             let before = sidebarState
             await app.sendPluginEvent(place: .sidebar(pageID: pageID), event: event)
-            await reloadAll()
+            await reloadAll(invalidateCache: true)
             for _ in 0..<8 where sidebarState == before {
                 try? await Task.sleep(nanoseconds: 80_000_000)
-                await reloadAll()
+                await reloadAll(invalidateCache: true)
             }
         }
     }
 }
 
-// MARK: - Full-bleed Month Grid (Apple Calendar style)
+// MARK: - Continuous Vertical Month Grid (Apple Calendar style)
 
 private struct MonthCalendarView: View {
-    let focusDate: Date
-    let entries: [ParsedCalendarEntry]
+    let months: [Date]
+    let entriesByMonth: [String: [ParsedCalendarEntry]]
+    let fallbackEntries: [ParsedCalendarEntry]
+    let fallbackMonthID: String?
+    @Binding var visibleMonthID: String
+    @Binding var scrollToMonthRequest: ScrollToMonthRequest?
+    let navTitle: String
     let todayCircleColor: Color
     let onSelectDay: (Date) -> Void
-    let onStep: (Bool) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @State private var rowHeight: CGFloat = 104
+    @State private var didPerformInitialScroll = false
     private let calendar = Calendar.current
 
     private var weekdaySymbols: [String] {
@@ -530,80 +866,126 @@ private struct MonthCalendarView: View {
         return Array(symbols[start...] + symbols[..<start])
     }
 
-    private var weeks: [[Date?]] {
-        let components = calendar.dateComponents([.year, .month], from: focusDate)
-        guard let firstOfMonth = calendar.date(from: components),
-              let monthRange = calendar.range(of: .day, in: .month, for: firstOfMonth) else {
-            return []
-        }
-        let weekdayOfFirst = calendar.component(.weekday, from: firstOfMonth)
-        let leading = (weekdayOfFirst - calendar.firstWeekday + 7) % 7
-        let totalCells = leading + monthRange.count
-        let weekCount = totalCells > 35 ? 6 : 5
+    private var currentMonthID: String {
+        CalendarMonthHelper.monthKey(for: Date(), calendar: calendar)
+    }
 
-        return (0..<weekCount).map { week in
-            (0..<7).map { offset in
-                let index = week * 7 + offset
-                let dayNumber = index - leading + 1
-                guard dayNumber >= 1, dayNumber <= monthRange.count else {
-                    return nil
+    var body: some View {
+        let titleHeight: CGFloat = 46
+        let headerHeight: CGFloat = 24
+        let chromeHeight = titleHeight + headerHeight + 0.5
+        let monthLabelHeight: CGFloat = 38
+
+        ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 0) {
+                    ForEach(months, id: \.self) { monthStart in
+                        let key = CalendarMonthHelper.monthKey(for: monthStart, calendar: calendar)
+                        let monthEntries = entriesByMonth[key] ?? (key == fallbackMonthID ? fallbackEntries : [])
+                        VStack(spacing: 0) {
+                            monthHeaderRow(monthStart: monthStart, monthKey: key, height: monthLabelHeight)
+                            monthWeeksGrid(
+                                monthStart: monthStart,
+                                entries: monthEntries,
+                                rowHeight: rowHeight
+                            )
+                            .id("weeks:\(key)")
+                        }
+                        .background(
+                            GeometryReader { geo in
+                                let frame = geo.frame(in: .named("calendarMonthScroll"))
+                                Color.clear.preference(
+                                    key: MonthFramesPreferenceKey.self,
+                                    value: [MonthFrame(id: key, minY: frame.minY, maxY: frame.maxY)]
+                                )
+                            }
+                        )
+                    }
                 }
-                return calendar.date(byAdding: .day, value: dayNumber - 1, to: firstOfMonth)
+                .padding(.bottom, 96)
+            }
+            .coordinateSpace(name: "calendarMonthScroll")
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    HStack {
+                        Text(navTitle)
+                            .font(.system(size: 34, weight: .bold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(height: titleHeight, alignment: .center)
+
+                    weekdayHeader
+                        .frame(height: headerHeight)
+                    Rectangle()
+                        .fill(Color(uiColor: .separator).opacity(0.45))
+                        .frame(height: 0.5)
+                }
+                .background(Color(uiColor: .systemBackground))
+            }
+            .background(
+                GeometryReader { geometry in
+                    Color.clear
+                        .onAppear { updateRowHeight(for: geometry.size.height, chromeHeight: chromeHeight) }
+                        .onChange(of: geometry.size.height) { _, newHeight in
+                            updateRowHeight(for: newHeight, chromeHeight: chromeHeight)
+                        }
+                }
+            )
+            .background(Color(uiColor: .systemBackground))
+            .onPreferenceChange(MonthFramesPreferenceKey.self) { frames in
+                guard didPerformInitialScroll, !frames.isEmpty else { return }
+                let probeY = chromeHeight + rowHeight * 0.55
+                if let match = frames.first(where: { $0.minY <= probeY && $0.maxY >= probeY }) {
+                    if visibleMonthID != match.id {
+                        visibleMonthID = match.id
+                    }
+                }
+            }
+            .onAppear {
+                guard !didPerformInitialScroll else { return }
+                let target = "weeks:\(visibleMonthID)"
+                var tx = Transaction()
+                tx.disablesAnimations = true
+                withTransaction(tx) {
+                    proxy.scrollTo(target, anchor: .top)
+                }
+                DispatchQueue.main.async {
+                    var tx2 = Transaction()
+                    tx2.disablesAnimations = true
+                    withTransaction(tx2) {
+                        proxy.scrollTo(target, anchor: .top)
+                    }
+                    didPerformInitialScroll = true
+                }
+            }
+            .onChange(of: scrollToMonthRequest) { _, request in
+                guard let request else { return }
+                let target = "weeks:\(request.monthID)"
+                if request.animated {
+                    withAnimation(.easeInOut(duration: 0.28)) {
+                        proxy.scrollTo(target, anchor: .top)
+                    }
+                } else {
+                    var tx = Transaction()
+                    tx.disablesAnimations = true
+                    withTransaction(tx) {
+                        proxy.scrollTo(target, anchor: .top)
+                    }
+                }
+                scrollToMonthRequest = nil
             }
         }
     }
 
-    var body: some View {
-        GeometryReader { geometry in
-            let headerHeight: CGFloat = 24
-            let bottomReserve: CGFloat = 10
-            let rowCount = max(1, weeks.count)
-            let rowHeight = max(88, floor((geometry.size.height - headerHeight - bottomReserve) / CGFloat(rowCount)))
-            let maxPills = rowHeight >= 112 ? 4 : 3
-
-            VStack(spacing: 0) {
-                weekdayHeader
-                    .frame(height: headerHeight)
-
-                Rectangle()
-                    .fill(Color(uiColor: .separator).opacity(0.45))
-                    .frame(height: 0.5)
-
-                VStack(spacing: 0) {
-                    ForEach(Array(weeks.enumerated()), id: \.offset) { index, week in
-                        HStack(alignment: .top, spacing: 0) {
-                            ForEach(0..<7, id: \.self) { col in
-                                if let day = week[col] {
-                                    monthCell(day, rowHeight: rowHeight, maxPills: maxPills)
-                                } else {
-                                    Color.clear
-                                        .frame(maxWidth: .infinity)
-                                        .frame(height: rowHeight)
-                                }
-                            }
-                        }
-                        if index < weeks.count - 1 {
-                            Rectangle()
-                                .fill(Color(uiColor: .separator).opacity(0.38))
-                                .frame(height: 0.5)
-                        }
-                    }
-                }
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 44)
-                        .onEnded { value in
-                            if abs(value.translation.width) > abs(value.translation.height) * 1.4 {
-                                onStep(value.translation.width < 0)
-                            }
-                        }
-                )
-
-                Spacer(minLength: 0)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    private func updateRowHeight(for availableHeight: CGFloat, chromeHeight: CGFloat) {
+        let viewport = max(440, availableHeight - chromeHeight - 8)
+        let computed = max(92, min(112, floor(viewport / 5)))
+        if abs(computed - rowHeight) > 1 {
+            rowHeight = computed
         }
-        .background(Color(uiColor: .systemBackground))
     }
 
     private var weekdayHeader: some View {
@@ -617,20 +999,61 @@ private struct MonthCalendarView: View {
         }
     }
 
-    private func monthCell(_ day: Date, rowHeight: CGFloat, maxPills: Int) -> some View {
+    private func monthHeaderRow(monthStart: Date, monthKey: String, height: CGFloat) -> some View {
+        let isCurrentMonth = monthKey == currentMonthID
+        return HStack {
+            Text(CalendarMonthHelper.monthTitle(for: monthStart, calendar: calendar))
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(isCurrentMonth ? todayCircleColor : Color.primary)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.bottom, 4)
+        .frame(height: height, alignment: .bottom)
+        .background(Color(uiColor: .systemBackground))
+    }
+
+    private func monthWeeksGrid(
+        monthStart: Date,
+        entries: [ParsedCalendarEntry],
+        rowHeight: CGFloat
+    ) -> some View {
+        let weeks = CalendarMonthHelper.weeks(for: monthStart, calendar: calendar)
+        return VStack(spacing: 0) {
+            ForEach(Array(weeks.enumerated()), id: \.offset) { index, week in
+                Rectangle()
+                    .fill(Color(uiColor: .separator).opacity(index == 0 ? 0.35 : 0.38))
+                    .frame(height: 0.5)
+
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(0..<7, id: \.self) { col in
+                        if let day = week[col] {
+                            monthCell(day, entries: entries, rowHeight: rowHeight)
+                        } else {
+                            Color.clear
+                                .frame(maxWidth: .infinity)
+                                .frame(height: rowHeight)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func monthCell(_ day: Date, entries: [ParsedCalendarEntry], rowHeight: CGFloat) -> some View {
         let isToday = calendar.isDateInToday(day)
         let isWeekend = calendar.isDateInWeekend(day)
         let dayEntries = entries.filter { $0.occurs(on: day, calendar: calendar) }
-        let overflow = max(0, dayEntries.count - maxPills)
+        let layout = CalendarMonthHelper.visiblePillLayout(entryCount: dayEntries.count, rowHeight: rowHeight)
 
         return Button {
             onSelectDay(day)
         } label: {
             VStack(spacing: 3) {
                 Text("\(calendar.component(.day, from: day))")
-                    .font(.system(size: 17, weight: isToday ? .bold : .semibold))
+                    .font(.system(size: 16, weight: isToday ? .bold : .semibold))
                     .foregroundStyle(isToday ? Color.white : (isWeekend ? Color.secondary : Color.primary))
-                    .frame(width: 32, height: 32)
+                    .frame(width: 30, height: 30)
                     .background {
                         if isToday {
                             Circle().fill(todayCircleColor)
@@ -638,26 +1061,27 @@ private struct MonthCalendarView: View {
                     }
 
                 VStack(spacing: 2) {
-                    ForEach(dayEntries.prefix(maxPills)) { entry in
+                    ForEach(dayEntries.prefix(layout.shown)) { entry in
                         let tint = Theme.tint(named: entry.colorName ?? "indigo")
                         Text(entry.title)
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(colorScheme == .dark ? .white.opacity(0.95) : tint)
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 4)
-                            .frame(height: 18)
+                            .frame(height: 16)
                             .background(
                                 RoundedRectangle(cornerRadius: 4, style: .continuous)
                                     .fill(tint.opacity(colorScheme == .dark ? 0.34 : 0.18))
                             )
                     }
-                    if overflow > 0 {
-                        Text("+\(overflow)")
+                    if layout.overflow > 0 {
+                        Text("+\(layout.overflow)")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(height: 12, alignment: .center)
                             .padding(.horizontal, 3)
                     }
                 }
@@ -665,9 +1089,11 @@ private struct MonthCalendarView: View {
 
                 Spacer(minLength: 0)
             }
-            .padding(.top, 6)
+            .padding(.top, 5)
+            .padding(.bottom, 6)
             .frame(maxWidth: .infinity, alignment: .top)
             .frame(height: rowHeight, alignment: .top)
+            .clipped()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

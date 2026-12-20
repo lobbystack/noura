@@ -183,6 +183,9 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(viewMenu.waitForExistence(timeout: 8), "Calendar view/filters menu should sit left of Search")
         viewMenu.tap()
         XCTAssertTrue(app.buttons["Week"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Previous"].exists, "Menu should not show Previous")
+        XCTAssertFalse(app.buttons["Next"].exists, "Menu should not show Next")
+        XCTAssertFalse(app.buttons["Today"].exists, "Menu should not show Today")
         app.buttons["Week"].tap()
         viewMenu.tap()
         XCTAssertTrue(app.buttons["Day"].waitForExistence(timeout: 5))
@@ -190,6 +193,12 @@ final class KernelFlowUITests: XCTestCase {
         viewMenu.tap()
         XCTAssertTrue(app.buttons["Month"].waitForExistence(timeout: 5))
         app.buttons["Month"].tap()
+
+        // Scroll vertically in Month view to reveal the next month and Today pill.
+        app.swipeUp()
+        let todayButton = app.buttons["calendar-today-button"]
+        XCTAssertTrue(todayButton.waitForExistence(timeout: 5), "Today pill should appear when scrolled away from current month")
+        todayButton.tap()
 
         // Open AI tab directly and verify standardized large title and Orbs content.
         aiTab.tap()

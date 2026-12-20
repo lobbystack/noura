@@ -361,6 +361,44 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         XCTAssertEqual(isoTimed!.endDate.timeIntervalSince(isoTimed!.startDate), 3600, accuracy: 1)
     }
 
+    func testCalendarMonthHelperAndOverflowLayout() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.firstWeekday = 1
+        calendar.timeZone = .current
+
+        let dec2026 = CalendarMonthHelper.monthDate(fromKey: "2026-12", calendar: calendar)!
+        let jan2027 = CalendarMonthHelper.monthDate(fromKey: "2027-01", calendar: calendar)!
+
+        XCTAssertEqual(CalendarMonthHelper.monthKey(for: dec2026, calendar: calendar), "2026-12")
+        XCTAssertEqual(CalendarMonthHelper.monthDelta(from: dec2026, to: jan2027, calendar: calendar), 1)
+        XCTAssertEqual(CalendarMonthHelper.monthDelta(from: jan2027, to: dec2026, calendar: calendar), -1)
+
+        let range = CalendarMonthHelper.monthRange(around: dec2026, radius: 12, calendar: calendar)
+        XCTAssertEqual(range.count, 25)
+        XCTAssertEqual(CalendarMonthHelper.monthKey(for: range[12], calendar: calendar), "2026-12")
+
+        let decWeeks = CalendarMonthHelper.weeks(for: dec2026, calendar: calendar)
+        XCTAssertEqual(decWeeks.count, 5)
+        XCTAssertNil(decWeeks[0][0])
+        XCTAssertNil(decWeeks[0][1])
+        XCTAssertNotNil(decWeeks[0][2]) // Dec 1, 2026 is Tuesday
+        XCTAssertNotNil(decWeeks[4][4]) // Dec 31, 2026 is Thursday
+        XCTAssertNil(decWeeks[4][5])
+
+        XCTAssertEqual(CalendarMonthHelper.monthTitle(for: dec2026, referenceDate: dec2026, calendar: calendar), "December")
+        XCTAssertEqual(CalendarMonthHelper.monthTitle(for: jan2027, referenceDate: dec2026, calendar: calendar), "January 2027")
+
+        let fitThree = CalendarMonthHelper.visiblePillLayout(entryCount: 3, rowHeight: 108)
+        XCTAssertEqual(fitThree.shown, 3)
+        XCTAssertEqual(fitThree.overflow, 0)
+
+        let overflowFive = CalendarMonthHelper.visiblePillLayout(entryCount: 5, rowHeight: 108)
+        XCTAssertEqual(overflowFive.shown, 2)
+        XCTAssertEqual(overflowFive.overflow, 3)
+        let renderedHeight = 38 + CGFloat(overflowFive.shown) * 16 + CGFloat(overflowFive.shown) * 2 + 14 + 6
+        XCTAssertLessThanOrEqual(renderedHeight, 108)
+    }
+
     func testFilePresenterDetectsExternalCoordinatedWrite() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("noura-presenter-test-\(UUID().uuidString)", isDirectory: true)
