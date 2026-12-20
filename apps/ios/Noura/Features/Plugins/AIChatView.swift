@@ -36,7 +36,7 @@ struct AIThreadsScreen: View {
         }
         .background(Theme.groupedBackground)
         .navigationTitle("AI")
-        .navigationBarTitleDisplayMode(showsRootChrome ? .inline : .large)
+        .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if showsRootChrome {
                 ToolbarItem(placement: .topBarLeading) {

@@ -50,7 +50,7 @@ struct ProjectsScreen: View {
         }
         .background(Theme.groupedBackground)
         .navigationTitle("Projects")
-        .navigationBarTitleDisplayMode(showsRootChrome ? .inline : .large)
+        .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if showsRootChrome {
                 ToolbarItem(placement: .topBarLeading) {

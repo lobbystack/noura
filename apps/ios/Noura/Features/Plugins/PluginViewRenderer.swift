@@ -6,6 +6,9 @@ struct PluginViewRenderer: View {
     var onEvent: (PluginEvent) -> Void = { _ in }
     var loadRows: ((String, Int, Int) async -> PluginRowsResult)?
     var embedded = false
+    var suppressTitle: String? = nil
+    var hiddenNodeIDs: Set<String> = []
+    var suppressCalendarHeader = false
 
     @StateObject private var fields = PluginFieldStore()
 
@@ -33,7 +36,10 @@ struct PluginViewRenderer: View {
             loadRows: loadRows,
             listContext: nil,
             boardContext: nil,
-            calendarContext: nil
+            calendarContext: nil,
+            suppressTitle: suppressTitle,
+            hiddenNodeIDs: hiddenNodeIDs,
+            suppressCalendarHeader: suppressCalendarHeader
         )
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -73,10 +79,22 @@ private struct PluginNodeView: View {
     var listContext: PluginListContext?
     var boardContext: PluginBoardContext?
     var calendarContext: PluginCalendarContext?
+    var suppressTitle: String? = nil
+    var hiddenNodeIDs: Set<String> = []
+    var suppressCalendarHeader = false
 
     @EnvironmentObject private var fields: PluginFieldStore
 
     var body: some View {
+        if hiddenNodeIDs.contains(node.id) {
+            EmptyView()
+        } else {
+            nodeContent
+        }
+    }
+
+    @ViewBuilder
+    private var nodeContent: some View {
         switch node.kind {
         case .panel, .column, .popover, .sidePanel:
             VStack(alignment: .leading, spacing: 12) {
@@ -90,7 +108,10 @@ private struct PluginNodeView: View {
                         loadRows: loadRows,
                         listContext: listContext,
                         boardContext: boardContext,
-                        calendarContext: calendarContext
+                        calendarContext: calendarContext,
+                        suppressTitle: suppressTitle,
+                        hiddenNodeIDs: hiddenNodeIDs,
+                        suppressCalendarHeader: suppressCalendarHeader
                     )
                 }
             }
@@ -101,7 +122,14 @@ private struct PluginNodeView: View {
                     if index == 1 {
                         Divider()
                     }
-                    PluginNodeView(node: child, onEvent: onEvent, loadRows: loadRows)
+                    PluginNodeView(
+                        node: child,
+                        onEvent: onEvent,
+                        loadRows: loadRows,
+                        suppressTitle: suppressTitle,
+                        hiddenNodeIDs: hiddenNodeIDs,
+                        suppressCalendarHeader: suppressCalendarHeader
+                    )
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -146,21 +174,79 @@ private struct PluginNodeView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case .heading(let text, let level, let detail, let icon):
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    if let icon { Image(systemName: PluginIcon.symbol(icon)).foregroundStyle(.secondary) }
-                    Text(text).font(PluginIcon.headingFont(level))
-                }
-                if let detail {
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
-                }
-                if !node.children.isEmpty {
+            let hideTitle = level == "page" && suppressTitle?.caseInsensitiveCompare(text) == .orderedSame
+            let buttonChildren = node.children.filter {
+                if case .button = $0.kind { return true }
+                return false
+            }
+            let otherChildren = node.children.filter {
+                if case .button = $0.kind { return false }
+                return true
+            }
+            if level == "section" {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if let icon { Image(systemName: PluginIcon.symbol(icon)).foregroundStyle(.secondary) }
+                        Text(text).font(PluginIcon.headingFont(level))
+                        if let detail {
+                            Text(detail)
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     ForEach(node.children) { child in
-                        PluginNodeView(node: child, onEvent: onEvent, loadRows: loadRows)
+                        PluginNodeView(
+                            node: child,
+                            onEvent: onEvent,
+                            loadRows: loadRows,
+                            hiddenNodeIDs: hiddenNodeIDs,
+                            suppressCalendarHeader: suppressCalendarHeader
+                        )
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !hideTitle {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            if let icon { Image(systemName: PluginIcon.symbol(icon)).foregroundStyle(.secondary) }
+                            Text(text).font(PluginIcon.headingFont(level))
+                            if let detail, level == "period" {
+                                Text(detail)
+                                    .font(.headline.weight(.regular))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        if let detail, level != "period" {
+                            Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                    if !buttonChildren.isEmpty {
+                        HStack(spacing: 8) {
+                            ForEach(buttonChildren) { child in
+                                if case .button(let label) = child.kind {
+                                    Button(label) {
+                                        onEvent(.pressed(node: child.id))
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    ForEach(otherChildren) { child in
+                        PluginNodeView(
+                            node: child,
+                            onEvent: onEvent,
+                            loadRows: loadRows,
+                            hiddenNodeIDs: hiddenNodeIDs,
+                            suppressCalendarHeader: suppressCalendarHeader
+                        )
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         case .text(let text):
             Text(text)
                 .font(.body)
@@ -409,22 +495,33 @@ private struct PluginNodeView: View {
             .buttonStyle(.plain)
         case .calendar(let label, let mode, let date):
             let context = PluginCalendarContext(nodeID: node.id)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text(label).font(.headline)
-                    Spacer()
-                    Text("\(mode) · \(date)").font(.subheadline).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 10) {
+                if !suppressCalendarHeader {
+                    HStack {
+                        Text(label).font(.headline)
+                        Spacer()
+                        Text("\(mode) · \(date)").font(.subheadline).foregroundStyle(.secondary)
+                    }
                 }
-                ForEach(node.children) { child in
-                    PluginNodeView(
-                        node: child,
-                        onEvent: onEvent,
-                        loadRows: loadRows,
-                        calendarContext: context
-                    )
+                if node.children.isEmpty {
+                    QuietEmptyRow(text: "No events in this period.")
+                } else {
+                    ForEach(Array(node.children.enumerated()), id: \.element.id) { index, child in
+                        PluginNodeView(
+                            node: child,
+                            onEvent: onEvent,
+                            loadRows: loadRows,
+                            calendarContext: context,
+                            hiddenNodeIDs: hiddenNodeIDs,
+                            suppressCalendarHeader: suppressCalendarHeader
+                        )
+                        if index < node.children.count - 1 {
+                            Divider()
+                        }
+                    }
                 }
             }
-            .padding(12)
+            .padding(14)
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.cardBackground)
             )

@@ -46,7 +46,7 @@ struct TasksScreen: View {
         }
         .background(Theme.groupedBackground)
         .navigationTitle("Tasks")
-        .navigationBarTitleDisplayMode(showsRootChrome ? .inline : .large)
+        .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if showsRootChrome {
                 ToolbarItem(placement: .topBarLeading) {

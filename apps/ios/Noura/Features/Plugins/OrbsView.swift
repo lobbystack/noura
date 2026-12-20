@@ -40,7 +40,10 @@ struct OrbsHomeScreen: View {
                             Button {
                                 showingProviders = true
                             } label: {
-                                Label("Choose a provider", systemImage: "key")
+                                HStack(spacing: 6) {
+                                    Image(systemName: "key")
+                                    Text("Choose a provider")
+                                }
                             }
                             .buttonStyle(.borderedProminent)
                             .padding(.top, 4)
@@ -130,8 +133,8 @@ struct OrbsHomeScreen: View {
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("Orbs")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("AI")
+        .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if showsRootChrome {
                 ToolbarItem(placement: .topBarLeading) {

@@ -22,7 +22,7 @@ struct CalendarScreen: View {
         }
         .background(Theme.groupedBackground)
         .navigationTitle("Calendar")
-        .navigationBarTitleDisplayMode(showsRootChrome ? .inline : .large)
+        .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if showsRootChrome {
                 ToolbarItem(placement: .topBarLeading) {

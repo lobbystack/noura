@@ -99,7 +99,7 @@ struct FileBrowserScreen: View {
         }
         .background(Theme.groupedBackground)
         .navigationTitle(isRoot ? "Files" : folderTitle)
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(isRoot ? .large : .inline)
         .toolbar { toolbarContent }
         .sheet(item: $sheet) { item in
             sheetContent(item)

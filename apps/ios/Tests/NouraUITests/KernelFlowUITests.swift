@@ -140,18 +140,18 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(calendarTab.waitForExistence(timeout: 10), "Calendar tab should appear")
         XCTAssertTrue(aiTab.waitForExistence(timeout: 10), "AI tab should appear")
 
-        // Open Tasks directly and add a task through its plugin-drawn field.
+        // Open Tasks hub (Apple Reminders-style grid + My lists, no drawer button).
         tasksTab.tap()
         XCTAssertTrue(app.buttons["search-button"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["workspace-menu-button"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Today"].firstMatch.waitForExistence(timeout: 15), "Tasks page heading should draw")
+        XCTAssertTrue(app.navigationBars["Tasks"].waitForExistence(timeout: 8), "Tasks large title should show")
+        XCTAssertFalse(app.buttons["plugin-sidebar-button"].exists, "Tasks should not use a sidebar drawer button")
+        XCTAssertTrue(app.staticTexts["My lists"].firstMatch.waitForExistence(timeout: 15), "Tasks hub should show My lists")
 
-        let sidebarButton = app.buttons["plugin-sidebar-button"]
-        XCTAssertTrue(sidebarButton.waitForExistence(timeout: 8), "Tasks sidebar button should appear on iPhone")
-        sidebarButton.tap()
-        XCTAssertTrue(app.staticTexts["My lists"].firstMatch.waitForExistence(timeout: 8), "Tasks sidebar sheet should show My lists")
-        XCTAssertTrue(app.navigationBars.buttons["Done"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons["Done"].tap()
+        let todayCard = app.descendants(matching: .any)["tasks-card-view:today"].firstMatch
+        XCTAssertTrue(todayCard.waitForExistence(timeout: 8), "Today smart card should appear")
+        todayCard.tap()
+        XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 8), "Pushing Today should show its title")
 
         var addField = app.textFields.firstMatch
         if !addField.waitForExistence(timeout: 3) {
@@ -168,16 +168,19 @@ final class KernelFlowUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts[marker].firstMatch.waitForExistence(timeout: 15), "The plugin should draw the new task")
         }
 
-        // Open Calendar tab and verify root chrome.
+        // Open Calendar tab and verify inline controls without any drawer button.
         calendarTab.tap()
         XCTAssertTrue(app.buttons["search-button"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["workspace-menu-button"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Calendar"].waitForExistence(timeout: 8), "Calendar large title should show")
+        XCTAssertFalse(app.buttons["plugin-sidebar-button"].exists, "Calendar should not use a sidebar drawer button")
+        XCTAssertTrue(app.segmentedControls["calendar-mode-picker"].firstMatch.waitForExistence(timeout: 8), "Inline Month/Week/Day picker should show")
 
-        // Open AI tab directly and verify Orbs Home.
+        // Open AI tab directly and verify standardized large title and Orbs content.
         aiTab.tap()
         XCTAssertTrue(app.buttons["search-button"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["workspace-menu-button"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.navigationBars["Orbs"].waitForExistence(timeout: 8), "Orbs Home should open")
+        XCTAssertTrue(app.navigationBars["AI"].waitForExistence(timeout: 8), "AI large title should show")
         XCTAssertTrue(app.staticTexts["Your Orbs"].firstMatch.waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Noura"].firstMatch.exists)
     }
