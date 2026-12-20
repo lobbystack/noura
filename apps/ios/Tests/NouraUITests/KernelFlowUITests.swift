@@ -11,17 +11,18 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(filesTab.waitForExistence(timeout: 25), "Files tab should appear after the store loads")
         filesTab.tap()
 
-        // Create a note from the Files toolbar.
-        let addButton = app.buttons["Add"]
-        XCTAssertTrue(addButton.waitForExistence(timeout: 10))
-        addButton.tap()
-        let newNoteItem = app.buttons["New Note"]
-        XCTAssertTrue(newNoteItem.waitForExistence(timeout: 5))
+        // Create a note from the universal floating New button.
+        let newButton = app.buttons["universal-new-button"]
+        XCTAssertTrue(newButton.waitForExistence(timeout: 10), "Universal New button should appear on Files")
+        newButton.tap()
+        let newNoteItem = app.buttons["Note"]
+        XCTAssertTrue(newNoteItem.waitForExistence(timeout: 5), "Note item should appear in New menu")
         newNoteItem.tap()
 
-        // Type into the note editor.
+        // Type into the note editor (floating New button should hide while editing).
         let editor = app.textViews.firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 15), "The note editor should open")
+        XCTAssertFalse(app.buttons["universal-new-button"].exists, "Universal New button should hide inside the editor")
         editor.tap()
         let marker = "Kernel flow \(Int(Date().timeIntervalSince1970))"
         editor.typeText("Hello from the real kernel. \(marker).")
@@ -144,6 +145,7 @@ final class KernelFlowUITests: XCTestCase {
         tasksTab.tap()
         XCTAssertTrue(app.buttons["search-button"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["workspace-menu-button"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["universal-new-button"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.navigationBars["Tasks"].waitForExistence(timeout: 8), "Tasks large title should show")
         XCTAssertFalse(app.buttons["plugin-sidebar-button"].exists, "Tasks should not use a sidebar drawer button")
         XCTAssertTrue(app.staticTexts["My lists"].firstMatch.waitForExistence(timeout: 15), "Tasks hub should show My lists")
@@ -172,6 +174,7 @@ final class KernelFlowUITests: XCTestCase {
         calendarTab.tap()
         XCTAssertTrue(app.buttons["search-button"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["workspace-menu-button"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["universal-new-button"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.navigationBars["Calendar"].waitForExistence(timeout: 8), "Calendar large title should show")
         XCTAssertFalse(app.buttons["plugin-sidebar-button"].exists, "Calendar should not use a sidebar drawer button")
         XCTAssertTrue(app.segmentedControls["calendar-mode-picker"].firstMatch.waitForExistence(timeout: 8), "Inline Month/Week/Day picker should show")
@@ -180,6 +183,7 @@ final class KernelFlowUITests: XCTestCase {
         aiTab.tap()
         XCTAssertTrue(app.buttons["search-button"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["workspace-menu-button"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["universal-new-button"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.navigationBars["AI"].waitForExistence(timeout: 8), "AI large title should show")
         XCTAssertTrue(app.staticTexts["Your Orbs"].firstMatch.waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Noura"].firstMatch.exists)
@@ -192,7 +196,7 @@ final class KernelFlowUITests: XCTestCase {
         let filesTab = tab(app, named: "Files")
         XCTAssertTrue(filesTab.waitForExistence(timeout: 25))
         filesTab.tap()
-        XCTAssertTrue(app.buttons["Add"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["universal-new-button"].waitForExistence(timeout: 8))
 
         XCUIDevice.shared.press(.home)
         sleep(1)
@@ -200,7 +204,7 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
         XCTAssertTrue(filesTab.waitForExistence(timeout: 12), "The workspace remains open after returning to the foreground")
         filesTab.tap()
-        XCTAssertTrue(app.buttons["Add"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["universal-new-button"].waitForExistence(timeout: 8))
     }
 
     @MainActor

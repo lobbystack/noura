@@ -111,6 +111,103 @@ struct SearchToolbarButton: View {
     }
 }
 
+/// Floating circular New button positioned at bottom-right above the tab bar on root tabs.
+struct UniversalNewButton: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Menu {
+            Button {
+                app.createNoteFromNewMenu()
+            } label: {
+                Label("Note", systemImage: "doc.text")
+            }
+
+            if app.isPluginEnabled("calendar") {
+                Button {
+                    app.createEventFromNewMenu()
+                } label: {
+                    Label("Event", systemImage: "calendar")
+                }
+            }
+
+            if app.isPluginEnabled("tasks") {
+                Button {
+                    app.showingQuickNewTask = true
+                } label: {
+                    Label("Task", systemImage: "checklist")
+                }
+            }
+
+            if app.isPluginEnabled("ai") {
+                Button {
+                    app.openNewOrbFromNewMenu()
+                } label: {
+                    Label("Orb", image: "OrbIcon")
+                }
+
+                Button {
+                    app.openNewChatFromNewMenu()
+                } label: {
+                    Label("Chat", systemImage: "bubble.left")
+                }
+            }
+
+            if app.selectedTab == .files {
+                Divider()
+                Button {
+                    app.showingQuickNewFolder = true
+                } label: {
+                    Label("Folder", systemImage: "folder.badge.plus")
+                }
+            }
+        } label: {
+            buttonSurface
+        }
+        .tint(.primary)
+        .accessibilityLabel("New")
+        .accessibilityIdentifier("universal-new-button")
+    }
+
+    @ViewBuilder
+    private var buttonSurface: some View {
+        if #available(iOS 26.0, *) {
+            Image(systemName: "square.and.pencil")
+                .font(.system(size: 21, weight: .medium))
+                .foregroundStyle(.primary)
+                .frame(width: 54, height: 54)
+                .contentShape(Circle())
+                .glassEffect(.regular.interactive(), in: .circle)
+        } else {
+            Image(systemName: "square.and.pencil")
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(.primary)
+                .frame(width: 54, height: 54)
+                .background(.regularMaterial, in: Circle())
+                .overlay(Circle().stroke(Theme.cardStroke, lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.14), radius: 10, x: 0, y: 4)
+        }
+    }
+}
+
+private struct HidesUniversalNewButtonModifier: ViewModifier {
+    @Environment(AppModel.self) private var app
+    @State private var token = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { app.activeDetailScreens.insert(token) }
+            .onDisappear { app.activeDetailScreens.remove(token) }
+    }
+}
+
+extension View {
+    /// Hides the floating Universal New button while this pushed detail screen is visible.
+    func hidesUniversalNewButton() -> some View {
+        modifier(HidesUniversalNewButtonModifier())
+    }
+}
+
 /// Wraps a single plugin screen in its own NavigationStack for a bottom tab.
 struct PluginTabRootView: View {
     @Environment(AppModel.self) private var app

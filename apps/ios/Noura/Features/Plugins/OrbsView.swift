@@ -16,6 +16,7 @@ struct OrbsHomeScreen: View {
     @State private var errorMessage: String?
     @State private var isSending = false
     @State private var showingProviders = false
+    @FocusState private var isComposerFocused: Bool
 
     private var home: OrbsHomeView? { app.orbsHome }
 
@@ -157,6 +158,16 @@ struct OrbsHomeScreen: View {
                 app.pendingRunID = nil
                 selectedRunID = pending
             }
+            if app.pendingFocusOrbComposer {
+                app.pendingFocusOrbComposer = false
+                isComposerFocused = true
+            }
+        }
+        .onChange(of: app.pendingFocusOrbComposer) { _, shouldFocus in
+            if shouldFocus {
+                app.pendingFocusOrbComposer = false
+                isComposerFocused = true
+            }
         }
         .sheet(isPresented: $showingNewOrb) {
             NameEntrySheet(
@@ -194,6 +205,7 @@ struct OrbsHomeScreen: View {
             }
             TextField("Ask your Orb to do something…", text: $draft, axis: .vertical)
                 .lineLimit(2...5)
+                .focused($isComposerFocused)
             HStack {
                 Label(home.composerPlace.name, systemImage: "location")
                     .font(.caption)
@@ -495,6 +507,7 @@ struct OrbRunScreen: View {
         .listStyle(.insetGrouped)
         .navigationTitle("Run")
         .navigationBarTitleDisplayMode(.inline)
+        .hidesUniversalNewButton()
         .refreshable {
             view = await app.runView(runID: runID)
         }

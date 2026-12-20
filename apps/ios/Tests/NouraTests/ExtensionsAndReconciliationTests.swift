@@ -270,6 +270,48 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         XCTAssertEqual(reloaded.tabBarPlugins.map(\.id), ["tasks", "calendar", "ai"])
     }
 
+    func testUniversalNewMenuActionsAndDetailVisibility() async throws {
+        let suite = "NouraNewMenuTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
+        let app = AppModel(store: store, defaults: defaults)
+        await app.start()
+        defer { app.suspendFilePresentation() }
+
+        XCTAssertFalse(app.isShowingDetailScreen)
+        let token = UUID()
+        app.activeDetailScreens.insert(token)
+        XCTAssertTrue(app.isShowingDetailScreen)
+        app.activeDetailScreens.remove(token)
+        XCTAssertFalse(app.isShowingDetailScreen)
+
+        let taskCountBefore = app.tasks.count
+        try await app.createTaskFromNewMenu(title: "Menu task")
+        XCTAssertEqual(app.tasks.count, taskCountBefore + 1)
+        XCTAssertEqual(app.selectedTab, .tasks)
+
+        app.openNewOrbFromNewMenu()
+        XCTAssertEqual(app.selectedTab, .ai)
+        XCTAssertTrue(app.showingQuickNewOrb)
+        app.showingQuickNewOrb = false
+
+        app.createEventFromNewMenu()
+        XCTAssertEqual(app.selectedTab, .calendar)
+        XCTAssertTrue(app.showingQuickNewEvent)
+        app.showingQuickNewEvent = false
+
+        let fileCountBefore = app.files.count
+        app.createNoteFromNewMenu()
+        XCTAssertEqual(app.selectedTab, .files)
+        for _ in 0..<20 where app.files.count == fileCountBefore {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertNotNil(app.pendingNoteID)
+    }
+
     func testFilePresenterDetectsExternalCoordinatedWrite() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("noura-presenter-test-\(UUID().uuidString)", isDirectory: true)

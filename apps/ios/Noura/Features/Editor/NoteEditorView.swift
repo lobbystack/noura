@@ -60,6 +60,7 @@ struct NoteEditorView: View {
         .navigationTitle(title.isEmpty ? "Untitled" : title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+        .hidesUniversalNewButton()
         .toolbar { toolbarContent }
         .task(id: noteID) {
             await load()

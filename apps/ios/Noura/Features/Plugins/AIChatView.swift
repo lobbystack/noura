@@ -153,6 +153,7 @@ struct ChatThreadView: View {
         .navigationTitle(thread?.title ?? "Thread")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+        .hidesUniversalNewButton()
         .errorAlert($errorMessage)
     }
 

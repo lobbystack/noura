@@ -47,6 +47,7 @@ struct AttachmentViewerScreen: View {
         .navigationTitle(node?.title ?? "File")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+        .hidesUniversalNewButton()
         .task(id: fileID) {
             data = await app.fileData(id: fileID)
             isLoaded = true

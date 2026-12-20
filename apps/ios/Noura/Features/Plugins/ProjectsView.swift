@@ -208,6 +208,7 @@ struct ProjectDetailView: View {
         .navigationTitle(project?.name ?? "Project")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+        .hidesUniversalNewButton()
         .toolbar {
             if project != nil {
                 ToolbarItem(placement: .topBarTrailing) {

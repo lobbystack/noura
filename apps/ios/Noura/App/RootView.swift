@@ -29,6 +29,28 @@ struct RootView: View {
         .sheet(item: $app.presentedPluginRoute) { route in
             PluginModalView(route: route)
         }
+        .sheet(isPresented: $app.showingQuickNewTask) {
+            NameEntrySheet(title: "New Task", placeholder: "Task name", confirmLabel: "Add", initialValue: "") { name in
+                try await app.createTaskFromNewMenu(title: name)
+            }
+        }
+        .sheet(isPresented: $app.showingQuickNewFolder) {
+            NameEntrySheet(title: "New Folder", placeholder: "Folder name", confirmLabel: "Create", initialValue: "") { name in
+                _ = try await app.createFolder(parentID: nil, name: name)
+            }
+        }
+        .sheet(isPresented: $app.showingQuickNewOrb) {
+            NameEntrySheet(title: "New Orb", placeholder: "Orb name", confirmLabel: "Create", initialValue: "") { name in
+                if !app.store.isDemo {
+                    _ = try await app.createOrb(title: name)
+                } else {
+                    _ = try await app.createThread(title: name)
+                }
+            }
+        }
+        .sheet(isPresented: $app.showingQuickNewEvent) {
+            NewEventSheet(day: Date()) { _ in }
+        }
         .task {
             await app.start()
             if let route = Self.launchRoute, let url = URL(string: "noura://\(route)") {
@@ -50,12 +72,17 @@ struct RootView: View {
 
 struct TabRootView: View {
     @Environment(AppModel.self) private var app
+    @State private var isKeyboardVisible = false
 
     private var tabItems: [TabBarEntry] {
         [TabBarEntry(id: "files", label: "Files", symbol: "folder", isOrb: false)]
             + app.tabBarPlugins.map {
                 TabBarEntry(id: $0.id, label: $0.name, symbol: $0.symbol, isOrb: $0.id == "ai")
             }
+    }
+
+    private var showsFloatingNewButton: Bool {
+        !app.isShowingDetailScreen && !isKeyboardVisible
     }
 
     var body: some View {
@@ -86,6 +113,28 @@ struct TabRootView: View {
             }
         }
         .background(TabBarIconOnlyConfigurator(entries: tabItems))
+        .overlay(alignment: .bottomTrailing) {
+            if showsFloatingNewButton {
+                UniversalNewButton()
+                    .padding(.trailing, 20)
+                    .padding(.bottom, floatingBottomPadding)
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.18), value: showsFloatingNewButton)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            isKeyboardVisible = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            isKeyboardVisible = false
+        }
+    }
+
+    private var floatingBottomPadding: CGFloat {
+        if #available(iOS 26.0, *) {
+            return 64
+        }
+        return 60
     }
 }
 

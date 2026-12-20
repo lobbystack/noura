@@ -56,8 +56,10 @@ struct FolderScreen: View {
     var body: some View {
         if app.file(id: folderID) != nil {
             FileBrowserScreen(parentID: folderID, isRoot: false)
+                .hidesUniversalNewButton()
         } else {
             ContentUnavailableView("Folder not found", systemImage: "folder", description: Text("It may have been deleted or moved."))
+                .hidesUniversalNewButton()
         }
     }
 }
@@ -305,27 +307,27 @@ struct FileBrowserScreen: View {
             ToolbarItem(placement: .topBarLeading) {
                 WorkspaceMenuButton()
             }
-        }
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            Menu {
-                Button {
-                    createNote()
-                } label: {
-                    Label("New Note", systemImage: "square.and.pencil")
-                }
-                Button {
-                    sheet = .newFolder
-                } label: {
-                    Label("New Folder", systemImage: "folder.badge.plus")
-                }
-            } label: {
-                Image(systemName: "plus")
-            }
-            .accessibilityLabel("Add")
-            .disabled(isCreatingNote)
-
-            if isRoot && showsRootChrome {
+            ToolbarItem(placement: .topBarTrailing) {
                 SearchToolbarButton()
+            }
+        } else {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button {
+                        createNote()
+                    } label: {
+                        Label("New Note", systemImage: "square.and.pencil")
+                    }
+                    Button {
+                        sheet = .newFolder
+                    } label: {
+                        Label("New Folder", systemImage: "folder.badge.plus")
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("Add")
+                .disabled(isCreatingNote)
             }
         }
     }

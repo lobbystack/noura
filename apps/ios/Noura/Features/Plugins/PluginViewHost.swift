@@ -596,6 +596,7 @@ private struct TasksListDetailScreen: View {
         )
         .navigationTitle(route.title)
         .navigationBarTitleDisplayMode(.inline)
+        .hidesUniversalNewButton()
         .task(id: route.id) {
             await app.sendPluginEvent(
                 place: .sidebar(pageID: pageID),

@@ -134,10 +134,17 @@ final class AppModel {
     var sidebarSelection: SidebarDestination? = .files
     var pluginPath: [PluginDestination] = []
     var pinnedTabPluginIDs: [String]
+    var activeDetailScreens: Set<UUID> = []
+    var isShowingDetailScreen: Bool { !activeDetailScreens.isEmpty }
     var showingSearch = false
     var showingSettings = false
     var showingWorkspaceSwitcher = false
     var showingUpgrade = false
+    var showingQuickNewTask = false
+    var showingQuickNewFolder = false
+    var showingQuickNewOrb = false
+    var showingQuickNewEvent = false
+    var pendingFocusOrbComposer = false
     var presentedPluginRoute: PluginRoute?
     var pendingNoteID: String?
     var pendingRunID: String?
@@ -504,6 +511,68 @@ final class AppModel {
         guard case .plugin(let id) = selectedTab else { return }
         if !tabBarPlugins.contains(where: { $0.id == id }) {
             selectedTab = .files
+        }
+    }
+
+    func isPluginEnabled(_ id: String) -> Bool {
+        enabledMobilePlugins.contains { $0.id == id }
+    }
+
+    func createNoteFromNewMenu() {
+        selectedTab = .files
+        sidebarSelection = .files
+        Task { @MainActor in
+            if let document = try? await createNote(parentID: nil) {
+                pendingNoteID = document.id
+            }
+        }
+    }
+
+    func createTaskFromNewMenu(title: String) async throws {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw NouraStoreError.invalidName }
+        if !store.isDemo, let page = pluginPages.first(where: { $0.pluginID == "tasks" }) {
+            await sendPluginEvent(place: .page(pageID: page.pageID), event: .pressed(node: "new-task"))
+            await sendPluginEvent(place: .page(pageID: page.pageID), event: .named(node: "new-task-name", name: trimmed))
+            openPlugin(.tasks)
+        } else {
+            _ = try await addTask(title: trimmed, due: Date(), projectID: nil)
+            openPlugin(.tasks)
+        }
+    }
+
+    func createEventFromNewMenu() {
+        if !store.isDemo, let page = pluginPages.first(where: { $0.pluginID == "calendar" }) {
+            openPlugin(.calendar)
+            Task { @MainActor in
+                await sendPluginEvent(place: .page(pageID: page.pageID), event: .pressed(node: "new-event"))
+            }
+        } else {
+            openPlugin(.calendar)
+            showingQuickNewEvent = true
+        }
+    }
+
+    func openNewOrbFromNewMenu() {
+        openPlugin(.ai)
+        showingQuickNewOrb = true
+    }
+
+    func openNewChatFromNewMenu() {
+        openPlugin(.ai)
+        if !store.isDemo {
+            if let page = pluginPages.first(where: { $0.pluginID == "ai" }) {
+                Task { @MainActor in
+                    await sendPluginEvent(place: .sidebar(pageID: page.pageID), event: .pressed(node: "new-chat"))
+                }
+            }
+            pendingFocusOrbComposer = true
+        } else {
+            Task { @MainActor in
+                if let thread = try? await createThread(title: "New thread") {
+                    pendingChatThreadID = thread.id
+                }
+            }
         }
     }
 
@@ -943,6 +1012,12 @@ final class AppModel {
         showingSettings = false
         showingWorkspaceSwitcher = false
         showingUpgrade = false
+        showingQuickNewTask = false
+        showingQuickNewFolder = false
+        showingQuickNewOrb = false
+        showingQuickNewEvent = false
+        pendingFocusOrbComposer = false
+        activeDetailScreens = []
         presentedPluginRoute = nil
         await refreshAll()
     }
