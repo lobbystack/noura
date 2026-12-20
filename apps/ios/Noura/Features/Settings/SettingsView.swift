@@ -246,7 +246,7 @@ struct WorkspacesSettingsView: View {
                         select(workspace)
                     } label: {
                         HStack(spacing: 12) {
-                            PluginIconTile(symbol: workspace.kind == .demo ? "sparkles" : "folder.fill", tint: Theme.brand, size: 30)
+                            PluginIconTile(symbol: workspace.kind == .demo ? "doc.text.fill" : "folder.fill", tint: Theme.brand, size: 30)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(workspace.name)
                                     .foregroundStyle(.primary)

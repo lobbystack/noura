@@ -33,7 +33,7 @@ struct PluginsHubView: View {
                     Section("Orbs") {
                         NavigationLink(value: PluginDestination.builtin(.ai)) {
                             HStack(spacing: 12) {
-                                PluginIconTile(symbol: "sparkles", tint: Theme.tint(named: "lavender"), size: 32)
+                                PluginIconTile(symbol: "circle", tint: Theme.tint(named: "lavender"), size: 32, assetName: "OrbIcon")
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Orbs")
                                         .font(.body)
@@ -56,7 +56,8 @@ struct PluginsHubView: View {
                                         PluginIconTile(
                                             symbol: symbol(for: page.pluginID),
                                             tint: Theme.tint(named: tint(for: page.pluginID)),
-                                            size: 32
+                                            size: 32,
+                                            assetName: page.pluginID == "ai" ? "OrbIcon" : nil
                                         )
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(page.title)
@@ -111,7 +112,7 @@ struct PluginsHubView: View {
         case "tasks": return "checklist"
         case "projects": return "square.stack.3d.up"
         case "calendar": return "calendar"
-        case "ai": return "sparkles"
+        case "ai": return "circle"
         default: return "puzzlepiece.extension"
         }
     }

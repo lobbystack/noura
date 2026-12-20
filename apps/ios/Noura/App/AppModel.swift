@@ -41,7 +41,7 @@ enum PluginRoute: String, Hashable, CaseIterable, Identifiable {
         case .tasks: return "checklist"
         case .projects: return "square.stack.3d.up"
         case .calendar: return "calendar"
-        case .ai: return "sparkles"
+        case .ai: return "circle"
         }
     }
 

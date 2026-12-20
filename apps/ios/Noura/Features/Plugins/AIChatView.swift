@@ -12,7 +12,7 @@ struct AIThreadsScreen: View {
         Group {
             if app.threads.isEmpty {
                 ContentUnavailableView {
-                    Label("No threads yet", systemImage: "sparkles")
+                    Label("No threads yet", systemImage: "bubble.left")
                 } description: {
                     Text("Start a thread to ask about your notes, tasks, or day.")
                 } actions: {
@@ -94,7 +94,7 @@ private struct ThreadRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            PluginIconTile(symbol: "sparkles", tint: Theme.tint(named: "lavender"), size: 32)
+            PluginIconTile(symbol: "bubble.left", tint: Theme.tint(named: "lavender"), size: 32)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(thread.title)
@@ -193,7 +193,7 @@ struct ChatThreadView: View {
 
     private var chatHint: some View {
         VStack(spacing: 8) {
-            PluginIconTile(symbol: "sparkles", tint: Theme.tint(named: "lavender"), size: 44)
+            PluginIconTile(symbol: "circle", tint: Theme.tint(named: "lavender"), size: 44, assetName: "OrbIcon")
             Text("Ask about your day")
                 .font(.headline)
             Text("Tasks, events, and notes are in reach.")
@@ -277,8 +277,11 @@ private struct MessageBubble: View {
             VStack(alignment: isUser ? .trailing : .leading, spacing: 4) {
                 if !isUser {
                     HStack(spacing: 4) {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 10, weight: .semibold))
+                        Image("OrbIcon")
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 11, height: 11)
                         Text("Orb")
                             .font(.caption.weight(.semibold))
                     }

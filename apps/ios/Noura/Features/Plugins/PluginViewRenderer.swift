@@ -1405,8 +1405,11 @@ private struct PluginAvatarBadge: View {
                     .font(.system(size: size * 0.44, weight: .semibold))
                     .foregroundStyle(color)
             } else {
-                Image(systemName: "sparkles")
-                    .font(.system(size: size * 0.44, weight: .semibold))
+                Image("OrbIcon")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: size * 0.56, height: size * 0.56)
                     .foregroundStyle(color)
             }
         }

@@ -33,7 +33,7 @@ struct OrbsHomeScreen: View {
                 if home.needsProvider {
                     Section {
                         VStack(alignment: .leading, spacing: 6) {
-                            Label("Choose a model", systemImage: "sparkles")
+                            Text("Choose a model")
                                 .font(.headline)
                             Text("Connect an AI provider before starting an Orb run.")
                                 .font(.subheadline)
@@ -358,8 +358,11 @@ private struct OrbAvatarView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(tint)
             } else {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 15, weight: .semibold))
+                Image("OrbIcon")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 17, height: 17)
                     .foregroundStyle(tint)
             }
         }
