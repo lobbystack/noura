@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
@@ -50,20 +51,129 @@ struct RootView: View {
 struct TabRootView: View {
     @Environment(AppModel.self) private var app
 
+    private var tabItems: [TabBarEntry] {
+        [TabBarEntry(id: "files", label: "Files", symbol: "folder", isOrb: false)]
+            + app.tabBarPlugins.map {
+                TabBarEntry(id: $0.id, label: $0.name, symbol: $0.symbol, isOrb: $0.id == "ai")
+            }
+    }
+
     var body: some View {
         @Bindable var app = app
         TabView(selection: $app.selectedTab) {
             FilesView()
                 .environment(\.showsRootChrome, true)
-                .tabItem { Label("Files", systemImage: "folder") }
+                .tabItem {
+                    Image(systemName: "folder")
+                        .accessibilityLabel("Files")
+                }
                 .tag(AppTab.files)
 
             ForEach(app.tabBarPlugins) { plugin in
                 PluginTabRootView(plugin: plugin)
                     .id(plugin.id)
-                    .tabItem { Label(plugin.name, systemImage: plugin.symbol) }
+                    .tabItem {
+                        if plugin.id == "ai" {
+                            Image(app.selectedTab == .plugin(plugin.id) ? "OrbIconFilled" : "OrbIcon")
+                                .renderingMode(.template)
+                                .accessibilityLabel(plugin.name)
+                        } else {
+                            Image(systemName: plugin.symbol)
+                                .accessibilityLabel(plugin.name)
+                        }
+                    }
                     .tag(AppTab.plugin(plugin.id))
             }
+        }
+        .background(TabBarIconOnlyConfigurator(entries: tabItems))
+    }
+}
+
+private struct TabBarEntry: Equatable {
+    let id: String
+    let label: String
+    let symbol: String
+    let isOrb: Bool
+}
+
+/// Removes tab bar titles, centers icons vertically, sets custom Orb outline/solid
+/// template images, and preserves accessibility labels for VoiceOver and UI tests.
+private struct TabBarIconOnlyConfigurator: UIViewControllerRepresentable {
+    let entries: [TabBarEntry]
+
+    func makeUIViewController(context: Context) -> ProbeController {
+        ProbeController(entries: entries)
+    }
+
+    func updateUIViewController(_ controller: ProbeController, context: Context) {
+        controller.entries = entries
+        controller.apply()
+    }
+
+    final class ProbeController: UIViewController {
+        var entries: [TabBarEntry]
+
+        init(entries: [TabBarEntry]) {
+            self.entries = entries
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            apply()
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            apply()
+        }
+
+        func apply() {
+            guard let tabBarController = findTabBarController(),
+                  let items = tabBarController.tabBar.items else {
+                return
+            }
+            for (index, item) in items.enumerated() where index < entries.count {
+                let entry = entries[index]
+                if item.title != nil {
+                    item.title = nil
+                }
+                if item.accessibilityLabel != entry.label {
+                    item.accessibilityLabel = entry.label
+                }
+                if entry.isOrb {
+                    let outline = UIImage(named: "OrbIcon")?.withRenderingMode(.alwaysTemplate)
+                    let filled = UIImage(named: "OrbIconFilled")?.withRenderingMode(.alwaysTemplate)
+                    if item.image !== outline {
+                        item.image = outline
+                    }
+                    if item.selectedImage !== filled {
+                        item.selectedImage = filled
+                    }
+                }
+                if #unavailable(iOS 26.0) {
+                    let centered = UIEdgeInsets(top: 6, left: 0, bottom: -6, right: 0)
+                    if item.imageInsets != centered {
+                        item.imageInsets = centered
+                    }
+                }
+            }
+        }
+
+        private func findTabBarController() -> UITabBarController? {
+            if let direct = tabBarController { return direct }
+            var current: UIViewController? = parent
+            while let vc = current {
+                if let tab = vc as? UITabBarController { return tab }
+                if let tab = vc.children.compactMap({ $0 as? UITabBarController }).first { return tab }
+                current = vc.parent
+            }
+            return nil
         }
     }
 }
@@ -85,7 +195,12 @@ struct SplitRootView: View {
                     Section("Plugins") {
                         ForEach(enabledPlugins) { route in
                             HStack(spacing: 10) {
-                                PluginIconTile(symbol: route.symbol, tint: Theme.tint(for: route), size: 22)
+                                PluginIconTile(
+                                    symbol: route.symbol,
+                                    tint: Theme.tint(for: route),
+                                    size: 22,
+                                    assetName: route == .ai ? "OrbIcon" : nil
+                                )
                                 Text(route.title)
                             }
                             .tag(SidebarDestination.plugin(route))

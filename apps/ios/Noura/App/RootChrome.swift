@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 private struct ShowsRootChromeKey: EnvironmentKey {
     static let defaultValue = false
@@ -24,6 +25,33 @@ struct WorkspaceMenuButton: View {
         String(workspaceName.prefix(1)).uppercased()
     }
 
+    private var badgeImage: UIImage {
+        let side: CGFloat = 24
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side))
+        let image = renderer.image { _ in
+            let font = UIFont.systemFont(ofSize: 16, weight: .semibold)
+            let roundedFont: UIFont
+            if let descriptor = font.fontDescriptor.withDesign(.rounded) {
+                roundedFont = UIFont(descriptor: descriptor, size: 16)
+            } else {
+                roundedFont = font
+            }
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: roundedFont,
+                .foregroundColor: UIColor.black
+            ]
+            let textSize = (initial as NSString).size(withAttributes: attributes)
+            let rect = CGRect(
+                x: (side - textSize.width) / 2,
+                y: (side - textSize.height) / 2,
+                width: textSize.width,
+                height: textSize.height
+            )
+            (initial as NSString).draw(in: rect, withAttributes: attributes)
+        }
+        return image.withRenderingMode(.alwaysTemplate)
+    }
+
     var body: some View {
         Menu {
             Button {
@@ -46,26 +74,25 @@ struct WorkspaceMenuButton: View {
                 Label("Settings", systemImage: "gearshape")
             }
         } label: {
-            Text(initial)
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                .foregroundStyle(.primary)
-                .frame(width: 28, height: 28)
-                .background(badgeBackground)
-                .contentShape(Circle())
+            if #available(iOS 26.0, *) {
+                Image(uiImage: badgeImage)
+                    .accessibilityLabel("\(workspaceName), workspace menu")
+            } else {
+                Text(initial)
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.primary)
+                    .frame(width: 30, height: 30)
+                    .background(
+                        Circle()
+                            .fill(Color(uiColor: .secondarySystemFill))
+                            .overlay(Circle().stroke(Theme.cardStroke, lineWidth: 1))
+                    )
+                    .accessibilityLabel("\(workspaceName), workspace menu")
+            }
         }
+        .tint(.primary)
         .accessibilityLabel("\(workspaceName), workspace menu")
         .accessibilityIdentifier("workspace-menu-button")
-    }
-
-    @ViewBuilder
-    private var badgeBackground: some View {
-        if #available(iOS 26.0, *) {
-            Color.clear
-        } else {
-            Circle()
-                .fill(Color(uiColor: .secondarySystemFill))
-                .overlay(Circle().stroke(Theme.cardStroke, lineWidth: 1))
-        }
     }
 }
 

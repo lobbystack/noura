@@ -198,7 +198,7 @@ struct TabBarSettingsView: View {
                     let isShown = app.isPluginInTabBar(plugin.id)
                     let canToggleOn = isShown || app.canAddMoreTabBarPlugins
                     HStack(spacing: 12) {
-                        PluginIconTile(symbol: plugin.symbol, tint: Theme.tint(named: plugin.tint), size: 30)
+                        PluginIconTile(symbol: plugin.symbol, tint: Theme.tint(named: plugin.tint), size: 30, assetName: plugin.id == "ai" ? "OrbIcon" : nil)
                         Toggle(
                             plugin.name,
                             isOn: Binding(
@@ -1636,7 +1636,7 @@ private struct PluginSettingsRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            PluginIconTile(symbol: plugin.symbol, tint: Theme.tint(named: plugin.tint), size: 30)
+            PluginIconTile(symbol: plugin.symbol, tint: Theme.tint(named: plugin.tint), size: 30, assetName: plugin.id == "ai" ? "OrbIcon" : nil)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(plugin.name)
