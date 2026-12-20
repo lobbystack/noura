@@ -11,14 +11,26 @@ struct FilesView: View {
                 .appDestinations()
         }
         .environment(router)
-        .onAppear { consumePendingRoute() }
+        .onAppear {
+            consumePendingRoute()
+            consumePendingNote()
+        }
         .onChange(of: app.pendingFileRoute) { _, _ in consumePendingRoute() }
+        .onChange(of: app.pendingNoteID) { _, _ in consumePendingNote() }
     }
 
     private func consumePendingRoute() {
         guard let route = app.pendingFileRoute else { return }
         app.pendingFileRoute = nil
         router.path = [route]
+    }
+
+    private func consumePendingNote() {
+        guard let id = app.pendingNoteID else { return }
+        app.pendingNoteID = nil
+        if router.path.last != .note(id) {
+            router.path.append(.note(id))
+        }
     }
 }
 
@@ -74,9 +86,13 @@ struct FileBrowserScreen: View {
         return ""
     }
 
+    private var hasOverviewContent: Bool {
+        isRoot && (!app.needsAttention.isEmpty || !app.recentNotes.isEmpty)
+    }
+
     var body: some View {
         Group {
-            if children.isEmpty {
+            if children.isEmpty && !hasOverviewContent {
                 emptyState
             } else {
                 fileList
@@ -108,61 +124,168 @@ struct FileBrowserScreen: View {
 
     private var fileList: some View {
         List {
-            Section {
-                ForEach(children) { node in
-                    NavigationLink(value: route(for: node)) {
-                        FileRowContent(node: node, detail: rowDetail(node))
+            if isRoot, !app.needsAttention.isEmpty {
+                Section("Needs attention") {
+                    ForEach(app.needsAttention) { item in
+                        attentionRow(item)
                     }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button(role: .destructive) {
-                            deleteTarget = node
-                        } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
-                    }
-                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                        Button {
-                            sheet = .rename(node)
-                        } label: {
-                            Label("Rename", systemImage: "pencil")
-                        }
-                        .tint(Theme.brand)
+                }
+            }
 
-                        Button {
-                            sheet = .move(node)
-                        } label: {
-                            Label("Move", systemImage: "folder")
-                        }
-                        .tint(Theme.tint(named: "orange"))
-                    }
-                    .contextMenu {
-                        Button {
-                            sheet = .rename(node)
-                        } label: {
-                            Label("Rename", systemImage: "pencil")
-                        }
-                        Button {
-                            sheet = .move(node)
-                        } label: {
-                            Label("Move…", systemImage: "folder")
-                        }
-                        Divider()
-                        Button(role: .destructive) {
-                            deleteTarget = node
-                        } label: {
-                            Label("Delete", systemImage: "trash")
+            if isRoot, !app.recentNotes.isEmpty {
+                Section("Recent") {
+                    ForEach(app.recentNotes) { node in
+                        NavigationLink(value: FileRoute.note(node.id)) {
+                            FileRowContent(node: node, detail: recentDetail(node))
                         }
                     }
                 }
-            } header: {
-                if isRoot, let workspace = app.currentWorkspace {
-                    Text("\(workspace.name) · \(children.count) item\(children.count == 1 ? "" : "s")")
-                        .textCase(nil)
+            }
+
+            if !children.isEmpty {
+                Section {
+                    ForEach(children) { node in
+                        NavigationLink(value: route(for: node)) {
+                            FileRowContent(node: node, detail: rowDetail(node))
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) {
+                                deleteTarget = node
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                        }
+                        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                            Button {
+                                sheet = .rename(node)
+                            } label: {
+                                Label("Rename", systemImage: "pencil")
+                            }
+                            .tint(Theme.brand)
+
+                            Button {
+                                sheet = .move(node)
+                            } label: {
+                                Label("Move", systemImage: "folder")
+                            }
+                            .tint(Theme.tint(named: "orange"))
+                        }
+                        .contextMenu {
+                            Button {
+                                sheet = .rename(node)
+                            } label: {
+                                Label("Rename", systemImage: "pencil")
+                            }
+                            Button {
+                                sheet = .move(node)
+                            } label: {
+                                Label("Move…", systemImage: "folder")
+                            }
+                            Divider()
+                            Button(role: .destructive) {
+                                deleteTarget = node
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                        }
+                    }
+                } header: {
+                    if isRoot, let workspace = app.currentWorkspace {
+                        Text("\(workspace.name) · \(children.count) item\(children.count == 1 ? "" : "s")")
+                            .textCase(nil)
+                    }
                 }
             }
         }
         .listStyle(.insetGrouped)
         .animation(.default, value: children)
+        .animation(.default, value: app.needsAttention)
+    }
+
+    private func recentDetail(_ node: FileNode) -> String {
+        let folder = app.folderPathNames(for: node.parentID)
+        let when = node.modifiedAt.map { DateText.relative($0) }
+        return [folder.isEmpty ? nil : folder, when].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private func attentionRow(_ item: InboxItem) -> some View {
+        if item.kind == .task, let taskID = item.taskID {
+            HStack(spacing: 12) {
+                Button {
+                    completeTask(taskID)
+                } label: {
+                    Image(systemName: "circle")
+                        .font(.system(size: 22, weight: .regular))
+                        .foregroundStyle(Theme.tint(named: "green"))
+                        .frame(width: 32, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Complete \(item.title)")
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title)
+                        .font(.body)
+                        .foregroundStyle(.primary)
+                    Text(item.detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 2)
+        } else if let noteID = item.noteID {
+            NavigationLink(value: FileRoute.note(noteID)) {
+                HStack(spacing: 12) {
+                    Image(systemName: item.symbol)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.tint(named: "orange"))
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(Theme.tint(named: "orange").opacity(0.14)))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.title)
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                        Text(item.detail)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 2)
+            }
+        } else {
+            HStack(spacing: 12) {
+                Image(systemName: item.symbol)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(Color(uiColor: .tertiarySystemFill)))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title)
+                        .font(.body)
+                        .foregroundStyle(.primary)
+                    if !item.detail.isEmpty {
+                        Text(item.detail)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private func completeTask(_ taskID: String) {
+        Task {
+            do {
+                try await app.toggleTask(id: taskID)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     private var emptyState: some View {

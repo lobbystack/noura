@@ -37,10 +37,6 @@ struct TabRootView: View {
     var body: some View {
         @Bindable var app = app
         TabView(selection: $app.selectedTab) {
-            InboxView()
-                .tabItem { Label("Inbox", systemImage: "tray") }
-                .tag(AppTab.inbox)
-
             FilesView()
                 .tabItem { Label("Files", systemImage: "folder") }
                 .tag(AppTab.files)
@@ -68,8 +64,6 @@ struct SplitRootView: View {
         NavigationSplitView {
             List(selection: $app.sidebarSelection) {
                 Section {
-                    Label("Inbox", systemImage: "tray")
-                        .tag(SidebarDestination.inbox)
                     Label("Files", systemImage: "folder")
                         .tag(SidebarDestination.files)
                     Label("Search", systemImage: "magnifyingglass")
@@ -94,9 +88,7 @@ struct SplitRootView: View {
             .listStyle(.sidebar)
             .navigationTitle("Noura")
         } detail: {
-            switch app.sidebarSelection ?? .inbox {
-            case .inbox:
-                InboxView()
+            switch app.sidebarSelection ?? .files {
             case .files:
                 FilesView()
             case .search:

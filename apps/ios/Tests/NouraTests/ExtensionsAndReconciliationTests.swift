@@ -167,12 +167,20 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
 
         let initialCount = app.files.count
         XCTAssertTrue(app.handle(url: URL(string: "noura://capture?title=Quick%20Idea&body=Hello")!))
-        XCTAssertEqual(app.selectedTab, .inbox)
+        XCTAssertEqual(app.selectedTab, .files)
+        XCTAssertEqual(app.sidebarSelection, .files)
         for _ in 0..<20 where app.files.count == initialCount {
             try await Task.sleep(nanoseconds: 25_000_000)
         }
         XCTAssertTrue(app.files.contains { $0.title == "Quick Idea" })
         XCTAssertNotNil(app.pendingNoteID)
+
+        // Legacy noura://inbox links route to Files home.
+        app.selectedTab = .search
+        app.sidebarSelection = .search
+        XCTAssertTrue(app.handle(url: URL(string: "noura://inbox")!))
+        XCTAssertEqual(app.selectedTab, .files)
+        XCTAssertEqual(app.sidebarSelection, .files)
 
         XCTAssertTrue(app.handle(url: URL(string: "noura://workspace")!))
         XCTAssertEqual(app.selectedTab, .files)

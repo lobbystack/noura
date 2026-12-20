@@ -46,7 +46,7 @@ struct QuickCaptureWidget: Widget {
                 .containerBackground(.fill.tertiary, for: .widget)
         }
         .configurationDisplayName("Quick Capture")
-        .description("Create a note or jump to Inbox, Tasks, or Search.")
+        .description("Create a note or jump to Files, Tasks, or Search.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
     }
 }
@@ -68,7 +68,7 @@ struct TodayTasksWidget: Widget {
 private enum NouraDeepLink {
     static let capture = URL(string: "noura://capture")!
     static let captureTask = URL(string: "noura://capture?mode=task")!
-    static let inbox = URL(string: "noura://inbox")!
+    static let files = URL(string: "noura://files")!
     static let search = URL(string: "noura://search")!
     static let tasks = URL(string: "noura://plugins/tasks")!
 
@@ -160,7 +160,7 @@ private struct QuickCaptureWidgetView: View {
                 HStack(spacing: 8) {
                     actionTile(title: "New note", symbol: "square.and.pencil", destination: NouraDeepLink.capture, tint: brandColor)
                     actionTile(title: "Tasks", symbol: "checklist", destination: NouraDeepLink.captureTask, tint: .green)
-                    actionTile(title: "Inbox", symbol: "tray", destination: NouraDeepLink.inbox, tint: .orange)
+                    actionTile(title: "Files", symbol: "folder", destination: NouraDeepLink.files, tint: .orange)
                     actionTile(title: "Search", symbol: "magnifyingglass", destination: NouraDeepLink.search, tint: .indigo)
                 }
             }

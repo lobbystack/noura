@@ -157,12 +157,3 @@ struct PluginSettingsScreen: View {
             .navigationBarTitleDisplayMode(.inline)
     }
 }
-
-/// A plugin's Inbox section drawn inside the Inbox list.
-struct PluginInboxSectionCard: View {
-    let section: PluginInboxSectionView
-
-    var body: some View {
-        PluginViewHost(place: .inbox(pluginID: section.pluginID, sectionID: section.sectionID), embedded: true)
-    }
-}

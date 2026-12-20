@@ -5,7 +5,6 @@ import WidgetKit
 #endif
 
 enum AppTab: Hashable {
-    case inbox
     case files
     case search
     case plugins
@@ -54,7 +53,6 @@ enum PluginDestination: Hashable {
 }
 
 enum SidebarDestination: Hashable {
-    case inbox
     case files
     case search
     case pluginsHub
@@ -119,8 +117,8 @@ final class AppModel {
     var isLoaded = false
 
     // Navigation
-    var selectedTab: AppTab = .inbox
-    var sidebarSelection: SidebarDestination? = .inbox
+    var selectedTab: AppTab = .files
+    var sidebarSelection: SidebarDestination? = .files
     var pluginPath: [PluginDestination] = []
     var pendingNoteID: String?
     var pendingRunID: String?
@@ -435,7 +433,7 @@ final class AppModel {
     }
 
     /// Handles `noura://` links used by Quick Capture shortcuts, widgets, and tests.
-    /// Supported hosts: capture, workspace, inbox, files, note/<id>, new, search?q=,
+    /// Supported hosts: capture, workspace, files (and legacy inbox), note/<id>, new, search?q=,
     /// plugins[/tasks|projects|calendar|ai], settings.
     @discardableResult
     func handle(url: URL) -> Bool {
@@ -453,8 +451,8 @@ final class AppModel {
             }
             let title = queryItems.first { $0.name == "title" }?.value?.trimmingCharacters(in: .whitespacesAndNewlines)
             let body = queryItems.first { $0.name == "body" }?.value ?? ""
-            selectedTab = .inbox
-            sidebarSelection = .inbox
+            selectedTab = .files
+            sidebarSelection = .files
             Task { @MainActor in
                 let resolvedTitle = (title?.isEmpty == false) ? title! : "Untitled"
                 if let document = try? await createNote(parentID: nil, title: resolvedTitle, body: body) {
@@ -470,8 +468,8 @@ final class AppModel {
             }
             let lowerFirst = first.lowercased()
             if lowerFirst == "inbox" {
-                selectedTab = .inbox
-                sidebarSelection = .inbox
+                selectedTab = .files
+                sidebarSelection = .files
                 return true
             }
             if lowerFirst == "files" {
@@ -491,8 +489,8 @@ final class AppModel {
             }
             return true
         case "inbox":
-            selectedTab = .inbox
-            sidebarSelection = .inbox
+            selectedTab = .files
+            sidebarSelection = .files
             return true
         case "files":
             selectedTab = .files
@@ -509,13 +507,13 @@ final class AppModel {
             return true
         case "note":
             guard !parts.isEmpty else { return false }
-            selectedTab = .inbox
-            sidebarSelection = .inbox
+            selectedTab = .files
+            sidebarSelection = .files
             pendingNoteID = parts.joined(separator: "/")
             return true
         case "new":
-            selectedTab = .inbox
-            sidebarSelection = .inbox
+            selectedTab = .files
+            sidebarSelection = .files
             Task { @MainActor in
                 if let document = try? await createNote(parentID: nil) {
                     pendingNoteID = document.id
@@ -570,8 +568,8 @@ final class AppModel {
         switch head {
         case "note":
             if !tail.isEmpty {
-                selectedTab = .inbox
-                sidebarSelection = .inbox
+                selectedTab = .files
+                sidebarSelection = .files
                 pendingNoteID = tail
             }
         case "files":
@@ -831,8 +829,8 @@ final class AppModel {
     func resetDemo() async {
         await store.resetDemo()
         pluginPath = []
-        sidebarSelection = .inbox
-        selectedTab = .inbox
+        sidebarSelection = .files
+        selectedTab = .files
         await refreshAll()
     }
 

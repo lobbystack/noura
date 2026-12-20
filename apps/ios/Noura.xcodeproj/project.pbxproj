@@ -41,7 +41,6 @@
 		900C10BE298C3D06699A9569 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E547C36A8360206C79F75B9 /* WidgetSnapshot.swift */; };
 		920AC9E5A26D6A6CEE92E6B6 /* ProjectsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28657F92A5B43C745196C370 /* ProjectsView.swift */; };
 		98D8E77C434DBC8D5D574348 /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F134F59B543A888401A87B6 /* CalendarView.swift */; };
-		9CE9E21A3F39A073778D2764 /* InboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F03DB2DBFC7A9FDFDDB8359F /* InboxView.swift */; };
 		A13EB90403E1BB552A4C8EEA /* NouraWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 39FA396186E64D12F02E1D93 /* NouraWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A51D253A7C47E21C82226BBD /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 46445AC27A017B0E0C41BF2D /* Assets.xcassets */; };
 		AA4E842EF6E484BC81DBECF2 /* WorkspaceFilePresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D147E8918A8E9306B0AF980D /* WorkspaceFilePresenter.swift */; };
@@ -162,7 +161,6 @@
 		E7F962FC7EC5B132FC3897C2 /* PluginViewHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginViewHost.swift; sourceTree = "<group>"; };
 		EB6B8E6D1923254C34EB4714 /* MembersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MembersView.swift; sourceTree = "<group>"; };
 		EF4B662B2521897842E3FCCF /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
-		F03DB2DBFC7A9FDFDDB8359F /* InboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxView.swift; sourceTree = "<group>"; };
 		F558290D41E15C46715E3254 /* NouraApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NouraApp.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -202,21 +200,12 @@
 				B6B1C1D73425D6F39F258052 /* Editor */,
 				A6D9BEAC9F1654636BF33053 /* EditorHost */,
 				320543C19F082A5874769781 /* Files */,
-				2CF0D0C7D30DAA505C127C96 /* Inbox */,
 				2D32412A018FB92C4AEEC759 /* Plugins */,
 				3BF1A0D8B9149798B4CB7708 /* Search */,
 				49B1EEF654287F604B58BCB7 /* Settings */,
 				8BDDBB62CE037FED2D9A4E5E /* Viewers */,
 			);
 			path = Features;
-			sourceTree = "<group>";
-		};
-		2CF0D0C7D30DAA505C127C96 /* Inbox */ = {
-			isa = PBXGroup;
-			children = (
-				F03DB2DBFC7A9FDFDDB8359F /* InboxView.swift */,
-			);
-			path = Inbox;
 			sourceTree = "<group>";
 		};
 		2D32412A018FB92C4AEEC759 /* Plugins */ = {
@@ -637,7 +626,6 @@
 				345C902BA0DD9411907D91C7 /* EditorHostView.swift in Sources */,
 				29D9865B0726F454505CB00D /* FFINouraStore.swift in Sources */,
 				CA723E333B0C04679F2C5C1B /* FilesView.swift in Sources */,
-				9CE9E21A3F39A073778D2764 /* InboxView.swift in Sources */,
 				BEA3E67AC179B9A1F775B1E2 /* MarkdownEditorController.swift in Sources */,
 				C4D16385BA799A85B604D39E /* MarkdownTextView.swift in Sources */,
 				5B4871466A60BDB2715D5A95 /* MembersView.swift in Sources */,

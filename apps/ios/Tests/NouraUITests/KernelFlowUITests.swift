@@ -118,15 +118,14 @@ final class KernelFlowUITests: XCTestCase {
     }
 
     @MainActor
-    func testPluginPagesOrbsAndInboxSections() throws {
+    func testPluginPagesAndOrbs() throws {
         let app = XCUIApplication()
         app.launch()
 
-        // The Inbox includes a real plugin section next to the kernel Inbox.
-        let inboxTab = tab(app, named: "Inbox")
-        XCTAssertTrue(inboxTab.waitForExistence(timeout: 25))
-        inboxTab.tap()
-        XCTAssertTrue(app.staticTexts["Due today"].firstMatch.waitForExistence(timeout: 15), "Calendar plugin Inbox section should draw")
+        // The standalone Inbox tab is gone; Files is the home tab.
+        let filesTab = tab(app, named: "Files")
+        XCTAssertTrue(filesTab.waitForExistence(timeout: 25))
+        XCTAssertFalse(tab(app, named: "Inbox").exists)
 
         // Plugins hub lists the real plugin pages.
         let pluginsTab = tab(app, named: "Plugins")
