@@ -174,6 +174,7 @@ impl Ai {
             browser.show(Page::Failed).await;
             return Err(sign_in_error(error));
         }
+        self.changed();
         browser.show(Page::SignedIn).await;
         registration = store.chatgpt_registration().map_err(sign_in_error)?;
         let mut flow = lock(&self.chatgpt);
