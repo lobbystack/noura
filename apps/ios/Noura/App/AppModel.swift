@@ -139,7 +139,6 @@ final class AppModel {
     var showingSearch = false
     var showingSettings = false
     var showingWorkspaceSwitcher = false
-    var showingUpgrade = false
     var showingQuickNewTask = false
     var showingQuickNewProject = false
     var showingQuickNewFolder = false
@@ -1019,7 +1018,6 @@ final class AppModel {
         showingSearch = false
         showingSettings = false
         showingWorkspaceSwitcher = false
-        showingUpgrade = false
         showingQuickNewTask = false
         showingQuickNewProject = false
         showingQuickNewFolder = false

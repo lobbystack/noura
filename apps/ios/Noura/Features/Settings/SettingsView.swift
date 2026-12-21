@@ -312,6 +312,8 @@ struct SyncSettingsView: View {
     @State private var invitationLink = ""
     @State private var showingKitImporter = false
     @State private var kitImport: RecoveryKitImport?
+    @State private var kitImportError: String?
+    @State private var sharingKitURL: URL?
     @State private var showingDeleteSyncedCopy = false
     @FocusState private var serverFocused: Bool
 
@@ -341,23 +343,46 @@ struct SyncSettingsView: View {
             await app.refreshMembers()
         }
         .fileImporter(isPresented: $showingKitImporter, allowedContentTypes: [.data]) { result in
-            guard case .success(let url) = result else { return }
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { return }
-            let destination = FileManager.default.temporaryDirectory
-                .appendingPathComponent("kit-\(UUID().uuidString).noura-kit")
-            do {
-                try data.write(to: destination, options: .atomic)
-                kitImport = RecoveryKitImport(path: destination.path)
-            } catch {
-                // The file couldn't be copied into the app's container.
+            switch result {
+            case .failure(let error):
+                kitImportError = error.localizedDescription
+            case .success(let url):
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let data = try Data(contentsOf: url)
+                    let directory = recoveryKitTempDirectory()
+                    let destination = directory.appendingPathComponent("kit-\(UUID().uuidString).noura-kit")
+                    try data.write(to: destination, options: .atomic)
+                    kitImport = RecoveryKitImport(path: destination.path)
+                } catch {
+                    kitImportError = "Couldn't read that recovery kit file. Choose a valid .noura-kit file and try again."
+                }
             }
         }
-        .sheet(item: $kitImport) { item in
+        .sheet(item: $kitImport, onDismiss: {
+            cleanupTempKitFiles(ifInside: recoveryKitTempDirectory())
+        }) { item in
             RecoverKitSheet(path: item.path) { secret in
                 await app.performAccount(.recover(path: item.path, secret: secret))
             }
+        }
+        .sheet(item: Binding(
+            get: { sharingKitURL.map { RecoveryKitShareItem(url: $0) } },
+            set: { sharingKitURL = $0?.url }
+        )) { item in
+            RecoveryKitShareSheet(url: item.url) {
+                try? FileManager.default.removeItem(at: item.url)
+                sharingKitURL = nil
+            }
+        }
+        .alert("Couldn't open recovery kit", isPresented: Binding(
+            get: { kitImportError != nil },
+            set: { if !$0 { kitImportError = nil } }
+        )) {
+            Button("OK", role: .cancel) { kitImportError = nil }
+        } message: {
+            Text(kitImportError ?? "")
         }
         .alert("Delete synced copy?", isPresented: $showingDeleteSyncedCopy) {
             Button("Delete synced copy", role: .destructive) {
@@ -1008,12 +1033,6 @@ struct SyncSettingsView: View {
                         Text(plan.usage).font(.caption).foregroundStyle(plan.pastDue ? .red : .secondary)
                     }
                 }
-                Button("Upgrade") {
-                    Task { await app.performAccount(.upgrade) }
-                }
-                Button("Manage billing") {
-                    Task { await app.performAccount(.manageBilling) }
-                }
             }
         }
 
@@ -1026,14 +1045,13 @@ struct SyncSettingsView: View {
                     .font(.system(.headline, design: .monospaced))
                     .textSelection(.enabled)
                     .accessibilityIdentifier("account-kit-secret")
-                Text(kit.path)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                ShareLink(item: URL(fileURLWithPath: kit.path)) {
+                Button {
+                    sharingKitURL = URL(fileURLWithPath: kit.path)
+                } label: {
                     Label("Share kit file", systemImage: "square.and.arrow.up")
                 }
                 Button("I wrote it down") {
+                    try? FileManager.default.removeItem(atPath: kit.path)
                     Task { await app.performAccount(.dismissKit) }
                 }
                 .accessibilityIdentifier("account-kit-dismiss-button")
@@ -1190,9 +1208,30 @@ struct SyncSettingsView: View {
         }
     }
 
+    private func recoveryKitTempDirectory() -> URL {
+        var directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("noura-recovery-kit", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? directory.setResourceValues(values)
+        return directory
+    }
+
+    private func cleanupTempKitFiles(ifInside directory: URL) {
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: nil
+        ) else {
+            return
+        }
+        for url in urls where url.pathExtension == "noura-kit" {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
     private func exportKitPath() -> String {
-        let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
+        let directory = recoveryKitTempDirectory()
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HHmmss"
@@ -1727,21 +1766,17 @@ struct AboutView: View {
         List {
             Section {
                 VStack(spacing: 10) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 17, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [Theme.brand, Theme.tint(named: "lavender")],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                        Text("N")
-                            .font(.system(size: 36, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
-                    }
-                    .frame(width: 74, height: 74)
-                    .accessibilityHidden(true)
+                    Image("AppIconPreview")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 74, height: 74)
+                        .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 17, style: .continuous)
+                                .stroke(Theme.cardStroke, lineWidth: 1)
+                        )
+                        .shadow(color: Color.black.opacity(0.08), radius: 8, x: 0, y: 3)
+                        .accessibilityHidden(true)
 
                     Text("Noura")
                         .font(.title2.bold())
@@ -1762,6 +1797,18 @@ struct AboutView: View {
                 LabeledContent("Storage", value: app.store.isDemo ? "Demo store on this device" : "Local workspace")
                 LabeledContent("Editor", value: EditorHostRegistry.shared.isAvailable ? "editor-egui" : "Native Markdown")
                 LabeledContent("License", value: "MIT")
+                NavigationLink("Open-source licenses") {
+                    OpenSourceLicensesView()
+                }
+            }
+
+            Section {
+                Link(destination: URL(string: "https://noura.app/privacy")!) {
+                    LabeledContent("Privacy Policy", value: "noura.app/privacy")
+                }
+                Link(destination: URL(string: "https://noura.app/terms")!) {
+                    LabeledContent("Terms of Service", value: "noura.app/terms")
+                }
                 Link(destination: URL(string: "https://noura.app")!) {
                     LabeledContent("Website", value: "noura.app")
                 }
@@ -1792,5 +1839,65 @@ struct AboutView: View {
         } message: {
             Text("Notes, tasks, events, and chats return to their starting state.")
         }
+    }
+}
+
+private struct RecoveryKitShareItem: Identifiable {
+    let url: URL
+    var id: String { url.path }
+}
+
+private struct RecoveryKitShareSheet: UIViewControllerRepresentable {
+    let url: URL
+    let onComplete: () -> Void
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, _, _, _ in
+            onComplete()
+        }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+private struct OpenSourceLicensesView: View {
+    private let blocks: [String]
+
+    init() {
+        if let url = Bundle.main.url(forResource: "THIRD_PARTY_NOTICES", withExtension: "md"),
+           let text = try? String(contentsOf: url, encoding: .utf8) {
+            self.blocks = text
+                .components(separatedBy: "\n\n")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        } else {
+            self.blocks = []
+        }
+    }
+
+    var body: some View {
+        Group {
+            if blocks.isEmpty {
+                ContentUnavailableView("Notices unavailable", systemImage: "doc.text")
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                            Text(block)
+                                .font(.system(.caption, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                        }
+                    }
+                    .padding(16)
+                }
+                .background(Theme.groupedBackground)
+            }
+        }
+        .navigationTitle("Open-source licenses")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

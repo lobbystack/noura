@@ -206,7 +206,16 @@ struct PluginPageScreen: View {
             ToolbarItem(placement: .topBarLeading) {
                 WorkspaceMenuButton()
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if pluginID == "projects" {
+                    Button {
+                        app.showingQuickNewProject = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("New project")
+                    .accessibilityIdentifier("projects-new-button")
+                }
                 SearchToolbarButton()
             }
         }

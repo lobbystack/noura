@@ -35,6 +35,10 @@ targets:
       - path: Noura/Resources/KernelPlugins
         type: folder
         buildPhase: resources
+      - path: Config/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: ../../THIRD_PARTY_NOTICES.md
+        buildPhase: resources
       - path: Shared
         excludes:
           - "**/*.md"
@@ -57,6 +61,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: true
         UILaunchScreen:
           UIColorName: ""
         UIApplicationSupportsIndirectInputEvents: true
@@ -112,6 +117,8 @@ targets:
           - "Info.plist"
       - path: Shared/AppGroup.swift
       - path: Shared/QuickCaptureWriter.swift
+      - path: Config/PrivacyInfo.xcprivacy
+        buildPhase: resources
     entitlements:
       path: Config/NouraShareExtension.entitlements
       properties:
@@ -149,6 +156,8 @@ targets:
           - "Info.plist"
       - path: Shared/AppGroup.swift
       - path: Shared/WidgetSnapshot.swift
+      - path: Config/PrivacyInfo.xcprivacy
+        buildPhase: resources
     entitlements:
       path: Config/NouraWidgets.entitlements
       properties:

@@ -23,9 +23,6 @@ struct RootView: View {
         .sheet(isPresented: $app.showingWorkspaceSwitcher) {
             WorkspaceSwitcherSheet()
         }
-        .sheet(isPresented: $app.showingUpgrade) {
-            UpgradeSheet()
-        }
         .sheet(item: $app.presentedPluginRoute) { route in
             PluginModalView(route: route)
         }

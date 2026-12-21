@@ -49,13 +49,73 @@ final class FFIPlatformBridge: PlatformBridge, @unchecked Sendable {
     }
 
     func openFile(path: String) {
-        // QuickLook presentation belongs to the attachment viewer once the
-        // shell hands files to the system handler.
+        let url = URL(fileURLWithPath: path)
+        DispatchQueue.main.async {
+            DocumentPresenter.shared.open(url: url)
+        }
     }
 
     func shareFile(path: String) {
-        // Present UIActivityViewController for the resolved path when wiring
-        // the Share button to MobileApp.shareFile(relativePath:).
+        let url = URL(fileURLWithPath: path)
+        DispatchQueue.main.async {
+            DocumentPresenter.shared.share(url: url)
+        }
+    }
+}
+
+@MainActor
+private final class DocumentPresenter: NSObject, UIDocumentInteractionControllerDelegate {
+    static let shared = DocumentPresenter()
+    private var controller: UIDocumentInteractionController?
+
+    func open(url: URL) {
+        guard FileManager.default.fileExists(atPath: url.path),
+              let top = topViewController() else {
+            return
+        }
+        let interaction = UIDocumentInteractionController(url: url)
+        interaction.delegate = self
+        self.controller = interaction
+        if !interaction.presentPreview(animated: true) {
+            if let popover = interaction.presentOpenInMenu(from: top.view.bounds, in: top.view, animated: true) ? nil : url {
+                share(url: popover)
+            }
+        }
+    }
+
+    func share(url: URL) {
+        guard FileManager.default.fileExists(atPath: url.path),
+              let top = topViewController() else {
+            return
+        }
+        let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        if let popover = activity.popoverPresentationController {
+            popover.sourceView = top.view
+            popover.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
+            popover.permittedArrowDirections = []
+        }
+        top.present(activity, animated: true)
+    }
+
+    func documentInteractionControllerViewControllerForPreview(_ controller: UIDocumentInteractionController) -> UIViewController {
+        topViewController() ?? UIViewController()
+    }
+
+    func documentInteractionControllerDidEndPreview(_ controller: UIDocumentInteractionController) {
+        self.controller = nil
+    }
+
+    private func topViewController() -> UIViewController? {
+        let scene = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first(where: { $0.activationState == .foregroundActive })
+            ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
+        var root = scene?.windows.first(where: \.isKeyWindow)?.rootViewController
+            ?? scene?.windows.first?.rootViewController
+        while let presented = root?.presentedViewController {
+            root = presented
+        }
+        return root
     }
 }
 

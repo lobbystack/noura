@@ -12,6 +12,8 @@
 		0628C64323C92BD74CC8B57C /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 490C80AE044198EBCEECF3D8 /* SearchView.swift */; };
 		0676DDC328B7951F2EB4F12D /* ExtensionsAndReconciliationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 540BB8797B71CDF9D58505B0 /* ExtensionsAndReconciliationTests.swift */; };
 		13CF6CF1FE2C6F84764ABE36 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE5BCD92E5ADA0F119ABF7D9 /* Models.swift */; };
+		1D4C3F658F64D4F1CFC35F5E /* THIRD_PARTY_NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = B6142DEE8B8EF0D7BC8E8931 /* THIRD_PARTY_NOTICES.md */; };
+		231BFD8275500A897896DC62 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0C68ADDF440884196438BFF1 /* PrivacyInfo.xcprivacy */; };
 		2856E41427FE0569171CA9DD /* KernelPlugins in Resources */ = {isa = PBXBuildFile; fileRef = 04BAB9DC98572F335DF904D7 /* KernelPlugins */; };
 		297EEF608F51C6EB3CD9017A /* NouraWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35D3687FA2BA3417BB501795 /* NouraWidgetsBundle.swift */; };
 		29D9865B0726F454505CB00D /* FFINouraStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE65232EA4A730E9B02BC592 /* FFINouraStore.swift */; };
@@ -34,9 +36,11 @@
 		6C090D07CFF9FE17328DC7A9 /* NoteEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B845E8AE79C5A572DFCB25F8 /* NoteEditorView.swift */; };
 		6E25992983C18804D4D010FF /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C1264B6A6550B104DC3FA1D /* SettingsView.swift */; };
 		6FAD7D0BF460B28137C62938 /* PluginViewRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A15B1BDE0E9E1E0B3E645BB4 /* PluginViewRenderer.swift */; };
+		71C43417D2B7A8E6B82D6BEE /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0C68ADDF440884196438BFF1 /* PrivacyInfo.xcprivacy */; };
 		73FAEA0D693F9E6EED06FC69 /* AppGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BBA5DAADE200DF933B44F5B /* AppGroup.swift */; };
 		7586D296AB976899D351B78C /* PluginCalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C9B677873AB252CB0F4505F /* PluginCalendarView.swift */; };
 		7B2EAD2A27FD8550B5E7CC09 /* PluginViewNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = C052AF9A6936BD074818DF1E /* PluginViewNode.swift */; };
+		825C4B55845BA8718C6E3D6C /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0C68ADDF440884196438BFF1 /* PrivacyInfo.xcprivacy */; };
 		84D8B4EEBA18CF756A33DAD0 /* TasksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6014E4F0D7A440FFAC366A79 /* TasksView.swift */; };
 		859C87C305A06995756226AB /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5163B9CC8438E8A7BE6D16D1 /* AppModel.swift */; };
 		8606B5057B2527B18C3044C3 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6766BD4E0E18E184BC8E1F0E /* RootView.swift */; };
@@ -113,6 +117,7 @@
 
 /* Begin PBXFileReference section */
 		04BAB9DC98572F335DF904D7 /* KernelPlugins */ = {isa = PBXFileReference; lastKnownFileType = folder; name = KernelPlugins; path = Noura/Resources/KernelPlugins; sourceTree = SOURCE_ROOT; };
+		0C68ADDF440884196438BFF1 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0F134F59B543A888401A87B6 /* CalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarView.swift; sourceTree = "<group>"; };
 		10B15FAF9BB15EE8B02B3E03 /* NouraUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = NouraUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		14C0D3CD7CC9F59468C7B9EF /* MobileFFI.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = MobileFFI.xcconfig; sourceTree = "<group>"; };
@@ -152,6 +157,7 @@
 		A730634DF8C04EE62DC287AB /* QuickCaptureWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickCaptureWidget.swift; sourceTree = "<group>"; };
 		AD53E2BCCD95E55AA35E031D /* OrbsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbsView.swift; sourceTree = "<group>"; };
 		AE65232EA4A730E9B02BC592 /* FFINouraStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FFINouraStore.swift; sourceTree = "<group>"; };
+		B6142DEE8B8EF0D7BC8E8931 /* THIRD_PARTY_NOTICES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = THIRD_PARTY_NOTICES.md; sourceTree = "<group>"; };
 		B845E8AE79C5A572DFCB25F8 /* NoteEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteEditorView.swift; sourceTree = "<group>"; };
 		B999F15F62035B67D04B7C30 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		BD8870B6E48B7E9532E83320 /* FFINouraStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FFINouraStoreTests.swift; sourceTree = "<group>"; };
@@ -187,6 +193,7 @@
 			isa = PBXGroup;
 			children = (
 				14C0D3CD7CC9F59468C7B9EF /* MobileFFI.xcconfig */,
+				0C68ADDF440884196438BFF1 /* PrivacyInfo.xcprivacy */,
 			);
 			path = Config;
 			sourceTree = "<group>";
@@ -381,6 +388,7 @@
 			children = (
 				1C2406C7B91AC229923B24A8 /* Config */,
 				EC95C4C1A7A6860025992550 /* Generated */,
+				FD3C88B50FA05FBA3CE02081 /* ios-app */,
 				902E175E4EAAFE690C6CAB4A /* Noura */,
 				2FF7A2D4478B7F3C68671EB6 /* NouraShareExtension */,
 				A51FE855840BE0501D89E3BB /* NouraWidgets */,
@@ -417,6 +425,15 @@
 			path = Design;
 			sourceTree = "<group>";
 		};
+		FD3C88B50FA05FBA3CE02081 /* ios-app */ = {
+			isa = PBXGroup;
+			children = (
+				B6142DEE8B8EF0D7BC8E8931 /* THIRD_PARTY_NOTICES.md */,
+			);
+			name = "ios-app";
+			path = ../..;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -425,6 +442,7 @@
 			buildConfigurationList = DF8765261E01894F56104ADA /* Build configuration list for PBXNativeTarget "NouraShareExtension" */;
 			buildPhases = (
 				2A4B69216FFD1D7415AD325B /* Sources */,
+				9B46DBF0A9119116C4BF9D2C /* Resources */,
 			);
 			buildRules = (
 			);
@@ -500,6 +518,7 @@
 			buildConfigurationList = 56963C0AEF35FBF249C91747 /* Build configuration list for PBXNativeTarget "NouraWidgets" */;
 			buildPhases = (
 				0E95AF088FB0D10D2478F437 /* Sources */,
+				E5DADD3F0E9D1341037184A4 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -569,6 +588,24 @@
 			files = (
 				A51D253A7C47E21C82226BBD /* Assets.xcassets in Resources */,
 				2856E41427FE0569171CA9DD /* KernelPlugins in Resources */,
+				231BFD8275500A897896DC62 /* PrivacyInfo.xcprivacy in Resources */,
+				1D4C3F658F64D4F1CFC35F5E /* THIRD_PARTY_NOTICES.md in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9B46DBF0A9119116C4BF9D2C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				71C43417D2B7A8E6B82D6BEE /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E5DADD3F0E9D1341037184A4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				825C4B55845BA8718C6E3D6C /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

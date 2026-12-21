@@ -12,7 +12,7 @@ extension EnvironmentValues {
     }
 }
 
-/// Top-left circular workspace badge opening Switch workspace, Upgrade, and Settings.
+/// Top-left circular workspace badge opening Switch workspace and Settings.
 struct WorkspaceMenuButton: View {
     @Environment(AppModel.self) private var app
 
@@ -61,12 +61,6 @@ struct WorkspaceMenuButton: View {
             }
 
             Divider()
-
-            Button {
-                app.showingUpgrade = true
-            } label: {
-                Label("Upgrade", systemImage: "arrow.up.circle")
-            }
 
             Button {
                 app.showingSettings = true
@@ -144,14 +138,6 @@ struct UniversalNewButton: View {
                     app.openNewChatFromNewMenu()
                 } label: {
                     Label("Chat", systemImage: "bubble.left")
-                }
-            }
-
-            if app.isPluginEnabled("projects") {
-                Button {
-                    app.showingQuickNewProject = true
-                } label: {
-                    Label("Project", systemImage: "square.stack.3d.up")
                 }
             }
 
@@ -364,62 +350,6 @@ struct WorkspaceSwitcherSheet: View {
                 dismiss()
             } catch {
                 errorMessage = error.localizedDescription
-            }
-        }
-    }
-}
-
-/// Sheet for Upgrade: shows real plan/billing controls when signed in with a plan,
-/// or Sync & Account so the user can sign in first.
-struct UpgradeSheet: View {
-    @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            Group {
-                if case .signedIn(let signedIn) = app.account.phase, let plan = signedIn.plan {
-                    List {
-                        Section("Plan") {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(plan.name)
-                                    .font(.headline)
-                                if !plan.usage.isEmpty {
-                                    Text(plan.usage)
-                                        .font(.subheadline)
-                                        .foregroundStyle(plan.pastDue ? .red : .secondary)
-                                }
-                            }
-                            .padding(.vertical, 4)
-
-                            Button("Upgrade") {
-                                Task { await app.performAccount(.upgrade) }
-                            }
-                            .disabled(app.account.busy)
-
-                            Button("Manage billing") {
-                                Task { await app.performAccount(.manageBilling) }
-                            }
-                            .disabled(app.account.busy)
-                        }
-
-                        Section {
-                            NavigationLink("Sync & account") {
-                                SyncSettingsView()
-                            }
-                        }
-                    }
-                    .listStyle(.insetGrouped)
-                    .navigationTitle("Plan")
-                    .navigationBarTitleDisplayMode(.inline)
-                } else {
-                    SyncSettingsView()
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                }
             }
         }
     }
