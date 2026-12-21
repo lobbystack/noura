@@ -8,7 +8,7 @@ Noura is a native Rust workspace that works offline and uses ~60% less RAM than 
 
 [Website](https://noura.app) · [Docs](https://noura.app/docs) · [Download](#try-noura) · [Self-hosting](docs/self-hosting.md) · [Contributing](#contributing)
 
-![](assets/readme-hero.webp)
+![](docs/assets/readme-hero.webp)
 
 ## One shared brain in plain Markdown
 
