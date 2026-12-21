@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import LanguageSwitcher from '$lib/components/LanguageSwitcher.svelte';
 	import { DOC_THEME_STORAGE_KEY } from '$lib/docs-types';
+	import { langTag, localeLabel } from '$lib/i18n';
 	import EsDocsHeader from './EsDocsHeader.svelte';
 	import EsDocsSearchModal from './EsDocsSearchModal.svelte';
 	import EsDocsSidebar from './EsDocsSidebar.svelte';
@@ -23,6 +25,21 @@
 			? normalizedPath.slice('/es'.length)
 			: '/docs/',
 	);
+
+	const languageOptions = $derived([
+		{
+			code: 'en' as const,
+			label: localeLabel.en,
+			lang: langTag.en,
+			href: englishHref,
+		},
+		{
+			code: 'es' as const,
+			label: localeLabel.es,
+			lang: langTag.es,
+			href: normalizedPath,
+		},
+	]);
 
 	function applyTheme(dark: boolean) {
 		isDark = dark;
@@ -104,7 +121,6 @@
 <div class="min-h-screen bg-background text-foreground">
 	<EsDocsHeader
 		{isDark}
-		{englishHref}
 		onOpenSearch={() => (searchOpen = true)}
 		onToggleTheme={toggleTheme}
 		onOpenMobileNav={() => (mobileOpen = true)}
@@ -121,6 +137,18 @@
 			{@render children()}
 		</div>
 	</div>
+
+	<footer
+		class="mx-auto max-w-[1380px] border-t border-border/70 px-4 py-6 md:px-6"
+	>
+		<div class="flex items-center justify-end">
+			<LanguageSwitcher
+				currentLocale="es"
+				options={languageOptions}
+				ariaLabel="Idioma"
+			/>
+		</div>
+	</footer>
 </div>
 
 <EsDocsSearchModal bind:open={searchOpen} />

@@ -4,7 +4,6 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Kbd } from '$lib/components/ui/kbd';
 
-	import GlobeIcon from '$lib/components/icons/globe.svelte';
 	import MenuIcon from '$lib/components/icons/menu.svelte';
 	import MoonIcon from '$lib/components/icons/moon.svelte';
 	import SearchIcon from '$lib/components/icons/search.svelte';
@@ -12,13 +11,11 @@
 
 	let {
 		isDark,
-		englishHref,
 		onOpenSearch,
 		onToggleTheme,
 		onOpenMobileNav,
 	}: {
 		isDark: boolean;
-		englishHref: string;
 		onOpenSearch: () => void;
 		onToggleTheme: () => void;
 		onOpenMobileNav: () => void;
@@ -87,16 +84,6 @@
 					⌘K
 				</Kbd>
 			</Button>
-
-			<a
-				href={englishHref}
-				hreflang="en"
-				aria-label="Ver en inglés"
-				class="inline-flex h-9 items-center gap-1.5 rounded-full border border-border/80 px-3 text-xs font-semibold text-muted-foreground no-underline transition-colors hover:bg-muted hover:text-foreground"
-			>
-				<GlobeIcon class="size-3.5 shrink-0" />
-				<span>EN</span>
-			</a>
 
 			<Button
 				variant="ghost"

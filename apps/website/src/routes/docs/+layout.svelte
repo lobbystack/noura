@@ -4,8 +4,9 @@
 	import DocsHeader from '$lib/components/docs/DocsHeader.svelte';
 	import DocsSearchModal from '$lib/components/docs/DocsSearchModal.svelte';
 	import DocsSidebar from '$lib/components/docs/DocsSidebar.svelte';
-	import GlobeIcon from '$lib/components/icons/globe.svelte';
+	import LanguageSwitcher from '$lib/components/LanguageSwitcher.svelte';
 	import { DOC_THEME_STORAGE_KEY } from '$lib/docs-types';
+	import { langTag, localeLabel } from '$lib/i18n';
 
 	let { data, children } = $props();
 
@@ -22,6 +23,21 @@
 	const spanishHref = $derived(
 		normalizedPath.startsWith('/docs/') ? `/es${normalizedPath}` : '/es/docs/',
 	);
+
+	const languageOptions = $derived([
+		{
+			code: 'en' as const,
+			label: localeLabel.en,
+			lang: langTag.en,
+			href: normalizedPath,
+		},
+		{
+			code: 'es' as const,
+			label: localeLabel.es,
+			lang: langTag.es,
+			href: spanishHref,
+		},
+	]);
 
 	function applyTheme(dark: boolean) {
 		isDark = dark;
@@ -119,16 +135,18 @@
 			{@render children()}
 		</div>
 	</div>
+
+	<footer
+		class="mx-auto max-w-[1380px] border-t border-border/70 px-4 py-6 md:px-6"
+	>
+		<div class="flex items-center justify-end">
+			<LanguageSwitcher
+				currentLocale="en"
+				options={languageOptions}
+				ariaLabel="Language"
+			/>
+		</div>
+	</footer>
 </div>
 
 <DocsSearchModal bind:open={searchOpen} />
-
-<a
-	href={spanishHref}
-	hreflang="es"
-	aria-label="Ver en español"
-	class="fixed right-4 bottom-4 z-30 inline-flex h-8 items-center gap-1.5 rounded-full border border-border/80 bg-background/95 px-3 text-xs font-semibold text-muted-foreground no-underline shadow-sm backdrop-blur-sm transition-colors hover:bg-muted hover:text-foreground"
->
-	<GlobeIcon class="size-3.5 shrink-0" />
-	<span>ES</span>
-</a>
