@@ -95,11 +95,22 @@ pub(super) fn conversation(
     answering: &str,
     run: Option<&str>,
 ) -> Vec<AiTransportMessage> {
-    let last_user = messages
+    let quiet_runs: std::collections::HashSet<&str> = messages
         .iter()
-        .rposition(|message| message.kind == ChatMessageKind::User);
+        .filter(|message| {
+            message.kind == ChatMessageKind::Assistant
+                && message.status == ChatMessageStatus::Completed
+                && workspace_format::orb::is_quiet(&message.content)
+                && run.is_none_or(|active| message.run_id != active)
+        })
+        .map(|message| message.run_id.as_str())
+        .collect();
+    let last_user = messages.iter().rposition(|message| {
+        message.kind == ChatMessageKind::User && !quiet_runs.contains(message.run_id.as_str())
+    });
     let counts = |index: usize, message: &ChatMessage| {
         message.id != answering
+            && !quiet_runs.contains(message.run_id.as_str())
             && message.kind != ChatMessageKind::ContextSummary
             // The chat's record of the files the prompt already holds.
             && message.tool_name.as_deref() != Some(super::run::driver::INSTRUCTIONS_TOOL)
@@ -607,7 +618,7 @@ mod tests {
             role: "tool".into(),
             content: vec![AiContentPart::ToolResult {
                 call_id: call.into(),
-                name: Some("noura__read".into()),
+                name: Some("read".into()),
                 content: "{}".into(),
             }],
         };

@@ -221,7 +221,7 @@ fn undo_folders_stay_private() {
         2,
         vec![AiToolCall {
             call_id: "call_read".into(),
-            name: "noura__read".into(),
+            name: "read".into(),
             arguments: serde_json::json!({ "link": inside }),
         }],
     );

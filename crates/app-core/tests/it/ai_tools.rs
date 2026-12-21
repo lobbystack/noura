@@ -105,7 +105,7 @@ fn noura_runs_a_plain_chat_s_calls_and_carries_their_results_to_the_model() {
         0,
         vec![AiToolCall {
             call_id: "call_1".into(),
-            name: "noura__list_notes".into(),
+            name: "list".into(),
             arguments: serde_json::json!({ "folder": "Notes" }),
         }],
     );
@@ -117,8 +117,7 @@ fn noura_runs_a_plain_chat_s_calls_and_carries_their_results_to_the_model() {
         provider.requests()[1].messages,
         [
             "user: List my notes".to_owned(),
-            "assistant: Let me look. | call call_1 noura__list_notes {\"folder\":\"Notes\"}"
-                .to_owned(),
+            "assistant: Let me look. | call call_1 list {\"folder\":\"Notes\"}".to_owned(),
             format!("tool: result call_1 {result}"),
         ]
     );
@@ -175,7 +174,7 @@ fn the_reasoning_behind_a_tool_call_goes_back_with_its_result() {
         0,
         vec![AiToolCall {
             call_id: "call_1".into(),
-            name: "noura__list_notes".into(),
+            name: "list".into(),
             arguments: serde_json::json!({}),
         }],
     );
@@ -184,7 +183,7 @@ fn the_reasoning_behind_a_tool_call_goes_back_with_its_result() {
     });
     assert_eq!(
         provider.requests()[1].messages[1],
-        "assistant: thought ollama sig-1 | Let me look. | call call_1 noura__list_notes {}"
+        "assistant: thought ollama sig-1 | Let me look. | call call_1 list {}"
     );
     // The reasoning never reaches the chat's files.
     for (_, text) in ai::chat_files(&fixture.root) {
@@ -212,13 +211,13 @@ fn a_call_to_a_tool_the_run_didn_t_offer_fails_without_a_prompt() {
     assert!(
         !provider.requests()[0]
             .tools
-            .contains(&"noura__remember".to_owned())
+            .contains(&"remember".to_owned())
     );
     provider.call_tools(
         0,
         vec![AiToolCall {
             call_id: "call_1".into(),
-            name: "noura__remember".into(),
+            name: "remember".into(),
             arguments: serde_json::json!({ "text": "Water the tomatoes" }),
         }],
     );

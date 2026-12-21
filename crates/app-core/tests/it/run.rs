@@ -1,6 +1,6 @@
-//! Commands in a run (ADR 0011): `noura__run` runs a command in the
+//! Commands in a run (ADR 0011): `bash` runs a command in the
 //! sandbox over the run's stage and returns its output, a command still
-//! running after 10 seconds yields a session that `noura__run_poll`
+//! running after 10 seconds yields a session that `bash_poll`
 //! follows, a background command stays listed in the run's record until
 //! the run ends, and long output reaches the model as its head and tail
 //! with the whole of it in the scratch folder.
@@ -27,7 +27,7 @@ pub const BUILDER_FILE: &str = "Orbs/Builder/Builder.md";
 pub fn builder(lines: &str, files: &[(&str, &[u8])]) -> Fixture {
     let file = orbs::orb_file(
         BUILDER,
-        &format!("tools:\n- noura__*\ncode: true\nmemory: '[[Memory]]'\n{lines}"),
+        &format!("tools:\n- '*'\ncode: true\nmemory: '[[Memory]]'\n{lines}"),
         "You build things.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -155,9 +155,9 @@ fn commands_run_in_the_sandbox() {
         )
     };
     let provider = calling(vec![
-        ("noura__run", json!({ "command": python })),
-        ("noura__run", json!({ "command": status })),
-        ("noura__run", json!({ "command": script })),
+        ("bash", json!({ "command": python })),
+        ("bash", json!({ "command": status })),
+        ("bash", json!({ "command": script })),
     ]);
     let (mut app, _) = launch(&fixture, provider);
     app.set_command_host(support::real_commands());
@@ -204,13 +204,10 @@ fn commands_run_in_the_sandbox() {
 fn long_commands_yield() {
     let fixture = builder("", &[]);
     let provider = calling(vec![
-        ("noura__run", json!({ "command": "sleep 30" })),
-        (
-            "noura__run_poll",
-            json!({ "session": "s1", "wait_ms": 30000 }),
-        ),
-        ("noura__run", json!({ "command": "tail -f log" })),
-        ("noura__run_poll", json!({ "session": "s2", "stop": true })),
+        ("bash", json!({ "command": "sleep 30" })),
+        ("bash_poll", json!({ "session": "s1", "wait_ms": 30000 })),
+        ("bash", json!({ "command": "tail -f log" })),
+        ("bash_poll", json!({ "session": "s2", "stop": true })),
     ]);
     let (mut app, system) = launch(&fixture, provider);
     let fake = Fake::new(&system, |started| {
@@ -275,7 +272,7 @@ fn services_are_recorded() {
     let seen = listed.clone();
     let provider = Scripted::new(move |request| match results_since_you(request) {
         0 => Reply::Call(
-            "noura__run".to_owned(),
+            "bash".to_owned(),
             json!({
                 "command": "npm run dev",
                 "background": { "name": "web", "restart": "npm run dev -- --port 4173" }
@@ -286,13 +283,10 @@ fn services_are_recorded() {
             if let Some((_, text)) = orbs::run_files(&root).into_iter().next() {
                 *seen.lock().unwrap() = commands::list_property(&text, "services");
             }
-            Reply::Call(
-                "noura__run".to_owned(),
-                json!({ "command": "echo checked" }),
-            )
+            Reply::Call("bash".to_owned(), json!({ "command": "echo checked" }))
         }
         2 => Reply::Call(
-            "noura__run_poll".to_owned(),
+            "bash_poll".to_owned(),
             json!({ "session": "s1", "wait_ms": 0 }),
         ),
         _ => Reply::Text("Done.".to_owned()),
@@ -339,7 +333,7 @@ fn services_are_recorded() {
 #[test]
 fn long_output_is_cut() {
     let fixture = builder("", &[]);
-    let provider = calling(vec![("noura__run", json!({ "command": "cat big.log" }))]);
+    let provider = calling(vec![("bash", json!({ "command": "cat big.log" }))]);
     let (mut app, system) = launch(&fixture, provider);
     let big: String = (0..10_000)
         .map(|line| format!("line {line:05}\n"))

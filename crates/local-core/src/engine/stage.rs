@@ -888,8 +888,8 @@ impl WorkspaceEngine {
         }
     }
 
-    /// The run's Orb, the other Orbs' folders and every Orb's memory and
-    /// heartbeat.
+    /// The run's Orb, the other Orbs' folders, every Orb's heartbeat, and
+    /// every other Orb's memory (an Orb may update its own memory file).
     fn stage_orbs(&self, scope: &StageScope) -> Result<Orbs> {
         use workspace_format::orb;
         let mut excluded = Vec::new();
@@ -897,23 +897,34 @@ impl WorkspaceEngine {
         let own = scope.orb.as_deref();
         for object in self.list_objects(orb::ORB_TYPE)? {
             let path = object.relative_path.as_str();
-            surfaces.insert(orb::beside(path, orb::MEMORY_FILE));
+            let is_own = Some(path) == own;
+            let home = orb::orb_home(path);
+            let own_memory = orb::beside(path, orb::MEMORY_FILE);
             surfaces.insert(orb::beside(path, orb::HEARTBEAT_FILE));
+            if !is_own {
+                surfaces.insert(own_memory.clone());
+            }
             if let Ok(read) = orb::read_orb(&object)
                 && let Some(link) = read.memory.as_deref()
                 && let Ok(Some(memory)) = self.resolve_link(Some(path), link)
             {
-                surfaces.insert(memory);
+                let inside_own = if home.is_empty() {
+                    memory == own_memory
+                } else {
+                    inside(&memory, home)
+                };
+                if !is_own || !inside_own {
+                    surfaces.insert(memory);
+                }
             }
-            if Some(path) == own {
+            if is_own {
                 continue;
             }
-            let home = orb::orb_home(path);
             let holds_own = own.is_some_and(|own| inside(own, home));
             if home.is_empty() || holds_own {
                 excluded.extend([
                     path.to_owned(),
-                    orb::beside(path, orb::MEMORY_FILE),
+                    own_memory,
                     orb::beside(path, orb::HEARTBEAT_FILE),
                 ]);
             } else {

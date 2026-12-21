@@ -97,6 +97,13 @@
           "default": []
         },
         {
+          "name": "env",
+          "kind": {
+            "list": "string"
+          },
+          "default": []
+        },
+        {
           "name": "code",
           "kind": "boolean",
           "default": false
@@ -410,7 +417,7 @@
     {
       "name": "a full Orb",
       "path": "Orbs/Meetings/Meetings.md",
-      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: orb\navatar: \"🗓\"\ncolor: blue\nprovider: null\nmodel: claude-sonnet-5-5\neffort: high\ntools:\n- tasks__create\n- tasks__list\n- noura__*\nreads:\n- '[[Acme launch]]'\nmemory: '[[Memory]]'\ntriggers:\n- event transcription.finished\n- schedule 30 8 * * 1-5\npaused: false\ncreated: 2026-11-21T12:00:00Z\nupdated: 2026-11-21T12:00:00Z\n---\nYou turn meetings into follow-ups.\n",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: orb\navatar: \"🗓\"\ncolor: blue\nprovider: null\nmodel: claude-sonnet-5-5\neffort: high\ntools:\n- tasks__create\n- tasks__list\n- '*'\nreads:\n- '[[Acme launch]]'\nmemory: '[[Memory]]'\ntriggers:\n- event transcription.finished\n- schedule 30 8 * * 1-5\npaused: false\ncreated: 2026-11-21T12:00:00Z\nupdated: 2026-11-21T12:00:00Z\n---\nYou turn meetings into follow-ups.\n",
       "valid": true,
       "orb": {
         "title": "Meetings",
@@ -422,7 +429,7 @@
         "tools": [
           "tasks__create",
           "tasks__list",
-          "noura__*"
+          "*"
         ],
         "reads": [
           "Acme launch"
@@ -439,13 +446,14 @@
         "browser": false,
         "full_access": false,
         "approval": "auto",
-        "paused": false
+        "paused": false,
+        "env": []
       }
     },
     {
       "name": "an Orb with every capability field",
       "path": "Orbs/Research/Research.md",
-      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nprovider: anthropic\ntools:\n- noura__*\nreads: []\nwrites:\n- '[[Research]]'\ntriggers:\n- schedule @daily\nnetwork:\n- api.github.com\n- '*.wikipedia.org'\nconnectors:\n- linear\ncode: true\nbrowser: true\nfull_access: true\napproval: ask\n---\nKeep the research notes current.\n",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nprovider: anthropic\ntools:\n- '*'\nreads: []\nwrites:\n- '[[Research]]'\ntriggers:\n- schedule @daily\nnetwork:\n- api.github.com\n- '*.wikipedia.org'\nconnectors:\n- linear\ncode: true\nbrowser: true\nfull_access: true\napproval: ask\n---\nKeep the research notes current.\n",
       "valid": true,
       "orb": {
         "title": "Research",
@@ -455,7 +463,7 @@
         "model": null,
         "effort": null,
         "tools": [
-          "noura__*"
+          "*"
         ],
         "reads": [],
         "writes": [
@@ -476,7 +484,8 @@
         "browser": true,
         "full_access": true,
         "approval": "ask",
-        "paused": false
+        "paused": false,
+        "env": []
       }
     },
     {
@@ -502,7 +511,8 @@
         "browser": false,
         "full_access": false,
         "approval": "auto",
-        "paused": false
+        "paused": false,
+        "env": []
       }
     },
     {
@@ -528,13 +538,14 @@
         "browser": false,
         "full_access": false,
         "approval": "auto",
-        "paused": true
+        "paused": true,
+        "env": []
       }
     },
     {
-      "name": "a tool needs its plugin",
+      "name": "the noura plugin prefix is rejected",
       "path": "Orbs/Bad/Bad.md",
-      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\ntools:\n- create\n---\n",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\ntools:\n- noura__read\n---\n",
       "valid": false,
       "problem": {
         "property": "tools",
@@ -734,7 +745,7 @@
     {
       "name": "the whole workspace to write",
       "path": "Orbs/Writer/Writer.md",
-      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8w\ntype: orb\ntools:\n- noura__*\nwrites:\n- '*'\ncode: true\nbrowser: true\n---\n",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8w\ntype: orb\ntools:\n- '*'\nwrites:\n- '*'\ncode: true\nbrowser: true\n---\n",
       "valid": true,
       "orb": {
         "title": "Writer",
@@ -744,7 +755,7 @@
         "model": null,
         "effort": null,
         "tools": [
-          "noura__*"
+          "*"
         ],
         "reads": [],
         "writes": [
@@ -758,7 +769,8 @@
         "browser": true,
         "full_access": false,
         "approval": "auto",
-        "paused": false
+        "paused": false,
+        "env": []
       }
     }
   ],
@@ -1078,7 +1090,7 @@
     {
       "name": "a plain chat's run waits beside its chat at its second budget",
       "path": "Chats/garden--5r8c0c/Runs/2026-11-21/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8g.md",
-      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8g\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\ntrigger: null\ntrigger_key: null\nobject_id: null\nslot: null\nstatus: waiting\nerror_code: null\ntool_calls: 3\nquiet: false\nresumed: 0\nstep: 4\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nbudgets: 2\nlimit: rounds\ninput_tokens: 48210\noutput_tokens: 1934\nseconds: 312\ndenials: 0\nfinished: 2026-11-21T12:03:00Z\ncreated: 2026-11-21T12:00:00Z\nupdated: 2026-11-21T12:03:00Z\n---\n- `noura__read` · completed\n- `noura__web_search` · completed\n- `noura__remember` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n",
+      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8g\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\ntrigger: null\ntrigger_key: null\nobject_id: null\nslot: null\nstatus: waiting\nerror_code: null\ntool_calls: 3\nquiet: false\nresumed: 0\nstep: 4\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nbudgets: 2\nlimit: rounds\ninput_tokens: 48210\noutput_tokens: 1934\nseconds: 312\ndenials: 0\nfinished: 2026-11-21T12:03:00Z\ncreated: 2026-11-21T12:00:00Z\nupdated: 2026-11-21T12:03:00Z\n---\n- `read` · completed\n- `web_search` · completed\n- `edit` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n",
       "valid": true,
       "run": {
         "orb_id": "orb_00000000000000000000000000",
@@ -1135,7 +1147,7 @@
     {
       "name": "a run that changed files and was undone",
       "path": "Chats/Garden--wxyz0a/Runs/2026-11-21/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8f.md",
-      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8f\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: succeeded\nerror_code: null\ntool_calls: 3\nquiet: false\nresumed: 0\nstep: 3\nexecutor: null\nfinished: 2026-11-21T12:01:00Z\nundo: undone\ncreated: 2026-11-21T12:00:00Z\nupdated: 2026-11-21T12:05:00Z\n---\n- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `Tasks/Buy seeds.md` · id task_01jd8x3k9q2m7v4c6b1n0p5r8a · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- `noura__edit` · completed · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6\n- edited `Notes/Plan.md` · id note_01jd8x3k9q2m7v4c6b1n0p5r8e · from 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752 · to fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13 · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6 · undone\n- deleted `Notes/Old %60draft%60 100%25.md` · from fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13 · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6 · kept\n- `noura__read` · completed\n",
+      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8f\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: succeeded\nerror_code: null\ntool_calls: 3\nquiet: false\nresumed: 0\nstep: 3\nexecutor: null\nfinished: 2026-11-21T12:01:00Z\nundo: undone\ncreated: 2026-11-21T12:00:00Z\nupdated: 2026-11-21T12:05:00Z\n---\n- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `Tasks/Buy seeds.md` · id task_01jd8x3k9q2m7v4c6b1n0p5r8a · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- `edit` · completed · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6\n- edited `Notes/Plan.md` · id note_01jd8x3k9q2m7v4c6b1n0p5r8e · from 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752 · to fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13 · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6 · undone\n- deleted `Notes/Old %60draft%60 100%25.md` · from fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13 · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6 · kept\n- `read` · completed\n",
       "valid": true,
       "run": {
         "orb_id": "orb_00000000000000000000000000",
@@ -1182,7 +1194,7 @@
     {
       "name": "a run lists the untrusted sources it took in",
       "path": "Orbs/Meetings/Runs/2026-11-21/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8w.md",
-      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8w\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nuntrusted:\n- label: member\n  source: Notes/Inbox.md\n  step: 0\n- label: web\n  source: noura__web_fetch\n  step: 2\n---\n",
+      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8w\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nuntrusted:\n- label: member\n  source: Notes/Inbox.md\n  step: 0\n- label: web\n  source: web_fetch\n  step: 2\n---\n",
       "valid": true,
       "run": {
         "orb_id": "orb_01jd8x3k9q2m7v4c6b1n0p5r8t",
@@ -1221,7 +1233,7 @@
           {
             "step": 2,
             "label": "web",
-            "source": "noura__web_fetch"
+            "source": "web_fetch"
           }
         ],
         "stop_requested": false
@@ -1418,10 +1430,14 @@
     },
     {
       "answer": "HEARTBEAT_OK. I made one task.",
-      "quiet": false
+      "quiet": true
     },
     {
       "answer": "Nothing new.",
+      "quiet": false
+    },
+    {
+      "answer": "HEARTBEAT_OK xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       "quiet": false
     }
   ],
@@ -1481,10 +1497,11 @@
           "writes": [],
           "code": false,
           "browser": false,
-          "full_access": false
+          "full_access": false,
+          "env": []
         }
       },
-      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: orb\navatar: null\ncolor: null\nprovider: null\nmodel: null\neffort: null\ntools: []\nreads: []\nwrites: []\nmemory: '[[Memory]]'\ntriggers: []\nnetwork: []\nconnectors: []\ncode: false\nbrowser: false\nfull_access: false\napproval: auto\npaused: false\ncreated: 2026-11-21T12:00:00Z\nupdated: 2026-11-21T12:00:00Z\n---\n"
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: orb\navatar: null\ncolor: null\nprovider: null\nmodel: null\neffort: null\ntools: []\nreads: []\nwrites: []\nmemory: '[[Memory]]'\ntriggers: []\nnetwork: []\nconnectors: []\nenv: []\ncode: false\nbrowser: false\nfull_access: false\napproval: auto\npaused: false\ncreated: 2026-11-21T12:00:00Z\nupdated: 2026-11-21T12:00:00Z\n---\n"
     }
   ],
   "capabilities": [
@@ -1492,57 +1509,57 @@
       "name": "the defaults",
       "path": "Orbs/A/A.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb\n---\n",
-      "hash": "3d63e591dc9419f21340e99b66ee18679e397d1196166acac60a151bf06dac20",
-      "json": "{\"tools\":[],\"reads\":[],\"writes\":[],\"triggers\":[],\"network\":[],\"connectors\":[],\"code\":false,\"browser\":false,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
+      "hash": "3cb5d2c7204617a43c7533fdb5e60a2f9eca9796ba8505da95bccf1f0541a25a",
+      "json": "{\"tools\":[],\"reads\":[],\"writes\":[],\"triggers\":[],\"network\":[],\"connectors\":[],\"env\":[],\"code\":false,\"browser\":false,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
     },
     {
       "name": "empty fields written out hash as the defaults",
       "path": "Orbs/A/A.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb\ntools: []\nwrites: []\nnetwork: []\ncode: false\napproval: auto\nprovider: null\n---\nOther instructions.\n",
-      "hash": "3d63e591dc9419f21340e99b66ee18679e397d1196166acac60a151bf06dac20",
-      "json": "{\"tools\":[],\"reads\":[],\"writes\":[],\"triggers\":[],\"network\":[],\"connectors\":[],\"code\":false,\"browser\":false,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
+      "hash": "3cb5d2c7204617a43c7533fdb5e60a2f9eca9796ba8505da95bccf1f0541a25a",
+      "json": "{\"tools\":[],\"reads\":[],\"writes\":[],\"triggers\":[],\"network\":[],\"connectors\":[],\"env\":[],\"code\":false,\"browser\":false,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
     },
     {
       "name": "look, model, effort, memory, paused and the body don't count",
       "path": "Orbs/A/A.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb\navatar: A\ncolor: red\nmodel: m\neffort: low\nmemory: '[[Memory]]'\npaused: true\n---\nBe brief.\n",
-      "hash": "3d63e591dc9419f21340e99b66ee18679e397d1196166acac60a151bf06dac20",
-      "json": "{\"tools\":[],\"reads\":[],\"writes\":[],\"triggers\":[],\"network\":[],\"connectors\":[],\"code\":false,\"browser\":false,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
+      "hash": "3cb5d2c7204617a43c7533fdb5e60a2f9eca9796ba8505da95bccf1f0541a25a",
+      "json": "{\"tools\":[],\"reads\":[],\"writes\":[],\"triggers\":[],\"network\":[],\"connectors\":[],\"env\":[],\"code\":false,\"browser\":false,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
     },
     {
       "name": "every field",
       "path": "Orbs/Research/Research.md",
-      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nprovider: anthropic\ntools:\n- noura__*\nreads: []\nwrites:\n- '[[Research]]'\ntriggers:\n- schedule @daily\nnetwork:\n- api.github.com\n- '*.wikipedia.org'\nconnectors:\n- linear\ncode: true\nbrowser: true\nfull_access: true\napproval: ask\n---\nKeep the research notes current.\n",
-      "hash": "769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454",
-      "json": "{\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}"
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nprovider: anthropic\ntools:\n- '*'\nreads: []\nwrites:\n- '[[Research]]'\ntriggers:\n- schedule @daily\nnetwork:\n- api.github.com\n- '*.wikipedia.org'\nconnectors:\n- linear\ncode: true\nbrowser: true\nfull_access: true\napproval: ask\n---\nKeep the research notes current.\n",
+      "hash": "d7fe607aefc6830c72c819a3c6b4f9221f505093536c86ff73997caa2a166e45",
+      "json": "{\"tools\":[\"*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"env\":[],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}"
     },
     {
       "name": "the order of a list doesn't count",
       "path": "Orbs/Research/Research.md",
-      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nprovider: anthropic\ntools:\n- noura__*\nreads: []\nwrites:\n- '[[Research]]'\ntriggers:\n- schedule @daily\nnetwork:\n- '*.wikipedia.org'\n- api.github.com\nconnectors:\n- linear\ncode: true\nbrowser: true\nfull_access: true\napproval: ask\n---\nKeep the research notes current.\n",
-      "hash": "769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454",
-      "json": "{\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}"
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nprovider: anthropic\ntools:\n- '*'\nreads: []\nwrites:\n- '[[Research]]'\ntriggers:\n- schedule @daily\nnetwork:\n- '*.wikipedia.org'\n- api.github.com\nconnectors:\n- linear\ncode: true\nbrowser: true\nfull_access: true\napproval: ask\n---\nKeep the research notes current.\n",
+      "hash": "d7fe607aefc6830c72c819a3c6b4f9221f505093536c86ff73997caa2a166e45",
+      "json": "{\"tools\":[\"*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"env\":[],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}"
     },
     {
       "name": "one more tool counts",
       "path": "Orbs/Research/Research.md",
-      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nprovider: anthropic\ntools:\n- noura__*\n- tasks__create\nreads: []\nwrites:\n- '[[Research]]'\ntriggers:\n- schedule @daily\nnetwork:\n- api.github.com\n- '*.wikipedia.org'\nconnectors:\n- linear\ncode: true\nbrowser: true\nfull_access: true\napproval: ask\n---\nKeep the research notes current.\n",
-      "hash": "e6b7d0cd332f9e212c754f6b98ee336e3f11e09a2c076338d5e232ce29038119",
-      "json": "{\"tools\":[\"noura__*\",\"tasks__create\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}"
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nprovider: anthropic\ntools:\n- '*'\n- tasks__create\nreads: []\nwrites:\n- '[[Research]]'\ntriggers:\n- schedule @daily\nnetwork:\n- api.github.com\n- '*.wikipedia.org'\nconnectors:\n- linear\ncode: true\nbrowser: true\nfull_access: true\napproval: ask\n---\nKeep the research notes current.\n",
+      "hash": "d980849b8a7035ed3ce074fe29d7c6e1785bfaf3c0e2805efae1ebf1a05cbf98",
+      "json": "{\"tools\":[\"*\",\"tasks__create\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"env\":[],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}"
     },
     {
       "name": "the provider counts",
       "path": "Orbs/Research/Research.md",
-      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nprovider: openai\ntools:\n- noura__*\nreads: []\nwrites:\n- '[[Research]]'\ntriggers:\n- schedule @daily\nnetwork:\n- api.github.com\n- '*.wikipedia.org'\nconnectors:\n- linear\ncode: true\nbrowser: true\nfull_access: true\napproval: ask\n---\nKeep the research notes current.\n",
-      "hash": "52938d9d0218d240e4d650d6770dbb88cb9ffd1f63dbe70f7463fef2dd5ecdda",
-      "json": "{\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"openai\"}"
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nprovider: openai\ntools:\n- '*'\nreads: []\nwrites:\n- '[[Research]]'\ntriggers:\n- schedule @daily\nnetwork:\n- api.github.com\n- '*.wikipedia.org'\nconnectors:\n- linear\ncode: true\nbrowser: true\nfull_access: true\napproval: ask\n---\nKeep the research notes current.\n",
+      "hash": "44f0086c115cc26852945265413947d9c50a930019f41cd75257fea8bbdcfa0f",
+      "json": "{\"tools\":[\"*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"env\":[],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"openai\"}"
     },
     {
       "name": "a new Orb's defaults",
       "path": "Orbs/A/A.md",
-      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb\ntools:\n- noura__*\nreads: []\nwrites:\n- '*'\ncode: true\nbrowser: true\nfull_access: false\n---\n",
-      "hash": "7f358b523f95028c2264167ffb3fdcddd675234d8274d9dc071f6bc6158a9985",
-      "json": "{\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"*\"],\"triggers\":[],\"network\":[],\"connectors\":[],\"code\":true,\"browser\":true,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb\ntools:\n- '*'\nreads: []\nwrites:\n- '*'\ncode: true\nbrowser: true\nfull_access: false\n---\n",
+      "hash": "ff6e7a714f444122847492a79c4457594574e271c366d14bbcb8c7ab76babf24",
+      "json": "{\"tools\":[\"*\"],\"reads\":[],\"writes\":[\"*\"],\"triggers\":[],\"network\":[],\"connectors\":[],\"env\":[],\"code\":true,\"browser\":true,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
     }
   ],
   "fits": [
@@ -1638,7 +1655,7 @@
   "activity_logs": [
     {
       "name": "calls and the files they changed",
-      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `Tasks/Buy seeds.md` · id task_01jd8x3k9q2m7v4c6b1n0p5r8a · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- `noura__edit` · completed · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6\n- edited `Notes/Plan.md` · id note_01jd8x3k9q2m7v4c6b1n0p5r8e · from 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752 · to fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13 · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6 · undone\n- deleted `Notes/Old %60draft%60 100%25.md` · from fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13 · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6 · kept\n- `noura__read` · completed\n",
+      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `Tasks/Buy seeds.md` · id task_01jd8x3k9q2m7v4c6b1n0p5r8a · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- `edit` · completed · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6\n- edited `Notes/Plan.md` · id note_01jd8x3k9q2m7v4c6b1n0p5r8e · from 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752 · to fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13 · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6 · undone\n- deleted `Notes/Old %60draft%60 100%25.md` · from fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13 · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6 · kept\n- `read` · completed\n",
       "malformed": false,
       "calls": [
         {
@@ -1647,12 +1664,12 @@
           "key": "534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966"
         },
         {
-          "tool": "noura__edit",
+          "tool": "edit",
           "ended": "completed",
           "key": "b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6"
         },
         {
-          "tool": "noura__read",
+          "tool": "read",
           "ended": "completed",
           "key": null
         }
@@ -1686,7 +1703,7 @@
           "state": "kept"
         }
       ],
-      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `Tasks/Buy seeds.md` · id task_01jd8x3k9q2m7v4c6b1n0p5r8a · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- `noura__edit` · completed · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6\n- edited `Notes/Plan.md` · id note_01jd8x3k9q2m7v4c6b1n0p5r8e · from 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752 · to fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13 · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6 · undone\n- deleted `Notes/Old %60draft%60 100%25.md` · from fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13 · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6 · kept\n- `noura__read` · completed\n"
+      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `Tasks/Buy seeds.md` · id task_01jd8x3k9q2m7v4c6b1n0p5r8a · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- `edit` · completed · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6\n- edited `Notes/Plan.md` · id note_01jd8x3k9q2m7v4c6b1n0p5r8e · from 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752 · to fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13 · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6 · undone\n- deleted `Notes/Old %60draft%60 100%25.md` · from fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13 · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6 · kept\n- `read` · completed\n"
     },
     {
       "name": "blank lines and CRLF go",

@@ -1,5 +1,5 @@
 //! Seam 1: Noura's note tools in AI chats. Every chat offers
-//! `noura__search_notes`, `noura__list_notes` and `noura__read` beside
+//! `search`, `list` and `read` beside
 //! the plugins' tools. They only read, so a call runs without the tool
 //! prompt. Search goes through the index, a read stays inside the
 //! workspace and off ignored files, and both cap what they hand the model.
@@ -7,7 +7,9 @@
 use crate::support;
 use std::sync::Arc;
 
-use app_core::{ActivityState, App};
+#[cfg(any(target_os = "ios", target_os = "android"))]
+use app_core::ActivityState;
+use app_core::App;
 use local_core::AiToolCall;
 use serde_json::{Value, json};
 use support::{
@@ -100,6 +102,7 @@ impl Chat {
 }
 
 /// The paths a search or a listing found.
+#[cfg(any(target_os = "ios", target_os = "android"))]
 fn paths(answer: &Value, list: &str) -> Vec<String> {
     answer[list]
         .as_array()
@@ -115,6 +118,7 @@ fn error_code(answer: &Value) -> &str {
         .unwrap_or_else(|| panic!("not an error: {answer}"))
 }
 
+#[cfg(any(target_os = "ios", target_os = "android"))]
 #[test]
 fn a_chat_searches_then_reads_a_note_without_asking_and_answers_from_it() {
     let Some(mut chat) = Chat::with(&[
@@ -132,12 +136,7 @@ fn a_chat_searches_then_reads_a_note_without_asking_and_answers_from_it() {
         assert!(offered.contains(&tool.to_owned()), "{tool}: {offered:?}");
     }
 
-    let found = chat.call(
-        0,
-        "call_1",
-        "noura__search_notes",
-        json!({ "query": "Thursday review" }),
-    );
+    let found = chat.call(0, "call_1", "search", json!({ "query": "Thursday review" }));
     assert_eq!(paths(&found, "results"), ["Meetings/Thursday review.md"]);
     assert_eq!(found["results"][0]["title"], "Thursday review");
     assert_eq!(found["more"], false);
@@ -151,7 +150,7 @@ fn a_chat_searches_then_reads_a_note_without_asking_and_answers_from_it() {
     let read = chat.call(
         1,
         "call_2",
-        "noura__read",
+        "read",
         json!({ "path": "Meetings/Thursday review.md" }),
     );
     assert_eq!(
@@ -182,6 +181,7 @@ fn a_chat_searches_then_reads_a_note_without_asking_and_answers_from_it() {
     );
 }
 
+#[cfg(any(target_os = "ios", target_os = "android"))]
 #[test]
 fn search_finds_notes_by_their_text_and_leaves_out_ignored_files_and_chats() {
     let Some(mut chat) = Chat::ignoring(
@@ -199,12 +199,7 @@ fn search_finds_notes_by_their_text_and_leaves_out_ignored_files_and_chats() {
     };
     // The chat's own message holds the word too, and stays out.
     chat.send("Where did I write about the pelican?");
-    let found = chat.call(
-        0,
-        "call_1",
-        "noura__search_notes",
-        json!({ "query": "pelican" }),
-    );
+    let found = chat.call(0, "call_1", "search", json!({ "query": "pelican" }));
     assert_eq!(paths(&found, "results"), ["Ideas/Relaunch.md"]);
     assert!(
         found["results"][0]["snippet"]
@@ -218,12 +213,13 @@ fn search_finds_notes_by_their_text_and_leaves_out_ignored_files_and_chats() {
     let outside = chat.call(
         1,
         "call_2",
-        "noura__search_notes",
+        "search",
         json!({ "query": "pelican", "folder": "../" }),
     );
     assert_eq!(error_code(&outside), "tool-failed", "{outside}");
 }
 
+#[cfg(any(target_os = "ios", target_os = "android"))]
 #[test]
 fn search_gives_at_most_twenty_hits_and_says_when_there_are_more() {
     let files: Vec<(String, Vec<u8>)> = (0..25)
@@ -245,14 +241,10 @@ fn search_gives_at_most_twenty_hits_and_says_when_there_are_more() {
     let results = chat.run(
         0,
         &[
-            (
-                "call_1",
-                "noura__search_notes",
-                json!({ "query": "heirloom" }),
-            ),
+            ("call_1", "search", json!({ "query": "heirloom" })),
             (
                 "call_2",
-                "noura__search_notes",
+                "search",
                 json!({ "query": "heirloom", "limit": 500 }),
             ),
         ],
@@ -279,41 +271,29 @@ fn read_returns_the_markdown_by_link_or_path_and_refuses_what_it_may_not_read() 
     let results = chat.run(
         0,
         &[
-            (
-                "by_link",
-                "noura__read",
-                json!({ "link": "[[Website relaunch]]" }),
-            ),
+            ("by_link", "read", json!({ "link": "[[Website relaunch]]" })),
             (
                 "by_path",
-                "noura__read",
+                "read",
                 json!({ "path": "Projects/Website relaunch.md" }),
             ),
-            ("up", "noura__read", json!({ "path": "../Outside.md" })),
+            ("up", "read", json!({ "path": "../Outside.md" })),
             (
                 "deep_up",
-                "noura__read",
+                "read",
                 json!({ "path": "Projects/../../Outside.md" }),
             ),
-            (
-                "absolute",
-                "noura__read",
-                json!({ "path": "/etc/hosts.md" }),
-            ),
-            (
-                "ignored",
-                "noura__read",
-                json!({ "path": "Private/Keys.md" }),
-            ),
-            ("ignored_link", "noura__read", json!({ "link": "Keys" })),
+            ("absolute", "read", json!({ "path": "/etc/hosts.md" })),
+            ("ignored", "read", json!({ "path": "Private/Keys.md" })),
+            ("ignored_link", "read", json!({ "link": "Keys" })),
             (
                 "manifest",
-                "noura__read",
+                "read",
                 json!({ "path": ".noura/workspace.yaml" }),
             ),
-            ("pdf", "noura__read", json!({ "path": "Notes/report.pdf" })),
-            ("missing", "noura__read", json!({ "path": "Notes/Gone.md" })),
-            ("nothing", "noura__read", json!({})),
+            ("pdf", "read", json!({ "path": "Notes/report.pdf" })),
+            ("missing", "read", json!({ "path": "Notes/Gone.md" })),
+            ("nothing", "read", json!({})),
         ],
     );
     for read in &results[..2] {
@@ -348,12 +328,8 @@ fn read_refuses_a_symlink_out_of_the_workspace() {
     let results = chat.run(
         0,
         &[
-            (
-                "folder",
-                "noura__read",
-                json!({ "path": "Linked/Secret.md" }),
-            ),
-            ("file", "noura__read", json!({ "path": "Notes/Secret.md" })),
+            ("folder", "read", json!({ "path": "Linked/Secret.md" })),
+            ("file", "read", json!({ "path": "Notes/Secret.md" })),
         ],
     );
     for refused in &results {
@@ -370,12 +346,7 @@ fn a_huge_note_reads_cut_with_a_marker() {
         return;
     };
     chat.send("Summarize my handbook");
-    let read = chat.call(
-        0,
-        "call_1",
-        "noura__read",
-        json!({ "path": "Notes/Handbook.md" }),
-    );
+    let read = chat.call(0, "call_1", "read", json!({ "path": "Notes/Handbook.md" }));
     let shown = read["body"].as_str().unwrap();
     assert_eq!(read["truncated"], true);
     assert!(
@@ -387,6 +358,7 @@ fn a_huge_note_reads_cut_with_a_marker() {
     assert!(shown.starts_with(line));
 }
 
+#[cfg(any(target_os = "ios", target_os = "android"))]
 #[test]
 fn list_shows_a_folder_s_notes_and_folders_without_ignored_files_or_chats() {
     let Some(mut chat) = Chat::ignoring(
@@ -405,14 +377,10 @@ fn list_shows_a_folder_s_notes_and_folders_without_ignored_files_or_chats() {
     let results = chat.run(
         0,
         &[
-            ("top", "noura__list_notes", json!({})),
-            ("ideas", "noura__list_notes", json!({ "folder": "Ideas/" })),
-            ("gone", "noura__list_notes", json!({ "folder": "Nowhere" })),
-            (
-                "hidden",
-                "noura__list_notes",
-                json!({ "folder": "Private" }),
-            ),
+            ("top", "list", json!({})),
+            ("ideas", "list", json!({ "folder": "Ideas/" })),
+            ("gone", "list", json!({ "folder": "Nowhere" })),
+            ("hidden", "list", json!({ "folder": "Private" })),
         ],
     );
     let top = paths(&results[0], "entries");

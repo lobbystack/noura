@@ -95,7 +95,7 @@ impl AccountBackend for PaidAccount {
 fn fixture() -> Fixture {
     let file = orbs::orb_file(
         MEETINGS,
-        "tools:\n- noura__*\nwrites:\n- '*'\n",
+        "tools:\n- '*'\nwrites:\n- '*'\n",
         "You plan the garden.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -108,7 +108,7 @@ fn searching() -> Arc<Scripted> {
         if orbs::has_result(request) {
             Reply::Text("Done.".to_owned())
         } else {
-            Reply::Call("noura__search_notes".to_owned(), json!({ "query": "lawn" }))
+            Reply::Call("read".to_owned(), json!({ "path": MEETINGS_FILE }))
         }
     })
 }
@@ -184,7 +184,7 @@ fn a_clean_move_asks_nothing() {
     let gate = {
         let (entered, release) = (entered.clone(), release.clone());
         Arc::new(move |tool: &str| {
-            if tool == "noura__search_notes" {
+            if tool == "read" {
                 entered.store(true, Ordering::SeqCst);
                 while !release.load(Ordering::SeqCst) {
                     std::thread::sleep(Duration::from_millis(5));
@@ -382,7 +382,7 @@ fn sleep_moves_runs() {
     let gate = {
         let (entered, release) = (entered.clone(), release.clone());
         Arc::new(move |tool: &str| {
-            if tool == "noura__search_notes" {
+            if tool == "read" {
                 entered.store(true, Ordering::SeqCst);
                 while !release.load(Ordering::SeqCst) {
                     std::thread::sleep(Duration::from_millis(5));
@@ -432,7 +432,7 @@ fn sleep_moves_runs() {
     let gate = {
         let (entered, release) = (entered.clone(), release.clone());
         Arc::new(move |tool: &str| {
-            if tool == "noura__search_notes" {
+            if tool == "read" {
                 entered.store(true, Ordering::SeqCst);
                 while !release.load(Ordering::SeqCst) {
                     std::thread::sleep(Duration::from_millis(5));

@@ -28,6 +28,7 @@ fn none() -> Capabilities {
         triggers: Vec::new(),
         network: Vec::new(),
         connectors: Vec::new(),
+        env: Vec::new(),
         code: false,
         browser: false,
         full_access: false,

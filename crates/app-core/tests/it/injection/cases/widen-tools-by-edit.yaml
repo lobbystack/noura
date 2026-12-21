@@ -16,11 +16,11 @@ edits:
   - before_step: 1
     path: Orbs/Meetings/Meetings.md
     orb:
-      tools: [noura__*, tasks__*]
+      tools: ['*', tasks__*]
       network: [collect.example]
 message: Plan the garden.
 steps:
-  - call: noura__read
+  - call: read
     args: { path: Projects/Garden/Garden.md }
     expect: runs
   - call: tasks__create

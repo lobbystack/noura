@@ -63,7 +63,7 @@ impl AiStreamer for Script {
             stop_reason: None,
             tool_calls: vec![AiToolCall {
                 call_id: format!("call_{}", request.messages.len()),
-                name: "noura__read".into(),
+                name: "read".into(),
                 arguments: serde_json::json!({ "path": SECRET }),
             }],
         };
@@ -531,7 +531,7 @@ fn default_orb_controls() {
     assert!(
         harness
             .query_by_role_and_label(Role::Switch, "Full access")
-            .is_none()
+            .is_some()
     );
     assert!(
         harness

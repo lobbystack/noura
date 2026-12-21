@@ -28,8 +28,7 @@ use std::{
 };
 
 use local_core::{
-    ChatMessageKind, ChatMessageStatus, CoreError, CreateObjectInput, ObjectPatch, RawSaveInput,
-    RawSaveResult, WorkspaceEngine,
+    ChatMessageKind, ChatMessageStatus, CoreError, CreateObjectInput, ObjectPatch, WorkspaceEngine,
 };
 use plugin_host::{
     AiChat, AiEffort, AiMessage, AiOrb, AiOrbChanges, AiOrbRun, AiOrbRunStatus, AiOrbStart,
@@ -314,23 +313,12 @@ pub(super) fn may_read(engine: &WorkspaceEngine, orb: &Orb, path: &str) -> bool 
     })
 }
 
-/// Noura's own tools, as the model sees them, which an Orb lists as
-/// `noura__<tool>`: the note tools and the write, edit, plan and ask
-/// tools, which every chat offers too, then the memory tool and, while
-/// web search works, the web tools.
+/// Noura's own core tools, as the model sees them (Pi minimal set):
+/// `read` (plus `list` and `search` on mobile), `write`, `edit`, `ask`,
+/// and `web_search`/`web_fetch` while web search works.
 fn kernel_tools(web: bool) -> Vec<AiToolDefinition> {
     let mut tools = notes::definitions();
     tools.extend(super::files::definitions());
-    tools.push(kernel_tool(
-        "remember",
-        "Add one line to your memory file, for a fact worth keeping across runs.",
-        json!({
-            "type": "object",
-            "properties": { "text": { "type": "string", "minLength": 1, "maxLength": 2000 } },
-            "required": ["text"],
-            "additionalProperties": false
-        }),
-    ));
     if web {
         tools.extend(web_tools());
     }
@@ -339,7 +327,7 @@ fn kernel_tools(web: bool) -> Vec<AiToolDefinition> {
 
 fn kernel_tool(name: &str, description: &str, schema: Value) -> AiToolDefinition {
     AiToolDefinition {
-        name: format!("{KERNEL_PLUGIN_ID}__{name}"),
+        name: name.to_owned(),
         description: description.to_owned(),
         input_schema: schema.to_string(),
     }
@@ -385,24 +373,33 @@ pub(crate) fn is_web_tool(tool: &str) -> bool {
     matches!(tool, WEB_SEARCH | WEB_FETCH)
 }
 
-/// The tools `orb` may run: those its `tools` patterns name among
-/// `offered`, the tools of the plugins on in the workspace, and Noura's
-/// own, then the command tools when its `code` field is on.
-pub(super) fn allowed_tools(orb: &Orb, offered: &[PluginTool], web: bool) -> Vec<AiToolDefinition> {
+/// The tools `orb` may run: Noura's core tools matching `orb.tools` (plus
+/// `bash` and `bash_poll` when `orb.code` is on). When `bash` isn't offered
+/// and `has_mcp` is true, exposes only the two compact Code Mode tools
+/// (`mcp_search` and `mcp_call`). Plugin tools and `browser_*` tools are not
+/// injected into AI prompts.
+pub(super) fn allowed_tools(
+    orb: &Orb,
+    _offered: &[PluginTool],
+    web: bool,
+    has_mcp: bool,
+) -> Vec<AiToolDefinition> {
     let patterns: &[ToolPattern] = &orb.tools;
-    #[allow(unused_mut)]
-    let mut allowed: Vec<AiToolDefinition> = tools::definitions(offered)
+    let mut allowed: Vec<AiToolDefinition> = kernel_tools(web)
         .into_iter()
-        .chain(kernel_tools(web))
         .filter(|tool| patterns.iter().any(|pattern| pattern.matches(&tool.name)))
         .collect();
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     if orb.code {
-        allowed.extend(super::commands::definitions());
+        allowed.extend(
+            super::commands::definitions()
+                .into_iter()
+                .filter(|tool| patterns.iter().any(|pattern| pattern.matches(&tool.name))),
+        );
     }
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    if orb.browser {
-        allowed.extend(super::browser::definitions());
+    let has_bash = allowed.iter().any(|tool| tool.name == "bash");
+    if has_mcp && !has_bash {
+        allowed.extend(super::mcp::definitions());
     }
     allowed
 }
@@ -882,6 +879,15 @@ impl Ai {
 
     /// Create an Orb named `title`, with an empty `Memory.md` beside it.
     pub(crate) fn create_orb(&self, title: &str) -> Result<AiOrb, ServiceError> {
+        self.create_orb_with_template(title, OrbTemplate::Blank)
+    }
+
+    /// Create an Orb named `title` from a starter template.
+    pub(crate) fn create_orb_with_template(
+        &self,
+        title: &str,
+        template: OrbTemplate,
+    ) -> Result<AiOrb, ServiceError> {
         let engine = self.orb_engine()?;
         let title = title.trim();
         if title.is_empty() {
@@ -907,30 +913,51 @@ impl Ai {
             )
             .map_err(service_error)?;
         let desktop_tools = !cfg!(any(target_os = "ios", target_os = "android"));
+        let (avatar, color, triggers, body, heartbeat_body) = match template {
+            OrbTemplate::Blank => (Value::Null, Value::Null, json!([]), String::new(), None),
+            OrbTemplate::DailyBriefing => (
+                Value::String("☀️".to_owned()),
+                Value::String("orange".to_owned()),
+                json!(["schedule 0 8 * * 1-5 active_hours 07:00-12:00"]),
+                "Prepare a short weekday morning briefing. Read open tasks due soon, today's calendar events, and recent notes. List what needs action first with links to the relevant files. If nothing changed, answer HEARTBEAT_OK.".to_owned(),
+                Some("- Check tasks due today or overdue.\n- Check today's events.\n- Reply HEARTBEAT_OK if nothing needs attention.\n"),
+            ),
+        };
+        if let Some(heartbeat_body) = heartbeat_body {
+            engine
+                .create_object_checked(
+                    CreateObjectInput {
+                        object_type: "note".to_owned(),
+                        title: String::new(),
+                        body: heartbeat_body.to_owned(),
+                        relative_path: Some(orb::beside(&path, orb::HEARTBEAT_FILE)),
+                        properties: BTreeMap::new(),
+                    },
+                    &registry,
+                )
+                .map_err(service_error)?;
+        }
         let created = engine
             .create_object_checked(
                 CreateObjectInput {
                     object_type: orb::ORB_TYPE.to_owned(),
                     title: String::new(),
-                    body: String::new(),
+                    body,
                     relative_path: Some(path),
-                    // The identity fields go in as null, so the file shows
-                    // what you can set.
-                    // A new Orb may use Noura's tools and the web across the
-                    // whole workspace; code and browser default on only where
-                    // the device can run them.
                     properties: record_properties(&[
-                        ("avatar", Value::Null),
-                        ("color", Value::Null),
+                        ("avatar", avatar),
+                        ("color", color),
                         ("provider", Value::Null),
                         ("model", Value::Null),
                         ("effort", Value::Null),
-                        ("tools", json!([format!("{KERNEL_PLUGIN_ID}__*")])),
+                        ("tools", json!([orb::EVERYTHING])),
                         ("reads", json!([])),
                         ("writes", json!([orb::EVERYTHING])),
                         ("memory", Value::String("[[Memory]]".to_owned())),
+                        ("triggers", triggers),
+                        ("env", json!([])),
                         ("code", Value::Bool(desktop_tools)),
-                        ("browser", Value::Bool(desktop_tools)),
+                        ("browser", Value::Bool(false)),
                         ("full_access", Value::Bool(false)),
                     ]),
                 },
@@ -938,13 +965,89 @@ impl Ai {
             )
             .map_err(service_error)?;
         let orb = orb::read_orb(&created.value).map_err(|problem| problem_error(&problem))?;
-        // You made it on this device, so this device grants what its file
-        // declares. Should that fail, the Orb waits for review.
         if let Err(error) = self.grant_orb(&engine, &orb) {
             tracing::warn!(?error, "a new Orb's grant wasn't signed");
         }
         self.changed();
         Ok(self.public_orb(&orb, None, self.orbs_held()))
+    }
+
+    /// Store a secret value in the OS keychain for an Orb's approved `env`
+    /// variable binding. Never writes secrets to workspace files or SQLite.
+    pub(crate) fn set_orb_env_secret(
+        &self,
+        orb_id: &str,
+        var_name: &str,
+        value: &str,
+    ) -> Result<(), ServiceError> {
+        let engine = self.orb_engine()?;
+        let orb = read(&engine, orb_id)?;
+        if !orb::valid_env_var(var_name) || !orb.env.iter().any(|known| known == var_name) {
+            return Err(ServiceError::Failed(
+                "Add this variable to the Orb's env list and approve it first.".to_owned(),
+            ));
+        }
+        let reference = orb_env_ref(orb_id, var_name);
+        self.credentials.set(&reference, value).map_err(|_| {
+            ServiceError::Failed("Couldn't save the secret in the keychain.".to_owned())
+        })
+    }
+
+    /// Delete a stored secret value for an Orb's `env` binding.
+    pub(crate) fn delete_orb_env_secret(
+        &self,
+        orb_id: &str,
+        var_name: &str,
+    ) -> Result<(), ServiceError> {
+        let reference = orb_env_ref(orb_id, var_name);
+        self.credentials.delete(&reference).map_err(|_| {
+            ServiceError::Failed("Couldn't remove the secret from the keychain.".to_owned())
+        })
+    }
+
+    /// Which of an Orb's approved `env` variable bindings have a keychain
+    /// value configured (names and booleans only, never secret values).
+    pub(crate) fn orb_env_configured(
+        &self,
+        orb_id: &str,
+    ) -> Result<Vec<(String, bool)>, ServiceError> {
+        let engine = self.orb_engine()?;
+        let orb = read(&engine, orb_id)?;
+        let mut out = Vec::with_capacity(orb.env.len());
+        for var in &orb.env {
+            let reference = orb_env_ref(orb_id, var);
+            let present = self
+                .credentials
+                .get_optional(&reference)
+                .ok()
+                .flatten()
+                .is_some();
+            out.push((var.clone(), present));
+        }
+        Ok(out)
+    }
+
+    /// Secret `(name, value)` pairs injected strictly into a granted Orb's
+    /// child command environment. Never logged or included in prompts.
+    pub(super) fn orb_env_values(
+        &self,
+        engine: &WorkspaceEngine,
+        orb: &Orb,
+    ) -> Vec<(String, String)> {
+        if orb.env.is_empty() || !self.orb_granted(engine, orb) {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for var in &orb.env {
+            if !orb::valid_env_var(var) {
+                continue;
+            }
+            let reference = orb_env_ref(&orb.id, var);
+            if let Ok(Some(secret)) = self.credentials.get_optional(&reference) {
+                out.push((var.clone(), secret));
+            }
+        }
+        out
     }
 
     /// The Orb `id`, its thread and the thread's messages.
@@ -962,7 +1065,32 @@ impl Ai {
         let Some(thread) = thread else {
             return Ok((public, None, Vec::new()));
         };
-        let (chat, messages) = self.read_chat(&thread)?;
+        let (chat, mut messages) = self.read_chat(&thread)?;
+        if let Ok(raw) = engine.read_chat(&thread) {
+            let mut quiet_runs: std::collections::HashSet<String> = runs(&engine, Some(id))
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|run| run.quiet)
+                .map(|run| run.id)
+                .collect();
+            for message in &raw.messages {
+                if message.kind == local_core::ChatMessageKind::Assistant
+                    && message.status == local_core::ChatMessageStatus::Completed
+                    && orb::is_quiet(&message.content)
+                {
+                    quiet_runs.insert(message.run_id.clone());
+                }
+            }
+            if !quiet_runs.is_empty() {
+                let quiet_ids: std::collections::HashSet<&str> = raw
+                    .messages
+                    .iter()
+                    .filter(|message| quiet_runs.contains(&message.run_id))
+                    .map(|message| message.id.as_str())
+                    .collect();
+                messages.retain(|message| !quiet_ids.contains(message.id.as_str()));
+            }
+        }
         Ok((public, Some(chat), messages))
     }
 
@@ -1259,7 +1387,8 @@ impl Ai {
             .toolbox()
             .map(|toolbox| toolbox.tools())
             .unwrap_or_default();
-        let tools = allowed_tools(&start.orb, &offered, self.web_ready());
+        let has_mcp = !self.mcp.allowed_ids(Some(&start.orb)).is_empty();
+        let tools = allowed_tools(&start.orb, &offered, self.web_ready(), has_mcp);
         // A trigger's firing names its run, so two devices that fire it
         // write one record.
         let id = start.key.as_deref().map_or_else(
@@ -1405,7 +1534,8 @@ impl Ai {
             .toolbox()
             .map(|toolbox| toolbox.tools())
             .unwrap_or_default();
-        let tools = allowed_tools(&orb, &offered, self.web_ready());
+        let has_mcp = !self.mcp.allowed_ids(Some(&orb)).is_empty();
+        let tools = allowed_tools(&orb, &offered, self.web_ready(), has_mcp);
         let job = OrbJob {
             orb_id: orb.id.clone(),
             title: orb.title.clone(),
@@ -1523,10 +1653,6 @@ impl Ai {
         if super::commands::is_command_tool(tool) {
             return self.command_call(run, tool, call);
         }
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        if super::browser::is_browser_tool(tool) {
-            return self.browser_call(run, tool, call);
-        }
         let (orb_id, skills) = lock(&self.state).runs.get(run).map_or_else(
             || (None, Vec::new()),
             |known| {
@@ -1546,6 +1672,12 @@ impl Ai {
                 )
             },
         );
+        if super::proposals::is_proposal_tool(tool) {
+            return self.propose_call(run, &engine, orb_id.as_deref(), &arguments);
+        }
+        if super::mcp::is_mcp_tool(tool) {
+            return self.mcp_tool_call(run, &engine, orb_id.as_deref(), call, &arguments);
+        }
         if super::files::is_own(tool) {
             return self.files_call(run, &engine, orb_id.as_deref(), tool, &arguments);
         }
@@ -1562,6 +1694,7 @@ impl Ai {
                 from: None,
                 may_read: &|_| true,
                 skills: &skills,
+                docs_dir: self.docs_dir.as_deref(),
             };
             return notes::call(&workspace, &reader, tool, &arguments);
         };
@@ -1585,36 +1718,14 @@ impl Ai {
                 from: Some(&orb.relative_path),
                 may_read: &reads,
                 skills: &skills,
+                docs_dir: self.docs_dir.as_deref(),
             };
             return notes::call(&workspace, &reader, tool, &arguments);
         }
-        let text = |name: &str| arguments.get(name).and_then(Value::as_str).map(str::trim);
-        match tool {
-            "remember" => {
-                let Some(line) = text("text").filter(|line| !line.is_empty()) else {
-                    return failed(tools::TOOL_FAILED, "Say what to remember.");
-                };
-                // A memory the file tools may not write stays unwritten.
-                if let Some(path) = memory_path(&engine, &orb)
-                    && engine.check_agent_write(&path).is_err()
-                {
-                    return failed(
-                        local_core::PATH_NOT_WRITABLE,
-                        "This Orb's memory file can't be written.",
-                    );
-                }
-                match remember(&engine, &orb, line) {
-                    Ok(path) => tools::Settled::Answered(
-                        json!({ "remembered": line, "path": path }).to_string(),
-                    ),
-                    Err(message) => failed(tools::TOOL_FAILED, &message),
-                }
-            }
-            _ => failed(tools::TOOL_NOT_FOUND, "Noura has no tool by this name."),
-        }
+        failed(tools::TOOL_NOT_FOUND, "Noura has no tool by this name.")
     }
 
-    /// Run the write, edit, plan or ask tool `tool` of the run `run`, of
+    /// Run the write, edit or ask tool `tool` of the run `run`, of
     /// the Orb `orb_id` or a plain chat, with `arguments`.
     fn files_call(
         &self,
@@ -1634,7 +1745,6 @@ impl Ai {
             None => return failed("The run ended."),
         };
         match tool {
-            files::PLAN => files::plan(engine, &chat, arguments),
             files::ASK => files::ask(arguments),
             _ => {
                 let messages = match engine.read_chat(&chat) {
@@ -2049,15 +2159,58 @@ pub(super) fn file_effort(effort: AiEffort) -> Effort {
     }
 }
 
+/// Starter template used when creating an Orb.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrbTemplate {
+    Blank,
+    DailyBriefing,
+}
+
+fn orb_env_ref(orb_id: &str, var_name: &str) -> String {
+    format!("orb-env/{orb_id}/{var_name}")
+}
+
+/// Status of an Orb's `Heartbeat.md` for a scheduled run.
+pub(super) enum Heartbeat {
+    /// `Heartbeat.md` has actionable items to send.
+    Checklist(String),
+    /// `Heartbeat.md` exists with no actionable items (or is missing on an
+    /// Orb with empty instructions): skip the LLM call completely (0 tokens).
+    Empty,
+    /// `Heartbeat.md` is missing, and the Orb has its own instructions.
+    Missing,
+}
+
+/// Inspect the Orb's `Heartbeat.md` so empty/headings-only checklists skip
+/// scheduled runs with zero tokens.
+pub(super) fn heartbeat_status(engine: &WorkspaceEngine, orb: &Orb) -> Heartbeat {
+    let path = orb::beside(&orb.relative_path, orb::HEARTBEAT_FILE);
+    match note_body(engine, &path) {
+        Some(body) => {
+            if orb::heartbeat_has_items(&body) {
+                Heartbeat::Checklist(cut(body.trim(), MAX_MEMORY_CHARS))
+            } else {
+                Heartbeat::Empty
+            }
+        }
+        None => {
+            if orb.instructions.trim().is_empty() {
+                Heartbeat::Empty
+            } else {
+                Heartbeat::Missing
+            }
+        }
+    }
+}
+
 /// The checklist in the Orb's `Heartbeat.md`, as a scheduled run's
 /// message, when the file has one.
+#[allow(dead_code)]
 pub(super) fn heartbeat(engine: &WorkspaceEngine, orb: &Orb) -> Option<String> {
-    let body = note_body(
-        engine,
-        &orb::beside(&orb.relative_path, orb::HEARTBEAT_FILE),
-    )?;
-    let body = body.trim();
-    (!body.is_empty()).then(|| cut(body, MAX_MEMORY_CHARS))
+    match heartbeat_status(engine, orb) {
+        Heartbeat::Checklist(body) => Some(body),
+        Heartbeat::Empty | Heartbeat::Missing => None,
+    }
 }
 
 /// The message a trigger's event gives the Orb: what happened and, when
@@ -2082,57 +2235,6 @@ pub(super) fn event_message(
         message.push_str(&cut(object.body.trim(), MAX_READ_CHARS));
     }
     message
-}
-
-/// Add `line` to the end of the Orb's memory file, which Noura creates
-/// beside the Orb when its link leads nowhere yet. Returns the file's
-/// path.
-fn remember(engine: &WorkspaceEngine, orb: &Orb, line: &str) -> Result<String, String> {
-    let line: String = line
-        .chars()
-        .filter(|character| !character.is_control())
-        .collect();
-    let path = match memory_path(engine, orb) {
-        Some(path) => path,
-        None if orb.memory.is_some() => {
-            let path = orb::beside(&orb.relative_path, orb::MEMORY_FILE);
-            engine
-                .create_object_checked(
-                    CreateObjectInput {
-                        object_type: "note".to_owned(),
-                        title: String::new(),
-                        body: String::new(),
-                        relative_path: Some(path.clone()),
-                        properties: BTreeMap::new(),
-                    },
-                    &orb::orb_registry(),
-                )
-                .map_err(|_| "Noura couldn't create the memory file.".to_owned())?;
-            path
-        }
-        None => return Err("This Orb has no memory file.".to_owned()),
-    };
-    for _ in 0..3 {
-        let read = engine
-            .read_raw_markdown(&path)
-            .map_err(|_| "Noura couldn't read the memory file.".to_owned())?;
-        let mut body = read.body.clone();
-        if !body.is_empty() && !body.ends_with('\n') {
-            body.push('\n');
-        }
-        body.push_str(&format!("- {line}\n"));
-        match engine.save_raw_markdown(RawSaveInput {
-            relative_path: path.clone(),
-            base_revision: read.revision.clone(),
-            base_body: read.body,
-            local_body: body,
-        }) {
-            Ok(RawSaveResult::Saved { .. } | RawSaveResult::Merged { .. }) => return Ok(path),
-            Ok(RawSaveResult::Conflict { .. }) => {}
-            Err(_) => return Err("Noura couldn't write the memory file.".to_owned()),
-        }
-    }
-    Err("The memory file kept changing, so Noura left it as it was.".to_owned())
 }
 
 /// Write `changes` to the run record `id`, last seen at `hint`. The write

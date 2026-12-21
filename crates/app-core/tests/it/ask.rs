@@ -1,4 +1,4 @@
-//! Questions (ticket 04): `noura__ask` ends its run `waiting` with
+//! Questions (ticket 04): `ask` ends its run `waiting` with
 //! `limit: question`. The question waits in Waiting for you, the
 //! Inbox's section, and your answer joins the run's chat and continues
 //! the same run, also after a restart. While it waits, a message to the
@@ -20,7 +20,7 @@ use support::{
 fn fixture() -> Fixture {
     let file = orbs::orb_file(
         MEETINGS,
-        "tools:\n- noura__*\nwrites:\n- '*'\n",
+        "tools:\n- '*'\nwrites:\n- '*'\n",
         "You book trips.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -59,7 +59,7 @@ fn asking() -> Arc<Scripted> {
             }
         }
         Reply::Call(
-            "noura__ask".to_owned(),
+            "ask".to_owned(),
             json!({ "question": "Which month?", "choices": ["May", "June"] }),
         )
     })

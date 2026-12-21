@@ -124,20 +124,22 @@ pub(crate) struct RunHooks {
 }
 
 impl Ai {
-    /// The tools a plain chat's run offers: those of the plugins on in the
-    /// workspace, Noura's note tools, and the web tools while web search
-    /// works.
+    /// The tools a plain chat's run offers: Noura's core tools (`read`,
+    /// `write`, `edit`, `ask`, plus `list`/`search` on mobile), `bash` and
+    /// `bash_poll` on desktop, and the web tools while web search works.
     pub(crate) fn plain_tools(&self) -> Result<Vec<AiToolDefinition>, ServiceError> {
         let mut tools = self.workspace_tools()?;
+        tools.push(super::super::proposals::definition());
         if self.web_ready() {
             tools.extend(orbs::web_tools());
         }
         // The default Orb runs commands (ADR 0011).
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         tools.extend(super::super::commands::definitions());
-        // And browses in its own browser.
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        tools.extend(super::super::browser::definitions());
+        let has_bash = tools.iter().any(|tool| tool.name == "bash");
+        if !has_bash && !self.mcp.allowed_ids(None).is_empty() {
+            tools.extend(super::super::mcp::definitions());
+        }
         Ok(tools)
     }
 
@@ -898,6 +900,130 @@ impl Ai {
         let _ = self.write_base_archive(id, now, changed);
     }
 
+    /// Before summarizing a long Orb thread, run one silent flush turn so
+    /// the Orb can persist unwritten durable facts into its own `Memory.md`.
+    /// Guarded by `memory_flushed` and `memory_flushing` so a flush never loops.
+    fn maybe_flush_memory(
+        &self,
+        id: &str,
+        engine: &WorkspaceEngine,
+        provider: &local_core::AiProviderConfig,
+        prompt: &[local_core::AiTransportMessage],
+        tools: &[AiToolDefinition],
+    ) {
+        let (chat, orb_job, can_write) = {
+            let mut state = lock(&self.state);
+            let Some(run) = state.runs.get_mut(id) else {
+                return;
+            };
+            if run.memory_flushed || run.memory_flushing || run.orb.is_none() {
+                return;
+            }
+            let can_write = tools
+                .iter()
+                .any(|tool| matches!(tool.name.as_str(), "edit" | "write"));
+            if !can_write {
+                return;
+            }
+            run.memory_flushed = true;
+            run.memory_flushing = true;
+            (run.chat.clone(), run.orb.clone(), can_write)
+        };
+        let _ = can_write;
+        let _clear = ClearFlushing { ai: self, id };
+        let Some(orb_job) = orb_job else {
+            return;
+        };
+        let Ok(orb) = orbs::read(engine, &orb_job.orb_id) else {
+            return;
+        };
+        let Some(memory_path) = orbs::memory_path(engine, &orb) else {
+            return;
+        };
+        if orbs::memory_elsewhere(engine, &orb).is_some() {
+            return;
+        }
+        // Only flush when the run has not ingested untrusted content.
+        if self.policy(id, engine).context.tainted {
+            return;
+        }
+        let Ok((_, messages)) = self.run_messages(id, engine) else {
+            return;
+        };
+        let flush_tools: Vec<AiToolDefinition> = tools
+            .iter()
+            .filter(|tool| matches!(tool.name.as_str(), "read" | "edit" | "write"))
+            .cloned()
+            .collect();
+        let mut flush_req = prompt.to_vec();
+        flush_req.extend(super::super::history::conversation(&messages, "", Some(id)));
+        flush_req.push(super::super::history::text(
+            "user",
+            &format!(
+                "Pre-compaction memory flush: save any unwritten durable facts or preferences to `{memory_path}` using `edit` or `write`. If nothing needs saving, answer HEARTBEAT_OK."
+            ),
+        ));
+        let offered = history::tools(&flush_tools);
+        let Ok(Some(frames)) =
+            self.open_stream(id, provider, (flush_req, None, Some(0)), Some(offered))
+        else {
+            return;
+        };
+        let mut calls = Vec::new();
+        let _ = self.take(id, &chat, frames, None, |_| {}, |call| calls.push(call));
+        for call in calls {
+            if !matches!(call.name.as_str(), "edit" | "write") {
+                continue;
+            }
+            let Ok(args) = serde_json::from_str::<Value>(&call.arguments) else {
+                continue;
+            };
+            let target = args
+                .get("path")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or_default();
+            if target != memory_path {
+                continue;
+            }
+            // Read the current revision so edit/write succeeds cleanly on own Memory.md.
+            let mut flush_messages = messages.clone();
+            if let Ok(read) = engine.read_raw_markdown(&memory_path) {
+                flush_messages.push(ChatMessage {
+                    id: "flush-read".to_owned(),
+                    relative_path: String::new(),
+                    revision: String::new(),
+                    chat_id: chat.clone(),
+                    run_id: id.to_owned(),
+                    kind: ChatMessageKind::ToolResult,
+                    status: ChatMessageStatus::Completed,
+                    content_type: "application/json".to_owned(),
+                    provider_id: None,
+                    model_id: None,
+                    tool_call_id: Some("flush-read".to_owned()),
+                    tool_name: Some("read".to_owned()),
+                    error_code: None,
+                    summarizes_through_message_id: None,
+                    epoch: None,
+                    created: String::new(),
+                    updated: String::new(),
+                    properties: std::collections::BTreeMap::new(),
+                    content: serde_json::json!({
+                        "path": memory_path,
+                        "revision": read.revision,
+                    })
+                    .to_string(),
+                });
+            }
+            let allowed = |_: &str| false;
+            let writer = super::super::files::Writer::Orb {
+                orb: &orb,
+                allowed: &allowed,
+            };
+            let _ = super::super::files::call(engine, &writer, &flush_messages, &call.name, &args);
+        }
+    }
+
     /// Ask the provider for the answer the run `id` began, summarizing the
     /// chat first when it no longer fits.
     fn answer_steps(
@@ -921,6 +1047,7 @@ impl Ai {
             if !self.too_long(&answer.chat, &request, &offered, limit) {
                 break;
             }
+            self.maybe_flush_memory(id, engine, provider, &prompt, tools);
             match self.summarize(id, engine, provider, &prompt, limit)? {
                 Ok(true) => request = self.request(id, engine, &prompt, &answer.message)?,
                 Ok(false) => break,
@@ -1285,11 +1412,8 @@ impl Ai {
                         tool: &target.tool,
                         words: target.words.as_ref(),
                     });
-                let doing = ai
-                    .browser_step(&run, &info.call.name, &info.call.arguments, false)
-                    .or_else(|| {
-                        copy::doing_with(&info.call.name, &info.call.arguments, plugin.as_ref())
-                    });
+                let doing =
+                    copy::doing_with(&info.call.name, &info.call.arguments, plugin.as_ref());
                 if let Some(words) = doing {
                     ai.set_step(&run, words);
                 }
@@ -1334,16 +1458,12 @@ impl Ai {
                     return;
                 }
                 let result = settled.content();
-                let done = ai
-                    .browser_step(&run, &info.call.name, &info.call.arguments, true)
-                    .or_else(|| {
-                        copy::done_with(
-                            &info.call.name,
-                            &info.call.arguments,
-                            Some(&result),
-                            plugin.as_ref(),
-                        )
-                    });
+                let done = copy::done_with(
+                    &info.call.name,
+                    &info.call.arguments,
+                    Some(&result),
+                    plugin.as_ref(),
+                );
                 if let Some(words) = done {
                     ai.set_step(&run, words);
                 }
@@ -1524,7 +1644,7 @@ impl Ai {
         } else {
             let name = target.tool.as_str();
             match name {
-                "web_search" => (Some("web".to_owned()), "noura__web_search".to_owned()),
+                "web_search" => (Some("web".to_owned()), "web_search".to_owned()),
                 "web_fetch" => {
                     let source = serde_json::from_str::<Value>(content)
                         .ok()
@@ -1538,21 +1658,11 @@ impl Ai {
                                     value.get("url").and_then(Value::as_str).map(str::to_owned)
                                 })
                         })
-                        .unwrap_or_else(|| "noura__web_fetch".to_owned());
+                        .unwrap_or_else(|| "web_fetch".to_owned());
                     (Some("web".to_owned()), source)
                 }
-                #[cfg(not(any(target_os = "ios", target_os = "android")))]
-                tool if crate::ai::browser::is_browser_tool(tool) => {
-                    let source = serde_json::from_str::<Value>(content)
-                        .ok()
-                        .and_then(|value| {
-                            value.get("url").and_then(Value::as_str).map(str::to_owned)
-                        })
-                        .unwrap_or_else(|| format!("noura__{tool}"));
-                    (Some("browser".to_owned()), source)
-                }
-                "run" | "run_poll" => match gates::result_label(content) {
-                    Some(label) => (Some(label), "noura__run".to_owned()),
+                "bash" | "bash_poll" => match gates::result_label(content) {
+                    Some(label) => (Some(label), "bash".to_owned()),
                     None => (None, String::new()),
                 },
                 "read" if answered => {
@@ -1582,9 +1692,9 @@ impl Ai {
                     })
                     .unwrap_or((None, String::new()))
                 }
-                "search_notes" | "list_notes" if answered => {
+                "search" | "list" if answered => {
                     let result: Value = serde_json::from_str(content).unwrap_or(Value::Null);
-                    let key = if name == "search_notes" {
+                    let key = if name == "search" {
                         "results"
                     } else {
                         "entries"
@@ -2273,9 +2383,7 @@ impl Ai {
     /// web call while web search is off says so, as a model that saw web
     /// calls earlier in the chat may still make one.
     fn missing(&self, name: &str) -> tools::Settled {
-        let web_call = tools::split(name)
-            .is_some_and(|(plugin, tool)| plugin == KERNEL_PLUGIN_ID && orbs::is_web_tool(tool));
-        if web_call && !self.web_ready() {
+        if orbs::is_web_tool(name) && !self.web_ready() {
             return tools::Settled::Failed {
                 code: crate::ai::web::WEB_SEARCH_OFF,
                 message: crate::ai::web::web_message(crate::ai::web::WEB_SEARCH_OFF, None)
@@ -2321,11 +2429,10 @@ fn target_of(
     names: &HashMap<String, String>,
 ) -> Option<Target> {
     let offered_tool = run.tools.iter().find(|tool| tool.name == call.name)?;
-    if let Some((plugin, name)) = tools::split(&offered_tool.name)
-        && plugin == KERNEL_PLUGIN_ID
-    {
+    if crate::approvals::kernel_effect(&offered_tool.name).is_some() {
+        let name = offered_tool.name.as_str();
         return Some(Target {
-            plugin: plugin.to_owned(),
+            plugin: KERNEL_PLUGIN_ID.to_owned(),
             plugin_name: "Noura".to_owned(),
             tool: name.to_owned(),
             read_only: notes::is_note_tool(name) || orbs::is_web_tool(name),
@@ -2350,15 +2457,10 @@ fn target_of(
     })
 }
 
-/// What a call to `target` may touch: Noura's note tools surely stay on
-/// this device and change nothing, and the plan and a question change
-/// only the run's own chat, so running them again is harmless.
 /// Whether a call to `target` may send something outside the workspace:
 /// a web tool, or any plugin's tool.
 fn leaves_the_workspace(target: &Target) -> bool {
-    target.plugin != KERNEL_PLUGIN_ID
-        || crate::ai::orbs::is_web_tool(&target.tool)
-        || target.tool.starts_with("browser_")
+    target.plugin != KERNEL_PLUGIN_ID || crate::ai::orbs::is_web_tool(&target.tool)
 }
 
 fn reach_of(target: Option<&Target>, arguments: &str) -> Reach {
@@ -2368,7 +2470,7 @@ fn reach_of(target: Option<&Target>, arguments: &str) -> Reach {
         Some(target)
             if target.plugin == KERNEL_PLUGIN_ID
                 && (notes::is_note_tool(&target.tool)
-                    || matches!(target.tool.as_str(), files::PLAN | files::ASK | "run_poll")) =>
+                    || matches!(target.tool.as_str(), files::ASK | "bash_poll")) =>
         {
             Reach::Reads
         }
@@ -2386,7 +2488,7 @@ fn target_is_keyed(target: &Target, arguments: &str) -> bool {
     if target.plugin != KERNEL_PLUGIN_ID {
         return matches!(target.idempotency, Some(plugin_host::ToolIdempotency::Key));
     }
-    if target.tool == "run" {
+    if target.tool == "bash" {
         return git_push_without_force(arguments);
     }
     false
@@ -2402,7 +2504,7 @@ fn target_is_consequential(target: &Target) -> bool {
             Some(plugin_host::ToolEffect::External | plugin_host::ToolEffect::Spend)
         );
     }
-    matches!(target.tool.as_str(), "write" | "edit" | "run")
+    matches!(target.tool.as_str(), "write" | "edit" | "bash")
 }
 
 /// Whether a command line runs `git push` without a force option.
@@ -2536,6 +2638,19 @@ fn shell_words(segment: &str) -> Vec<String> {
         words.push(word);
     }
     words
+}
+
+struct ClearFlushing<'a> {
+    ai: &'a Ai,
+    id: &'a str,
+}
+
+impl Drop for ClearFlushing<'_> {
+    fn drop(&mut self) {
+        if let Some(run) = lock(&self.ai.state).runs.get_mut(self.id) {
+            run.memory_flushing = false;
+        }
+    }
 }
 
 /// The machine's view of the call `info`.

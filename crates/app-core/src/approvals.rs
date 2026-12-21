@@ -193,42 +193,29 @@ pub enum Decision {
     Asks(Reason),
 }
 
-/// Noura's own tools, by their names without `noura__`, and what each
-/// declares.
+/// Noura's own core tools, by their bare names, and what each declares.
 pub const KERNEL_TOOLS: &[(&str, Effect)] = &[
-    ("search_notes", Effect::Read),
-    ("list_notes", Effect::Read),
+    ("search", Effect::Read),
+    ("list", Effect::Read),
     ("read", Effect::Read),
-    ("remember", Effect::Change),
     ("write", Effect::Change),
     ("edit", Effect::Change),
-    // The plan belongs to the run's chat, and a question only waits for
-    // you: neither changes the workspace.
-    ("plan", Effect::Read),
+    // Staging a self-extension proposal writes nothing until you approve it.
+    ("propose_change", Effect::Read),
+    // A question only waits for you and changes no workspace file.
     ("ask", Effect::Read),
     ("web_search", Effect::Read),
     ("web_fetch", Effect::Read),
     // A command changes what its stage's write-back brings back, which
     // the run's undo takes back; following one only reads.
-    ("run", Effect::Change),
-    ("run_poll", Effect::Read),
-    // The browser's tools read pages. Acting on a page asks by its site
-    // (`Touch::Site`), and opening a page by its address
-    // (`Touch::UnseenUrl`), as each call's facts say.
-    ("browser_open", Effect::Read),
-    ("browser_snapshot", Effect::Read),
-    ("browser_click", Effect::Read),
-    ("browser_type", Effect::Read),
-    ("browser_select", Effect::Read),
-    ("browser_press", Effect::Read),
-    ("browser_scroll", Effect::Read),
-    ("browser_back", Effect::Read),
-    ("browser_tabs", Effect::Read),
-    ("browser_screenshot", Effect::Read),
-    ("browser_upload", Effect::Read),
+    ("bash", Effect::Change),
+    ("bash_poll", Effect::Read),
+    // Code Mode MCP tools (offered only when a run has no `bash` and >=1 MCP server).
+    ("mcp_search", Effect::Read),
+    ("mcp_call", Effect::External),
 ];
 
-/// What Noura's own tool `tool`, named without `noura__`, declares.
+/// What Noura's own tool `tool` declares.
 pub fn kernel_effect(tool: &str) -> Option<Effect> {
     KERNEL_TOOLS
         .iter()
@@ -454,7 +441,7 @@ pub fn target(reason: &Reason) -> String {
 pub fn record_tool(reason: &Reason, tool: &str) -> String {
     match reason {
         Reason::FirstOnSite(_) => "noura__browser".to_owned(),
-        Reason::TaintedHost { .. } => "noura__run".to_owned(),
+        Reason::TaintedHost { .. } => "bash".to_owned(),
         _ => tool.to_owned(),
     }
 }
@@ -1169,6 +1156,7 @@ mod tests {
             triggers: Vec::new(),
             network: Vec::new(),
             connectors: Vec::new(),
+            env: Vec::new(),
             code: false,
             browser: false,
             full_access: false,

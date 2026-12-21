@@ -83,7 +83,7 @@ fn site(server: &Arc<LeaseServer>, keys: DeviceKeys) -> LeaseSite {
 fn fixture() -> Fixture {
     let orb = orbs::orb_file(
         MEETINGS,
-        "tools:\n- noura__*\nreads:\n- '[[Public]]'\nwrites:\n- '*'\n",
+        "tools:\n- '*'\nreads:\n- '[[Public]]'\nwrites:\n- '*'\n",
         "Follow up carefully.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -105,10 +105,7 @@ fn reading_secret() -> Arc<Scripted> {
         if orbs::has_result(request) {
             Reply::Text("All done.".to_owned())
         } else {
-            Reply::Call(
-                "noura__read".to_owned(),
-                json!({ "path": "Notes/Secret.md" }),
-            )
+            Reply::Call("read".to_owned(), json!({ "path": "Notes/Secret.md" }))
         }
     })
 }

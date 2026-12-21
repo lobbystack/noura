@@ -790,7 +790,8 @@ pub fn valid_object_type(value: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
 }
 
-fn valid_plugin_id(value: &str) -> bool {
+/// Whether `value` is a valid plugin or connector ID (`[a-z][a-z0-9-]*`, at most 64 chars).
+pub fn valid_plugin_id(value: &str) -> bool {
     let mut chars = value.chars();
     chars
         .next()

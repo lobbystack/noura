@@ -79,7 +79,7 @@ fn run_to_the_limit(app: &mut App, provider: &str) {
 #[test]
 fn a_plain_chat_stops_at_its_round_budget() {
     let fixture = Fixture::new(&[("Notes/Garden.md", b"Tomatoes.\n")]);
-    let provider = Counting::reporting(60, "noura__list_notes", json!({}), 100, 10);
+    let provider = Counting::reporting(60, "list", json!({}), 100, 10);
     let Some((mut app, id, _plugin)) = chat_app(&fixture, provider.clone()) else {
         return;
     };
@@ -117,7 +117,7 @@ fn a_plain_chat_stops_at_its_round_budget() {
 #[test]
 fn continue_grants_another_budget() {
     let fixture = Fixture::new(&[("Notes/Garden.md", b"Tomatoes.\n")]);
-    let provider = Counting::new(60, "noura__list_notes", json!({}));
+    let provider = Counting::new(60, "list", json!({}));
     let Some((mut app, id, _plugin)) = chat_app(&fixture, provider.clone()) else {
         return;
     };
@@ -160,7 +160,7 @@ fn continue_grants_another_budget() {
 #[test]
 fn a_new_message_cancels_the_waiting_run() {
     let fixture = Fixture::new(&[("Notes/Garden.md", b"Tomatoes.\n")]);
-    let provider = Counting::new(50, "noura__list_notes", json!({}));
+    let provider = Counting::new(50, "list", json!({}));
     let Some((mut app, id, _plugin)) = chat_app(&fixture, provider) else {
         return;
     };
@@ -191,7 +191,7 @@ fn a_new_message_cancels_the_waiting_run() {
 #[test]
 fn an_orb_run_continues_after_a_quit() {
     let fixture = {
-        let files = orbs::meetings(&["noura__read"], &[], "2026-11-01T10:00:00Z");
+        let files = orbs::meetings(&["read"], &[], "2026-11-01T10:00:00Z");
         let files: Vec<(&str, &[u8])> = files
             .iter()
             .map(|(path, bytes)| (path.as_str(), bytes.as_slice()))
@@ -207,7 +207,7 @@ fn an_orb_run_continues_after_a_quit() {
         }
         app
     };
-    let reads = |asks| Counting::new(asks, "noura__read", json!({ "link": "Memory" }));
+    let reads = |asks| Counting::new(asks, "read", json!({ "link": "Memory" }));
     {
         let mut app = app_with(reads(55));
         app.send_to_orb(MEETINGS, "Read your memory over and over.")

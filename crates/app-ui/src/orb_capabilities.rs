@@ -3,7 +3,7 @@
 //! The AI plugin places it and Noura draws it and answers it, so no
 //! plugin can flip these switches. A change here signs a new grant in the
 //! same step, with no screen of its own. The default Orb shows Ask before
-//! changes alone.
+//! changes and Full access.
 
 use app_core::{App, CapabilityChoice, OrbCapabilities};
 use egui::{Layout, RichText, Sense, Stroke, Ui, UiBuilder, accesskit::Role, vec2};
@@ -57,12 +57,10 @@ pub(crate) fn controls(ui: &mut Ui, app: &mut App, orb: &str) {
             if switch_line(ui, ASK_BEFORE_CHANGES, None, &mut ask) {
                 choice = Some(CapabilityChoice::AskBeforeChanges(ask));
             }
-            if !shown.default {
-                divider(ui);
-                let mut full = shown.full_access;
-                if switch_line(ui, FULL_ACCESS, Some(FULL_ACCESS_LINE), &mut full) {
-                    choice = Some(CapabilityChoice::FullAccess(full));
-                }
+            divider(ui);
+            let mut full = shown.full_access;
+            if switch_line(ui, FULL_ACCESS, Some(FULL_ACCESS_LINE), &mut full) {
+                choice = Some(CapabilityChoice::FullAccess(full));
             }
             choice
         })

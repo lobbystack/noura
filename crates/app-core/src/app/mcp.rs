@@ -118,4 +118,42 @@ impl App {
         self.listeners.emit(Change::Settings);
         true
     }
+
+    /// Device-local Code Mode MCP server definitions (no secret values).
+    pub fn mcp_servers(&self) -> Vec<crate::McpServerConfig> {
+        self.session.ai.mcp_servers()
+    }
+
+    /// Save or update a device-local MCP server definition.
+    pub fn save_mcp_server(&self, config: crate::McpServerConfig) -> Result<(), crate::AppError> {
+        self.session.ai.save_mcp_server(config)
+    }
+
+    /// Remove a device-local MCP server and its keychain secrets.
+    pub fn remove_mcp_server(&self, id: &str) -> Result<(), crate::AppError> {
+        self.session.ai.remove_mcp_server(id)
+    }
+
+    /// Store a secret value for an MCP server's declared key in the OS keychain.
+    pub fn set_mcp_secret(
+        &self,
+        server_id: &str,
+        key: &str,
+        value: &str,
+    ) -> Result<(), crate::AppError> {
+        self.session.ai.set_mcp_secret(server_id, key, value)
+    }
+
+    /// Delete a secret value for an MCP server key from the OS keychain.
+    pub fn delete_mcp_secret(&self, server_id: &str, key: &str) -> Result<(), crate::AppError> {
+        self.session.ai.delete_mcp_secret(server_id, key)
+    }
+
+    /// Which declared secret keys of `server_id` have values in the keychain.
+    pub fn mcp_secrets_configured(
+        &self,
+        server_id: &str,
+    ) -> Result<Vec<(String, bool)>, crate::AppError> {
+        self.session.ai.mcp_secrets_configured(server_id)
+    }
 }

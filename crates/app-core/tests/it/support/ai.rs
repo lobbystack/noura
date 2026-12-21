@@ -26,61 +26,39 @@ pub const PAGE: &str = "plugin:chat:chat";
 /// The Orbs plugin's page.
 pub const ORBS_PAGE: &str = "plugin:orbs:orbs";
 
-/// Noura's note tools, then its write, edit, plan and ask tools, which
-/// every chat offers after the plugins' tools.
-pub const NOTE_TOOLS: [&str; 7] = [
-    "noura__search_notes",
-    "noura__list_notes",
-    "noura__read",
-    "noura__write",
-    "noura__edit",
-    "noura__plan",
-    "noura__ask",
-];
+/// Noura's core tools offered by default on desktop (`read`, `write`, `edit`,
+/// `ask`), plus `list` and `search` on mobile where there is no `bash`.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub const NOTE_TOOLS: [&str; 4] = ["read", "write", "edit", "ask"];
 
-/// Noura's web tools, which a plain chat offers last while web search is
-/// on.
-pub const WEB_TOOLS: [&str; 2] = ["noura__web_search", "noura__web_fetch"];
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub const NOTE_TOOLS: [&str; 6] = ["read", "search", "list", "write", "edit", "ask"];
 
-/// Noura's command tools, which a plain chat offers last.
-pub const COMMAND_TOOLS: [&str; 2] = ["noura__run", "noura__run_poll"];
+/// Noura's web tools, which a plain chat offers while web search is on.
+pub const WEB_TOOLS: [&str; 2] = ["web_search", "web_fetch"];
 
-/// The browser tools, which a plain chat offers after the command tools.
-pub const BROWSER_TOOLS: [&str; 11] = [
-    "noura__browser_open",
-    "noura__browser_snapshot",
-    "noura__browser_click",
-    "noura__browser_type",
-    "noura__browser_select",
-    "noura__browser_press",
-    "noura__browser_scroll",
-    "noura__browser_back",
-    "noura__browser_tabs",
-    "noura__browser_screenshot",
-    "noura__browser_upload",
-];
+/// Noura's command tools, which a plain chat offers on desktop.
+pub const COMMAND_TOOLS: [&str; 2] = ["bash", "bash_poll"];
 
-/// Noura's own tools, the command tools and the browser tools, as a
-/// plain chat offers them while web search is off.
+/// Noura's core tools, `propose_change`, and command tools, as a plain chat
+/// offers them while web search is off.
 pub fn chat_tools_offline() -> Vec<String> {
     NOTE_TOOLS
         .iter()
+        .chain(["propose_change"].iter())
         .chain(COMMAND_TOOLS.iter())
-        .chain(BROWSER_TOOLS.iter())
         .map(|tool| (*tool).to_owned())
         .collect()
 }
 
-/// `plugin_tools`, then Noura's own tools, the web tools, the command
-/// tools and the browser tools, as a plain chat offers them while web
-/// search is on, as it is until you turn it off.
-pub fn chat_tools(plugin_tools: &[&str]) -> Vec<String> {
-    plugin_tools
+/// Noura's core tools, `propose_change`, the web tools, and the command tools,
+/// as a plain chat offers them while web search is on. Plugin tools are not injected.
+pub fn chat_tools(_plugin_tools: &[&str]) -> Vec<String> {
+    NOTE_TOOLS
         .iter()
-        .chain(NOTE_TOOLS.iter())
+        .chain(["propose_change"].iter())
         .chain(WEB_TOOLS.iter())
         .chain(COMMAND_TOOLS.iter())
-        .chain(BROWSER_TOOLS.iter())
         .map(|tool| (*tool).to_owned())
         .collect()
 }

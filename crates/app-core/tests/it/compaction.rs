@@ -34,14 +34,14 @@ fn page() -> Vec<u8> {
 /// provider's window set to [`WINDOW`], after it read the page 30 times
 /// in one turn and answered.
 fn long_turn() -> (Fixture, App, Arc<Counting>) {
-    let mut files = orbs::meetings(&["noura__read"], &[], "2026-11-01T10:00:00Z");
+    let mut files = orbs::meetings(&["read"], &[], "2026-11-01T10:00:00Z");
     files.push(("Notes/Page.md".to_owned(), page()));
     let files: Vec<(&str, &[u8])> = files
         .iter()
         .map(|(path, bytes)| (path.as_str(), bytes.as_slice()))
         .collect();
     let fixture = Fixture::new(&files);
-    let provider = Counting::new(30, "noura__read", json!({ "link": "Page" }));
+    let provider = Counting::new(30, "read", json!({ "link": "Page" }));
     let mut app = fixture.app_with(FakeSystem::new());
     app.set_ai_client(provider.clone());
     let mut local = ai::provider("Local", "ollama", "llama3", None);

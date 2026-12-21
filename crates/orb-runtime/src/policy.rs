@@ -60,6 +60,7 @@ pub struct Policy {
     proxy: Option<SocketAddr>,
     limits: Limits,
     stage: Option<StageGrant>,
+    docs_dir: Option<PathBuf>,
 }
 
 impl Policy {
@@ -74,7 +75,22 @@ impl Policy {
             proxy: None,
             limits: Limits::default(),
             stage: None,
+            docs_dir: None,
         }
+    }
+
+    /// Mounts the read-only bundled documentation folder as `$NOURA_DOCS`.
+    pub fn with_docs_dir(mut self, folder: impl Into<PathBuf>) -> Self {
+        let folder = folder.into();
+        if !self.read_and_run.contains(&folder) {
+            self.read_and_run.push(folder.clone());
+        }
+        self.docs_dir = Some(folder);
+        self
+    }
+
+    pub fn docs_dir(&self) -> Option<&Path> {
+        self.docs_dir.as_deref()
     }
 
     /// Lets commands read the run's staged workspace and write the paths
@@ -190,6 +206,9 @@ impl Policy {
         set("NOURA_SCRATCH", text(folders.scratch()));
         if let Some(stage) = &self.stage {
             set("NOURA_WORKSPACE", text(&stage.root));
+        }
+        if let Some(docs_dir) = &self.docs_dir {
+            set("NOURA_DOCS", text(docs_dir));
         }
         if cfg!(windows) {
             set("PSModulePath", self.powershell_modules());

@@ -456,14 +456,14 @@ mod tests {
     #[test]
     fn call_lines_read_as_before() {
         let log = RunLog::parse(&format!(
-            "- `noura__read` · completed\n- `tasks__create` · started · key {KEY}\n\n"
+            "- `read` · completed\n- `tasks__create` · started · key {KEY}\n\n"
         ));
         assert!(!log.is_malformed());
         assert_eq!(log.calls(), 2);
         assert_eq!(log.call(KEY).unwrap().ended, STARTED);
         assert_eq!(
             log.serialize(),
-            format!("- `noura__read` · completed\n- `tasks__create` · started · key {KEY}\n")
+            format!("- `read` · completed\n- `tasks__create` · started · key {KEY}\n")
         );
     }
 

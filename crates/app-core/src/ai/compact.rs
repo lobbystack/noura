@@ -230,7 +230,7 @@ mod tests {
             provider_id: None,
             model_id: None,
             tool_call_id: tool.then(|| format!("call_{}", &id[1..])),
-            tool_name: tool.then(|| "noura__read".to_owned()),
+            tool_name: tool.then(|| "read".to_owned()),
             error_code: None,
             summarizes_through_message_id: None,
             epoch: None,

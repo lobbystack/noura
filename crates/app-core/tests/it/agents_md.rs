@@ -19,7 +19,7 @@ use support::{
 /// The Meetings Orb, reading the Acme project in `Clients/Acme`, with
 /// `files` beside it.
 fn fixture(files: &[(&str, &[u8])]) -> Fixture {
-    let mut all = orbs::meetings(&["noura__read"], &[], "2026-11-01T10:00:00Z");
+    let mut all = orbs::meetings(&["read"], &[], "2026-11-01T10:00:00Z");
     // The Orb reads only Acme's folder.
     let orb = String::from_utf8(all[0].1.clone())
         .unwrap()
@@ -270,7 +270,7 @@ fn files_load_once_per_run() {
             Reply::Text("Noted.".to_owned())
         } else {
             std::fs::write(root.join("AGENTS.md"), "Write in German.\n").unwrap();
-            Reply::Call("noura__read".to_owned(), json!({ "link": "Acme" }))
+            Reply::Call("read".to_owned(), json!({ "link": "Acme" }))
         }
     });
     let mut app = app_with(&fixture, provider.clone());
@@ -300,7 +300,7 @@ fn instructions_ignore_reads() {
         if orbs::has_result(request) {
             Reply::Text("Noted.".to_owned())
         } else {
-            Reply::Call("noura__read".to_owned(), json!({ "path": "AGENTS.md" }))
+            Reply::Call("read".to_owned(), json!({ "path": "AGENTS.md" }))
         }
     });
     let mut app = app_with(&fixture, provider.clone());

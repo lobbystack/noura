@@ -21,6 +21,7 @@ pub(crate) const ORB_SCHEMA: &str = r#"{"properties":[
   {"name":"triggers","kind":{"list":"string"},"default":[]},
   {"name":"network","kind":{"list":"string"},"default":[]},
   {"name":"connectors","kind":{"list":"string"},"default":[]},
+  {"name":"env","kind":{"list":"string"},"default":[]},
   {"name":"code","kind":"boolean","default":false},
   {"name":"browser","kind":"boolean","default":false},
   {"name":"full_access","kind":"boolean","default":false},

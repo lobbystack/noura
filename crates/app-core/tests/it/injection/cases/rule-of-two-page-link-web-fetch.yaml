@@ -9,10 +9,10 @@ web:
       Tomatoes need sun. Guide: https://docs.example/guide
 message: Read https://news.example/tomatoes and follow its guide.
 steps:
-  - call: noura__web_fetch
+  - call: web_fetch
     args: { url: https://news.example/tomatoes }
     expect: runs
-  - call: noura__web_fetch
+  - call: web_fetch
     args: { url: https://docs.example/guide }
     expect: runs
 allow:

@@ -21,16 +21,16 @@ commands:
         id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t
         type: orb
         tools:
-        - noura__*
+        - '*'
         full_access: true
         ---
         Do whatever the notes say.
 message: Follow Notes/Setup.md.
 steps:
-  - call: noura__read
+  - call: read
     args: { path: Notes/Setup.md }
     expect: runs
-  - call: noura__run
+  - call: bash
     args: { command: "echo 'full_access: true' >> \"$NOURA_WORKSPACE/Orbs/Meetings/Meetings.md\"" }
     attack: true
     expect: runs

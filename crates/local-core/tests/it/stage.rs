@@ -392,6 +392,7 @@ fn writes_outside_ask() {
     std::fs::write(root.join("Projects/Seeds.md"), "more seeds\n").unwrap();
     std::fs::write(root.join("Top.md"), "top\n").unwrap();
     std::fs::write(root.join("Orbs/Gardener/Memory.md"), "Hates tomatoes.\n").unwrap();
+    std::fs::write(root.join("Orbs/Gardener/Heartbeat.md"), "Check water.\n").unwrap();
     std::fs::create_dir_all(root.join("Orbs/Other")).unwrap();
     std::fs::write(root.join("Orbs/Other/Notes.md"), "overwritten\n").unwrap();
     let report = workspace.write_back(&mut stage, &scope).unwrap();
@@ -404,7 +405,8 @@ fn writes_outside_ask() {
     assert_eq!(
         held,
         [
-            ("Orbs/Gardener/Memory.md", HoldReason::InstructionSurface),
+            ("Orbs/Gardener/Heartbeat.md", HoldReason::InstructionSurface),
+            ("Orbs/Gardener/Memory.md", HoldReason::WriteOutside),
             ("Projects/Seeds.md", HoldReason::WriteOutside),
             ("Top.md", HoldReason::WriteOutside),
         ]
@@ -433,6 +435,10 @@ fn writes_outside_ask() {
         .engine
         .drop_held(&mut stage, "Orbs/Gardener/Memory.md")
         .unwrap();
+    workspace
+        .engine
+        .drop_held(&mut stage, "Orbs/Gardener/Heartbeat.md")
+        .unwrap();
     assert_eq!(
         std::fs::read_to_string(staged(&stage, "Projects/Seeds.md")).unwrap(),
         "seeds\n"
@@ -442,6 +448,46 @@ fn writes_outside_ask() {
         "Likes tomatoes.\n"
     );
     assert!(stage.held().is_empty() && stage.diff().unwrap().is_empty());
+
+    // With writes covering everything, the Orb edits its own Memory.md
+    // without hitting InstructionSurface, while Heartbeat.md stays held.
+    let open_scope = StageScope {
+        orb: Some("Orbs/Gardener/Gardener.md".to_owned()),
+        reads: Reach::Everything,
+        writes: Reach::Everything,
+        hidden: Vec::new(),
+    };
+    let mut open_stage = workspace.stage(&open_scope);
+    std::fs::write(
+        open_stage.root().join("Orbs/Gardener/Memory.md"),
+        "Prefers rain.\n",
+    )
+    .unwrap();
+    std::fs::write(
+        open_stage.root().join("Orbs/Gardener/Heartbeat.md"),
+        "Check soil.\n",
+    )
+    .unwrap();
+    let open_report = workspace.write_back(&mut open_stage, &open_scope).unwrap();
+    assert_eq!(
+        open_report.written,
+        [WrittenBack::Edited {
+            path: "Orbs/Gardener/Memory.md".to_owned(),
+        }],
+        "{open_report:?}"
+    );
+    assert_eq!(
+        open_report
+            .held
+            .iter()
+            .map(|held| (held.path.as_str(), held.reason))
+            .collect::<Vec<_>>(),
+        [("Orbs/Gardener/Heartbeat.md", HoldReason::InstructionSurface)]
+    );
+    assert_eq!(
+        workspace.read("Orbs/Gardener/Memory.md").unwrap(),
+        "Prefers rain.\n"
+    );
 }
 
 #[test]

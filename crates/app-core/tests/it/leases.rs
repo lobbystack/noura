@@ -95,7 +95,7 @@ fn site(server: &Arc<LeaseServer>, keys: DeviceKeys) -> LeaseSite {
 fn fixture() -> Fixture {
     let file = orbs::orb_file(
         MEETINGS,
-        "tools:\n- noura__*\nwrites:\n- '*'\n",
+        "tools:\n- '*'\nwrites:\n- '*'\n",
         "You plan the garden.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -121,10 +121,7 @@ fn searching() -> Arc<Scripted> {
         if orbs::has_result(request) {
             Reply::Text("Done.".to_owned())
         } else {
-            Reply::Call(
-                "noura__web_search".to_owned(),
-                json!({ "query": "tomato care" }),
-            )
+            Reply::Call("web_search".to_owned(), json!({ "query": "tomato care" }))
         }
     })
 }
@@ -170,7 +167,7 @@ fn a_run_that_waits_for_you_releases_its_lease() {
             Reply::Text("Booked.".to_owned())
         } else {
             Reply::Call(
-                "noura__ask".to_owned(),
+                "ask".to_owned(),
                 json!({ "question": "Which bed?", "choices": ["North", "South"] }),
             )
         }
@@ -280,7 +277,7 @@ fn stale_holders_hold_outside_effects() {
     let gate = {
         let (server, system, reached) = (server.clone(), system.clone(), reached.clone());
         Arc::new(move |tool: &str| {
-            if tool == "noura__web_search" {
+            if tool == "web_search" {
                 server.cut_off.store(true, Ordering::SeqCst);
                 system.set_clock("2026-11-16T14:00:50Z", "America/Toronto");
                 reached.store(true, Ordering::SeqCst);
@@ -334,7 +331,7 @@ fn forks_pause_the_run() {
     let gate = {
         let (server, system) = (server.clone(), system.clone());
         Arc::new(move |tool: &str| {
-            if tool != "noura__web_search" {
+            if tool != "web_search" {
                 return;
             }
             let ours = server.accepted.lock().unwrap()[0].clone();
@@ -450,7 +447,7 @@ fn a_run_started_offline_takes_its_lease_on_reconnect() {
     let gate = {
         let server = server.clone();
         Arc::new(move |tool: &str| {
-            if tool == "noura__web_search" {
+            if tool == "web_search" {
                 server.cut_off.store(false, Ordering::SeqCst);
                 wait_for("the lease is taken", || !server.accepted().is_empty());
             }
@@ -486,7 +483,7 @@ fn a_handed_over_run_stops_here() {
     let gate = {
         let (searching, handed) = (searching.clone(), handed.clone());
         Arc::new(move |tool: &str| {
-            if tool == "noura__web_search" {
+            if tool == "web_search" {
                 searching.store(true, Ordering::SeqCst);
                 wait_for("the hand-over", || handed.load(Ordering::SeqCst));
             }
@@ -530,7 +527,7 @@ fn a_clock_that_goes_back_renews_at_once() {
     let gate = {
         let system = system.clone();
         Arc::new(move |tool: &str| {
-            if tool == "noura__web_search" {
+            if tool == "web_search" {
                 system.set_clock("2026-11-16T13:00:00Z", "America/Toronto");
             }
         })
@@ -571,7 +568,7 @@ fn a_forged_lease_record_counts_for_nothing() {
     let gate = {
         let (server, system, reached) = (server.clone(), system.clone(), reached.clone());
         Arc::new(move |tool: &str| {
-            if tool != "noura__web_search" {
+            if tool != "web_search" {
                 return;
             }
             let ours = server.accepted.lock().unwrap()[0].clone();

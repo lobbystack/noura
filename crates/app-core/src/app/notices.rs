@@ -135,6 +135,9 @@ impl App {
                 }
                 self.open_ai_run(&item.orb.id, item.run.as_ref(), false);
             }
+            WaitingKind::Proposal { .. } => {
+                self.open_page(page, OpenAs::Kept);
+            }
         }
     }
 

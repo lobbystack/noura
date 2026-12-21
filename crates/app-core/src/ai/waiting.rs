@@ -89,6 +89,10 @@ pub enum WaitingKind {
     /// The Orb's browser waits for you to sign in or pay on `host` in the
     /// live view. `pays` is true for a payment field.
     BrowserWait { host: String, pays: bool },
+    /// A staged self-extension proposal waiting for Approve & reload or Discard.
+    Proposal {
+        proposal: Box<super::proposals::SelfExtensionProposal>,
+    },
 }
 
 impl WaitingItem {
@@ -110,6 +114,7 @@ impl WaitingItem {
                     format!("Sign in to {host}")
                 }
             }
+            WaitingKind::Proposal { proposal } => format!("Change {}", proposal.path),
         }
     }
 
@@ -131,7 +136,7 @@ impl WaitingItem {
             }
             WaitingKind::Review { reason } => reason.clone(),
             WaitingKind::Limit { line, .. } => line.clone(),
-            WaitingKind::BrowserWait { .. } => {
+            WaitingKind::BrowserWait { .. } | WaitingKind::Proposal { .. } => {
                 let mut parts = vec![self.orb.name.clone()];
                 if let Some(run) = &self.run
                     && !run.title.trim().is_empty()
@@ -231,6 +236,17 @@ impl Ai {
                     },
                 });
             }
+        }
+        for proposal in self.proposals() {
+            items.push(WaitingItem {
+                id: format!("proposal:{}", proposal.id),
+                orb: OrbBadge::new(orb::DEFAULT_ORB_ID, orbs::DEFAULT_ORB_TITLE, None, None),
+                run: None,
+                since: proposal.since,
+                kind: WaitingKind::Proposal {
+                    proposal: Box::new(proposal),
+                },
+            });
         }
         for waiting in self.waiting_runs() {
             let name = orbs_listed

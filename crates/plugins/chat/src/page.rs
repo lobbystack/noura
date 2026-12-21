@@ -23,7 +23,7 @@ const CONTINUE: &str = "continue";
 const RUN_LIMIT: &str = "run_limit_";
 const SUMMARY_PREFIX: &str = "Another language model started to solve this problem";
 const CHOICE: &str = "choice:";
-const ASK_TOOL: &str = "noura__ask";
+const ASK_TOOL: &str = "ask";
 const PLAN_TOOL: &str = "noura__plan";
 const INSTRUCTIONS_TOOL: &str = "noura__instructions";
 

@@ -81,7 +81,7 @@ impl Ai {
                 default: true,
                 runs_on: Vec::new(),
                 ask_before_changes: self.asks_before_changes(),
-                full_access: false,
+                full_access: self.default_orb_full_access(),
             });
         }
         let engine = self.orb_engine()?;
@@ -132,7 +132,10 @@ impl Ai {
                 CapabilityChoice::AskBeforeChanges(on) => self
                     .set_asks_before_changes(*on)
                     .map_err(|error| ServiceError::Failed(error.message)),
-                _ => Err(ServiceError::Failed(
+                CapabilityChoice::FullAccess(on) => self
+                    .set_default_orb_full_access(*on)
+                    .map_err(|error| ServiceError::Failed(error.message)),
+                CapabilityChoice::RunsOn(_) => Err(ServiceError::Failed(
                     "The default Orb doesn't take that.".to_owned(),
                 )),
             };

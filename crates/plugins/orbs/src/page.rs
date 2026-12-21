@@ -34,7 +34,7 @@ const CONTINUE: &str = "continue";
 const RUN_LIMIT: &str = "run_limit_";
 const SUMMARY_PREFIX: &str = "Another language model started to solve this problem";
 const CHOICE: &str = "choice:";
-const ASK_TOOL: &str = "noura__ask";
+const ASK_TOOL: &str = "ask";
 const PLAN_TOOL: &str = "noura__plan";
 const INSTRUCTIONS_TOOL: &str = "noura__instructions";
 
@@ -427,6 +427,7 @@ fn draw_messages(
         {
             if let Some(run) = orb_runs.iter().find(|run| run.id == changed.id)
                 && run.status != OrbRunStatus::Running
+                && !run.quiet
             {
                 draw_run_card(view, talk, run);
             }

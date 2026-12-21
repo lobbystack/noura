@@ -201,7 +201,7 @@ fn a_scripted_search_gets_titles_addresses_and_snippets_and_the_chat_records_eac
     assert_eq!(chat.provider.requests()[0].tools, ai::chat_tools(&[]));
 
     chat.provider.say(0, "Let me look.");
-    chat.call(0, "call_1", "noura__web_search", search("tomato care"));
+    chat.call(0, "call_1", "web_search", search("tomato care"));
     assert_eq!(chat.web.calls(), [WebCall::Search("tomato care".into())]);
     assert_eq!(
         chat.result(1, "call_1"),
@@ -229,7 +229,7 @@ fn a_scripted_search_gets_titles_addresses_and_snippets_and_the_chat_records_eac
     chat.call(
         1,
         "call_2",
-        "noura__web_fetch",
+        "web_fetch",
         json!({ "url": "https://garden.example.com/tomatoes" }),
     );
     assert_eq!(
@@ -256,10 +256,7 @@ fn a_scripted_search_gets_titles_addresses_and_snippets_and_the_chat_records_eac
         .filter(|text| text.contains("kind: tool-call"))
         .collect();
     assert_eq!(calls.len(), 2, "{files:?}");
-    for (call, tool) in [
-        ("call_1", "noura__web_search"),
-        ("call_2", "noura__web_fetch"),
-    ] {
+    for (call, tool) in [("call_1", "web_search"), ("call_2", "web_fetch")] {
         let message = calls
             .iter()
             .find(|text| text.contains(&format!("tool_call_id: {call}")))
@@ -275,7 +272,7 @@ fn a_scripted_search_gets_titles_addresses_and_snippets_and_the_chat_records_eac
     assert!(
         results
             .iter()
-            .any(|text| text.contains("tool_name: noura__web_search")
+            .any(|text| text.contains("tool_name: web_search")
                 && text.contains("https://garden.example.com/tomatoes")
                 && text.contains("https://www.notes.example.com/prune")
                 && text.contains("Pinch the suckers.")),
@@ -328,7 +325,7 @@ fn an_answer_shows_only_the_sources_it_links() {
     };
     chat.send("Find a tomato guide");
     chat.requests(1);
-    chat.call(0, "call_1", "noura__web_search", search("tomato care"));
+    chat.call(0, "call_1", "web_search", search("tomato care"));
     chat.answer(
         1,
         "Water them weekly ([guide](https://garden.example.com/tomatoes)).",
@@ -379,7 +376,7 @@ fn a_search_goes_to_the_chats_own_provider_when_it_searches_itself() {
         };
         chat.send("Find a tomato guide");
         chat.requests(1);
-        chat.call(0, "call_1", "noura__web_search", search("tomato care"));
+        chat.call(0, "call_1", "web_search", search("tomato care"));
         assert!(chat.result(1, "call_1")["results"].is_array(), "{kind}");
         chat.answer(1, "Water them weekly.");
 
@@ -409,7 +406,7 @@ fn a_catalog_provider_searches_by_its_kind_and_address() {
             .unwrap();
         chat.send("Find a tomato guide");
         chat.requests(1);
-        chat.call(0, "call_1", "noura__web_search", search("tomato care"));
+        chat.call(0, "call_1", "web_search", search("tomato care"));
         assert!(chat.result(1, "call_1")["results"].is_array(), "{catalog}");
         chat.answer(1, "Water them weekly.");
 
@@ -433,8 +430,8 @@ fn one_answer_mixes_web_and_workspace_tools_and_only_the_change_asks() {
         for name in [
             "tasks__create",
             "tasks__complete",
-            "noura__web_search",
-            "noura__web_fetch",
+            "web_search",
+            "web_fetch",
         ] {
             assert!(tools.iter().any(|tool| tool == name), "{name}: {tools:?}");
         }
@@ -443,7 +440,7 @@ fn one_answer_mixes_web_and_workspace_tools_and_only_the_change_asks() {
     chat.requests(1);
     offered(&chat, 0);
 
-    chat.call(0, "call_1", "noura__web_search", search("tomato care"));
+    chat.call(0, "call_1", "web_search", search("tomato care"));
     assert_eq!(chat.web.calls(), [WebCall::Search("tomato care".into())]);
     assert!(chat.result(1, "call_1")["results"].is_array());
     assert!(chat.app.ai_tool_prompt().is_none());
@@ -459,7 +456,7 @@ fn one_answer_mixes_web_and_workspace_tools_and_only_the_change_asks() {
             },
             AiToolCall {
                 call_id: "call_3".into(),
-                name: "noura__web_search".into(),
+                name: "web_search".into(),
                 arguments: search("tomato pruning"),
             },
         ],
@@ -490,17 +487,12 @@ fn a_model_that_gives_each_turns_calls_the_same_ids_gets_each_answered() {
     chat.send("Find a tomato guide");
     chat.requests(1);
 
-    chat.call(
-        0,
-        "call#web_search#0",
-        "noura__web_search",
-        search("tomato care"),
-    );
+    chat.call(0, "call#web_search#0", "web_search", search("tomato care"));
     assert!(chat.result(1, "call#web_search#0")["results"].is_array());
     chat.call(
         1,
         "call#web_search#0",
-        "noura__web_search",
+        "web_search",
         search("tomato pruning"),
     );
     assert_eq!(
@@ -600,7 +592,7 @@ fn a_plugin_never_reaches_the_web_itself() {
         &format!("ai:send:{id}:{provider}:Find tomatoes"),
     );
     chat.requests(1);
-    chat.call(0, "call_1", "noura__web_search", search("tomato care"));
+    chat.call(0, "call_1", "web_search", search("tomato care"));
     assert!(chat.result(1, "call_1")["results"].is_array());
     assert_eq!(chat.web.calls(), [WebCall::Search("tomato care".into())]);
 
@@ -637,12 +629,12 @@ fn while_web_search_is_off_web_calls_fail_closed_and_reach_no_web_provider() {
         "code": "web_search_off",
         "message": "Web search is off. Turn it on in Settings > Plugins > AI.",
     });
-    chat.call(0, "call_1", "noura__web_search", search("tomato care"));
+    chat.call(0, "call_1", "web_search", search("tomato care"));
     assert_eq!(chat.result(1, "call_1")["error"], off);
     chat.call(
         1,
         "call_2",
-        "noura__web_fetch",
+        "web_fetch",
         json!({ "url": "https://garden.example.com/" }),
     );
     assert_eq!(chat.result(2, "call_2")["error"], off);
@@ -695,13 +687,13 @@ fn turning_web_search_off_fails_the_next_web_call_and_the_chat_goes_on() {
     };
     chat.send("Find a tomato guide");
     chat.requests(1);
-    chat.call(0, "call_1", "noura__web_search", search("tomato care"));
+    chat.call(0, "call_1", "web_search", search("tomato care"));
     assert!(chat.result(1, "call_1")["results"].is_array());
 
     chat.app.set_web_search(false).unwrap();
     support::settle(&mut chat.app);
     assert!(!chat.app.web_search().enabled);
-    chat.call(1, "call_2", "noura__web_search", search("more tomatoes"));
+    chat.call(1, "call_2", "web_search", search("more tomatoes"));
 
     assert_eq!(chat.result(2, "call_2")["error"]["code"], "web_search_off");
     assert_eq!(chat.provider.requests()[2].tools, ai::chat_tools_offline());
@@ -771,7 +763,7 @@ fn the_providers_key_goes_only_to_its_own_search() {
 
     chat.send("Find a tomato guide");
     chat.requests(1);
-    chat.call(0, "call_1", "noura__web_search", search("tomato care"));
+    chat.call(0, "call_1", "web_search", search("tomato care"));
     chat.answer(1, "Water them weekly.");
 
     assert_eq!(
@@ -794,7 +786,7 @@ fn search_failures_reach_the_chat_as_public_errors_without_what_the_service_answ
     chat.send("Find a tomato guide");
     chat.requests(1);
 
-    chat.call(0, "call_1", "noura__web_search", search("broken"));
+    chat.call(0, "call_1", "web_search", search("broken"));
     assert_eq!(
         chat.result(1, "call_1"),
         json!({ "error": {
@@ -802,7 +794,7 @@ fn search_failures_reach_the_chat_as_public_errors_without_what_the_service_answ
             "message": "The search didn't work. Try again."
         }, "untrusted": "web" })
     );
-    chat.call(1, "call_2", "noura__web_search", search("rate limited"));
+    chat.call(1, "call_2", "web_search", search("rate limited"));
     assert_eq!(
         chat.result(2, "call_2"),
         json!({ "error": {
@@ -928,7 +920,7 @@ fn the_live_web_client_answers_a_chat_through_the_request_boundary() {
 
     chat.send("Find a tomato guide");
     chat.requests(1);
-    chat.call(0, "call_1", "noura__web_search", search("tomato care"));
+    chat.call(0, "call_1", "web_search", search("tomato care"));
 
     // Exa is busy, so Parallel answers, and the model reads its answer
     // without the result that isn't HTTPS.
@@ -958,7 +950,7 @@ fn the_live_web_client_answers_a_chat_through_the_request_boundary() {
     chat.call(
         1,
         "call_2",
-        "noura__web_fetch",
+        "web_fetch",
         json!({ "url": "https://garden.example.com/tomatoes" }),
     );
     let page = chat.result(2, "call_2");

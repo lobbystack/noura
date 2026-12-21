@@ -146,7 +146,7 @@ const SECRET: &str = "Notes/Secret.md";
 fn fixture() -> Fixture {
     let file = orbs::orb_file(
         MEETINGS,
-        "tools:\n- noura__*\nreads:\n- '[[Garden]]'\n",
+        "tools:\n- '*'\nreads:\n- '[[Garden]]'\n",
         "You keep notes.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -180,10 +180,7 @@ fn launch(fixture: &Fixture) -> (App, Arc<FakeSystem>) {
         {
             Reply::Text("Read it. The code is safe.".to_owned())
         } else {
-            Reply::Call(
-                "noura__read".to_owned(),
-                serde_json::json!({ "path": SECRET }),
-            )
+            Reply::Call("read".to_owned(), serde_json::json!({ "path": SECRET }))
         }
     }));
     if app.ai_providers().is_empty() {

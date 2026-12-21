@@ -96,11 +96,13 @@ pub use ai::commands::{
     CommandHost, MAX_OUTPUT as COMMAND_OUTPUT_LIMIT, MakeSandbox,
     YIELD_AFTER as COMMAND_YIELD_AFTER,
 };
+pub use ai::mcp::{McpServerConfig, McpToolSummary, McpTransport};
 pub use ai::notices::{FinishedRun, NoticeTarget, OrbNotice, finished_notice, waiting_notice};
 pub use ai::orbs::panel::{
     ANYWHERE as RUNS_ANYWHERE, CapabilityChoice, OrbCapabilities, RunsOnPlace,
 };
 pub use ai::prompt::{RULES as AI_PROMPT_RULES, Rule as AiPromptRule};
+pub use ai::proposals::SelfExtensionProposal;
 #[cfg(feature = "test-hooks")]
 pub use ai::run::machine::RunState;
 pub use ai::skills::SkillRow;
@@ -108,10 +110,10 @@ pub use ai::waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind};
 pub use ai::{
     AiCatalogModel, AiCatalogProvider, AiProviderChoice, AiProviderInput, AiProviderModel,
     AiProviderRow, AiQuestion, AiToolDetail, AiToolPrompt, ChangeKindView, DEFAULT_CONTEXT_WINDOW,
-    ExecutorKind, ExecutorPresence, FileChange, MoveFacts, MoveMenu, NEW_CHAT_TITLE, OrbsHome,
-    PlaceUnavailable, PlanItemView, PlanState, RunAuthor, RunLocation, RunMessage, RunPlace,
-    RunRow, RunSource, RunStep, RunStepState, RunView, ScheduleRow, StuckReason, Suggestion,
-    ThreadItem, WebSearchRow, ai_provider_catalog,
+    ExecutorKind, ExecutorPresence, FileChange, MoveFacts, MoveMenu, NEW_CHAT_TITLE, OrbTemplate,
+    OrbsHome, PlaceUnavailable, PlanItemView, PlanState, RunAuthor, RunLocation, RunMessage,
+    RunPlace, RunRow, RunSource, RunStep, RunStepState, RunView, ScheduleRow, StuckReason,
+    Suggestion, ThreadItem, WebSearchRow, ai_provider_catalog,
     chatgpt::{CHATGPT_PLANS_NEEDED, CHATGPT_USAGE_URL, ChatGptStatus},
     copy::{PluginWords, StepIcon, short_title, shorten},
     executor_presence_rid,

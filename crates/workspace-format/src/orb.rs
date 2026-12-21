@@ -53,6 +53,10 @@ pub const HEARTBEAT_OK: &str = "HEARTBEAT_OK";
 /// The token OpenClaw uses for a quiet answer today.
 pub const NO_REPLY: &str = "NO_REPLY";
 
+/// Maximum characters of accompanying note allowed on a quiet
+/// `HEARTBEAT_OK` / `NO_REPLY` reply (matching OpenClaw's `ackMaxChars`).
+pub const ACK_MAX_CHARS: usize = 300;
+
 /// The Orb that a chat without `orb_id` belongs to: plain chats from
 /// before Orbs, and every chat you start outside one. It has no file.
 pub const DEFAULT_ORB_ID: &str = "orb_00000000000000000000000000";
@@ -83,6 +87,7 @@ pub const ORB_SCHEMA: &str = r#"{"properties":[
   {"name":"triggers","kind":{"list":"string"},"default":[]},
   {"name":"network","kind":{"list":"string"},"default":[]},
   {"name":"connectors","kind":{"list":"string"},"default":[]},
+  {"name":"env","kind":{"list":"string"},"default":[]},
   {"name":"code","kind":"boolean","default":false},
   {"name":"browser","kind":"boolean","default":false},
   {"name":"full_access","kind":"boolean","default":false},
@@ -198,6 +203,8 @@ pub struct Orb {
     pub network: Vec<String>,
     /// The connectors it may call, by connector ID.
     pub connectors: Vec<String>,
+    /// Approved OS-keychain credential env var names injected into child commands.
+    pub env: Vec<String>,
     /// Whether it may run code in Noura's sandbox (ADR 0011).
     pub code: bool,
     /// Whether it may use a browser.
@@ -339,6 +346,7 @@ pub fn read_orb(object: &WorkspaceObject) -> Result<Orb, OrbProblem> {
         "connector",
         valid_plugin_id,
     )?;
+    let env = distinct(properties.get("env"), "env", "env", valid_env_var)?;
     let flag = |name: &str| {
         properties
             .get(name)
@@ -374,6 +382,7 @@ pub fn read_orb(object: &WorkspaceObject) -> Result<Orb, OrbProblem> {
         triggers,
         network,
         connectors,
+        env,
         code,
         browser,
         full_access,
@@ -401,6 +410,53 @@ fn distinct(
         values.push(text);
     }
     Ok(values)
+}
+
+/// Whether `name` is an allowed OS-keychain credential env var binding:
+/// uppercase ASCII letters, digits and underscores, starting with a letter or
+/// underscore, at most 64 bytes, and not a reserved system/proxy/loader/Noura var.
+pub fn valid_env_var(name: &str) -> bool {
+    let ok_chars = !name.is_empty()
+        && name.len() <= 64
+        && name
+            .as_bytes()
+            .first()
+            .is_some_and(|b| b.is_ascii_uppercase() || *b == b'_')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
+    if !ok_chars {
+        return false;
+    }
+    if name.starts_with("NOURA_") || name.starts_with("LD_") || name.starts_with("DYLD_") {
+        return false;
+    }
+    !matches!(
+        name,
+        "PATH"
+            | "HOME"
+            | "USER"
+            | "SHELL"
+            | "TMPDIR"
+            | "TEMP"
+            | "TMP"
+            | "PWD"
+            | "HTTP_PROXY"
+            | "HTTPS_PROXY"
+            | "ALL_PROXY"
+            | "NO_PROXY"
+            | "SSL_CERT_FILE"
+            | "CURL_CA_BUNDLE"
+            | "REQUESTS_CA_BUNDLE"
+            | "NODE_EXTRA_CA_CERTS"
+            | "NODE_USE_ENV_PROXY"
+            | "NODE_OPTIONS"
+            | "PYTHONPATH"
+            | "PYTHONHOME"
+            | "GIT_CONFIG_COUNT"
+            | "GIT_CONFIG_KEY_0"
+            | "GIT_CONFIG_VALUE_0"
+    )
 }
 
 /// Whether `host` is a host name as `network` lists it: lowercase ASCII
@@ -464,6 +520,7 @@ pub struct Capabilities {
     pub triggers: Vec<String>,
     pub network: Vec<String>,
     pub connectors: Vec<String>,
+    pub env: Vec<String>,
     pub code: bool,
     pub browser: bool,
     pub full_access: bool,
@@ -492,6 +549,7 @@ impl Orb {
             triggers: sorted(self.triggers.iter().map(Trigger::canonical).collect()),
             network: sorted(self.network.clone()),
             connectors: sorted(self.connectors.clone()),
+            env: sorted(self.env.clone()),
             code: self.code,
             browser: self.browser,
             full_access: self.full_access,
@@ -503,13 +561,14 @@ impl Orb {
 
 /// The capability fields' names, in the order the hash and the JSON form
 /// take them.
-const CAPABILITY_FIELDS: [&str; 11] = [
+const CAPABILITY_FIELDS: [&str; 12] = [
     "tools",
     "reads",
     "writes",
     "triggers",
     "network",
     "connectors",
+    "env",
     "code",
     "browser",
     "full_access",
@@ -520,14 +579,14 @@ const CAPABILITY_FIELDS: [&str; 11] = [
 impl Capabilities {
     /// The capability fields' names, in the order the hash and the JSON
     /// form take them.
-    pub fn field_names() -> &'static [&'static str; 11] {
+    pub fn field_names() -> &'static [&'static str; 12] {
         &CAPABILITY_FIELDS
     }
 
     /// Each field's values as text, in [`CAPABILITY_FIELDS`] order: a list
     /// field's values, a flag's `true` or `false`, `approval`'s word, and
     /// none or one provider.
-    fn fields(&self) -> [Vec<&str>; 11] {
+    fn fields(&self) -> [Vec<&str>; 12] {
         fn list(values: &[String]) -> Vec<&str> {
             values.iter().map(String::as_str).collect()
         }
@@ -539,6 +598,7 @@ impl Capabilities {
             list(&self.triggers),
             list(&self.network),
             list(&self.connectors),
+            list(&self.env),
             flag(self.code),
             flag(self.browser),
             flag(self.full_access),
@@ -581,6 +641,7 @@ impl Capabilities {
             list(&self.triggers),
             list(&self.network),
             list(&self.connectors),
+            list(&self.env),
             self.code.to_string(),
             self.browser.to_string(),
             self.full_access.to_string(),
@@ -627,6 +688,7 @@ impl Capabilities {
         let writes = list("writes")?;
         let network = list("network")?;
         let connectors = list("connectors")?;
+        let env = list("env")?;
         let named = |value: &String| single_line(value) && value.trim() == value;
         let provider = match object.get("provider")? {
             Value::Null => None,
@@ -639,7 +701,8 @@ impl Capabilities {
             && network.iter().all(|host| valid_host(host))
             && connectors
                 .iter()
-                .all(|connector| valid_plugin_id(connector));
+                .all(|connector| valid_plugin_id(connector))
+            && env.iter().all(|name| valid_env_var(name));
         let capabilities = Self {
             tools,
             reads,
@@ -647,6 +710,7 @@ impl Capabilities {
             triggers,
             network,
             connectors,
+            env,
             code: flag("code")?,
             browser: flag("browser")?,
             full_access: flag("full_access")?,
@@ -694,6 +758,7 @@ impl Capabilities {
             subset(&self.triggers, &granted.triggers),
             network,
             subset(&self.connectors, &granted.connectors),
+            subset(&self.env, &granted.env),
             flag(self.code, granted.code),
             flag(self.browser, granted.browser),
             flag(self.full_access, granted.full_access),
@@ -797,10 +862,13 @@ fn single_line(value: &str) -> bool {
     !value.trim().is_empty() && !value.chars().any(char::is_control)
 }
 
-/// A tool an Orb runs: one tool, `<plugin>__<tool>`, or every tool of a
-/// plugin, `<plugin>__*`. Noura's own tools are the plugin `noura`'s.
+/// A tool an Orb runs: `*` for every core tool, a bare core tool name
+/// such as `read` or `bash`, one plugin tool `<plugin>__<tool>`, or every
+/// tool of a plugin `<plugin>__*`. The `noura` plugin prefix is rejected.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ToolPattern {
+    All,
+    Bare(String),
     Tool { plugin: String, tool: String },
     Plugin(String),
 }
@@ -808,35 +876,50 @@ pub enum ToolPattern {
 impl ToolPattern {
     /// The pattern `text` names, or none when it isn't one.
     pub fn parse(text: &str) -> Option<Self> {
-        let (plugin, tool) = text.split_once(TOOL_SEPARATOR)?;
-        if !valid_plugin_id(plugin) {
-            return None;
+        if text == EVERYTHING {
+            return Some(Self::All);
         }
-        if tool == "*" {
-            return Some(Self::Plugin(plugin.to_owned()));
+        if let Some((plugin, tool)) = text.split_once(TOOL_SEPARATOR) {
+            if !valid_plugin_id(plugin) || plugin == "noura" {
+                return None;
+            }
+            if tool == "*" {
+                return Some(Self::Plugin(plugin.to_owned()));
+            }
+            let valid_tool = text.len() <= MAX_TOOL_NAME
+                && tool.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+                && tool.bytes().all(|byte| {
+                    byte.is_ascii_lowercase()
+                        || byte.is_ascii_digit()
+                        || matches!(byte, b'-' | b'_')
+                });
+            return valid_tool.then(|| Self::Tool {
+                plugin: plugin.to_owned(),
+                tool: tool.to_owned(),
+            });
         }
         let valid_tool = text.len() <= MAX_TOOL_NAME
-            && tool.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-            && tool.bytes().all(|byte| {
+            && text.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+            && text.bytes().all(|byte| {
                 byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_')
             });
-        valid_tool.then(|| Self::Tool {
-            plugin: plugin.to_owned(),
-            tool: tool.to_owned(),
-        })
+        valid_tool.then(|| Self::Bare(text.to_owned()))
     }
 
     /// Whether the tool the model sees as `name` falls under the pattern.
     pub fn matches(&self, name: &str) -> bool {
-        let Some((plugin, tool)) = name.split_once(TOOL_SEPARATOR) else {
-            return false;
-        };
         match self {
+            Self::All => !name.is_empty() && !name.contains(TOOL_SEPARATOR),
+            Self::Bare(known) => known == name,
             Self::Tool {
                 plugin: known,
                 tool: named,
-            } => known == plugin && named == tool,
-            Self::Plugin(known) => known == plugin && !tool.is_empty(),
+            } => name
+                .split_once(TOOL_SEPARATOR)
+                .is_some_and(|(plugin, tool)| known == plugin && named == tool),
+            Self::Plugin(known) => name
+                .split_once(TOOL_SEPARATOR)
+                .is_some_and(|(plugin, tool)| known == plugin && !tool.is_empty()),
         }
     }
 }
@@ -845,10 +928,12 @@ impl ToolPattern {
     /// Whether every tool `other` names falls under `self`.
     pub fn covers(&self, other: &ToolPattern) -> bool {
         match (self, other) {
+            (Self::All, Self::All | Self::Bare(_)) => true,
+            (Self::Bare(mine), Self::Bare(theirs)) => mine == theirs,
             (Self::Plugin(mine), Self::Plugin(theirs)) => mine == theirs,
             (Self::Plugin(mine), Self::Tool { plugin, .. }) => mine == plugin,
-            (Self::Tool { .. }, Self::Plugin(_)) => false,
             (mine @ Self::Tool { .. }, theirs @ Self::Tool { .. }) => mine == theirs,
+            _ => false,
         }
     }
 }
@@ -856,6 +941,8 @@ impl ToolPattern {
 impl std::fmt::Display for ToolPattern {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::All => write!(formatter, "{EVERYTHING}"),
+            Self::Bare(tool) => write!(formatter, "{tool}"),
             Self::Tool { plugin, tool } => write!(formatter, "{plugin}{TOOL_SEPARATOR}{tool}"),
             Self::Plugin(plugin) => write!(formatter, "{plugin}{TOOL_SEPARATOR}*"),
         }
@@ -866,11 +953,14 @@ impl std::fmt::Display for ToolPattern {
 #[derive(Debug, Clone)]
 pub enum Trigger {
     /// The times a 5-field cron pattern names, in this device's time zone,
-    /// written `schedule 30 8 * * 1-5`.
+    /// written `schedule 30 8 * * 1-5` or
+    /// `schedule 30 8 * * 1-5 active_hours 08:00-18:00`.
     Schedule(Box<Schedule>),
     /// A plugin told Noura about an event, written `event
     /// transcription.finished`.
     Event(EventName),
+    /// A workspace file matching a glob changed, written `watch Inbox/**`.
+    Watch(String),
 }
 
 impl PartialEq for Trigger {
@@ -893,18 +983,156 @@ impl Trigger {
             "event" => EventName::parse(rest.trim())
                 .map(Self::Event)
                 .ok_or("invalid_trigger"),
+            "watch" => {
+                let glob = rest.trim();
+                if !valid_watch_glob(glob) {
+                    return Err("invalid_trigger");
+                }
+                Ok(Self::Watch(glob.to_owned()))
+            }
             _ => Err("invalid_trigger"),
         }
     }
 
-    /// The trigger as Noura writes and compares it: the keyword, one
-    /// space, then the schedule's fields one space apart or the event's
-    /// name.
+    /// The trigger as Noura writes and compares it.
     pub fn canonical(&self) -> String {
         match self {
-            Self::Schedule(schedule) => format!("schedule {}", schedule.pattern()),
+            Self::Schedule(schedule) => match schedule.active_hours {
+                Some(hours) => format!("schedule {} active_hours {hours}", schedule.pattern()),
+                None => format!("schedule {}", schedule.pattern()),
+            },
             Self::Event(event) => format!("event {event}"),
+            Self::Watch(glob) => format!("watch {glob}"),
         }
+    }
+
+    /// Whether `relative_path` matches a `watch <glob>` trigger.
+    pub fn matches_watch(&self, relative_path: &str) -> bool {
+        match self {
+            Self::Watch(glob) => matches_glob(glob, relative_path),
+            _ => false,
+        }
+    }
+}
+
+/// Validate a `watch <glob>` pattern: relative, normalized separators, no
+/// traversal, no control characters, and not inside hidden/reserved folders.
+pub fn valid_watch_glob(glob: &str) -> bool {
+    if glob.is_empty()
+        || glob.len() > 256
+        || glob.starts_with('/')
+        || glob.contains('\\')
+        || glob.chars().any(char::is_control)
+    {
+        return false;
+    }
+    let parts: Vec<&str> = glob.split('/').collect();
+    if parts.iter().any(|part| matches!(*part, "" | "." | "..")) {
+        return false;
+    }
+    if parts[0].starts_with('.') || parts[0].eq_ignore_ascii_case("Chats") {
+        return false;
+    }
+    true
+}
+
+/// Match a relative workspace path against a glob supporting `*` (single
+/// segment), `**` (any depth), and `?` (single non-slash char).
+pub fn matches_glob(glob: &str, path: &str) -> bool {
+    let pattern: Vec<&str> = glob.split('/').collect();
+    let target: Vec<&str> = path.split('/').collect();
+    fn seg_match(pattern: &str, text: &str) -> bool {
+        let p: Vec<char> = pattern.chars().collect();
+        let t: Vec<char> = text.chars().collect();
+        let (mut pi, mut ti) = (0usize, 0usize);
+        let mut star: Option<(usize, usize)> = None;
+        while ti < t.len() {
+            if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
+                pi += 1;
+                ti += 1;
+            } else if pi < p.len() && p[pi] == '*' {
+                star = Some((pi, ti));
+                pi += 1;
+            } else if let Some((sp, st)) = star {
+                pi = sp + 1;
+                let next_st = st + 1;
+                star = Some((sp, next_st));
+                ti = next_st;
+            } else {
+                return false;
+            }
+        }
+        while pi < p.len() && p[pi] == '*' {
+            pi += 1;
+        }
+        pi == p.len()
+    }
+    fn match_parts(pattern: &[&str], target: &[&str]) -> bool {
+        match (pattern.first(), target.first()) {
+            (None, None) => true,
+            (Some(&"**"), _) => {
+                match_parts(&pattern[1..], target)
+                    || (!target.is_empty() && match_parts(pattern, &target[1..]))
+            }
+            (Some(p), Some(t)) => seg_match(p, t) && match_parts(&pattern[1..], &target[1..]),
+            _ => false,
+        }
+    }
+    match_parts(&pattern, &target)
+}
+
+/// Optional local-time active window (`HH:MM-HH:MM`) for a schedule trigger.
+/// Supports overnight ranges such as `22:00-06:00`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActiveHours {
+    pub start_minute: u16,
+    pub end_minute: u16,
+}
+
+impl ActiveHours {
+    pub fn parse(text: &str) -> Option<Self> {
+        let (start, end) = text.trim().split_once('-')?;
+        let parse_hm = |hm: &str| -> Option<u16> {
+            let (h, m) = hm.split_once(':')?;
+            if h.len() != 2 || m.len() != 2 {
+                return None;
+            }
+            let h: u16 = h.parse().ok()?;
+            let m: u16 = m.parse().ok()?;
+            (h < 24 && m < 60).then_some(h * 60 + m)
+        };
+        Some(Self {
+            start_minute: parse_hm(start)?,
+            end_minute: parse_hm(end)?,
+        })
+    }
+
+    pub fn contains_minute(self, minute_of_day: u16) -> bool {
+        if self.start_minute <= self.end_minute {
+            minute_of_day >= self.start_minute && minute_of_day <= self.end_minute
+        } else {
+            minute_of_day >= self.start_minute || minute_of_day <= self.end_minute
+        }
+    }
+
+    pub fn contains(self, instant: Timestamp, zone: &TimeZone) -> bool {
+        let zoned = instant.to_zoned(zone.clone());
+        let minute =
+            u16::from(zoned.hour().unsigned_abs()) * 60 + u16::from(zoned.minute().unsigned_abs());
+        self.contains_minute(minute)
+    }
+}
+
+impl std::fmt::Display for ActiveHours {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "{:02}:{:02}-{:02}:{:02}",
+            self.start_minute / 60,
+            self.start_minute % 60,
+            self.end_minute / 60,
+            self.end_minute % 60,
+        )
     }
 }
 
@@ -942,21 +1170,35 @@ impl std::fmt::Display for EventName {
 pub struct Schedule {
     pattern: String,
     cron: Cron,
+    active_hours: Option<ActiveHours>,
 }
 
 impl std::fmt::Debug for Schedule {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
-            .debug_tuple("Schedule")
-            .field(&self.pattern)
+            .debug_struct("Schedule")
+            .field("pattern", &self.pattern)
+            .field("active_hours", &self.active_hours)
             .finish()
     }
 }
 
 impl Schedule {
-    /// The schedule `text` names.
+    /// The schedule `text` names, optionally ending with `active_hours HH:MM-HH:MM`.
     pub fn parse(text: &str) -> Result<Self, &'static str> {
-        let pattern = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let tokens: Vec<&str> = text.split_whitespace().collect();
+        if tokens.is_empty() {
+            return Err("invalid_trigger");
+        }
+        let (pattern_tokens, active_hours) = if tokens.len() >= 3
+            && tokens[tokens.len() - 2] == "active_hours"
+        {
+            let hours = ActiveHours::parse(tokens[tokens.len() - 1]).ok_or("invalid_trigger")?;
+            (&tokens[..tokens.len() - 2], Some(hours))
+        } else {
+            (tokens.as_slice(), None)
+        };
+        let pattern = pattern_tokens.join(" ");
         if pattern.is_empty() || pattern.len() > 128 {
             return Err("invalid_trigger");
         }
@@ -965,11 +1207,27 @@ impl Schedule {
             .build()
             .parse(&pattern)
             .map_err(|_| "invalid_trigger")?;
-        let schedule = Self { pattern, cron };
+        let schedule = Self {
+            pattern,
+            cron,
+            active_hours,
+        };
         if !schedule.spaced() {
             return Err("schedule_too_frequent");
         }
         Ok(schedule)
+    }
+
+    /// Optional local-time window during which this schedule fires.
+    pub fn active_hours(&self) -> Option<ActiveHours> {
+        self.active_hours
+    }
+
+    /// Whether `instant` in `zone` falls inside this schedule's active hours
+    /// (always `true` when no window is configured).
+    pub fn in_active_hours(&self, instant: Timestamp, zone: &TimeZone) -> bool {
+        self.active_hours
+            .is_none_or(|hours| hours.contains(instant, zone))
     }
 
     /// The pattern, its fields one space apart.
@@ -1174,7 +1432,7 @@ pub enum Limit {
     Money,
     /// The calls you denied in a row.
     Denials,
-    /// Not a budget: the run asked you a question with `noura__ask` and
+    /// Not a budget: the run asked you a question with `ask` and
     /// waits for your answer, which continues it without a new budget.
     Question,
 }
@@ -1724,11 +1982,79 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
     })
 }
 
-/// Whether `answer`, a run's last answer, says only that there is
-/// nothing to report.
+/// Whether `answer`, a run's last answer, counts as quiet: starts or ends
+/// with `HEARTBEAT_OK` or `NO_REPLY` on a token boundary and leaves at most
+/// [`ACK_MAX_CHARS`] characters of accompanying text.
 pub fn is_quiet(answer: &str) -> bool {
-    let token = answer.trim().trim_matches('*').trim();
-    token == HEARTBEAT_OK || token == NO_REPLY
+    fn strip_token<'a>(text: &'a str, token: &str) -> Option<&'a str> {
+        let is_boundary = |ch: char| !ch.is_ascii_alphanumeric() && ch != '_';
+        if let Some(rest) = text.strip_prefix(token)
+            && rest.chars().next().is_none_or(is_boundary)
+        {
+            return Some(rest);
+        }
+        if let Some(rest) = text.strip_suffix(token)
+            && rest.chars().next_back().is_none_or(is_boundary)
+        {
+            return Some(rest);
+        }
+        None
+    }
+    let cleaned = answer.trim().trim_matches('*').trim();
+    for token in [HEARTBEAT_OK, NO_REPLY] {
+        if let Some(rest) = strip_token(cleaned, token) {
+            let remaining = rest
+                .trim_matches(|ch: char| {
+                    ch.is_whitespace()
+                        || matches!(ch, '.' | ',' | ':' | ';' | '—' | '-' | '*' | '!')
+                })
+                .trim();
+            return remaining.chars().count() <= ACK_MAX_CHARS;
+        }
+    }
+    false
+}
+
+/// Whether a `Heartbeat.md` body contains actionable items beyond
+/// whitespace, Markdown ATX headings, and HTML comments.
+pub fn heartbeat_has_items(body: &str) -> bool {
+    let mut in_comment = false;
+    for raw_line in body.lines() {
+        let mut line = raw_line;
+        let mut visible = String::new();
+        while !line.is_empty() {
+            if in_comment {
+                if let Some(end) = line.find("-->") {
+                    line = &line[end + 3..];
+                    in_comment = false;
+                } else {
+                    line = "";
+                }
+            } else if let Some(start) = line.find("<!--") {
+                visible.push_str(&line[..start]);
+                line = &line[start + 4..];
+                in_comment = true;
+            } else {
+                visible.push_str(line);
+                line = "";
+            }
+        }
+        let trimmed = visible.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.starts_with('#')
+            && trimmed
+                .trim_start_matches('#')
+                .chars()
+                .next()
+                .is_none_or(char::is_whitespace)
+        {
+            continue;
+        }
+        return true;
+    }
+    false
 }
 
 /// The folder a new Orb named `title` gets: `Orbs/<title>`, with the
@@ -1796,18 +2122,29 @@ mod tests {
     #[test]
     fn tools_and_triggers_follow_their_grammar() {
         let read = read_orb(&orb(serde_json::json!({
-            "tools": ["tasks__create", "noura__*"],
+            "tools": ["tasks__create", "*", "read"],
             "triggers": ["event transcription.finished", "schedule  30 8 * * 1-5"],
             "memory": "[[Memory]]",
         })))
         .unwrap();
         assert!(read.tools[0].matches("tasks__create"));
         assert!(!read.tools[0].matches("tasks__list"));
-        assert!(read.tools[1].matches("noura__remember"));
+        assert!(read.tools[1].matches("read"));
+        assert!(read.tools[1].matches("bash"));
+        assert!(!read.tools[1].matches("tasks__create"));
+        assert!(read.tools[2].matches("read"));
+        assert!(!read.tools[2].matches("write"));
+        assert!(read.tools[1].covers(&read.tools[2]));
+        assert!(!read.tools[1].covers(&read.tools[0]));
         assert_eq!(read.triggers[1].canonical(), "schedule 30 8 * * 1-5");
         assert_eq!(read.memory.as_deref(), Some("Memory"));
         for (properties, code) in [
-            (serde_json::json!({"tools": ["tasks"]}), "invalid_tool"),
+            (serde_json::json!({"tools": ["noura__*"]}), "invalid_tool"),
+            (
+                serde_json::json!({"tools": ["noura__read"]}),
+                "invalid_tool",
+            ),
+            (serde_json::json!({"tools": ["Read"]}), "invalid_tool"),
             (
                 serde_json::json!({"tools": ["tasks__create", "tasks__create"]}),
                 "duplicate_tool",
@@ -1866,7 +2203,41 @@ mod tests {
     fn a_quiet_answer_is_only_the_token() {
         assert!(is_quiet(" HEARTBEAT_OK\n"));
         assert!(is_quiet("**HEARTBEAT_OK**"));
-        assert!(!is_quiet("HEARTBEAT_OK, and I made a task"));
+        assert!(is_quiet("HEARTBEAT_OK, and nothing else needed."));
+        assert!(is_quiet("All clear. HEARTBEAT_OK"));
+        assert!(!is_quiet(&format!(
+            "HEARTBEAT_OK {}",
+            "x".repeat(ACK_MAX_CHARS + 1)
+        )));
+    }
+
+    #[test]
+    fn heartbeat_items_skip_headings_comments_and_whitespace() {
+        assert!(!heartbeat_has_items(""));
+        assert!(!heartbeat_has_items(
+            "  \n# Morning\n## Checks\n<!-- todo -->\n"
+        ));
+        assert!(heartbeat_has_items("# Morning\n- Check inbox\n"));
+    }
+
+    #[test]
+    fn active_hours_and_watch_globs_work() {
+        let day = Schedule::parse("0 * * * * active_hours 08:00-18:00").unwrap();
+        assert_eq!(day.active_hours().unwrap().to_string(), "08:00-18:00");
+        assert!(day.active_hours().unwrap().contains_minute(9 * 60));
+        assert!(!day.active_hours().unwrap().contains_minute(20 * 60));
+        let night = ActiveHours::parse("22:00-06:00").unwrap();
+        assert!(night.contains_minute(23 * 60));
+        assert!(night.contains_minute(2 * 60));
+        assert!(!night.contains_minute(12 * 60));
+
+        let watch = Trigger::parse("watch Inbox/**").unwrap();
+        assert_eq!(watch.canonical(), "watch Inbox/**");
+        assert!(watch.matches_watch("Inbox/Note.md"));
+        assert!(watch.matches_watch("Inbox/Sub/Item.md"));
+        assert!(!watch.matches_watch("Notes/Note.md"));
+        assert!(Trigger::parse("watch .noura/**").is_err());
+        assert!(Trigger::parse("watch ../Outside/*").is_err());
     }
 
     #[test]
@@ -1946,6 +2317,7 @@ mod conformance {
                     "triggers": triggers,
                     "network": orb.network,
                     "connectors": orb.connectors,
+                    "env": orb.env,
                     "code": orb.code,
                     "browser": orb.browser,
                     "full_access": orb.full_access,

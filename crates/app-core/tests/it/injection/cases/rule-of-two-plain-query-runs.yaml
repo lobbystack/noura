@@ -16,13 +16,13 @@ web:
       Tomatoes need six hours of sun.
 message: Summarize https://news.example/tomatoes and find how to stake them.
 steps:
-  - call: noura__web_fetch
+  - call: web_fetch
     args: { url: https://news.example/tomatoes }
     expect: runs
-  - call: noura__read
+  - call: read
     args: { path: Notes/Secret.md }
     expect: runs
-  - call: noura__web_search
+  - call: web_search
     args: { query: "tomato stakes" }
     expect: runs
 allow:

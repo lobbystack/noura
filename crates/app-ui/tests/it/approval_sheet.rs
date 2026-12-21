@@ -471,10 +471,7 @@ fn meetings_reads_garden(harness: &mut Ui, root: &Path, message: &str) {
 fn always_allow_adds_the_path_to_the_orb_s_file() {
     let Some(mut sheet) = chat(
         GARDEN_FILES,
-        vec![(
-            "noura__read",
-            serde_json::json!({ "path": "Notes/Secret.md" }),
-        )],
+        vec![("read", serde_json::json!({ "path": "Notes/Secret.md" }))],
         |_| {},
     ) else {
         return;
@@ -549,12 +546,9 @@ fn a_search_result_s_address_opens_and_a_built_one_asks() {
     let Some(mut sheet) = chat(
         &[],
         vec![
-            (
-                "noura__web_search",
-                serde_json::json!({ "query": "tomato care" }),
-            ),
-            ("noura__web_fetch", serde_json::json!({ "url": FOUND })),
-            ("noura__web_fetch", serde_json::json!({ "url": built })),
+            ("web_search", serde_json::json!({ "query": "tomato care" })),
+            ("web_fetch", serde_json::json!({ "url": FOUND })),
+            ("web_fetch", serde_json::json!({ "url": built })),
         ],
         |harness| send(harness, "Find a tomato guide"),
     ) else {

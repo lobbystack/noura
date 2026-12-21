@@ -266,17 +266,14 @@ fn git_push() {
         ("git push origin main", 2),
         ("git push --force origin main", 1),
     ] {
-        let fixture = meetings_with("tools:\n- noura__run\ncode: true\nfull_access: true\n");
+        let fixture = meetings_with("tools:\n- bash\ncode: true\nfull_access: true\n");
         let provider = || {
             let command = command.to_owned();
             Scripted::new(move |request| {
                 if orbs::has_result(request) {
                     Reply::Text("Pushed.".to_owned())
                 } else {
-                    Reply::Call(
-                        "noura__run".to_owned(),
-                        serde_json::json!({ "command": command }),
-                    )
+                    Reply::Call("bash".to_owned(), serde_json::json!({ "command": command }))
                 }
             })
         };

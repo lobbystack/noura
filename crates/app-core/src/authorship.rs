@@ -153,7 +153,7 @@ impl Workspace {
             let Some((call, tool)) = by_key.get(&change.key) else {
                 continue;
             };
-            if tool != "noura__run" {
+            if tool != "bash" {
                 continue;
             }
             let Some(result) = results.get(call) else {

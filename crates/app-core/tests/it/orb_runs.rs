@@ -132,11 +132,7 @@ fn an_orb_runs_the_tools_it_lists_without_asking_and_records_each_call() {
 
 #[test]
 fn an_orb_remembers_and_reads_only_what_its_reads_allow() {
-    let mut files = orbs::meetings(
-        &["noura__remember", "noura__read"],
-        &[],
-        "2026-11-01T10:00:00Z",
-    );
+    let mut files = orbs::meetings(&["read", "edit"], &[], "2026-11-01T10:00:00Z");
     // Its reads name the project Garden, whose folder holds a note it may
     // read, while the note Secret lies outside.
     files[0].1 = String::from_utf8(files[0].1.clone())
@@ -162,17 +158,18 @@ fn an_orb_remembers_and_reads_only_what_its_reads_allow() {
             .count();
         match results {
             0 => Reply::Call(
-                "noura__remember".to_owned(),
-                serde_json::json!({ "text": "Ada prefers Fridays." }),
+                "read".to_owned(),
+                serde_json::json!({ "path": MEMORY_FILE }),
             ),
             1 => Reply::Call(
-                "noura__read".to_owned(),
-                serde_json::json!({ "link": "[[Beds]]" }),
+                "edit".to_owned(),
+                serde_json::json!({
+                    "path": MEMORY_FILE,
+                    "edits": [{ "oldText": "- Ada owns the deck.", "newText": "- Ada owns the deck.\n- Ada prefers Fridays." }]
+                }),
             ),
-            2 => Reply::Call(
-                "noura__read".to_owned(),
-                serde_json::json!({ "link": "Secret" }),
-            ),
+            2 => Reply::Call("read".to_owned(), serde_json::json!({ "link": "[[Beds]]" })),
+            3 => Reply::Call("read".to_owned(), serde_json::json!({ "link": "Secret" })),
             _ => Reply::Text("Noted.".to_owned()),
         }
     });
@@ -187,7 +184,7 @@ fn an_orb_remembers_and_reads_only_what_its_reads_allow() {
     let runs = orbs::wait_for_runs(&mut app, MEETINGS, 1);
 
     assert_eq!(runs[0].status, AiOrbRunStatus::Succeeded, "{runs:?}");
-    assert_eq!(runs[0].tool_calls, 3);
+    assert_eq!(runs[0].tool_calls, 4);
     let memory = String::from_utf8(fixture.read(MEMORY_FILE)).unwrap();
     assert!(
         memory.ends_with("---\n- Ada owns the deck.\n- Ada prefers Fridays.\n"),
@@ -198,18 +195,19 @@ fn an_orb_remembers_and_reads_only_what_its_reads_allow() {
         !asked[1].system[1].contains("- Ada prefers Fridays."),
         "memory loads once per run"
     );
-    let read = support::ai::tool_result(&mut app, &fixture.root, "call_2");
+    let read = support::ai::tool_result(&mut app, &fixture.root, "call_3");
     assert_eq!(read["body"], "Tomatoes by the wall.\n", "{read}");
-    let refused = support::ai::tool_result(&mut app, &fixture.root, "call_3");
+    let refused = support::ai::tool_result(&mut app, &fixture.root, "call_4");
     assert_eq!(refused["denied"], true, "{refused}");
     assert!(!refused.to_string().contains("safe"), "{refused}");
 }
 
 /// An Orb that lists the note tools searches and lists only inside its
 /// reads, as its reads limit what it may open.
+#[cfg(any(target_os = "ios", target_os = "android"))]
 #[test]
 fn an_orb_s_note_search_stays_inside_its_reads() {
-    let mut files = orbs::meetings(&["noura__*"], &[], "2026-11-01T10:00:00Z");
+    let mut files = orbs::meetings(&["*"], &[], "2026-11-01T10:00:00Z");
     files[0].1 = String::from_utf8(files[0].1.clone())
         .unwrap()
         .replace("memory:", "reads:\n- '[[Garden]]'\nmemory:")
@@ -236,13 +234,10 @@ fn an_orb_s_note_search_stays_inside_its_reads() {
             .count();
         match results {
             0 => Reply::Call(
-                "noura__search_notes".to_owned(),
+                "search".to_owned(),
                 serde_json::json!({ "query": "compost" }),
             ),
-            1 => Reply::Call(
-                "noura__list_notes".to_owned(),
-                serde_json::json!({ "folder": "Notes" }),
-            ),
+            1 => Reply::Call("list".to_owned(), serde_json::json!({ "folder": "Notes" })),
             _ => Reply::Text("Found it.".to_owned()),
         }
     });

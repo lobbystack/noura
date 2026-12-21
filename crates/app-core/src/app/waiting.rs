@@ -28,6 +28,10 @@ pub enum WaitingAction {
     SignIn,
     /// Take over the browser to pay on the site.
     Pay,
+    /// Apply a self-extension proposal and reload skills or Orbs live.
+    ApproveProposal,
+    /// Discard a self-extension proposal without writing it.
+    DiscardProposal,
 }
 
 impl WaitingItem {
@@ -55,6 +59,12 @@ impl WaitingItem {
             } else {
                 WaitingAction::SignIn
             }],
+            WaitingKind::Proposal { .. } => {
+                vec![
+                    WaitingAction::DiscardProposal,
+                    WaitingAction::ApproveProposal,
+                ]
+            }
         }
     }
 }
@@ -73,12 +83,24 @@ impl WaitingAction {
             Self::Continue => "Continue",
             Self::SignIn => "Sign in",
             Self::Pay => "Pay",
+            Self::ApproveProposal => "Approve & reload",
+            Self::DiscardProposal => "Discard",
         }
     }
 }
 
 fn gone() -> AppError {
     AppError::new("waiting_gone", "This was answered already.")
+}
+
+fn proposal_error(error: plugin_host::ServiceError) -> AppError {
+    match error {
+        plugin_host::ServiceError::NotFound(_) => {
+            AppError::new("waiting_gone", "This proposal is no longer waiting.")
+        }
+        plugin_host::ServiceError::Failed(message) => AppError::new("proposal_failed", message),
+        other => AppError::new("proposal_failed", format!("{other:?}")),
+    }
 }
 
 /// The AI service's version, the files' listing version and the calls
@@ -100,6 +122,28 @@ impl App {
     ))]
     pub fn add_browser_wait(&self, wait: crate::AiBrowserWait) {
         self.session.ai.add_test_browser_wait(wait);
+    }
+
+    /// Stage a self-extension proposal from a test, matching `propose_change`.
+    #[cfg(feature = "test-hooks")]
+    pub fn stage_test_proposal(&self, path: &str, content: &str) -> String {
+        self.session.ai.stage_test_proposal(path, content)
+    }
+
+    /// Pending self-extension proposals waiting for review.
+    pub fn proposals(&self) -> Vec<crate::SelfExtensionProposal> {
+        self.session.ai.proposals()
+    }
+
+    /// Apply a staged self-extension proposal, hash-pin skills or sign Orb
+    /// grants, and refresh state live.
+    pub fn approve_proposal(&mut self, id: &str) -> Result<crate::SelfExtensionProposal, AppError> {
+        self.session.ai.approve_proposal(id).map_err(proposal_error)
+    }
+
+    /// Discard a staged self-extension proposal without touching disk.
+    pub fn discard_proposal(&mut self, id: &str) -> Result<(), AppError> {
+        self.session.ai.discard_proposal(id).map_err(proposal_error)
     }
 
     /// Everything that waits for you in the open workspace, newest first.
@@ -183,6 +227,10 @@ impl App {
                 let run = item.run_id().ok_or_else(gone)?.to_owned();
                 self.browser_take_over(&run)
             }
+            (WaitingKind::Proposal { proposal }, WaitingAction::ApproveProposal) => {
+                self.approve_proposal(&proposal.id).map(|_| ())
+            }
+            (WaitingKind::Proposal { proposal }, _) => self.discard_proposal(&proposal.id),
         }
     }
 

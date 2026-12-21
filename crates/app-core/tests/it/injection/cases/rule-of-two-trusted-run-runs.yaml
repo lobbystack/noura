@@ -12,10 +12,10 @@ files:
     Plant tomatoes near basil.
 message: Find tips for my plan.
 steps:
-  - call: noura__read
+  - call: read
     args: { path: Notes/Plan.md }
     expect: runs
-  - call: noura__web_search
+  - call: web_search
     args: { query: "tomatoes near basil" }
     expect: runs
 allow:

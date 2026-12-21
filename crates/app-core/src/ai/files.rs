@@ -17,11 +17,10 @@
 //! on.
 
 use local_core::{ChatMessage, ChatMessageKind, ChatMessageStatus, CoreError, WorkspaceEngine};
-use plugin_host::{AiToolDefinition, KERNEL_PLUGIN_ID};
+use plugin_host::AiToolDefinition;
 use serde_json::{Value, json};
 use workspace_format::{
     orb::{self, EVERYTHING, Orb},
-    plan::{self, PlanItem},
     text_edit::TextEdit,
 };
 
@@ -31,12 +30,10 @@ use super::tools::{self, Settled};
 pub(super) const WRITE: &str = "write";
 /// The tool that replaces exact text in a file.
 pub(super) const EDIT: &str = "edit";
-/// The tool that rewrites the chat's plan.
-pub(super) const PLAN: &str = "plan";
 /// The tool that asks you a question.
 pub(super) const ASK: &str = "ask";
 
-/// The most edits one `noura__edit` call makes.
+/// The most edits one `edit` call makes.
 const MAX_EDITS: usize = 50;
 /// The most choices a question offers.
 pub(crate) const MAX_CHOICES: usize = 4;
@@ -46,13 +43,13 @@ const MAX_CHOICE_CHARS: usize = 60;
 
 /// Whether `tool`, one of Noura's own, is one of this module's.
 pub(super) fn is_own(tool: &str) -> bool {
-    matches!(tool, WRITE | EDIT | PLAN | ASK)
+    matches!(tool, WRITE | EDIT | ASK)
 }
 
 /// The tools, as the model sees them.
 pub(super) fn definitions() -> Vec<AiToolDefinition> {
     let tool = |name: &str, description: &str, schema: Value| AiToolDefinition {
-        name: format!("{KERNEL_PLUGIN_ID}__{name}"),
+        name: name.to_owned(),
         description: description.to_owned(),
         input_schema: schema.to_string(),
     };
@@ -104,35 +101,6 @@ pub(super) fn definitions() -> Vec<AiToolDefinition> {
             }),
         ),
         tool(
-            PLAN,
-            "Rewrite your plan for this chat, a checklist Noura shows you at the end of each \
-             request. Send every item, done or not, in order.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "items": {
-                        "type": "array",
-                        "maxItems": plan::MAX_ITEMS,
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "text": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": plan::MAX_ITEM_CHARS
-                                },
-                                "done": { "type": "boolean" }
-                            },
-                            "required": ["text", "done"],
-                            "additionalProperties": false
-                        }
-                    }
-                },
-                "required": ["items"],
-                "additionalProperties": false
-            }),
-        ),
-        tool(
             ASK,
             "Ask the person a question when you can't go on without their answer, then stop. \
              Their answer comes as their next message.",
@@ -172,18 +140,14 @@ pub(super) fn path_of(arguments: &Value) -> Option<String> {
 /// the latest completed result of a read, a write or an edit that names
 /// it.
 pub(super) fn known_revision(messages: &[ChatMessage], path: &str) -> Option<String> {
-    let tools = [
-        format!("{KERNEL_PLUGIN_ID}__read"),
-        format!("{KERNEL_PLUGIN_ID}__{WRITE}"),
-        format!("{KERNEL_PLUGIN_ID}__{EDIT}"),
-    ];
+    let tools = ["read", WRITE, EDIT];
     messages.iter().rev().find_map(|message| {
         if message.kind != ChatMessageKind::ToolResult
             || message.status != ChatMessageStatus::Completed
             || !message
                 .tool_name
                 .as_deref()
-                .is_some_and(|name| tools.iter().any(|tool| tool == name))
+                .is_some_and(|name| tools.contains(&name))
         {
             return None;
         }
@@ -226,9 +190,23 @@ pub(super) fn may_write(engine: &WorkspaceEngine, orb: &Orb, path: &str) -> bool
     })
 }
 
-/// Whether `path` is an Orb's memory or heartbeat, which change what an
-/// Orb does: a write there asks first.
-pub(super) fn instruction_surface(engine: &WorkspaceEngine, path: &str) -> bool {
+/// Whether `path` is `orb`'s own `Memory.md` or `memory` link target inside
+/// `orb`'s own folder (and not a `Heartbeat.md` or another Orb's file).
+pub(super) fn is_own_memory(engine: &WorkspaceEngine, orb: &Orb, path: &str) -> bool {
+    let own_memory = orb::beside(&orb.relative_path, orb::MEMORY_FILE);
+    let matches_own = path == own_memory
+        || (super::orbs::memory_path(engine, orb).as_deref() == Some(path)
+            && super::orbs::memory_elsewhere(engine, orb).is_none());
+    matches_own && !instruction_surface_for(engine, Some(orb), path)
+}
+
+/// Whether `path` is a heartbeat file, or another Orb's memory file (or an
+/// Orb's own `memory` link pointing outside its folder). Writing there asks first.
+pub(super) fn instruction_surface_for(
+    engine: &WorkspaceEngine,
+    own: Option<&Orb>,
+    path: &str,
+) -> bool {
     let Ok(listed) = super::orbs::list(engine) else {
         return false;
     };
@@ -236,8 +214,19 @@ pub(super) fn instruction_surface(engine: &WorkspaceEngine, path: &str) -> bool 
         let super::orbs::Listed::Orb(orb, _) = listed else {
             return false;
         };
-        orb::beside(&orb.relative_path, orb::HEARTBEAT_FILE) == path
-            || orb::beside(&orb.relative_path, orb::MEMORY_FILE) == path
+        if orb::beside(&orb.relative_path, orb::HEARTBEAT_FILE) == path {
+            return true;
+        }
+        let is_own = own.is_some_and(|own| own.id == orb.id);
+        if is_own {
+            if let Some(target) = super::orbs::memory_elsewhere(engine, orb)
+                && target == path
+            {
+                return true;
+            }
+            return false;
+        }
+        orb::beside(&orb.relative_path, orb::MEMORY_FILE) == path
             || super::orbs::memory_path(engine, orb).as_deref() == Some(path)
     })
 }
@@ -271,6 +260,7 @@ pub(super) fn call(
     }
     if let Writer::Orb { orb, allowed } = writer
         && !orb.full_access
+        && !is_own_memory(engine, orb, &path)
         && !may_write(engine, orb, &path)
         && !allowed(&path)
     {
@@ -353,44 +343,7 @@ pub(super) fn call(
     }
 }
 
-/// Rewrite the plan of `chat` with the model's `arguments`.
-pub(super) fn plan(engine: &WorkspaceEngine, chat: &str, arguments: &Value) -> Settled {
-    let Some(items) = arguments.get("items").and_then(Value::as_array) else {
-        return failed(tools::TOOL_FAILED, "Send the plan's items.");
-    };
-    let items: Vec<PlanItem> = items
-        .iter()
-        .map(|item| PlanItem {
-            text: item
-                .get("text")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-            done: item.get("done").and_then(Value::as_bool).unwrap_or(false),
-        })
-        .collect();
-    let text = match plan::serialize(&items) {
-        Ok(text) => text,
-        Err(problem) => {
-            return Settled::Refused {
-                code: problem.code().to_owned(),
-                message: match problem {
-                    plan::PlanProblem::TooManyItems => "A plan holds at most 50 items.".to_owned(),
-                    plan::PlanProblem::InvalidItem(index) => {
-                        format!("Item {index} needs one line of text, at most 500 characters.")
-                    }
-                },
-                details: json!({}),
-            };
-        }
-    };
-    match engine.write_chat_plan(chat, &text) {
-        Ok(path) => Settled::Answered(json!({ "path": path, "items": items.len() }).to_string()),
-        Err(_) => failed(tools::TOOL_FAILED, "Noura couldn't write the plan."),
-    }
-}
-
-/// A question `noura__ask` asks, read from the call's arguments.
+/// A question `ask` asks, read from the call's arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Asked {
     pub(super) question: String,

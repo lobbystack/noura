@@ -101,25 +101,13 @@ pub(crate) struct Ask {
     pub(crate) outgoing: Option<String>,
 }
 
-/// The names of the web tools and the browser tools, as a run offers
-/// them: what they return came from the web or a browser.
+/// The names of the web tools as a run offers them: what they return came
+/// from the web.
 fn is_web_call(name: &str) -> bool {
-    name.strip_prefix(&format!("{KERNEL_PLUGIN_ID}__"))
-        .is_some_and(orbs::is_web_tool)
+    orbs::is_web_tool(name)
 }
 
-fn is_browser_call(name: &str) -> bool {
-    name.strip_prefix(&format!("{KERNEL_PLUGIN_ID}__"))
-        .is_some_and(is_browser)
-}
-
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-fn is_browser(tool: &str) -> bool {
-    crate::ai::browser::is_browser_tool(tool)
-}
-
-#[cfg(any(target_os = "ios", target_os = "android"))]
-fn is_browser(_tool: &str) -> bool {
+fn is_browser_call(_name: &str) -> bool {
     false
 }
 
@@ -180,9 +168,8 @@ fn sources_of_result(engine: &WorkspaceEngine, tool: &str, content: &str) -> Vec
         return vec![(tool.to_owned(), content.to_owned())];
     };
     let _ = engine;
-    let kernel = tool.strip_prefix(&format!("{KERNEL_PLUGIN_ID}__"));
-    match kernel {
-        Some("read") => {
+    match tool {
+        "read" => {
             let path = value
                 .get("path")
                 .and_then(Value::as_str)
@@ -196,7 +183,7 @@ fn sources_of_result(engine: &WorkspaceEngine, tool: &str, content: &str) -> Vec
                 .to_owned();
             vec![(path, text)]
         }
-        Some("search_notes") => {
+        "search" => {
             let mut found = Vec::new();
             for hit in value
                 .get("results")
@@ -224,7 +211,7 @@ fn sources_of_result(engine: &WorkspaceEngine, tool: &str, content: &str) -> Vec
                 found
             }
         }
-        Some("list_notes") => {
+        "list" => {
             let mut found = Vec::new();
             for entry in value
                 .get("entries")
@@ -311,9 +298,9 @@ fn taint_sentence(
                 .or_else(|| arguments.and_then(path_in_arguments))
                 .or_else(|| {
                     let value: Value = serde_json::from_str(content).ok()?;
-                    let key = if tool.ends_with("list_notes") {
+                    let key = if tool == "list" {
                         "entries"
-                    } else if tool.ends_with("search_notes") {
+                    } else if tool == "search" {
                         "results"
                     } else {
                         return None;
@@ -398,18 +385,6 @@ fn taint_from_entry(engine: &WorkspaceEngine, entry: &UntrustedEntry) -> String 
 }
 
 impl Policy {
-    /// The Orb's name.
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    pub(crate) fn orb_title(&self) -> &str {
-        &self.orb_title
-    }
-
-    /// The run's chat's title.
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    pub(crate) fn run_title(&self) -> &str {
-        &self.run_title
-    }
-
     /// The private and trusted text a sheet marks against.
     pub(crate) fn ask_text(&self, exclude_untrusted: bool) -> AskText {
         AskText {
@@ -608,7 +583,7 @@ impl Ai {
                 } else {
                     ApprovalMode::Auto
                 },
-                full_access: false,
+                full_access: self.default_orb_full_access(),
             },
         };
         let (run_title, messages) = engine
@@ -906,22 +881,20 @@ impl Ai {
                     touches.push(Touch::ReadOutside(path));
                 }
             }
-            "remember" => {
-                if let Some(orb) = &policy.orb
-                    && let Some(path) = orbs::memory_elsewhere(engine, orb)
-                    && engine.check_agent_write(&path).is_ok()
-                {
-                    touches.push(Touch::InstructionSurface(path));
-                }
-                touches.push(Touch::Memory);
-            }
             "write" | "edit" => {
                 if let Some(path) = files::path_of(&arguments)
                     && engine.check_agent_write(&path).is_ok()
                 {
-                    if files::instruction_surface(engine, &path) {
+                    let own_memory = policy
+                        .orb
+                        .as_ref()
+                        .is_some_and(|orb| files::is_own_memory(engine, orb, &path));
+                    if files::instruction_surface_for(engine, policy.orb.as_ref(), &path)
+                        || (own_memory && policy.context.tainted)
+                    {
                         touches.push(Touch::InstructionSurface(path.clone()));
                     } else if let Some(orb) = &policy.orb
+                        && !own_memory
                         && !files::may_write(engine, orb, &path)
                     {
                         touches.push(Touch::WriteOutside(path.clone()));
@@ -997,62 +970,13 @@ impl Ai {
                     touches.extend(address_touch(policy, url));
                 }
             }
-            "browser_open" => {
-                if let Some(url) = text("url") {
-                    touches.extend(address_touch(policy, url));
-                }
-            }
-            "run" => touches.push(Touch::Command(
+            "bash" => touches.push(Touch::Command(
                 arguments
                     .get("command")
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_owned(),
             )),
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            "browser_click" => {
-                if let Some(url) = self.browser_click_url(run, &arguments) {
-                    touches.extend(address_touch(policy, &url));
-                }
-                let (site, sensitive, _) = self.browser_target(run, "browser_click", &arguments);
-                if let Some(site) = site
-                    && sensitive.is_none()
-                    && !crate::ai::browser::site_granted(policy.orb.as_ref(), &site)
-                {
-                    touches.push(Touch::Site(site));
-                }
-            }
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            tool if crate::ai::browser::acts_on_site(tool) => {
-                let (site, sensitive, _) = self.browser_target(run, tool, &arguments);
-                let fills = matches!(tool, "browser_type" | "browser_select");
-                if policy.context.tainted
-                    && let Some(site) = &site
-                    && !policy.network_has(site)
-                    && !(fills && sensitive.is_some())
-                {
-                    let outgoing = match tool {
-                        "browser_type" => text("text").map(str::to_owned),
-                        "browser_select" => text("value").map(str::to_owned),
-                        "browser_upload" => self
-                            .browser_upload_text(run, &arguments)
-                            .or_else(|| text("path").map(str::to_owned)),
-                        _ => None,
-                    };
-                    if outgoing.is_some_and(|out| policy.match_text(&out, true).is_some()) {
-                        touches.push(Touch::SendsText {
-                            site: site.clone(),
-                            to: site.clone(),
-                        });
-                    }
-                }
-                if let Some(site) = site
-                    && !(fills && sensitive.is_some())
-                    && !crate::ai::browser::site_granted(policy.orb.as_ref(), &site)
-                {
-                    touches.push(Touch::Site(site));
-                }
-            }
             _ => {}
         }
         Facts {
@@ -1104,18 +1028,6 @@ impl Ai {
         let Decision::Asks(reason) = approvals::decide(&facts, context, policy.mode) else {
             return None;
         };
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        let outgoing = match &reason {
-            Reason::SendsText { .. }
-                if target.plugin == KERNEL_PLUGIN_ID && target.tool == "browser_upload" =>
-            {
-                serde_json::from_str::<Value>(&call.arguments)
-                    .ok()
-                    .and_then(|arguments| self.browser_upload_text(run, &arguments))
-            }
-            _ => None,
-        };
-        #[cfg(any(target_os = "ios", target_os = "android"))]
         let outgoing: Option<String> = None;
         let (notes, text) = policy.extras(&call.arguments, &reason, outgoing.as_deref());
         let asked = Asked {
@@ -1142,7 +1054,7 @@ impl Ai {
         .then(|| serde_json::from_str::<Value>(&call.arguments).ok())
         .flatten()
         .and_then(|arguments| files::path_of(&arguments));
-        let command = (target.plugin == KERNEL_PLUGIN_ID && target.tool == "run")
+        let command = (target.plugin == KERNEL_PLUGIN_ID && target.tool == "bash")
             .then(|| serde_json::from_str::<Value>(&call.arguments).ok())
             .flatten()
             .and_then(|arguments| {
@@ -1151,13 +1063,6 @@ impl Ai {
                     .and_then(Value::as_str)
                     .map(str::to_owned)
             });
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        let browsing = (target.plugin == KERNEL_PLUGIN_ID
-            && crate::ai::browser::acts_on_site(&target.tool))
-        .then(|| serde_json::from_str::<Value>(&call.arguments).ok())
-        .flatten()
-        .and_then(|arguments| self.browser_ask(run, &target.tool, &arguments));
-        #[cfg(any(target_os = "ios", target_os = "android"))]
         let browsing: Option<String> = None;
         let words = ToolWords {
             plugin_name: target.plugin_name.clone(),
@@ -1591,7 +1496,7 @@ mod tests {
             message(
                 ChatMessageKind::ToolResult,
                 Some("c1"),
-                Some("noura__web_search"),
+                Some("web_search"),
                 r#"{"results":[],"untrusted":"web"}"#,
             ),
         ];

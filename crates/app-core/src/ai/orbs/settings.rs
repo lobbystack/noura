@@ -33,6 +33,10 @@ pub(crate) struct DefaultOrb {
     /// `auto`, as every Orb starts (ADR 0009).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     approval: Option<String>,
+    /// Whether plain chats run commands without the sandbox and skip most
+    /// approval prompts. Off by default.
+    #[serde(default)]
+    full_access: bool,
 }
 
 impl DefaultOrb {
@@ -51,6 +55,15 @@ impl DefaultOrb {
 
     pub(crate) fn set_asks_before_changes(&mut self, on: bool) {
         self.approval = on.then(|| "ask".to_owned());
+    }
+
+    /// Whether plain chats have Full access on this device.
+    pub(crate) fn full_access(&self) -> bool {
+        self.full_access
+    }
+
+    pub(crate) fn set_full_access(&mut self, on: bool) {
+        self.full_access = on;
     }
 }
 

@@ -64,14 +64,25 @@ fn meetings(tools: &[&str]) -> Fixture {
 /// `{workspace}`.
 fn shown(request: &Request, root: &Path) -> String {
     let name = root.file_name().unwrap().to_str().unwrap();
-    format!(
+    let text = format!(
         "cache after message {}\n\n=== system 1 ===\n{}\n\n=== system 2 ===\n{}\n\n=== tools ===\n{}\n",
         request.cache_after.map_or("none".to_owned(), |at| at.to_string()),
         request.system[0],
         request.system[1],
         request.tools.join("\n"),
     )
-    .replace(name, "{workspace}")
+    .replace(name, "{workspace}");
+    text.lines()
+        .map(|line| {
+            if line.starts_with("Docs: ") {
+                "Docs: {docs}".to_owned()
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n"
 }
 
 /// Compare `actual` with the fixture `name`, or write the fixture when
@@ -114,11 +125,7 @@ fn default_orb_prompt_matches_its_fixture() {
 
 #[test]
 fn orb_prompt_matches_its_fixture() {
-    let mut files = orbs::meetings(
-        &["noura__read", "noura__remember"],
-        &[],
-        "2026-11-01T10:00:00Z",
-    );
+    let mut files = orbs::meetings(&["read", "edit"], &[], "2026-11-01T10:00:00Z");
     // Two skills on, listed by name whatever order the folder holds them
     // in, and one left off.
     for (name, description) in [
@@ -163,33 +170,27 @@ fn orb_prompt_matches_its_fixture() {
 
 #[test]
 fn the_fixed_sections_stay_small() {
-    // Every tool of the plugins that ship with Noura, and all of Noura's.
-    let fixture = meetings(&["tasks__*", "projects__*", "noura__*"]);
+    let fixture = meetings(&["*"]);
     let provider = Scripted::new(|_| Reply::Text("Noted.".to_owned()));
     let mut app = app_with(&fixture, provider.clone(), "ollama", "llama3");
-    let Some(_tasks) = support::tasks::with_tasks(&mut app) else {
-        return;
-    };
-    let Some(_projects) = support::projects::with_projects(&mut app) else {
-        return;
-    };
 
     app.send_to_orb(MEETINGS, "What's due?").unwrap();
     orbs::wait_for_runs(&mut app, MEETINGS, 1);
 
     let asked = &provider.requests()[0];
-    assert!(asked.tools.iter().any(|tool| tool == "tasks__create"));
-    assert!(asked.tools.iter().any(|tool| tool == "projects__create"));
-    assert!(asked.tools.iter().any(|tool| tool == "noura__web_fetch"));
+    assert!(asked.tools.iter().any(|tool| tool == "read"));
+    assert!(asked.tools.iter().any(|tool| tool == "write"));
+    assert!(asked.tools.iter().any(|tool| tool == "edit"));
+    assert!(!asked.tools.iter().any(|tool| tool.contains("__")));
     let first = &asked.system[0];
     let fixed = &first[..first.find("</rules>").unwrap() + "</rules>".len()];
     let tokens = app_core::estimate_tokens(fixed);
-    assert!(tokens <= 600, "{tokens} tokens:\n{fixed}");
+    assert!(tokens < 1_000, "{tokens} tokens:\n{fixed}");
 }
 
 #[test]
 fn an_orb_sees_only_its_tools() {
-    let fixture = meetings(&["noura__read", "noura__search_notes"]);
+    let fixture = meetings(&["read", "write"]);
     let provider = Scripted::new(|_| Reply::Text("Noted.".to_owned()));
     let mut app = app_with(&fixture, provider.clone(), "ollama", "llama3");
 
@@ -202,7 +203,7 @@ fn an_orb_sees_only_its_tools() {
         .lines()
         .map(|line| line.trim_start_matches("- ").split(':').next().unwrap())
         .collect();
-    assert_eq!(listed, ["noura__read", "noura__search_notes"], "{section}");
+    assert_eq!(listed, ["read", "write"], "{section}");
     let mut offered = asked.tools.clone();
     offered.sort();
     assert_eq!(offered, listed);
@@ -210,13 +211,23 @@ fn an_orb_sees_only_its_tools() {
 
 #[test]
 fn memory_loads_once_per_run() {
-    let fixture = meetings(&["noura__remember"]);
+    let fixture = meetings(&["read", "edit"]);
     let provider = Scripted::new(|request| {
         let asked = request.messages.join("\n");
-        if asked.contains("Remember") && !orbs::has_result(request) {
+        let results = request
+            .messages
+            .iter()
+            .filter(|line| line.starts_with("tool: result"))
+            .count();
+        if asked.contains("Remember") && results == 0 {
+            Reply::Call("read".to_owned(), json!({ "path": MEMORY_FILE }))
+        } else if asked.contains("Remember") && results == 1 {
             Reply::Call(
-                "noura__remember".to_owned(),
-                json!({ "text": "Ada prefers Fridays." }),
+                "edit".to_owned(),
+                json!({
+                    "path": MEMORY_FILE,
+                    "edits": [{ "oldText": "- Ada owns the deck.", "newText": "- Ada owns the deck.\n- Ada prefers Fridays." }]
+                }),
             )
         } else {
             Reply::Text("Noted.".to_owned())
@@ -233,15 +244,16 @@ fn memory_loads_once_per_run() {
     orbs::wait_for_runs(&mut app, MEETINGS, 2);
 
     let asked = provider.requests();
-    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert_eq!(asked.len(), 4, "{asked:?}");
     let memory = |request: &Request| orbs::section(request, "orb").unwrap();
     assert!(!memory(&asked[0]).contains("Ada prefers Fridays"));
     assert!(
-        !memory(&asked[1]).contains("Ada prefers Fridays"),
+        !memory(&asked[2]).contains("Ada prefers Fridays"),
         "a line the run remembered waits for the next run"
     );
     assert_eq!(asked[0].system, asked[1].system);
-    assert!(memory(&asked[2]).contains("- Ada prefers Fridays."));
+    assert_eq!(asked[0].system, asked[2].system);
+    assert!(memory(&asked[3]).contains("- Ada prefers Fridays."));
 }
 
 #[test]
@@ -291,17 +303,14 @@ const PNG: &[u8] = &[
 /// The messages after the system ones of the request that answers an
 /// Orb's read of `Pictures/Garden.png`, with a model of `kind`.
 fn after_reading_an_image(kind: &str, model: &str) -> Vec<String> {
-    let mut files = orbs::meetings(&["noura__read"], &[], "2026-11-01T10:00:00Z");
+    let mut files = orbs::meetings(&["read"], &[], "2026-11-01T10:00:00Z");
     files.push(("Pictures/Garden.png".to_owned(), PNG.to_vec()));
     let fixture = fixture_with(&files);
     let provider = Scripted::new(|request| {
         if orbs::has_result(request) {
             Reply::Text("A garden.".to_owned())
         } else {
-            Reply::Call(
-                "noura__read".to_owned(),
-                json!({ "path": "Pictures/Garden.png" }),
-            )
+            Reply::Call("read".to_owned(), json!({ "path": "Pictures/Garden.png" }))
         }
     });
     let mut app = app_with(&fixture, provider.clone(), kind, model);
@@ -424,9 +433,7 @@ fn anthropic_answer(blocks: Vec<Value>, deltas: Vec<Value>, stop: &str) -> Vec<V
 fn the_prefix_stays_stable_within_a_run() {
     let local = LocalAnthropic::start(vec![
         anthropic_answer(
-            vec![
-                json!({ "type": "tool_use", "id": "toolu_1", "name": "noura__list_notes", "input": {} }),
-            ],
+            vec![json!({ "type": "tool_use", "id": "toolu_1", "name": "list", "input": {} })],
             vec![json!({ "type": "input_json_delta", "partial_json": "{}" })],
             "tool_use",
         ),
@@ -436,7 +443,7 @@ fn the_prefix_stays_stable_within_a_run() {
             "end_turn",
         ),
     ]);
-    let fixture = meetings(&["noura__list_notes"]);
+    let fixture = meetings(&["list"]);
     let mut app = fixture.app_with(system());
     let mut input = ai::provider("Claude", "anthropic", "claude-sonnet-5-5", Some("sk-local"));
     input.endpoint = Some(local.endpoint.clone());

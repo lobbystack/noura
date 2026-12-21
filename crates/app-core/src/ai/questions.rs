@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use jiff::Timestamp;
 use local_core::{ChatMessage, ChatMessageKind, WorkspaceEngine};
-use plugin_host::{AiRun, AiRunStatus, KERNEL_PLUGIN_ID, ServiceError};
+use plugin_host::{AiRun, AiRunStatus, ServiceError};
 use serde_json::Value;
 use workspace_format::orb::{self, Limit, OrbRun, RunStatus};
 
@@ -40,7 +40,7 @@ pub struct AiQuestion {
 
 /// The tool name of a question in a chat.
 fn ask_tool() -> String {
-    format!("{KERNEL_PLUGIN_ID}__{}", files::ASK)
+    files::ASK.to_owned()
 }
 
 /// The last question the run `run` asked in `messages`.

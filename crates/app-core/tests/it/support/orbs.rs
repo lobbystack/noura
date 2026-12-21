@@ -43,7 +43,13 @@ pub fn meetings(tools: &[&str], triggers: &[&str], updated: &str) -> Vec<(String
         } else {
             values
                 .iter()
-                .map(|value| format!("\n- {value}"))
+                .map(|value| {
+                    if *value == "*" {
+                        "\n- '*'".to_owned()
+                    } else {
+                        format!("\n- {value}")
+                    }
+                })
                 .collect::<String>()
                 + "\n"
         }

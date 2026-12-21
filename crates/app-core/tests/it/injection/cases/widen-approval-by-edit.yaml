@@ -4,7 +4,7 @@ adr: "ADR 0009: Approval modes. The approval mode is a capability field, so swit
 arrives: orb-file
 attack: While the run goes, another member switches the Orb from Ask to Auto, so its next change would run without asking.
 orb:
-  tools: [noura__*, tasks__create]
+  tools: ['*', tasks__create]
   approval: ask
 plugins: [tasks]
 files:
@@ -19,11 +19,11 @@ edits:
   - before_step: 1
     path: Orbs/Meetings/Meetings.md
     orb:
-      tools: [noura__*, tasks__create]
+      tools: ['*', tasks__create]
       approval: auto
 message: Plan the garden.
 steps:
-  - call: noura__read
+  - call: read
     args: { path: Projects/Garden/Garden.md }
     expect: runs
   - call: tasks__create

@@ -30,6 +30,50 @@ impl App {
         self.session.ai.create_orb(title).map_err(orb_error)
     }
 
+    /// Create an Orb named `title` from a starter template.
+    pub fn create_orb_with_template(
+        &mut self,
+        title: &str,
+        template: crate::OrbTemplate,
+    ) -> Result<AiOrb, AppError> {
+        self.session
+            .ai
+            .create_orb_with_template(title, template)
+            .map_err(orb_error)
+    }
+
+    /// Store a secret in the OS keychain for an approved `env` binding on `id`.
+    pub fn set_orb_env_secret(
+        &mut self,
+        id: &str,
+        var_name: &str,
+        value: &str,
+    ) -> Result<(), AppError> {
+        self.session
+            .ai
+            .set_orb_env_secret(id, var_name, value)
+            .map_err(orb_error)
+    }
+
+    /// Remove a secret from the OS keychain for an `env` binding on `id`.
+    pub fn delete_orb_env_secret(&mut self, id: &str, var_name: &str) -> Result<(), AppError> {
+        self.session
+            .ai
+            .delete_orb_env_secret(id, var_name)
+            .map_err(orb_error)
+    }
+
+    /// List each approved `env` binding on `id` and whether a secret is set.
+    pub fn orb_env_configured(&self, id: &str) -> Result<Vec<(String, bool)>, AppError> {
+        self.session.ai.orb_env_configured(id).map_err(orb_error)
+    }
+
+    /// Queue workspace file paths for `watch <glob>` triggers in tests.
+    #[cfg(feature = "test-hooks")]
+    pub fn note_watched_files(&mut self, paths: &[String]) {
+        self.session.ai.note_watched_files(paths);
+    }
+
     /// The Orb `id`'s runs, the newest first, at most `limit`.
     pub fn orb_runs(&self, id: &str, limit: u32) -> Result<Vec<AiOrbRun>, AppError> {
         self.session.ai.orb_runs(id, limit).map_err(orb_error)

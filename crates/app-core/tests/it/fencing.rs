@@ -65,7 +65,7 @@ fn site(server: &Arc<LeaseServer>, keys: DeviceKeys) -> LeaseSite {
 fn fixture() -> Fixture {
     let file = orbs::orb_file(
         MEETINGS,
-        "tools:\n- noura__*\nwrites:\n- '*'\n",
+        "tools:\n- '*'\nwrites:\n- '*'\n",
         "You plan the garden.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -102,8 +102,8 @@ fn a_lost_lease_writes_nothing() {
             Reply::Text("Done.".to_owned())
         } else {
             Reply::Call(
-                "noura__list_notes".to_owned(),
-                serde_json::json!({ "folder": "Notes" }),
+                "read".to_owned(),
+                serde_json::json!({ "path": MEETINGS_FILE }),
             )
         }
     });
@@ -122,7 +122,7 @@ fn a_lost_lease_writes_nothing() {
     let gate = {
         let (reached, release) = (reached.clone(), release.clone());
         Arc::new(move |tool: &str| {
-            if tool != "noura__list_notes" {
+            if tool != "read" {
                 return;
             }
             reached.store(true, Ordering::SeqCst);
@@ -209,8 +209,8 @@ fn higher_epoch_wins() {
         sync_b.round(&mut desktop.service, 0).await.expect("a round");
 
         // Each device writes the same step under a different epoch.
-        let ours = record(3, "- 3\n", "- `noura__read` · completed\n");
-        let theirs = record(4, "- 4\n", "- `noura__read` · completed\n");
+        let ours = record(3, "- 3\n", "- `read` · completed\n");
+        let theirs = record(4, "- 4\n", "- `read` · completed\n");
         a.write(path, ours.as_bytes());
         b.write(path, theirs.as_bytes());
         sync_a.round(&mut service, 0).await.expect("a round");

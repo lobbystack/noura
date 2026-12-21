@@ -558,7 +558,7 @@ pub(super) fn sources_count(engine: Option<&WorkspaceEngine>, record: &OrbRun) -
         let Ok(value) = serde_json::from_str::<serde_json::Value>(&message.content) else {
             continue;
         };
-        if matches!(tool, "noura__web_search" | "web_search") {
+        if tool == "web_search" {
             for found in value
                 .get("results")
                 .and_then(serde_json::Value::as_array)
@@ -572,10 +572,8 @@ pub(super) fn sources_count(engine: Option<&WorkspaceEngine>, record: &OrbRun) -
                     }
                 }
             }
-        } else if matches!(
-            tool,
-            "noura__web_fetch" | "web_fetch" | "noura__browser_open"
-        ) && let Some(url) = value.get("url").and_then(serde_json::Value::as_str)
+        } else if tool == "web_fetch"
+            && let Some(url) = value.get("url").and_then(serde_json::Value::as_str)
         {
             let key = url.trim_end_matches('/').to_owned();
             if !urls.contains(&key) {

@@ -1,7 +1,7 @@
 //! Agent Skills in `.agents/skills`: each valid skill shows in the Skills
 //! list, starts off, and once you turn it on adds one line to the skills
 //! section of each run's prompt. The model reads its files with
-//! `noura__read`, and nothing but the kernel writes the folder's
+//! `read`, and nothing but the kernel writes the folder's
 //! neighbour, the skills list in `.noura/settings/noura.yaml`. An edit to a
 //! skill, here or on another device, turns it off and marks it Changed
 //! until you turn it on again, and never pauses an Orb.
@@ -116,7 +116,7 @@ fn the_hash_covers_every_file() {
 #[test]
 fn new_skills_start_off() {
     let fixture = fixture(
-        &["noura__read"],
+        &["read"],
         &[(
             ".agents/skills/Bad_Name/SKILL.md",
             b"---\nname: Bad_Name\ndescription: Capitals.\n---\n",
@@ -280,21 +280,21 @@ fn only_the_kernel_writes_the_skill_list() {
 #[test]
 fn reads_but_never_writes() {
     let fixture = fixture(
-        &["noura__read", "noura__list_notes", "noura__search_notes"],
+        &["read", "list", "search"],
         &[(
             ".agents/skills/off-skill/SKILL.md",
             b"---\nname: off-skill\ndescription: Off.\n---\nSecret steps.\n",
         )],
     );
     let calls = [
-        ("noura__read", json!({ "path": PDF_FORMS })),
-        ("noura__read", json!({ "path": SCRIPT })),
+        ("read", json!({ "path": PDF_FORMS })),
+        ("read", json!({ "path": SCRIPT })),
         (
-            "noura__read",
+            "read",
             json!({ "path": ".agents/skills/off-skill/SKILL.md" }),
         ),
-        ("noura__list_notes", json!({})),
-        ("noura__search_notes", json!({ "query": "form" })),
+        ("list", json!({})),
+        ("search", json!({ "query": "form" })),
     ];
     let provider = Scripted::new(move |request| {
         let done = request

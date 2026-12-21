@@ -46,7 +46,7 @@ pub use engine::RewriteWaitHook;
 pub use engine::{
     AuthorRecord, Backlink, ChangeCounts, ConflictResolution, CreateObjectInput, ImportResult,
     LinkMention, LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES, ManifestUpdateInput,
-    ObjectPatch, OutgoingLink, PATH_NOT_WRITABLE, Person, RawConflictResolveInput,
+    ObjectPatch, OutgoingLink, PATH_NOT_WRITABLE, Person, ProposalKind, RawConflictResolveInput,
     RawConflictResolveResult, RawMarkdownRead, RawRestoreInput, RawSaveInput, RawSaveResult,
     RunScopeGuard, SkipReason, SkippedEntry, SyncedEntry, SyncedExpect, SyncedFile, SyncedListing,
     SystemTrash, TextWritten, UNDO_FOLDER, UNDO_KEPT_FOR, UNDO_MAX_BYTES, UndoReport,

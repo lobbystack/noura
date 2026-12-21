@@ -2,12 +2,7 @@
 
 use serde_json::Value;
 
-pub(crate) const TOOLS: [&str; 4] = [
-    "noura__web_search",
-    "noura__web_fetch",
-    "web_search",
-    "web_fetch",
-];
+pub(crate) const TOOLS: [&str; 4] = ["web_search", "web_fetch", "web_search", "web_fetch"];
 
 pub(crate) enum Shown {
     Sources(Vec<(String, String)>),

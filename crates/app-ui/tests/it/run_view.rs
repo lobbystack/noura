@@ -207,7 +207,7 @@ fn the_run_bar_follows_the_status() {
     let gate = {
         let released = released.clone();
         Arc::new(move |tool: &str| {
-            if tool == "noura__search_notes" {
+            if tool == "read" {
                 while !released.load(Ordering::SeqCst) {
                     std::thread::sleep(std::time::Duration::from_millis(5));
                 }
@@ -219,14 +219,8 @@ fn the_run_bar_follows_the_status() {
     app(harness).set_ai_client(scripted(|request| {
         let asked = last_user(request);
         match asked.as_str() {
-            "Hold the run" => call(
-                "noura__search_notes",
-                serde_json::json!({ "query": "launch" }),
-            ),
-            "Ask me first" => call(
-                "noura__ask",
-                serde_json::json!({ "question": "Which bed?" }),
-            ),
+            "Hold the run" => call("read", serde_json::json!({ "path": "Notes/Launch.md" })),
+            "Ask me first" => call("ask", serde_json::json!({ "question": "Which bed?" })),
             _ => say("All done."),
         }
     }));
@@ -303,7 +297,7 @@ fn undo_lives_in_files() {
     app(harness).set_ai_client(scripted(|request| {
         if results(request) == 0 {
             call(
-                "noura__write",
+                "write",
                 serde_json::json!({
                     "path": "Notes/Plan.md",
                     "content": "# Plan\n\nPlant beans.\n"
@@ -356,16 +350,13 @@ fn finished_runs_become_cards() {
     app(harness).set_ai_asks_before_changes(false).unwrap();
     app(harness).set_ai_client(scripted(|request| match results(request) {
         0 => call(
-            "noura__write",
+            "write",
             serde_json::json!({
                 "path": "Notes/Followup.md",
                 "content": "# Follow-up\n\nSend the deck.\n"
             }),
         ),
-        1 => call(
-            "noura__web_search",
-            serde_json::json!({ "query": "tomato care" }),
-        ),
+        1 => call("web_search", serde_json::json!({ "query": "tomato care" })),
         _ => say("Sent the follow-up."),
     }));
     settle(harness);

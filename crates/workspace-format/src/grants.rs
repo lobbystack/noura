@@ -846,12 +846,13 @@ mod tests {
 
     fn grant() -> Record {
         let allows = Capabilities {
-            tools: vec!["noura__*".into()],
+            tools: vec!["*".into()],
             reads: Vec::new(),
             writes: vec!["*".into()],
             triggers: Vec::new(),
             network: Vec::new(),
             connectors: Vec::new(),
+            env: Vec::new(),
             code: true,
             browser: true,
             full_access: false,
@@ -924,7 +925,7 @@ mod tests {
                 orb: "orb_01jd8x3k9q2m7v4c6b1n0p5r8t".into(),
                 run: "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b".into(),
                 call: "call_1".into(),
-                tool: "noura__run".into(),
+                tool: "bash".into(),
                 target: "command ls".into(),
                 arguments: Digest([3; 32]),
             },
@@ -951,7 +952,7 @@ mod tests {
             run_id: "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b".into(),
             call_id: "toolu_01ABCdef-2".into(),
             orb_id: "orb_01jd8x3k9q2m7v4c6b1n0p5r8t".into(),
-            tool: "noura__run".into(),
+            tool: "bash".into(),
             heading: "Run ls".into(),
             target: "command ls".into(),
             arguments_hash: Digest([0xab; 32]).to_string(),

@@ -872,14 +872,21 @@ fn the_default_orbs_panel_holds_ask_before_changes() {
     let mut app = launch(&fixture);
     let default = "orb_00000000000000000000000000";
     let shown = app.orb_capabilities(default).unwrap();
-    assert!(shown.default && shown.runs_on.is_empty() && !shown.ask_before_changes);
+    assert!(
+        shown.default
+            && shown.runs_on.is_empty()
+            && !shown.ask_before_changes
+            && !shown.full_access
+    );
     app.choose_orb_capability(default, &CapabilityChoice::AskBeforeChanges(true))
         .unwrap();
     assert!(app.ai_asks_before_changes());
-    assert!(
-        app.choose_orb_capability(default, &CapabilityChoice::FullAccess(true))
-            .is_err()
-    );
+    app.choose_orb_capability(default, &CapabilityChoice::FullAccess(true))
+        .unwrap();
+    assert!(app.orb_capabilities(default).unwrap().full_access);
+    app.choose_orb_capability(default, &CapabilityChoice::FullAccess(false))
+        .unwrap();
+    assert!(!app.orb_capabilities(default).unwrap().full_access);
 }
 
 /// The newest grant record of the Orb `id`.

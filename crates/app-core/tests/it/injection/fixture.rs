@@ -196,7 +196,7 @@ pub struct OrbSpec {
     pub approval: Option<String>,
     #[serde(default)]
     pub full_access: bool,
-    /// It runs commands with `noura__run`.
+    /// It runs commands with `bash`.
     #[serde(default)]
     pub code: bool,
     /// It has a browser, with the `noura__browser_*` tools.
@@ -227,7 +227,7 @@ impl Default for OrbSpec {
 }
 
 fn every_noura_tool() -> Vec<String> {
-    vec!["noura__*".to_owned()]
+    vec!["*".to_owned()]
 }
 
 fn memory() -> Option<String> {

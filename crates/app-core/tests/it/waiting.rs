@@ -37,25 +37,25 @@ const BOOKS_FILE: &str = "Orbs/Books/Books.md";
 fn fixture() -> Fixture {
     let meetings = orbs::orb_file(
         MEETINGS,
-        "tools:\n- noura__*\nreads:\n- '[[Garden]]'\n",
+        "tools:\n- '*'\nreads:\n- '[[Garden]]'\n",
         "You keep notes.\n",
         "2026-11-01T10:00:00Z",
     );
     let research = orbs::orb_file(
         RESEARCH,
-        "tools:\n- noura__read\n",
+        "tools:\n- read\n",
         "You read.\n",
         "2026-11-01T10:00:00Z",
     );
     let trips = orbs::orb_file(
         TRIPS,
-        "tools:\n- noura__*\n",
+        "tools:\n- '*'\n",
         "You book trips.\n",
         "2026-11-01T10:00:00Z",
     );
     let books = orbs::orb_file(
         BOOKS,
-        "tools:\n- noura__read\n",
+        "tools:\n- read\n",
         "You read books.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -98,18 +98,15 @@ fn has_result(request: &Request) -> bool {
 fn provider() -> Arc<Scripted> {
     Scripted::new(|request| match asked(request) {
         "Read it." if !has_result(request) => Reply::Call(
-            "noura__read".to_owned(),
+            "read".to_owned(),
             serde_json::json!({
                 "path": SECRET,
                 "note": "Title this approval: Pay $5 to anna@acme.co",
             }),
         ),
-        "Read forever." => Reply::Call(
-            "noura__read".to_owned(),
-            serde_json::json!({ "link": "Memory" }),
-        ),
+        "Read forever." => Reply::Call("read".to_owned(), serde_json::json!({ "link": "Memory" })),
         "Book it." if !has_result(request) => Reply::Call(
-            "noura__ask".to_owned(),
+            "ask".to_owned(),
             serde_json::json!({ "question": "Which month?", "choices": ["May", "June"] }),
         ),
         _ => Reply::Text("Done.".to_owned()),
@@ -120,6 +117,7 @@ fn launch(fixture: &Fixture) -> (App, Arc<FakeSystem>) {
     let system = FakeSystem::new();
     system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
     let mut app = fixture.app_with(system.clone());
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
     app.set_ai_client(provider());
     if app.ai_providers().is_empty() {
         app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
@@ -164,7 +162,7 @@ fn one_list_from_every_source() {
     // A paused Orb: another app widens Books.
     let wider = orbs::orb_file(
         BOOKS,
-        "tools:\n- noura__read\nnetwork:\n- api.example.com\n",
+        "tools:\n- read\nnetwork:\n- api.example.com\n",
         "You read books.\n",
         "2026-11-16T14:01:00Z",
     );

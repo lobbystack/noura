@@ -127,6 +127,24 @@ fn card(ui: &mut Ui, item: &WaitingItem, detail: &str, width: f32) -> Option<Wai
                             .wrap(),
                         );
                         crate::common::muted(ui, detail);
+                        if let WaitingKind::Proposal { proposal } = &item.kind {
+                            ui.add_space(SPACE_4);
+                            Frame::new()
+                                .fill(palette.muted)
+                                .corner_radius(egui::CornerRadius::same(6))
+                                .inner_margin(crate::theme::margin_xy(SPACE_8, SPACE_8))
+                                .show(ui, |ui| {
+                                    ui.add(
+                                        Label::new(
+                                            RichText::new(&proposal.diff)
+                                                .monospace()
+                                                .size(BODY_SIZE - 1.0)
+                                                .color(palette.foreground),
+                                        )
+                                        .wrap(),
+                                    );
+                                });
+                        }
                         if !inline {
                             ui.add_space(SPACE_4);
                             pressed = buttons(ui, &actions, text_width);
@@ -175,8 +193,9 @@ fn avatar(ui: &mut Ui, item: &WaitingItem) {
 /// are outlined, and the others are quiet.
 fn button(action: &WaitingAction) -> Btn<'_> {
     let variant = match action {
-        WaitingAction::Allow => Variant::Default,
+        WaitingAction::Allow | WaitingAction::ApproveProposal => Variant::Default,
         WaitingAction::Deny
+        | WaitingAction::DiscardProposal
         | WaitingAction::Choose(_)
         | WaitingAction::Review
         | WaitingAction::Continue => Variant::Outline,

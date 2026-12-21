@@ -327,7 +327,26 @@ impl WorkspaceEngine {
                 }
                 Ok(after)
             }
-            (None, _) => Ok(after),
+            (None, _) => {
+                if workspace_format::declared_property(&after, "id").is_none()
+                    && let Some(object_type) = workspace_format::declared_type(&after)
+                        .filter(|declared| valid_object_type(declared))
+                {
+                    let id = format!(
+                        "{object_type}_{}",
+                        ulid::Ulid::new().to_string().to_lowercase()
+                    );
+                    if let Some(filled) = with_identity(&after, &id, &object_type)
+                        && matches!(
+                            markdown::parse_markdown(relative, &filled),
+                            ParsedMarkdown::Managed(object) if object.id == id
+                        )
+                    {
+                        return Ok(filled);
+                    }
+                }
+                Ok(after)
+            }
         }
     }
 
@@ -405,6 +424,242 @@ fn check_expected(current: Option<&[u8]>, expected: Option<&str>) -> Result<()> 
         Ok(())
     } else {
         Err(file_changed(revision))
+    }
+}
+
+/// What kind of instruction or agent file a review-gated proposal touches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProposalKind {
+    Skill { name: String },
+    AgentsMd,
+    Orb { folder: String },
+}
+
+impl WorkspaceEngine {
+    /// Classify a path for review-gated self-extension proposals.
+    /// Accepts only `.agents/skills/<name>/...`, `AGENTS.md` /
+    /// `AGENTS.override.md` (outside hidden folders and `Chats/`), and
+    /// `Orbs/<name>/<name>.md` (or its `Memory.md` / `Heartbeat.md`).
+    /// Never accepts `.noura/`, `.git/`, `Chats/`, symlinks, or traversal.
+    pub fn classify_proposal_path(&self, relative: &str) -> Result<ProposalKind> {
+        let relative = relative.trim();
+        if relative.is_empty() || relative.chars().any(|ch| ch.is_control() || ch == '\\') {
+            return Err(not_writable("invalid", "Name a file inside the workspace."));
+        }
+        let drive = relative.as_bytes().get(1) == Some(&b':');
+        if relative.starts_with('/') || drive {
+            return Err(not_writable(
+                "absolute",
+                "Name a file inside the workspace.",
+            ));
+        }
+        let parts: Vec<&str> = relative.split('/').collect();
+        if parts.iter().any(|part| matches!(*part, "" | "." | "..")) {
+            return Err(not_writable(
+                "traversal",
+                "Name a file inside the workspace.",
+            ));
+        }
+        let _ = resolve_for_write(&self.root, relative, OPERATION)?;
+        let kind = if parts.len() >= 4
+            && parts[0] == ".agents"
+            && parts[1] == "skills"
+            && workspace_format::skill::valid_skill_name(parts[2])
+            && !parts[3..].iter().any(|part| part.starts_with('.'))
+        {
+            ProposalKind::Skill {
+                name: parts[2].to_owned(),
+            }
+        } else if !parts.iter().any(|part| part.starts_with('.'))
+            && !(parts.len() > 1 && parts[0].eq_ignore_ascii_case("Chats"))
+            && !matches!(parts[0], "node_modules" | "target")
+            && parts.last().is_some_and(|name| {
+                name.eq_ignore_ascii_case("AGENTS.md")
+                    || name.eq_ignore_ascii_case("AGENTS.override.md")
+            })
+        {
+            ProposalKind::AgentsMd
+        } else if parts.len() == 3
+            && parts[0] == workspace_format::orb::ORBS_FOLDER
+            && !parts[1].starts_with('.')
+            && (parts[2] == format!("{}.md", parts[1])
+                || parts[2] == workspace_format::orb::MEMORY_FILE
+                || parts[2] == workspace_format::orb::HEARTBEAT_FILE)
+        {
+            ProposalKind::Orb {
+                folder: format!("{}/{}", parts[0], parts[1]),
+            }
+        } else {
+            return Err(not_writable(
+                "proposal_disallowed",
+                "Proposals can only update skills in .agents/skills, AGENTS.md, or Orbs.",
+            ));
+        };
+        Ok(kind)
+    }
+
+    /// Read the current UTF-8 text and revision of a proposal target, if it
+    /// exists. Refuses symlinks and disallowed proposal paths.
+    pub fn read_proposal_target(
+        &self,
+        relative: &str,
+    ) -> Result<(ProposalKind, Option<(String, String)>)> {
+        let kind = self.classify_proposal_path(relative)?;
+        let target = resolve_for_write(&self.root, relative, OPERATION)?;
+        let existing = match current_bytes(&target, relative)? {
+            Some(bytes) => {
+                let text = String::from_utf8(bytes).map_err(|_| {
+                    CoreError::new(
+                        "not_text",
+                        ErrorCategory::Validation,
+                        "That file isn't UTF-8 text",
+                        OPERATION,
+                    )
+                })?;
+                let revision = markdown::revision(text.as_bytes());
+                Some((text, revision))
+            }
+            None => None,
+        };
+        Ok((kind, existing))
+    }
+
+    /// Atomically apply a user-approved self-extension proposal, refusing
+    /// stale revisions, symlinks, invalid skills, or invalid Orb files.
+    pub fn apply_proposal_write(
+        &self,
+        relative: &str,
+        content: &str,
+        expected_revision: Option<&str>,
+    ) -> Result<(ProposalKind, TextWritten)> {
+        let kind = self.classify_proposal_path(relative)?;
+        let guard = self.write_lock(OPERATION)?;
+        let target = resolve_for_write(&self.root, relative, OPERATION)?;
+        let before = current_bytes(&target, relative)?;
+        let current_revision = before.as_deref().map(markdown::revision);
+        if current_revision.as_deref() != expected_revision {
+            return Err(file_changed(current_revision));
+        }
+        let mut after = content.as_bytes().to_vec();
+        match &kind {
+            ProposalKind::Skill { name } if relative.ends_with("/SKILL.md") => {
+                workspace_format::skill::parse_skill(name, &after).map_err(|problem| {
+                    CoreError::validation(
+                        "skill_invalid",
+                        format!("Invalid SKILL.md ({problem})"),
+                        relative,
+                    )
+                })?;
+            }
+            ProposalKind::Orb { folder } => {
+                let is_orb_file =
+                    relative == format!("{folder}/{}.md", folder.rsplit('/').next().unwrap_or(""));
+                if is_orb_file {
+                    if let Some(before_bytes) = before.as_deref()
+                        && let ParsedMarkdown::Managed(old) =
+                            markdown::parse_markdown(relative, before_bytes)
+                        && workspace_format::declared_property(&after, "id").is_none()
+                    {
+                        if let Some(filled) = with_identity(&after, &old.id, &old.object_type) {
+                            after = filled;
+                        }
+                    } else if workspace_format::declared_property(&after, "id").is_none()
+                        && workspace_format::declared_type(&after).as_deref()
+                            == Some(workspace_format::orb::ORB_TYPE)
+                    {
+                        let id = format!(
+                            "{}_{}",
+                            workspace_format::orb::ORB_TYPE,
+                            ulid::Ulid::new().to_string().to_lowercase()
+                        );
+                        if let Some(filled) =
+                            with_identity(&after, &id, workspace_format::orb::ORB_TYPE)
+                        {
+                            after = filled;
+                        }
+                    }
+                    match markdown::parse_markdown(relative, &after) {
+                        ParsedMarkdown::Managed(object) => {
+                            workspace_format::orb::read_orb(&object).map_err(|problem| {
+                                CoreError::validation(
+                                    "orb_invalid",
+                                    format!("Invalid Orb file ({problem})"),
+                                    relative,
+                                )
+                            })?;
+                        }
+                        _ => {
+                            return Err(CoreError::validation(
+                                "orb_invalid",
+                                "An Orb file must declare id and type: orb.",
+                                relative,
+                            ));
+                        }
+                    }
+                } else if workspace_format::declared_property(&after, "id").is_none() {
+                    let object_type = "note";
+                    let id = format!(
+                        "{object_type}_{}",
+                        ulid::Ulid::new().to_string().to_lowercase()
+                    );
+                    if let Some(filled) = with_identity(&after, &id, object_type) {
+                        after = filled;
+                    } else {
+                        after = format!("---\nid: {id}\ntype: {object_type}\n---\n{content}")
+                            .into_bytes();
+                    }
+                }
+            }
+            _ => {}
+        }
+        let revision = markdown::revision(&after);
+        self.expect_own_write(relative, Some(&revision));
+        atomic_write_checked(
+            &self.root,
+            Path::new(relative),
+            &after,
+            expected_revision,
+            OPERATION,
+        )
+        .inspect_err(|_| {
+            self.forget_own_write(relative);
+        })?;
+        let created = before.is_none();
+        if matches!(kind, ProposalKind::Orb { .. }) {
+            if created {
+                drop(guard);
+                self.reconcile_after_change(OPERATION, Some(&[relative.to_owned()]));
+                self.announce_own_change(&[relative]);
+            } else {
+                self.reindex_raw_markdown(relative, &after, OPERATION)?;
+                drop(guard);
+                self.emit(
+                    "file:changed",
+                    EventSource::Application,
+                    serde_json::json!({ "paths": [relative] }),
+                );
+            }
+        } else {
+            drop(guard);
+            self.emit(
+                "file:changed",
+                EventSource::Application,
+                serde_json::json!({ "paths": [relative] }),
+            );
+        }
+        let object_id = match markdown::parse_markdown(relative, &after) {
+            ParsedMarkdown::Managed(object) => Some(object.id),
+            _ => None,
+        };
+        Ok((
+            kind,
+            TextWritten {
+                relative_path: relative.to_owned(),
+                revision,
+                created,
+                object_id,
+            },
+        ))
     }
 }
 

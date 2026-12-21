@@ -29,47 +29,39 @@ fn words<'a>(plugin: &'a str, tool: &'a str, word: &'a ToolWord) -> PluginWords<
 fn steps_use_kernel_words() {
     // Each row of ui.md's step table, in present and past tense.
     assert_eq!(
-        app_core::copy::doing("noura__web_search", r#"{"query":"plants"}"#).as_deref(),
+        app_core::copy::doing("web_search", r#"{"query":"plants"}"#).as_deref(),
         Some("Searching the web")
     );
     assert_eq!(
-        app_core::copy::done("noura__web_search", r#"{"query":"plants"}"#).as_deref(),
+        app_core::copy::done("web_search", r#"{"query":"plants"}"#).as_deref(),
         Some("Searched the web for \u{201c}plants\u{201d}")
     );
     let fetch = r#"{"url":"https://www.twilio.com/pricing/"}"#;
     assert_eq!(
-        app_core::copy::doing("noura__web_fetch", fetch).as_deref(),
+        app_core::copy::doing("web_fetch", fetch).as_deref(),
         Some("Reading twilio.com/pricing")
     );
     assert_eq!(
-        app_core::copy::done("noura__web_fetch", fetch).as_deref(),
-        Some("Opened twilio.com/pricing")
-    );
-    assert_eq!(
-        app_core::copy::doing("noura__browser_open", fetch).as_deref(),
-        Some("Reading twilio.com/pricing")
-    );
-    assert_eq!(
-        app_core::copy::done("noura__browser_open", fetch).as_deref(),
+        app_core::copy::done("web_fetch", fetch).as_deref(),
         Some("Opened twilio.com/pricing")
     );
     let read = r#"{"path":"Clients/Acme.md"}"#;
     assert_eq!(
-        app_core::copy::doing("noura__read", read).as_deref(),
+        app_core::copy::doing("read", read).as_deref(),
         Some("Reading Clients/Acme.md")
     );
     assert_eq!(
-        app_core::copy::done("noura__read", read).as_deref(),
+        app_core::copy::done("read", read).as_deref(),
         Some("Read Clients/Acme.md")
     );
     let write = r#"{"path":"Notes/Plan.md","content":"x"}"#;
     assert_eq!(
-        app_core::copy::doing("noura__write", write).as_deref(),
+        app_core::copy::doing("write", write).as_deref(),
         Some("Writing Notes/Plan.md")
     );
     assert_eq!(
         app_core::copy::done_with(
-            "noura__write",
+            "write",
             write,
             Some(r#"{"revision":"r","created":true}"#),
             None
@@ -79,7 +71,7 @@ fn steps_use_kernel_words() {
     );
     assert_eq!(
         app_core::copy::done_with(
-            "noura__write",
+            "write",
             write,
             Some(r#"{"revision":"r","created":false}"#),
             None
@@ -89,64 +81,36 @@ fn steps_use_kernel_words() {
     );
     let edit = r#"{"path":"Notes/Acme.md","edits":[]}"#;
     assert_eq!(
-        app_core::copy::doing("noura__edit", edit).as_deref(),
+        app_core::copy::doing("edit", edit).as_deref(),
         Some("Editing Notes/Acme.md")
     );
     assert_eq!(
-        app_core::copy::done("noura__edit", edit).as_deref(),
+        app_core::copy::done("edit", edit).as_deref(),
         Some("Edited Notes/Acme.md")
     );
     assert_eq!(
-        app_core::copy::doing("noura__ask", r#"{"question":"Which?"}"#).as_deref(),
+        app_core::copy::doing("ask", r#"{"question":"Which?"}"#).as_deref(),
         Some("Waiting for you")
     );
     assert_eq!(
-        app_core::copy::done("noura__ask", r#"{"question":"Which?"}"#).as_deref(),
+        app_core::copy::done("ask", r#"{"question":"Which?"}"#).as_deref(),
         Some("Asked you")
     );
     let run = r#"{"command":"npm test"}"#;
     assert_eq!(
-        app_core::copy::doing("noura__run", run).as_deref(),
+        app_core::copy::doing("bash", run).as_deref(),
         Some("Running `npm test`")
     );
     assert_eq!(
-        app_core::copy::done("noura__run", run).as_deref(),
+        app_core::copy::done("bash", run).as_deref(),
         Some("Ran `npm test`")
     );
-    let click = r#"{"ref":"e2"}"#;
-    assert_eq!(
-        app_core::copy::browser_doing("noura__browser_click", click, Some("Subscribe")).as_deref(),
-        Some("Clicking \u{201c}Subscribe\u{201d}")
-    );
-    assert_eq!(
-        app_core::copy::browser_done("noura__browser_click", click, Some("Subscribe")).as_deref(),
-        Some("Clicked \u{201c}Subscribe\u{201d}")
-    );
-    let typed = r#"{"ref":"e3","text":"hunter2"}"#;
-    assert_eq!(
-        app_core::copy::browser_doing("noura__browser_type", typed, Some("Password")).as_deref(),
-        Some("Typing in \u{201c}Password\u{201d}")
-    );
-    assert_eq!(
-        app_core::copy::browser_done("noura__browser_type", typed, Some("Password")).as_deref(),
-        Some("Typed in \u{201c}Password\u{201d}")
-    );
-    // noura__plan writes no step; the Plan part shows it.
-    assert_eq!(app_core::copy::doing("noura__plan", "{}"), None);
-    assert_eq!(app_core::copy::done("noura__plan", "{}"), None);
-    assert_eq!(
-        app_core::copy::step_icon("noura__web_search"),
-        StepIcon::Web
-    );
-    assert_eq!(app_core::copy::step_icon("noura__read"), StepIcon::Read);
-    assert_eq!(app_core::copy::step_icon("noura__write"), StepIcon::Write);
-    assert_eq!(app_core::copy::step_icon("noura__edit"), StepIcon::Edit);
-    assert_eq!(app_core::copy::step_icon("noura__ask"), StepIcon::Ask);
-    assert_eq!(app_core::copy::step_icon("noura__run"), StepIcon::Command);
-    assert_eq!(
-        app_core::copy::step_icon("noura__browser_click"),
-        StepIcon::Browser
-    );
+    assert_eq!(app_core::copy::step_icon("web_search"), StepIcon::Web);
+    assert_eq!(app_core::copy::step_icon("read"), StepIcon::Read);
+    assert_eq!(app_core::copy::step_icon("write"), StepIcon::Write);
+    assert_eq!(app_core::copy::step_icon("edit"), StepIcon::Edit);
+    assert_eq!(app_core::copy::step_icon("ask"), StepIcon::Ask);
+    assert_eq!(app_core::copy::step_icon("bash"), StepIcon::Command);
 }
 
 #[test]
@@ -188,34 +152,15 @@ fn plugin_step_words() {
 
 #[test]
 fn typed_secrets_stay_hidden() {
-    let typed = r#"{"ref":"e3","text":"hunter2"}"#;
-    for word in [
-        app_core::copy::browser_doing("noura__browser_type", typed, Some("Password")),
-        app_core::copy::browser_done("noura__browser_type", typed, Some("Password")),
-    ] {
-        let word = word.unwrap();
-        assert!(!word.contains("hunter2"), "{word}");
-    }
-    let (input, output) = app_core::step_detail(
-        "noura__browser_type",
-        typed,
-        Some(r#"{"ok":true,"text":"hunter2"}"#),
-    );
-    assert!(!input.contains("hunter2"), "{input}");
-    assert!(!output.unwrap().contains("hunter2"));
-    // Another tool's text is not hidden.
-    let (input, _) = app_core::step_detail(
-        "noura__write",
-        r#"{"path":"Notes/A.md","content":"hello"}"#,
-        None,
-    );
+    let (input, _) =
+        app_core::step_detail("write", r#"{"path":"Notes/A.md","content":"hello"}"#, None);
     assert!(input.contains("hello"));
 }
 
 fn orb_fixture() -> Fixture {
     let file = orbs::orb_file(
         MEETINGS,
-        "tools:\n- noura__*\nwrites:\n- '*'\n",
+        "tools:\n- '*'\nwrites:\n- '*'\n",
         "You research and write.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -238,24 +183,13 @@ fn panel_parts() {
             .filter(|message| message.starts_with("tool: result"))
             .count();
         match results {
-            0 => Reply::Call(
-                "noura__plan".to_owned(),
-                json!({"items":[
-                    {"text":"Read the note","done":true},
-                    {"text":"Check prices","done":false},
-                    {"text":"Draft the reply","done":false}
-                ]}),
-            ),
+            0 => Reply::Call("web_search".to_owned(), json!({"query":"tomato care"})),
             1 => Reply::Call(
-                "noura__web_search".to_owned(),
-                json!({"query":"tomato care"}),
-            ),
-            2 => Reply::Call(
-                "noura__web_fetch".to_owned(),
+                "web_fetch".to_owned(),
                 json!({"url":"https://garden.example.com/tomatoes"}),
             ),
-            3 => Reply::Call(
-                "noura__write".to_owned(),
+            2 => Reply::Call(
+                "write".to_owned(),
                 json!({"path":"Notes/Summary.md","content":"# Summary\n\nWater weekly.\n"}),
             ),
             _ => Reply::Text("Done.".to_owned()),
@@ -271,12 +205,6 @@ fn panel_parts() {
     let run = runs[0].id.clone();
     let view = app.read_run_view(&run).unwrap();
     assert_eq!(view.row.status_label, "Done");
-    // Plan: 1 of 3, with Now on the first open item.
-    assert_eq!(view.plan.len(), 3);
-    assert!(matches!(view.plan[0].state, app_core::PlanState::Done));
-    assert!(matches!(view.plan[1].state, app_core::PlanState::Now));
-    assert!(matches!(view.plan[2].state, app_core::PlanState::Todo));
-    assert!(view.plan_path.unwrap().ends_with("Plan.md"));
     // Files: the write, New, and Undo run can reverse it.
     assert_eq!(view.files.len(), 1);
     assert_eq!(view.files[0].path, "Notes/Summary.md");
@@ -341,7 +269,7 @@ fn streams_from_checkpoints() {
         {
             Reply::Text("Done.".to_owned())
         } else {
-            Reply::Call("noura__list_notes".to_owned(), json!({}))
+            Reply::Call("read".to_owned(), json!({ "path": "Notes/Seed.md" }))
         }
     });
     app.set_ai_client(provider);
@@ -368,7 +296,7 @@ fn streams_from_checkpoints() {
                 matches!(
                     item,
                     ThreadItem::Step(step)
-                        if step.words == "Listing notes" && step.state == RunStepState::Running
+                        if step.words == "Reading Notes/Seed.md" && step.state == RunStepState::Running
                 )
             })
         })
@@ -390,7 +318,7 @@ fn streams_from_checkpoints() {
         matches!(
             item,
             ThreadItem::Step(step)
-                if step.words == "Listed notes" && step.state == RunStepState::Done
+                if step.words == "Read Notes/Seed.md" && step.state == RunStepState::Done
         )
     }));
 
@@ -407,7 +335,7 @@ fn streams_from_checkpoints() {
         matches!(
             item,
             ThreadItem::Step(step)
-                if step.words == "Listed notes" && step.state == RunStepState::Done
+                if step.words == "Read Notes/Seed.md" && step.state == RunStepState::Done
         )
     }));
 }

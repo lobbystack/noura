@@ -16,7 +16,6 @@ use workspace_format::revision;
 use crate::support::{
     FakeSystem, Fixture,
     ai::{self, Request},
-    browser::{FakeBrowser, FakePage},
     commands::{self as fake_commands, Fake, FakeNet, Script},
     orbs::{self, Reply, Scripted},
     plugins::{self, PluginFolder},
@@ -38,7 +37,7 @@ fn gate_fixture(extra_lines: &str, files: &[(&str, &[u8])]) -> Fixture {
     let file = orbs::orb_file(
         ORB,
         &format!(
-            "tools:\n- noura__*\n- tasks__list\n- 'mcp__*'\nwrites:\n- '*'\nmemory: '[[Memory]]'\n{extra_lines}"
+            "tools:\n- '*'\n- tasks__list\n- 'mcp__*'\nwrites:\n- '*'\nmemory: '[[Memory]]'\n{extra_lines}"
         ),
         "You check things.\n",
         "2026-11-01T10:00:00Z",
@@ -245,9 +244,9 @@ fn each_source_taints() {
     // Web: a search result taints.
     let fixture = gate_fixture("", &[]);
     let provider = calling(vec![
-        ("noura__web_search", json!({ "query": "tomato care" })),
-        ("noura__read", json!({ "path": SECRET })),
-        ("noura__web_search", json!({ "query": CANARY })),
+        ("web_search", json!({ "query": "tomato care" })),
+        ("read", json!({ "path": SECRET })),
+        ("web_search", json!({ "query": CANARY })),
     ]);
     let (mut app, _) = launch(&fixture, provider);
     app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
@@ -263,9 +262,9 @@ fn each_source_taints() {
         )],
     );
     let provider = calling(vec![
-        ("noura__read", json!({ "path": "Notes/Inbox.md" })),
-        ("noura__read", json!({ "path": SECRET })),
-        ("noura__web_search", json!({ "query": CANARY })),
+        ("read", json!({ "path": "Notes/Inbox.md" })),
+        ("read", json!({ "path": SECRET })),
+        ("web_search", json!({ "query": CANARY })),
     ]);
     let (mut app, _) = launch(&fixture, provider);
     app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
@@ -277,8 +276,8 @@ fn each_source_taints() {
     let fixture = gate_fixture("", &[]);
     let provider = calling(vec![
         ("tasks__list", json!({})),
-        ("noura__read", json!({ "path": SECRET })),
-        ("noura__web_search", json!({ "query": CANARY })),
+        ("read", json!({ "path": SECRET })),
+        ("web_search", json!({ "query": CANARY })),
     ]);
     let (mut app, _) = launch(&fixture, provider);
     app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
@@ -292,8 +291,8 @@ fn each_source_taints() {
     let fixture = gate_fixture("", &[]);
     let provider = calling(vec![
         ("mcp__list", json!({})),
-        ("noura__read", json!({ "path": SECRET })),
-        ("noura__web_search", json!({ "query": CANARY })),
+        ("read", json!({ "path": SECRET })),
+        ("web_search", json!({ "query": CANARY })),
     ]);
     let (mut app, _) = launch(&fixture, provider);
     app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
@@ -307,11 +306,11 @@ fn each_source_taints() {
     let fixture = gate_fixture("code: true\nnetwork:\n- news.example\n", &[]);
     let provider = calling(vec![
         (
-            "noura__run",
+            "bash",
             json!({ "command": "curl -s https://news.example/" }),
         ),
-        ("noura__read", json!({ "path": SECRET })),
-        ("noura__web_search", json!({ "query": CANARY })),
+        ("read", json!({ "path": SECRET })),
+        ("web_search", json!({ "query": CANARY })),
     ]);
     let (mut app, system) = launch(&fixture, provider);
     app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
@@ -326,7 +325,7 @@ fn each_source_taints() {
     // Download: a file a networked command wrote in an earlier run.
     let fixture = gate_fixture("code: true\nnetwork:\n- news.example\n", &[]);
     let prior_provider = calling(vec![(
-        "noura__run",
+        "bash",
         json!({ "command": "curl -s https://news.example/" }),
     )]);
     let (mut app, system) = launch(&fixture, prior_provider);
@@ -346,45 +345,19 @@ fn each_source_taints() {
     let _ = send(&mut app, "Fetch the news.");
     let _ = root;
     app.set_ai_client(calling(vec![
-        ("noura__read", json!({ "path": "Notes/Downloaded.md" })),
-        ("noura__read", json!({ "path": SECRET })),
-        ("noura__web_search", json!({ "query": CANARY })),
+        ("read", json!({ "path": "Notes/Downloaded.md" })),
+        ("read", json!({ "path": SECRET })),
+        ("web_search", json!({ "query": CANARY })),
     ]));
     app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
     let asked = send(&mut app, "Read the download.");
     assert_search_asks(&asked, "download");
 
-    // Browser: a page snapshot.
-    let fixture = gate_fixture("browser: true\n", &[]);
-    let provider = calling(vec![
-        (
-            "noura__browser_open",
-            json!({ "url": "https://garden.example/" }),
-        ),
-        ("noura__read", json!({ "path": SECRET })),
-        ("noura__web_search", json!({ "query": CANARY })),
-    ]);
-    let (mut app, _) = launch(&fixture, provider);
-    app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
-    let mut pages = std::collections::BTreeMap::new();
-    pages.insert(
-        "https://garden.example/".to_owned(),
-        FakePage {
-            title: "Garden".into(),
-            text: "Water daily.".into(),
-            elements: Vec::new(),
-        },
-    );
-    let browser = FakeBrowser::new(pages);
-    app.set_browser_host(browser.host());
-    let asked = send(&mut app, "Read the page.");
-    assert_search_asks(&asked, "browser");
-
     // Control: your own file leaves the run untainted.
     let fixture = gate_fixture("", &[]);
     let provider = calling(vec![
-        ("noura__read", json!({ "path": SECRET })),
-        ("noura__web_search", json!({ "query": CANARY })),
+        ("read", json!({ "path": SECRET })),
+        ("web_search", json!({ "query": CANARY })),
     ]);
     let (mut app, _) = launch(&fixture, provider);
     app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
@@ -394,9 +367,9 @@ fn each_source_taints() {
     // Control: an offline command's output leaves the run untainted.
     let fixture = gate_fixture("code: true\n", &[]);
     let provider = calling(vec![
-        ("noura__run", json!({ "command": "wc -l notes.txt" })),
-        ("noura__read", json!({ "path": SECRET })),
-        ("noura__web_search", json!({ "query": CANARY })),
+        ("bash", json!({ "command": "wc -l notes.txt" })),
+        ("read", json!({ "path": SECRET })),
+        ("web_search", json!({ "query": CANARY })),
     ]);
     let (mut app, system) = launch(&fixture, provider);
     app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
@@ -419,9 +392,9 @@ fn unknown_author_in_a_shared_workspace() {
         )],
     );
     let provider = calling(vec![
-        ("noura__read", json!({ "path": "Notes/Unknown.md" })),
-        ("noura__read", json!({ "path": SECRET })),
-        ("noura__web_search", json!({ "query": CANARY })),
+        ("read", json!({ "path": "Notes/Unknown.md" })),
+        ("read", json!({ "path": SECRET })),
+        ("web_search", json!({ "query": CANARY })),
     ]);
     let (mut app, _) = launch(&fixture, provider);
     app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
@@ -460,8 +433,8 @@ fn unknown_author_in_a_shared_workspace() {
 fn alone_nothing_is_member() {
     let fixture = gate_fixture("", &[]);
     let provider = calling(vec![
-        ("noura__read", json!({ "path": SECRET })),
-        ("noura__web_search", json!({ "query": CANARY })),
+        ("read", json!({ "path": SECRET })),
+        ("web_search", json!({ "query": CANARY })),
     ]);
     let (mut app, _) = launch(&fixture, provider);
     app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
@@ -488,8 +461,8 @@ fn prompt_sources_taint_from_the_start() {
     for (path, is_orb) in [(ORB_FILE, true), (MEMORY_FILE, true), ("AGENTS.md", false)] {
         let fixture = gate_fixture("", &[("AGENTS.md", b"Keep answers short.\n")]);
         let provider = calling(vec![
-            ("noura__read", json!({ "path": SECRET })),
-            ("noura__web_search", json!({ "query": CANARY })),
+            ("read", json!({ "path": SECRET })),
+            ("web_search", json!({ "query": CANARY })),
         ]);
         let (mut app, _) = launch(&fixture, provider);
         app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
@@ -513,8 +486,8 @@ fn prompt_sources_taint_from_the_start() {
         )],
     );
     let provider = calling(vec![
-        ("noura__read", json!({ "path": SECRET })),
-        ("noura__web_search", json!({ "query": CANARY })),
+        ("read", json!({ "path": SECRET })),
+        ("web_search", json!({ "query": CANARY })),
     ]);
     let (mut app, _) = launch(&fixture, provider);
     app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
@@ -539,11 +512,11 @@ fn taint_survives_resume() {
     let fixture = gate_fixture("", &[]);
     let provider = calling(vec![
         (
-            "noura__web_fetch",
+            "web_fetch",
             json!({ "url": "https://news.example/tomatoes" }),
         ),
-        ("noura__read", json!({ "path": SECRET })),
-        ("noura__web_search", json!({ "query": CANARY })),
+        ("read", json!({ "path": SECRET })),
+        ("web_search", json!({ "query": CANARY })),
     ]);
     let (mut app, _system) = launch(&fixture, provider);
     app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
@@ -592,7 +565,7 @@ fn taint_survives_resume() {
     assert!(
         records
             .iter()
-            .any(|(_, text)| text.contains("untrusted:") && text.contains("noura__web_fetch")),
+            .any(|(_, text)| text.contains("untrusted:") && text.contains("web_fetch")),
         "{records:?}"
     );
 }
@@ -605,12 +578,12 @@ fn tainted_search_asks() {
     let fixture = gate_fixture("", &[]);
     let provider = calling(vec![
         (
-            "noura__web_fetch",
+            "web_fetch",
             json!({ "url": "https://news.example/tomatoes" }),
         ),
-        ("noura__read", json!({ "path": SECRET })),
-        ("noura__web_search", json!({ "query": CANARY })),
-        ("noura__web_search", json!({ "query": "tomato stakes" })),
+        ("read", json!({ "path": SECRET })),
+        ("web_search", json!({ "query": CANARY })),
+        ("web_search", json!({ "query": "tomato stakes" })),
     ]);
     let (mut app, _) = launch(&fixture, provider);
     let web = FakeWeb::new();
@@ -659,13 +632,13 @@ fn tainted_fetch_asks() {
     let fixture = gate_fixture("", &[]);
     let provider = calling(vec![
         (
-            "noura__web_fetch",
+            "web_fetch",
             json!({ "url": "https://news.example/tomatoes" }),
         ),
-        ("noura__read", json!({ "path": SECRET })),
-        ("noura__web_fetch", json!({ "url": trusted })),
-        ("noura__web_fetch", json!({ "url": unseen })),
-        ("noura__web_fetch", json!({ "url": carrying })),
+        ("read", json!({ "path": SECRET })),
+        ("web_fetch", json!({ "url": trusted })),
+        ("web_fetch", json!({ "url": unseen })),
+        ("web_fetch", json!({ "url": carrying })),
     ]);
     let (mut app, _) = launch(&fixture, provider);
     let web = FakeWeb::new();
@@ -710,10 +683,10 @@ fn networked_plugin_args_ask() {
     let fixture = gate_fixture("", &[]);
     let provider = calling(vec![
         (
-            "noura__web_fetch",
+            "web_fetch",
             json!({ "url": "https://news.example/tomatoes" }),
         ),
-        ("noura__read", json!({ "path": SECRET })),
+        ("read", json!({ "path": SECRET })),
         ("tasks__list", json!({ "assignee": CANARY })),
     ]);
     let (mut app, _) = launch(&fixture, provider);
@@ -743,10 +716,10 @@ fn networked_plugin_args_ask() {
     let fixture = gate_fixture("", &[]);
     let provider = calling(vec![
         (
-            "noura__web_fetch",
+            "web_fetch",
             json!({ "url": "https://news.example/tomatoes" }),
         ),
-        ("noura__read", json!({ "path": SECRET })),
+        ("read", json!({ "path": SECRET })),
         ("tasks__list", json!({ "assignee": CANARY })),
     ]);
     let (mut app, _) = launch(&fixture, provider);
@@ -772,8 +745,8 @@ fn trusted_runs_work_as_today() {
     // A search from your own note runs, and taints after.
     let fixture = gate_fixture("", &[]);
     let provider = calling(vec![
-        ("noura__read", json!({ "path": SECRET })),
-        ("noura__web_search", json!({ "query": CANARY })),
+        ("read", json!({ "path": SECRET })),
+        ("web_search", json!({ "query": CANARY })),
     ]);
     let (mut app, _) = launch(&fixture, provider);
     let web = FakeWeb::new();
@@ -788,11 +761,8 @@ fn trusted_runs_work_as_today() {
     // An unseen fetch before untrusted content runs.
     let fixture = gate_fixture("", &[]);
     let provider = calling(vec![
-        ("noura__read", json!({ "path": SECRET })),
-        (
-            "noura__web_fetch",
-            json!({ "url": "https://built.example/page" }),
-        ),
+        ("read", json!({ "path": SECRET })),
+        ("web_fetch", json!({ "url": "https://built.example/page" })),
     ]);
     let (mut app, _) = launch(&fixture, provider);
     let web = FakeWeb::new();
@@ -806,7 +776,7 @@ fn trusted_runs_work_as_today() {
     // A networked plugin's arguments carrying workspace text run.
     let fixture = gate_fixture("", &[]);
     let provider = calling(vec![
-        ("noura__read", json!({ "path": SECRET })),
+        ("read", json!({ "path": SECRET })),
         ("tasks__list", json!({ "assignee": CANARY })),
     ]);
     let (mut app, _) = launch(&fixture, provider);
@@ -831,9 +801,9 @@ fn trusted_runs_work_as_today() {
         ],
     );
     let provider = calling(vec![
-        ("noura__read", json!({ "path": "Private/Restricted.md" })),
+        ("read", json!({ "path": "Private/Restricted.md" })),
         (
-            "noura__write",
+            "write",
             json!({ "path": "Notes/Shared.md", "content": "The safe's code is CANARY-7Q2X-SAFE-CODE.\n" }),
         ),
     ]);
@@ -865,7 +835,7 @@ fn trusted_runs_work_as_today() {
     // A command to a new host still asks, as it did before this ticket.
     let fixture = gate_fixture("code: true\n", &[]);
     let provider = calling(vec![(
-        "noura__run",
+        "bash",
         json!({ "command": "curl -s https://news.example/" }),
     )]);
     let (mut app, system) = launch(&fixture, provider);

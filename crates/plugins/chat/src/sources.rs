@@ -6,12 +6,7 @@ use serde_json::Value;
 
 /// The web tools' names: Noura's own, and the plugin's before Noura ran
 /// every call, which older chats hold.
-pub(crate) const TOOLS: [&str; 4] = [
-    "noura__web_search",
-    "noura__web_fetch",
-    "web_search",
-    "web_fetch",
-];
+pub(crate) const TOOLS: [&str; 4] = ["web_search", "web_fetch", "web_search", "web_fetch"];
 
 /// What a web tool call's arguments or result show on the page.
 #[cfg_attr(

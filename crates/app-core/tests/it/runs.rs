@@ -198,7 +198,7 @@ fn a_plain_chat_runs_as_a_default_orb_run() {
             index,
             vec![AiToolCall {
                 call_id: format!("call_{index}"),
-                name: "noura__list_notes".into(),
+                name: "list".into(),
                 arguments: json!({ "folder": "Notes" }),
             }],
         );
@@ -216,7 +216,7 @@ fn a_plain_chat_runs_as_a_default_orb_run() {
     // The plugin sent one request: Noura ran every call and asked again.
     assert_eq!(app.ai_plugin_starts("chat"), ["send"]);
     assert_eq!(provider.requests().len(), 4);
-    assert_eq!(results_of(&fixture.root, "noura__list_notes").len(), 3);
+    assert_eq!(results_of(&fixture.root, "list").len(), 3);
     // The run's record sits beside the chat, as the default Orb's.
     let records = records(&fixture.root, "Chats");
     assert_eq!(records.len(), 1, "{records:?}");
@@ -262,12 +262,12 @@ fn a_plain_chat_mixes_web_and_workspace_tools() {
         vec![
             AiToolCall {
                 call_id: "call_1".into(),
-                name: "noura__web_search".into(),
+                name: "web_search".into(),
                 arguments: json!({ "query": "tomato care" }),
             },
             AiToolCall {
                 call_id: "call_2".into(),
-                name: "noura__read".into(),
+                name: "read".into(),
                 arguments: json!({ "link": "Garden" }),
             },
         ],
@@ -290,15 +290,18 @@ fn a_plain_chat_mixes_web_and_workspace_tools() {
     assert_eq!(app.ai_plugin_starts("chat"), ["send"]);
 }
 
-/// The Meetings Orb, which remembers a line, reads its memory, then
-/// answers.
+/// The Meetings Orb, which reads and edits its memory, then reads it again.
 fn remembers_then_reads() -> Arc<Scripted> {
     Scripted::new(|results| match results {
-        0 => Says::Calls(vec![(
-            "noura__remember",
-            json!({ "text": "Ada prefers Fridays." }),
+        0 => Says::Calls(vec![("read", json!({ "path": MEMORY_FILE }))]),
+        1 => Says::Calls(vec![(
+            "edit",
+            json!({
+                "path": MEMORY_FILE,
+                "edits": [{ "oldText": "- Ada owns the deck.", "newText": "- Ada owns the deck.\n- Ada prefers Fridays." }]
+            }),
         )]),
-        1 => Says::Calls(vec![("noura__read", json!({ "link": "Memory" }))]),
+        2 => Says::Calls(vec![("read", json!({ "link": "Memory" }))]),
         _ => Says::Text("Noted."),
     })
 }
@@ -312,12 +315,12 @@ fn wait_for_stop(app: &mut App) {
 
 #[test]
 fn a_run_resumes_from_its_last_checkpoint() {
-    // A full run carries out six effects: a request, the memory call, a
-    // request, the read, a request, and its end. Stop it after each of
-    // the first five in turn.
-    for stop in 1..=5 {
+    // A full run carries out eight effects: a request, the first read, a
+    // request, the memory edit, a request, the second read, a request,
+    // and its end. Stop it after each of the first seven in turn.
+    for stop in 1..=7 {
         let fixture = fixture_with(&orbs::meetings(
-            &["noura__remember", "noura__read"],
+            &["edit", "read"],
             &[],
             "2026-11-01T10:00:00Z",
         ));
@@ -345,13 +348,13 @@ fn a_run_resumes_from_its_last_checkpoint() {
             "after effect {stop}"
         );
         assert_eq!(
-            results_of(&fixture.root, "noura__remember").len(),
+            results_of(&fixture.root, "edit").len(),
             1,
             "after effect {stop}"
         );
         assert_eq!(
-            results_of(&fixture.root, "noura__read").len(),
-            1,
+            results_of(&fixture.root, "read").len(),
+            2,
             "after effect {stop}"
         );
         let user = ai::message_files(&fixture.root)
@@ -364,39 +367,60 @@ fn a_run_resumes_from_its_last_checkpoint() {
 
 #[test]
 fn a_finished_write_is_not_repeated_on_resume() {
-    let fixture = fixture_with(&orbs::meetings(
-        &["noura__remember", "noura__read"],
-        &[],
+    let mut files = orbs::meetings(&["write"], &[], "2026-11-01T10:00:00Z");
+    files[0].1 = orbs::orb_file(
+        MEETINGS,
+        "tools:\n- write\nwrites:\n- '*'\nmemory: '[[Memory]]'\n",
+        "You turn meetings into follow-ups.\n",
         "2026-11-01T10:00:00Z",
-    ));
+    );
+    let fixture = fixture_with(&files);
+    let writes_note = || {
+        Scripted::new(|results| match results {
+            0 => Says::Calls(vec![(
+                "write",
+                json!({
+                    "path": "Notes/Ada.md",
+                    "content": "Ada prefers Fridays.\n"
+                }),
+            )]),
+            _ => Says::Text("Noted."),
+        })
+    };
     {
-        let mut app = app_with(&fixture, remembers_then_reads());
+        let mut app = app_with(&fixture, writes_note());
         app.stop_ai_runs_at(Some(AiRunStop::BeforeResult));
-        app.send_to_orb(MEETINGS, "Remember Ada's day.").unwrap();
+        app.send_to_orb(MEETINGS, "Note Ada's day.").unwrap();
         wait_for_stop(&mut app);
         app.close_window();
     }
-    // The line is in the memory and the call's key in the record, but the
+    // The file is on disk and the call's key in the record, but the
     // result never reached the chat.
-    assert_eq!(remembered(&fixture, "Ada prefers Fridays."), 1);
-    assert!(results_of(&fixture.root, "noura__remember").is_empty());
+    assert_eq!(
+        String::from_utf8(fixture.read("Notes/Ada.md")).unwrap(),
+        "Ada prefers Fridays.\n"
+    );
+    assert!(results_of(&fixture.root, "write").is_empty());
     let record = &orbs::run_files(&fixture.root)[0].1;
     let key = record
         .lines()
-        .find(|line| line.starts_with("- `noura__remember` · completed · key "))
+        .find(|line| line.starts_with("- `write` · completed · key "))
         .unwrap_or_else(|| panic!("{record}"))
         .rsplit(' ')
         .next()
         .unwrap()
         .to_owned();
 
-    let mut app = app_with(&fixture, remembers_then_reads());
+    let mut app = app_with(&fixture, writes_note());
     app.check_orbs();
     let runs = orbs::wait_for_runs(&mut app, MEETINGS, 1);
 
     assert_eq!(runs[0].status, AiOrbRunStatus::Succeeded, "{runs:?}");
-    assert_eq!(remembered(&fixture, "Ada prefers Fridays."), 1);
-    let results = results_of(&fixture.root, "noura__remember");
+    assert_eq!(
+        String::from_utf8(fixture.read("Notes/Ada.md")).unwrap(),
+        "Ada prefers Fridays.\n"
+    );
+    let results = results_of(&fixture.root, "write");
     assert_eq!(results.len(), 1);
     assert!(
         ai::body(&results[0]).contains("\"done\":true"),
@@ -410,15 +434,11 @@ fn a_finished_write_is_not_repeated_on_resume() {
 
 #[test]
 fn an_outbound_call_is_never_repeated() {
-    let fixture = fixture_with(&orbs::meetings(
-        &["noura__web_fetch"],
-        &[],
-        "2026-11-01T10:00:00Z",
-    ));
+    let fixture = fixture_with(&orbs::meetings(&["web_fetch"], &[], "2026-11-01T10:00:00Z"));
     let reads = || {
         Scripted::new(|results| match results {
             0 => Says::Calls(vec![(
-                "noura__web_fetch",
+                "web_fetch",
                 json!({ "url": "https://garden.example.com/tomatoes" }),
             )]),
             _ => Says::Text("Read it."),
@@ -475,15 +495,11 @@ impl Gate {
 
 #[test]
 fn read_only_calls_run_in_parallel() {
-    let fixture = fixture_with(&orbs::meetings(
-        &["noura__read"],
-        &[],
-        "2026-11-01T10:00:00Z",
-    ));
+    let fixture = fixture_with(&orbs::meetings(&["read"], &[], "2026-11-01T10:00:00Z"));
     let provider = Scripted::new(|results| match results {
         0 => Says::Calls(
             (0..6)
-                .map(|_| ("noura__read", json!({ "link": "Memory" })))
+                .map(|_| ("read", json!({ "link": "Memory" })))
                 .collect(),
         ),
         _ => Says::Text("Read."),
@@ -505,18 +521,27 @@ fn read_only_calls_run_in_parallel() {
 
 #[test]
 fn changing_calls_keep_their_order() {
-    let fixture = fixture_with(&orbs::meetings(
-        &["noura__read", "noura__remember"],
-        &[],
+    let mut files = orbs::meetings(&["read", "write"], &[], "2026-11-01T10:00:00Z");
+    files[0].1 = orbs::orb_file(
+        MEETINGS,
+        "tools:\n- read\n- write\nwrites:\n- '*'\nmemory: '[[Memory]]'\n",
+        "You turn meetings into follow-ups.\n",
         "2026-11-01T10:00:00Z",
-    ));
+    );
+    let fixture = fixture_with(&files);
     let provider = Scripted::new(|results| match results {
         0 => Says::Calls(vec![
-            ("noura__read", json!({ "link": "Memory" })),
-            ("noura__remember", json!({ "text": "First." })),
-            ("noura__read", json!({ "link": "Memory" })),
-            ("noura__read", json!({ "link": "Memory" })),
-            ("noura__remember", json!({ "text": "Second." })),
+            ("read", json!({ "link": "Memory" })),
+            (
+                "write",
+                json!({ "path": "Notes/First.md", "content": "First.\n" }),
+            ),
+            ("read", json!({ "link": "Memory" })),
+            ("read", json!({ "link": "Memory" })),
+            (
+                "write",
+                json!({ "path": "Notes/Second.md", "content": "Second.\n" }),
+            ),
         ]),
         _ => Says::Text("Done."),
     });
@@ -526,27 +551,15 @@ fn changing_calls_keep_their_order() {
     // Two reads in a row may meet; a change meets nothing.
     app.set_ai_tool_gate(Some(Arc::new(move |tool: &str| held.hold(tool, 2))));
 
-    app.send_to_orb(MEETINGS, "Remember two things.").unwrap();
+    app.send_to_orb(MEETINGS, "Write two notes.").unwrap();
     let runs = orbs::wait_for_runs(&mut app, MEETINGS, 1);
 
     assert_eq!(runs[0].status, AiOrbRunStatus::Succeeded, "{runs:?}");
     let state = gate.state.lock().unwrap();
-    assert_eq!(
-        state.2,
-        [
-            "noura__read",
-            "noura__remember",
-            "noura__read",
-            "noura__read",
-            "noura__remember"
-        ]
-    );
+    assert_eq!(state.2, ["read", "write", "read", "read", "write"]);
     assert_eq!(state.1, 2, "only the two reads between the changes met");
-    let memory = String::from_utf8(fixture.read(MEMORY_FILE)).unwrap();
-    assert!(
-        memory.ends_with("- First.\n- Second.\n"),
-        "the changes kept the model's order: {memory}"
-    );
+    assert!(fixture.exists("Notes/First.md"));
+    assert!(fixture.exists("Notes/Second.md"));
 }
 
 #[test]

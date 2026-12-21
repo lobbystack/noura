@@ -1483,7 +1483,7 @@ impl AiStreamer for ReadsNotes {
         request: ResolvedAiStreamRequest,
     ) -> Pin<Box<dyn Future<Output = Result<AiProviderEventStream>> + Send + '_>> {
         let first = self.requests.fetch_add(1, Ordering::SeqCst) == 0;
-        let offers = ["noura__search_notes", "noura__list_notes", "noura__read"]
+        let offers = ["read", "write", "edit", "ask", "bash", "bash_poll"]
             .iter()
             .all(|name| request.tools.iter().any(|tool| tool.name == *name));
         if first {
@@ -1514,12 +1514,8 @@ impl AiStreamer for ReadsNotes {
         };
         let events = match result {
             None => vec![Ok(call(
-                "noura__search_notes",
-                serde_json::json!({ "query": "Thursday review" }),
-            ))],
-            Some(found) if found.get("results").is_some() => vec![Ok(call(
-                "noura__read",
-                serde_json::json!({ "path": found["results"][0]["path"] }),
+                "read",
+                serde_json::json!({ "path": "Meetings/Thursday review.md" }),
             ))],
             Some(read) => {
                 let decided = read["body"]
@@ -1589,17 +1585,16 @@ fn a_chat_answers_from_a_note_it_searched_for_and_read_without_a_prompt() {
             .query_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
             .is_none()
     );
-    assert_eq!(provider.requests.load(Ordering::SeqCst), 3);
+    assert_eq!(provider.requests.load(Ordering::SeqCst), 2);
     assert!(provider.offered.load(Ordering::SeqCst));
     // Each call shows as a quiet row that says it ran.
-    for title in ["Searched notes", "Read Meetings/Thursday review.md"] {
-        let row = harness.get_by_role_and_label(Role::Button, title);
-        assert_eq!(
-            row.accesskit_node().description().as_deref(),
-            Some("Done"),
-            "{title}"
-        );
-    }
+    let title = "Read Meetings/Thursday review.md";
+    let row = harness.get_by_role_and_label(Role::Button, title);
+    assert_eq!(
+        row.accesskit_node().description().as_deref(),
+        Some("Done"),
+        "{title}"
+    );
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
     assert_eq!(
         std::fs::read_to_string(workspace.join("Meetings/Thursday review.md")).unwrap(),
@@ -1898,8 +1893,8 @@ impl AiStreamer for ListsOnAndOn {
                     stop_reason: None,
                     tool_calls: vec![AiToolCall {
                         call_id: format!("call_{index}"),
-                        name: "noura__list_notes".into(),
-                        arguments: serde_json::json!({}),
+                        name: "read".into(),
+                        arguments: serde_json::json!({ "path": "Notes/Missing.md" }),
                     }],
                 })]
             } else {

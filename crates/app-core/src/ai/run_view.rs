@@ -284,7 +284,7 @@ impl Ai {
                 }
                 local_core::ChatMessageKind::ToolCall => {
                     let tool = message.tool_name.as_deref().unwrap_or("a tool");
-                    if tool == "noura__plan" || tool == "noura__instructions" {
+                    if tool == "noura__instructions" {
                         continue;
                     }
                     let result = answers.get(&index).map(|&index| &messages[index]);
@@ -394,10 +394,7 @@ impl Ai {
             input,
             output,
             note,
-            web: matches!(
-                name,
-                "noura__web_search" | "web_search" | "noura__web_fetch" | "web_fetch"
-            ),
+            web: matches!(name, "web_search" | "web_fetch"),
         }
     }
 
@@ -442,7 +439,7 @@ impl Ai {
                 continue;
             };
             match tool {
-                "noura__web_search" | "web_search" => {
+                "web_search" => {
                     for found in value
                         .get("results")
                         .and_then(serde_json::Value::as_array)
@@ -454,7 +451,7 @@ impl Ai {
                         }
                     }
                 }
-                "noura__web_fetch" | "web_fetch" | "noura__browser_open" => {
+                "web_fetch" => {
                     if let Some(url) = value.get("url").and_then(serde_json::Value::as_str) {
                         let title = value.get("title").and_then(serde_json::Value::as_str);
                         add(title, url);

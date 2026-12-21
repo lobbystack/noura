@@ -123,7 +123,7 @@ pub fn waiting_notice(item: &WaitingItem) -> OrbNotice {
         WaitingKind::Question { text, .. } => first_sentence(text),
         WaitingKind::Review { reason } => format!("Paused. {reason}"),
         WaitingKind::Limit { limit, line } => stopped(*limit, line),
-        WaitingKind::BrowserWait { .. } => item.line(),
+        WaitingKind::BrowserWait { .. } | WaitingKind::Proposal { .. } => item.line(),
     };
     OrbNotice {
         key: format!("orbs/{}", item.id),

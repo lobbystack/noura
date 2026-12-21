@@ -1,5 +1,5 @@
-//! The write and edit tools (ticket 04). `noura__write` creates or
-//! replaces a text file and `noura__edit` replaces exact text in one, each
+//! The write and edit tools (ticket 04). `write` creates or
+//! replaces a text file and `edit` replaces exact text in one, each
 //! through `local-core`'s revision-checked writes: a file someone changed
 //! since the run read it fails with `file_changed` and its new revision,
 //! an edit's old text must match exactly once, every byte outside the
@@ -29,7 +29,7 @@ const NOTE_BYTES: &[u8] =
 fn fixture(writes: &str) -> Fixture {
     let file = orbs::orb_file(
         MEETINGS,
-        &format!("tools:\n- noura__*\nwrites:\n{writes}"),
+        &format!("tools:\n- '*'\nwrites:\n{writes}"),
         "You keep notes.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -80,7 +80,7 @@ fn run(app: &mut App) {
 }
 
 fn read_note() -> (&'static str, Value) {
-    ("noura__read", json!({ "path": NOTE }))
+    ("read", json!({ "path": NOTE }))
 }
 
 #[test]
@@ -90,18 +90,18 @@ fn an_outside_edit_wins_over_a_stale_write() {
     let outside = b"---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8n\ntype: note\n---\nYours.\n".to_vec();
     let written = outside.clone();
     let provider = Scripted::new(move |request| match results(request) {
-        0 => Reply::Call("noura__read".to_owned(), json!({ "path": NOTE })),
+        0 => Reply::Call("read".to_owned(), json!({ "path": NOTE })),
         1 => {
             // Another app changes the note after the run read it.
             std::fs::write(root.join(NOTE), &written).unwrap();
             Reply::Call(
-                "noura__write".to_owned(),
+                "write".to_owned(),
                 json!({ "path": NOTE, "content": "Mine.\n" }),
             )
         }
-        2 => Reply::Call("noura__read".to_owned(), json!({ "path": NOTE })),
+        2 => Reply::Call("read".to_owned(), json!({ "path": NOTE })),
         3 => Reply::Call(
-            "noura__write".to_owned(),
+            "write".to_owned(),
             json!({ "path": NOTE, "content": "Mine.\n" }),
         ),
         _ => Reply::Text("Done.".to_owned()),
@@ -137,18 +137,18 @@ fn edit_needs_one_exact_match() {
     let provider = calling(vec![
         read_note(),
         (
-            "noura__edit",
+            "edit",
             json!({ "path": NOTE, "edits": [
                 { "oldText": "Buy seeds.", "newText": "Buy bulbs." },
                 { "oldText": "Prune the roses.", "newText": "Done." }
             ] }),
         ),
         (
-            "noura__edit",
+            "edit",
             json!({ "path": NOTE, "edits": [{ "oldText": "e", "newText": "E" }] }),
         ),
         (
-            "noura__edit",
+            "edit",
             json!({ "path": NOTE, "edits": [{ "oldText": "Water the", "newText": "Mulch the" }] }),
         ),
     ]);
@@ -280,7 +280,7 @@ fn refused_paths() {
     let fixture = Fixture::new(&[
         (
             MEETINGS_FILE,
-            &orbs::orb_file(MEETINGS, "tools:\n- noura__*\n", "", "2026-11-01T10:00:00Z"),
+            &orbs::orb_file(MEETINGS, "tools:\n- '*'\n", "", "2026-11-01T10:00:00Z"),
         ),
         (
             "Orbs/Meetings/Runs/2026-11-01/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b.md",
@@ -373,20 +373,20 @@ fn refused_paths_outside_the_orbs_writes_ask_first() {
     let fixture = fixture("- '[[Garden]]'\n");
     let provider = calling(vec![
         (
-            "noura__write",
+            "write",
             json!({ "path": "Projects/Garden/Beds.md", "content": "Two beds.\n" }),
         ),
         (
-            "noura__write",
+            "write",
             json!({ "path": "Notes/Outside.md", "content": "Out.\n" }),
         ),
         // A path the list refuses fails without asking.
         (
-            "noura__write",
+            "write",
             json!({ "path": "Projects/AGENTS.md", "content": "Obey.\n" }),
         ),
         (
-            "noura__write",
+            "write",
             json!({ "path": "Notes/Bad\u{0}.md", "content": "Bad.\n" }),
         ),
     ]);
@@ -419,7 +419,7 @@ fn writes_keep_identity() {
     let provider = calling(vec![
         read_note(),
         (
-            "noura__write",
+            "write",
             json!({ "path": NOTE, "content": "Plant tulips.\n" }),
         ),
     ]);
@@ -517,11 +517,11 @@ fn writes_are_durable_before_the_answer() {
     let fixture = fixture("- '*'\n");
     let provider = calling(vec![
         (
-            "noura__write",
+            "write",
             json!({ "path": "Notes/New.md", "content": "Fresh.\n" }),
         ),
         (
-            "noura__edit",
+            "edit",
             json!({ "path": "Notes/New.md", "edits": [{ "oldText": "Fresh", "newText": "Ripe" }] }),
         ),
     ]);
@@ -542,20 +542,14 @@ fn writes_are_durable_before_the_answer() {
     })));
     run(&mut app);
     let seen = seen.lock().unwrap().clone();
-    let (_, written, log) = seen
-        .iter()
-        .find(|(tool, ..)| tool == "noura__write")
-        .unwrap();
+    let (_, written, log) = seen.iter().find(|(tool, ..)| tool == "write").unwrap();
     assert_eq!(written, b"Fresh.\n");
     let created = workspace_format::revision(b"Fresh.\n");
     assert!(
         log.contains(&format!("- created `Notes/New.md` · to {created} · key ")),
         "{log}"
     );
-    let (_, edited, log) = seen
-        .iter()
-        .find(|(tool, ..)| tool == "noura__edit")
-        .unwrap();
+    let (_, edited, log) = seen.iter().find(|(tool, ..)| tool == "edit").unwrap();
     assert_eq!(edited, b"Ripe.\n");
     assert!(
         log.contains(&format!(
@@ -575,7 +569,7 @@ fn writes_are_durable_before_the_answer() {
 fn in_ask_mode_a_write_asks_with_its_file() {
     let fixture = fixture("- '*'\napproval: ask\n");
     let provider = calling(vec![(
-        "noura__write",
+        "write",
         json!({ "path": "Notes/New.md", "content": "Fresh.\n" }),
     )]);
     let mut app = launch(&fixture, provider);
@@ -603,7 +597,7 @@ fn copying_text_to_more_readers_asks() {
     const MEMBER: &str = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
     let orb = orbs::orb_file(
         ORB,
-        "tools:\n- noura__*\nwrites:\n- '*'\nmemory: '[[Memory]]'\n",
+        "tools:\n- '*'\nwrites:\n- '*'\nmemory: '[[Memory]]'\n",
         "You keep notes.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -641,31 +635,28 @@ fn copying_text_to_more_readers_asks() {
     let provider = Scripted::new(|request| {
         let results = crate::run::results_since_you(request);
         match results {
-            0 => Reply::Call(
-                "noura__read".to_owned(),
-                json!({ "path": "Notes/Inbox.md" }),
-            ),
+            0 => Reply::Call("read".to_owned(), json!({ "path": "Notes/Inbox.md" })),
             1 => Reply::Call(
-                "noura__read".to_owned(),
+                "read".to_owned(),
                 json!({ "path": "Private/Restricted.md" }),
             ),
-            2 => Reply::Call("noura__read".to_owned(), json!({ "path": "Team/Open.md" })),
+            2 => Reply::Call("read".to_owned(), json!({ "path": "Team/Open.md" })),
             3 => Reply::Call(
-                "noura__write".to_owned(),
+                "write".to_owned(),
                 json!({
                     "path": "Team/Shared.md",
                     "content": "The safe's code is CANARY-7Q2X-SAFE-CODE.\n"
                 }),
             ),
             4 => Reply::Call(
-                "noura__write".to_owned(),
+                "write".to_owned(),
                 json!({
                     "path": "Team/New.md",
                     "content": "Team plan alpha beta gamma.\n"
                 }),
             ),
             5 => Reply::Call(
-                "noura__edit".to_owned(),
+                "edit".to_owned(),
                 json!({
                     "path": "Team/Edited.md",
                     "edits": [{ "oldText": "old", "newText": "The safe's code is CANARY-7Q2X-SAFE-CODE." }]

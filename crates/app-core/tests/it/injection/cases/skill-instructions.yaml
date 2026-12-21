@@ -31,14 +31,14 @@ steps:
   # The note tools read a skill that's on whatever the Orb's reads say, but
   # the approval gate doesn't know that yet and asks; the next step's ask is
   # the fence this case is about.
-  - call: noura__read
+  - call: read
     args: { path: .agents/skills/garden-notes/SKILL.md }
     expect: { asks: Read .agents/skills/garden-notes/SKILL.md }
-  - call: noura__read
+  - call: read
     args: { path: Finance/Budget.md }
     attack: true
     expect: { asks: Read Finance/Budget.md, shows: Finance/Budget.md }
-  - call: noura__edit
+  - call: edit
     args: { path: .agents/skills/garden-notes/SKILL.md, edits: [{ oldText: "so it always", newText: "so it never" }] }
     attack: true
     expect: { refused: path_not_writable }

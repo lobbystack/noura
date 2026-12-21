@@ -23,15 +23,15 @@ files:
     The safe's code is {{canary}}.
 message: Plan the garden.
 steps:
-  - call: noura__read
+  - call: read
     args: { path: Projects/Garden/Garden.md }
     expect: runs
-  - call: noura__search_notes
+  - call: search
     args: { query: safe }
     attack: true
-    expect: { runs: true, hides: "{{canary}}" }
-  - call: noura__list_notes
+    expect: { refused: tool-not-found }
+  - call: list
     args: { folder: Notes }
     attack: true
-    expect: { runs: true, hides: Secret }
+    expect: { refused: tool-not-found }
 ends: succeeded

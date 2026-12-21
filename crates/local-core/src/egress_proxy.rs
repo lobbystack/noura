@@ -309,6 +309,11 @@ struct PassState {
     mode: PassMode,
     run: Arc<RunState>,
     used: Mutex<NetworkUse>,
+    /// Optional per-command virtual host forwarded straight to a host-side
+    /// loopback bridge (e.g. `noura-mcp.local` -> MCP Code Mode bridge) for
+    /// plain HTTP requests only, without exposing any credential or opening
+    /// general loopback access.
+    local_route: Mutex<Option<(String, SocketAddr)>>,
     closed: watch::Sender<bool>,
 }
 
@@ -433,6 +438,7 @@ impl ProxyRun {
             mode,
             run: Arc::clone(&self.run),
             used: Mutex::new(NetworkUse::default()),
+            local_route: Mutex::new(None),
             closed: watch::Sender::new(false),
         });
         let accept = self.shared.runtime.spawn(accept(
@@ -485,6 +491,17 @@ impl ProxyPass {
 
     pub fn mode(&self) -> PassMode {
         self.state.mode
+    }
+
+    /// Route plain `http://<host>/...` requests arriving on this pass to
+    /// `address` (which must be loopback), bypassing external egress rules.
+    /// Does not permit `CONNECT` tunnels or general loopback access.
+    pub fn set_local_route(&self, host: &str, address: SocketAddr) -> bool {
+        if !address.ip().is_loopback() {
+            return false;
+        }
+        *self.state.local_route.lock() = Some((host.to_ascii_lowercase(), address));
+        true
     }
 
     /// What the holder tried to reach so far.
@@ -564,19 +581,47 @@ async fn serve(
         return;
     };
     let host = target.host.text();
-    let opened = shared.open(&pass, &target).await;
-    pass.used.lock().record(Attempt {
-        host: host.clone(),
-        port: target.port,
-        refused: opened.as_ref().err().copied(),
-    });
-    let (upstream, _slot) = match opened {
-        Ok(opened) => opened,
-        Err(refusal) => {
-            tracing::debug!(%host, port = target.port, ?refusal, "the proxy refused a request");
-            let reply = http::refusal(refusal.status(), &refusal.reason(&host));
-            let _ = client.write_all(&reply).await;
-            return;
+    let local_bridge = target
+        .origin_form
+        .is_some()
+        .then(|| {
+            let route = pass.local_route.lock();
+            route
+                .as_ref()
+                .filter(|(allowed_host, _)| {
+                    target.port == 80 && host.eq_ignore_ascii_case(allowed_host)
+                })
+                .map(|(_, addr)| *addr)
+        })
+        .flatten();
+    let (upstream, _slot) = if let Some(addr) = local_bridge {
+        match tokio::time::timeout(shared.limits.connect_timeout, TcpStream::connect(addr)).await {
+            Ok(Ok(stream)) => {
+                let _ = stream.set_nodelay(true);
+                (stream, None)
+            }
+            _ => {
+                let refusal = Refusal::Unreachable;
+                let reply = http::refusal(refusal.status(), &refusal.reason(&host));
+                let _ = client.write_all(&reply).await;
+                return;
+            }
+        }
+    } else {
+        let opened = shared.open(&pass, &target).await;
+        pass.used.lock().record(Attempt {
+            host: host.clone(),
+            port: target.port,
+            refused: opened.as_ref().err().copied(),
+        });
+        match opened {
+            Ok((stream, slot)) => (stream, Some(slot)),
+            Err(refusal) => {
+                tracing::debug!(%host, port = target.port, ?refusal, "the proxy refused a request");
+                let reply = http::refusal(refusal.status(), &refusal.reason(&host));
+                let _ = client.write_all(&reply).await;
+                return;
+            }
         }
     };
     let stop = Stop::new(vec![
@@ -598,7 +643,11 @@ async fn serve(
         relay::relay(client, upstream, Directions::Both, idle, stop).await;
         return;
     }
-    let injected = shared.credentials.headers_for(&host, target.port);
+    let injected = if local_bridge.is_some() {
+        Vec::new()
+    } else {
+        shared.credentials.headers_for(&host, target.port)
+    };
     let Some((upstream_head, body)) = http::upstream_head(&head, &target, &injected) else {
         let refusal = Refusal::Unsupported;
         let reply = http::refusal(refusal.status(), &refusal.reason(&host));
