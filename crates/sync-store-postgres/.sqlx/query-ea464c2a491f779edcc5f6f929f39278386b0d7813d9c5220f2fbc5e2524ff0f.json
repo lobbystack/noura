@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM run_blob_segments\n             WHERE EXISTS (\n                 SELECT 1 FROM run_blobs AS b\n                 WHERE b.workspace = run_blob_segments.workspace\n                   AND b.blob = run_blob_segments.blob\n                   AND b.account = $1\n             )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ea464c2a491f779edcc5f6f929f39278386b0d7813d9c5220f2fbc5e2524ff0f"
+}

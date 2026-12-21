@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM ceremonies WHERE account = ?1 OR LOWER(email) = LOWER(?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "801d82acb56f65fa3e8d97f770300f48aa9a08d46c9b09f84ad770c4b0a2089d"
+}

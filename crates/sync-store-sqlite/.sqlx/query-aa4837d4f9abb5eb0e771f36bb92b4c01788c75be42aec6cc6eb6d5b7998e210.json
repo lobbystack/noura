@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM run_blob_segments\n             WHERE EXISTS (\n                 SELECT 1 FROM run_blobs AS b\n                 WHERE b.workspace = run_blob_segments.workspace\n                   AND b.blob = run_blob_segments.blob\n                   AND b.account = ?1\n             )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "aa4837d4f9abb5eb0e771f36bb92b4c01788c75be42aec6cc6eb6d5b7998e210"
+}

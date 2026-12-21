@@ -90,6 +90,13 @@ impl<T> Bounded<T> {
         entries.total += weight;
     }
 
+    fn remove(&self, id: &Id) {
+        let mut entries = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, weight)) = entries.chains.remove(id) {
+            entries.total -= weight;
+        }
+    }
+
     #[cfg(test)]
     fn len(&self) -> usize {
         self.0
@@ -135,6 +142,10 @@ impl PolicyCache {
     pub(crate) fn put(&self, chain: Arc<PolicyChain>) {
         let weight = policy_chain_bytes(&chain);
         self.chains.put(chain.workspace(), chain, weight);
+    }
+
+    pub(crate) fn remove(&self, workspace: &Id) {
+        self.chains.remove(workspace);
     }
 }
 
@@ -298,6 +309,10 @@ impl ChainCache {
 
     fn put(&self, chain: Arc<AccountChain>) {
         self.chains.put(chain.account(), chain, 0);
+    }
+
+    pub(crate) fn remove(&self, account: &Id) {
+        self.chains.remove(account);
     }
 }
 

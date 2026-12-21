@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM billing_mail WHERE LOWER(recipient) = LOWER($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "32978423c5b8b1b84f7e446838a3db17d44e0aaa2dea705e6efd72d96f900b85"
+}

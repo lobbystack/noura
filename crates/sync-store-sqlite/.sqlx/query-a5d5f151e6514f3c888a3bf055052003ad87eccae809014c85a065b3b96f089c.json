@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM ended_invitations\n                 WHERE invitation IN (SELECT invitation FROM invitations WHERE workspace = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "a5d5f151e6514f3c888a3bf055052003ad87eccae809014c85a065b3b96f089c"
+}

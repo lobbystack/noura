@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM rewrap_answers WHERE device = ?1 OR wrapper = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "1ee5318a06246e164464370a9faad0067f9874598937775dcabefe4df5a12dc0"
+}

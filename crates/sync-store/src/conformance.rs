@@ -182,6 +182,7 @@ macro_rules! conformance_tests {
             orders_mail_and_consents_keep_to_their_rules,
             ending_a_paid_period_moves_the_account_to_free_and_owes_the_refund,
             price_notices_and_languages_record_once,
+            deleting_an_account_removes_its_data_and_preserves_shared_workspaces,
         );
     };
     (@cases $open:path; $($case:ident,)*) => {

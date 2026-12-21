@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM approval_offers\n             WHERE account = $1\n                OR commit_digest IN (SELECT commit_digest FROM approval_requests WHERE account = $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7e98ee57686bf19b3dcb4fb535a25160908ceb6e416d0d2f06f5bb0fcce6aecd"
+}

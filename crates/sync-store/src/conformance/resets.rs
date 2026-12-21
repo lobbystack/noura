@@ -750,3 +750,294 @@ pub async fn creating_a_closed_workspace_again_is_an_id_conflict<B: Backend>(sto
         "the ID stays used after the reclaim"
     );
 }
+
+/// Deleting an account removes its credentials, sessions, passkeys, billing
+/// rows, owned workspaces, and memberships, rejects its old sessions with
+/// `unauthorized`, keeps surviving shared workspaces verifiable even after
+/// dropping the policy cache, and cleans `account_links` once no surviving
+/// workspace references them.
+pub async fn deleting_an_account_removes_its_data_and_preserves_shared_workspaces<B: Backend>(
+    store: Store<B>,
+) {
+    let mut world = World::new(store, 1).await;
+    let owner_account = world.account;
+    let owner_session = world.devices[0].session;
+    let shared_ws = world.workspace;
+    sign_up(&world.store, owner_account).await;
+
+    // Add a member who also owns a separate workspace.
+    let member = super::invitations::member(&mut world, Role::Editor).await;
+    let member_account = member.account;
+    let member_device = member.keys.device();
+    let member_token = random_token();
+    let member_token_b64 = sync_protocol::types::to_base64url(&member_token);
+    world
+        .store
+        .create_session(member_token, member.session)
+        .await
+        .expect("member device session");
+    let member_email = "member-delete@example.com";
+    let member_passkey_id = b"pk-member-delete".to_vec();
+    let web_session_token = world
+        .store
+        .start_web_session(member_account)
+        .await
+        .expect("web session");
+    world
+        .store
+        .add_passkey(crate::PasskeyRow {
+            credential_id: member_passkey_id.clone(),
+            account: member_account,
+            passkey: b"passkey-bytes".to_vec(),
+        })
+        .await
+        .expect("passkey");
+    let magic = world
+        .store
+        .issue_magic_link(member_email)
+        .await
+        .expect("magic link");
+    world
+        .store
+        .backend()
+        .write(Box::new(move |txn: &mut B::Write| {
+            Box::pin(async move {
+                txn.insert_account(member_account, member_email).await?;
+                txn.note_activity(member_account, 24_320).await?;
+                txn.put_account_plan(
+                    member_account,
+                    &crate::AccountPlanRow {
+                        provider: "polar".into(),
+                        customer: "cus-del".into(),
+                        subscription: "sub-del".into(),
+                        plan: "plus_year".into(),
+                        state: crate::SubscriptionState::Active,
+                        changed_at: 1,
+                        ..crate::AccountPlanRow::default()
+                    },
+                )
+                .await?;
+                txn.insert_consent(
+                    member_account,
+                    &crate::ConsentRow {
+                        accepted_at: 100,
+                        plan: "plus_year".into(),
+                        version: "v1".into(),
+                        immediate: true,
+                        renewal: true,
+                    },
+                )
+                .await?;
+                txn.put_latest_order(
+                    member_account,
+                    &crate::OrderRow {
+                        subscription: "sub-del".into(),
+                        order_id: "ord-del".into(),
+                        net: 9_600,
+                        currency: "usd".into(),
+                        paid_at: 100,
+                    },
+                )
+                .await?;
+                txn.queue_billing_mail(&crate::BillingMail {
+                    recipient: member_email.into(),
+                    subject: "Plan reminder".into(),
+                    body: "Body".into(),
+                })
+                .await
+            })
+        }))
+        .await
+        .expect("seed member rows");
+
+    // Member owns their own workspace with an attachment blob segment.
+    let member_cards = [member.keys.card(member_account)];
+    let (own_body, own_genesis, _) = super::creation(&member.keys, &member.links, &member_cards);
+    let member_ws = own_genesis.body.workspace;
+    let member_domain = match &own_genesis.body.kind {
+        PolicyKind::Genesis {
+            workspace_domain, ..
+        } => *workspace_domain,
+        _ => unreachable!("genesis"),
+    };
+    world
+        .store
+        .create_workspace(member.session, own_body)
+        .await
+        .expect("member workspace");
+    let blob_id = Id([0x55; 16]);
+    let seg_hash = sync_protocol::crypto::hash(b"segment-bytes");
+    world
+        .store
+        .backend()
+        .write(Box::new(move |txn: &mut B::Write| {
+            Box::pin(async move {
+                txn.insert_blob(
+                    member_ws,
+                    &crate::BlobRow {
+                        blob: blob_id,
+                        domain: member_domain,
+                        device: member_device,
+                        length: 13,
+                        digest: seg_hash,
+                        offset: 0,
+                        complete: false,
+                        delete_after: None,
+                        marked: false,
+                        live_listings: 0,
+                    },
+                )
+                .await?;
+                txn.append_blob_segment(member_ws, blob_id, 0, seg_hash, 13, true)
+                    .await
+            })
+        }))
+        .await
+        .expect("seed blob segment");
+
+    let deleted = world
+        .store
+        .delete_account(member_account)
+        .await
+        .expect("delete member account");
+    assert_eq!(deleted.workspaces, vec![member_ws]);
+    assert_eq!(
+        deleted.blob_segments,
+        vec![(member_ws, blob_id, 0, seg_hash)]
+    );
+
+    // Member's device session, web session, passkey, email, card, billing rows,
+    // magic link, membership, and owned workspace are all gone.
+    assert_eq!(
+        refusal(world.store.session(&member_token_b64).await).code,
+        "unauthorized"
+    );
+    assert_eq!(
+        world
+            .store
+            .web_session(&web_session_token)
+            .await
+            .expect("web"),
+        None
+    );
+    assert!(
+        world
+            .store
+            .passkeys(member_account)
+            .await
+            .expect("pks")
+            .is_empty()
+    );
+    assert_eq!(
+        world
+            .store
+            .account_email(member_account)
+            .await
+            .expect("email"),
+        None
+    );
+    assert_eq!(
+        world
+            .store
+            .account_plan(member_account)
+            .await
+            .expect("plan"),
+        None
+    );
+    assert_eq!(
+        world
+            .store
+            .latest_order(member_account)
+            .await
+            .expect("order"),
+        None
+    );
+    assert_eq!(
+        world
+            .store
+            .latest_consent(member_account)
+            .await
+            .expect("consent"),
+        None
+    );
+    assert!(
+        world.store.billing_mail().await.expect("mail").is_empty(),
+        "queued billing mail for the deleted address is removed"
+    );
+    let magic_hash = sync_protocol::crypto::hash(&magic);
+    let left = world
+        .store
+        .backend()
+        .write(Box::new(move |txn: &mut B::Write| {
+            Box::pin(async move {
+                Ok((
+                    txn.workspace(member_ws).await?,
+                    txn.enrolled_card(member_device).await?,
+                    txn.memberships(member_account).await?,
+                    txn.current_genesis(member_account).await?,
+                    txn.account_activity(member_account).await?,
+                    txn.member_accounts(shared_ws).await?,
+                    txn.take_magic_link(magic_hash).await?,
+                ))
+            })
+        }))
+        .await
+        .expect("inspect");
+    assert!(left.0.is_none(), "owned workspace removed");
+    assert!(left.1.is_none(), "enrolled card removed");
+    assert!(left.2.is_empty(), "memberships removed");
+    assert!(left.3.is_none(), "current chain pointer removed");
+    assert!(left.4.is_none(), "activity row removed");
+    assert_eq!(
+        left.5,
+        vec![owner_account],
+        "only owner remains in shared workspace"
+    );
+    assert!(left.6.is_none(), "magic link removed");
+
+    // Surviving shared workspace still verifies from a cold policy cache.
+    world.store.drop_policy_cache(shared_ws);
+    let policy = world
+        .store
+        .policy(owner_session, shared_ws, 0)
+        .await
+        .expect("shared workspace still loads after member deletion");
+    assert!(!policy.changes.is_empty());
+    let owner_workspaces = world
+        .store
+        .workspaces(owner_session)
+        .await
+        .expect("owner workspaces");
+    assert!(
+        owner_workspaces
+            .workspaces
+            .iter()
+            .any(|w| w.workspace == shared_ws)
+    );
+
+    // Deleting the sole remaining owner removes the shared workspace and its
+    // remaining recorded_accounts and account_links rows completely.
+    let owner_deleted = world
+        .store
+        .delete_account(owner_account)
+        .await
+        .expect("delete owner account");
+    assert_eq!(owner_deleted.workspaces, vec![shared_ws]);
+    let after_owner = world
+        .store
+        .backend()
+        .read(Box::new(move |txn: &mut B::Read| {
+            Box::pin(async move {
+                Ok((
+                    txn.workspace(shared_ws).await?,
+                    txn.account_links(owner_account).await?,
+                    txn.workspaces_recording(owner_account).await?,
+                ))
+            })
+        }))
+        .await
+        .expect("inspect after owner");
+    assert!(after_owner.0.is_none());
+    assert!(after_owner.1.is_empty());
+    assert!(after_owner.2.is_empty());
+}

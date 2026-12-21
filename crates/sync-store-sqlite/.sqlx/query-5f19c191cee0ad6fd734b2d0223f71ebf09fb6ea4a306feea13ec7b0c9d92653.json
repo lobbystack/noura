@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM recorded_accounts WHERE account = ?1) AS \"kept!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "kept!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5f19c191cee0ad6fd734b2d0223f71ebf09fb6ea4a306feea13ec7b0c9d92653"
+}

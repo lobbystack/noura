@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM ceremonies WHERE account = $1 OR LOWER(email) = LOWER($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9e598732e25e558a40f50b02916fd1cfc6d8fe3860805d1f3c1954aab452fc23"
+}

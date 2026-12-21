@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.workspace, s.blob, s.idx, s.hash\n             FROM run_blob_segments AS s\n             JOIN run_blobs AS b ON b.workspace = s.workspace AND b.blob = s.blob\n             WHERE b.account = $1\n             ORDER BY s.workspace, s.blob, s.idx",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "workspace",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "run_blob_segments",
+            "name": "workspace"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "blob",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "run_blob_segments",
+            "name": "blob"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "idx",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "run_blob_segments",
+            "name": "idx"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "hash",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "run_blob_segments",
+            "name": "hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "57e39687fde43e9bdc56689bcfb7b2f204ee0e71d14a53a766009d2c273d4f99"
+}
