@@ -1,6 +1,6 @@
 # Competitor app screenshots for blog posts
 
-Noura's comparison articles and alternatives guides show application interface screenshots for 20 products. Every image is stored as WebP under `apps/website/static/blog/apps/`.
+Noura's comparison articles and alternatives guides show application interface screenshots for 25 products. Every image is stored as WebP under `apps/website/static/blog/apps/`.
 
 ## Processing
 
@@ -10,10 +10,14 @@ Two images required cropping to remove surrounding marketing text or extra frame
 
 - **Standard Notes (`standard-notes.webp`)**: cropped from `1170x658` to `(48, 142, 1122, 658)` (`1074x516`) to remove the Flathub headline banner above the app window
 - **Tana (`tana.webp`)**: cropped from `3840x2160` to `(220, 180, 3620, 1980)` (`3400x1800`) before scaling to `1920x1016` to tighten the colored backdrop around the window
+- **Evernote (`evernote.webp`)**: cropped from `1920x1200` to `(100, 316, 1864, 1200)` (`1764x884`) to remove the Mac App Store marketing headline banner above the app window
+- **OneNote (`onenote.webp`)**: cropped from `1920x1200` to `(190, 200, 1730, 1185)` (`1540x985`) to remove the Mac App Store marketing headline banner above the app window
+- **Apple Notes (`apple-notes.webp`)**: cropped from `1960x1102` to `(300, 24, 1692, 1012)` (`1392x988`) to give a balanced wallpaper margin around the macOS Notes window
+- **Typora (`typora.webp`)**: flattened onto white and cropped from `1424x1344` to `(68, 22, 1352, 1226)` (`1284x1204`) to trim excess outer shadow margin
 
 ## Sources and destinations
 
-All 20 files live at `apps/website/static/blog/apps/<slug>.webp`.
+All 25 files live at `apps/website/static/blog/apps/<slug>.webp`.
 
 | Slug | App | Owner or project | Source URL | Dimensions | Size | SHA-256 |
 |---|---|---|---|---|---|---|
@@ -37,6 +41,11 @@ All 20 files live at `apps/website/static/blog/apps/<slug>.webp`.
 | `craft` | Craft | Craft Docs Ltd. | https://www.craft.do/_image/width=1920,quality=85,format=auto/_astro/hero-screenshot-desktop-full-new.BzMrZCp2.png | 1920x781 | 93.1 KB | `63c44da70e643fb99aa5e91c5be6f077ed7a9558fee9eaddaecb96c58a945247` |
 | `tana` | Tana | Tana, Inc. | https://eyl4fkc8ens6x2hl.public.blob.vercel-storage.com/tana/images/comments-b8557eb1.png | 1920x1016 | 98.6 KB | `8aadf5159665c5c8e06eb43947f9531a12cec9836bad15f4b856b2b7a7f20a8c` |
 | `roam-research` | Roam Research | Roam Research, Inc. (community theme preview by Ian Jones) | https://raw.githubusercontent.com/theianjones/roam-research-themes/master/images/zenithdecker.png | 1912x1044 | 179.3 KB | `78e2d8452ba2934bb46bff6547f5f0e0f3380a371a543b338f6b24b6aaef9a49` |
+| `evernote` | Evernote | Evernote / Bending Spoons (via Mac App Store CDN) | https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/ec/c4/8d/ecc48d4a-645a-39d7-f067-0474aafbea07/01.png/1920x1200bb.png | 1764x884 | 105.0 KB | `9e876e15253b8387dca51b0768579e6f5355265e3dc0f4b9ca4fba5edad76cea` |
+| `onenote` | Microsoft OneNote | Microsoft Corporation (via Mac App Store CDN) | https://is1-ssl.mzstatic.com/image/thumb/PurpleSource126/v4/53/cf/ea/53cfeae5-cfdd-c4cb-d9b0-a6038f3d47c3/dffba695-9d5c-475b-9cf8-985d2774640f_ON_Mac_Value_1.png/1920x1200bb.png | 1540x985 | 95.7 KB | `146d60e8480f43c9cc4c008c05162c5588fe8491bd49c92db1b544ce7d78d4c5` |
+| `apple-notes` | Apple Notes | Apple Inc. (Apple Newsroom, macOS Sequoia) | https://www.apple.com/newsroom/images/2024/06/macos-sequoia-takes-productivity-and-intelligence-on-mac-to-new-heights/article/Apple-WWDC24-macOS-Sequoia-Notes-Math-Notes-Calculator-240610_big.jpg.large_2x.jpg | 1392x988 | 47.6 KB | `3b0a060a22ed1dbc0f8d06a5ed4ad0ba121231e3cba945da26bcb46f3dc68a90` |
+| `typora` | Typora | Typora | https://typora.io/img/new/toc.png | 1284x1204 | 63.9 KB | `318e51cb0357f3383346e81a3f2a8d1d19956f6c061f1d0a58625aedcc104105` |
+| `upnote` | UpNote | UpNote | https://getupnote.com/static/images/main.png | 1252x811 | 77.9 KB | `4c18e5cc6d708095cb25ec0307998b534a1504abe14f6b11dd3fe15f28c834ec` |
 
 ## Notices
 
@@ -46,4 +55,4 @@ Noura's blog displays these screenshots for editorial comparison and product ide
 
 ## Verification
 
-We converted the final WebP files into contact sheets and inspected all 20 images on 2026-12-20 to confirm each shows a readable application interface with no cookie banners, error pages, or headline overlays.
+We converted the final WebP files into contact sheets and inspected all 25 images on 2026-12-20 to confirm each shows a readable application interface with no cookie banners, error pages, or headline overlays.

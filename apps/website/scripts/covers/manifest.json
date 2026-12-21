@@ -136,6 +136,90 @@
 			"right": { "logo": "craft", "label": "Craft" }
 		},
 		{
+			"id": "noura-vs-evernote",
+			"type": "comparison",
+			"variant": 1,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "evernote", "label": "Evernote" }
+		},
+		{
+			"id": "noura-vs-onenote",
+			"type": "comparison",
+			"variant": 2,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "onenote", "label": "OneNote" }
+		},
+		{
+			"id": "noura-vs-apple-notes",
+			"type": "comparison",
+			"variant": 3,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "apple-notes", "label": "Apple Notes" }
+		},
+		{
+			"id": "noura-vs-anytype",
+			"type": "comparison",
+			"variant": 0,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "anytype", "label": "Anytype" }
+		},
+		{
+			"id": "noura-vs-capacities",
+			"type": "comparison",
+			"variant": 1,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "capacities", "label": "Capacities" }
+		},
+		{
+			"id": "noura-vs-bear",
+			"type": "comparison",
+			"variant": 2,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "bear", "label": "Bear" }
+		},
+		{
+			"id": "noura-vs-typora",
+			"type": "comparison",
+			"variant": 3,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "typora", "label": "Typora" }
+		},
+		{
+			"id": "noura-vs-affine",
+			"type": "comparison",
+			"variant": 0,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "affine", "label": "AFFiNE" }
+		},
+		{
+			"id": "noura-vs-appflowy",
+			"type": "comparison",
+			"variant": 1,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "appflowy", "label": "AppFlowy" }
+		},
+		{
+			"id": "noura-vs-upnote",
+			"type": "comparison",
+			"variant": 2,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "upnote", "label": "UpNote" }
+		},
+		{
+			"id": "noura-vs-notesnook",
+			"type": "comparison",
+			"variant": 3,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "notesnook", "label": "Notesnook" }
+		},
+		{
+			"id": "noura-vs-standard-notes",
+			"type": "comparison",
+			"variant": 0,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "standard-notes", "label": "Standard Notes" }
+		},
+		{
 			"id": "interoperable-context-needs-more-than-local-notes",
 			"type": "scene",
 			"variant": 0,
