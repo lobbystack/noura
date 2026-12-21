@@ -917,6 +917,16 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func backgroundRefresh()  -> AppSnapshot
     
     /**
+     * Messages of a plain Chat thread (user and assistant turns).
+     */
+    func chatMessages(chatId: String) throws  -> [ChatMessageSnapshot]
+    
+    /**
+     * Plain Chat threads in the open workspace (excluding Orb threads).
+     */
+    func chatThreads() throws  -> [ChatThreadSnapshot]
+    
+    /**
      * Close Settings.
      */
     func closeSettings() 
@@ -950,6 +960,11 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func createAttachment(folder: String, name: String, data: Data) throws  -> FileTreeSnapshot
     
     /**
+     * Start a new plain Chat thread.
+     */
+    func createChat() throws  -> ChatThreadSnapshot
+    
+    /**
      * Create a folder in `folder` (`None` uses the current tree
      * selection), name it `name` when given, or leave the default name
      * in the inline rename state.
@@ -972,6 +987,12 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      * that already holds a workspace is refused; use `open_workspace`.
      */
     func createWorkspace(folderPath: String) throws  -> AppSnapshot
+    
+    /**
+     * Permanently delete the signed-in account on the sync server while
+     * leaving local workspace files intact on this device.
+     */
+    func deleteAccount() 
     
     /**
      * Move a file or folder to the trash. A folder asks for confirmation
@@ -1103,7 +1124,7 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func orbsHome() throws  -> OrbsHomeSnapshot
     
     /**
-     * The workspace's Orbs, the default Orb first.
+     * The workspace's custom Orbs (excludes the legacy Default Orb).
      */
     func orbsList() throws  -> [OrbSummarySnapshot]
     
@@ -1227,6 +1248,11 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      * Show the Settings section `id`.
      */
     func selectSettingsSection(id: String)  -> SettingsSnapshot
+    
+    /**
+     * Send a message in a plain Chat thread using the configured BYOK provider.
+     */
+    func sendChatMessage(chatId: String, message: String) throws 
     
     /**
      * Send a message to an Orb. Unavailable until the mobile kernel
@@ -1575,6 +1601,31 @@ open func backgroundRefresh() -> AppSnapshot  {
 }
     
     /**
+     * Messages of a plain Chat thread (user and assistant turns).
+     */
+open func chatMessages(chatId: String)throws  -> [ChatMessageSnapshot]  {
+    return try  FfiConverterSequenceTypeChatMessageSnapshot.lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_chat_messages(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(chatId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Plain Chat threads in the open workspace (excluding Orb threads).
+     */
+open func chatThreads()throws  -> [ChatThreadSnapshot]  {
+    return try  FfiConverterSequenceTypeChatThreadSnapshot.lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_chat_threads(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Close Settings.
      */
 open func closeSettings()  {try! rustCall() {
@@ -1655,6 +1706,18 @@ open func createAttachment(folder: String, name: String, data: Data)throws  -> F
 }
     
     /**
+     * Start a new plain Chat thread.
+     */
+open func createChat()throws  -> ChatThreadSnapshot  {
+    return try  FfiConverterTypeChatThreadSnapshot_lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_create_chat(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Create a folder in `folder` (`None` uses the current tree
      * selection), name it `name` when given, or leave the default name
      * in the inline rename state.
@@ -1711,6 +1774,18 @@ open func createWorkspace(folderPath: String)throws  -> AppSnapshot  {
         FfiConverterString.lower(folderPath),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Permanently delete the signed-in account on the sync server while
+     * leaving local workspace files intact on this device.
+     */
+open func deleteAccount()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_delete_account(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -2019,7 +2094,7 @@ open func orbsHome()throws  -> OrbsHomeSnapshot  {
 }
     
     /**
-     * The workspace's Orbs, the default Orb first.
+     * The workspace's custom Orbs (excludes the legacy Default Orb).
      */
 open func orbsList()throws  -> [OrbSummarySnapshot]  {
     return try  FfiConverterSequenceTypeOrbSummarySnapshot.lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
@@ -2326,6 +2401,19 @@ open func selectSettingsSection(id: String) -> SettingsSnapshot  {
         FfiConverterString.lower(id),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Send a message in a plain Chat thread using the configured BYOK provider.
+     */
+open func sendChatMessage(chatId: String, message: String)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_send_chat_message(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(chatId),
+        FfiConverterString.lower(message),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -5717,6 +5805,140 @@ public func FfiConverterTypeCapabilityLineSnapshot_lift(_ buf: RustBuffer) throw
 #endif
 @Sendable public func FfiConverterTypeCapabilityLineSnapshot_lower(_ value: CapabilityLineSnapshot) -> RustBuffer {
     return FfiConverterTypeCapabilityLineSnapshot.lower(value)
+}
+
+
+/**
+ * One message in a plain Chat thread.
+ */
+public struct ChatMessageSnapshot: Equatable, Hashable {
+    public var id: String
+    public var threadId: String
+    public var role: String
+    public var status: String
+    public var text: String
+    public var createdAt: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, threadId: String, role: String, status: String, text: String, createdAt: String) {
+        self.id = id
+        self.threadId = threadId
+        self.role = role
+        self.status = status
+        self.text = text
+        self.createdAt = createdAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ChatMessageSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeChatMessageSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ChatMessageSnapshot {
+        return
+            try ChatMessageSnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                threadId: FfiConverterString.read(from: &buf), 
+                role: FfiConverterString.read(from: &buf), 
+                status: FfiConverterString.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf), 
+                createdAt: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ChatMessageSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.threadId, into: &buf)
+        FfiConverterString.write(value.role, into: &buf)
+        FfiConverterString.write(value.status, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterString.write(value.createdAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeChatMessageSnapshot_lift(_ buf: RustBuffer) throws -> ChatMessageSnapshot {
+    return try FfiConverterTypeChatMessageSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeChatMessageSnapshot_lower(_ value: ChatMessageSnapshot) -> RustBuffer {
+    return FfiConverterTypeChatMessageSnapshot.lower(value)
+}
+
+
+/**
+ * A plain Chat thread backed by `app-core`'s AI chat service.
+ */
+public struct ChatThreadSnapshot: Equatable, Hashable {
+    public var id: String
+    public var title: String
+    public var updatedAt: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, title: String, updatedAt: String) {
+        self.id = id
+        self.title = title
+        self.updatedAt = updatedAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ChatThreadSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeChatThreadSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ChatThreadSnapshot {
+        return
+            try ChatThreadSnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                updatedAt: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ChatThreadSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.updatedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeChatThreadSnapshot_lift(_ buf: RustBuffer) throws -> ChatThreadSnapshot {
+    return try FfiConverterTypeChatThreadSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeChatThreadSnapshot_lower(_ value: ChatThreadSnapshot) -> RustBuffer {
+    return FfiConverterTypeChatThreadSnapshot.lower(value)
 }
 
 
@@ -12858,6 +13080,7 @@ public enum AccountAction: Equatable, Hashable {
     case cancelSignOut
     case upgrade
     case manageBilling
+    case deleteAccount
     case keepSynced(workspace: String
     )
 
@@ -12976,7 +13199,9 @@ public struct FfiConverterTypeAccountAction: FfiConverterRustBuffer {
         
         case 40: return .manageBilling
         
-        case 41: return .keepSynced(workspace: try FfiConverterString.read(from: &buf)
+        case 41: return .deleteAccount
+        
+        case 42: return .keepSynced(workspace: try FfiConverterString.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -13164,8 +13389,12 @@ public struct FfiConverterTypeAccountAction: FfiConverterRustBuffer {
             writeInt(&buf, Int32(40))
         
         
-        case let .keepSynced(workspace):
+        case .deleteAccount:
             writeInt(&buf, Int32(41))
+        
+        
+        case let .keepSynced(workspace):
+            writeInt(&buf, Int32(42))
             FfiConverterString.write(workspace, into: &buf)
             
         }
@@ -17727,6 +17956,56 @@ fileprivate struct FfiConverterSequenceTypeCapabilityLineSnapshot: FfiConverterR
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeChatMessageSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [ChatMessageSnapshot]
+
+    public static func write(_ value: [ChatMessageSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeChatMessageSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ChatMessageSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ChatMessageSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeChatMessageSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeChatThreadSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [ChatThreadSnapshot]
+
+    public static func write(_ value: [ChatThreadSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeChatThreadSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ChatThreadSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ChatThreadSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeChatThreadSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeEditorOpenedLink: FfiConverterRustBuffer {
     typealias SwiftType = [EditorOpenedLink]
 
@@ -19369,6 +19648,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_background_refresh() != 18474) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_chat_messages() != 2068) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_chat_threads() != 38796) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_close_settings() != 26781) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -19387,6 +19672,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_create_attachment() != 19134) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_create_chat() != 31920) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_create_folder() != 22550) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -19397,6 +19685,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_create_workspace() != 43467) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_delete_account() != 13648) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_delete_item() != 19320) {
@@ -19468,7 +19759,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_orbs_home() != 55784) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mobile_ffi_checksum_method_mobileapp_orbs_list() != 33006) {
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_orbs_list() != 44124) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_plugin_inbox_section_view() != 43906) {
@@ -19535,6 +19826,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_select_settings_section() != 13006) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_send_chat_message() != 10377) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_send_orb_message() != 64766) {

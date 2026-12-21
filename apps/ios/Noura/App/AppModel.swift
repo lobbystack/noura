@@ -10,7 +10,8 @@ enum AppTab: Hashable {
 
     static let tasks = AppTab.plugin(PluginRoute.tasks.rawValue)
     static let calendar = AppTab.plugin(PluginRoute.calendar.rawValue)
-    static let ai = AppTab.plugin(PluginRoute.ai.rawValue)
+    static let chat = AppTab.plugin(PluginRoute.chat.rawValue)
+    static let orbs = AppTab.plugin(PluginRoute.orbs.rawValue)
     static let projects = AppTab.plugin(PluginRoute.projects.rawValue)
 
     var pluginID: String? {
@@ -23,7 +24,8 @@ enum PluginRoute: String, Hashable, CaseIterable, Identifiable {
     case tasks
     case projects
     case calendar
-    case ai
+    case chat
+    case orbs
 
     var id: String { rawValue }
 
@@ -32,7 +34,8 @@ enum PluginRoute: String, Hashable, CaseIterable, Identifiable {
         case .tasks: return "Tasks"
         case .projects: return "Projects"
         case .calendar: return "Calendar"
-        case .ai: return "AI"
+        case .chat: return "Chat"
+        case .orbs: return "Orbs"
         }
     }
 
@@ -41,7 +44,8 @@ enum PluginRoute: String, Hashable, CaseIterable, Identifiable {
         case .tasks: return "checklist"
         case .projects: return "square.stack.3d.up"
         case .calendar: return "calendar"
-        case .ai: return "circle"
+        case .chat: return "bubble.left"
+        case .orbs: return "circle"
         }
     }
 
@@ -50,7 +54,8 @@ enum PluginRoute: String, Hashable, CaseIterable, Identifiable {
         case .tasks: return "green"
         case .projects: return "indigo"
         case .calendar: return "orange"
-        case .ai: return "lavender"
+        case .chat: return "lavender"
+        case .orbs: return "lavender"
         }
     }
 }
@@ -126,9 +131,9 @@ final class AppModel {
     var isLoaded = false
 
     static let tabBarPluginsKey = "noura.tabBarPlugins"
-    static let defaultTabBarPluginIDs: [String] = ["tasks", "calendar", "ai"]
-    static let maxTabBarPlugins = 4
-    private static let canonicalPluginOrder: [String] = ["tasks", "calendar", "ai", "projects"]
+    static let defaultTabBarPluginIDs: [String] = ["tasks", "calendar", "orbs"]
+    static let maxTabBarPlugins = 3
+    private static let canonicalPluginOrder: [String] = ["tasks", "calendar", "chat", "orbs", "projects"]
 
     // Navigation
     var selectedTab: AppTab = .files
@@ -165,7 +170,8 @@ final class AppModel {
         self.store = store
         self.defaults = defaults
         if let saved = defaults.stringArray(forKey: Self.tabBarPluginsKey) {
-            self.pinnedTabPluginIDs = Self.deduplicated(saved)
+            let migrated = saved.map { $0 == "ai" ? "orbs" : $0 }
+            self.pinnedTabPluginIDs = Self.deduplicated(migrated)
         } else {
             self.pinnedTabPluginIDs = Self.defaultTabBarPluginIDs
         }
@@ -567,19 +573,10 @@ final class AppModel {
     }
 
     func openNewChatFromNewMenu() {
-        openPlugin(.ai)
-        if !store.isDemo {
-            if let page = pluginPages.first(where: { $0.pluginID == "ai" }) {
-                Task { @MainActor in
-                    await sendPluginEvent(place: .sidebar(pageID: page.pageID), event: .pressed(node: "new-chat"))
-                }
-            }
-            pendingFocusOrbComposer = true
-        } else {
-            Task { @MainActor in
-                if let thread = try? await createThread(title: "New thread") {
-                    pendingChatThreadID = thread.id
-                }
+        openPlugin(.chat)
+        Task { @MainActor in
+            if let thread = try? await createThread(title: "New chat") {
+                pendingChatThreadID = thread.id
             }
         }
     }
@@ -587,9 +584,9 @@ final class AppModel {
     // MARK: - Navigation
 
     /// The route to open for a built-in plugin name: its real plugin page
-    /// when the kernel runs one, except AI which opens the native Orbs Home.
+    /// when the kernel runs one, except Chat and Orbs which mount native views.
     func pluginDestination(for route: PluginRoute) -> PluginDestination {
-        if !store.isDemo, route != .ai,
+        if !store.isDemo, route != .chat, route != .orbs,
            let page = pluginPages.first(where: { $0.pluginID == route.rawValue }) {
             return .page(pageID: page.pageID)
         }
@@ -707,12 +704,16 @@ final class AppModel {
             showingSearch = true
             sidebarSelection = .search
             return true
-        case "tasks", "projects", "calendar", "ai":
+        case "tasks", "projects", "calendar", "chat", "orbs":
             if let route = PluginRoute(rawValue: host) {
                 openPluginRoute(route, subpath: parts)
                 return true
             }
             return false
+        case "ai":
+            let route: PluginRoute = isPluginEnabled("orbs") ? .orbs : .chat
+            openPluginRoute(route, subpath: parts)
+            return true
         case "plugins":
             if let first = parts.first, let route = PluginRoute(rawValue: first) {
                 openPluginRoute(route, subpath: Array(parts.dropFirst()))
@@ -734,12 +735,10 @@ final class AppModel {
         openPlugin(route)
         guard let target = subpath.first else { return }
         switch route {
-        case .ai:
-            if store.isDemo {
-                pendingChatThreadID = target
-            } else {
-                pendingRunID = target
-            }
+        case .chat:
+            pendingChatThreadID = target
+        case .orbs:
+            pendingRunID = target
         case .projects:
             pendingProjectID = target
         default:
@@ -1051,6 +1050,12 @@ final class AppModel {
     func performAccount(_ command: AccountCommand) async {
         await store.performAccount(command)
         await refreshAccountAndSync()
+    }
+
+    func deleteAccount() async {
+        await store.deleteAccount()
+        await refreshAccountAndSync()
+        await refreshContent()
     }
 
     func openAuthPage() async {

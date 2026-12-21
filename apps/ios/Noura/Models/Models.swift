@@ -463,6 +463,7 @@ enum AccountCommand: Hashable, Sendable {
     case cancelSignOut
     case upgrade
     case manageBilling
+    case deleteAccount
     case keepSynced(String)
 }
 

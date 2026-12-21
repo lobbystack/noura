@@ -1090,21 +1090,6 @@ impl Ai {
     /// Start a run for `start`: write its record, then its message to the
     /// Orb's thread, and ask the Orb's provider. One run at a time works in
     /// an Orb's thread.
-    #[cfg(any(target_os = "ios", target_os = "android"))]
-    pub(super) fn start_orb_run(
-        self: &Arc<Self>,
-        _engine: &Arc<WorkspaceEngine>,
-        _start: Start,
-    ) -> Result<AiRun, ServiceError> {
-        Err(ServiceError::Failed(
-            "Orbs run on a computer, not on this phone.".to_owned(),
-        ))
-    }
-
-    /// Start a run for `start`: write its record, then its message to the
-    /// Orb's thread, and ask the Orb's provider. One run at a time works in
-    /// an Orb's thread.
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     pub(super) fn start_orb_run(
         self: &Arc<Self>,
         engine: &Arc<WorkspaceEngine>,

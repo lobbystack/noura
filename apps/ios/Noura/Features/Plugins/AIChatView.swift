@@ -6,22 +6,43 @@ struct AIThreadsScreen: View {
 
     @State private var openedThread: ChatThread?
     @State private var isCreating = false
+    @State private var showingProviders = false
     @State private var errorMessage: String?
+
+    private var needsProvider: Bool {
+        !app.store.isDemo && (app.orbsHome?.needsProvider ?? false)
+    }
 
     var body: some View {
         Group {
             if app.threads.isEmpty {
-                ContentUnavailableView {
-                    Label("No threads yet", systemImage: "bubble.left")
-                } description: {
-                    Text("Start a thread to ask about your notes, tasks, or day.")
-                } actions: {
-                    Button("New thread") { createThread() }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(isCreating)
+                List {
+                    if needsProvider {
+                        Section {
+                            providerCard
+                        }
+                    }
+                    Section {
+                        ContentUnavailableView {
+                            Label("No chats yet", systemImage: "bubble.left")
+                        } description: {
+                            Text("Ask about your notes, tasks, or schedule.")
+                        } actions: {
+                            Button("New chat") { createThread() }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(isCreating || needsProvider)
+                        }
+                        .listRowBackground(Color.clear)
+                    }
                 }
+                .listStyle(.insetGrouped)
             } else {
                 List {
+                    if needsProvider {
+                        Section {
+                            providerCard
+                        }
+                    }
                     Section {
                         ForEach(app.threads) { thread in
                             NavigationLink(value: ChatThreadRoute(id: thread.id)) {
@@ -35,7 +56,7 @@ struct AIThreadsScreen: View {
             }
         }
         .background(Theme.groupedBackground)
-        .navigationTitle("AI")
+        .navigationTitle("Chat")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if showsRootChrome {
@@ -47,10 +68,11 @@ struct AIThreadsScreen: View {
                 Button {
                     createThread()
                 } label: {
-                    Image(systemName: "square.and.pencil")
+                    Image(systemName: "plus")
                 }
-                .accessibilityLabel("New thread")
-                .disabled(isCreating)
+                .accessibilityLabel("New chat")
+                .accessibilityIdentifier("chat-new-button")
+                .disabled(isCreating || needsProvider)
 
                 if showsRootChrome {
                     SearchToolbarButton()
@@ -60,9 +82,45 @@ struct AIThreadsScreen: View {
         .navigationDestination(item: $openedThread) { thread in
             ChatThreadView(threadID: thread.id)
         }
+        .sheet(isPresented: $showingProviders) {
+            AiProviderSheet()
+        }
+        .task {
+            if !app.store.isDemo {
+                await app.refreshOrbs()
+            }
+            await app.refreshContent()
+        }
+        .refreshable {
+            if !app.store.isDemo {
+                await app.refreshOrbs()
+            }
+            await app.refreshContent()
+        }
         .errorAlert($errorMessage)
         .onAppear { consumePendingThread() }
         .onChange(of: app.pendingChatThreadID) { _, _ in consumePendingThread() }
+    }
+
+    private var providerCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Choose a model")
+                .font(.headline)
+            Text("Connect an AI provider to start chatting.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Button {
+                showingProviders = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "key")
+                    Text("Choose a provider")
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .padding(.top, 4)
+        }
+        .padding(.vertical, 4)
     }
 
     private func consumePendingThread() {
@@ -79,7 +137,7 @@ struct AIThreadsScreen: View {
         Task {
             defer { isCreating = false }
             do {
-                let thread = try await app.createThread(title: "New thread")
+                let thread = try await app.createThread(title: "New chat")
                 openedThread = thread
             } catch {
                 errorMessage = error.localizedDescription
@@ -150,10 +208,20 @@ struct ChatThreadView: View {
             composerBar
         }
         .background(Theme.groupedBackground)
-        .navigationTitle(thread?.title ?? "Thread")
+        .navigationTitle(thread?.title ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .hidesUniversalNewButton()
+        .task(id: threadID) {
+            while !Task.isCancelled {
+                let latest = await app.store.messages(threadID: threadID)
+                if latest != app.messagesByThread[threadID] {
+                    app.messagesByThread[threadID] = latest
+                }
+                let delay: UInt64 = sendingText != nil ? 400_000_000 : 1_200_000_000
+                try? await Task.sleep(nanoseconds: delay)
+            }
+        }
         .errorAlert($errorMessage)
     }
 
@@ -193,7 +261,7 @@ struct ChatThreadView: View {
 
     private var chatHint: some View {
         VStack(spacing: 8) {
-            PluginIconTile(symbol: "circle", tint: Theme.tint(named: "lavender"), size: 44, assetName: "OrbIcon")
+            PluginIconTile(symbol: "bubble.left", tint: Theme.tint(named: "lavender"), size: 44)
             Text("Ask about your day")
                 .font(.headline)
             Text("Tasks, events, and notes are in reach.")
@@ -276,16 +344,9 @@ private struct MessageBubble: View {
             if isUser { Spacer(minLength: 44) }
             VStack(alignment: isUser ? .trailing : .leading, spacing: 4) {
                 if !isUser {
-                    HStack(spacing: 4) {
-                        Image("OrbIcon")
-                            .renderingMode(.template)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 11, height: 11)
-                        Text("Orb")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .foregroundStyle(Theme.tint(named: "lavender"))
+                    Text("Noura")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.tint(named: "lavender"))
                 }
                 Text(message.text)
                     .font(.body)
@@ -308,7 +369,7 @@ private struct MessageBubble: View {
             if !isUser { Spacer(minLength: 44) }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(isUser ? "You" : "Orb"): \(message.text)")
+        .accessibilityLabel("\(isUser ? "You" : "Noura"): \(message.text)")
     }
 }
 
@@ -328,6 +389,6 @@ private struct ReplyPendingBubble: View {
                 .fill(Theme.cardBackground)
         )
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Orb is replying")
+        .accessibilityLabel("Noura is replying")
     }
 }

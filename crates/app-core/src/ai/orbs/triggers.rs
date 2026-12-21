@@ -252,22 +252,9 @@ impl Ai {
         self.orb_signal.nudge();
     }
 
-    #[cfg(any(target_os = "ios", target_os = "android"))]
-    pub(crate) fn start_orb_runner(self: &Arc<Self>) {
-        // Mobile clients do not fire scheduled or event triggers (mobile-client spec §Orbs),
-        // so a foregrounded phone never races a paired desktop.
-        let mut state = lock(&self.orb_triggers);
-        state.events.clear();
-        state.started.clear();
-        state.recent.clear();
-        state.recovered = false;
-        state.opened = None;
-    }
-
     /// Start the runner for the workspace that just opened, after Noura
     /// checks how long you were away. The runner of the workspace before
     /// stops.
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     pub(crate) fn start_orb_runner(self: &Arc<Self>) {
         if self.executor_role() == crate::ExecutorRole::ClientOnly {
             return;
@@ -369,20 +356,13 @@ impl Ai {
                 _ => None,
             })
             .collect();
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
         if !held {
             self.fire_events(&engine, &ready, &keys);
         } else {
             lock(&self.orb_triggers).events.clear();
         }
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
         if everything && !held {
             self.fire_schedules(&engine, &ready, &records, &keys);
-        }
-        #[cfg(any(target_os = "ios", target_os = "android"))]
-        {
-            let _ = (everything, held, &ready, &records, &keys);
-            lock(&self.orb_triggers).events.clear();
         }
     }
 

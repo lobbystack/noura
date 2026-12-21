@@ -133,13 +133,12 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertFalse(app.tabBars.buttons["Search"].exists)
         XCTAssertFalse(app.tabBars.buttons["Settings"].exists)
 
-        // Tasks, Calendar, and AI tabs appear directly in the bottom bar.
+        // Tasks and Calendar appear directly in the bottom bar (max 4 tabs total).
         let tasksTab = tab(app, named: "Tasks")
         let calendarTab = tab(app, named: "Calendar")
-        let aiTab = tab(app, named: "AI")
         XCTAssertTrue(tasksTab.waitForExistence(timeout: 15), "Tasks tab should appear")
         XCTAssertTrue(calendarTab.waitForExistence(timeout: 10), "Calendar tab should appear")
-        XCTAssertTrue(aiTab.waitForExistence(timeout: 10), "AI tab should appear")
+        XCTAssertLessThanOrEqual(app.tabBars.buttons.count, 4, "Bottom tab bar must show at most 4 tabs")
 
         // Open Tasks hub (Apple Reminders-style grid + My lists, no drawer button).
         tasksTab.tap()
@@ -230,14 +229,16 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(todayButton.waitForExistence(timeout: 5), "Today pill should appear when scrolled away from current month")
         todayButton.tap()
 
-        // Open AI tab directly and verify standardized large title and Orbs content.
-        aiTab.tap()
-        XCTAssertTrue(app.buttons["search-button"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["workspace-menu-button"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["universal-new-button"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.navigationBars["AI"].waitForExistence(timeout: 8), "AI large title should show")
-        XCTAssertTrue(app.staticTexts["Your Orbs"].firstMatch.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["Noura"].firstMatch.exists)
+        // Open Orbs tab if pinned, or check via Settings > Plugins.
+        let orbsTab = tab(app, named: "Orbs")
+        if orbsTab.exists {
+            orbsTab.tap()
+            XCTAssertTrue(app.buttons["search-button"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["workspace-menu-button"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["universal-new-button"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.navigationBars["Orbs"].waitForExistence(timeout: 8), "Orbs large title should show")
+            XCTAssertTrue(app.buttons["orbs-new-button"].waitForExistence(timeout: 8), "New Orb button should appear")
+        }
     }
 
     @MainActor

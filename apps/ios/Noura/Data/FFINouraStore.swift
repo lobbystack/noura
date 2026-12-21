@@ -823,7 +823,8 @@ final class FFINouraStore: NouraStore {
             PluginInfo(id: "tasks", name: "Tasks", summary: "Tasks with due dates, projects, and links to notes.", symbol: "checklist", platforms: [.desktop, .mobile], availability: .available, tint: "green"),
             PluginInfo(id: "projects", name: "Projects", summary: "Projects that gather tasks and notes in one place.", symbol: "square.stack.3d.up", platforms: [.desktop, .mobile], availability: .available, tint: "indigo"),
             PluginInfo(id: "calendar", name: "Calendar", summary: "Events beside your daily notes.", symbol: "calendar", platforms: [.desktop, .mobile], availability: .available, tint: "orange"),
-            PluginInfo(id: "ai", name: "AI", summary: "Chat with Orbs about your workspace.", symbol: "circle", platforms: [.desktop, .mobile], availability: .available, tint: "lavender"),
+            PluginInfo(id: "chat", name: "Chat", summary: "Chat with your AI provider across your workspace.", symbol: "bubble.left", platforms: [.desktop, .mobile], availability: .available, tint: "lavender"),
+            PluginInfo(id: "orbs", name: "Orbs", summary: "Personal agents that run on a paired computer.", symbol: "circle", platforms: [.desktop, .mobile], availability: .available, tint: "lavender"),
             PluginInfo(id: "dictation", name: "Dictation", summary: "Voice typing into any app on your Mac.", symbol: "mic", platforms: [.desktop], availability: .desktopOnly, tint: "teal"),
             PluginInfo(id: "transcription", name: "Transcription", summary: "Record meetings into notes, summaries, and tasks.", symbol: "waveform", platforms: [.desktop], availability: .desktopOnly, tint: "amber")
         ]
@@ -971,35 +972,51 @@ final class FFINouraStore: NouraStore {
         return ISO8601DateFormatter().date(from: value) ?? Date()
     }
 
+    // MARK: - AI Chat (live BYOK plain chats)
+
     func threads() async -> [ChatThread] {
-        guard let orbs = await orbsSnapshot(), orbs.available else { return [] }
-        return orbs.threads.map { thread in
-            ChatThread(id: thread.id, title: thread.title, updatedAt: parseDate(thread.updatedAt))
+        let rows: [ChatThreadSnapshot] = (try? await FFIKernelQueue.run { [box] in
+            try box.app.chatThreads()
+        }) ?? []
+        return rows.map { row in
+            ChatThread(id: row.id, title: row.title, updatedAt: parseDate(row.updatedAt))
         }
     }
 
     func messages(threadID: String) async -> [ChatMessage] {
-        guard let orbs = await orbsSnapshot(), orbs.available else { return [] }
-        return orbs.messages
-            .filter { $0.threadId == threadID }
-            .map { message in
-                ChatMessage(
-                    id: message.id,
-                    role: message.author.lowercased() == "user" ? .user : .assistant,
-                    text: message.text,
-                    createdAt: parseDate(message.createdAt)
-                )
-            }
+        let rows: [ChatMessageSnapshot] = (try? await FFIKernelQueue.run { [box] in
+            try box.app.chatMessages(chatId: threadID)
+        }) ?? []
+        return rows.map { row in
+            ChatMessage(
+                id: row.id,
+                role: row.role == "user" ? .user : .assistant,
+                text: row.text,
+                createdAt: parseDate(row.createdAt)
+            )
+        }
     }
 
     func createThread(title: String) async throws -> ChatThread {
-        let reason = await orbsSnapshot()?.reason
-        throw NouraStoreError.notSupported(reason ?? "Orbs arrive with the mobile AI service.")
+        do {
+            let row = try await FFIKernelQueue.run { [box] in
+                try box.app.createChat()
+            }
+            return ChatThread(id: row.id, title: row.title, updatedAt: parseDate(row.updatedAt))
+        } catch {
+            throw mapError(error)
+        }
     }
 
     func sendMessage(threadID: String, text: String) async throws -> ChatMessage {
-        let reason = await orbsSnapshot()?.reason
-        throw NouraStoreError.notSupported(reason ?? "Orbs arrive with the mobile AI service.")
+        do {
+            try await FFIKernelQueue.run { [box] in
+                try box.app.sendChatMessage(chatId: threadID, message: text)
+            }
+            return ChatMessage(id: UUID().uuidString, role: .user, text: text, createdAt: Date())
+        } catch {
+            throw mapError(error)
+        }
     }
 
     // MARK: - Sync and maintenance
@@ -1039,6 +1056,12 @@ final class FFINouraStore: NouraStore {
         _ = try? await FFIKernelQueue.run { [box] in
             try box.app.accountAction(action: action)
             return ()
+        }
+    }
+
+    func deleteAccount() async {
+        _ = try? await FFIKernelQueue.run { [box] in
+            box.app.deleteAccount()
         }
     }
 
@@ -2034,6 +2057,7 @@ final class FFINouraStore: NouraStore {
         case .cancelSignOut: return .cancelSignOut
         case .upgrade: return .upgrade
         case .manageBilling: return .manageBilling
+        case .deleteAccount: return .deleteAccount
         case .keepSynced(let workspace): return .keepSynced(workspace: workspace)
         }
     }

@@ -324,7 +324,7 @@ impl Ai {
 
     /// The provider the default Orb asks: the one it names while you
     /// still have it, or your first.
-    pub(super) fn default_provider(&self) -> Result<String, ServiceError> {
+    pub(crate) fn default_provider(&self) -> Result<String, ServiceError> {
         let providers = self.providers()?;
         let named = lock(&self.default_orb).current().provider.clone();
         named

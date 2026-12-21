@@ -199,24 +199,28 @@ final class FFINouraStoreTests: XCTestCase {
             XCTFail("calendar inbox section didn't draw: \(message)")
         }
 
-        // Enabling the AI plugin adds its real page.
-        let enabled = await store.setPluginEnabled(id: "ai", enabled: true)
-        XCTAssertTrue(enabled)
-        for _ in 0..<40 {
-            await store.performSync(.deleteSyncedCopy)
+        // Enabling Chat and Orbs adds their real pages.
+        let chatEnabled = await store.setPluginEnabled(id: "chat", enabled: true)
+        let orbsEnabled = await store.setPluginEnabled(id: "orbs", enabled: true)
+        XCTAssertTrue(chatEnabled)
+        XCTAssertTrue(orbsEnabled)
+        await store.performSync(.deleteSyncedCopy)
         let afterDeleteSyncedCopy = await store.syncState()
         XCTAssertFalse(afterDeleteSyncedCopy.canDeleteRemote)
         XCTAssertFalse(afterDeleteSyncedCopy.summaryLabel.isEmpty)
-
-        await store.backgroundRefresh()
+        for _ in 0..<40 {
+            await store.backgroundRefresh()
             let next = await store.pluginPages()
-            if next.contains(where: { $0.pluginID == "ai" }) { break }
+            if next.contains(where: { $0.pluginID == "chat" }) && next.contains(where: { $0.pluginID == "orbs" }) {
+                break
+            }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         pages = await store.pluginPages()
-        XCTAssertTrue(pages.contains { $0.pluginID == "ai" })
+        XCTAssertTrue(pages.contains { $0.pluginID == "chat" })
+        XCTAssertTrue(pages.contains { $0.pluginID == "orbs" })
 
-        // Orbs project real workspace data and provider choices.
+        // Orbs project real workspace data (without the legacy Default Orb) and provider choices.
         let homeValue = await store.orbsHome()
         let home = try XCTUnwrap(homeValue)
         XCTAssertFalse(home.composerPlace.name.isEmpty)
@@ -226,6 +230,7 @@ final class FFINouraStoreTests: XCTestCase {
         XCTAssertEqual(orb.title, "Bridge Orb \(suffix)")
         let orbs = await store.orbsList()
         XCTAssertTrue(orbs.contains { $0.id == orb.id })
+        XCTAssertFalse(orbs.contains { $0.id == "orb_00000000000000000000000000" })
         let runs = await store.orbRuns(orbID: orb.id, limit: 5)
         XCTAssertTrue(runs.isEmpty)
 

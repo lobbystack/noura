@@ -30,8 +30,23 @@ struct PluginsHubView: View {
                         }
                     }
                 } else {
-                    Section("Orbs") {
-                        NavigationLink(value: PluginDestination.builtin(.ai)) {
+                    Section("AI") {
+                        NavigationLink(value: PluginDestination.builtin(.chat)) {
+                            HStack(spacing: 12) {
+                                PluginIconTile(symbol: "bubble.left", tint: Theme.tint(named: "lavender"), size: 32)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Chat")
+                                        .font(.body)
+                                        .foregroundStyle(.primary)
+                                    Text(chatDetail)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .accessibilityIdentifier("plugin-row-chat")
+
+                        NavigationLink(value: PluginDestination.builtin(.orbs)) {
                             HStack(spacing: 12) {
                                 PluginIconTile(symbol: "circle", tint: Theme.tint(named: "lavender"), size: 32, assetName: "OrbIcon")
                                 VStack(alignment: .leading, spacing: 2) {
@@ -47,7 +62,7 @@ struct PluginsHubView: View {
                         .accessibilityIdentifier("plugin-row-orbs")
                     }
 
-                    let pages = app.pluginPages.filter { $0.pluginID != "ai" }
+                    let pages = app.pluginPages.filter { $0.pluginID != "chat" && $0.pluginID != "orbs" }
                     if !pages.isEmpty {
                         Section("Plugins") {
                             ForEach(pages) { page in
@@ -57,7 +72,7 @@ struct PluginsHubView: View {
                                             symbol: symbol(for: page.pluginID),
                                             tint: Theme.tint(named: tint(for: page.pluginID)),
                                             size: 32,
-                                            assetName: page.pluginID == "ai" ? "OrbIcon" : nil
+                                            assetName: page.pluginID == "orbs" ? "OrbIcon" : nil
                                         )
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(page.title)
@@ -98,13 +113,17 @@ struct PluginsHubView: View {
         }
     }
 
+    private var chatDetail: String {
+        let count = app.threads.count
+        return count == 0 ? "No chats yet" : "\(count) chat\(count == 1 ? "" : "s")"
+    }
+
     private var orbsDetail: String {
         guard let home = app.orbsHome else { return "No Orbs yet" }
-        if home.needsProvider { return "Choose a model" }
         let running = home.running.count
         if running > 0 { return "\(running) running" }
         if !home.done.isEmpty { return "\(home.done.count) done this week" }
-        return home.firstRun ? "Not started yet" : "Ready"
+        return app.orbs.isEmpty ? "Create your first Orb" : "Ready"
     }
 
     private func symbol(for pluginID: String) -> String {
@@ -112,7 +131,8 @@ struct PluginsHubView: View {
         case "tasks": return "checklist"
         case "projects": return "square.stack.3d.up"
         case "calendar": return "calendar"
-        case "ai": return "circle"
+        case "chat": return "bubble.left"
+        case "orbs": return "circle"
         default: return "puzzlepiece.extension"
         }
     }
@@ -122,7 +142,7 @@ struct PluginsHubView: View {
         case "tasks": return "green"
         case "projects": return "indigo"
         case "calendar": return "orange"
-        case "ai": return "lavender"
+        case "chat", "orbs": return "lavender"
         default: return "teal"
         }
     }
@@ -145,9 +165,10 @@ struct PluginsHubView: View {
         case .calendar:
             let count = app.events.filter { calendar.isDateInToday($0.start) }.count
             return count == 0 ? "No events today" : "\(count) event\(count == 1 ? "" : "s") today"
-        case .ai:
-            let count = app.threads.count
-            return count == 0 ? "No threads yet" : "\(count) thread\(count == 1 ? "" : "s")"
+        case .chat:
+            return chatDetail
+        case .orbs:
+            return orbsDetail
         }
     }
 }
@@ -160,7 +181,9 @@ struct PluginHostView: View {
     var body: some View {
         if !app.store.isDemo {
             switch route {
-            case .ai:
+            case .chat:
+                AIThreadsScreen()
+            case .orbs:
                 OrbsHomeScreen()
             default:
                 if let page = app.pluginPages.first(where: { $0.pluginID == route.rawValue }) {
@@ -183,8 +206,10 @@ struct PluginHostView: View {
                 ProjectsScreen()
             case .calendar:
                 CalendarScreen()
-            case .ai:
+            case .chat:
                 AIThreadsScreen()
+            case .orbs:
+                OrbsHomeScreen()
             }
         }
     }

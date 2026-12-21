@@ -317,7 +317,7 @@ const DESKTOP_ONLY: &[plugin_host::Platform] = &[plugin_host::Platform::Desktop]
 /// plugins.
 pub fn shipped_plugin_platforms(id: &str) -> &'static [plugin_host::Platform] {
     match id {
-        "ai" | "calendar" | "projects" | "tasks" => DESKTOP_AND_MOBILE,
+        "chat" | "orbs" | "calendar" | "projects" | "tasks" => DESKTOP_AND_MOBILE,
         "dictation" | "transcription" => DESKTOP_ONLY,
         _ => &[],
     }

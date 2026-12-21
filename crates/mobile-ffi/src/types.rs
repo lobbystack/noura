@@ -634,6 +634,25 @@ pub struct OrbMessageSummary {
     pub created_at: Option<String>,
 }
 
+/// A plain Chat thread backed by `app-core`'s AI chat service.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ChatThreadSnapshot {
+    pub id: String,
+    pub title: String,
+    pub updated_at: String,
+}
+
+/// One message in a plain Chat thread.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ChatMessageSnapshot {
+    pub id: String,
+    pub thread_id: String,
+    pub role: String,
+    pub status: String,
+    pub text: String,
+    pub created_at: String,
+}
+
 /// Orbs' threads and messages. Empty until `app-core` exposes Orbs in
 /// non-test mobile builds (Phase 3/4). `available` says which case this is.
 #[derive(Debug, Clone, uniffi::Record)]
@@ -891,6 +910,7 @@ pub enum AccountAction {
     CancelSignOut,
     Upgrade,
     ManageBilling,
+    DeleteAccount,
     KeepSynced { workspace: String },
 }
 

@@ -70,7 +70,7 @@ struct TabRootView: View {
     private var tabItems: [TabBarEntry] {
         [TabBarEntry(id: "files", label: "Files", symbol: "folder", isOrb: false)]
             + app.tabBarPlugins.map {
-                TabBarEntry(id: $0.id, label: $0.name, symbol: $0.symbol, isOrb: $0.id == "ai")
+                TabBarEntry(id: $0.id, label: $0.name, symbol: $0.symbol, isOrb: $0.id == "orbs")
             }
     }
 
@@ -93,7 +93,7 @@ struct TabRootView: View {
                 PluginTabRootView(plugin: plugin)
                     .id(plugin.id)
                     .tabItem {
-                        if plugin.id == "ai" {
+                        if plugin.id == "orbs" {
                             Image(app.selectedTab == .plugin(plugin.id) ? "OrbIconFilled" : "OrbIcon")
                                 .renderingMode(.template)
                                 .accessibilityLabel(plugin.name)
@@ -241,7 +241,7 @@ struct SplitRootView: View {
                                     symbol: route.symbol,
                                     tint: Theme.tint(for: route),
                                     size: 22,
-                                    assetName: route == .ai ? "OrbIcon" : nil
+                                    assetName: route == .orbs ? "OrbIcon" : nil
                                 )
                                 Text(route.title)
                             }

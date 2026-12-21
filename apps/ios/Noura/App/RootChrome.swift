@@ -133,7 +133,7 @@ struct NewMenuContent: View {
             }
         }
 
-        if app.isPluginEnabled("ai") {
+        if app.isPluginEnabled("chat") {
             Button {
                 app.openNewChatFromNewMenu()
             } label: {

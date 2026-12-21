@@ -18,133 +18,148 @@ struct OrbsHomeScreen: View {
     @State private var showingProviders = false
     @FocusState private var isComposerFocused: Bool
 
+    private static let defaultOrbID = "orb_00000000000000000000000000"
+
     private var home: OrbsHomeView? { app.orbsHome }
 
+    private var customOrbs: [OrbSummaryView] {
+        app.orbs.filter { $0.id != Self.defaultOrbID }
+    }
+
+    private var isEmpty: Bool {
+        guard let home else { return customOrbs.isEmpty }
+        return customOrbs.isEmpty
+            && app.waitingToolApprovals.isEmpty
+            && home.running.isEmpty
+            && home.scheduled.isEmpty
+            && home.suggested.isEmpty
+            && home.done.isEmpty
+    }
+
     private var selectedOrb: OrbSummaryView? {
-        if let selectedOrbID, let orb = app.orbs.first(where: { $0.id == selectedOrbID }) {
+        if let selectedOrbID, let orb = customOrbs.first(where: { $0.id == selectedOrbID }) {
             return orb
         }
-        return app.orbs.first
+        return customOrbs.first
     }
 
     var body: some View {
-        List {
-            if let home {
-                if home.needsProvider {
-                    Section {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Choose a model")
-                                .font(.headline)
-                            Text("Connect an AI provider before starting an Orb run.")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                            Button {
-                                showingProviders = true
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "key")
-                                    Text("Choose a provider")
+        Group {
+            if isEmpty {
+                ContentUnavailableView {
+                    Label {
+                        Text("Create your first Orb")
+                    } icon: {
+                        Image("OrbIcon")
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 44, height: 44)
+                            .foregroundStyle(.secondary)
+                    }
+                } description: {
+                    Text("Orbs run on a paired computer or runner.")
+                } actions: {
+                    Button {
+                        showingNewOrb = true
+                    } label: {
+                        Label("New Orb", systemImage: "plus")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("orbs-new-button")
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.groupedBackground)
+            } else {
+                List {
+                    if let home {
+                        if !app.waitingToolApprovals.isEmpty {
+                            Section("Waiting for approval") {
+                                ForEach(app.waitingToolApprovals) { approval in
+                                    OrbToolApprovalCard(approval: approval) { allow in
+                                        answerApproval(approval, allow: allow)
+                                    }
                                 }
                             }
-                            .buttonStyle(.borderedProminent)
-                            .padding(.top, 4)
                         }
-                        .padding(.vertical, 4)
-                    }
-                } else {
-                    composerSection(home)
-                }
 
-                if !app.waitingToolApprovals.isEmpty {
-                    Section("Waiting for approval") {
-                        ForEach(app.waitingToolApprovals) { approval in
-                            OrbToolApprovalCard(approval: approval) { allow in
-                                answerApproval(approval, allow: allow)
+                        if !home.running.isEmpty {
+                            Section("Running") {
+                                ForEach(home.running) { row in
+                                    Button {
+                                        selectedRunID = row.id
+                                    } label: {
+                                        OrbRunRowLabel(row: row)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
                         }
-                    }
-                }
 
-                if !home.running.isEmpty {
-                    Section("Running") {
-                        ForEach(home.running) { row in
-                            Button {
-                                selectedRunID = row.id
-                            } label: {
-                                OrbRunRowLabel(row: row)
+                        if let problem = home.suggestionProblem {
+                            Section {
+                                Text(problem)
+                                    .font(.footnote)
+                                    .foregroundStyle(Theme.tint(named: "orange"))
                             }
-                            .buttonStyle(.plain)
                         }
-                    }
-                }
 
-                if let problem = home.suggestionProblem {
-                    Section {
-                        Text(problem)
-                            .font(.footnote)
-                            .foregroundStyle(Theme.tint(named: "orange"))
-                    }
-                }
-
-                if !home.scheduled.isEmpty {
-                    Section("Scheduled") {
-                        ForEach(home.scheduled) { row in
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack {
-                                    Text(row.words)
-                                        .font(.subheadline.weight(.medium))
-                                    if row.paused {
-                                        Text("Paused")
+                        if !home.scheduled.isEmpty {
+                            Section("Scheduled") {
+                                ForEach(home.scheduled) { row in
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        HStack {
+                                            Text(row.words)
+                                                .font(.subheadline.weight(.medium))
+                                            if row.paused {
+                                                Text("Paused")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
+                                        Text("Next \(row.nextDay) \(row.next)")
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }
                                 }
-                                Text("Next \(row.nextDay) \(row.next)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
                             }
                         }
-                    }
-                }
 
-                if !home.suggested.isEmpty {
-                    Section("Suggested") {
-                        ForEach(home.suggested) { suggestion in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(suggestion.title).font(.subheadline.weight(.medium))
-                                if !suggestion.reason.isEmpty {
-                                    Text(suggestion.reason)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                        if !home.suggested.isEmpty {
+                            Section("Suggested") {
+                                ForEach(home.suggested) { suggestion in
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(suggestion.title).font(.subheadline.weight(.medium))
+                                        if !suggestion.reason.isEmpty {
+                                            Text(suggestion.reason)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if !home.done.isEmpty {
+                            Section("Done") {
+                                ForEach(home.done) { row in
+                                    Button {
+                                        selectedRunID = row.id
+                                    } label: {
+                                        OrbRunRowLabel(row: row)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }
                     }
-                }
 
-                if !home.done.isEmpty {
-                    Section("Done") {
-                        ForEach(home.done) { row in
-                            Button {
-                                selectedRunID = row.id
-                            } label: {
-                                OrbRunRowLabel(row: row)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
+                    orbsSection
                 }
-
-                orbsSection
-            } else {
-                Section {
-                    QuietEmptyRow(text: "Orbs aren't available in this workspace.")
-                        .listRowBackground(Color.clear)
-                }
+                .listStyle(.insetGrouped)
             }
         }
-        .listStyle(.insetGrouped)
-        .navigationTitle("AI")
+        .navigationTitle("Orbs")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if showsRootChrome {
@@ -240,7 +255,7 @@ struct OrbsHomeScreen: View {
 
     private var orbsSection: some View {
         Section {
-            ForEach(app.orbs) { orb in
+            ForEach(customOrbs) { orb in
                 Button {
                     if orb.state == "review" {
                         openReview(orb)
@@ -285,6 +300,8 @@ struct OrbsHomeScreen: View {
                 .textCase(nil)
                 .accessibilityIdentifier("orbs-new-button")
             }
+        } footer: {
+            Text("Orbs run on a paired computer or runner.")
         }
     }
 
@@ -964,7 +981,7 @@ private func fileSymbol(_ kind: String) -> String {
 }
 
 
-private struct AiProviderSheet: View {
+struct AiProviderSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
 

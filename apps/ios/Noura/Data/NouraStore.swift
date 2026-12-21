@@ -62,6 +62,7 @@ protocol NouraStore: AnyObject {
     // Encrypted Sync v2 and account
     func accountState() async -> AccountState
     func performAccount(_ command: AccountCommand) async
+    func deleteAccount() async
     func openAuthPage(server: String) async
     func syncState() async -> SyncState
     func performSync(_ command: SyncCommand) async
@@ -114,6 +115,7 @@ extension NouraStore {
 
     func accountState() async -> AccountState { AccountState() }
     func performAccount(_ command: AccountCommand) async {}
+    func deleteAccount() async {}
     func openAuthPage(server: String) async {}
     func syncState() async -> SyncState { SyncState() }
     func performSync(_ command: SyncCommand) async {}

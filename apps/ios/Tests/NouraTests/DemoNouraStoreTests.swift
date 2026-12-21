@@ -164,7 +164,7 @@ final class DemoNouraStoreTests: XCTestCase {
         let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
 
         let plugins = await store.plugins()
-        XCTAssertEqual(plugins.filter { $0.availability == .available }.map(\.name), ["Tasks", "Projects", "Calendar", "AI"])
+        XCTAssertEqual(plugins.filter { $0.availability == .available }.map(\.name), ["Tasks", "Projects", "Calendar", "Chat", "Orbs"])
         XCTAssertEqual(plugins.filter { $0.availability == .desktopOnly }.map(\.name), ["Dictation", "Transcription"])
         XCTAssertTrue(plugins.first { $0.id == "dictation" }?.platforms == [.desktop])
 

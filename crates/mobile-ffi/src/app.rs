@@ -182,6 +182,8 @@ impl MobileApp {
         })?;
         let system = Arc::new(MobileSystem::new(config.clone(), platform.clone()));
         let app = App::launch_with(&app_data, system);
+        let mut app = app;
+        app.set_executor_role(app_core::ExecutorRole::ClientOnly);
         let secrets = app.device_secrets();
         let browser = platform.clone();
         let open_browser: OpenBrowser = Arc::new(move |url: &str| {
@@ -1003,6 +1005,88 @@ impl MobileApp {
         })
     }
 
+    /// Permanently delete the signed-in account on the sync server while
+    /// leaving local workspace files intact on this device.
+    pub fn delete_account(&self) {
+        let inner = self.lock();
+        inner.app.delete_account();
+    }
+
+    /// Plain Chat threads in the open workspace (excluding Orb threads).
+    pub fn chat_threads(&self) -> Result<Vec<ChatThreadSnapshot>, MobileError> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        let chats = inner.app.ai_chats().map_err(core_error)?;
+        Ok(chats
+            .into_iter()
+            .map(|chat| ChatThreadSnapshot {
+                id: chat.id,
+                title: chat.title,
+                updated_at: chat.updated,
+            })
+            .collect())
+    }
+
+    /// Messages of a plain Chat thread (user and assistant turns).
+    pub fn chat_messages(&self, chat_id: String) -> Result<Vec<ChatMessageSnapshot>, MobileError> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        let (_, messages) = inner.app.read_ai_chat(&chat_id).map_err(core_error)?;
+        Ok(messages
+            .into_iter()
+            .filter_map(|message| {
+                let role = match message.kind {
+                    plugin_host::AiMessageKind::User => "user",
+                    plugin_host::AiMessageKind::Assistant => "assistant",
+                    _ => return None,
+                };
+                if message.content.trim().is_empty()
+                    && !matches!(message.status, plugin_host::AiMessageStatus::InProgress)
+                {
+                    return None;
+                }
+                let status = match message.status {
+                    plugin_host::AiMessageStatus::InProgress => "in_progress",
+                    plugin_host::AiMessageStatus::Completed => "completed",
+                    plugin_host::AiMessageStatus::Interrupted => "interrupted",
+                    plugin_host::AiMessageStatus::Cancelled => "cancelled",
+                    plugin_host::AiMessageStatus::Failed => "failed",
+                };
+                Some(ChatMessageSnapshot {
+                    id: message.id,
+                    thread_id: chat_id.clone(),
+                    role: role.to_owned(),
+                    status: status.to_owned(),
+                    text: message.content,
+                    created_at: message.created,
+                })
+            })
+            .collect())
+    }
+
+    /// Start a new plain Chat thread.
+    pub fn create_chat(&self) -> Result<ChatThreadSnapshot, MobileError> {
+        let mut inner = self.lock();
+        let chat = inner.app.create_ai_chat().map_err(core_error)?;
+        inner.app.poll();
+        Ok(ChatThreadSnapshot {
+            id: chat.id,
+            title: chat.title,
+            updated_at: chat.updated,
+        })
+    }
+
+    /// Send a message in a plain Chat thread using the configured BYOK provider.
+    pub fn send_chat_message(&self, chat_id: String, message: String) -> Result<(), MobileError> {
+        let mut inner = self.lock();
+        inner
+            .app
+            .send_ai_chat_message(&chat_id, &message)
+            .map_err(core_error)?;
+        inner.app.poll();
+        Ok(())
+    }
+
     /// What the Sync & Account screens show.
     pub fn account_snapshot(&self) -> AccountSnapshot {
         let mut inner = self.lock();
@@ -1293,12 +1377,17 @@ impl MobileApp {
         snapshot::orbs_home(&inner.app, platform).map_err(core_error)
     }
 
-    /// The workspace's Orbs, the default Orb first.
+    /// The workspace's custom Orbs (excludes the legacy Default Orb).
     pub fn orbs_list(&self) -> Result<Vec<OrbSummarySnapshot>, MobileError> {
         let mut inner = self.lock();
         inner.app.poll();
         let orbs = inner.app.orbs().map_err(core_error)?;
-        Ok(orbs.iter().map(snapshot::orb_snapshot).collect())
+        Ok(orbs
+            .iter()
+            // Exclude the legacy Default Orb (`workspace_format::orb::DEFAULT_ORB_ID`).
+            .filter(|orb| orb.id != "orb_00000000000000000000000000")
+            .map(snapshot::orb_snapshot)
+            .collect())
     }
 
     /// The Orb `orb_id`'s runs, newest first.
@@ -1870,6 +1959,7 @@ fn core_account_action(
         AccountAction::CancelSignOut => Core::CancelSignOut,
         AccountAction::Upgrade => Core::Upgrade,
         AccountAction::ManageBilling => Core::ManageBilling,
+        AccountAction::DeleteAccount => Core::DeleteAccount,
         AccountAction::KeepSynced { workspace } => Core::KeepSynced(parse_id(&workspace)?),
     })
 }

@@ -198,7 +198,7 @@ struct TabBarSettingsView: View {
                     let isShown = app.isPluginInTabBar(plugin.id)
                     let canToggleOn = isShown || app.canAddMoreTabBarPlugins
                     HStack(spacing: 12) {
-                        PluginIconTile(symbol: plugin.symbol, tint: Theme.tint(named: plugin.tint), size: 30, assetName: plugin.id == "ai" ? "OrbIcon" : nil)
+                        PluginIconTile(symbol: plugin.symbol, tint: Theme.tint(named: plugin.tint), size: 30, assetName: plugin.id == "orbs" ? "OrbIcon" : nil)
                         Toggle(
                             plugin.name,
                             isOn: Binding(
@@ -315,6 +315,8 @@ struct SyncSettingsView: View {
     @State private var kitImportError: String?
     @State private var sharingKitURL: URL?
     @State private var showingDeleteSyncedCopy = false
+    @State private var showingDeleteAccount = false
+    @State private var deleteAccountError: String?
     @FocusState private var serverFocused: Bool
 
     var body: some View {
@@ -391,6 +393,27 @@ struct SyncSettingsView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This removes the workspace from Noura's servers and stops syncing it on every device. Files on your devices stay.")
+        }
+        .alert("Delete account?", isPresented: $showingDeleteAccount) {
+            Button("Delete account", role: .destructive) {
+                Task {
+                    await app.deleteAccount()
+                    if let problem = app.account.problem, !problem.isEmpty {
+                        deleteAccountError = problem
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This permanently deletes your cloud account and synced copies, while files on this iPhone stay intact.")
+        }
+        .alert("Couldn't delete account", isPresented: Binding(
+            get: { deleteAccountError != nil },
+            set: { if !$0 { deleteAccountError = nil } }
+        )) {
+            Button("OK", role: .cancel) { deleteAccountError = nil }
+        } message: {
+            Text(deleteAccountError ?? "")
         }
         .onAppear {
             if !serverLoaded {
@@ -756,6 +779,14 @@ struct SyncSettingsView: View {
             }
             .accessibilityIdentifier("account-sign-out-button")
         }
+
+        Button(role: .destructive) {
+            showingDeleteAccount = true
+        } label: {
+            Label("Delete account", systemImage: "trash")
+        }
+        .disabled(app.account.busy)
+        .accessibilityIdentifier("account-delete-button")
     }
 
     // MARK: Invitation, recovery kit and signed-in sections
@@ -1615,6 +1646,7 @@ struct SyncSettingsView: View {
 
 struct PluginsSettingsView: View {
     @Environment(AppModel.self) private var app
+    @State private var showingAiProviders = false
 
     private var onDevice: [PluginInfo] {
         app.plugins.filter { $0.availability == .available }
@@ -1624,22 +1656,47 @@ struct PluginsSettingsView: View {
         app.plugins.filter { $0.availability == .desktopOnly }
     }
 
+    private var showsAiProviders: Bool {
+        !app.store.isDemo && app.plugins.contains { $0.id == "chat" || $0.id == "orbs" }
+    }
+
     var body: some View {
         List {
             let pages = app.pluginSettingsPages
-            if !pages.isEmpty && !app.store.isDemo {
+            if (!pages.isEmpty && !app.store.isDemo) || showsAiProviders {
                 Section("Plugin settings") {
-                    ForEach(pages) { page in
-                        NavigationLink {
-                            PluginSettingsScreen(sectionID: page.sectionID)
+                    if showsAiProviders {
+                        Button {
+                            showingAiProviders = true
                         } label: {
                             HStack(spacing: 12) {
-                                Image(systemName: "gearshape")
+                                Image(systemName: "key")
                                     .font(.system(size: 16, weight: .medium))
                                     .foregroundStyle(Theme.brand)
                                     .frame(width: 24)
-                                Text(page.title)
+                                Text("AI providers")
                                     .foregroundStyle(.primary)
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .accessibilityIdentifier("plugin-settings-ai-providers")
+                    }
+                    if !app.store.isDemo {
+                        ForEach(pages) { page in
+                            NavigationLink {
+                                PluginSettingsScreen(sectionID: page.sectionID)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "gearshape")
+                                        .font(.system(size: 16, weight: .medium))
+                                        .foregroundStyle(Theme.brand)
+                                        .frame(width: 24)
+                                    Text(page.title)
+                                        .foregroundStyle(.primary)
+                                }
                             }
                         }
                     }
@@ -1661,6 +1718,9 @@ struct PluginsSettingsView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("Plugins")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showingAiProviders) {
+            AiProviderSheet()
+        }
         .refreshable {
             await app.refreshPluginSurfaces()
             await app.refreshAll()
@@ -1675,7 +1735,7 @@ private struct PluginSettingsRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            PluginIconTile(symbol: plugin.symbol, tint: Theme.tint(named: plugin.tint), size: 30, assetName: plugin.id == "ai" ? "OrbIcon" : nil)
+            PluginIconTile(symbol: plugin.symbol, tint: Theme.tint(named: plugin.tint), size: 30, assetName: plugin.id == "orbs" ? "OrbIcon" : nil)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(plugin.name)

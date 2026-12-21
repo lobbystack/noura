@@ -180,9 +180,15 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         XCTAssertEqual(app.selectedTab, .calendar)
         XCTAssertEqual(app.sidebarSelection, .plugin(.calendar))
 
-        XCTAssertTrue(app.handle(url: URL(string: "noura://ai")!))
-        XCTAssertEqual(app.selectedTab, .ai)
-        XCTAssertEqual(app.sidebarSelection, .plugin(.ai))
+        XCTAssertTrue(app.handle(url: URL(string: "noura://orbs")!))
+        XCTAssertEqual(app.presentedPluginRoute, .orbs)
+        XCTAssertEqual(app.sidebarSelection, .plugin(.orbs))
+        app.presentedPluginRoute = nil
+
+        XCTAssertTrue(app.handle(url: URL(string: "noura://chat")!))
+        XCTAssertEqual(app.presentedPluginRoute, .chat)
+        XCTAssertEqual(app.sidebarSelection, .plugin(.chat))
+        app.presentedPluginRoute = nil
 
         XCTAssertTrue(app.handle(url: URL(string: "noura://projects")!))
         XCTAssertEqual(app.presentedPluginRoute, .projects)
@@ -193,7 +199,7 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         XCTAssertTrue(app.handle(url: URL(string: "noura://search?q=roadmap")!))
         XCTAssertTrue(app.showingSearch)
         XCTAssertEqual(app.pendingSearchQuery, "roadmap")
-        XCTAssertEqual(app.selectedTab, .ai)
+        XCTAssertEqual(app.selectedTab, .calendar)
         XCTAssertEqual(app.sidebarSelection, .search)
         app.showingSearch = false
 
@@ -235,39 +241,54 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         await app.start()
         defer { app.suspendFilePresentation() }
 
-        XCTAssertEqual(app.tabBarPlugins.map(\.id), ["tasks", "calendar", "ai"])
+        // Chat and Orbs are off by default in DemoNouraStore, so default tabs are Files, Tasks, Calendar.
+        XCTAssertEqual(app.tabBarPlugins.map(\.id), ["tasks", "calendar"])
         XCTAssertTrue(app.canAddMoreTabBarPlugins)
 
-        // Pinning a fourth plugin fills the 5-tab limit (Files + 4 plugins).
+        // Pinning a third plugin fills the 4-tab limit (Files + 3 plugins).
         app.setPluginInTabBar("projects", visible: true)
-        XCTAssertEqual(app.tabBarPlugins.map(\.id), ["tasks", "calendar", "ai", "projects"])
+        XCTAssertEqual(app.tabBarPlugins.map(\.id), ["tasks", "calendar", "projects"])
         XCTAssertFalse(app.canAddMoreTabBarPlugins)
 
-        // Unpinning while selected returns to Files.
-        app.selectedTab = .projects
-        app.setPluginInTabBar("projects", visible: false)
-        XCTAssertEqual(app.selectedTab, .files)
-        XCTAssertEqual(app.tabBarPlugins.map(\.id), ["tasks", "calendar", "ai"])
-
-        // Disabling a plugin in Workspace plugins removes it from the tab bar immediately.
-        app.selectedTab = .ai
+        // Enable Orbs and Chat and confirm pinning respects the 3-plugin cap.
         app.plugins = app.plugins.map { plugin in
             var copy = plugin
-            if copy.id == "ai" { copy.enabled = false }
+            if copy.id == "orbs" || copy.id == "chat" { copy.enabled = true }
+            return copy
+        }
+        // Default pinned list contains ["tasks", "calendar", "orbs"], so enabling Orbs fills slot 3 and drops Projects via prefix(3).
+        XCTAssertEqual(app.tabBarPlugins.map(\.id), ["tasks", "calendar", "orbs"])
+        XCTAssertFalse(app.canAddMoreTabBarPlugins)
+
+        // Unpinning Orbs while selected returns to Files; unpin Projects so Chat fits slot 3.
+        app.selectedTab = .orbs
+        app.setPluginInTabBar("orbs", visible: false)
+        XCTAssertEqual(app.selectedTab, .files)
+        app.setPluginInTabBar("projects", visible: false)
+        app.setPluginInTabBar("chat", visible: true)
+        XCTAssertEqual(app.tabBarPlugins.map(\.id), ["tasks", "calendar", "chat"])
+
+        // Disabling Chat removes it from the tab bar immediately and returns to Files.
+        app.selectedTab = .chat
+        app.plugins = app.plugins.map { plugin in
+            var copy = plugin
+            if copy.id == "chat" { copy.enabled = false }
             return copy
         }
         app.setPluginInTabBar("projects", visible: true)
         XCTAssertEqual(app.tabBarPlugins.map(\.id), ["tasks", "calendar", "projects"])
         XCTAssertEqual(app.selectedTab, .files)
 
-        // Custom selection persists across AppModel launches.
+        // Custom selection persists across AppModel launches (active tabs capped at 3 plugins).
         let reloaded = AppModel(store: store, defaults: defaults)
         await reloaded.start()
         defer { reloaded.suspendFilePresentation() }
-        XCTAssertEqual(reloaded.tabBarPlugins.map(\.id), ["tasks", "calendar", "ai", "projects"])
+        XCTAssertEqual(reloaded.tabBarPlugins.map(\.id), ["tasks", "calendar", "projects"])
+        XCTAssertEqual(reloaded.tabBarPlugins.count, AppModel.maxTabBarPlugins)
 
         reloaded.resetTabBarPlugins()
-        XCTAssertEqual(reloaded.tabBarPlugins.map(\.id), ["tasks", "calendar", "ai"])
+        XCTAssertEqual(reloaded.pinnedTabPluginIDs, ["tasks", "calendar", "orbs"])
+        XCTAssertEqual(reloaded.tabBarPlugins.map(\.id), ["tasks", "calendar"])
     }
 
     func testUniversalNewMenuActionsAndDetailVisibility() async throws {

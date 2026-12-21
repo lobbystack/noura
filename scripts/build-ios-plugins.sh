@@ -8,7 +8,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-plugins=(ai calendar projects tasks)
+plugins=(calendar chat orbs projects tasks)
 out=apps/ios/Noura/Resources/KernelPlugins
 
 packages=()

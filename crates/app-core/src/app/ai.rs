@@ -373,12 +373,92 @@ impl App {
     /// The plugin that owns the run `run`: Chat for plain chats, Orbs for
     /// custom Orbs.
     fn run_plugin(&self, run: &str) -> &'static str {
-        self.workspace_engine()
+        self.workspace()
+            .map(crate::Workspace::shared_engine)
             .and_then(|engine| engine.read_object(run).ok())
             .and_then(|object| workspace_format::orb::read_orb_run(&object).ok())
             .map_or(crate::ai::orbs::ORBS_PLUGIN, |record| {
                 crate::ai::orbs::plugin_for_orb(&record.orb_id)
             })
+    }
+
+    /// Plain chats in the open workspace (excluding Orb threads).
+    pub fn ai_chats(&self) -> Result<Vec<plugin_host::AiChat>, AppError> {
+        let chats = self
+            .session
+            .ai
+            .access(crate::ai::orbs::CHAT_PLUGIN)
+            .chats()
+            .map_err(|error| AppError::new("ai_chat", format!("{error:?}")))?;
+        Ok(chats
+            .into_iter()
+            .filter(|chat| {
+                chat.orb
+                    .as_deref()
+                    .is_none_or(|orb| orb == workspace_format::orb::DEFAULT_ORB_ID)
+            })
+            .collect())
+    }
+
+    /// Messages of the plain chat `chat_id`.
+    pub fn read_ai_chat(
+        &self,
+        chat_id: &str,
+    ) -> Result<(plugin_host::AiChat, Vec<plugin_host::AiMessage>), AppError> {
+        self.session
+            .ai
+            .access(crate::ai::orbs::CHAT_PLUGIN)
+            .read_chat(chat_id)
+            .map_err(|error| match error {
+                plugin_host::ServiceError::Failed(message) => AppError::new("ai_chat", message),
+                plugin_host::ServiceError::NotFound(_) => {
+                    AppError::new("chat_not_found", "Noura couldn't find that chat.")
+                }
+                _ => AppError::new("ai_chat", "Noura couldn't open that chat."),
+            })
+    }
+
+    /// Start a new plain chat (its file is created on disk when the first message sends).
+    pub fn create_ai_chat(&mut self) -> Result<plugin_host::AiChat, AppError> {
+        self.session
+            .ai
+            .access(crate::ai::orbs::CHAT_PLUGIN)
+            .create_chat()
+            .map_err(|error| match error {
+                plugin_host::ServiceError::Failed(message) => AppError::new("ai_chat", message),
+                _ => AppError::new("ai_chat", "Noura couldn't start a new chat."),
+            })
+    }
+
+    /// Send `message` in the plain chat `chat_id` using the default configured AI provider.
+    pub fn send_ai_chat_message(&mut self, chat_id: &str, message: &str) -> Result<(), AppError> {
+        let provider = self
+            .session
+            .ai
+            .default_provider()
+            .map_err(|error| match error {
+                plugin_host::ServiceError::Failed(message) => AppError::new("ai_provider", message),
+                _ => AppError::new("ai_provider", "Set up a model first."),
+            })?;
+        self.session
+            .ai
+            .access(crate::ai::orbs::CHAT_PLUGIN)
+            .send(plugin_host::AiRequest {
+                chat: chat_id.to_owned(),
+                provider,
+                message: message.to_owned(),
+                tools: Vec::new(),
+            })
+            .map(|_| ())
+            .map_err(|error| match error {
+                plugin_host::ServiceError::Failed(message) => AppError::new("ai_chat", message),
+                plugin_host::ServiceError::NotFound(_) => {
+                    AppError::new("ai_provider", "Set up a model first.")
+                }
+                _ => AppError::new("ai_chat", "Noura couldn't send that message."),
+            })?;
+        self.ai_changed();
+        Ok(())
     }
 
     /// Show `prompt` as the approval sheet, as if a run had asked it,
