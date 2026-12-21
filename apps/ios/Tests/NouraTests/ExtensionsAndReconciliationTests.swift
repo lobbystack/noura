@@ -297,11 +297,6 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         try await app.createProjectFromNewMenu(title: "Menu project")
         XCTAssertEqual(app.projects.count, projectCountBefore + 1)
 
-        app.openNewOrbFromNewMenu()
-        XCTAssertEqual(app.selectedTab, .ai)
-        XCTAssertTrue(app.showingQuickNewOrb)
-        app.showingQuickNewOrb = false
-
         app.createEventFromNewMenu()
         XCTAssertEqual(app.selectedTab, .calendar)
         XCTAssertTrue(app.showingQuickNewEvent)

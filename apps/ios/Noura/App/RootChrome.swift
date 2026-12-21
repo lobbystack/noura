@@ -145,12 +145,6 @@ struct UniversalNewButton: View {
                 } label: {
                     Label("Chat", systemImage: "bubble.left")
                 }
-
-                Button {
-                    app.openNewOrbFromNewMenu()
-                } label: {
-                    Label("Orb", image: "OrbIcon")
-                }
             }
 
             if app.isPluginEnabled("projects") {

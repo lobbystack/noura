@@ -44,15 +44,6 @@ struct RootView: View {
                 _ = try await app.createFolder(parentID: nil, name: name)
             }
         }
-        .sheet(isPresented: $app.showingQuickNewOrb) {
-            NameEntrySheet(title: "New Orb", placeholder: "Orb name", confirmLabel: "Create", initialValue: "") { name in
-                if !app.store.isDemo {
-                    _ = try await app.createOrb(title: name)
-                } else {
-                    _ = try await app.createThread(title: name)
-                }
-            }
-        }
         .sheet(isPresented: $app.showingQuickNewEvent) {
             NewEventSheet(day: Date()) { _ in }
         }

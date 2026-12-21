@@ -143,7 +143,6 @@ final class AppModel {
     var showingQuickNewTask = false
     var showingQuickNewProject = false
     var showingQuickNewFolder = false
-    var showingQuickNewOrb = false
     var showingQuickNewEvent = false
     var pendingFocusOrbComposer = false
     var presentedPluginRoute: PluginRoute?
@@ -565,11 +564,6 @@ final class AppModel {
             openPlugin(.calendar)
             showingQuickNewEvent = true
         }
-    }
-
-    func openNewOrbFromNewMenu() {
-        openPlugin(.ai)
-        showingQuickNewOrb = true
     }
 
     func openNewChatFromNewMenu() {
@@ -1029,7 +1023,6 @@ final class AppModel {
         showingQuickNewTask = false
         showingQuickNewProject = false
         showingQuickNewFolder = false
-        showingQuickNewOrb = false
         showingQuickNewEvent = false
         pendingFocusOrbComposer = false
         activeDetailScreens = []
