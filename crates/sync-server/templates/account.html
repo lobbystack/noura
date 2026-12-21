@@ -18,7 +18,7 @@
 <form class="nav-signout" method="post" action="/account/sign-out">
 <button type="submit" class="nav-action">{{ sign_out }}</button>
 </form>
-<a class="nav-lang" href="/account/language?to={{ switch_to }}&amp;back=/account" lang="{{ switch_to }}">{{ switch_label }}</a>
+<nav class="nav-lang" aria-label="{{ lang_nav_label }}"><a href="/account/language?to=en&amp;back=/account" lang="en"{% if lang == "en" %} aria-current="true"{% endif %}>EN</a><span aria-hidden="true">/</span><a href="/account/language?to=fr&amp;back=/account" lang="fr"{% if lang == "fr" %} aria-current="true"{% endif %}>FR</a><span aria-hidden="true">/</span><a href="/account/language?to=es&amp;back=/account" lang="es"{% if lang == "es" %} aria-current="true"{% endif %}>ES</a></nav>
 </div>
 </aside>
 <div class="account-main">

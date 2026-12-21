@@ -628,6 +628,62 @@ async fn an_upgrade_signs_in_then_opens_a_polar_checkout() {
         "https://polar.test/checkout/chk-1"
     );
     assert_eq!(fake.last("/v1/checkouts/").body["locale"], "fr-CA");
+    // Spanish, from the browser or from the switch.
+    let spanish = site
+        .http
+        .get(format!("{}/account", site.base))
+        .header("cookie", &session)
+        .header("accept-language", "es-MX,es;q=0.9")
+        .send()
+        .await
+        .expect("an answer")
+        .text()
+        .await
+        .expect("a body");
+    assert!(spanish.contains("<html lang=\"es\">"));
+    assert!(spanish.contains("Su cuenta"));
+    assert!(spanish.contains("Gratuito"));
+    assert!(spanish.contains("de 100 MB usados"));
+    assert!(spanish.contains("Pasar a Plus"));
+    assert!(spanish.contains("Popular"));
+    assert!(spanish.contains("-20 %"));
+    assert!(spanish.contains("10 espacios de trabajo sincronizados"));
+    assert!(spanish.contains("/account/language?to=en&amp;back=/account"));
+    assert!(spanish.contains("/account/language?to=fr&amp;back=/account"));
+    assert!(spanish.contains("/account/language?to=es&amp;back=/account"));
+    let spanish_checkout = site
+        .http
+        .get(format!("{}/account/upgrade?plan=plus_year", site.base))
+        .header("cookie", &session)
+        .header("accept-language", "es-MX,es;q=0.9")
+        .send()
+        .await
+        .expect("an answer");
+    assert_eq!(spanish_checkout.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        location(&spanish_checkout),
+        "https://polar.test/checkout/chk-1"
+    );
+    assert_eq!(fake.last("/v1/checkouts/").body["locale"], "es");
+    let switch_es = site
+        .get("/account/language?to=es&back=/account", Some(&session))
+        .await;
+    assert_eq!(location(&switch_es), "/account");
+    let chosen_es = switch_es.headers()["set-cookie"]
+        .to_str()
+        .expect("text")
+        .to_owned();
+    assert!(chosen_es.starts_with("noura_lang=es;"));
+    let spanish_cookie_checkout = site
+        .http
+        .get(format!("{}/account/upgrade?plan=plus_year", site.base))
+        .header("cookie", format!("{session}; noura_lang=es"))
+        .header("accept-language", "fr-CA")
+        .send()
+        .await
+        .expect("an answer");
+    assert_eq!(spanish_cookie_checkout.status(), StatusCode::SEE_OTHER);
+    assert_eq!(fake.last("/v1/checkouts/").body["locale"], "es");
     let switch = site
         .get("/account/language?to=en&back=/account", Some(&session))
         .await;

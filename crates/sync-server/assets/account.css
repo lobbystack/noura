@@ -429,10 +429,30 @@ a.button.secondary:hover,
 
 .nav-link:hover,
 .nav-site:hover,
-.nav-lang:hover,
 .nav-action:hover {
   color: var(--fg);
   background: var(--hover-bg);
+}
+
+.nav-lang {
+  gap: 0.375rem;
+}
+
+.nav-lang a,
+.lang-switch a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.nav-lang a:hover,
+.lang-switch a:hover {
+  color: var(--fg);
+}
+
+.nav-lang a[aria-current="true"],
+.lang-switch a[aria-current="true"] {
+  color: var(--fg);
+  font-weight: 600;
 }
 
 .nav-action {

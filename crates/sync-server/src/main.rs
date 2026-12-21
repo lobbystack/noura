@@ -57,9 +57,10 @@
 //!   pairs. Without them the server sells no plans.
 //! - `NOURA_MERCHANT_NAME`, `NOURA_MERCHANT_ADDRESS` and
 //!   `NOURA_MERCHANT_EMAIL`, which a server that sells plans needs, with an
-//!   optional `NOURA_MERCHANT_PHONE`, `NOURA_TERMS_URL` and
-//!   `NOURA_TERMS_URL_FR`: who sells the plans, and the terms in each
-//!   language, for the pages and the mail about plans.
+//!   optional `NOURA_MERCHANT_PHONE`, `NOURA_TERMS_URL`,
+//!   `NOURA_TERMS_URL_FR` and `NOURA_TERMS_URL_ES`: who sells the plans,
+//!   and the terms in each language, for the pages and the mail about
+//!   plans.
 //! - `NOURA_SIGN_UPS_PER_DAY` and `NOURA_BLOCKED_EMAIL_DOMAINS`: while the
 //!   server sells plans, the new accounts one client IP starts per UTC day,
 //!   5 by default, and a file of email domains that may not sign up, on top
@@ -351,6 +352,7 @@ fn merchant(billing: bool) -> Result<Option<sync_server::billing::Merchant>, Str
         phone: env("NOURA_MERCHANT_PHONE"),
         terms_en: env("NOURA_TERMS_URL").unwrap_or_else(|| "https://noura.app/terms/".into()),
         terms_fr: env("NOURA_TERMS_URL_FR").unwrap_or_else(|| "https://noura.app/fr/terms/".into()),
+        terms_es: env("NOURA_TERMS_URL_ES").unwrap_or_else(|| "https://noura.app/es/terms/".into()),
     }))
 }
 

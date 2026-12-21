@@ -117,9 +117,13 @@ fn over_plan_notice(
         (true, Lang::Fr) => {
             "Un espace de travail que vous synchronisez est en lecture seule".to_owned()
         }
+        (true, Lang::Es) => "Un espacio de trabajo que sincroniza está en solo lectura".to_owned(),
         (false, Lang::En) => format!("A workspace you sync closes on {closes}"),
         (false, Lang::Fr) => {
             format!("Un espace de travail que vous synchronisez ferme le {closes}")
+        }
+        (false, Lang::Es) => {
+            format!("Un espacio de trabajo que sincroniza se cierra el {closes}")
         }
     };
     let text = match (owner, lang) {
@@ -129,11 +133,17 @@ fn over_plan_notice(
         (true, Lang::Fr) => format!(
             "Votre forfait Noura garde moins d\u{2019}espaces de travail synchronisés que vous n\u{2019}en possédez, alors le serveur en garde un en lecture seule. Ses fichiers restent sur chaque appareil.\n\nPour le synchroniser de nouveau, choisissez dans Noura, sous Settings > Account, les espaces de travail qui restent synchronisés, ou passez à un forfait supérieur sur {origin}/account avant le {closes}. Sinon, le serveur supprime sa copie synchronisée le {closes}.\n"
         ),
+        (true, Lang::Es) => format!(
+            "Su plan de Noura incluye menos espacios de trabajo sincronizados de los que posee, por lo que el servidor mantiene uno en solo lectura. Sus archivos siguen en cada dispositivo.\n\nPara volver a sincronizarlo, elija en Noura, en Settings > Account, qué espacios de trabajo permanecen sincronizados, o cambie a un plan superior en {origin}/account antes del {closes}. Si nada cambia, el servidor elimina su copia sincronizada el {closes}.\n"
+        ),
         (false, Lang::En) => format!(
             "A Noura workspace you're a member of is over its owner's plan, so the server keeps it read-only. Your files stay on your device.\n\nIf its owner doesn't change their plan, the server deletes its synced copy on {closes}, and your folder goes on working without sync.\n"
         ),
         (false, Lang::Fr) => format!(
             "Un espace de travail Noura dont vous êtes membre dépasse le forfait de son propriétaire, alors le serveur le garde en lecture seule. Vos fichiers restent sur votre appareil.\n\nSi son propriétaire ne change pas de forfait, le serveur supprime sa copie synchronisée le {closes}, et votre dossier continue de fonctionner sans synchronisation.\n"
+        ),
+        (false, Lang::Es) => format!(
+            "Un espacio de trabajo de Noura del que es miembro supera el plan de su propietario, por lo que el servidor lo mantiene en solo lectura. Sus archivos siguen en su dispositivo.\n\nSi su propietario no cambia de plan, el servidor elimina su copia sincronizada el {closes} y su carpeta sigue funcionando sin sincronización.\n"
         ),
     };
     (subject, text)
@@ -154,6 +164,12 @@ fn inactivity_warning(origin: &str, idle: u64, closes: u64, lang: Lang) -> (Stri
             format!("Vos espaces de travail synchronisés ferment le {closes}"),
             format!(
                 "Personne n\u{2019}a synchronisé les espaces de travail Noura dont vous êtes propriétaire depuis {idle} mois. Le {closes}, le serveur supprime leur copie synchronisée, comme pour les comptes Gratuits après un an sans utilisation. Vos fichiers sur vos appareils restent.\n\nPour garder la copie, ouvrez Noura sur l\u{2019}un de vos appareils, ou connectez-vous à {origin}/account, d\u{2019}ici là. Passer à un forfait payant la garde aussi.\n"
+            ),
+        ),
+        Lang::Es => (
+            format!("Sus espacios de trabajo sincronizados se cierran el {closes}"),
+            format!(
+                "Nadie ha sincronizado los espacios de trabajo de Noura que posee durante {idle} meses. El {closes}, el servidor elimina su copia sincronizada, como ocurre con las cuentas Gratuitas tras un año sin uso. Los archivos en sus dispositivos se conservan.\n\nPara conservar la copia, abra Noura en cualquiera de sus dispositivos o inicie sesión en {origin}/account antes de esa fecha. Pasar a un plan de pago también la conserva.\n"
             ),
         ),
     }

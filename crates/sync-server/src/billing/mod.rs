@@ -38,12 +38,14 @@ pub struct Merchant {
     pub terms_en: String,
     /// The terms in French.
     pub terms_fr: String,
+    /// The terms in Spanish.
+    pub terms_es: String,
 }
 
 impl Merchant {
     /// The terms' address in `lang`.
     pub fn terms(&self, lang: crate::accounts::lang::Lang) -> &str {
-        lang.pick(&self.terms_en, &self.terms_fr)
+        lang.pick(&self.terms_en, &self.terms_fr, &self.terms_es)
     }
 
     /// One line with every way to reach the merchant.
@@ -71,6 +73,7 @@ impl Merchant {
             phone: Some("+1 418 555 0100".into()),
             terms_en: "https://example.com/terms/".into(),
             terms_fr: "https://example.com/fr/terms/".into(),
+            terms_es: "https://example.com/es/terms/".into(),
         }
     }
 }
@@ -571,7 +574,8 @@ pub fn offered(provider: &dyn BillingProvider, plan: &str) -> Vec<String> {
 }
 
 /// The checkout language for an `Accept-Language` header: Canadian French
-/// when the visitor prefers French, and the provider's English otherwise.
+/// when the visitor prefers French, Spanish when they prefer Spanish, and
+/// the provider's English otherwise.
 pub fn checkout_locale(accept_language: Option<&str>) -> Option<&'static str> {
     let first = accept_language?
         .split(',')
@@ -580,7 +584,13 @@ pub fn checkout_locale(accept_language: Option<&str>) -> Option<&'static str> {
         .next()?
         .trim()
         .to_ascii_lowercase();
-    (first == "fr" || first.starts_with("fr-")).then_some("fr-CA")
+    if first == "fr" || first.starts_with("fr-") || first.starts_with("fr_") {
+        Some("fr-CA")
+    } else if first == "es" || first.starts_with("es-") || first.starts_with("es_") {
+        Some("es")
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -588,7 +598,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_checkout_offers_both_intervals_and_french_gets_canadian_french() {
+    fn a_checkout_offers_both_intervals_and_picks_locale() {
         assert_eq!(sibling("plus_year").as_deref(), Some("plus_month"));
         assert_eq!(
             sibling("plus_100gb_month").as_deref(),
@@ -597,6 +607,8 @@ mod tests {
         assert_eq!(sibling("free"), None);
         assert_eq!(checkout_locale(Some("fr-FR,fr;q=0.9")), Some("fr-CA"));
         assert_eq!(checkout_locale(Some("fr")), Some("fr-CA"));
+        assert_eq!(checkout_locale(Some("es-MX,es;q=0.9")), Some("es"));
+        assert_eq!(checkout_locale(Some("es")), Some("es"));
         assert_eq!(checkout_locale(Some("en-CA,fr;q=0.8")), None);
         assert_eq!(checkout_locale(None), None);
     }

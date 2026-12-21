@@ -51,8 +51,7 @@ pub struct Account<'a> {
     pub support_email: &'a str,
     pub email_us_label: &'a str,
     pub sign_out: &'a str,
-    pub switch_to: &'a str,
-    pub switch_label: &'a str,
+    pub lang_nav_label: &'a str,
     /// Whether the server sells plans, which shows the plan section.
     pub billing: bool,
     pub plan_heading: &'a str,
@@ -103,8 +102,7 @@ pub struct Confirm<'a> {
     pub action: &'a str,
     pub choices: &'a [(&'a str, String)],
     pub back: &'a str,
-    pub switch_to: &'a str,
-    pub switch_label: &'a str,
+    pub lang_nav_label: &'a str,
 }
 
 /// What a change to the plan did, in the account's language.

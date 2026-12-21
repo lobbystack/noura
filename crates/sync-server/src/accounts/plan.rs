@@ -36,19 +36,26 @@ struct Tier {
     monthly_plan: &'static str,
     name_en: &'static str,
     name_fr: &'static str,
+    name_es: &'static str,
     featured: bool,
     badge_en: &'static str,
     badge_fr: &'static str,
+    badge_es: &'static str,
     yearly_price_en: &'static str,
     yearly_price_fr: &'static str,
+    yearly_price_es: &'static str,
     yearly_cadence_en: &'static str,
     yearly_cadence_fr: &'static str,
+    yearly_cadence_es: &'static str,
     monthly_price_en: &'static str,
     monthly_price_fr: &'static str,
+    monthly_price_es: &'static str,
     monthly_cadence_en: &'static str,
     monthly_cadence_fr: &'static str,
+    monthly_cadence_es: &'static str,
     features_en: &'static [&'static str],
     features_fr: &'static [&'static str],
+    features_es: &'static [&'static str],
 }
 
 /// The tiers the account page offers, each by its yearly and monthly plan.
@@ -58,17 +65,23 @@ const TIERS: &[Tier] = &[
         monthly_plan: "standard_month",
         name_en: "Standard",
         name_fr: "Standard",
+        name_es: "Standard",
         featured: false,
         badge_en: "",
         badge_fr: "",
+        badge_es: "",
         yearly_price_en: "$4",
         yearly_price_fr: "4 $",
+        yearly_price_es: "$4",
         yearly_cadence_en: "per month, billed yearly ($48/yr)",
         yearly_cadence_fr: "par mois, facturé 48 $ par année",
+        yearly_cadence_es: "al mes, facturado al año ($48/año)",
         monthly_price_en: "$5",
         monthly_price_fr: "5 $",
+        monthly_price_es: "$5",
         monthly_cadence_en: "per month, billed monthly",
         monthly_cadence_fr: "par mois, facturé mensuellement",
+        monthly_cadence_es: "al mes, facturación mensual",
         features_en: &[
             "1 synced workspace",
             "1 GB storage",
@@ -83,23 +96,36 @@ const TIERS: &[Tier] = &[
             "Jusqu\u{2019}à 20 membres par espace",
             "Appareils illimités et chiffrement E2E",
         ],
+        features_es: &[
+            "1 espacio de trabajo sincronizado",
+            "1 GB de almacenamiento",
+            "Archivos de hasta 5 MB",
+            "Hasta 20 miembros por espacio",
+            "Dispositivos ilimitados y cifrado E2E",
+        ],
     },
     Tier {
         yearly_plan: "plus_year",
         monthly_plan: "plus_month",
         name_en: "Plus",
         name_fr: "Plus",
+        name_es: "Plus",
         featured: true,
         badge_en: "Popular",
         badge_fr: "Populaire",
+        badge_es: "Popular",
         yearly_price_en: "$8",
         yearly_price_fr: "8 $",
+        yearly_price_es: "$8",
         yearly_cadence_en: "per month, billed yearly ($96/yr)",
         yearly_cadence_fr: "par mois, facturé 96 $ par année",
+        yearly_cadence_es: "al mes, facturado al año ($96/año)",
         monthly_price_en: "$10",
         monthly_price_fr: "10 $",
+        monthly_price_es: "$10",
         monthly_cadence_en: "per month, billed monthly",
         monthly_cadence_fr: "par mois, facturé mensuellement",
+        monthly_cadence_es: "al mes, facturación mensual",
         features_en: &[
             "10 synced workspaces",
             "10 GB storage",
@@ -114,23 +140,36 @@ const TIERS: &[Tier] = &[
             "Jusqu\u{2019}à 20 membres par espace",
             "Appareils illimités et chiffrement E2E",
         ],
+        features_es: &[
+            "10 espacios de trabajo sincronizados",
+            "10 GB de almacenamiento",
+            "Archivos de hasta 200 MB",
+            "Hasta 20 miembros por espacio",
+            "Dispositivos ilimitados y cifrado E2E",
+        ],
     },
     Tier {
         yearly_plan: "plus_100gb_year",
         monthly_plan: "plus_100gb_month",
         name_en: "Plus 100 GB",
         name_fr: "Plus 100 Go",
+        name_es: "Plus 100 GB",
         featured: false,
         badge_en: "",
         badge_fr: "",
+        badge_es: "",
         yearly_price_en: "$16",
         yearly_price_fr: "16 $",
+        yearly_price_es: "$16",
         yearly_cadence_en: "per month, billed yearly ($192/yr)",
         yearly_cadence_fr: "par mois, facturé 192 $ par année",
+        yearly_cadence_es: "al mes, facturado al año ($192/año)",
         monthly_price_en: "$20",
         monthly_price_fr: "20 $",
+        monthly_price_es: "$20",
         monthly_cadence_en: "per month, billed monthly",
         monthly_cadence_fr: "par mois, facturé mensuellement",
+        monthly_cadence_es: "al mes, facturación mensual",
         features_en: &[
             "10 synced workspaces",
             "100 GB storage",
@@ -145,6 +184,13 @@ const TIERS: &[Tier] = &[
             "Jusqu\u{2019}à 20 membres par espace",
             "Appareils illimités et chiffrement E2E",
         ],
+        features_es: &[
+            "10 espacios de trabajo sincronizados",
+            "100 GB de almacenamiento",
+            "Archivos de hasta 200 MB",
+            "Hasta 20 miembros por espacio",
+            "Dispositivos ilimitados y cifrado E2E",
+        ],
     },
 ];
 
@@ -153,18 +199,25 @@ pub fn plan_name(plan: &str, lang: Lang) -> &'static str {
     match (plan, lang) {
         ("standard_year", Lang::En) => "Standard, yearly",
         ("standard_year", Lang::Fr) => "Standard, annuel",
+        ("standard_year", Lang::Es) => "Standard, anual",
         ("standard_month", Lang::En) => "Standard, monthly",
         ("standard_month", Lang::Fr) => "Standard, mensuel",
+        ("standard_month", Lang::Es) => "Standard, mensual",
         ("plus_year", Lang::En) => "Plus, yearly",
         ("plus_year", Lang::Fr) => "Plus, annuel",
+        ("plus_year", Lang::Es) => "Plus, anual",
         ("plus_month", Lang::En) => "Plus, monthly",
         ("plus_month", Lang::Fr) => "Plus, mensuel",
+        ("plus_month", Lang::Es) => "Plus, mensual",
         ("plus_100gb_year", Lang::En) => "Plus 100 GB, yearly",
         ("plus_100gb_year", Lang::Fr) => "Plus 100 Go, annuel",
+        ("plus_100gb_year", Lang::Es) => "Plus 100 GB, anual",
         ("plus_100gb_month", Lang::En) => "Plus 100 GB, monthly",
         ("plus_100gb_month", Lang::Fr) => "Plus 100 Go, mensuel",
+        ("plus_100gb_month", Lang::Es) => "Plus 100 GB, mensual",
         (_, Lang::En) => "Free",
         (_, Lang::Fr) => "Gratuit",
+        (_, Lang::Es) => "Gratuito",
     }
 }
 
@@ -172,7 +225,7 @@ pub fn plan_name(plan: &str, lang: Lang) -> &'static str {
 /// decimal mark.
 pub fn size(bytes: u64, lang: Lang) -> String {
     let units: [(&str, f64); 3] = match lang {
-        Lang::En => [("GB", 1e9), ("MB", 1e6), ("KB", 1e3)],
+        Lang::En | Lang::Es => [("GB", 1e9), ("MB", 1e6), ("KB", 1e3)],
         Lang::Fr => [("Go", 1e9), ("Mo", 1e6), ("ko", 1e3)],
     };
     for (unit, scale) in units {
@@ -182,13 +235,13 @@ pub fn size(bytes: u64, lang: Lang) -> String {
             let text = text.strip_suffix(".0").unwrap_or(&text);
             let text = match lang {
                 Lang::En => text.to_owned(),
-                Lang::Fr => text.replace('.', ","),
+                Lang::Fr | Lang::Es => text.replace('.', ","),
             };
             return format!("{text} {unit}");
         }
     }
     match lang {
-        Lang::En => format!("{bytes} B"),
+        Lang::En | Lang::Es => format!("{bytes} B"),
         Lang::Fr => format!("{bytes} o"),
     }
 }
@@ -238,8 +291,12 @@ pub fn section(
         (Some(limit), Lang::Fr) => {
             format!("{} utilisés sur {}", size(used, lang), size(limit, lang))
         }
+        (Some(limit), Lang::Es) => {
+            format!("{} de {} usados", size(used, lang), size(limit, lang))
+        }
         (None, Lang::En) => format!("{} used", size(used, lang)),
         (None, Lang::Fr) => format!("{} utilisés", size(used, lang)),
+        (None, Lang::Es) => format!("{} usados", size(used, lang)),
     };
     let over = report
         .workspaces
@@ -254,11 +311,15 @@ pub fn section(
                 .to_owned()
         }
         (1, Lang::Fr) => "1 espace de travail est en lecture seule jusqu\u{2019}à ce que vous changiez de forfait ou choisissiez dans Noura ceux qui restent synchronisés.".to_owned(),
+        (1, Lang::Es) => "1 espacio de trabajo está en solo lectura hasta que cambie de plan o elija en Noura cuáles permanecen sincronizados.".to_owned(),
         (n, Lang::En) => format!(
             "{n} workspaces are read-only until you upgrade or choose which stay synced in Noura."
         ),
         (n, Lang::Fr) => format!(
             "{n} espaces de travail sont en lecture seule jusqu\u{2019}à ce que vous changiez de forfait ou choisissiez dans Noura ceux qui restent synchronisés."
+        ),
+        (n, Lang::Es) => format!(
+            "{n} espacios de trabajo están en solo lectura hasta que cambie de plan o elija en Noura cuáles permanecen sincronizados."
         ),
     };
     let paid = matches!(
@@ -278,25 +339,45 @@ pub fn section(
                 if yearly_plan.is_none() && monthly_plan.is_none() {
                     return None;
                 }
-                let name = lang.pick(tier.name_en, tier.name_fr).to_owned();
+                let name = lang
+                    .pick(tier.name_en, tier.name_fr, tier.name_es)
+                    .to_owned();
                 let button_label = match lang {
                     Lang::En => format!("Upgrade to {name}"),
                     Lang::Fr => format!("Passer à {name}"),
+                    Lang::Es => format!("Pasar a {name}"),
                 };
                 let features = match lang {
                     Lang::En => tier.features_en.to_vec(),
                     Lang::Fr => tier.features_fr.to_vec(),
+                    Lang::Es => tier.features_es.to_vec(),
                 };
                 Some(Offer {
                     name,
                     featured: tier.featured,
-                    badge: lang.pick(tier.badge_en, tier.badge_fr),
+                    badge: lang.pick(tier.badge_en, tier.badge_fr, tier.badge_es),
                     yearly_plan,
-                    yearly_price: lang.pick(tier.yearly_price_en, tier.yearly_price_fr),
-                    yearly_cadence: lang.pick(tier.yearly_cadence_en, tier.yearly_cadence_fr),
+                    yearly_price: lang.pick(
+                        tier.yearly_price_en,
+                        tier.yearly_price_fr,
+                        tier.yearly_price_es,
+                    ),
+                    yearly_cadence: lang.pick(
+                        tier.yearly_cadence_en,
+                        tier.yearly_cadence_fr,
+                        tier.yearly_cadence_es,
+                    ),
                     monthly_plan,
-                    monthly_price: lang.pick(tier.monthly_price_en, tier.monthly_price_fr),
-                    monthly_cadence: lang.pick(tier.monthly_cadence_en, tier.monthly_cadence_fr),
+                    monthly_price: lang.pick(
+                        tier.monthly_price_en,
+                        tier.monthly_price_fr,
+                        tier.monthly_price_es,
+                    ),
+                    monthly_cadence: lang.pick(
+                        tier.monthly_cadence_en,
+                        tier.monthly_cadence_fr,
+                        tier.monthly_cadence_es,
+                    ),
                     features,
                     button_label,
                 })
@@ -307,12 +388,14 @@ pub fn section(
         lang.pick(
             "Your last payment failed. Update your payment method in Manage billing.",
             "Votre dernier paiement a échoué. Mettez à jour votre moyen de paiement dans Gérer la facturation.",
+            "Su último pago falló. Actualice su método de pago en Gestionar facturación.",
         )
         .to_owned()
     } else if let Some(ends) = ends.filter(|_| paid) {
         match lang {
             Lang::En => format!("Your plan ends on {}.", terms::date(ends, lang)),
             Lang::Fr => format!("Votre forfait prend fin le {}.", terms::date(ends, lang)),
+            Lang::Es => format!("Su plan finaliza el {}.", terms::date(ends, lang)),
         }
     } else {
         String::new()
@@ -337,23 +420,26 @@ fn not_sold(lang: Lang) -> Response {
         lang.pick(
             "This plan isn't for sale here",
             "Ce forfait n\u{2019}est pas offert ici",
+            "Este plan no está disponible aquí",
         ),
         lang.pick(
             "Check the link, or open your account page.",
             "Vérifiez le lien, ou ouvrez la page de votre compte.",
+            "Revise el enlace o abra la página de su cuenta.",
         ),
     )
 }
 
 /// The page for a provider that failed, with the failure's kind for the
 /// request log.
-fn unavailable(lang: Lang, what: (&str, &str), error: ProviderError) -> Response {
+fn unavailable(lang: Lang, what: (&str, &str, &str), error: ProviderError) -> Response {
     let mut response = message(
         StatusCode::SERVICE_UNAVAILABLE,
-        lang.pick(what.0, what.1),
+        lang.pick(what.0, what.1, what.2),
         lang.pick(
             "Try again in a few minutes.",
             "Réessayez dans quelques minutes.",
+            "Vuelva a intentarlo en unos minutos.",
         ),
     );
     response
@@ -425,7 +511,7 @@ pub async fn upgrade<B: Backend>(
                     lang: lang.code(),
                     plan: &plan,
                     heading: &upgrade_heading(&plan, lang),
-                    button: lang.pick("Continue", "Continuer"),
+                    button: lang.pick("Continue", "Continuer", "Continuar"),
                 },
             );
         }
@@ -450,6 +536,7 @@ fn upgrade_heading(plan: &str, lang: Lang) -> String {
     match lang {
         Lang::En => format!("Upgrade to {}", plan_name(plan, lang)),
         Lang::Fr => format!("Passer au forfait {}", plan_name(plan, lang)),
+        Lang::Es => format!("Pasar al plan {}", plan_name(plan, lang)),
     }
 }
 
@@ -469,12 +556,15 @@ async fn start_checkout<B: Backend>(
     let offered = crate::billing::offered(provider, plan);
     let plans: Vec<&str> = offered.iter().map(String::as_str).collect();
     let back = format!("{}/account", state.accounts.origin.as_str());
-    let locale = crate::billing::checkout_locale(
-        headers
-            .get(ACCEPT_LANGUAGE)
-            .and_then(|value| value.to_str().ok()),
-    )
-    .or((lang == Lang::Fr).then_some("fr-CA"));
+    let locale = match lang {
+        Lang::Fr => Some("fr-CA"),
+        Lang::Es => Some("es"),
+        Lang::En => crate::billing::checkout_locale(
+            headers
+                .get(ACCEPT_LANGUAGE)
+                .and_then(|value| value.to_str().ok()),
+        ),
+    };
     let request = CheckoutRequest {
         account,
         plans: &plans,
@@ -490,6 +580,7 @@ async fn start_checkout<B: Backend>(
             (
                 "Checkout isn't available right now",
                 "Le paiement n\u{2019}est pas offert pour le moment",
+                "El pago no está disponible en este momento",
             ),
             error,
         ),
@@ -566,6 +657,7 @@ pub async fn portal<B: Backend>(State(state): State<AppState<B>>, headers: Heade
             (
                 "Billing isn't available right now",
                 "La facturation n\u{2019}est pas offerte pour le moment",
+                "La facturación no está disponible en este momento",
             ),
             error,
         ),
@@ -781,6 +873,17 @@ fn confirm_page(paying: &Paying<'_>, change: Change) -> Response {
                 ("end", format!("Mettre fin le {ends}")),
             ],
         ),
+        (Change::Cancel, Lang::Es) if choices.end_today => (
+            "Cancelar su plan",
+            vec![format!(
+                "Termínelo hoy y recupere {}, más impuestos, por la parte del período que no ha usado. O consérvelo hasta el {ends}.",
+                money(choices.unused)
+            )],
+            vec![
+                ("today", "Terminar hoy".to_owned()),
+                ("end", format!("Terminar el {ends}")),
+            ],
+        ),
         (Change::Cancel, Lang::En) => (
             "Cancel your plan",
             vec![format!(
@@ -794,6 +897,13 @@ fn confirm_page(paying: &Paying<'_>, change: Change) -> Response {
                 "Votre forfait reste actif jusqu\u{2019}au {ends}. Votre compte passe ensuite au forfait Gratuit, et vous ne serez plus facturé."
             )],
             vec![("end", "Résilier le forfait".to_owned())],
+        ),
+        (Change::Cancel, Lang::Es) => (
+            "Cancelar su plan",
+            vec![format!(
+                "Su plan sigue activo hasta el {ends}. Después, su cuenta pasa al plan Gratuito y no se le volverá a cobrar."
+            )],
+            vec![("end", "Cancelar plan".to_owned())],
         ),
         (Change::Refund, Lang::En) => (
             "Refund last payment",
@@ -811,6 +921,14 @@ fn confirm_page(paying: &Paying<'_>, change: Change) -> Response {
             )],
             vec![("today", "Rembourser le paiement".to_owned())],
         ),
+        (Change::Refund, Lang::Es) => (
+            "Reembolsar último pago",
+            vec![format!(
+                "Recibirá {} de vuelta, más impuestos. El período pagado termina hoy y su cuenta pasa al plan Gratuito.",
+                money(net)
+            )],
+            vec![("today", "Reembolsar pago".to_owned())],
+        ),
         (Change::Withdraw, Lang::En) => (
             "Withdraw from contract",
             vec![format!(
@@ -827,6 +945,14 @@ fn confirm_page(paying: &Paying<'_>, change: Change) -> Response {
             )],
             vec![("today", "Confirmer la rétractation".to_owned())],
         ),
+        (Change::Withdraw, Lang::Es) => (
+            "Desistir del contrato",
+            vec![format!(
+                "Recibirá todo lo que pagó, {} más impuestos, y su cuenta pasa al plan Gratuito hoy.",
+                money(net)
+            )],
+            vec![("today", "Confirmar desistimiento".to_owned())],
+        ),
     };
     html(
         StatusCode::OK,
@@ -836,9 +962,12 @@ fn confirm_page(paying: &Paying<'_>, change: Change) -> Response {
             lines: &lines,
             action: change.action(),
             choices: &buttons,
-            back: lang.pick("Back to your account", "Retour à votre compte"),
-            switch_to: lang.other().code(),
-            switch_label: lang.switch_label(),
+            back: lang.pick(
+                "Back to your account",
+                "Retour à votre compte",
+                "Volver a su cuenta",
+            ),
+            lang_nav_label: lang.pick("Language", "Langue", "Idioma"),
         },
     )
 }
@@ -851,7 +980,11 @@ fn notice(lang: Lang, heading: &str, text: &str) -> Response {
             lang: lang.code(),
             heading,
             text,
-            back: lang.pick("Back to your account", "Retour à votre compte"),
+            back: lang.pick(
+                "Back to your account",
+                "Retour à votre compte",
+                "Volver a su cuenta",
+            ),
         },
     )
 }
@@ -972,6 +1105,12 @@ async fn decide<B: Backend>(
                 "Votre compte est au forfait Gratuit. Nous vous remboursons {money}, plus taxes, et nous vous avons envoyé une confirmation par courriel."
             ),
         ),
+        (EndReason::Canceled, Lang::Es) => (
+            "Su plan está cancelado",
+            format!(
+                "Su cuenta está en el plan Gratuito. Le reembolsamos {money}, más impuestos, y le enviamos una confirmación por correo."
+            ),
+        ),
         (EndReason::Refunded, Lang::En) => (
             "Your payment is refunded",
             format!(
@@ -984,6 +1123,12 @@ async fn decide<B: Backend>(
                 "Votre compte est au forfait Gratuit. Nous vous remboursons {money}, plus taxes, et nous vous avons envoyé une confirmation par courriel."
             ),
         ),
+        (EndReason::Refunded, Lang::Es) => (
+            "Su pago fue reembolsado",
+            format!(
+                "Su cuenta está en el plan Gratuito. Le reembolsamos {money}, más impuestos, y le enviamos una confirmación por correo."
+            ),
+        ),
         (EndReason::Withdrawn, Lang::En) => (
             "You withdrew from the contract",
             format!(
@@ -994,6 +1139,12 @@ async fn decide<B: Backend>(
             "Vous vous êtes rétracté du contrat",
             format!(
                 "Votre compte est au forfait Gratuit. Nous vous remboursons {money}, plus taxes, et nous vous avons envoyé un accusé de réception par courriel."
+            ),
+        ),
+        (EndReason::Withdrawn, Lang::Es) => (
+            "Desistió del contrato",
+            format!(
+                "Su cuenta está en el plan Gratuito. Le reembolsamos {money}, más impuestos, y le enviamos un acuse de recibo por correo."
             ),
         ),
     };
@@ -1013,6 +1164,7 @@ async fn cancel_at_period_end<B: Backend>(
             (
                 "Cancelling isn't available right now",
                 "La résiliation n\u{2019}est pas offerte pour le moment",
+                "La cancelación no está disponible en este momento",
             ),
             error,
         );
@@ -1044,6 +1196,11 @@ async fn cancel_at_period_end<B: Backend>(
             &format!(
                 "Il reste actif jusqu\u{2019}au {ends}, et nous vous avons envoyé une confirmation par courriel."
             ),
+        ),
+        Lang::Es => notice(
+            lang,
+            "Su plan está cancelado",
+            &format!("Sigue activo hasta el {ends}, y le enviamos una confirmación por correo."),
         ),
     }
 }
@@ -1129,5 +1286,7 @@ mod tests {
         assert_eq!(size(1_000_000_000, Lang::En), "1 GB");
         assert_eq!(size(10_500_000_000, Lang::En), "10.5 GB");
         assert_eq!(size(12_345_678, Lang::Fr), "12,3 Mo");
+        assert_eq!(size(12_345_678, Lang::Es), "12,3 MB");
+        assert_eq!(size(0, Lang::Es), "0 B");
     }
 }
