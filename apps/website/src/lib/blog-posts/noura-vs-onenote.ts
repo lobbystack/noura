@@ -477,4 +477,249 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'noura-vs-onenote',
+		title:
+			'Noura vs. OneNote: archivos Markdown, cifrado E2EE y Orbs fuera de OneDrive',
+		metaTitle: 'Noura vs. OneNote: Markdown, E2EE y Orbs | Noura',
+		description:
+			'Compara Noura y Microsoft OneNote: Markdown simple frente a archivos .one en OneDrive, cifrado E2EE completo, precios de Microsoft 365 en 2026, Linux y Orbs.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '9 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Microsoft OneNote te da un lienzo libre para lápiz óptico, bocetos e impresiones PDF, gratuito con 5 GB de OneDrive e integrado con Microsoft 365 y el cumplimiento de Purview. Esa comodidad viene acompañada de libretas propietarias .one sincronizadas mediante OneDrive, sin soporte nativo de Markdown, sin cifrado de extremo a extremo por defecto y sin cliente nativo para Linux. Noura guarda notas, tareas, proyectos, calendario, transcripciones y agentes Orbs como archivos Markdown simples en una carpeta bajo licencia MIT.',
+		heroVisual: {
+			src: '/blog/noura-vs-onenote.webp',
+			alt: 'Gráfico comparativo de Noura y OneNote mostrando los iconos de ambas aplicaciones lado a lado',
+			caption:
+				'OneNote organiza páginas libres dentro de libretas .one propietarias sincronizadas por OneDrive. Noura guarda notas, calendario, tareas, proyectos, transcripciones y memoria de agentes como archivos Markdown simples en una carpeta.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'onenote-canvas-and-walled-garden',
+				heading:
+					'El lienzo libre de OneNote frente al ecosistema cerrado de OneDrive',
+				paragraphs: [
+					'OneNote sigue dominando un terreno que la mayoría de las apps Markdown no tocan: las páginas espaciales libres. En un iPad con Apple Pencil o una tableta Surface puedes soltar un PDF en un lienzo infinito, anotarlo a mano, arrastrar cuadros de texto junto a diagramas y organizar libretas en secciones con colores. Para centros educativos y empresas que ya pagan Microsoft 365, OneNote encaja sin fricción con Outlook, Teams, Copilot Notebooks y las políticas de cumplimiento y retención de Microsoft Purview.',
+					'Microsoft también ordenó parte de sus clientes mientras recortaba añadidos web. La antigua aplicación OneNote para Windows 10 (UWP) llegó al fin de soporte el 14 de octubre de 2025, dejando a los usuarios de Windows en el cliente de escritorio unificado, y en septiembre de 2026 Microsoft retiró los componentes Loop en OneNote para la web.',
+					'El costo a largo plazo es quedar atado al formato .one y a OneDrive. OneNote carece de importación o exportación nativa a Markdown; sacar tus textos exige exportar a PDF, Word (.docx) o archivos .onepkg exclusivos de Windows. En macOS, las cuentas personales ni siquiera pueden crear libretas locales fuera de OneDrive. Cuando OneDrive se atasca sincronizando, algunas secciones quedan en solo lectura o se dividen en páginas en conflicto, mientras las últimas actualizaciones han llenado la interfaz con avisos de Copilot Notebooks. En Linux sigue sin existir aplicación nativa de escritorio.',
+				],
+				figure: {
+					src: '/blog/apps/onenote.webp',
+					alt: 'Interfaz de escritorio de Microsoft OneNote en macOS mostrando la cinta de Office con Dictar, las secciones con colores de Work Notebook incluida una bloqueada, la lista de páginas y un lienzo libre Bike Fix Day con tinta manuscrita y un dibujo de bicicleta',
+					caption:
+						'Microsoft OneNote en macOS con su cinta de herramientas, columnas de secciones por colores y páginas, y un lienzo libre que combina texto resaltado, escritura a mano e ilustraciones.',
+					width: 1540,
+					height: 985,
+				},
+			},
+			{
+				id: 'plain-markdown-ownership',
+				heading:
+					'Archivos Markdown simples en una carpeta en lugar de libretas .one',
+				paragraphs: [
+					'Noura guarda cada nota, tarea, ficha de proyecto, evento de calendario, transcripción de reunión y conversación de IA como un archivo .md normal dentro de una carpeta en tu disco. Nunca necesitas OneDrive, una cuenta de Microsoft ni pasos de conversión para leer o respaldar lo que escribes.',
+					'Como la carpeta en sí es la fuente oficial, VS Code, Neovim, Git, rsync y tus agentes de código locales leen y editan los archivos directamente en disco. Las notas sin cambios permanecen idénticas byte por byte al abrirse y cerrarse, y los identificadores estables sobreviven a movimientos y renombrados dentro de Noura, Finder o tu gestor de archivos.',
+					'Noura usa SQLite para búsqueda rápida de texto completo, pero estrictamente fuera de tu carpeta de trabajo como caché desechable. Borra cada archivo index.sqlite del disco y Noura reconstruye el mismo estado a partir de tus archivos Markdown.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Espacio de trabajo de escritorio de Noura mostrando carpetas Markdown simples junto a una nota abierta en el editor nativo en Rust',
+					caption:
+						'Cada nota, tarea, ficha de proyecto, elemento de calendario y transcripción en Noura corresponde a un archivo Markdown normal en tu disco.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'calendar-tasks-and-offline-transcription',
+				heading:
+					'Calendario, Tareas, Proyectos y transcripción sin conexión nativos',
+				paragraphs: [
+					'OneNote depende de otras aplicaciones de Microsoft para cubrir agenda y seguimiento de proyectos. Marcar una línea la envía a Outlook o Microsoft To Do, mientras Dictar y la transcripción de audio envían tu voz a los servidores en la nube de Microsoft. Extender OneNote con funciones locales personalizadas se reduce casi por completo a complementos COM para Windows.',
+					'Noura parte de un núcleo nativo compacto en Rust (egui sobre eframe) encargado de los archivos locales, la búsqueda, el editor Markdown WYSIWYG y el motor de voz local. Cada flujo adicional viene como un plugin WebAssembly opcional y reemplazable dentro de Wasmtime, en la misma frontera de capacidades abierta a plugins de terceros en Rust y TypeScript. Activa solo lo que cada carpeta requiera en Ajustes > Plugins:',
+				],
+				bullets: [
+					'Calendario muestra cuadrículas interactivas de mes, semana y día junto a tus tareas con fecha, sin sincronizar mediante Outlook.',
+					'Tareas ofrece vistas de Hoy, Próximos 7 días, Todas y Mis listas con fechas límite, prioridades y enlaces directos hacia las notas del espacio.',
+					'Proyectos organiza esfuerzos más amplios en vistas de Tablero, Lista y Archivos dentro de la misma carpeta Markdown.',
+					'Dictado y Transcripción de reuniones capturan el micrófono o el audio del sistema localmente sin conexión y escriben transcripciones Markdown limpias directo en tu carpeta, sin subir nada a la nube.',
+				],
+				figure: {
+					src: '/screens/calendar.webp',
+					alt: 'Plugin nativo de Calendario en Noura mostrando vistas mensuales y de agenda junto a las tareas del espacio en la app de escritorio en Rust',
+					caption:
+						'Calendario de Noura corre como plugin WebAssembly oficial con vistas de agenda nativas respaldadas por archivos Markdown simples.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'orbs-vs-copilot-notebooks',
+				heading:
+					'Agentes locales Orbs frente a Microsoft Copilot Notebooks',
+				paragraphs: [
+					'Microsoft conectó Copilot directamente en OneNote y lo incluyó en los planes de consumo de Microsoft 365, sumando Copilot Notebooks para resumir secciones, redactar borradores y tomar contexto de tu inquilino de Microsoft. Encaja bien cuando toda tu empresa vive dentro de Microsoft 365, pero cada consulta corre en modelos en la nube dentro del ecosistema cerrado de Microsoft y recarga la pantalla para quien solo busca un cuaderno tranquilo.',
+					'En 2026, los flujos serios con IA han pasado de resúmenes por página a agentes persistentes que conservan memoria y se ejecutan según horarios o eventos. Hoy mucha gente se enfrenta a una elección incómoda: mantener un demonio local casero como OpenClaw en su propio equipo, o entregar archivos y credenciales a máquinas virtuales en la nube como Claude Duet, Grok Bot, Meta Muse y Manus. Cuando Manus tuvo que borrar meses de datos de usuarios durante el cierre de su adquisición por Meta en 2026, quedó expuesto el riesgo de guardar la memoria persistente de un agente en la máquina virtual de un tercero.',
+					'Noura coloca agentes persistentes directo sobre tu carpeta Markdown local con los Orbs. Un Orb es un archivo Markdown simple con instrucciones, guarda su memoria persistente como Markdown junto a tus notas y se dispara bajo demanda, por horario o ante un evento del espacio (por ejemplo, apenas concluye una transcripción de reunión).',
+					'Las comprobaciones de seguridad viven en el entorno en Rust en vez de confiar en que un prompt siga las reglas. Cada Orb corre bajo Grants firmados por dispositivo que limitan carpetas, herramientas y servidores de red accesibles. Cada vez que una ejecución lee entradas externas no confiables de la web, una edición compartida o la respuesta de una herramienta, Noura aplica la Regla de Dos y pausa llamadas salientes antes de que el texto local salga de tu equipo. Los Orbs admiten claves API BYOK, inicio de sesión de ChatGPT Plus/Pro y modelos locales con Ollama, mientras las herramientas externas pueden conectarse vía noura mcp local o editar directamente la carpeta Markdown.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Interfaz de chat IA y Orbs de Noura trabajando directamente sobre archivos Markdown locales bajo permisos explícitos',
+					caption:
+						'Los Orbs de Noura ejecutan rutinas programadas y por eventos directamente sobre tu carpeta Markdown, guardando memoria persistente en archivos simples bajo Grants firmados y comprobaciones de la Regla de Dos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'encryption-pricing-and-platforms',
+				heading:
+					'Cifrado, precios de Microsoft 365 en 2026 y brechas de plataforma',
+				paragraphs: [
+					'OneNote protege el tráfico con TLS y cifra los datos en reposo en servidores de Microsoft, con contraseña opcional para secciones individuales. Las libretas sincronizadas estándar no cuentan con cifrado de extremo a extremo por defecto: Microsoft administra las claves en su almacenamiento en la nube. Noura cifra todos los bytes sincronizados en tu dispositivo antes de subirlos para que el servidor solo vea texto cifrado. Tanto la app de escritorio como el servidor oficial de sincronización de Noura son de código abierto MIT, así que puedes autoalojar sincronización cifrada en SQLite o PostgreSQL sin costo de licencia.',
+					'El precio de entrada de OneNote resulta atractivo: la aplicación es gratuita y comparte tu cuota libre de 5 GB en OneDrive. En cuanto las capturas, impresiones PDF o correos llenan esos 5 GB, o si quieres Copilot activado, la suscripción personal predeterminada en 2026 es Microsoft 365 Personal a $9.99/mes o $99.99/año (1 TB más Copilot); el plan Classic anterior de $69.99/año sin Copilot queda oculto tras un cambio manual en el portal de cuenta. Microsoft 365 Family cuesta $12.99/mes o $129.99/año para hasta 6 usuarios, y Microsoft aplicó subidas de precios comerciales de M365 a partir del 1 de julio de 2026.',
+					'La aplicación nativa en Rust de Noura es gratuita, MIT de código abierto e ilimitada sin conexión, sin tope compartido de almacenamiento ni cuenta obligatoria. Si deseas sincronización alojada con cifrado E2EE, Noura ofrece Gratis ($0, 100 MB, 1 espacio, hasta 4 miembros), Standard ($4/mes anual o $5 mensual, 1 GB, hasta 20 miembros) y Plus ($8/mes anual o $10 mensual, 10 GB, 10 espacios, hasta 20 miembros), junto al autoalojamiento gratuito bajo licencia MIT.',
+					'El soporte de plataformas marca un contraste claro hoy. OneNote corre en Windows, macOS, iOS, iPadOS, Android y Web, sin aplicación de escritorio nativa para Linux. Noura funciona de forma nativa en macOS, Windows y Linux hoy, mientras los clientes de iOS y Android siguen en la hoja de ruta.',
+				],
+			},
+			{
+				id: 'comparison-table',
+				heading: 'Comparativa lado a lado: Noura vs. OneNote',
+				paragraphs: [
+					'OneNote funciona mejor como carpeta de tinta libre y multimedia dentro de Microsoft 365. Noura te ofrece una carpeta Markdown local con sincronización de conocimiento cero, soporte nativo en Linux, transcripción sin conexión y agentes Orbs aislados.',
+				],
+				table: {
+					headers: ['Capacidad', 'Noura', 'OneNote'],
+					rows: [
+						[
+							'Licencia y código',
+							'Código abierto MIT (app de escritorio y servidor de sincronización)',
+							'Código cerrado, software propietario de Microsoft',
+						],
+						[
+							'Almacenamiento y exportación',
+							'Archivos Markdown (.md) simples en una carpeta; caché SQLite externa desechable',
+							'Formato propietario .one en OneDrive; sin importación/exportación Markdown nativa (PDF, .docx, .onepkg en Windows)',
+						],
+						[
+							'Editores externos y Git',
+							'Edición en vivo completa y diffs limpios en Git; las notas sin cambios quedan idénticas byte por byte',
+							'Sin edición en vivo de carpetas de texto plano; bloqueos de sincronización en OneDrive pueden dejar secciones en solo lectura',
+						],
+						[
+							'Cifrado y sincronización',
+							'E2EE completo de conocimiento cero alojado o servidor autoalojado MIT (SQLite/PostgreSQL)',
+							'Cifrado del lado del servidor de Microsoft (Microsoft gestiona las claves); contraseña opcional solo por sección',
+						],
+						[
+							'Precios en 2026',
+							'Escritorio gratis ilimitado; E2EE alojado $0 Gratis (100 MB), $4/mes anual Standard, $8/mes anual Plus; $0 autoalojado',
+							'App gratuita (5 GB compartidos en OneDrive); M365 Personal $9.99/mes o $99.99/año (Classic $69.99/año al bajar de plan); Family $12.99/mes o $129.99/año; subidas comerciales M365 jul. 2026',
+						],
+						[
+							'Tinta con lápiz y lienzo libre',
+							'Editor Markdown WYSIWYG estructurado; sin lienzo de tinta libre',
+							'Lienzo libre infinito con escritura madura en lápiz óptico/Apple Pencil e impresiones PDF',
+						],
+						[
+							'Tareas, Proyectos y Calendario',
+							'Plugins Wasm integrados: Calendario, Tareas (Hoy, Próximos 7 días, Todas, Mis listas), Proyectos (Tablero, Lista, Archivos)',
+							'Etiquetas de tareas sincronizadas con Outlook / Microsoft To Do; depende de otras apps M365 para calendarios y tableros',
+						],
+						[
+							'Voz y transcripción',
+							'Dictado y Transcripción de reuniones sin conexión a Markdown (sin subir a la nube)',
+							'Dictar y grabación en la nube; requiere servicios de Microsoft en línea para transcribir',
+						],
+						[
+							'Extensibilidad',
+							'Plugins WebAssembly aislados (SDK de Rust o TypeScript) activables por carpeta',
+							'Complementos COM centrados en Windows; componentes Loop en OneNote web retirados en sep. 2026',
+						],
+						[
+							'IA y agentes persistentes',
+							'Chat IA, noura mcp local y Orbs (memoria Markdown, horarios/eventos, Grants, Regla de Dos; BYOK, ChatGPT Plus/Pro, Ollama)',
+							'Copilot y Copilot Notebooks dentro de la nube Microsoft 365 (requiere licencia M365 + Copilot)',
+						],
+						[
+							'Plataformas',
+							'macOS, Windows y Linux nativos (iOS y Android en hoja de ruta)',
+							'Windows (cliente unificado tras fin de UWP en oct. 2025), macOS, iOS, iPadOS, Android, Web; sin app nativa para Linux',
+						],
+					],
+				},
+			},
+			{
+				id: 'when-to-choose-each',
+				heading: 'Qué espacio encaja con tu forma de trabajar',
+				paragraphs: [
+					'Quédate con OneNote si las notas a mano con lápiz óptico, la composición espacial libre, las impresiones PDF anotadas en iPad o Surface, las aplicaciones móviles hoy o el cumplimiento corporativo con Microsoft Purview son imprescindibles en tu día a día.',
+					'Elige Noura si prefieres escritura estructurada en archivos Markdown simples en disco, buscas cifrado de extremo a extremo completo con autoalojamiento MIT opcional, necesitas una app nativa para Linux, macOS y Windows sin bloqueos de OneDrive ni actualizaciones forzadas de Copilot, quieres dictado y transcripción de reuniones sin conexión o necesitas agentes Orbs persistentes trabajando de forma segura sobre tu carpeta.',
+					'Para probar Noura con notas de OneNote, exporta una sección o páginas clave como Word (.docx) o HTML, conviértelas a Markdown (con Pandoc o un exportador abierto de OneNote a Markdown), abre esa carpeta directo en Noura y activa Calendario, Tareas, Proyectos, Transcripción o IA en Ajustes > Plugins.',
+				],
+			},
+		],
+		takeaways: [
+			'OneNote lidera en escritura con lápiz óptico, lienzos libres e integración con Microsoft 365 y Purview, pero encierra las libretas en archivos .one propietarios sobre OneDrive, sin Markdown nativo, sin E2EE completo por defecto y sin app de escritorio para Linux.',
+			'Noura es código abierto MIT en macOS, Windows y Linux con archivos Markdown locales ilimitados, sincronización E2EE de conocimiento cero desde $0 (o autoalojamiento gratuito), transcripción sin conexión y plugins WebAssembly aislados.',
+			'En lugar de Copilot Notebooks atados a un paquete de Microsoft 365 o máquinas virtuales en la nube, los Orbs de Noura ejecutan rutinas programadas y por eventos directo sobre tu carpeta Markdown bajo Grants firmados y comprobaciones de la Regla de Dos.',
+		],
+		relatedLinks: [
+			{
+				label: 'Noura vs. Notion',
+				href: '/es/blog/noura-vs-notion/',
+			},
+			{
+				label: 'Noura vs. Obsidian',
+				href: '/es/blog/noura-vs-obsidian/',
+			},
+			{
+				label: 'Noura vs. Craft',
+				href: '/es/blog/noura-vs-craft/',
+			},
+			{
+				label: 'Mejores alternativas a Notion',
+				href: '/es/blog/best-notion-alternatives/',
+			},
+		],
+		faqs: [
+			{
+				question:
+					'¿Admite OneNote importación o exportación nativa de Markdown?',
+				answer:
+					'No. OneNote guarda las libretas en su formato propietario .one en OneDrive y solo exporta a PDF, Word (.docx) o archivos .onepkg exclusivos de Windows. Llevar páginas de OneNote a Noura requiere exportar a .docx o HTML y convertir a archivos .md antes de abrir la carpeta en Noura.',
+			},
+			{
+				question:
+					'¿Cuenta OneNote con cifrado de extremo a extremo por defecto?',
+				answer:
+					'No. OneNote cifra los datos en tránsito y en los servidores de Microsoft, donde Microsoft gestiona las claves, y solo permite proteger manualmente secciones individuales con contraseña. Noura cifra todos los bytes sincronizados en tu dispositivo antes de subirlos tanto en planes alojados como en su servidor autoalojado MIT.',
+			},
+			{
+				question:
+					'¿Qué pasó con OneNote para Windows 10 y los componentes Loop?',
+				answer:
+					'Microsoft finalizó el soporte de la antigua aplicación OneNote para Windows 10 (UWP) el 14 de octubre de 2025, unificando a los usuarios de Windows en el cliente de escritorio de OneNote. Además, retiró los componentes Loop dentro de OneNote para la web en septiembre de 2026.',
+			},
+			{
+				question:
+					'¿Cómo se comparan los precios de Microsoft 365 en 2026 con Noura?',
+				answer:
+					'OneNote es gratuito con una cuota compartida de 5 GB en OneDrive. Ampliar a 1 TB con Copilot cuesta $9.99/mes o $99.99/año en Microsoft 365 Personal (el plan Classic de $69.99/año sin Copilot requiere bajar de plan manualmente) y $12.99/mes o $129.99/año en Family, con subidas comerciales de M365 desde el 1 de julio de 2026. La app de escritorio MIT de Noura es gratuita e ilimitada sin conexión, la sincronización E2EE alojada cuesta $0 Gratis (100 MB), $4/mes anual Standard u $8/mes anual Plus, y autoalojar cuesta $0.',
+			},
+			{
+				question:
+					'¿Tiene OneNote una aplicación nativa de escritorio para Linux?',
+				answer:
+					'No. En Linux, OneNote solo está disponible desde el navegador o como PWA. Noura ofrece hoy una aplicación de escritorio nativa en Rust para Linux junto con macOS y Windows, y las apps para iOS y Android están previstas en la hoja de ruta.',
+			},
+		],
+	},
 };

@@ -550,4 +550,291 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'best-logseq-alternatives',
+		title: 'Las 7 mejores alternativas a Logseq en 2026',
+		metaTitle: '7 mejores alternativas a Logseq en 2026 | Noura',
+		description:
+			'Compara las 7 mejores alternativas a Logseq tras el salto a SQLite en 2026: Noura, Obsidian, Tana, SiYuan, TriliumNext, Anytype y Roam Research.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '10 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Cuando Logseq lanzó Logseq 2.0 Beta respaldado por SQLite el 13 de julio de 2026 y pasó la versión en Markdown plano (Logseq OG) a modo de mantenimiento, miles de personas empezaron a buscar alternativas. Unas quieren recuperar sus notas en archivos Markdown normales; otras buscan superetiquetas tipadas o servidores autoalojados sin fallos eternos de beta. Estas siete alternativas a Logseq DB cubren los caminos reales que conviene evaluar en 2026.',
+		heroVisual: {
+			src: '/blog/best-logseq-alternatives-es.webp',
+			alt: 'Resumen visual de las 7 mejores alternativas a Logseq en 2026 para archivos Markdown, superetiquetas y autoalojamiento',
+			caption:
+				'Siete alternativas concretas a Logseq 2.0 DB y Logseq OG, agrupadas por formato de archivo, licencia abierta y forma de trabajo.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'why-people-leave-logseq-in-2026',
+				heading:
+					'Por qué tantos buscan alternativas a Logseq DB en 2026',
+				paragraphs: [
+					'Logseq todavía merece reconocimiento por lo que hace bien: esquemas rápidos por bloques, diarios, consultas Datalog, clases tipadas en modo DB y código abierto AGPL-3.0. Si te resulta cómodo escribir en viñetas anidadas y mantener todo dentro de un único grafo SQLite, Logseq 2.0 puede funcionar.',
+					'La mayoría de quienes buscan hoy alternativas a Logseq chocan con los mismos problemas prácticos tras la división del 13 de julio de 2026. Mover el estado principal a SQLite rompió la sincronización de archivos con Syncthing, Git e iCloud, despertando el miedo lógico a corromper un único archivo binario. Markdown Mirror exporta en un solo sentido, sobrescribe ediciones externas y dispara el uso de CPU en grafos grandes. Los plugins antiguos de Markdown dejaron de funcionar durante la reescritura, escribir documentos largos en viñetas sigue siendo incómodo y Logseq carece de transcripción de reuniones sin conexión y de agentes de IA persistentes.',
+					'Estas siete herramientas cubren las opciones reales según lo que te atrajo de Logseq: archivos Markdown simples, superetiquetas estructuradas o autoalojamiento.',
+				],
+				table: {
+					headers: [
+						'Alternativa',
+						'Almacenamiento y licencia',
+						'Mejor encaje',
+					],
+					rows: [
+						[
+							'1. Noura',
+							'Carpeta Markdown simple + caché SQLite desechable; MIT (escritorio y servidor)',
+							'Propiedad real en Markdown con Tareas, Proyectos, Calendario, transcripción sin conexión y Orbs en Rust nativo',
+						],
+						[
+							'2. Obsidian',
+							'Bóveda Markdown simple; código cerrado (escritorio/móvil gratis, sincronización de pago)',
+							'Usuarios de Markdown puro que necesitan iOS/Android hoy y más de 2000 plugins comunitarios',
+						],
+						[
+							'3. Tana',
+							'Base en la nube; código cerrado (plan gratuito, Pro desde ~$15–$20/mes anual)',
+							'Usuarios avanzados que quieren las superetiquetas de Logseq DB y velocidad de esquemas en una app web pulida',
+						],
+						[
+							'4. SiYuan',
+							'Archivos locales JSON (.sy) + índice SQLite; AGPL-3.0 (conectores de sincronización de pago)',
+							'Quienes buscan esquemas por bloques abiertos con bases integradas, anotación de PDF y tarjetas de estudio',
+						],
+						[
+							'5. TriliumNext',
+							'Base SQLite; AGPL-3.0 (100 % gratuito, sin planes de pago)',
+							'Autoalojamiento con árboles jerárquicos profundos, clonación de notas y scripts',
+						],
+						[
+							'6. Anytype',
+							'Almacén local de objetos con E2EE; código visible ASAL (any-sync MIT)',
+							'Usuarios enfocados en privacidad que quieren objetos tipados, apps móviles y sincronización P2P cifrada',
+						],
+						[
+							'7. Roam Research',
+							'Base en la nube; código cerrado ($15/mes o $165/año, sin plan gratuito)',
+							'Puristas veteranos del esquema por bloques fieles al modelo original de diarios de Roam',
+						],
+					],
+				},
+				figure: {
+					src: '/blog/apps/logseq.webp',
+					alt: 'Interfaz de escritorio de Logseq mostrando el diario con esquema de viñetas anidadas y enlaces entre páginas',
+					caption:
+						'Vista de diario de Logseq con accesos laterales a pizarras, tarjetas y grafo, más viñetas anidadas conectadas por dobles corchetes.',
+					width: 983,
+					height: 847,
+				},
+			},
+			{
+				id: 'noura',
+				heading:
+					'1. Noura: archivos Markdown simples, flujos nativos y sincronización MIT',
+				paragraphs: [
+					'Noura es la coincidencia más clara si elegiste Logseq por la promesa de archivos planos y rechazaste el giro a SQLite de julio de 2026. Cada nota, tarea, ficha de proyecto, evento de calendario, transcripción de reunión y chat de IA vive como un archivo Markdown o archivo normal dentro de una carpeta en tu disco. Noura mantiene un índice SQLite local (index.sqlite) para búsquedas y vistas rápidas, pero estrictamente como caché desechable fuera de tu estado real. Borra index.sqlite cuando quieras y Noura reconstruye exactamente el mismo espacio desde el disco. Las ediciones externas en VS Code, Neovim, Git o Syncthing quedan protegidas por comprobaciones de revisión BLAKE3, y las notas sin cambios permanecen idénticas byte por byte.',
+					'Escrita de forma nativa en Rust y egui para macOS, Windows y Linux, Noura arranca más rápido y consume menos memoria que las apps Electron, con una interfaz más serena que un esquema cargado de consultas. Su núcleo en Rust se ocupa de archivos, búsqueda y un editor Markdown visual para documentos completos, mientras seis plugins WebAssembly oficiales se activan por carpeta: Tareas (Hoy, Próximos 7 días, Todas, Mis listas), Proyectos (Tablero, Lista, Archivos), Calendario (mes, semana y día con tareas fechadas), Dictado y Transcripción de reuniones locales en el dispositivo, e IA.',
+					'Tanto el cliente de escritorio como el servidor oficial de sincronización cifrada de extremo a extremo son de código abierto bajo licencia MIT. El uso de escritorio sin conexión es gratuito para siempre y sin cuenta. La sincronización E2EE alojada ofrece Gratis (100 MB, 1 espacio, hasta 4 miembros), Standard a $4/mes anual ($5 mensual, 1 GB, hasta 20 miembros) y Plus a $8/mes anual ($10 mensual, 10 GB, 10 espacios, hasta 20 miembros), o puedes autoalojar el servidor MIT en SQLite o PostgreSQL por $0. Las concesiones hoy: Noura prioriza documentos completos frente a un esquema estricto de bloques con Datalog, y las apps móviles siguen en la hoja de ruta mientras macOS, Windows y Linux ya están disponibles.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Aplicación de escritorio de Noura mostrando una carpeta Markdown simple junto a una nota abierta',
+					caption:
+						'Noura guarda cada nota, tarea, proyecto, elemento de calendario y transcripción como archivos Markdown normales dentro de una carpeta tuya.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'noura-orbs',
+				heading: 'Agentes persistentes integrados en Noura (Orbs)',
+				paragraphs: [
+					'Otra razón por la que Logseq se siente atascado en una etapa anterior es cómo cambió la IA en 2026. Los usuarios dejaron atrás los chats aislados de un solo turno para usar agentes persistentes que corren por horario o disparadores y conservan memoria durante semanas. Herramientas como OpenClaw validaron ese modelo en local, mientras plataformas de máquinas virtuales en la nube como Claude Duet, Grok Bot, Meta Muse y Manus llevaron esos agentes a servidores de terceros. Depender de una máquina virtual ajena trae riesgos concretos: Manus tuvo que borrar meses de datos de usuarios durante su cierre en Meta en 2026.',
+					'Noura integra agentes persistentes directo en tu carpeta en forma de Orbs. Cada Orb corre a partir de instrucciones en Markdown simple y guarda memoria persistente en Markdown junto a tus notas, activándose por horario, bajo demanda o ante eventos como el fin de una transcripción de reunión. Como redactar instrucciones nunca detiene una inyección de prompts, el núcleo en Rust impone Grants acotados y seguimiento de contaminación con la Regla de Dos, pausando llamadas salientes riesgosas cuando se mezclan archivos privados con entradas externas no confiables. Los Orbs funcionan con claves API BYOK, ChatGPT Plus o Pro, u Ollama en local.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Interfaz de chat IA y Orbs de Noura trabajando directamente sobre archivos Markdown locales del espacio de trabajo',
+					caption:
+						'Los Orbs de Noura guardan instrucciones y memoria persistente en Markdown simple dentro de tu carpeta, protegidos por Grants acotados y la Regla de Dos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'obsidian',
+				heading:
+					'2. Obsidian: bóveda Markdown simple con más de 2000 plugins comunitarios',
+				paragraphs: [
+					'Obsidian ha sido desde hace años el vecino más cercano de Logseq OG para quienes exigen archivos Markdown simples en una carpeta local. Abrir tu directorio Markdown de Logseq OG en Obsidian funciona con mínimos ajustes, y ya ofrece apps maduras en macOS, Windows, Linux, iOS y Android. Plugins comunitarios como Outliner, Dataview y Tasks permiten recrear buena parte de un flujo de diarios al estilo Logseq.',
+					'La pega está en el mantenimiento y la licencia. Obsidian es una app Electron de código cerrado sin servidor oficial autoalojable; Obsidian Sync no tiene plan gratuito ($4/mes anual en Standard, $8/mes anual en Plus). Llevar tareas, calendarios, transcripción de reuniones o agentes persistentes exige instalar y cuidar varios plugins comunitarios, a menudo con emojis en línea para fechas y prioridades. Si tener apps de iOS y Android sobre archivos Markdown simples hoy es tu prioridad número uno, Obsidian es difícil de igualar; si prefieres código abierto MIT, sincronización gratuita o autoalojada y flujos nativos de serie, busca otras opciones.',
+				],
+				figure: {
+					src: '/blog/apps/obsidian.webp',
+					alt: 'Interfaz de escritorio de Obsidian en modo oscuro con árbol de archivos, nota Markdown, vista de grafo y menciones enlazadas',
+					caption:
+						'Obsidian en modo oscuro con la barra lateral de archivos y etiquetas, una nota Markdown abierta junto a la vista de grafo y paneles de esquema y enlaces inversos a la derecha.',
+					width: 1920,
+					height: 1018,
+				},
+			},
+			{
+				id: 'tana',
+				heading: '3. Tana: editor estructurado de esquemas y superetiquetas en la nube',
+				paragraphs: [
+					'Si seguías Logseq 2.0 DB por sus clases tipadas, herencia de propiedades y consultas estructuradas en esquemas, Tana es la alternativa más fiel. Cada viñeta en Tana puede llevar superetiquetas (esquemas reutilizables con campos tipados), vistas de búsqueda en vivo y captura de reuniones integrada sin sufrir migraciones de bases en beta.',
+					'Tana hace la apuesta opuesta a las apps Markdown locales. Es código cerrado, vive en la nube y no mantiene una carpeta editable de archivos Markdown en tu disco. Arranca con un plan gratuito limitado, sube a unos $15 a $20/mes con facturación anual en Pro y supera los $30/usuario/mes en equipos Business. Elígelo cuando las superetiquetas y la velocidad de esquema importen más que la propiedad local de archivos.',
+				],
+				figure: {
+					src: '/blog/apps/tana.webp',
+					alt: 'Interfaz de escritorio de Tana mostrando un documento estructurado en esquema con resaltados en línea y un panel derecho de comentarios',
+					caption:
+						'Tana mostrando un documento estructurado con viñetas de campos y resaltados en línea junto a un panel de hilos de discusión del equipo.',
+					width: 1920,
+					height: 1016,
+				},
+			},
+			{
+				id: 'siyuan',
+				heading:
+					'4. SiYuan: base de conocimiento por bloques abierta y autoalojable',
+				paragraphs: [
+					'SiYuan es una herramienta PKM local primero bajo AGPL-3.0 centrada en referencias por bloque, transclusión y atributos estructurados. Para usuarios de Logseq que quieren bases de datos integradas, subrayado de PDF, tarjetas de repetición espaciada y una interfaz web autoalojada en Docker junto con apps de escritorio y móvil, SiYuan abarca muchos hábitos de investigación.',
+					'Revisa el almacenamiento antes de migrar. SiYuan guarda los documentos como archivos JSON con extensión .sy respaldados por SQLite local, así que no puedes editar notas como Markdown simple en VS Code, Neovim o Git. También advierte contra sincronizar su carpeta con Syncthing o Dropbox para evitar corrupción, y desbloquea la sincronización oficial S3/WebDAV o SiYuan Cloud con pagos únicos o planes en la nube.',
+				],
+				figure: {
+					src: '/blog/apps/siyuan.webp',
+					alt: 'Interfaces de escritorio y móvil de SiYuan mostrando documentos en pestañas, esquema, editor de bloques, vista de grafo y enlaces inversos',
+					caption:
+						'SiYuan con documentos en pestañas, árbol y esquema a la izquierda, editor de bloques al centro, grafo y enlaces inversos a la derecha y vista móvil oscura.',
+					width: 1920,
+					height: 1116,
+				},
+			},
+			{
+				id: 'triliumnext',
+				heading:
+					'5. TriliumNext: árbol jerárquico abierto con clonación de notas',
+				paragraphs: [
+					'Cuando el creador original de Trilium Notes archivó el proyecto, la comunidad lo continuó como TriliumNext bajo licencia AGPL-3.0. Maneja bases de conocimiento personales muy grandes organizadas en árboles profundos, con clonación de notas (colocar la misma nota bajo varias ramas padre), scripts propios en JavaScript, fórmulas y diagramas, y un servidor web autoalojado integrado por $0 sin planes de pago.',
+					'Como TriliumNext guarda cada nota dentro de una sola base SQLite, no sirve a quienes dejan Logseq para volver a carpetas Markdown simples. Su interfaz prioriza la utilidad técnica densa sobre la lectura serena, y gira en torno a árboles más que a diarios.',
+				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'Interfaz de escritorio de TriliumNext con el árbol jerárquico de notas, editor de texto enriquecido, tabla de contenidos y vista móvil',
+					caption:
+						'Interfaz de escritorio de TriliumNext con el árbol plegable de notas, editor de texto enriquecido, tabla de contenidos a la derecha y vista web móvil.',
+					width: 1920,
+					height: 1315,
+				},
+			},
+			{
+				id: 'anytype',
+				heading: '6. Anytype: grafo local de objetos cifrado',
+				paragraphs: [
+					'Anytype comparte la ambición de objetos tipados de Logseq DB enfocándose en cifrado local primero y sincronización entre escritorio y móvil. Defines tipos de objeto, relaciones y vistas de colecciones, sincronizas gratis punto a punto en tu red local y cuentas con 100 MB de respaldo cifrado en la nube en el plan Gratis (los planes de pago parten alrededor de $4/mes anual).',
+					'Dos puntos importan para defensores del código abierto y Markdown. Primero, la app de Anytype usa la licencia de código visible ASAL y no una licencia OSI abierta, aunque su protocolo any-sync es MIT. Segundo, las notas viven en un almacén cifrado propio, así que editores externos, Git y scripts locales no pueden tocar tu carpeta directamente.',
+				],
+				figure: {
+					src: '/blog/apps/anytype.webp',
+					alt: 'Interfaz de escritorio de Anytype mostrando un conjunto en galería y una tarjeta de objeto abierta con propiedades tipadas y etiquetas',
+					caption:
+						'Anytype mostrando una vista galería de un conjunto de plantas detrás de una página de objeto estructurada con relaciones tipadas y etiquetas.',
+					width: 1878,
+					height: 1048,
+				},
+			},
+			{
+				id: 'roam-research',
+				heading:
+					'7. Roam Research: el editor de esquemas en red original',
+				paragraphs: [
+					'Roam Research popularizó el esquema de diarios, los enlaces bidireccionales y las referencias de bloques en barra lateral que inspiraron a Logseq desde el inicio. Sus atajos de teclado y la transclusión anidada de bloques siguen resultando ágiles para investigadores y escritores que viven en listas.',
+					'Para la mayoría de quienes evalúan alternativas a Logseq en 2026, el precio y el encierro de Roam resultan difíciles de justificar. Es código cerrado, vive en la nube, no tiene plan gratuito (solo prueba de 31 días) y cuesta $15/mes o $165/año, con un ritmo de desarrollo más lento que los espacios locales recientes. Tiene sentido sobre todo para puristas que quieren exactamente los hábitos de Roam y aceptan la cuota anual.',
+				],
+				figure: {
+					src: '/blog/apps/roam-research.webp',
+					alt: 'Interfaz de Roam Research mostrando una nota diaria junto a páginas enlazadas abiertas en una barra lateral derecha con varios paneles',
+					caption:
+						'Roam Research (con tema claro comunitario) combinando un diario en esquema a la izquierda con páginas de referencia enlazadas abiertas en la barra lateral derecha.',
+					width: 1912,
+					height: 1044,
+				},
+			},
+			{
+				id: 'how-to-choose',
+				heading: 'Cómo elegir la alternativa adecuada a Logseq',
+				paragraphs: [
+					'Parte del motivo concreto por el que Logseq dejó de encajar contigo. La mayoría de las migraciones fallan cuando alguien persigue una matriz larga de funciones y olvida su fricción principal.',
+				],
+				bullets: [
+					'Archivos Markdown simples como fuente de verdad, junto con Tareas, Proyectos, Calendario, transcripción sin conexión, sincronización MIT y Orbs locales en Rust nativo: Noura.',
+					'Archivos Markdown simples con apps maduras de iOS y Android hoy y más de 2000 plugins comunitarios: Obsidian.',
+					'Superetiquetas estructuradas y consultas en vivo de esquemas en la nube: Tana.',
+					'Edición por bloques de código abierto con tarjetas integradas, anotación de PDF y acceso web Docker: SiYuan.',
+					'Wiki jerárquica autoalojada gratuita con clonación de notas y scripts JavaScript: TriliumNext.',
+					'Objetos tipados locales cifrados en escritorio y móvil: Anytype.',
+					'Esquema clásico por bloques en la nube con las convenciones originales de Roam: Roam Research.',
+				],
+			},
+		],
+		takeaways: [
+			'Tras el giro a SQLite de Logseq el 13 de julio de 2026, solo Noura y Obsidian en esta lista conservan archivos Markdown editables simples como almacenamiento principal en disco.',
+			'Noura ofrece código abierto MIT en escritorio Rust y servidor de sincronización, Tareas, Proyectos, Calendario y transcripción sin conexión integrados, además de Orbs locales protegidos por Grants y la Regla de Dos.',
+			'Si las superetiquetas estructuradas te importan más que los archivos Markdown locales, Tana (nube) y Anytype (objetos cifrados locales) son las coincidencias más cercanas.',
+		],
+		relatedLinks: [
+			{
+				label: 'Comparativa a fondo: Noura vs. Logseq',
+				href: '/es/blog/noura-vs-logseq/',
+			},
+			{ label: 'Noura vs. Obsidian', href: '/es/blog/noura-vs-obsidian/' },
+			{
+				label: 'SQLite como caché desechable',
+				href: '/es/blog/sqlite-is-a-disposable-cache-not-our-database/',
+			},
+			{
+				label: 'Ver planes de sincronización alojada',
+				href: '/es/pricing/',
+			},
+		],
+		faqs: [
+			{
+				question:
+					'¿Qué alternativas a Logseq guardan archivos Markdown simples en disco?',
+				answer:
+					'Noura y Obsidian conservan archivos Markdown simples en una carpeta local como almacén principal. Noura usa una caché SQLite local desechable que se reconstruye desde el disco y sale bajo licencia MIT; Obsidian es código cerrado con apps móviles maduras y un gran catálogo de plugins. SiYuan, TriliumNext, Anytype, Tana y Roam no usan archivos Markdown editables directos como almacenamiento principal.',
+			},
+			{
+				question: '¿Sigue siendo seguro usar Logseq OG en 2026?',
+				answer:
+					'Logseq OG todavía recibe parches de seguridad y actualizaciones de Electron en modo de mantenimiento, así que tus grafos Markdown actuales siguen funcionando por ahora. Sin embargo, ya no recibe funciones nuevas y los plugins comunitarios están migrando poco a poco hacia la rama SQLite 2.0 DB.',
+			},
+			{
+				question:
+					'¿Qué alternativa a Logseq DB se parece más a sus superetiquetas y clases?',
+				answer:
+					'Tana es la opción más cercana para superetiquetas en esquemas y consultas estructuradas en vivo si aceptas alojamiento en la nube y suscripción de pago. Anytype es la alternativa local primero más próxima para tipos de objetos y relaciones personalizadas con sincronización cifrada.',
+			},
+			{
+				question:
+					'¿Qué alternativas a Logseq son de código abierto y autoalojables?',
+				answer:
+					'Noura (licencia MIT tanto para la app de escritorio como para el servidor oficial cifrado), SiYuan (AGPL-3.0, con conectores de sincronización de pago o acceso web Docker) y TriliumNext (AGPL-3.0, servidor autoalojado completamente gratuito). Anytype usa la licencia de código visible ASAL con protocolo de sincronización MIT.',
+			},
+			{
+				question:
+					'¿Puedo mover mi carpeta Markdown de Logseq a Noura sin perder datos?',
+				answer:
+					'Sí. Copia tus carpetas pages y journals de Logseq OG (o una exportación Markdown de Logseq DB) a una carpeta de prueba y ábrela en Noura. Noura lee Markdown estándar directamente sin importar las notas a una base de datos y deja los archivos sin cambios idénticos byte por byte.',
+			},
+		],
+	},
 };

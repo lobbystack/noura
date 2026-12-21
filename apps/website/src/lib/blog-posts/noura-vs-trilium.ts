@@ -482,4 +482,245 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'noura-vs-trilium',
+		title:
+			'Noura vs. TriliumNext: archivos Markdown simples, tareas y Orbs fuera de SQLite',
+		metaTitle: 'Noura vs. TriliumNext: Markdown, tareas y Orbs | Noura',
+		description:
+			'Compara Noura y TriliumNext en archivos Markdown frente a SQLite, interfaz nativa en Rust, Tareas, Calendario, sincronización MIT cifrada y agentes Orbs.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '8 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'TriliumNext destaca al construir wikis personales profundos dentro de una base de datos SQLite autoalojada. Noura toma un camino distinto: archivos Markdown simples en una carpeta en disco, interfaz nativa en Rust, Tareas, Proyectos, Calendario, transcripción sin conexión y agentes persistentes llamados Orbs.',
+		heroVisual: {
+			src: '/blog/noura-vs-trilium.webp',
+			alt: 'Comparativa de Noura y TriliumNext mostrando archivos Markdown simples junto a un árbol de notas en SQLite',
+			caption:
+				'Noura guarda notas, tareas, proyectos, calendario y memoria de agentes como archivos Markdown comunes, mientras TriliumNext mantiene todo su árbol de notas en SQLite.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'storage-files-vs-sqlite',
+				heading: 'Archivos Markdown simples frente a una sola base SQLite',
+				paragraphs: [
+					'Cuando su creador original zadam dio un paso al costado, la comunidad tomó el desarrollo en junio de 2025 bajo TriliumNext/Trilium (AGPL-3.0). Hay buenas razones para quedarse en TriliumNext: un árbol infinito de notas con clonación y enfoque de subárbol (hoisting), edición enriquecida con CKEditor 5, atributos promovidos y scripting en JavaScript integrado.',
+					'Esas funciones de grafo dependen de guardar cada nota, cuerpo HTML, relación y adjunto en un solo archivo SQLite llamado document.db. Esa decisión facilita clonar una nota bajo tres carpetas padre dentro de TriliumNext, pero desconecta esas mismas notas del resto de tu computadora. No puedes editar notas en vivo en VS Code o Neovim, seguir cambios línea por línea en Git ni dejar que otra herramienta local lea la carpeta directamente. Exportar crea una foto puntual que debes repetir tras cada cambio.',
+					'En Noura, cada nota, tarea, ficha de proyecto, entrada de calendario, transcripción y conversación de IA vive como un archivo Markdown común dentro de una carpeta en tu disco. Los archivos sin cambios permanecen idénticos byte por byte al abrirse y cerrarse, y los IDs estables de objeto se conservan cuando mueves o renombras un archivo desde Noura o el explorador de archivos. Noura mantiene un índice de búsqueda SQLite local estrictamente fuera del espacio de trabajo como caché desechable: bórralo y Noura reconstruye el mismo estado desde tus archivos.',
+				],
+				diagram: {
+					src: '/blog/diagrams/noura-vs-trilium-storage-es.webp',
+					alt: 'Comparación entre TriliumNext guardando notas HTML y scripts en document.db frente a Noura guardando Markdown simple con una caché externa reconstruible index.sqlite',
+					caption:
+						'TriliumNext gira en torno a document.db y scripts JS propios. Noura guarda Markdown común en tu carpeta y mantiene index.sqlite fuera como caché desechable.',
+					width: 1840,
+					height: 820,
+				},
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Espacio de trabajo de escritorio de Noura mostrando carpetas Markdown simples junto a una nota abierta en el editor nativo en Rust',
+					caption:
+						'Cada elemento en Noura corresponde a un archivo común en disco que puedes respaldar, versionar en Git o abrir en otro editor en cualquier momento.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'interface-and-runtime',
+				heading: 'Una app nativa tranquila en Rust frente a un árbol denso en Electron',
+				paragraphs: [
+					'TriliumNext corre sobre Electron y tecnologías web. Su interfaz prioriza controles densos para usuarios avanzados: árboles multinivel a la izquierda, barras de atributos, pestañas y paneles de scripts. Si disfrutas ajustando temas CSS y escribiendo scripts de backend, esa densidad rinde frutos. Para escribir y planificar cada día, la pantalla suele sentirse cargada.',
+					'Noura está escrito de forma nativa en Rust con egui (mediante eframe) para macOS, Windows y Linux. Arranca rápido, mantiene bajo el consumo de memoria frente a un entorno de escritorio basado en Chromium y abre sobre una superficie de escritura limpia con buen espacio. Cada función fuera del árbol de archivos y el editor Markdown es un plugin WebAssembly que puedes activar o desactivar por carpeta en Ajustes > Plugins, así una carpeta de escritura nunca carga barras de tareas ni paneles de agentes que no necesita.',
+				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'Interfaz de escritorio de TriliumNext con el árbol jerárquico de notas, editor de texto enriquecido, tabla de contenidos y vista móvil',
+					caption:
+						'Interfaz de escritorio de TriliumNext con árbol de notas plegable, editor de texto enriquecido, tabla de contenidos a la derecha y vista web móvil.',
+					width: 1920,
+					height: 1315,
+				},
+			},
+			{
+				id: 'tasks-calendar-and-transcription',
+				heading:
+					'Tareas, Proyectos, Calendario y transcripción de reuniones sin conexión integrados',
+				paragraphs: [
+					'TriliumNext incluye un árbol #calendarRoot práctico para notas diarias, útil para registros del día. Más allá de eso, no cuenta con gestor oficial de tareas, tablero de proyectos ni transcripción de audio. Convertirlo en un gestor de pendientes exige armar plantillas, atributos promovidos y widgets propios en JavaScript.',
+					'Noura incluye plugins WebAssembly para el trabajo diario junto a tus notas, todos guardando archivos Markdown simples en tu carpeta:',
+				],
+				bullets: [
+					'Tareas ofrece las vistas Hoy, Próximos 7 días, Todas y Mis listas con fechas límite, prioridades y enlaces directos a notas relacionadas.',
+					'Proyectos organiza el trabajo de varios pasos en vistas Tablero, Lista y Archivos respaldadas por tu carpeta del espacio.',
+					'Calendario muestra agendas mensuales, semanales y diarias junto a tus tareas con fecha, sin escribir consultas a medida.',
+					'Dictado y Transcripción de reuniones capturan micrófono o audio del sistema y transcriben sin conexión en tu computadora, escribiendo notas Markdown limpias sin subir nada a la nube.',
+				],
+				figure: {
+					src: '/screens/calendar.webp',
+					alt: 'Plugin nativo Calendario de Noura mostrando vistas mensual y de agenda junto a las tareas con fecha del espacio',
+					caption:
+						'Calendario de Noura toma tareas con fecha y entradas de agenda directamente de tu carpeta Markdown mediante un plugin WebAssembly integrado.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'orbs-vs-basic-chat',
+				heading: 'Agentes persistentes del espacio (Orbs) frente a un chat básico con LLM',
+				paragraphs: [
+					'La IA dentro de las apps de notas solía limitarse a una barra lateral que resumía la página abierta. TriliumNext sigue en esa línea: puedes conectar extensiones básicas de chat con proveedores LLM, mientras cualquier flujo recurrente, memoria o control de permisos queda en manos de scripts manuales.',
+					'El trabajo con agentes se ha movido hacia agentes persistentes que actúan según horarios y eventos. Hoy mucha gente se divide entre dos extremos incómodos: mantener un demonio local casero como OpenClaw en su equipo, o entregar archivos y credenciales a máquinas virtuales en la nube como Claude Duet, Grok Bot, Meta Muse y Manus. En 2026, Manus tuvo que borrar meses de datos de usuarios durante el cierre de su adquisición por Meta, mostrando qué pasa cuando la memoria y los archivos del agente viven en la máquina virtual de un proveedor.',
+					'Noura integra agentes persistentes directamente en tu espacio local a través de Orbs. Un Orb se define como un archivo Markdown simple con instrucciones, conserva su memoria persistente en Markdown dentro de tu carpeta y corre bajo demanda, por horario o cuando ocurre un evento en el espacio (como terminar la transcripción de una reunión).',
+					'La seguridad vive en el entorno Rust en lugar de confiar en que el modelo rechace prompts maliciosos. Cada Orb corre bajo permisos firmados por dispositivo (Grants) que limitan qué carpetas, herramientas y hosts de red puede tocar. Cuando una ejecución lee entrada no confiable de la web, una edición compartida o la respuesta de una herramienta, Noura aplica la Regla de dos y se pausa antes de que llamadas salientes puedan sacar texto del espacio de trabajo. Los Orbs funcionan con tus propias claves de API (BYOK), inicio de sesión de ChatGPT Plus/Pro o modelos locales de Ollama.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Interfaz de chat de IA y Orbs de Noura trabajando directamente sobre archivos Markdown locales con permisos acotados',
+					caption:
+						'Los Orbs leen y actualizan tu espacio Markdown por horario o disparadores, guardando memoria persistente en archivos simples bajo permisos firmados y controles de la Regla de dos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'sync-licensing-and-mobile',
+				heading: 'Sincronización autoalojada, licencia y soporte móvil',
+				paragraphs: [
+					'TriliumNext merece crédito por su servidor Docker autoalojado gratuito y su interfaz web completa bajo AGPL-3.0. Apuntas un navegador a tu servidor y editas todo tu árbol de notas desde cualquier equipo. La principal fricción operativa es el bloqueo estricto de versiones entre cliente y servidor: cuando actualizas el servidor, los clientes de escritorio deben igualar exactamente la versión para volver a sincronizar. Además, las notas en el servidor siguen siendo legibles para el host salvo que las marques una por una como notas protegidas.',
+					'En teléfonos, TriliumNext ofrece una interfaz web móvil adaptable contra tu servidor autoalojado y una app oficial de Android con Capacitor y base local sin conexión. La app de Android solo sincroniza mientras está abierta (sin sincronización en segundo plano) y todavía no hay app oficial para iOS.',
+					'Noura publica tanto su app de escritorio como su servidor oficial de sincronización bajo licencia MIT. Puedes trabajar sin conexión indefinidamente sin cuenta, autoalojar el servidor cifrado de extremo a extremo en SQLite o PostgreSQL por $0, o elegir sincronización cifrada alojada: Gratuito (100 MB, 1 espacio, hasta 4 miembros), Standard ($4/mes anual o $5 mensual, 1 GB) o Plus ($8/mes anual o $10 mensual, 10 GB). Como todos los bytes sincronizados se cifran antes de salir de tu dispositivo, el servidor nunca ve notas en texto plano. Hoy Noura está disponible de forma nativa en macOS, Windows y Linux; las apps de iOS y Android siguen en la hoja de ruta.',
+				],
+			},
+			{
+				id: 'comparison-table',
+				heading: 'Comparativa cara a cara: Noura vs. TriliumNext',
+				paragraphs: [
+					'Ambas herramientas son de código abierto, funcionan sin conexión y se pueden autoalojar gratis. Se diferencian en la propiedad de los archivos, las herramientas diarias incluidas, la automatización con agentes y el acceso desde navegador.',
+				],
+				table: {
+					headers: ['Capacidad', 'Noura', 'TriliumNext'],
+					rows: [
+						[
+							'Licencia',
+							'MIT (app de escritorio y servidor de sincronización)',
+							'AGPL-3.0 (continuación comunitaria desde junio de 2025)',
+						],
+						[
+							'Formato de almacenamiento',
+							'Archivos Markdown simples en una carpeta; caché SQLite externa desechable',
+							'Una sola base de datos SQLite (document.db) con notas HTML y adjuntos',
+						],
+						[
+							'Editores externos y Git',
+							'Compatibilidad directa en vivo; archivos sin cambios idénticos byte por byte',
+							'Sin edición directa en carpeta; requiere instantáneas exportadas',
+						],
+						[
+							'Interfaz de escritorio y motor',
+							'Rust nativo + egui; diseño tranquilo y bajo consumo de memoria',
+							'Electron / entorno web; árbol denso y paneles de atributos para usuarios avanzados',
+						],
+						[
+							'Estructura de notas',
+							'Carpetas estándar con IDs estables que sobreviven a movimientos y renombrados',
+							'Árbol infinito con clonación de notas, hoisting y atributos promovidos',
+						],
+						[
+							'Tareas y Proyectos',
+							'Tareas integradas (Hoy, Próximos 7 días, Todas, Mis listas) y Proyectos (Tablero, Lista, Archivos)',
+							'Sin gestor de tareas nativo; requiere plantillas, atributos y scripts JS',
+						],
+						[
+							'Calendario y notas diarias',
+							'Calendario integrado (mes, semana, día) vinculado a tareas con fecha',
+							'Jerarquía integrada de notas diarias #calendarRoot',
+						],
+						[
+							'Voz y transcripción',
+							'Plugins integrados de Dictado y Transcripción de reuniones sin conexión',
+							'Ninguno integrado',
+						],
+						[
+							'IA y agentes persistentes',
+							'Chat de IA y Orbs integrados (memoria Markdown, disparadores, Grants, Regla de dos; BYOK, ChatGPT Plus/Pro u Ollama)',
+							'Extensiones básicas de chat con proveedores LLM; sin entorno integrado de agentes persistentes',
+						],
+						[
+							'Sincronización y cifrado',
+							'Servidor E2EE autoalojado MIT (SQLite/PostgreSQL) o alojado desde $0 Gratuito (100 MB), $4/mes anual Standard, $8/mes anual Plus',
+							'Servidor Docker gratuito + interfaz web; cliente y servidor con versión bloqueada; cifrado protegido nota por nota',
+						],
+						[
+							'Plataformas',
+							'macOS, Windows, Linux (móvil en la hoja de ruta)',
+							'macOS, Windows, Linux, web autoalojada, Android Capacitor (sin sincronización en segundo plano), sin app oficial de iOS',
+						],
+					],
+				},
+			},
+			{
+				id: 'when-to-choose-each',
+				heading: 'Cuál encaja con tu forma de trabajar',
+				paragraphs: [
+					'Quédate en TriliumNext si dependes de la clonación de notas dentro de un grafo profundo, necesitas abrir una interfaz web autoalojada desde equipos corporativos restringidos, disfrutas escribiendo widgets en JavaScript sobre un árbol SQLite o buscas hoy mismo un visor en Android conectado a tu servidor Docker.',
+					'Elige Noura si quieres archivos Markdown simples en disco compatibles con Git y otros editores, una app nativa en Rust más tranquila, Tareas, Proyectos, Calendario y transcripción local sin conexión listos sin escribir scripts, sincronización E2EE bajo licencia MIT y agentes Orbs persistentes con memoria local y controles estrictos de salida.',
+					'Para probar Noura junto a tu sistema actual, exporta una rama de TriliumNext como Markdown, abre esa carpeta en Noura para macOS, Windows o Linux y activa solo los plugins que necesites en Ajustes > Plugins.',
+				],
+			},
+		],
+		takeaways: [
+			'TriliumNext guarda notas HTML dentro de una base SQLite (document.db); Noura conserva archivos Markdown simples en una carpeta normal y trata a SQLite estrictamente como una caché reconstruible.',
+			'Noura incluye Tareas, Proyectos, Calendario y Transcripción de reuniones sin conexión en Rust nativo desde el inicio, sin plantillas a medida ni scripts JavaScript.',
+			'Noura integra Orbs directamente sobre tu carpeta Markdown con memoria persistente, disparadores, permisos firmados y controles de la Regla de dos, en lugar de chats básicos o máquinas virtuales en la nube.',
+		],
+		relatedLinks: [
+			{
+				label: 'SQLite como caché desechable',
+				href: '/es/blog/sqlite-is-a-disposable-cache-not-our-database/',
+			},
+			{
+				label: 'Autoalojar sincronización Markdown cifrada',
+				href: '/es/blog/self-host-end-to-end-encrypted-markdown-sync/',
+			},
+			{
+				label: 'Noura vs. Joplin',
+				href: '/es/blog/noura-vs-joplin/',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Puedo migrar mis notas de TriliumNext a Noura?',
+				answer:
+					'Sí. En TriliumNext, exporta tu nota raíz o la rama elegida como Markdown (ZIP), descomprime la carpeta en tu disco y ábrela directamente en Noura. El texto estándar y la jerarquía de subcarpetas pasan de forma limpia; los scripts JavaScript, clones de notas y atributos promovidos propios de Trilium deberán adaptarse a carpetas, Tareas u Orbs en Noura.',
+			},
+			{
+				question:
+					'¿Por qué Noura usa archivos Markdown simples en lugar de una sola base SQLite como TriliumNext?',
+				answer:
+					'Guardar los datos canónicos en archivos Markdown comunes garantiza que tus notas sigan siendo legibles en cualquier editor de texto, generen diffs limpios en Git y funcionen directo con scripts locales o herramientas externas de IA. Noura igual usa SQLite internamente para búsqueda rápida de texto completo, pero estrictamente como caché desechable fuera de tu carpeta.',
+			},
+			{
+				question:
+					'¿Cómo se compara la sincronización de Noura con el autoalojamiento Docker de TriliumNext?',
+				answer:
+					'TriliumNext ofrece un servidor Docker gratuito con interfaz web completa, pero exige versiones idénticas entre cliente y servidor y deja sin cifrar en el servidor las notas no marcadas como protegidas. Noura ofrece un servidor autoalojado bajo licencia MIT (SQLite o PostgreSQL) y planes alojados opcionales desde $0 (100 MB), todo cifrado de extremo a extremo antes de que los bytes salgan de tu dispositivo.',
+			},
+			{
+				question:
+					'¿En qué se diferencian los Orbs de Noura del chat LLM en TriliumNext o de agentes en la nube como Manus?',
+				answer:
+					'Las barras de chat básicas solo responden cuando les escribes, mientras que los agentes en VM en la nube guardan tus archivos e historial en servidores del proveedor (Manus tuvo que borrar meses de datos durante el cierre de su adquisición por Meta en 2026). Los Orbs de Noura corren por horarios y disparadores directo sobre tu carpeta Markdown local, guardando su memoria en archivos simples bajo permisos firmados y controles salientes de la Regla de dos.',
+			},
+			{
+				question: '¿Cómo se comparan Noura y TriliumNext en dispositivos móviles?',
+				answer:
+					'TriliumNext ofrece una interfaz web móvil autoalojada y una app Android con Capacitor (sin sincronización en segundo plano), sin app oficial de iOS. Noura ofrece actualmente compilaciones nativas de escritorio para macOS, Windows y Linux, con aplicaciones para iOS y Android previstas en la hoja de ruta.',
+			},
+		],
+	},
 };

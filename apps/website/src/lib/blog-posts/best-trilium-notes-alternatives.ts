@@ -591,4 +591,313 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'best-trilium-notes-alternatives',
+		title: 'Las 7 mejores alternativas a Trilium Notes en 2026',
+		metaTitle: '7 mejores alternativas a Trilium Notes en 2026 | Noura',
+		description:
+			'Compara las 7 mejores alternativas a Trilium Notes y TriliumNext en 2026 para autoalojamiento con archivos Markdown, interfaz limpia, tareas nativas y agentes IA.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '10 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'TriliumNext revivió Trilium Notes bajo mantenimiento activo AGPL-3.0 en junio de 2025, conservando su árbol infinito de notas, la clonación, el enfoque de ramas, CKEditor 5, las notas diarias #calendarRoot y su interfaz web autoalojada gratuita. Incluso con esas mejoras, muchos usuarios que autoalojan buscan alternativas a Trilium Notes en 2026 porque todo sigue encerrado en el SQLite document.db, las versiones de cliente y servidor van atadas al milímetro y las tareas diarias siguen exigiendo plantillas y scripts propios. Aquí tienes siete alternativas sólidas y sus concesiones.',
+		heroVisual: {
+			src: '/blog/best-trilium-notes-alternatives-es.webp',
+			alt: 'Tarjeta comparativa de las 7 mejores alternativas a Trilium Notes en 2026 con Noura, Obsidian, SiYuan, Joplin, Logseq, Anytype y BookStack',
+			caption:
+				'Siete alternativas abiertas o locales a Trilium Notes comparadas en almacenamiento de archivos, autoalojamiento, tareas y portabilidad a largo plazo.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'why-people-leave-trilium',
+				heading:
+					'Por qué muchos usuarios de autoalojamiento buscan salir de TriliumNext en 2026',
+				paragraphs: [
+					'TriliumNext/Trilium sigue siendo una de las mejores herramientas abiertas para el pensamiento jerárquico profundo. Pocas aplicaciones permiten clonar la misma nota en tres ramas de un árbol infinito, aislar una subrama para enfocarte en ella, redactar páginas enriquecidas en CKEditor 5, organizar registros diarios bajo #calendarRoot y abrir toda la base desde cualquier navegador mediante un contenedor Docker gratuito.',
+					'La gente sale de Trilium por motivos de arquitectura que las actualizaciones no corrigen fácilmente. Primero, cada nota, relación y archivo adjunto vive dentro de un único archivo SQLite llamado document.db. No puedes explorar archivos Markdown planos en tu sistema de archivos, hacer diffs en Git, editar una nota en Neovim ni apuntar herramientas externas a una carpeta legible sin exportar antes.',
+					'La sincronización y el flujo diario suman más roce. La sincronización entre escritorio y móvil exige que cliente y servidor autoalojado coincidan exactamente en versión, así que actualizar un lado detiene la sincronización hasta actualizar el otro. TriliumNext carece de gestor oficial de tareas o tableros de proyectos salvo que armes plantillas y scripts en JavaScript, y varias refactorizaciones rápidas han roto scripts comunitarios antiguos. La interfaz de escritorio sigue siendo utilitaria, la app Android en Capacitor no sincroniza en segundo plano y todavía no existe app oficial para iOS.',
+				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'Interfaz de escritorio de TriliumNext con el árbol jerárquico de notas, editor de texto enriquecido, tabla de contenidos y vista móvil',
+					caption:
+						'Interfaz de escritorio de TriliumNext con árbol plegable de notas, editor de texto enriquecido, tabla de contenidos a la derecha y diseño web móvil.',
+					width: 1920,
+					height: 1315,
+				},
+			},
+			{
+				id: 'quick-comparison',
+				heading: 'Cómo se comparan las 7 alternativas a Trilium Notes',
+				paragraphs: [
+					'Quienes usan Trilium suelen valorar al menos uno de estos tres pilares: autoalojamiento abierto, estructura profunda o control de sus datos sin conexión. Estas siete herramientas equilibran esas prioridades de maneras distintas.',
+				],
+				table: {
+					headers: [
+						'Herramienta',
+						'Almacenamiento y autoalojamiento',
+						'Ideal para',
+					],
+					rows: [
+						[
+							'Noura',
+							'Carpeta .md simple (caché SQLite desechable); sincronización E2EE autoalojada MIT (SQLite o PostgreSQL)',
+							'Espacio nativo en Rust limpio con Tareas, Proyectos, Calendario, Transcripción y Orbs',
+						],
+						[
+							'Obsidian',
+							'Bóveda .md simple; sin servidor oficial autoalojado (Git/Syncthing u Obsidian Sync de pago)',
+							'Bases personales profundas que necesitan enlaces inversos, apps móviles y más de 2000 plugins',
+						],
+						[
+							'SiYuan',
+							'Archivos locales JSON .sy; interfaz web Docker AGPL-3.0 + licencia PRO de pago para sincronización S3/WebDAV',
+							'Autoalojamiento que busca una interfaz web tipo Trilium con transclusión por bloques',
+						],
+						[
+							'Joplin',
+							'SQLite local + archivos UUID; E2EE gratis en WebDAV, Nextcloud, S3 o Joplin Server',
+							'Libretas abiertas con E2EE en escritorio, iOS y Android con destinos flexibles',
+						],
+						[
+							'Logseq',
+							'Logseq OG (.md, mantenimiento) o Logseq DB (SQLite + Markdown Mirror); sin interfaz web',
+							'Esquemas en viñetas diarias con propiedades tipadas y superetiquetas similares a los atributos de Trilium',
+						],
+						[
+							'Anytype',
+							'Base local cifrada de objetos; P2P gratis en red local o pila Docker any-sync autoalojada',
+							'Grafos de objetos tipados y relaciones con apps móviles y E2EE local primero',
+						],
+						[
+							'BookStack',
+							'Base MySQL en servidor; app web Docker/PHP bajo MIT con autenticación integrada',
+							'Documentación jerárquica autoalojada accesible desde cualquier navegador de escritorio o móvil',
+						],
+					],
+				},
+			},
+			{
+				id: 'noura',
+				heading:
+					'1. Noura: carpetas Markdown simples, autoalojamiento E2EE MIT y Orbs integrados',
+				paragraphs: [
+					'Noura da la vuelta al modelo de base de datos de Trilium. Cada nota, tarea, ficha de proyecto, evento de calendario, transcripción de reunión y chat de IA vive como un archivo Markdown normal dentro de una carpeta corriente en tu disco. Noura mantiene un index.sqlite local estrictamente como caché de búsqueda desechable: bórralo en cualquier momento y Noura reconstruye exactamente el mismo espacio desde tus archivos.',
+					'La aplicación de escritorio está escrita de forma nativa en Rust con egui para macOS, Windows y Linux bajo licencia MIT. Arranca más rápido y resulta más limpia que las apps Electron. Para autoalojar, obtienes un servidor oficial de sincronización E2EE bajo licencia MIT en un único binario Rust que corre sobre SQLite en un VPS de $5 o escala a PostgreSQL y almacenamiento compatible con S3, sin que el servidor tenga jamás las claves de descifrado. También hay sincronización E2EE alojada con un plan Gratis (100 MB, 1 espacio, hasta 4 miembros), Standard ($4/mes anual o $5 mensual por 1 GB) y Plus ($8/mes anual o $10 mensual por 10 GB).',
+					'En vez de armar plantillas #calendarRoot y scripts JavaScript para organizar el día, Noura trae plugins WebAssembly oficiales activables por carpeta: Tareas (Hoy, Próximos 7 días, Todas y Mis listas), Proyectos (Tablero, Lista y Archivos), Calendario (mes, semana y día vinculados a tareas fechadas) y Dictado y Transcripción de reuniones locales sin conexión. Como los plugins corren dentro de Wasmtime sobre un SDK público en Rust y TypeScript, tus flujos personalizados quedan aislados y no se rompen con cada actualización.',
+					'Noura también responde al cambio de 2026 desde ventanas simples de chat IA hacia agentes persistentes. Mientras herramientas como OpenClaw corren en local y agentes en máquinas virtuales en la nube como Claude Duet, Grok Bot, Meta Muse y Manus guardan el estado en servidores ajenos (donde Manus tuvo que borrar meses de datos durante su cierre en Meta en 2026), Noura integra agentes persistentes llamados Orbs directamente en tu carpeta Markdown. Los Orbs usan instrucciones y memoria persistente en Markdown, corren por horario o disparadores, aplican Grants acotados y la Regla de Dos contra inyecciones de prompts, y trabajan con claves API BYOK, ChatGPT Plus/Pro o modelos locales Ollama.',
+				],
+				bullets: [
+					'Ventajas: carpeta .md simple con caché SQLite desechable, interfaz nativa limpia en Rust, cliente y servidor E2EE autoalojado MIT, Tareas, Proyectos, Calendario, Transcripción sin conexión y Orbs integrados.',
+					'Inconvenientes: solo escritorio hoy en macOS, Windows y Linux (sin interfaz web oficial ni apps móviles todavía), las carpetas estándar no replican la clonación multipadre de Trilium y catálogo de plugins más joven.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Aplicación de escritorio de Noura mostrando un árbol limpio de carpetas con archivos Markdown simples junto a una nota abierta',
+					caption:
+						'A diferencia de document.db, Noura guarda cada nota, tarea, proyecto y transcripción como un archivo Markdown normal dentro de una carpeta que puedes abrir, respaldar o versionar en Git.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'obsidian',
+				heading:
+					'2. Obsidian: bóveda Markdown simple con plugins profundos y enlaces inversos',
+				paragraphs: [
+					'Obsidian ofrece a antiguos usuarios de Trilium propiedad directa en archivos Markdown de texto plano junto con un ecosistema enorme de plugins y apps maduras para iOS y Android. Propiedades, enlaces inversos, Canvas y Dataview cubren gran parte de la potencia relacional que la gente aprovecha en los atributos de Trilium.',
+					'Para quienes eligieron Trilium porque es código abierto y gratis para correr en servidor propio, Obsidian introduce fricción. Tanto el cliente de escritorio como Obsidian Sync son de código cerrado, no hay servidor oficial autoalojado (dependes de Git, Syncthing o plugins comunitarios como LiveSync) y las vistas de tareas o calendario exigen plugins de terceros.',
+				],
+				bullets: [
+					'Ventajas: archivos .md legibles, apps maduras en iOS y Android, más de 2000 plugins comunitarios, buenos enlaces inversos y opciones locales flexibles de sincronización.',
+					'Inconvenientes: app Electron y servicio Sync de código cerrado, sin servidor oficial autoalojado, sin interfaz web integrada y tareas/calendario montados a mano con plugins.',
+				],
+				figure: {
+					src: '/blog/apps/obsidian.webp',
+					alt: 'Interfaz de escritorio de Obsidian en modo oscuro con árbol de archivos, nota Markdown, vista de grafo y menciones enlazadas',
+					caption:
+						'Obsidian en modo oscuro con barra lateral de archivos y etiquetas, nota Markdown abierta junto a la vista de grafo y paneles de esquema y enlaces inversos a la derecha.',
+					width: 1920,
+					height: 1018,
+				},
+			},
+			{
+				id: 'siyuan',
+				heading:
+					'3. SiYuan: PKM por bloques AGPL-3.0 con interfaz web autoalojada en Docker',
+				paragraphs: [
+					'Si la interfaz web autoalojada y las referencias internas profundas de Trilium son tus requisitos principales, SiYuan es la alternativa estructural más cercana. Bajo AGPL-3.0, SiYuan corre en un contenedor Docker oficial que sirve un espacio completo en el navegador, junto con apps nativas de escritorio y móvil. Cada párrafo, encabezado y elemento de lista recibe un identificador estable de bloque para transclusión, enlaces inversos, consultas SQL incrustadas, tarjetas de repaso y anotación de PDF.',
+					'SiYuan guarda los documentos como archivos estructurados de bloques JSON .sy en vez de Markdown simple (aunque exporta Markdown estándar limpio), y activar la sincronización nativa multidispositivo vía S3 o WebDAV requiere un pago único PRO de unos $64 a $96.',
+				],
+				bullets: [
+					'Ventajas: código abierto AGPL-3.0, interfaz web autoalojada en Docker, transclusión por bloques y consultas SQL, apps de escritorio y móvil, y uso local sin conexión gratis.',
+					'Inconvenientes: guarda notas en archivos JSON .sy en vez de .md planos, la sincronización nativa S3/WebDAV exige licencia PRO de pago y la interfaz puede sentirse recargada.',
+				],
+				figure: {
+					src: '/blog/apps/siyuan.webp',
+					alt: 'Interfaces de escritorio y móvil de SiYuan mostrando documentos en pestañas, esquema, editor de bloques, grafo y enlaces inversos',
+					caption:
+						'SiYuan con documentos en pestañas, árbol y esquema a la izquierda, editor de bloques al centro, grafo y enlaces inversos a la derecha y vista móvil oscura.',
+					width: 1920,
+					height: 1116,
+				},
+			},
+			{
+				id: 'joplin',
+				heading:
+					'4. Joplin: libretas abiertas con E2EE y destinos flexibles de sincronización',
+				paragraphs: [
+					'Joplin cambia el árbol infinito con clonación y el motor de scripts de Trilium por libretas más sencillas y sincronización E2EE multiplataforma confiable. Puedes conectarlo a Nextcloud, WebDAV, S3, Dropbox, OneDrive o un Joplin Server autoalojado, y sincronizar entre escritorio, iOS y Android sin que cada actualización menor rompa el acoplamiento cliente-servidor.',
+					'Aun así, Joplin comparte varios puntos débiles clásicos de Trilium: las notas viven en SQLite local con archivos de sincronización con nombres UUID en lugar de carpetas Markdown legibles, la interfaz Electron se ve anticuada y las tareas siguen siendo notas simples con casilla.',
+				],
+				bullets: [
+					'Ventajas: código abierto, E2EE gratuito del lado del cliente sobre WebDAV, Nextcloud, S3 o Dropbox, apps maduras de iOS y Android y recortador web confiable.',
+					'Inconvenientes: almacenamiento SQLite local con archivos UUID opacos, sin clonación ni enfoque infinito de notas, interfaz Electron anticuada y vistas limitadas de tareas o proyectos.',
+				],
+				figure: {
+					src: '/blog/apps/joplin.webp',
+					alt: 'Interfaces de escritorio y móvil de Joplin mostrando libretas, etiquetas, lista de notas, lista de verificación, tabla e imágenes',
+					caption:
+						'Joplin en escritorio y móvil con libretas y etiquetas a la izquierda, lista de notas buscable y una nota con listas, tabla e imágenes adjuntas.',
+					width: 1920,
+					height: 1170,
+				},
+			},
+			{
+				id: 'logseq',
+				heading: '5. Logseq: editor de esquemas abierto con propiedades tipadas',
+				paragraphs: [
+					'Quienes dependían mucho de #calendarRoot Day Notes y atributos promovidos en Trilium suelen conectar bien con el flujo de diarios y bloques de Logseq. En Logseq DB (la rama sobre SQLite surgida de la división de julio de 2026), las superetiquetas y propiedades tipadas permiten consultas estructuradas sin escribir plantillas en JavaScript.',
+					'Antes de cambiar, sopesa bien la división de julio de 2026. Logseq OG mantiene carpetas directas de Markdown en disco, pero quedó en modo de mantenimiento sin funciones nuevas. Logseq DB vuelve a una base de datos SQLite con un Markdown Mirror unidireccional opcional, y Logseq no ofrece interfaz web autoalojada como TriliumNext.',
+				],
+				bullets: [
+					'Ventajas: código abierto AGPL, diario rápido y esquema por bloques, enlaces bidireccionales y superetiquetas/propiedades tipadas en Logseq DB.',
+					'Inconvenientes: Logseq OG (Markdown plano) está en mantenimiento mientras Logseq DB usa SQLite; sin interfaz web autoalojada y formato poco natural para prosa extensa.',
+				],
+				figure: {
+					src: '/blog/apps/logseq.webp',
+					alt: 'Interfaz de escritorio de Logseq mostrando el diario con esquema de viñetas anidadas y enlaces entre páginas',
+					caption:
+						'Vista de diario de Logseq con accesos laterales a pizarras, tarjetas y grafo, más viñetas anidadas conectadas por dobles corchetes.',
+					width: 983,
+					height: 847,
+				},
+			},
+			{
+				id: 'anytype',
+				heading:
+					'6. Anytype: grafo local de objetos con E2EE y sincronización autoalojable',
+				paragraphs: [
+					'Anytype atrae a quienes construían en Trilium atributos personalizados, relaciones y plantillas para modelar libros, personas, proyectos y notas de investigación. Todo es un objeto tipado con vistas personalizables, guardado localmente con cifrado de extremo a extremo del lado del cliente. Los dispositivos sincronizan gratis punto a punto en red local, con apps de escritorio, iOS y Android más 100 MB de respaldo remoto cifrado.',
+					'Para autoalojar existe la pila oficial any-sync en Docker Compose en lugar de los servidores de Anytype, aunque resulta mucho más pesada que el contenedor único de Trilium porque coordina MongoDB, Redis, almacenamiento S3 y varios nodos de sincronización (existen paquetes comunitarios en un solo contenedor que simplifican un poco el despliegue). Igual que Trilium, Anytype no expone una carpeta Markdown simple en disco, y sus clientes de escritorio y móvil usan licencia de código visible y no código abierto OSI.',
+				],
+				bullets: [
+					'Ventajas: objetos tipados y relaciones potentes, E2EE local primero, sincronización P2P gratis en red local, apps de escritorio e iOS/Android y backend any-sync autoalojable.',
+					'Inconvenientes: almacén local binario/SQLite en vez de archivos .md simples, cliente bajo licencia de código visible y pila oficial autoalojada pesada con varios contenedores.',
+				],
+				figure: {
+					src: '/blog/apps/anytype.webp',
+					alt: 'Interfaz de escritorio de Anytype mostrando un conjunto en vista galería y una tarjeta de objeto abierta con propiedades tipadas y etiquetas',
+					caption:
+						'Anytype mostrando una vista galería de un conjunto de plantas detrás de una página de objeto estructurada con relaciones tipadas y etiquetas.',
+					width: 1878,
+					height: 1048,
+				},
+			},
+			{
+				id: 'bookstack',
+				heading:
+					'7. BookStack: wiki jerárquica autoalojada bajo MIT para el navegador',
+				paragraphs: [
+					'Si usabas TriliumNext principalmente como wiki personal autoalojada o manual de equipo desde el navegador, BookStack es el reemplazo abierto más limpio. Bajo licencia MIT, organiza el contenido en una jerarquía fija de cuatro niveles (Estantes, Libros, Capítulos y Páginas) que mantiene ordenadas las bases grandes sin requerir plugins ni scripts.',
+					'Desplegar BookStack en un VPS pequeño toma una configuración sencilla de Docker Compose con PHP y MySQL, autenticación integrada (sin servidor OIDC externo obligatorio) y opción entre editor WYSIWYG o Markdown. Eso sí, BookStack es estrictamente una aplicación web en servidor respaldada por MySQL, sin app de escritorio local primero sin conexión, sin E2EE del lado del cliente y sin herramientas personales de tareas o agentes IA.',
+				],
+				bullets: [
+					'Ventajas: verdadera licencia MIT, jerarquía clara de Estantes/Libros/Capítulos/Páginas, despliegue Docker sencillo con autenticación integrada, editores WYSIWYG y Markdown, y buen acceso web móvil.',
+					'Inconvenientes: requiere servidor activo (sin app de escritorio sin conexión), almacenamiento en MySQL en vez de archivos .md locales, sin E2EE del lado del cliente y sin tareas ni flujos de IA.',
+				],
+				figure: {
+					src: '/blog/apps/bookstack.webp',
+					alt: 'Interfaz web de wiki BookStack mostrando navegación de libros, página de documentación formateada, detalles de revisión y acciones',
+					caption:
+						'Vista de navegador de BookStack con navegación jerárquica de libros a la izquierda, página de documentación al centro e historial de revisiones y permisos a la derecha.',
+					width: 1920,
+					height: 1049,
+				},
+			},
+			{
+				id: 'migrating-off-trilium',
+				heading:
+					'Cómo salir de document.db sin romper tu estructura de carpetas',
+				paragraphs: [
+					'Como TriliumNext guarda todo dentro de document.db, empieza exportando una subrama o tu árbol raíz completo desde el menú de Trilium como Markdown (ZIP). Trilium crea subcarpetas anidadas que reflejan tu árbol junto con las imágenes y adjuntos incrustados.',
+					'Ten presentes dos detalles al revisar el resultado: las notas clonadas que viven en varias ramas se duplican como archivos separados al exportar, y los scripts JavaScript o widgets de relaciones propios de Trilium no se traducen automáticamente. Descomprime el archivo en una carpeta normal de tu equipo, pruébala en Noura u Obsidian sin borrar document.db y verifica enlaces y adjuntos antes de apagar tu servidor anterior.',
+					'Si dependías de #calendarRoot Day Notes y widgets JS propios para seguir tareas en Trilium, Noura te permite retirar esos scripts por completo. Al activar los plugins integrados de Tareas y Calendario obtienes vistas de mes, semana y día conectadas directo a tareas Markdown con fecha dentro de la misma carpeta.',
+				],
+				figure: {
+					src: '/screens/calendar.webp',
+					alt: 'Vista de Calendario de escritorio de Noura mostrando trabajo programado y tareas Markdown con fecha en una cuadrícula mensual',
+					caption:
+						'El plugin integrado de Calendario de Noura reemplaza las plantillas #calendarRoot y los scripts personalizados de tareas con vistas nativas de mes, semana y día sobre archivos Markdown simples.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+		],
+		takeaways: [
+			'Elige Noura para dejar atrás SQLite document.db y pasar a carpetas Markdown simples, una interfaz nativa en Rust bajo MIT, sincronización E2EE autoalojada MIT, Tareas/Proyectos/Calendario/Transcripción integrados y Orbs locales.',
+			'Elige SiYuan o BookStack si una interfaz web autoalojada en el navegador es innegociable, u Obsidian y Anytype si hoy las apps para iOS y Android son tu prioridad.',
+			'Exporta primero desde TriliumNext como Markdown (ZIP) a una carpeta de prueba, recordando que las notas clonadas se duplican y los widgets JS requieren reemplazos nativos.',
+		],
+		relatedLinks: [
+			{
+				label: 'Autoaloja sincronización Markdown cifrada en un VPS de $5',
+				href: '/es/blog/self-host-end-to-end-encrypted-markdown-sync/',
+			},
+			{
+				label: 'Por qué SQLite es una caché desechable en Noura',
+				href: '/es/blog/sqlite-is-a-disposable-cache-not-our-database/',
+			},
+			{
+				label: 'Aislar agentes de IA con la Regla de Dos',
+				href: '/es/blog/sandboxing-ai-agents-with-the-rule-of-two/',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Sigue mantenido Trilium Notes en 2026?',
+				answer:
+					'El repositorio original pasó a mantenimiento y fue sucedido en junio de 2025 por TriliumNext/Trilium bajo licencia AGPL-3.0. TriliumNext tiene mantenimiento activo, aunque sigue guardando todo en SQLite document.db, mantiene acopladas las versiones de cliente y servidor al sincronizar y carece de app oficial para iOS.',
+			},
+			{
+				question:
+					'¿Qué alternativa a Trilium ofrece sincronización autoalojada MIT sin atadura a una base de datos?',
+				answer:
+					'Noura guarda todas tus notas, tareas, proyectos, registros de calendario y transcripciones como archivos Markdown simples dentro de una carpeta normal (usando SQLite solo como caché de búsqueda desechable) y publica tanto su app de escritorio en Rust como su servidor de sincronización cifrada bajo licencia MIT.',
+			},
+			{
+				question:
+					'¿Cuál es la mejor alternativa a Trilium si necesito una interfaz web autoalojada?',
+				answer:
+					'SiYuan es la coincidencia más cercana como base de conocimiento personal porque su imagen Docker AGPL-3.0 sirve una interfaz completa en el navegador con transclusión de bloques y consultas SQL. BookStack es la mejor opción bajo licencia MIT si buscas una wiki estructurada y fácil de alojar en navegadores de escritorio y móvil.',
+			},
+			{
+				question:
+					'¿Puedo reemplazar #calendarRoot Day Notes y los scripts de tareas de Trilium sin programar?',
+				answer:
+					'Sí. En Noura, los plugins WebAssembly integrados de Tareas (Hoy, Próximos 7 días, Todas, Mis listas), Proyectos (Tablero, Lista, Archivos) y Calendario (mes, semana, día) funcionan de serie sobre archivos Markdown simples sin mantener scripts JavaScript ni plantillas.',
+			},
+			{
+				question:
+					'¿Cómo migro notas fuera del archivo document.db de TriliumNext?',
+				answer:
+					'Haz clic derecho sobre tu nota raíz o una subrama concreta en TriliumNext y expórtala como Markdown (ZIP). Descomprime el resultado en una carpeta normal para abrirla directamente en Noura u Obsidian; revisa las notas clonadas que se hayan exportado en varias carpetas y sustituye los widgets JS por plugins nativos.',
+			},
+		],
+	},
 };

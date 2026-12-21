@@ -481,4 +481,244 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'noura-vs-apple-notes',
+		title:
+			'Noura vs. Apple Notes: carpetas Markdown vivas, apps multiplataforma y Orbs',
+		metaTitle: 'Noura vs. Apple Notes: Markdown plano, E2EE y Orbs | Noura',
+		description:
+			'Compara Noura y Apple Notes (macOS Tahoe / iOS 26): carpetas Markdown vivas frente a exportación, apps para Windows y Linux, cifrado ADP, MCP, transcripción y Orbs.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '9 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Apple Notes en macOS Tahoe e iOS 26 hace mucho más de lo que reconocen las comparativas antiguas: ya importa y exporta Markdown, graba y transcribe audio con resúmenes de Apple Intelligence y ofrece cifrado de extremo a extremo mediante Protección de datos avanzada de iCloud. Noura sigue otro camino para quienes prefieren una carpeta de archivos Markdown vivos en el disco, aplicaciones nativas para Windows y Linux, sincronización autoalojable bajo licencia MIT, Tareas y Proyectos integrados y agentes autónomos Orbs.',
+		heroVisual: {
+			src: '/blog/noura-vs-apple-notes.webp',
+			alt: 'Gráfico comparativo de Noura y Apple Notes con los íconos de ambas aplicaciones lado a lado',
+			caption:
+				'Apple Notes combina integración directa en macOS e iOS con almacenamiento en iCloud. Noura guarda notas, tareas, proyectos, eventos de calendario, transcripciones y memoria de agentes como archivos Markdown vivos en una sola carpeta.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'apple-notes-in-2026-and-its-limits',
+				heading: 'Lo que Apple Notes hace bien en 2026 y dónde se queda corto',
+				paragraphs: [
+					'Apple Notes viene preinstalado en cada Mac, iPhone y iPad, abre al instante y cubre bien la toma de notas diaria. Con macOS Tahoe e iOS 26, Apple cerró varias brechas históricas. Ahora puedes importar archivos .md directamente, copiar selecciones con formato como Markdown y exportar notas individuales desde Archivo > Exportar a > Markdown en Mac o desde el menú Compartir en iPhone y iPad. La grabación de audio integrada genera transcripciones con búsqueda y resúmenes de Apple Intelligence en dispositivos Apple Silicon compatibles, junto con Notas matemáticas, escritura a mano con Apple Pencil, escaneo de documentos, carpetas inteligentes y Nota rápida en todo el sistema.',
+					'La privacidad también mejoró para quienes activan la Protección de datos avanzada (ADP) de Apple en iCloud. Con ADP activo, las notas sincronizadas y sus adjuntos usan cifrado de extremo a extremo con claves guardadas en tus dispositivos Apple de confianza, además del bloqueo por nota con código del dispositivo o contraseña personalizada.',
+					'El límite aparece debajo de la interfaz. Apple Notes sigue guardando tu biblioteca en una base de datos interna propietaria (NoteStore) sincronizada mediante iCloud. Exportar a Markdown genera una copia estática en un solo sentido donde los bloques de audio y ciertos adjuntos se aplanan o se pierden, y editar el archivo exportado nunca actualiza Apple Notes. Fuera del hardware de Apple siguen sin existir apps nativas para Windows, Linux o Android; dependes del editor web recortado de iCloud.com, sin modo sin conexión y con restricciones de acceso web cuando ADP está activado. Quienes manejan miles de notas en macOS Tahoe e iOS 26 también siguen encontrando fallos de formato en tablas e indexación lenta.',
+				],
+				figure: {
+					src: '/blog/apps/apple-notes.webp',
+					alt: 'Ventana de Apple Notes en macOS mostrando la barra lateral de Carpetas, la barra de herramientas y el editor de Notas matemáticas',
+					caption:
+						'Apple Notes en macOS con su barra lateral de Carpetas, barra de formato y editor de Notas matemáticas.',
+					width: 1392,
+					height: 988,
+				},
+			},
+			{
+				id: 'live-markdown-folder-vs-export',
+				heading: 'Una carpeta Markdown viva frente a una exportación de un solo sentido',
+				paragraphs: [
+					'Exportar una nota a Markdown sirve cuando decides dejar una aplicación. Trabajar directamente sobre una carpeta Markdown viva cambia tu rutina diaria. Noura guarda notas, tareas, fichas de proyecto, eventos de calendario, transcripciones de reuniones y conversaciones de IA como archivos .md comunes dentro de una sola carpeta en tu disco.',
+					'Como la carpeta misma es la fuente principal, VS Code, Neovim, Git, rsync y tus agentes locales de programación pueden leer y editar archivos directamente mientras Noura sigue abierto. Las notas sin cambios se mantienen idénticas byte por byte al abrirse y cerrarse, y los identificadores estables sobreviven a movimientos y cambios de nombre en Noura o en Finder.',
+					'Noura utiliza SQLite para búsquedas rápidas de texto completo, pero estrictamente fuera de tu carpeta de trabajo, como una caché desechable. Si borras todos los archivos index.sqlite del disco, Noura reconstruye el mismo estado exacto a partir de tus archivos Markdown.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Espacio de trabajo de escritorio de Noura mostrando carpetas Markdown junto a una nota abierta en el editor nativo en Rust',
+					caption:
+						'Cada nota, tarea, ficha de proyecto, entrada de calendario y transcripción en Noura vive como un archivo Markdown común en una carpeta de tu disco.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'tasks-projects-calendar-and-offline-transcription',
+				heading:
+					'Tareas, Proyectos, Calendario y transcripción sin conexión en cualquier escritorio',
+				paragraphs: [
+					'Apple Notes ofrece listas de verificación simples dentro de una nota, pero llevar tareas, tableros de proyecto y horarios te obliga a repartir tu trabajo entre Recordatorios, Calendario de Apple y herramientas de terceros. Tampoco tiene arquitectura de plugins ni una API pública más allá de Atajos de Apple y AppleScript.',
+					'Noura mantiene un núcleo nativo en Rust ligero (construido con egui sobre eframe) para archivos locales, búsqueda, el editor Markdown visual y el motor de voz local. Todo lo que va más allá de las notas funciona como un plugin WebAssembly opcional y reemplazable en Wasmtime, bajo el mismo límite de permisos que usan los plugins de terceros en Rust o TypeScript. Activa solo lo que cada carpeta necesita en Configuración > Plugins:',
+				],
+				bullets: [
+					'Tareas ofrece las vistas Hoy, Próximos 7 días, Todas y Mis listas, con fechas de vencimiento, prioridades y enlaces directos a tus notas.',
+					'Proyectos organiza el trabajo en varios pasos mediante vistas de Tablero, Lista y Archivos dentro de la misma carpeta Markdown.',
+					'Calendario muestra cuadrículas de mes, semana y día junto a tus tareas con fecha, sin sincronizar una app aparte.',
+					'Dictado y Transcripción de reuniones capturan el micrófono o el audio del sistema sin conexión en macOS, Windows y Linux, y escriben transcripciones limpias en Markdown directo en tu carpeta, sin subir nada a la nube ni requerir Apple Silicon.',
+				],
+				figure: {
+					src: '/screens/tasks.webp',
+					alt: 'Plugin nativo de Tareas de Noura mostrando las vistas Hoy, Próximos 7 días, Todas y Mis listas dentro de la app de escritorio en Rust',
+					caption:
+						'Noura Tareas funciona como un plugin WebAssembly integrado con vistas nativas respaldadas por archivos Markdown comunes.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'orbs-and-mcp-vs-apple-intelligence',
+				heading: 'Agentes Orbs y MCP local frente a Apple Intelligence',
+				paragraphs: [
+					'Apple Intelligence suma herramientas útiles de escritura, corrección y resúmenes de transcripciones en equipos Apple recientes. Aun así, Apple Notes no expone una API pública ni un servidor MCP para agentes externos como Claude Code o Cursor, y Apple Intelligence espera a que selecciones texto o pulses Resumir dentro de una nota abierta.',
+					'En 2026, el trabajo diario con agentes pasó a rutinas persistentes que conservan memoria entre sesiones y se ejecutan según horarios o eventos del espacio de trabajo. Hoy la mayoría tiene que elegir entre mantener por su cuenta un demonio local como OpenClaw o entregar archivos y credenciales a máquinas virtuales en la nube como Claude Duet, Grok Bot, Meta Muse y Manus. Cuando Manus tuvo que borrar meses de datos de usuarios durante el cierre de su adquisición por Meta en 2026, quedó claro el riesgo de dejar tu memoria de trabajo en la máquina virtual de un proveedor.',
+					'Noura lleva los agentes persistentes directo a tu carpeta Markdown local mediante Orbs. Un Orb es un archivo Markdown común con instrucciones, guarda su memoria a largo plazo en Markdown junto a tus notas y se ejecuta bajo demanda, por horario o cuando ocurre un evento (por ejemplo, en cuanto termina de escribirse una transcripción de reunión en el disco).',
+					'Los controles de seguridad viven en el entorno de ejecución en Rust en lugar de confiar en la disciplina del prompt. Los Grants firmados por dispositivo restringen qué carpetas, herramientas y servidores de red puede tocar un Orb. Cada vez que una ejecución lee contenido no confiable de la web, una edición compartida o la respuesta de una herramienta, Noura aplica la Regla de dos (Rule of Two) y pausa las peticiones salientes antes de que texto de tu espacio de trabajo salga del equipo. Los Orbs funcionan con claves API propias (BYOK), inicio de sesión de ChatGPT Plus/Pro o modelos locales de Ollama, mientras que agentes externos se conectan mediante noura mcp en local sobre los mismos servicios en Rust o editan la carpeta Markdown directamente.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Interfaz de chat de IA y Orbs de Noura trabajando directamente sobre archivos Markdown locales bajo permisos explícitos',
+					caption:
+						'Los Orbs de Noura ejecutan rutinas programadas y por eventos directo en tu carpeta Markdown bajo Grants firmados y controles salientes de la Regla de dos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'encryption-icloud-pricing-and-platforms',
+				heading: 'Cifrado, precios de iCloud y realidad multiplataforma',
+				paragraphs: [
+					'Apple Notes ofrece cifrado de extremo a extremo real cuando activas Protección de datos avanzada en iCloud, aunque la sincronización sigue atada a una cuenta de Apple y a la infraestructura de Apple, y ADP limita el acceso web en iCloud.com. Noura cifra cada byte sincronizado en tu dispositivo antes de subirlo por defecto, de modo que el servidor solo almacena texto cifrado. Tanto la app de escritorio como el servidor de sincronización tienen licencia MIT, así que puedes autoalojar sincronización cifrada en SQLite o PostgreSQL sin costo de licencia.',
+					'Ambas aplicaciones empiezan gratis, con techos distintos. Apple Notes no cobra por la app, pero cada nota sincronizada, documento escaneado y grabación de voz comparte los 5 GB gratuitos de iCloud con Fotos, Mail, iCloud Drive y las copias de seguridad del iPhone. Esos 5 GB se llenan rápido y empujan a contratar iCloud+ por $0.99/mes (50 GB), $2.99/mes (200 GB) o $9.99/mes (2 TB).',
+					'La aplicación nativa en Rust de Noura es gratuita, de código abierto bajo licencia MIT e ilimitada sin conexión y sin cuenta. Si quieres sincronización alojada con cifrado de extremo a extremo, Noura ofrece Free ($0, 100 MB, 1 espacio de trabajo, hasta 4 miembros), Standard ($4/mes facturado anual o $5 mensual, 1 GB, hasta 20 miembros) y Plus ($8/mes anual o $10 mensual, 10 GB, 10 espacios de trabajo, hasta 20 miembros), además de autoalojamiento MIT por $0.',
+					'El soporte de plataformas marca la división más clara. Apple Notes brilla en macOS, iOS y iPadOS, pero en Windows o Linux solo ofrece una versión web recortada y no tiene app nativa para Android. Noura ya cuenta con apps nativas en Rust para macOS, Windows y Linux, mientras que los clientes para iOS y Android siguen en la hoja de ruta.',
+				],
+			},
+			{
+				id: 'comparison-table',
+				heading: 'Comparativa lado a lado: Noura vs. Apple Notes',
+				paragraphs: [
+					'Apple Notes es difícil de superar para tomar notas rápidas dentro del ecosistema Apple. Noura está pensado para quienes buscan archivos Markdown portables, apps de escritorio multiplataforma, sincronización de código abierto y agentes programables.',
+				],
+				table: {
+					headers: ['Criterio', 'Noura', 'Apple Notes'],
+					rows: [
+						[
+							'Licencia y código',
+							'Código abierto MIT (app de escritorio y servidor de sincronización)',
+							'Código cerrado, incluido en sistemas operativos de Apple',
+						],
+						[
+							'Formato de almacenamiento',
+							'Carpeta Markdown (.md) viva en disco; caché SQLite externa desechable',
+							'Base propietaria NoteStore SQLite/Core Data; importación y exportación vía Archivo > Exportar a > Markdown',
+						],
+						[
+							'Editores externos y Git',
+							'Edición directa en vivo y diffs limpios en Git; archivos sin cambios idénticos byte por byte',
+							'Sin edición directa en carpeta .md; exportar crea una copia que pierde bloques de audio',
+						],
+						[
+							'Cifrado y sincronización',
+							'Sincronización E2EE de conocimiento cero por defecto o servidor MIT autoalojado (SQLite/PostgreSQL)',
+							'Sincronización iCloud; E2EE completo al activar Protección de datos avanzada (ADP), ligado a Apple ID',
+						],
+						[
+							'Precios en 2026',
+							'Escritorio gratuito ilimitado; E2EE alojado $0 Free (100 MB), $4/mes anual Standard, $8/mes anual Plus; $0 autoalojado',
+							'App gratuita; 5 GB de iCloud compartidos gratis; iCloud+ $0.99/mes (50 GB), $2.99/mes (200 GB), $9.99/mes (2 TB)',
+						],
+						[
+							'Tareas, Proyectos y Calendario',
+							'Plugins Wasm integrados: Tareas (Hoy, Próximos 7 días, Todas, Mis listas), Proyectos (Tablero, Lista, Archivos), Calendario',
+							'Listas simples dentro de notas; tareas y horarios viven en las apps separadas Recordatorios y Calendario',
+						],
+						[
+							'Voz y transcripción',
+							'Dictado y Transcripción de reuniones sin conexión a Markdown en macOS, Windows y Linux',
+							'Grabación de audio, transcripciones con búsqueda y resúmenes de Apple Intelligence en equipos Apple compatibles',
+						],
+						[
+							'Extensibilidad y API',
+							'Plugins WebAssembly aislados (SDK en Rust o TypeScript) + noura mcp local',
+							'Sin sistema de plugins, sin API pública ni servidor MCP (solo Atajos y AppleScript)',
+						],
+						[
+							'IA y agentes persistentes',
+							'Chat de IA integrado, noura mcp local y Orbs (memoria Markdown, horarios/eventos, Grants, Regla de dos; BYOK, ChatGPT Plus/Pro, Ollama)',
+							'Herramientas de escritura y resúmenes de transcripciones de Apple Intelligence; sin agentes autónomos',
+						],
+						[
+							'Plataformas de escritorio',
+							'Apps nativas en Rust para macOS, Windows y Linux',
+							'Solo macOS nativo; interfaz web recortada en iCloud.com para Windows y Linux',
+						],
+						[
+							'Móvil y lápiz óptico',
+							'Clientes para iOS y Android en la hoja de ruta',
+							'Apps nativas para iOS y iPadOS con Apple Pencil, Notas matemáticas y escaneo de documentos',
+						],
+					],
+				},
+			},
+			{
+				id: 'when-to-choose-each',
+				heading: 'Qué app encaja con tu forma de trabajar',
+				paragraphs: [
+					'Quédate en Apple Notes si trabajas solo en Mac, iPhone y iPad, usas Apple Pencil, Notas matemáticas o escaneo de documentos y necesitas sincronización inmediata en iOS y iPadOS hoy mismo.',
+					'Elige Noura si quieres archivos Markdown vivos en una carpeta para Git y editores externos, apps nativas de escritorio en macOS, Windows y Linux, código abierto MIT con sincronización E2EE autoalojable, Tareas, Proyectos y Calendario integrados, transcripción de reuniones sin conexión en cualquier escritorio y agentes Orbs con Grants y MCP local.',
+					'Para probar Noura con tus notas actuales, exporta una carpeta desde Apple Notes en macOS Tahoe usando Archivo > Exportar a > Markdown, abre esa carpeta directamente en Noura y activa los plugins que quieras en Configuración > Plugins.',
+				],
+			},
+		],
+		takeaways: [
+			'macOS Tahoe e iOS 26 añadieron importación y exportación Markdown, transcripción de audio y cifrado E2EE mediante ADP a Apple Notes, pero tus notas siguen dentro de la base propietaria NoteStore en vez de una carpeta .md viva.',
+			'Apple Notes no tiene apps nativas para Windows, Linux o Android ni API pública o servidor MCP; Noura corre de forma nativa en Rust sobre macOS, Windows y Linux bajo licencia MIT, con acceso directo para Git/editores y sincronización E2EE autoalojable por $0.',
+			'Noura combina almacenamiento en Markdown plano con plugins WebAssembly opcionales para Tareas, Proyectos, Calendario, transcripción sin conexión y agentes persistentes Orbs regulados por Grants firmados y la Regla de dos.',
+		],
+		relatedLinks: [
+			{
+				label: 'Noura vs. Bear',
+				href: '/es/blog/noura-vs-bear/',
+			},
+			{
+				label: 'Noura vs. Craft',
+				href: '/es/blog/noura-vs-craft/',
+			},
+			{
+				label: 'Noura vs. Obsidian',
+				href: '/es/blog/noura-vs-obsidian/',
+			},
+			{
+				label: 'Mejores alternativas a Obsidian',
+				href: '/es/blog/best-obsidian-alternatives/',
+			},
+		],
+		faqs: [
+			{
+				question:
+					'¿Apple Notes soporta Markdown en macOS Tahoe e iOS 26?',
+				answer:
+					'Sí. macOS Tahoe e iOS 26 incorporaron importación nativa de Markdown, Copiar como Markdown y Archivo > Exportar a > Markdown. Aun con la exportación, Apple Notes sigue guardando tu biblioteca activa en su base interna NoteStore, por lo que exportar crea una copia aparte en lugar de dejar que Git, VS Code o agentes locales editen tus notas directamente como en Noura.',
+			},
+			{
+				question:
+					'¿Cómo se compara la Protección de datos avanzada de Apple Notes con el E2EE de Noura?',
+				answer:
+					'Activar Protección de datos avanzada (ADP) de iCloud da a Apple Notes cifrado de extremo a extremo completo con claves en tus dispositivos Apple, pero sigue atado a un Apple ID y restringe el acceso web en iCloud.com. Noura activa cifrado E2EE de conocimiento cero por defecto en sus planes alojados (desde $0 por 100 MB) y te permite autoalojar su servidor MIT en SQLite o PostgreSQL.',
+			},
+			{
+				question:
+					'¿Puedo usar Apple Notes de forma nativa en Windows, Linux o Android?',
+				answer:
+					'No. Apple Notes solo tiene apps nativas en macOS, iOS y iPadOS. En Windows y Linux dependes del editor web recortado de iCloud.com sin acceso sin conexión, y Android no tiene aplicación nativa. Noura ofrece hoy apps nativas en Rust para macOS, Windows y Linux, con iOS y Android en la hoja de ruta.',
+			},
+			{
+				question:
+					'¿Pueden los agentes de IA o servidores MCP conectarse a Apple Notes igual que a Noura?',
+				answer:
+					'Apple Notes incluye herramientas de escritura y resúmenes de audio de Apple Intelligence, sin servidor MCP oficial ni API pública para agentes externos. Noura expone noura mcp local sobre sus servicios en Rust, deja que agentes externos editen archivos .md directo en disco e integra Orbs para rutinas programadas y por eventos con Grants firmados y controles de la Regla de dos.',
+			},
+			{
+				question: '¿Cómo migro mis notas de Apple Notes a Noura?',
+				answer:
+					'En macOS Tahoe, exporta tus notas con Archivo > Exportar a > Markdown (o usa un exportador masivo a Markdown para carpetas grandes), coloca los archivos .md en una carpeta de tu disco y ábrela directamente en Noura. El texto, los encabezados y las listas pasan limpios; los adjuntos de audio y bocetos de Apple Notes deben guardarse por separado.',
+			},
+		],
+	},
 };

@@ -311,4 +311,155 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'free-offline-meeting-transcription-macos-windows-linux',
+		title: 'Transcripción de reuniones gratis y sin conexión en macOS, Windows y Linux',
+		metaTitle: 'Transcripción de reuniones gratis sin conexión | Noura',
+		description:
+			'Captura micrófono y audio del sistema sin conexión en macOS, Windows y Linux con Noura. $0 bajo licencia MIT, sin bot en la llamada y transcripciones Markdown locales.',
+		category: 'Guía',
+		publishedAt: '2026-12-19',
+		updatedAt: '2026-12-19',
+		publishedLabel: '19 de diciembre de 2026',
+		readingTime: '6 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'La mayoría de los transcriptores de reuniones se unen a tu llamada como un participante extra, suben el audio al servidor de un proveedor y cobran una cuota mensual por usuario para ver las notas. Noura incluye un plugin de Transcripción gratis bajo licencia MIT para macOS, Windows y Linux que captura tu micrófono y el audio del sistema en tu computadora, funciona sin conexión después de descargar un modelo y guarda transcripciones Markdown en tu carpeta de trabajo.',
+		heroVisual: {
+			src: '/blog/free-offline-meeting-transcription-macos-windows-linux.webp',
+			alt: 'Grabador local de audio sin conexión marcando 24:18 junto a un archivo de transcripción meeting.md',
+			caption:
+				'Las notas y transcripciones de reunión quedan como archivos Markdown comunes dentro de tu carpeta de trabajo, listos para leer, buscar o editar en cualquier editor de texto.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'capture-calls-without-a-bot',
+				heading: 'Captura ambos lados de una llamada sin meter un bot',
+				paragraphs: [
+					'El plugin integrado de Transcripción de Noura corre sobre el motor nativo de voz en Rust crates/speech en macOS, Windows y Linux. Cuesta $0 bajo licencia MIT y no pide cuenta. Una vez que el modelo de voz está en tu disco, el plugin captura y transcribe incluso con el Wi-Fi apagado.',
+					'Como la captura ocurre a nivel del sistema operativo, Noura escucha directamente tu micrófono y el audio del sistema. Ningún bot aparece en la lista de participantes y nadie tiene que admitir a un grabador externo desde la sala de espera. El audio sin procesar permanece en tu computadora y nunca pasa por servidores de Noura.',
+					'Cuando termina la sesión, obtienes archivos Markdown simples en tu carpeta en lugar de otro panel alojado en la web. Puedes buscar una llamada junto a tus notas, guardar transcripciones en Git o abrirlas años después sin pagar suscripción.',
+				],
+			},
+			{
+				id: 'pick-a-local-speech-model',
+				heading: 'Elige un modelo del catálogo compartido de 64 modelos',
+				paragraphs: [
+					'Abre Ajustes > Plugins > Transcripción para explorar el catálogo integrado de 64 modelos de reconocimiento de voz con licencias comerciales bajo mit, apache-2.0, cc-by-4.0 y cc-by-sa-4.0, junto con silero-vad-v6.2 para detección de actividad de voz en modelos que no transmiten en flujo continuo.',
+					'Transcripción comparte este catálogo y sus descargas con el plugin Dictado. Descarga un modelo una sola vez y ambos plugins lo aprovechan. Los archivos de modelos viven en la carpeta local de datos de la app en tu equipo y no dentro del espacio de trabajo, así los pesos grandes nunca se sincronizan entre computadoras ni inflan los respaldos.',
+					'En el menú desplegable superior derecho bajo Modelos, selecciona tu idioma para ver calificaciones de precisión de A a F para ese idioma. Puedes filtrar filas con Buscar modelos, Vista previa en vivo o Traduce, y cada fila muestra un medidor de velocidad de CPU de cuatro barras y el tamaño en disco. Para liberar espacio más adelante, haz clic en el ícono de papelera junto a un modelo descargado y confirma Eliminar.',
+				],
+				table: {
+					headers: ['Modelo', 'Tamaño y espera CPU (30 s)', 'Mejor uso'],
+					rows: [
+						[
+							'Parakeet Ultra',
+							'740 MB, 2.3 s (cc-by-4.0)',
+							'25 idiomas, grado A en inglés por defecto',
+						],
+						[
+							'Parakeet TDT-CTC 110M',
+							'135 MB, 0.6 s (cc-by-4.0)',
+							'Inglés ligero en laptops',
+						],
+						[
+							'Canary 1B v2',
+							'1.1 GB, 3.6 s (cc-by-4.0)',
+							'25 idiomas con traducción',
+						],
+						[
+							'Whisper Small',
+							'270 MB, 5.1 s (apache-2.0)',
+							'99 idiomas con traducción',
+						],
+						[
+							'Whisper Large v3 Turbo',
+							'886 MB, 21.0 s (apache-2.0)',
+							'100 idiomas, cobertura amplia',
+						],
+					],
+				},
+			},
+			{
+				id: 'set-up-and-record-a-session',
+				heading: 'Configura Transcripción y graba una reunión',
+				paragraphs: [
+					'Los espacios nuevos traen Transcripción activado por defecto. Abre Ajustes > Plugins > Transcripción, confirma que el interruptor esté encendido, descarga tu modelo preferido y selecciónalo en cuanto pase a En esta computadora.',
+					'Cuando otra aplicación enciende tu micrófono, Noura puede mostrar una notificación ofreciéndote iniciar la grabación. Nunca empieza a grabar por su cuenta. Inicia y detén una sesión desde la barra de menús con Start Transcription y Stop Transcription, desde la paleta de comandos con New Transcription o con el atajo global Ctrl+Alt+T.',
+					'Al detenerte, Noura guarda la nota de reunión y la transcripción en Markdown dentro de Meetings/<title>/ por defecto, o dentro de la carpeta del proyecto enlazado si eliges la regla de carpeta de proyecto. Las opciones del espacio se guardan en .noura/settings/transcription.yaml y se sincronizan entre tus dispositivos:',
+				],
+				bullets: [
+					'Regla de carpeta: guarda cada reunión bajo Meetings/ o dentro de la carpeta del proyecto enlazado.',
+					'Retención de audio: descarta la grabación al terminar de transcribir por defecto, guarda un WAV localmente en los datos de la app durante 30 días (ajustable), o guarda el WAV dentro de la carpeta de la reunión para que se sincronice con el espacio.',
+					'Resúmenes personalizados: elige un proveedor de resumen, define el idioma del resumen y escribe una instrucción propia si activas los resúmenes con IA.',
+				],
+			},
+			{
+				id: 'optional-summaries-and-orbs',
+				heading: 'Agrega resúmenes opcionales con IA y Orbs posteriores a la reunión',
+				paragraphs: [
+					'Puedes mantener Transcripción completamente sin conexión, sin ningún proveedor de IA configurado. Si quieres resúmenes generados y acciones extraídas después de una llamada, activa el plugin de IA en Ajustes > Plugins y conecta tu propia clave de API o un servidor local de Ollama.',
+					'Para automatizar el seguimiento, el plugin de Transcripción emite el evento transcription.finished cuando termina una transcripción. Cualquier Orb en tu espacio que declare el evento transcription.finished bajo triggers corre apenas termina la llamada para extraer compromisos, crear tareas o redactar un resumen.',
+					'Cada Orb lleva un permiso de capacidades firmado por tu dispositivo en .noura/grants/. Si una edición amplía lo que pide un Orb, Noura lo pausa hasta que apruebes el cambio. Las copias de respaldo locales de los archivos editados permanecen en .noura/undo durante 30 días (hasta 500 MB) para que puedas revertir una ejecución con Undo run.',
+				],
+				diagram: {
+					src: '/blog/diagrams/orb-trigger-flow-es.webp',
+					alt: 'Archivo Markdown de disparador de un Orb con encabezado YAML escuchando transcription.finished junto a los cuatro pasos de automatización y reversión tras la llamada',
+					caption: 'Un Orb suscrito a transcription.finished lee la nueva transcripción con las herramientas de tareas declaradas, crea seguimientos con seguridad y permite revertir con Undo run.',
+					width: 1840,
+					height: 860,
+				},
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Espacio de IA de Noura mostrando el chat y los Orbs junto a archivos Markdown locales',
+					caption:
+						'Al conectar una clave de proveedor u Ollama local, los resúmenes de IA y los Orbs trabajan directamente sobre las transcripciones guardadas en tu carpeta.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'os-permissions-and-linux',
+				heading: 'Permisos del sistema operativo y notas para Linux Wayland',
+				paragraphs: [
+					'En macOS, concede acceso al Micrófono cuando Noura lo solicite en tu primera captura. Si también usas Dictado para pegar texto en otras apps, macOS pide el permiso de Accesibilidad por separado.',
+					'En Linux, la captura del audio del sistema lee la fuente monitor predeterminada de tu servidor de sonido. Asegúrate de que la fuente monitor coincida con el dispositivo de salida que reproduce la llamada si cambias entre audífonos y altavoces.',
+					'En Wayland, las aplicaciones no pueden vigilar teclas globales directamente. Noura registra Ctrl+Alt+T mediante el portal GlobalShortcuts del escritorio y pide confirmación una sola vez. En escritorios sin ese portal, vincula noura --shortcut transcription/transcription en los ajustes de atajos de tu entorno.',
+				],
+			},
+		],
+		takeaways: [
+			'Noura captura micrófono y audio del sistema localmente en macOS, Windows y Linux por $0 bajo licencia MIT, sin meter bots en la llamada.',
+			'El catálogo de 64 modelos se comparte con Dictado, se guarda en los datos locales de la app y corre sin conexión una vez descargado.',
+			'Las transcripciones se guardan como archivos Markdown simples en Meetings/<title>/ o en la carpeta de un proyecto enlazado, y emiten transcription.finished para Orbs opcionales.',
+		],
+		relatedLinks: [
+			{ label: 'Explorar Transcripción', href: '/es/product/transcription/' },
+			{ label: 'Explorar Dictado', href: '/es/product/dictation/' },
+			{ label: 'Guía de flujos de voz', href: '/es/solutions/voice-workflows/' },
+		],
+		faqs: [
+			{
+				question: '¿La transcripción de reuniones funciona completamente sin conexión?',
+				answer:
+					'Sí. Una vez que descargas un modelo del catálogo de 64 modelos, tanto la captura de micrófono y audio del sistema como la transcripción corren localmente mediante crates/speech sin internet ni cuenta. Solo los resúmenes opcionales con IA en la nube contactan a un proveedor externo.',
+			},
+			{
+				question: '¿Noura conserva la grabación de audio sin procesar después de una reunión?',
+				answer:
+					'Por defecto, Noura descarta el audio al completar la transcripción. En Ajustes > Plugins > Transcripción puedes cambiar Retención de audio para guardar un archivo WAV en los datos locales de la app durante la cantidad de días que elijas (30 días por defecto), o guardar el WAV dentro de la carpeta de la reunión para sincronizarlo con tu espacio.',
+			},
+			{
+				question: '¿Tengo que descargar los modelos dos veces para Dictado y Transcripción?',
+				answer:
+					'No. Ambos plugins comparten exactamente los mismos archivos descargados dentro de la carpeta local de datos de la app en tu equipo. Los modelos nunca se sincronizan dentro de tus carpetas de trabajo.',
+			},
+			{
+				question: '¿Cómo funcionan los atajos globales y el audio del sistema en Linux Wayland?',
+				answer:
+					'El audio del sistema lee la fuente monitor predeterminada de tu servidor de sonido. Los atajos globales usan el portal GlobalShortcuts del escritorio en Wayland; si tu escritorio no cuenta con ese portal, vincula noura --shortcut transcription/transcription en la configuración de teclado del sistema.',
+			},
+		],
+	},
 };

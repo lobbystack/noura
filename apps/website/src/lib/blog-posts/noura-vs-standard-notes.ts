@@ -473,4 +473,238 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'noura-vs-standard-notes',
+		title:
+			'Noura vs. Standard Notes: Markdown gratis, archivos planos y Rust nativo sin pagos de $90/año',
+		metaTitle: 'Noura vs. Standard Notes: Markdown gratis, E2EE y MIT | Noura',
+		description:
+			'Compara Noura y Standard Notes: Markdown de pago ($90/año) frente a archivos .md gratis, respaldo de Proton, MIT frente a AGPL, transcripción sin conexión y Orbs.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '9 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Standard Notes construyó durante una década una reputación sólida gracias a su cifrado auditado de conocimiento cero, su código abierto y el respaldo de Proton desde abril de 2024. El freno es un muro de pago alto: el plan gratuito solo permite texto plano y exige $90/año para desbloquear Markdown, carpetas y listas de verificación. Noura une sincronización cifrada de extremo a extremo y código abierto MIT con archivos .md planos en disco, Markdown, Tareas, Proyectos, Calendario, transcripción sin conexión y agentes Orbs opcionales gratis.',
+		heroVisual: {
+			src: '/blog/noura-vs-standard-notes.webp',
+			alt: 'Gráfico comparativo de Noura y Standard Notes con los íconos de ambas aplicaciones lado a lado',
+			caption:
+				'Standard Notes guarda tus notas en una base cifrada con Markdown y carpetas reservados para planes de pago. Noura reúne notas Markdown, tareas, proyectos, calendario, transcripciones y Orbs opcionales en una carpeta local.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'standard-notes-strengths',
+				heading: 'Dónde se ganó su reputación Standard Notes',
+				paragraphs: [
+					'Standard Notes tiene uno de los historiales de seguridad más firmes en apps de notas personales. Cada nota, etiqueta y adjunto se cifra en el cliente antes de sincronizarse, con auditorías independientes y código abierto (AGPL-3.0 para el cliente y GPL-3.0 para el servidor). Proton compró Standard Notes en abril de 2024, aportando el respaldo a largo plazo de una empresa conocida por su correo, almacenamiento y VPN cifrados.',
+					'Standard Notes también ofrece buena cobertura de plataformas y seguridad de cuenta. Incluso el plan gratuito acepta dispositivos ilimitados en macOS, Windows, Linux, iOS, Android y Web. Los planes de pago añaden autenticación 2FA con llaves físicas YubiKey, un autenticador de códigos 2FA integrado y hasta 100 GB de almacenamiento cifrado en la nube en el plan Professional.',
+					'La frustración diaria nace del precio de las herramientas básicas de escritura y del ritmo de evolución del producto. Standard Notes sigue fuera de Proton Unlimited en 2026, y muchos usuarios veteranos perciben que el cliente de escritorio quedó en mantenimiento mientras Proton concentra el desarrollo de editores en Proton Docs.',
+				],
+				figure: {
+					src: '/blog/apps/standard-notes.webp',
+					alt: 'Interfaz de escritorio de tres paneles de Standard Notes mostrando Vistas y etiquetas anidadas a la izquierda, notas fijadas con barra de progreso de tareas al centro y editor Markdown a la derecha',
+					caption:
+						'Interfaz de tres paneles de Standard Notes en escritorio con etiquetas anidadas a la izquierda, notas fijadas al centro y editor Markdown de pago a la derecha.',
+					width: 1074,
+					height: 516,
+				},
+			},
+			{
+				id: 'markdown-paywall-vs-free-core',
+				heading: 'Un muro de $90/año para Markdown y carpetas frente a herramientas base gratuitas',
+				paragraphs: [
+					'Standard Notes apuesta por facturación anual y un plan gratuito muy acotado. Standard Free ($0) solo permite notas en texto plano. El editor Markdown, el editor enriquecido Super, las hojas de cálculo, listas de tareas, carpetas anidadas, editores de código, adjuntos y el Web Clipper son todos de pago.',
+					'Desbloquear Markdown, los editores Super y de hojas de cálculo, listas de verificación, carpetas y 1 año de historial exige el plan Productivity de $90/año. Subir a Professional por $120/año suma 100 GB cifrados, historial ilimitado y llaves de seguridad físicas. En 2026, ninguno de estos planes viene incluido en Proton Unlimited, así que quienes pagan Proton siguen abonando una factura aparte.',
+					'Noura parte de la base contraria. La app nativa en Rust es código abierto MIT, gratuita e ilimitada sin conexión y sin cuenta. El editor Markdown visual, carpetas, listas de verificación, Tareas, Proyectos, Calendario y Dictado y Transcripción de reuniones sin conexión son funciones gratuitas, nunca encerradas tras una suscripción anual. Solo pagas si eliges la sincronización alojada E2EE más allá de Free ($0 por 100 MB, 1 espacio, hasta 4 miembros): Standard cuesta $4/mes facturado anual ($48/año) o $5 mensual por 1 GB, y Plus cuesta $8/mes anual ($96/año) o $10 mensual por 10 GB. Autoalojar el servidor oficial MIT en SQLite o PostgreSQL cuesta $0 en licencias.',
+				],
+			},
+			{
+				id: 'plain-markdown-vs-json-backups',
+				heading: 'Archivos .md planos en disco frente a una base cifrada y exportaciones JSON',
+				paragraphs: [
+					'Standard Notes guarda tus notas en una base cifrada sincronizada con sus servidores (o con tu instancia autoalojada). Su formato oficial de respaldo y exportación es JSON, cifrado o descifrado, no una carpeta viva de archivos Markdown. Si quieres editar notas en VS Code o Neovim, versionar cambios en Git o leer una carpeta desde la terminal, tienes que exportar y convertir los registros JSON a archivos .md por tu cuenta.',
+					'Noura guarda cada nota, tarea, ficha de proyecto, entrada de calendario, transcripción de reunión y conversación opcional de IA como un archivo .md común dentro de una sola carpeta en tu equipo. Cualquier editor externo, repositorio Git, respaldo con rsync o agente local trabaja directo sobre esos archivos sin pasos de exportación. Las notas sin cambios permanecen idénticas byte por byte al abrirse y cerrarse, y los identificadores estables sobreviven a movimientos y renombrados en Noura o tu gestor de archivos.',
+					'Noura usa SQLite únicamente para búsquedas rápidas de texto completo, guardado estrictamente fuera de tu carpeta como caché desechable. Borra cada index.sqlite del disco y Noura reconstruye el mismo estado exacto desde tus archivos Markdown. Al activar la sincronización, Noura protege las claves con X-Wing (ML-KEM-768 + X25519) HPKE y cifra cada byte con XChaCha20-Poly1305 en tu dispositivo antes de subirlo, guardando las claves en el almacén de credenciales de tu sistema operativo.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Espacio de trabajo de escritorio de Noura mostrando carpetas Markdown junto a una nota abierta en el editor nativo en Rust',
+					caption:
+						'Cada nota, tarea, ficha de proyecto, entrada de calendario y transcripción en Noura vive como un archivo .md común dentro de una carpeta bajo tu control.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'native-rust-and-built-in-workflows',
+				heading:
+					'Velocidad nativa en Rust, Calendario, Tareas, Proyectos y transcripción sin conexión',
+				paragraphs: [
+					'El cliente de escritorio de Standard Notes envuelve una interfaz web en Electron, y sus extensiones de pago se concentran en editores de documentos (Markdown, Super, hojas de cálculo, código) más un autenticador 2FA. No tiene tableros de proyecto, vista de calendario, dictado por voz ni transcripción de reuniones.',
+					'Noura está escrito de forma nativa en Rust con egui (vía eframe) para macOS, Windows y Linux. Arranca rápido, consume poca memoria y cada flujo más allá de archivos, búsqueda y editor Markdown se entrega como plugin WebAssembly opcional en Wasmtime bajo el mismo límite de permisos que usan los plugins de terceros en Rust y TypeScript. Activa lo que quieras por carpeta en Configuración > Plugins:',
+				],
+				bullets: [
+					'Calendario muestra cuadrículas de mes, semana y día directamente junto a las tareas con fecha del espacio.',
+					'Tareas ofrece vistas de Hoy, Próximos 7 días, Todas y Mis listas con vencimientos, prioridades y enlaces directos a tus notas.',
+					'Proyectos organiza el trabajo en varios pasos en vistas de Tablero, Lista y Archivos sobre la misma carpeta Markdown.',
+					'Dictado y Transcripción de reuniones capturan el micrófono o el audio del sistema completamente sin conexión en tu equipo y guardan transcripciones limpias en Markdown en tu carpeta, sin subir nada a la nube.',
+				],
+				figure: {
+					src: '/screens/calendar.webp',
+					alt: 'Plugin nativo de Calendario de Noura mostrando una cuadrícula de agenda junto a archivos del espacio de trabajo en la app en Rust',
+					caption:
+						'Noura Calendario corre como un plugin WebAssembly oficial gratuito, guardando tus eventos como archivos Markdown planos en tu carpeta.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'optional-orbs-and-local-mcp',
+				heading: 'Agentes Orbs respetuosos con la privacidad y MCP local (o cero IA)',
+				paragraphs: [
+					'Standard Notes no tiene funciones de IA ni integración MCP. Para quienes rechazan la IA en la nube sobre notas privadas, eso evita compartir datos sin querer. En cambio, quien busca automatización local, resúmenes de reuniones o acceso de agentes de código a sus notas no tiene ningún puente directo.',
+					'Noura deja esa elección por completo en tus manos. Deja apagado el plugin de IA en una carpeta y Noura no hará ninguna llamada de IA en ningún lado. Actívalo donde la automatización ayude, y la autorización sobre el texto en claro seguirá en tu equipo: usa modelos locales de Ollama sin conexión, tus propias claves API (BYOK) o tu inicio de sesión de ChatGPT Plus/Pro.',
+					'Los agentes persistentes de Noura, llamados Orbs, son archivos Markdown comunes con instrucciones y memoria Markdown persistente guardada junto a tus notas. Un Orb corre bajo demanda, por horario o ante un evento del espacio (por ejemplo, justo al terminar una transcripción sin conexión). Noura aplica las fronteras de seguridad en el motor en Rust en lugar de confiar en un prompt: los Grants firmados por dispositivo restringen qué carpetas, herramientas y servidores puede tocar un Orb, y la Regla de dos (Rule of Two) pausa las llamadas salientes cada vez que una ejecución lee entrada externa no confiable. Los agentes externos también se conectan mediante noura mcp local sobre los mismos servicios en Rust.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Interfaz de chat de IA y Orbs de Noura trabajando directamente sobre archivos Markdown locales bajo permisos explícitos',
+					caption:
+						'El plugin opcional de IA y los Orbs de Noura corren en local con Ollama o BYOK, guardando memoria Markdown persistente bajo Grants firmados y controles de la Regla de dos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'comparison-table',
+				heading: 'Comparativa lado a lado: Noura vs. Standard Notes',
+				paragraphs: [
+					'Ambas aplicaciones son código abierto y tratan el cifrado de conocimiento cero como un requisito base. Se diferencian mucho en lo que es gratuito, cómo viven los archivos en disco, la arquitectura de escritorio y la amplitud de sus flujos.',
+				],
+				table: {
+					headers: ['Criterio', 'Noura', 'Standard Notes'],
+					rows: [
+						[
+							'Licencia y gobernanza',
+							'Código abierto MIT (app de escritorio y servidor de sincronización)',
+							'AGPL-3.0 (cliente) y GPL-3.0 (servidor); adquirido por Proton (abril de 2024)',
+						],
+						[
+							'Funciones del plan gratuito',
+							'Markdown completo, carpetas, listas de verificación, Tareas, Proyectos, Calendario, transcripción sin conexión, ilimitado sin conexión',
+							'Solo notas en texto plano; dispositivos y sincronización ilimitados (Markdown, carpetas y listas son de pago)',
+						],
+						[
+							'Precios en 2026',
+							'Escritorio gratuito; E2EE alojado $0 Free (100 MB), $4/mes anual ($48/año) Standard (1 GB), $8/mes anual ($96/año) Plus (10 GB); $0 autoalojado',
+							'Free $0 (solo texto plano); Productivity $90/año (Markdown, carpetas, listas); Professional $120/año (100 GB, YubiKey); fuera de Proton Unlimited',
+						],
+						[
+							'Formato de almacenamiento y exportación',
+							'Archivos Markdown (.md) en una carpeta; caché SQLite externa desechable',
+							'Base cifrada; la exportación oficial es JSON (descifrado o cifrado)',
+						],
+						[
+							'Editores externos y Git',
+							'Edición en vivo completa y diffs limpios en Git; preservación byte por byte',
+							'Sin edición en vivo de carpetas .md; requiere exportar JSON y convertir',
+						],
+						[
+							'Seguridad y cifrado',
+							'Sincronización E2EE (X-Wing HPKE + XChaCha20-Poly1305); llavero del SO; código MIT',
+							'E2EE de conocimiento cero auditado; 2FA + llaves físicas YubiKey (Pro); autenticador 2FA integrado',
+						],
+						[
+							'Sincronización autoalojada',
+							'Servidor oficial MIT en Rust sobre un archivo SQLite o PostgreSQL + S3',
+							'Servidor oficial autoalojado GPL-3.0 (pila Docker)',
+						],
+						[
+							'Tareas, Proyectos y Calendario',
+							'Plugins Wasm integrados gratis: Tareas, Proyectos (Tablero, Lista, Archivos), Calendario',
+							'Listas de verificación en Productivity+; sin tableros de Proyectos ni Calendario',
+						],
+						[
+							'Voz y transcripción',
+							'Dictado y Transcripción de reuniones 100 % sin conexión a Markdown',
+							'Sin función integrada',
+						],
+						[
+							'IA y MCP',
+							'Opcional por carpeta: Ollama local, BYOK, ChatGPT Plus/Pro, Orbs (Grants + Regla de dos), noura mcp local',
+							'Ninguna (sin funciones de IA ni MCP)',
+						],
+						[
+							'Interfaz de escritorio y plataformas',
+							'Rust nativo + egui en macOS, Windows y Linux (iOS y Android en la hoja de ruta)',
+							'Escritorio Electron / Web + iOS, Android y Web',
+						],
+					],
+				},
+			},
+			{
+				id: 'when-to-choose-each',
+				heading: 'Qué espacio cifrado encaja con tu forma de trabajar',
+				paragraphs: [
+					'Quédate en Standard Notes si necesitas hoy apps de iOS, Android y Web, buscas hasta 100 GB de almacenamiento cifrado respaldado por Proton, usas llaves físicas YubiKey y el autenticador 2FA integrado, o quieres específicamente una bóveda cifrada con años de auditorías para texto plano y hojas de cálculo.',
+					'Elige Noura si no quieres pagar $90/año solo para desbloquear Markdown, carpetas y listas de verificación, prefieres archivos .md comunes en disco compatibles con Git y editores externos, buscas una app rápida nativa en Rust para macOS, Windows y Linux con autoalojamiento MIT en SQLite o PostgreSQL, y quieres Tareas, Proyectos, Calendario, transcripción sin conexión y agentes Orbs opcionales bajo reglas de permisos locales.',
+					'Para pasar tus notas de Standard Notes a Noura, exporta un respaldo descifrado desde Standard Notes, convierte las entradas a archivos .md comunes (o exporta notas individuales a Markdown) y abre esa carpeta directamente en Noura.',
+				],
+			},
+		],
+		takeaways: [
+			'Standard Notes restringe su plan gratuito a texto plano y cobra $90/año (Productivity) por desbloquear Markdown, carpetas y listas (sigue fuera de Proton Unlimited en 2026); Noura incluye Markdown, carpetas, listas, Tareas, Proyectos, Calendario y transcripción sin conexión gratis bajo licencia MIT.',
+			'Standard Notes guarda las notas en una base cifrada con exportaciones oficiales solo en JSON; Noura conserva archivos .md planos en una carpeta en disco con caché SQLite desechable y sincronización E2EE.',
+			'Standard Notes lidera en apps móviles y web maduras, 100 GB cifrados y soporte YubiKey/autenticador, mientras Noura ofrece velocidad nativa en Rust, autoalojamiento MIT simple en SQLite/PostgreSQL, transcripción sin conexión, MCP local y Orbs opcionales.',
+		],
+		relatedLinks: [
+			{
+				label: 'Noura vs. Joplin',
+				href: '/es/blog/noura-vs-joplin/',
+			},
+			{
+				label: 'Noura vs. Obsidian',
+				href: '/es/blog/noura-vs-obsidian/',
+			},
+			{
+				label: 'Autoaloja sincronización Markdown cifrada',
+				href: '/es/blog/self-host-end-to-end-encrypted-markdown-sync/',
+			},
+			{
+				label: 'Transcripción gratuita de reuniones sin conexión',
+				href: '/es/blog/free-offline-meeting-transcription-macos-windows-linux/',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Markdown es gratis en Standard Notes en 2026?',
+				answer:
+					'No. El plan gratuito de Standard Notes solo admite texto plano. Desbloquear editores Markdown, el editor enriquecido Super, listas de verificación, carpetas, hojas de cálculo, adjuntos y el Web Clipper requiere Productivity ($90/año) o Professional ($120/año). En Noura, Markdown, carpetas, listas, Tareas, Proyectos y Calendario son gratis.',
+			},
+			{
+				question: '¿Standard Notes está incluido en Proton Unlimited en 2026?',
+				answer:
+					'No. Aunque Proton adquirió Standard Notes en abril de 2024, en 2026 sigue facturándose por separado ($90/año para Productivity, $120/año para Professional) y no está incluido en Proton Unlimited.',
+			},
+			{
+				question: '¿En qué se diferencia el almacenamiento de archivos de Noura frente a Standard Notes?',
+				answer:
+					'Standard Notes guarda tus notas dentro de una base cifrada y exporta respaldos como archivos JSON. Noura guarda cada nota, tarea, ficha de proyecto, entrada de calendario y transcripción como archivos .md comunes en una sola carpeta en disco, así que Git, VS Code, Neovim y herramientas locales pueden leerlos y editarlos directamente.',
+			},
+			{
+				question: '¿Noura iguala a Standard Notes en cifrado de extremo a extremo?',
+				answer:
+					'Noura cifra todo el contenido sincronizado y sus adjuntos en tu dispositivo usando X-Wing (ML-KEM-768 + X25519) HPKE y XChaCha20-Poly1305 antes de subirlos, de modo que ni los servidores alojados ni un sync-server MIT autoalojado pueden leer tus notas. Standard Notes suma un historial más largo de auditorías independientes, soporte para llaves YubiKey y un almacén local cifrado gestionado por la app.',
+			},
+			{
+				question: '¿Puedo apagar la IA por completo en Noura si migro desde Standard Notes?',
+				answer:
+					'Sí. El plugin de IA de Noura es opcional y se activa o apaga por carpeta en Configuración > Plugins. Déjalo desactivado para tener un espacio Markdown cifrado sin nada de IA, o combínalo con modelos locales de Ollama para que ningún texto salga jamás de tu equipo.',
+			},
+		],
+	},
 };

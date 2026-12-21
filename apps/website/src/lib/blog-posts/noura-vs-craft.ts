@@ -479,4 +479,247 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'noura-vs-craft',
+		title:
+			'Noura vs. Craft: archivos Markdown simples, cifrado E2EE y Orbs fuera de la nube cerrada',
+		metaTitle: 'Noura vs. Craft: Markdown, E2EE y Orbs | Noura',
+		description:
+			'Compara Noura y Craft Docs: archivos Markdown frente a ubicaciones externas JSON, sincronización E2EE, licencia MIT, transcripción local, precios 2026 y Orbs.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '9 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Craft Docs destaca por su acabado nativo en Apple, sus páginas visuales anidadas y la publicación web con dominio propio. Noura sigue otro camino: archivos Markdown normales en una carpeta de tu disco, una aplicación de escritorio nativa en Rust bajo licencia MIT, sincronización cifrada de extremo a extremo, transcripción sin conexión integrada y agentes persistentes Orbs.',
+		heroVisual: {
+			src: '/blog/noura-vs-craft.webp',
+			alt: 'Gráfico comparativo de Noura y Craft mostrando los iconos de ambas aplicaciones lado a lado',
+			caption:
+				'Craft se centra en documentos visuales en la nube para dispositivos Apple y móviles. Noura guarda notas, tareas, proyectos, calendario, transcripciones y memoria de agentes como archivos Markdown simples en una carpeta.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'craft-strengths-and-storage-limits',
+				heading:
+					'El acabado visual de Craft frente a cómo se guardan realmente tus archivos',
+				paragraphs: [
+					'Craft es una de las aplicaciones de escritura más cuidadas en hardware de Apple. En macOS, iOS y iPadOS los documentos responden con fluidez, con subpáginas anidadas, tarjetas de colores, pizarras integradas (Whiteboards), Tareas, Notas diarias y Collections (tablas ligeras que admiten hasta unas 1000 filas y 20 campos). Convertir un documento en una página web con marca y dominio propio toma un par de clics, y Craft respalda su servicio en la nube con certificaciones SOC 2 Tipo I y II además de un plan gratuito para Educación.',
+					'Craft también cerró varias brechas de plataforma que tenía antes. Lanzó una aplicación oficial de Android en noviembre de 2025, mejoró la paridad en Windows y Web, añadió soporte remoto de MCP vía Streamable HTTP y abrió Craft Assistant a claves propias BYOK (OpenAI y Anthropic) así como a modelos locales en el dispositivo. Los espacios Plus de pago incluyen 1 TB de almacenamiento por espacio, algo generoso si trabajas con documentos cargados de multimedia.',
+					'La concesión principal está en dónde viven tus textos. Los espacios estándar de Craft guardan todo dentro de la base de datos propietaria en la nube de Craft. Incluso si activas External Locations para mantener un espacio en disco, Craft escribe archivos JSON internos en lugar de notas .md normales. Además, External Locations desactiva el uso compartido web y los comentarios, recomienda usar un solo dispositivo para evitar conflictos de sincronización y sigue exigiendo una exportación manual cada vez que quieres Markdown. Al exportar, se pierden las tarjetas visuales, el formato propio y las Collections.',
+				],
+				figure: {
+					src: '/blog/apps/craft.webp',
+					alt: 'Interfaz de Craft en macOS mostrando la barra lateral con All Docs, Tasks, Calendar y Folders junto a una cuadrícula de tarjetas de documentos con colores',
+					caption:
+						'Craft en macOS con la barra lateral de All Docs, Tasks, Calendar y Folders junto a su cuadrícula de documentos en tarjetas.',
+					width: 1920,
+					height: 781,
+				},
+			},
+			{
+				id: 'plain-markdown-ownership',
+				heading: 'Archivos Markdown reales en una sola carpeta en disco',
+				paragraphs: [
+					'Noura guarda notas, tareas, fichas de proyecto, eventos de calendario, transcripciones de reuniones y conversaciones de IA como archivos .md normales dentro de una carpeta que controlas. Nunca hace falta exportar nada para leer tu trabajo fuera de la aplicación.',
+					'Como la carpeta es la fuente de verdad, VS Code, Neovim, Git, rsync y tus agentes de código locales leen y editan los archivos directamente en disco sin depender de un servidor MCP remoto. Las notas sin cambios se mantienen idénticas byte por byte al abrirse y cerrarse, y los identificadores estables sobreviven a movimientos y renombrados en Noura o en Finder.',
+					'Noura sigue usando SQLite para la búsqueda rápida de texto completo, pero estrictamente fuera de tu carpeta de trabajo como caché desechable. Borra cada archivo index.sqlite del disco y Noura reconstruye el mismo estado desde tus archivos Markdown.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Espacio de trabajo de escritorio de Noura mostrando carpetas Markdown simples junto a una nota abierta en el editor nativo en Rust',
+					caption:
+						'Cada nota, tarea, ficha de proyecto, registro de calendario y transcripción en Noura corresponde a un archivo Markdown normal en tu disco.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'plugins-tasks-and-transcription',
+				heading:
+					'Plugins WebAssembly aislados, Tareas integradas y transcripción sin conexión',
+				paragraphs: [
+					'Craft trae Tareas y Notas diarias integradas, pero extender la aplicación más allá de sus funciones oficiales llegó a un punto muerto cuando Craft retiró su sistema de extensiones de terceros CraftX. Tampoco tiene dictado de audio ni transcripción de reuniones integrados, por lo que quienes graban llamadas o notas de voz acaban encadenando herramientas como Cleft, Ottex o Atajos de Apple para pegar el resultado en Craft.',
+					'Noura parte de un núcleo nativo en Rust (construido con egui sobre eframe) que se encarga de los archivos locales, la búsqueda, el editor Markdown WYSIWYG y el motor de voz local. Cada flujo adicional funciona como un plugin WebAssembly opcional y reemplazable dentro de Wasmtime, sobre exactamente la misma frontera de capacidades que usan los plugins de terceros en Rust y TypeScript. Activa lo que necesites por carpeta en Ajustes > Plugins:',
+				],
+				bullets: [
+					'Tareas ofrece vistas de Hoy, Próximos 7 días, Todas y Mis listas con fechas límite, prioridades y enlaces directos a las notas del espacio.',
+					'Proyectos organiza el trabajo más grande en vistas de Tablero, Lista y Archivos sobre la misma carpeta Markdown.',
+					'Calendario muestra cuadrículas de mes, semana y día junto a tus tareas con fecha, sin conectores externos.',
+					'Dictado y Transcripción de reuniones graban el micrófono o el audio del sistema localmente sin conexión y escriben transcripciones Markdown limpias directo en tu carpeta, sin subir nada a la nube.',
+				],
+				figure: {
+					src: '/screens/tasks.webp',
+					alt: 'Plugin nativo de Tareas en Noura mostrando las vistas Hoy, Próximos 7 días, Todas y Mis listas dentro de la app de escritorio en Rust',
+					caption:
+						'Tareas de Noura corre como plugin WebAssembly oficial con vistas nativas de escritorio respaldadas por archivos Markdown simples.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'orbs-vs-craft-assistant',
+				heading:
+					'Agentes persistentes (Orbs) frente a Craft Assistant',
+				paragraphs: [
+					'Craft Assistant resulta práctico mientras editas una página. Entre 2025 y 2026 Craft sumó soporte BYOK para claves de OpenAI y Anthropic, modelos locales en el dispositivo y MCP remoto vía Streamable HTTP para que clientes externos consulten tus espacios por red. En la IA alojada de Craft, el plan gratuito Starter tiene un límite total de 15 a 25 sesiones de por vida, mientras Plus incluye de 25 a 50 sesiones mensuales (o 250 a 500 anuales) en la nube. Incluso con MCP, Craft Assistant sigue siendo un asistente interactivo que espera a que le escribas dentro de un documento.',
+					'En 2026, el trabajo real con agentes ha dejado atrás el chat por página para pasar a agentes persistentes que guardan memoria y se ejecutan según horarios o eventos. Hoy la mayoría se reparte entre dos opciones incómodas: mantener un demonio local casero como OpenClaw en su equipo, o entregar archivos y credenciales a máquinas virtuales en la nube como Claude Duet, Grok Bot, Meta Muse y Manus. Cuando Manus tuvo que borrar meses de datos de usuarios durante el cierre de su compra por Meta en 2026, quedó a la vista el riesgo de dejar la memoria y los archivos de un agente en la máquina virtual de un proveedor.',
+					'Noura integra agentes persistentes directamente en tu carpeta Markdown local con los Orbs. Un Orb es un archivo Markdown simple con instrucciones, guarda su memoria a largo plazo como Markdown junto a tus notas y corre bajo demanda, por horario o cuando ocurre un evento en el espacio de trabajo (por ejemplo, justo al terminar una transcripción de reunión).',
+					'Las comprobaciones de permisos viven en el núcleo Rust en lugar de confiar en que el prompt se porte bien. Cada Orb corre bajo Grants firmados por dispositivo que limitan qué carpetas, herramientas y servidores de red puede tocar. Cuando una ejecución lee datos externos no confiables de la web, una edición compartida o la respuesta de una herramienta, Noura aplica la Regla de Dos y pausa llamadas salientes antes de que el texto de tu espacio salga de tu equipo. Los Orbs funcionan con claves API BYOK, inicio de sesión de ChatGPT Plus/Pro o modelos locales con Ollama, y los agentes de código externos pueden conectarse mediante noura mcp local sobre los mismos servicios en Rust o editar la carpeta directamente.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Interfaz de chat IA y Orbs de Noura trabajando directamente sobre archivos Markdown locales bajo permisos explícitos',
+					caption:
+						'Los Orbs de Noura ejecutan rutinas programadas y por eventos directamente sobre tu carpeta Markdown, guardando memoria persistente en archivos simples bajo Grants firmados y comprobaciones de la Regla de Dos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'encryption-pricing-and-platforms',
+				heading:
+					'Cifrado de extremo a extremo, precios en 2026 y plataformas',
+				paragraphs: [
+					'Craft protege los documentos sincronizados con TLS en tránsito y cifrado en reposo en servidores de AWS, respaldado por auditorías SOC 2 Tipo I y II. Craft aclara expresamente que no ofrece cifrado de extremo a extremo, lo que significa que sus servidores tienen capacidad técnica para leer el contenido almacenado. Noura cifra los bytes sincronizados en tu dispositivo antes de subirlos para que el servidor solo vea texto cifrado. Tanto la app de escritorio como el servidor oficial de sincronización de Noura son de código abierto bajo licencia MIT, así que puedes autoalojar la sincronización cifrada en SQLite o PostgreSQL sin costo de licencia.',
+					'Los precios reflejan dos modelos distintos. El plan gratuito Starter de Craft te limita a 1500 bloques, 1 GB de almacenamiento, 1 espacio personal y 15 a 25 sesiones de IA de por vida. Quitar el tope de bloques exige Craft Plus a $10/mes mensual o $96/año ($8/mes anual) con bloques ilimitados, 10 espacios personales y 1 TB por espacio; Craft Family cuesta $18/mes o $180/año para hasta 6 cuentas, y Team arranca cerca de $5 a $6 por miembro al mes con un mínimo de 3 miembros (estudiantes y docentes tienen acceso a un plan Education gratuito).',
+					'La aplicación de escritorio nativa en Rust de Noura es gratuita, MIT de código abierto e ilimitada sin conexión, sin tope de bloques ni cuenta obligatoria. Si quieres sincronización alojada con cifrado de extremo a extremo, Noura ofrece Gratis ($0, 100 MB, 1 espacio, hasta 4 miembros), Standard ($4/mes anual o $5 mensual, 1 GB, hasta 20 miembros) y Plus ($8/mes anual o $10 mensual, 10 GB, 10 espacios, hasta 20 miembros), además del autoalojamiento gratuito bajo licencia MIT.',
+					'La cobertura de plataformas marca una diferencia práctica hoy. Craft funciona en macOS, iOS, iPadOS, Windows, Web y (desde noviembre de 2025) Android, sin aplicación oficial de escritorio para Linux. Noura corre hoy de forma nativa en macOS, Windows y Linux, mientras que los clientes de iOS y Android siguen en la hoja de ruta.',
+				],
+			},
+			{
+				id: 'comparison-table',
+				heading: 'Comparativa lado a lado: Noura vs. Craft',
+				paragraphs: [
+					'Ambas aplicaciones cuidan la velocidad nativa en escritorio y la comodidad diaria al escribir. Se separan en el formato de archivos, el cifrado, la licencia abierta, la extensibilidad y los agentes autónomos.',
+				],
+				table: {
+					headers: ['Capacidad', 'Noura', 'Craft'],
+					rows: [
+						[
+							'Licencia y código',
+							'Código abierto MIT (app de escritorio y servidor de sincronización)',
+							'Código cerrado, SaaS propietario',
+						],
+						[
+							'Formato de almacenamiento',
+							'Archivos Markdown (.md) simples en una carpeta; caché SQLite externa desechable',
+							'Base en la nube propietaria; External Locations guarda JSON (no .md) con funciones recortadas',
+						],
+						[
+							'Editores externos y Git',
+							'Edición en vivo completa y diffs limpios en Git; los archivos sin cambios quedan idénticos byte por byte',
+							'Sin edición en vivo de carpetas .md; exportar aplana tarjetas, estilos y Collections',
+						],
+						[
+							'Cifrado y sincronización',
+							'Sincronización E2EE alojada de conocimiento cero o servidor autoalojado MIT (SQLite/PostgreSQL)',
+							'TLS en tránsito + cifrado AWS en reposo (SOC 2 Tipo I y II); sin E2EE',
+						],
+						[
+							'Precios en 2026',
+							'Escritorio gratis ilimitado; E2EE alojado $0 Gratis (100 MB), $4/mes anual Standard, $8/mes anual Plus; $0 autoalojado',
+							'Starter $0 (1500 bloques, 1 GB); Plus $10/mes o $96/año (1 TB/espacio); Family $18/mes; Team ~$5–$6/miembro/mes (mín. 3); Education gratis',
+						],
+						[
+							'Tareas, Proyectos y Calendario',
+							'Plugins Wasm integrados: Tareas (Hoy, Próximos 7 días, Todas, Mis listas), Proyectos (Tablero, Lista, Archivos), Calendario',
+							'Tareas, Notas diarias y Collections integradas (hasta ~1000 filas / 20 campos)',
+						],
+						[
+							'Voz y transcripción',
+							'Dictado y Transcripción de reuniones sin conexión integrados a Markdown',
+							'Sin soporte integrado (requiere herramientas externas como Cleft, Ottex o Atajos)',
+						],
+						[
+							'Extensibilidad',
+							'Plugins WebAssembly aislados (SDK de Rust o TypeScript) bajo una misma frontera de capacidades',
+							'Extensiones de terceros CraftX descontinuadas',
+						],
+						[
+							'IA y agentes persistentes',
+							'Chat IA integrado, noura mcp local y Orbs (memoria Markdown, horarios/eventos, Grants, Regla de Dos; BYOK, ChatGPT Plus/Pro, Ollama)',
+							'Craft Assistant dentro del documento (BYOK OpenAI/Anthropic, modelos locales, 15–25 sesiones Starter de por vida / 25–50 mes en Plus) + MCP remoto Streamable HTTP',
+						],
+						[
+							'Publicación web y pizarras',
+							'Enfoque local primero; sin publicación web visual ni pizarra integrada todavía',
+							'Publicación web estética con dominio propio, tarjetas visuales y pizarras integradas',
+						],
+						[
+							'Plataformas',
+							'macOS, Windows y Linux nativos (iOS y Android en hoja de ruta)',
+							'macOS, iOS, iPadOS, Windows, Web, Android (desde nov. 2025); sin app oficial para Linux',
+						],
+					],
+				},
+			},
+			{
+				id: 'when-to-choose-each',
+				heading: 'Qué espacio encaja con tu forma de trabajar',
+				paragraphs: [
+					'Quédate con Craft si buscas páginas con acabado nativo de Apple, publicación web con dominio propio, pizarras integradas, Collections ligeras, 1 TB por espacio para documentos con muchos medios, plan Education gratuito o apps móviles en iOS, iPadOS y Android desde hoy.',
+					'Elige Noura si quieres archivos Markdown simples en disco que funcionen directo con Git y otros editores, cifrado de extremo a extremo de conocimiento cero con autoalojamiento MIT opcional, una app de escritorio nativa para Linux, macOS y Windows sin tope de 1500 bloques, dictado y transcripción de reuniones sin conexión, plugins WebAssembly aislados y agentes Orbs persistentes trabajando con seguridad sobre tu propia carpeta.',
+					'Para probar Noura con tus documentos actuales, exporta una carpeta o espacio de Craft como Markdown, abre esa carpeta directamente en Noura en macOS, Windows o Linux y activa solo los plugins que quieras en Ajustes > Plugins.',
+				],
+			},
+		],
+		takeaways: [
+			'Craft mantiene los espacios estándar en una base de datos propietaria en la nube y escribe JSON en lugar de .md simples en External Locations; Noura guarda notas, tareas, proyectos, calendario, transcripciones y memoria de agentes como archivos Markdown normales en disco.',
+			'Craft aclara que no ofrece cifrado de extremo a extremo, retiró los plugins CraftX y limita su plan gratuito a 1500 bloques; Noura es código abierto MIT en macOS, Windows y Linux con sincronización E2EE de conocimiento cero, autoalojamiento por $0, transcripción sin conexión y plugins WebAssembly aislados.',
+			'Craft Assistant espera tus indicaciones dentro de un documento, mientras los Orbs de Noura se ejecutan por horario y eventos del espacio con memoria Markdown persistente, Grants firmados y comprobaciones de salida de la Regla de Dos.',
+		],
+		relatedLinks: [
+			{
+				label: 'Noura vs. Obsidian',
+				href: '/es/blog/noura-vs-obsidian/',
+			},
+			{
+				label: 'Noura vs. Notion',
+				href: '/es/blog/noura-vs-notion/',
+			},
+			{
+				label: 'Mejores alternativas a Obsidian',
+				href: '/es/blog/best-obsidian-alternatives/',
+			},
+			{
+				label: 'Mejores alternativas a Notion',
+				href: '/es/blog/best-notion-alternatives/',
+			},
+		],
+		faqs: [
+			{
+				question:
+					'¿Craft guarda archivos Markdown simples en External Locations?',
+				answer:
+					'No. External Locations en Craft guarda los documentos como archivos JSON propios de Craft en vez de archivos .md simples, desactiva el uso compartido web y los comentarios, y recomienda usar un solo dispositivo para evitar conflictos de sincronización. Noura guarda cada nota, tarea, proyecto, evento de calendario y transcripción como Markdown simple directamente en tu carpeta.',
+			},
+			{
+				question:
+					'¿Craft ofrece cifrado de extremo a extremo como Noura?',
+				answer:
+					'No. Craft usa TLS en tránsito y cifrado en reposo en servidores de AWS con certificación SOC 2 Tipo I y II, y declara explícitamente que no ofrece cifrado de extremo a extremo. Noura cifra todos los bytes sincronizados en tu dispositivo antes de subirlos tanto en planes alojados como en el servidor autoalojado bajo licencia MIT.',
+			},
+			{
+				question: '¿Puedo pasar mis documentos de Craft a Noura?',
+				answer:
+					'Sí. Exporta una carpeta o un espacio desde Craft como Markdown, descomprime los archivos en tu disco y abre esa carpeta directamente en Noura. El texto plano, encabezados, enlaces y estructura de carpetas pasan limpios; las tarjetas visuales, Collections y pizarras integradas de Craft se convierten a Markdown estándar al exportar.',
+			},
+			{
+				question:
+					'¿Cómo se comparan los Orbs de Noura con Craft Assistant y su MCP remoto?',
+				answer:
+					'Craft Assistant ayuda de forma interactiva dentro de los documentos abiertos (con claves BYOK de OpenAI/Anthropic, modelos locales y MCP remoto Streamable HTTP). Los Orbs de Noura son agentes persistentes definidos en Markdown que corren por horario o eventos del espacio, guardan memoria persistente en Markdown en tu carpeta y obedecen Grants y la Regla de Dos aplicados en tiempo de ejecución junto a noura mcp local.',
+			},
+			{
+				question:
+					'¿Qué plataformas admiten Craft y Noura en 2026?',
+				answer:
+					'Craft funciona en macOS, iOS, iPadOS, Windows, Web y Android (lanzado en noviembre de 2025), sin aplicación de escritorio oficial para Linux. Noura cuenta hoy con apps nativas en Rust para macOS, Windows y Linux, y las aplicaciones de iOS y Android están previstas en la hoja de ruta.',
+			},
+		],
+	},
 };

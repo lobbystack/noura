@@ -159,6 +159,20 @@ export const blogIndexCopy: Record<Locale, BlogIndexCopy> = {
 		ctaDownload: 'Télécharger Noura',
 		ctaPricing: 'Voir les tarifs',
 	},
+	es: {
+		title: 'Blog | Noura',
+		description:
+			'Comparativas de productos, notas de arquitectura local y guías de trabajo del equipo de Noura.',
+		heading: ['Notas sobre cómo crear', 'un espacio abierto.'],
+		intro:
+			'Notas de arquitectura, comparativas honestas y ensayos sobre ser dueño de tus archivos.',
+		readArticle: 'Leer artículo',
+		ctaHeading: ['Empieza con una carpeta.', 'Controla tu flujo de trabajo.'],
+		ctaBody:
+			'Descarga Noura gratis para macOS, Windows o Linux. No se requiere cuenta en local.',
+		ctaDownload: 'Descargar Noura',
+		ctaPricing: 'Ver precios',
+	},
 };
 
 export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
@@ -431,6 +445,129 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 					question: 'Faut-il un compte ou une synchronisation en ligne pour utiliser Noura ?',
 					answer:
 						'Non. L’application de bureau sous licence MIT fonctionne hors ligne sans compte. Une synchronisation chiffrée de bout en bout optionnelle est offerte à partir d’un forfait Gratuit de 100 Mo, ou en auto-hébergeant le serveur MIT sur SQLite ou PostgreSQL.',
+				},
+			],
+		},
+		es: {
+			slug: 'interoperable-context-needs-more-than-local-notes',
+			title: 'El contexto interoperable exige más que notas locales',
+			metaTitle: 'El contexto interoperable exige más que notas locales | Noura',
+			description:
+				'OpenAI, Notion, Microsoft y NVIDIA pidieron contexto interoperable, y Obsidian respondió con archivos locales. Todo tu espacio cabe en una sola carpeta.',
+			category: 'Opinión',
+			publishedAt: '2026-12-19',
+			updatedAt: '2026-12-19',
+			publishedLabel: '19 de diciembre de 2026',
+			readingTime: '5 min de lectura',
+			author: 'Equipo de Noura',
+			lead: 'En diciembre de 2026 se publicaron dos cartas abiertas tituladas Interoperable Context con un día de diferencia. El 7 de diciembre, OpenAI, Notion, Microsoft y NVIDIA pidieron contexto portátil entre herramientas de IA. El 8 de diciembre, el CEO de Obsidian, Steph Ango, publicó interoperable.md para señalar que las API entre nubes de terceros son acceso con permiso, y que la interoperabilidad real vive en archivos dentro de tu disco. Coincidimos con interoperable.md, y creemos que ese mismo principio tiene que abarcar el resto de tu espacio de trabajo.',
+			heroVisual: {
+				src: '/blog/interoperable-context-needs-more-than-local-notes.webp',
+				alt: 'Una carpeta de trabajo con notes.md, tasks.md, calendar.md y orb.md como archivos Markdown simples con encabezado YAML',
+				caption:
+					'En Noura, notas, tareas, eventos de calendario y Orbs conviven como archivos Markdown comunes dentro de una sola carpeta en tu computadora.',
+				width: 1200,
+				height: 630,
+			},
+			sections: [
+				{
+					id: 'the-catch-in-the-first-letter',
+					heading: 'La letra chica de la primera carta',
+					paragraphs: [
+						'Al comienzo de interoperable-context.org, los autores definen qué significa el contexto para un agente de IA: "nuestros hábitos y preferencias, las fuentes en las que confiamos, cómo trabajamos, cómo se ve un buen correo".',
+						'Dos párrafos después, la carta introduce una excepción: "No todos los datos tienen que ser interoperables: los usuarios y las plataformas pueden esperar razonablemente que los historiales de conversación, las memorias, la personalización y otros estados internos permanezcan privados dentro de un agente o una plataforma anfitriona, y los proveedores pueden necesitar proteger información propietaria de sus modelos y sistemas."',
+						'Lee esos dos fragmentos uno junto al otro. Estándares como MCP y AGENTS.md permiten que los agentes intercambien documentos e instrucciones entre aplicaciones, mientras la memoria acumulada sobre cómo trabajas realmente queda encerrada dentro de cada plataforma anfitriona.',
+						'Steph Ango resumió el problema sin rodeos el 8 de diciembre en interoperable.md: "Cuando tus datos los almacena un tercero, conectar dos aplicaciones mediante una API propietaria no es interoperabilidad. Es acceso con permiso."',
+						'Cuando tu trabajo vive en el servidor de un proveedor, moverlo depende de una sesión activa, una integración aprobada y términos de servicio que pueden cambiar en cualquier momento. La interoperabilidad real ya existe en tu disco en texto plano, Markdown, JSON, CSV y SQLite. Cualquier herramienta o agente local puede leer una carpeta sin conexión, sin cuenta y sin clave de API.',
+					],
+				},
+				{
+					id: 'notes-alone-are-not-enough',
+					heading: 'Las notas locales resuelven solo una parte del problema',
+					paragraphs: [
+						'Esa respuesta acierta, pero se queda corta.',
+						'La mayoría de las personas que guardan sus notas en Markdown local siguen organizando el resto de su vida o su empresa en servicios en la nube separados. Las tareas están en una app, el calendario en otra, y los tableros de proyectos, las transcripciones de reuniones, las notas de voz y los historiales de chat de IA viven cada uno en su propio servicio. Basta mirar la lista de firmantes de interoperable-context.org: discos en la nube, gestores de tareas, apps de dictado, grabadores de reuniones y wikis de equipo que prometen conectarse mediante API.',
+						'Cuando solo tus notas están en el disco, un agente de IA que revisa tu carpeta ve apenas una fracción de tu trabajo. Para ver qué vence hoy, convertir una transcripción de reunión en tareas, revisar tu semana o recordar qué hablaste con un agente ayer, vuelves a unir tokens OAuth y conectores en la nube entre cinco servicios distintos. Tus notas son locales, mientras el resto de tu contexto sigue detrás de API con permiso.',
+					],
+					diagram: {
+						src: '/blog/diagrams/interoperable-context-silos-es.webp',
+						alt: 'Comparativa entre notas locales junto a cinco silos en la nube frente a una sola carpeta Markdown local con notas, tareas, proyectos, calendario, transcripciones y memoria de IA',
+						caption: 'Guardar las notas en disco ayuda, pero los agentes solo ven el panorama completo cuando tareas, calendario, transcripciones y memoria de IA viven en la misma carpeta.',
+						width: 1840,
+						height: 860,
+					},
+				},
+				{
+					id: 'whole-workspace-in-one-folder',
+					heading: 'Poner todo el espacio de trabajo en una sola carpeta',
+					paragraphs: [
+						'Por ese vacío estamos creando Noura. Noura es un espacio de trabajo de escritorio de código abierto bajo licencia MIT donde todo se guarda como archivos Markdown y archivos comunes dentro de una sola carpeta en tu computadora. Abre cualquier carpeta y empieza a escribir notas en el editor Markdown al instante.',
+						'Más allá de los archivos, la búsqueda y el editor, todo en Noura funciona como plugins WebAssembly que puedes activar por carpeta. Hoy incluye seis plugins integrados: Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones e IA (chat y Orbs). Cualquiera puede crear plugins nuevos con el SDK, o pedirle a un Orb que ayude a construir uno, para lo que necesite un flujo personal o una empresa.',
+						'Cada plugin guarda su estado duradero en Markdown común dentro de la misma carpeta. Si borras el índice local de búsqueda SQLite de Noura en cualquier momento, Noura reconstruye exactamente el mismo estado desde tus archivos. Como los modelos de IA leen y escriben Markdown con soltura, mantener todo tu trabajo en una carpeta Markdown local cambia lo que los agentes pueden hacer:',
+					],
+					bullets: [
+						'El chat de IA y los Orbs de Noura pueden leer una transcripción de reunión, crear y asignar tareas, actualizar documentos de proyecto y guardar memoria directamente dentro de la carpeta.',
+						'Agentes externos como Claude o Cursor pueden trabajar sobre el mismo espacio mediante noura mcp o leyendo la carpeta directamente en el disco, sin conexión y sin la API de un proveedor.',
+						'Tu historial de chat de IA y tu memoria guardada también viven como archivos en tu carpeta, en lugar de quedar atrapados en una plataforma anfitriona.',
+					],
+					figure: {
+						src: '/screens/files.webp',
+						alt: 'Aplicación de escritorio de Noura mostrando una carpeta de archivos Markdown junto a una nota abierta',
+						caption:
+							'Cada nota, tarea, resumen de proyecto, evento de calendario, transcripción y chat de IA vive como un archivo común dentro de una sola carpeta que te pertenece.',
+						width: 2400,
+						height: 1560,
+					},
+				},
+				{
+					id: 'sync-and-open-source',
+					heading: 'La sincronización y el código abierto también tienen que responder',
+					paragraphs: [
+						'Hay una razón legítima por la que la gente sigue volviendo a plataformas en la nube: quiere su espacio en más de un dispositivo y compartido con su equipo.',
+						'El control local debe mantenerse cuando activas la sincronización. En Noura, la sincronización es opcional y se cifra de extremo a extremo antes de que un solo byte salga de tu equipo. Tanto la aplicación de escritorio como el servidor de sincronización son de código abierto bajo licencia MIT, así que puedes trabajar sin conexión para siempre sin crear una cuenta, alojar el servidor en tu propia infraestructura con SQLite o PostgreSQL, o usar nuestra sincronización cifrada alojada.',
+						'También queremos ser claros sobre el estado actual de Noura: las versiones nativas de escritorio en Rust ya están disponibles para macOS, Windows y Linux en 0.6.0, mientras que las aplicaciones móviles siguen en la hoja de ruta.',
+					],
+				},
+				{
+					id: 'own-the-folder',
+					heading: 'Sé dueño de toda la carpeta',
+					paragraphs: [
+						'Deberías poder copiar tu segundo cerebro personal o el espacio de tu empresa a un disco externo, versionarlo con Git, abrir cualquier archivo en otro editor dentro de diez años o apuntar un modelo de IA nuevo a toda la carpeta mañana sin pedirle permiso a ninguna plataforma.',
+						'Descarga Noura gratis para macOS, Windows o Linux en noura.app, abre una carpeta en tu computadora y mantén tus notas, tareas, calendario, transcripciones y contexto de IA en un solo lugar bajo tu control.',
+					],
+				},
+			],
+			takeaways: [
+				'La carta Interoperable Context del 7 de diciembre deja los historiales de conversación, las memorias y la personalización dentro de cada plataforma anfitriona.',
+				'Guardar notas en Markdown local ayuda, pero las tareas, calendarios, transcripciones y chats de IA siguen en silos en la nube si viven en apps separadas.',
+				'Noura reúne notas, tareas, proyectos, calendario, transcripciones de reuniones e IA en una sola carpeta Markdown local bajo licencia MIT, con sincronización cifrada de extremo a extremo opcional.',
+			],
+			relatedLinks: [
+				{ label: 'Explorar IA y Orbs', href: '/es/product/ai/' },
+				{ label: 'Explorar Tareas', href: '/es/product/tasks/' },
+				{ label: 'Ver planes de sincronización', href: '/es/pricing/' },
+			],
+			faqs: [
+				{
+					question:
+						'¿Cuál es la diferencia entre interoperable-context.org e interoperable.md?',
+					answer:
+						'La carta del 7 de diciembre de 2026 en interoperable-context.org propone protocolos compartidos como MCP y AGENTS.md, pero deja los historiales de conversación, memorias y personalización como datos privados de cada plataforma anfitriona. La respuesta del 8 de diciembre en interoperable.md sostiene que las API sobre datos alojados por terceros son acceso con permiso, y que la interoperabilidad real se apoya en archivos locales abiertos que te pertenecen.',
+				},
+				{
+					question: '¿Pueden trabajar agentes de IA externos directamente en un espacio de Noura?',
+					answer:
+						'Sí. Las herramientas externas pueden conectarse mediante noura mcp usando los mismos servicios en Rust que Noura, o leer y editar los archivos Markdown directamente en tu carpeta sin conexión, sin claves de API en la nube ni inicios de sesión.',
+				},
+				{
+					question: '¿Dónde guarda Noura las tareas, los eventos de calendario y los chats de IA?',
+					answer:
+						'Cada plugin guarda su estado duradero como archivos Markdown y archivos comunes dentro de tu carpeta de trabajo. El índice local de búsqueda SQLite es desechable y se reconstruye desde el disco si se borra.',
+				},
+				{
+					question: '¿Noura requiere sincronización en la nube o una cuenta?',
+					answer:
+						'No. La aplicación de escritorio bajo licencia MIT funciona sin conexión para siempre y sin cuenta. La sincronización cifrada de extremo a extremo es opcional y ofrece planes alojados desde un plan Gratis de 100 MB, o puedes alojar tú mismo el servidor MIT en SQLite o PostgreSQL.',
 				},
 			],
 		},
@@ -885,6 +1022,225 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 				},
 			],
 		},
+		es: {
+			slug: 'noura-vs-obsidian',
+			title:
+				'Noura vs. Obsidian: tareas y calendario nativos sobre archivos Markdown simples',
+			metaTitle: 'Noura vs. Obsidian: tareas y calendario nativos en Markdown',
+			description:
+				'Compara Noura y Obsidian en tareas y calendario nativos, velocidad en Rust, archivos Markdown simples, licencia MIT y sincronización cifrada gratis o autoalojada.',
+			category: 'Comparativa',
+			publishedAt: '2026-12-07',
+			updatedAt: '2026-12-07',
+			publishedLabel: '7 de diciembre de 2026',
+			readingTime: '8 min de lectura',
+			author: 'Equipo de Noura',
+			lead: 'Obsidian demostró que los archivos Markdown locales superan a las bases de datos en la nube, pero gestionar tareas y horarios ahí adentro sigue sintiéndose añadido a la fuerza. Noura conserva tu carpeta de Markdown simple y te da Tareas, Calendario, Proyectos en Rust nativo y sincronización MIT desde el primer día.',
+			heroVisual: {
+				src: '/blog/noura-vs-obsidian.webp',
+				alt: 'Gráfico comparativo de Noura y Obsidian con los logotipos de ambas aplicaciones lado a lado',
+				caption:
+					'Noura Tareas funciona como un plugin WebAssembly integrado con interfaz de escritorio nativa, filtros y fechas de vencimiento respaldados por archivos simples en tu carpeta.',
+				width: 1200,
+				height: 630,
+			},
+			sections: [
+				{
+					id: 'stronger-defaults',
+					heading:
+						'Obsidian te obliga a armar tareas y calendarios con plugins y sintaxis',
+					paragraphs: [
+						'Obsidian es un editor de notas Markdown y wiki personal excelente. La fricción aparece en cuanto intentas llevar tus tareas diarias, tu calendario semanal y tus proyectos activos dentro de la misma bóveda.',
+						'Como Obsidian trata los documentos de notas como su lienzo principal, sumar gestión de tareas o agenda implica buscar y configurar plugins comunitarios como Tasks, Dataview, Full Calendar, Kanban y Periodic Notes. Cada plugin tiene su propio mantenedor, ritmo de actualizaciones, panel de ajustes y particularidades de CSS.',
+						'Peor aún, guardar el estado de las tareas dentro del texto de la nota obliga a usar convenciones incómodas en línea. Terminas memorizando emojis para fechas de vencimiento, prioridades y recurrencia, y pegando bloques de consulta de Dataview o Tasks dentro de archivos Markdown solo para ver qué vence hoy.',
+					],
+					diagram: {
+						src: '/blog/diagrams/noura-vs-obsidian-tasks-es.webp',
+						alt: 'Comparativa entre la sintaxis de tareas con emojis y bloques de consulta de Obsidian frente a la vista nativa de Tareas de Noura con controles de fecha, prioridad y recurrencia',
+						caption: 'Noura convierte ese mismo flujo de tareas en controles nativos respaldados por archivos Markdown limpios con encabezado YAML.',
+						width: 1840,
+						height: 860,
+					},
+				},
+				{
+					id: 'native-plugins',
+					heading:
+						'Por qué la arquitectura de núcleo y plugins de Noura cambia lo que puede hacer un plugin',
+					paragraphs: [
+						'En Noura, los plugins no son un parche pegado al costado de un editor de notas. El núcleo en Rust es pequeño a propósito: se encarga de los archivos locales, el editor Markdown WYSIWYG, la búsqueda instantánea de texto completo y el motor local de voz. Todo lo demás, incluidos Tareas, Proyectos, Calendario, chat de IA, Dictado y Transcripción de reuniones, es un plugin WebAssembly.',
+						'Tanto los plugins oficiales como los de terceros se ejecutan dentro de Wasmtime sobre el mismo límite de permisos y se dibujan con el conjunto de controles nativos de escritorio de Noura. Ese diseño permite pantallas mucho más completas que modificar líneas de Markdown dentro de una nota.',
+						'Por eso, las vistas integradas de Tareas, Calendario y Proyectos de Noura se ven y funcionan como aplicaciones de productividad dedicadas desde que las abres. Tienes cuadrículas interactivas de mes, semana y día, tableros de proyectos, vistas filtradas de tareas y enlaces en un clic hacia tus notas sin perder modularidad. Si una carpeta solo necesita notas Markdown, desactivas esos plugins para esa carpeta.',
+					],
+					figure: {
+						src: '/screens/calendar.webp',
+						alt: 'Aplicación de escritorio de Noura mostrando la vista nativa del plugin Calendario enlazada a los archivos del espacio',
+						caption:
+							'Noura Calendario ofrece una vista de agenda completa como plugin WebAssembly oficial mientras lee y escribe archivos comunes del espacio de trabajo.',
+						width: 2400,
+						height: 1560,
+					},
+				},
+				{
+					id: 'markdown-files',
+					heading:
+						'Conservas todas las ventajas de los archivos Markdown simples',
+					paragraphs: [
+						'Elegir mejores herramientas integradas nunca significa volver a una base de datos propietaria en la nube. Noura guarda tus notas, tareas, resúmenes de proyecto, registros de calendario y transcripciones como archivos Markdown y archivos comunes dentro de una carpeta que tú controlas.',
+						'Puedes editar cualquier nota en VS Code, Vim u Obsidian, seguir los cambios en Git o respaldar la carpeta con rsync. Noura mantiene un índice local SQLite únicamente como caché desechable: borra cada archivo index.sqlite del disco y Noura reconstruye exactamente el mismo estado desde tus archivos Markdown.',
+						'Las notas sin cambios permanecen idénticas byte a byte al abrir, mostrar y cerrar, y los identificadores estables sobreviven a movimientos y cambios de nombre entre carpetas.',
+					],
+				},
+				{
+					id: 'rust-performance',
+					heading:
+						'Arranque más rápido y menor consumo de memoria en Rust nativo',
+					paragraphs: [
+						'Obsidian corre sobre Electron, que empaqueta un proceso completo de navegador Chromium y un entorno JavaScript por ventana. Cargar varios plugins comunitarios para tareas, calendarios y consultas añade más peso en memoria y frena el arranque en frío.',
+						'Noura está escrito en Rust con una interfaz nativa en modo inmediato construida con egui y eframe. Abrir carpetas grandes, buscar entre notas Markdown y transcripciones y alternar entre Tareas, Calendario y notas se mantiene ágil usando bastante menos RAM que un espacio basado en Electron.',
+					],
+				},
+				{
+					id: 'open-source-and-sync',
+					heading:
+						'Código abierto MIT, más sincronización cifrada gratis y autoalojable',
+					paragraphs: [
+						'Una de las críticas más frecuentes a Obsidian es que su aplicación de escritorio y su servidor de sincronización son software propietario de código cerrado. Si te importa revisar el código que toca tus notas privadas, tienes que confiar a ciegas.',
+						'Noura es completamente de código abierto bajo licencia MIT, tanto el cliente nativo de escritorio en Rust como el servidor oficial de sincronización. Las funciones locales funcionan sin conexión para siempre, sin cuenta ni telemetría obligatoria.',
+						'Al igual que en Obsidian, nunca pagas por usar la aplicación de Noura en tu computadora. Solo pagas si quieres que alojemos la sincronización cifrada de extremo a extremo, y Noura incluye un plan Gratis (100 MB, 1 espacio de trabajo, hasta 4 miembros) donde Obsidian Sync cobra desde el primer día. Standard ($4/mes anual) y Plus ($8/mes anual) igualan los precios de Obsidian Sync y suman uso compartido en equipo para hasta 20 miembros por espacio.',
+						'Si prefieres no pagar nunca por sincronización alojada, puedes ejecutar tú mismo el servidor oficial MIT sobre SQLite o PostgreSQL sin costo de licencia.',
+					],
+				},
+				{
+					id: 'comparison-table',
+					heading: 'Comparativa lado a lado: Noura vs. Obsidian',
+					paragraphs: [
+						'Ambas aplicaciones comparten el compromiso con los archivos Markdown locales. Se diferencian en lo que traen por defecto, en el alcance de sus plugins, en la licencia del código y en la sincronización autoalojada.',
+					],
+					table: {
+						headers: ['Capacidad', 'Noura', 'Obsidian'],
+						rows: [
+							[
+								'Licencia de la app de escritorio',
+								'Gratis, código abierto MIT (Rust + egui)',
+								'Gratis para uso personal y comercial; código cerrado',
+							],
+							[
+								'Rendimiento y memoria',
+								'Binario nativo en Rust; arranque rápido y menor consumo de RAM',
+								'Entorno Electron / Chromium; mayor consumo de RAM al sumar plugins',
+							],
+							[
+								'Formato de almacenamiento',
+								'Markdown simple y archivos comunes en disco; caché SQLite desechable',
+								'Archivos Markdown simples en una carpeta local',
+							],
+							[
+								'Tareas y Calendario por defecto',
+								'Plugins Wasm nativos integrados de Tareas, Calendario y Proyectos',
+								'Requiere plugins comunitarios de terceros y sintaxis en Markdown',
+							],
+							[
+								'Sistema de plugins',
+								'WebAssembly aislado (SDK en Rust o TypeScript) con controles nativos',
+								'API de JavaScript / Electron acotadas a la app Electron',
+							],
+							[
+								'Voz y transcripción',
+								'Plugins locales integrados de Dictado y Transcripción de reuniones',
+								'Solo mediante plugins comunitarios',
+							],
+							[
+								'Integración de IA y MCP',
+								'Chat de IA, Orbs y servidor MCP integrados (claves propias u Ollama local)',
+								'Solo mediante plugins comunitarios',
+							],
+							[
+								'Sincronización E2EE alojada',
+								'Gratis (100 MB), Standard $4/mes anual (1 GB), Plus $8/mes anual (10 GB)',
+								'Sin plan gratis; Standard $4/mes anual (1 GB), Plus $8/mes anual (10 GB)',
+							],
+							[
+								'Espacios compartidos en equipo',
+								'Incluido en planes de sincronización (hasta 4 en Gratis / 20 en Standard y Plus)',
+								'Bóvedas compartidas en planes pagos (Publish/Catalyst aparte)',
+							],
+							[
+								'Sincronización autoalojada oficial',
+								'Servidor oficial MIT (SQLite o PostgreSQL)',
+								'Sin servidor oficial; plugins comunitarios o sincronización de terceros',
+							],
+							[
+								'Plataformas',
+								'macOS, Windows, Linux (móvil en plan)',
+								'macOS, Windows, Linux, iOS, Android',
+							],
+						],
+					},
+				},
+				{
+					id: 'where-obsidian-wins',
+					heading: 'Qué concesiones conviene evaluar antes de cambiar',
+					paragraphs: [
+						'Obsidian lleva más años y ya ofrece aplicaciones móviles para iOS y Android junto con un catálogo de más de 2,000 plugins comunitarios y publicación web. Noura está en desarrollo activo 0.4.x para macOS, Windows y Linux mientras avanzan los clientes móviles.',
+						'Si editar desde tu teléfono hoy mismo o un plugin muy específico de grafos es imprescindible, Obsidian cubre esa necesidad. En todo lo demás, Noura te da una aplicación de escritorio en Rust más rápida, Tareas, Calendario, Proyectos, dictado por voz y transcripción de reuniones desde el primer día, y código abierto MIT tanto para la app como para el servidor de sincronización.',
+					],
+					figure: {
+						src: '/blog/apps/obsidian.webp',
+						alt: 'Interfaz de escritorio de Obsidian en modo oscuro con árbol de archivos, nota Markdown, vista de grafo y menciones enlazadas',
+						caption:
+							'Obsidian en modo oscuro con la barra lateral de archivos y etiquetas, una nota Markdown abierta junto a la vista de grafo y los paneles de esquema y enlaces entrantes a la derecha.',
+						width: 1920,
+						height: 1018,
+					},
+				},
+				{
+					id: 'which-one',
+					heading: 'Empieza en dos minutos sobre tu propia carpeta',
+					paragraphs: [
+						'No hace falta reconstruir tu bóveda ni depender de un proveedor cerrado para mejorar tu espacio de trabajo. Descarga Noura gratis para macOS, Windows o Linux, copia una carpeta Markdown para probar sin riesgo, activa Tareas y Calendario en Ajustes > Plugins y conserva cada archivo compatible byte a byte.',
+					],
+				},
+			],
+			takeaways: [
+				'Tareas nativas, tableros Kanban de Proyectos y Calendario vienen integrados sin sintaxis de emojis.',
+				'La velocidad nativa en Rust usa menos memoria que Electron manteniendo archivos Markdown comunes.',
+				'Aplicación de escritorio y servidor de sincronización bajo licencia MIT con plan Gratis de 100 MB o autoalojamiento a $0.',
+			],
+			relatedLinks: [
+				{ label: 'Explorar Tareas', href: '/es/product/tasks/' },
+				{ label: 'Explorar Calendario', href: '/es/product/calendar/' },
+				{ label: 'Guía para Linux', href: '/es/solutions/linux/' },
+			],
+			faqs: [
+				{
+					question: '¿Puedo abrir mi carpeta actual de bóveda de Obsidian en Noura?',
+					answer:
+						'Sí. Apunta Noura a cualquier carpeta con archivos Markdown en tu disco. Noura lee las notas Markdown directamente y deja los archivos sin cambios idénticos byte a byte al abrir y cerrar. Haz un respaldo o prueba primero sobre una copia si quieres cero riesgo mientras comparas ambos programas.',
+				},
+				{
+					question: '¿Tengo que pagar algo para usar Noura?',
+					answer:
+						'No. La aplicación de escritorio es gratis y de código abierto MIT en macOS, Windows y Linux, sin cuenta obligatoria. Incluso la sincronización cifrada de extremo a extremo alojada incluye un plan Gratis (100 MB, 1 espacio, hasta 4 miembros), y puedes autoalojar el servidor MIT sin costo de licencia.',
+				},
+				{
+					question:
+						'¿En qué se diferencia el sistema de plugins de Noura de los plugins comunitarios de Obsidian?',
+					answer:
+						'En Noura, los flujos principales como Tareas, Proyectos, Calendario, IA y Voz vienen como plugins WebAssembly oficiales ejecutados dentro de Wasmtime sobre el mismo SDK y límite de permisos que los plugins de terceros. Los plugins muestran vistas de escritorio nativas y piden permisos explícitos aprobados por el usuario.',
+				},
+				{
+					question: '¿Noura tiene aplicaciones móviles?',
+					answer:
+						'Todavía no. Hoy Noura corre de forma nativa en macOS, Windows y Linux. Como app-core concentra la lógica del producto sin depender de la interfaz gráfica, los clientes móviles forman parte de la hoja de ruta.',
+				},
+				{
+					question:
+						'¿Qué pasa si solo quiero notas Markdown sin tareas ni IA?',
+					answer:
+						'Cada plugin de flujo en Noura es opcional y se activa o desactiva por carpeta. Apaga Tareas, Proyectos, Calendario, Voz e IA, y Noura funciona simplemente como un editor Markdown local rápido.',
+				},
+			],
+		},
 	},
 	'noura-vs-notion': {
 		en: {
@@ -1328,6 +1684,226 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 				},
 			],
 		},
+		es: {
+			slug: 'noura-vs-notion',
+			title:
+				'Noura vs. Notion: un espacio para humanos e IA sin una base de datos propietaria',
+			metaTitle: 'Noura vs. Notion: espacio Markdown abierto sin encierro',
+			description:
+				'Compara Noura y Notion: inicio rápido con carpetas, portabilidad en Markdown simple frente a bases cerradas, transcripción local, código MIT y costos de sincronización.',
+			category: 'Comparativa',
+			publishedAt: '2026-12-07',
+			updatedAt: '2026-12-07',
+			publishedLabel: '7 de diciembre de 2026',
+			readingTime: '8 min de lectura',
+			author: 'Equipo de Noura',
+			lead: 'Notion mete notas, tareas y calendario en bloques anidados y una base de datos cerrada en la nube con la que rara vez se empieza sin fricción. Noura reúne notas, Tareas, Calendario, Transcripción local de reuniones e IA dentro de una sola carpeta Markdown simple en tu laptop.',
+			heroVisual: {
+				src: '/blog/noura-vs-notion.webp',
+				alt: 'Gráfico comparativo de Noura y Notion con los logotipos de ambas aplicaciones lado a lado',
+				caption:
+					'Noura guarda notas, tareas y contexto de IA en archivos Markdown comunes dentro de una carpeta en tu disco en lugar de una base de datos en la nube.',
+				width: 1200,
+				height: 630,
+			},
+			sections: [
+				{
+					id: 'getting-started',
+					heading:
+						'Por qué cuesta arrancar en Notion y por qué las carpetas encajan al instante',
+					paragraphs: [
+						'Mucha gente prueba Notion porque tener notas, tareas, tableros de proyectos y calendario juntos es realmente útil. El problema es que Notion te obliga a aprender su propio modelo de objetos antes de que el trabajo cotidiano fluya.',
+						'En Notion, todo es un bloque dentro de una página, las páginas viven dentro de otras páginas y los flujos organizados piden crear bases de datos, relaciones, vistas enlazadas y plantillas. Para muchas personas esa jerarquía nunca termina de cuadrar: pasas la mañana reordenando páginas dentro de páginas en lugar de terminar el trabajo que contienen.',
+						'Noura invierte ese punto de partida. Ya sabes cómo funcionan las carpetas y los archivos Markdown. Abre cualquier carpeta en tu computadora, empieza a escribir en el editor Markdown WYSIWYG y activa Tareas, Proyectos o Calendario en esa carpeta solo cuando necesites estructura.',
+					],
+				},
+				{
+					id: 'no-proprietary-database',
+					heading:
+						'Un cerebro compartido para tu empresa y la IA guardado en archivos comunes',
+					paragraphs: [
+						'Notion se presenta como el espacio de trabajo y cerebro compartido para equipos e IA. Muchas empresas usan Notion como base central porque documentos, tareas y conocimiento viven juntos. El inconveniente es que todo tu espacio reside en una base de datos cerrada y propietaria en la nube.',
+						'Si alguna vez quieres salir de Notion, hacer un respaldo limpio o conectar tus flujos con scripts locales y agentes de programación, la exportación entrega archivos ZIP de Markdown plano y tablas CSV que rompen relaciones y dejan restos de formato.',
+						'Noura también funciona como cerebro compartido para humanos e IA, pero sin encerrar tu conocimiento en la base de un proveedor. Cada nota, tarea, resumen de proyecto, registro de calendario y transcripción de reunión vive como archivo Markdown o archivo estándar dentro de una carpeta real en tu laptop. Puedes copiar esa carpeta, pegarla en un disco externo, subirla a Git o abrir cualquier nota en otro editor al instante.',
+					],
+					diagram: {
+						src: '/blog/diagrams/noura-vs-notion-export-es.webp',
+						alt: 'Comparativa entre los cuatro pasos manuales de exportación en Notion frente a copiar o versionar en Git una carpeta Markdown local de Noura',
+						caption: 'Salir de una base alojada exige exportar en varios pasos y limpiar archivos a mano. Un espacio de Noura ya es una carpeta lista para copiar o versionar en Git.',
+						width: 1840,
+						height: 820,
+					},
+				},
+				{
+					id: 'customizable-plugins',
+					heading:
+						'Personalización de código abierto en lugar de conformarte con lo que ofrece el proveedor',
+					paragraphs: [
+						'Notion es software propietario con un conjunto fijo de funciones. Más allá de conectar scripts externos por API o incrustar páginas web, no puedes cambiar cómo funciona Notion, revisar su código ni sustituir sus vistas integradas. Te quedas con los flujos que Notion decida lanzar.',
+						'Noura es código abierto bajo licencia MIT y se arma con plugins WebAssembly modulares sobre un núcleo pequeño en Rust. Cada herramienta integrada, incluidas Tareas, Proyectos, Calendario, chat de IA, Dictado y Transcripción de reuniones, usa exactamente el mismo SDK público de Rust y TypeScript disponible para cualquiera.',
+						'Activa solo los plugins que necesita una carpeta, reemplaza uno oficial por una alternativa comunitaria o crea tu propio plugin con paneles nativos de escritorio respaldados por los archivos de tu espacio.',
+					],
+				},
+				{
+					id: 'native-rust-and-ai',
+					heading:
+						'Velocidad nativa en Rust, transcripción local de reuniones e IA sin encierro',
+					paragraphs: [
+						'Como Notion es una aplicación web en la nube empaquetada para escritorio, abrir espacios depende de la conexión a internet y del peso de un motor de navegador. Noura está construido de forma nativa en Rust con egui: arranca al instante, la búsqueda local en notas Markdown y transcripciones funciona sin conexión y el consumo de memoria se mantiene bajo.',
+						'Una de las funciones estrella de Notion es AI Meeting Notes, que transcribe y resume reuniones en la nube. El acceso completo exige Notion Business ($20 por miembro al mes en pago anual). Noura incluye su propio plugin integrado de Transcripción de reuniones completamente gratis en la app de escritorio MIT: captura micrófono y audio del sistema directamente en tu computadora y guarda transcripciones Markdown buscables dentro de tu carpeta sin subir audio a servidores externos.',
+						'Combina esas transcripciones locales con dictado por voz, chat de IA, automatizaciones con Orbs y el servidor MCP integrado. Conecta tus propias claves de API guardadas en el llavero de tu sistema operativo (OpenAI, Anthropic, Google Gemini, OpenRouter o cualquier endpoint compatible), trabaja completamente sin conexión con modelos locales de Ollama o conecta Claude Desktop y Cursor mediante noura-mcp sobre tus archivos reales.',
+					],
+					figure: {
+						src: '/screens/files.webp',
+						alt: 'Aplicación de escritorio de Noura mostrando un árbol limpio de carpetas junto a una nota Markdown abierta',
+						caption:
+							'Todo tu espacio de Noura vive como archivos Markdown y archivos comunes en una carpeta de tu laptop que puedes copiar y pegar donde quieras.',
+						width: 2400,
+						height: 1560,
+					},
+				},
+				{
+					id: 'open-source-and-pricing',
+					heading:
+						'Código abierto MIT y sincronización por cuenta en lugar de cobro por asiento',
+					paragraphs: [
+						'Notion es software cerrado en la nube. En Notion Plus ($10 por miembro al mes en pago anual) solo obtienes una prueba limitada de Notion AI; Notion AI completo y AI Meeting Notes requieren Business a $20 por miembro al mes en pago anual, es decir, $2,400 al año para un equipo de 10 personas.',
+						'La aplicación de escritorio de Noura y el servidor oficial de sincronización son ambos de código abierto bajo licencia MIT. La aplicación de escritorio es gratis en macOS, Windows y Linux, sin cuenta obligatoria.',
+						'Si quieres sincronizar entre dispositivos o trabajar en equipo, Noura ofrece sincronización alojada cifrada de extremo a extremo cobrada por cuenta y no por asiento: Gratis ($0/mes, 100 MB, 1 espacio, hasta 4 miembros), Standard ($4/mes anual, 1 GB, hasta 20 miembros) y Plus ($8/mes anual, 10 GB o 100 GB a $16/mes anual, 10 espacios, hasta 20 miembros). También puedes autoalojar el servidor oficial MIT sobre SQLite o PostgreSQL sin costo de software.',
+					],
+				},
+				{
+					id: 'comparison-table',
+					heading: 'Comparativa lado a lado: Noura vs. Notion',
+					paragraphs: [
+						'Notion y Noura combinan notas, tareas, proyectos, calendario e IA, pero siguen caminos opuestos en propiedad de archivos, licencia de código y precios.',
+					],
+					table: {
+						headers: ['Capacidad', 'Noura', 'Notion'],
+						rows: [
+							[
+								'Almacenamiento y portabilidad',
+								'Archivos Markdown y comunes en una carpeta normal; copiar y pegar donde quieras',
+								'Base de datos propietaria en la nube; exportación manual a Markdown/CSV',
+							],
+							[
+								'Modelo mental',
+								'Carpetas, archivos y herramientas Wasm opcionales por carpeta (Tareas, Proyectos, Calendario)',
+								'Bloques anidados, páginas dentro de páginas, bases relacionales y vistas enlazadas',
+							],
+							[
+								'Licencia y transparencia',
+								'Código abierto MIT (app de escritorio Rust + servidor oficial de sincronización)',
+								'Plataforma propietaria de código cerrado en la nube',
+							],
+							[
+								'Personalización y plugins',
+								'Plugins WebAssembly reemplazables (SDK Rust o TypeScript) con interfaz nativa',
+								'Funciones cerradas; limitado a vistas integradas e incrustaciones por API externa',
+							],
+							[
+								'Rendimiento y uso sin conexión',
+								'Binario nativo Rust + egui; uso completo sin conexión y poca RAM',
+								'Envoltorio web/Electron centrado en la nube; modo sin conexión limitado',
+							],
+							[
+								'Tareas, Proyectos y Calendario',
+								'Plugins Wasm nativos integrados que leen y escriben archivos del espacio',
+								'Bases de datos, vistas Kanban y app separada Notion Calendar',
+							],
+							[
+								'IA y transcripción de reuniones',
+								'Transcripción local gratis (micrófono + audio del sistema), Dictado, IA con claves propias u Ollama, Orbs y MCP',
+								'AI Meeting Notes y Notion AI completo requieren Business ($20/miembro/mes anual)',
+							],
+							[
+								'Privacidad de sincronización',
+								'Sincronización cifrada de extremo a extremo de conocimiento cero (cifra antes de subir)',
+								'Cifrado en tránsito y en reposo gestionado por el proveedor (no E2EE)',
+							],
+							[
+								'Precio para equipos',
+								'Por cuenta: Gratis ($0, hasta 4), Standard ($4/mes anual, hasta 20), Plus ($8/mes anual)',
+								'Por asiento: Plus $10/miembro/mes anual, Business $20/miembro/mes anual',
+							],
+							[
+								'Autoalojamiento',
+								'Servidor oficial MIT sobre SQLite o PostgreSQL',
+								'Ninguno (solo nube alojada)',
+							],
+							[
+								'Plataformas',
+								'macOS, Windows, Linux (móvil en plan)',
+								'Web, macOS, Windows, iOS, Android',
+							],
+						],
+					},
+				},
+				{
+					id: 'where-notion-wins',
+					heading: 'Las concesiones prácticas que vale la pena considerar',
+					paragraphs: [
+						'Notion funciona en cualquier navegador y ya cuenta con apps para iOS y Android, SSO SAML y fórmulas tipo hoja de cálculo para organizaciones grandes. Noura está en desarrollo activo 0.4.x para macOS, Windows y Linux con los clientes móviles en la hoja de ruta.',
+						'A menos que el acceso desde el navegador y los cálculos entre múltiples tablas pesen más que ser dueño de tus datos, Noura te da un espacio más sereno, rápido y de código abierto MIT sobre tus propios archivos, sin cargos por asiento.',
+					],
+					figure: {
+						src: '/blog/apps/notion.webp',
+						alt: 'Página de Notion con una nota de reunión diaria, listas desplegables de acciones y un gráfico de barras de tareas por estado',
+						caption:
+							'Una página de reunión diaria en Notion que combina listas desplegables de acciones con un gráfico de barras incrustado para seguir tareas por estado.',
+						width: 1920,
+						height: 1300,
+					},
+				},
+				{
+					id: 'which-one',
+					heading: 'Empieza en dos minutos con una sola carpeta',
+					paragraphs: [
+						'Ahorra tiempo evitando reconstruir tu día entre bloques anidados y bases propietarias en la nube. Descarga Noura gratis en macOS, Windows o Linux, abre una carpeta normal en tu laptop, activa Tareas, Proyectos, Calendario, Transcripción o IA por carpeta y conserva el control total sobre cada archivo.',
+					],
+				},
+			],
+			takeaways: [
+				'Carpetas comunes en tu laptop reemplazan los bloques anidados y la base propietaria de Notion.',
+				'Código abierto MIT con plugins WebAssembly personalizables y transcripción local de reuniones gratis.',
+				'Sincronización cifrada por cuenta para hasta 20 miembros en lugar de $10 a $20 por asiento.',
+			],
+			relatedLinks: [
+				{ label: 'Explorar Transcripción de reuniones', href: '/es/product/transcription/' },
+				{ label: 'IA local y MCP', href: '/es/product/ai/' },
+				{ label: 'Comparar planes de sincronización', href: '/es/pricing/' },
+			],
+			faqs: [
+				{
+					question:
+						'¿Puedo sacar limpiamente de Notion la base de conocimiento de mi empresa o la mía personal más adelante?',
+					answer:
+						'En Notion, exportar espacios complejos produce archivos Markdown aplanados y tablas CSV llenas de sufijos UUID. En Noura no hace falta exportar nada: tu espacio ya es una carpeta estándar de archivos Markdown en disco que puedes copiar, pegar, respaldar o abrir en otra aplicación cuando quieras.',
+				},
+				{
+					question:
+						'¿Por qué es más fácil empezar en Noura que en Notion?',
+					answer:
+						'No tienes que aprender bloques anidados ni armar plantillas de bases de datos solo para organizar notas, tareas y fechas. Abre una carpeta en tu computadora y activa Tareas, Proyectos, Calendario, Voz o IA por carpeta.',
+				},
+				{
+					question: '¿Cómo se compara el precio de Noura con el de Notion para un equipo?',
+					answer:
+						'Notion cobra por asiento ($10/miembro/mes anual en Plus y $20/miembro/mes anual en Business con Notion AI completo). Noura no cobra por asiento: la sincronización E2EE alojada empieza gratis para hasta 4 miembros y cubre hasta 20 miembros en Standard ($4/mes anual) o Plus ($8/mes anual), o $0 en software si la autoalojas.',
+				},
+				{
+					question:
+						'¿Noura cobra un extra por el chat de IA o la transcripción de reuniones?',
+					answer:
+						'No. El dictado por voz local y la transcripción local de reuniones corren gratis en tu equipo. El chat de IA y los Orbs usan tus propias claves de API o modelos locales de Ollama sin recargos de Noura.',
+				},
+				{
+					question: '¿Noura funciona sin conexión y sin navegador?',
+					answer:
+						'Sí. Noura es una aplicación nativa de escritorio en Rust, no un envoltorio web en la nube. Lectura, escritura, búsqueda de texto completo, Tareas, Proyectos, Calendario, dictado, transcripción e IA con Ollama funcionan sin conexión y sin cuenta.',
+				},
+			],
+		},
 	},
 	'noura-vs-clickup': {
 		en: {
@@ -1760,6 +2336,221 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 				},
 			],
 		},
+		es: {
+			slug: 'noura-vs-clickup',
+			title:
+				'Noura vs. ClickUp: la alternativa de código abierto escrita en Rust',
+			metaTitle: 'Noura vs. ClickUp: alternativa de código abierto en Rust',
+			description:
+				'Compara Noura como alternativa de código abierto a ClickUp escrita en Rust con Tareas, Calendario, plugins WebAssembly, transcripción local y sincronización MIT.',
+			category: 'Comparativa',
+			publishedAt: '2026-12-07',
+			updatedAt: '2026-12-07',
+			publishedLabel: '7 de diciembre de 2026',
+			readingTime: '8 min de lectura',
+			author: 'Equipo de Noura',
+			lead: 'ClickUp intenta reemplazar todas las herramientas de un equipo en una sola interfaz cerrada en la nube con facturas por usuario que no paran de subir. Noura es la alternativa de código abierto bajo licencia MIT escrita en Rust, con velocidad nativa, carpetas Markdown simples y plugins WebAssembly extensibles.',
+			heroVisual: {
+				src: '/blog/noura-vs-clickup.webp',
+				alt: 'Gráfico comparativo de Noura y ClickUp con los logotipos de ambas aplicaciones lado a lado',
+				caption:
+					'Noura incluye Calendario, Tareas, Proyectos, Notas, Voz e IA como plugins WebAssembly modulares sobre archivos Markdown simples.',
+				width: 1200,
+				height: 630,
+			},
+			sections: [
+				{
+					id: 'open-source-alternative',
+					heading:
+						'La alternativa de código abierto a ClickUp, sin el ruido de la nube',
+					paragraphs: [
+						'Los equipos prueban ClickUp cuando se cansan de saltar entre herramientas separadas para documentos, listas de tareas, tableros Kanban, horarios y minutas. ClickUp junta esos flujos, pero los encierra todos dentro de una plataforma propietaria en la nube controlada por un solo proveedor.',
+						'Noura persigue el mismo objetivo cambiando los cimientos. Tanto la aplicación de escritorio como su servidor oficial de sincronización son de código abierto bajo licencia MIT. Tus documentos, listas de tareas, tableros de proyecto, eventos de calendario y transcripciones viven como archivos Markdown comunes en una carpeta que es tuya.',
+						'Ningún proveedor retiene el conocimiento de tu empresa, ningún plan sorpresa bloquea flujos básicos y cada espacio se abre despejado sin cuarenta interruptores anidados en la barra lateral.',
+					],
+				},
+				{
+					id: 'rust-speed-and-memory',
+					heading:
+						'Escrito en Rust: respuesta instantánea y menos memoria que la app en la nube de ClickUp',
+					paragraphs: [
+						'ClickUp corre como una enorme aplicación web empaquetada para escritorio. Cada cambio de vista, filtro o documento pasa por peticiones de red y un motor de navegador pesado. Con carga real de trabajo, los equipos notan demoras, íconos de carga y un consumo alto de RAM.',
+						'Noura está escrito de forma nativa en Rust con egui y eframe, junto con un núcleo local de voz en Rust y un índice opcional SQLite de texto completo que se reconstruye desde tus archivos. Cambiar de carpeta, filtrar tareas, buscar notas y escribir responden a velocidad nativa sin conexión y con mucha menos memoria que una suite de proyectos basada en navegador.',
+						'Tanto el cliente de Noura como el servidor oficial MIT están hechos en Rust para mantener baja latencia y un uso predecible de recursos, ya sea con nuestro servicio E2EE alojado o en tu propio servidor.',
+					],
+					figure: {
+						src: '/blog/apps/clickup.webp',
+						alt: 'Espacio de ClickUp mostrando espacios, canales y una lista de tareas agrupadas por estado con vistas de Lista, Tablero y Gantt',
+						caption:
+							'ClickUp mostrando espacios, canales de chat y mensajes directos junto a una lista de tareas de Marketing con responsables, etiquetas, prioridades y pestañas de Tablero y Gantt.',
+						width: 1920,
+						height: 1280,
+					},
+				},
+				{
+					id: 'what-noura-ships',
+					heading:
+						'Qué incluye Noura hoy desde el primer momento',
+					paragraphs: [
+						'No hace falta esperar años ni conectar media docena de integraciones para sacar adelante el trabajo diario. Noura ya trae un espacio completo listo apenas lo instalas:',
+					],
+					bullets: [
+						'Notas Markdown WYSIWYG y carpetas locales: edita Markdown con formato limpio junto a archivos PDF y archivos comunes, con identificadores estables al renombrar y compatibilidad total con VS Code o Git.',
+						'Tareas y Proyectos: organiza listas de tareas, prioridades, fechas de vencimiento, filtros, resúmenes de proyecto y tableros Kanban respaldados directamente por archivos legibles.',
+						'Calendario: alterna con fluidez entre cuadrículas de mes, semana y día enlazadas a tus plazos y notas del espacio.',
+						'Dictado y Transcripción de reuniones: captura micrófono y audio del sistema localmente en tu laptop y guarda transcripciones Markdown buscables dentro de tu carpeta sin subir archivos a la nube.',
+						'Chat de IA, Orbs y MCP: ejecuta modelos locales de Ollama sin conexión o usa tus propias claves guardadas en el llavero del sistema, automatiza resúmenes con Orbs y conecta Claude Desktop o Cursor mediante noura-mcp.',
+					],
+					figure: {
+						src: '/screens/tasks.webp',
+						alt: 'Vista nativa de Tareas de Noura mostrando tareas organizadas, estados y prioridades dentro de una carpeta de trabajo',
+						caption:
+							'El plugin de Tareas de Noura ofrece un gestor nativo rápido respaldado directamente por archivos Markdown en tu carpeta.',
+						width: 2400,
+						height: 1560,
+					},
+				},
+				{
+					id: 'build-any-clickup-feature',
+					heading:
+						'Todo es un plugin: construye cualquier flujo de ClickUp sobre Noura',
+					paragraphs: [
+						'ClickUp intenta incluir todas las funciones posibles para cualquier equipo dentro de una sola interfaz web rígida, llenando la pantalla de botones que ignoras mientras sigue faltando justo el flujo propio que tu equipo necesita.',
+						'Noura hace la apuesta contraria. El núcleo en Rust se mantiene pequeño y concentrado en archivos, búsqueda y edición. Tareas, Proyectos, Calendario, IA, Dictado y Transcripción funcionan como plugins WebAssembly opcionales compilados como componentes WIT dentro de Wasmtime sobre un SDK público.',
+						'Empieza ligero por carpeta solo con los plugins que usas hoy. Cuando tu equipo necesite otra vista de ClickUp, como tableros de velocidad de sprint, formularios de ingreso de clientes, registros de horas o tablas CRM a medida, construye o instala un plugin WebAssembly en Rust o TypeScript que dibuja controles nativos directamente sobre tu espacio Markdown.',
+					],
+					diagram: {
+						src: '/blog/diagrams/noura-vs-clickup-workflows-es.webp',
+						alt: 'Comparativa entre personalizar ClickUp mediante ClickApps globales y planes pagos frente a activar plugins WebAssembly modulares de Noura por carpeta',
+						caption: 'ClickUp limita la personalización a opciones globales y planes superiores. Noura permite activar plugins por carpeta o construir los tuyos.',
+						width: 1840,
+						height: 820,
+					},
+				},
+				{
+					id: 'open-source-server-and-pricing',
+					heading:
+						'Precios claros, servidor MIT y cero medidores de créditos de IA',
+					paragraphs: [
+						'ClickUp ata a los equipos a una facturación por usuario que escala rápido: Core parte en $9 por usuario al mes en pago anual ($12 regular), Business parte en $17 por usuario al mes en pago anual ($25 regular, más de $2,000 al año para un equipo de 10 personas), y los planes superiores de IA llegan hasta $100 por usuario al mes en Max con créditos de IA medidos.',
+						'La aplicación de escritorio de Noura es completamente gratis y de código abierto MIT en macOS, Windows y Linux. Trae tus propias claves de API o modelos locales de Ollama sin recargos por token ni bolsas artificiales de créditos.',
+						'Para colaborar en equipo o sincronizar entre dispositivos, la sincronización alojada cifrada de extremo a extremo se cobra por cuenta y no por asiento: Gratis ($0/mes, 100 MB, 1 espacio, hasta 4 miembros), Standard ($4/mes anual, 1 GB, hasta 20 miembros) y Plus ($8/mes anual, 10 GB o 100 GB a $16/mes anual, 10 espacios, hasta 20 miembros). Si quieres control total de la infraestructura, autoaloja el servidor oficial MIT de Noura sobre SQLite o PostgreSQL sin costo de licencia.',
+					],
+				},
+				{
+					id: 'comparison-table',
+					heading: 'Comparativa lado a lado: Noura vs. ClickUp',
+					paragraphs: [
+						'Así se compara Noura con ClickUp en licencia, velocidad, extensibilidad, IA, privacidad y costo para equipos.',
+					],
+					table: {
+						headers: ['Capacidad', 'Noura', 'ClickUp'],
+						rows: [
+							[
+								'Licencia y apertura',
+								'Código abierto MIT (app de escritorio Rust + servidor oficial de sincronización)',
+								'Plataforma propietaria de código cerrado en la nube',
+							],
+							[
+								'Rendimiento y uso sin conexión',
+								'Binario nativo Rust + egui; acceso instantáneo sin conexión y poca RAM',
+								'Envoltorio web pesado en la nube; pantallas de carga y mayor consumo de RAM',
+							],
+							[
+								'Almacenamiento de datos',
+								'Archivos Markdown y comunes en una carpeta local que te pertenece',
+								'Base de datos propietaria en la nube; exportaciones controladas por el proveedor',
+							],
+							[
+								'Funciones integradas',
+								'Notas, Tareas, Proyectos Kanban, Calendario, Dictado, Transcripción, IA, MCP',
+								'Tareas, Docs, Pizarras, Chat, Metas, Registro de tiempo, Tableros',
+							],
+							[
+								'Extensibilidad',
+								'Plugins WebAssembly modulares (SDK Rust o TypeScript) con interfaz nativa',
+								'ClickApps fijos más webhooks e integraciones por API externa',
+							],
+							[
+								'IA y notas de reunión',
+								'Transcripción local de reuniones e IA con claves propias u Ollama sin recargos',
+								'Créditos mensuales de IA compartidos atados a planes pagos por asiento',
+							],
+							[
+								'Privacidad y sincronización',
+								'Sincronización alojada E2EE de conocimiento cero (cifra antes de subir)',
+								'Almacenamiento en la nube cifrado por el proveedor en reposo y tránsito (no E2EE)',
+							],
+							[
+								'Precio para equipos',
+								'Por cuenta: Gratis ($0, hasta 4), Standard ($4/mes anual, hasta 20), Plus ($8/mes anual)',
+								'Por usuario: Core $9/usuario/mes anual, Business $17/usuario/mes anual, Max $100/usuario/mes anual',
+							],
+							[
+								'Servidor de sincronización autoalojado',
+								'Servidor oficial MIT en Rust (SQLite o PostgreSQL)',
+								'Ninguno (solo nube alojada)',
+							],
+							[
+								'Plataformas',
+								'macOS, Windows, Linux (móvil en plan)',
+								'Web, macOS, Windows, Linux, iOS, Android',
+							],
+						],
+					},
+				},
+				{
+					id: 'tradeoffs-and-try',
+					heading: 'Empieza con tu primera carpeta de proyecto en dos minutos',
+					paragraphs: [
+						'ClickUp sigue encajando en organizaciones que hoy necesitan acceso desde el navegador, aplicaciones móviles, gráficos Gantt de recursos o SSO SAML mientras Noura avanza en 0.4.x sobre macOS, Windows y Linux.',
+						'Para equipos cansados de suites de proyectos lentas en la nube y facturas por asiento, descarga Noura gratis, apúntalo a una carpeta real de proyecto, activa Tareas, Proyectos Kanban y Calendario, y construye solo los plugins a medida que tu equipo necesite.',
+					],
+				},
+			],
+			takeaways: [
+				'Alternativa de código abierto bajo licencia MIT a ClickUp escrita en Rust tanto en la app de escritorio como en el servidor de sincronización.',
+				'Incluye hoy Notas, Tareas, Proyectos Kanban, Calendario, Dictado local, Transcripción, IA y MCP.',
+				'Crea vistas propias estilo ClickUp en WebAssembly con Rust o TypeScript y sin precios por asiento.',
+			],
+			relatedLinks: [
+				{ label: 'Explorar Proyectos', href: '/es/product/projects/' },
+				{ label: 'SDK de plugins WebAssembly', href: '/es/product/plugins/' },
+				{ label: 'Guía para proyectos de equipo', href: '/es/solutions/team-projects/' },
+			],
+			faqs: [
+				{
+					question:
+						'¿Noura es realmente una alternativa gratis y de código abierto a ClickUp?',
+					answer:
+						'Sí. Tanto la aplicación de escritorio de Noura como el servidor oficial de sincronización se publican bajo licencia MIT. La aplicación de escritorio es gratis para siempre sin cuenta obligatoria, la sincronización E2EE alojada empieza gratis para hasta 4 miembros y puedes autoalojar el servidor por $0.',
+				},
+				{
+					question:
+						'¿Qué tan rápido es Noura comparado con ClickUp?',
+					answer:
+						'ClickUp es una aplicación web en la nube empaquetada para escritorio, así que abrir vistas y filtrar tareas pasa por ida y vuelta de red y el consumo de memoria del navegador. Noura se compila de forma nativa en Rust con egui y busca directamente en archivos locales en disco, con respuesta instantánea y menor uso de RAM.',
+				},
+				{
+					question:
+						'¿Qué pasa si a Noura le falta una vista o un campo de ClickUp que mi equipo necesita?',
+					answer:
+						'Cada flujo principal en Noura funciona como un plugin WebAssembly sobre el SDK público en Rust y TypeScript. Los equipos y desarrolladores de la comunidad pueden crear seguidores, tableros de sprint, registros de tiempo o vistas a medida con controles nativos de escritorio sobre los archivos Markdown del espacio.',
+				},
+				{
+					question:
+						'¿Noura limita las funciones de IA con cuotas mensuales de créditos como ClickUp?',
+					answer:
+						'No. El dictado por voz local y la transcripción local de reuniones corren gratis en tu equipo, y el chat de IA o los Orbs se conectan directamente a tus propias claves de API o a modelos locales de Ollama sin recargos ni topes de créditos.',
+				},
+				{
+					question:
+						'¿Puede un equipo de 10 o 20 personas pasarse desde ClickUp sin pagar por asiento?',
+					answer:
+						'Sí. La sincronización alojada de Noura cobra por cuenta propietaria y no por asiento: Gratis cubre hasta 4 miembros, y Standard ($4/mes anual) y Plus ($8/mes anual) incluyen hasta 20 miembros por espacio de trabajo.',
+				},
+			],
+		},
 	},
 	'noura-for-linux': {
 		en: {
@@ -2066,6 +2857,159 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 					question: 'Puis-je auto-héberger le serveur sur mon VPS ou homelab Linux ?',
 					answer:
 						'Oui. Le serveur sync-server MIT tourne avec SQLite sur un poste simple ou PostgreSQL en déploiement plus large, sans jamais stocker de texte en clair.',
+				},
+			],
+		},
+		es: {
+			slug: 'noura-for-linux',
+			title:
+				'Por qué creamos una app de notas, tareas y calendario de código abierto para Linux',
+			metaTitle: 'Notas, tareas y calendario de código abierto para Linux | Noura',
+			description:
+				'Descubre por qué Noura nació en Linux: carpetas Markdown simples, Tareas y Calendario nativos gratis en Rust rápido, licencia MIT y sincronización E2EE.',
+			category: 'Historia',
+			publishedAt: '2026-12-07',
+			updatedAt: '2026-12-07',
+			publishedLabel: '7 de diciembre de 2026',
+			readingTime: '7 min de lectura',
+			author: 'Equipo de Noura',
+			lead: 'Linux tiene editores de texto y terminales excelentes, pero encontrar una sola app gratis y de código abierto bajo licencia MIT con carpetas Markdown simples, Tareas nativas y un Calendario real parecía imposible. Noura nació en Linux para cerrar ese vacío en Linux, macOS, Windows y futuro móvil.',
+			heroVisual: {
+				src: '/blog/noura-for-linux.webp',
+				alt: 'Paquetes de escritorio de Noura para Linux incluyendo AppImage, Flatpak, .deb y .rpm compilados en Rust para Wayland y X11',
+				caption:
+					'Noura se compila en un binario nativo de Rust bajo licencia MIT para Linux y trabaja directamente sobre una carpeta normal de archivos Markdown.',
+				width: 1200,
+				height: 630,
+			},
+			sections: [
+				{
+					id: 'linux-origin',
+					heading: 'Por qué Linux necesitaba un espacio todo en uno basado en carpetas',
+					paragraphs: [
+						'Noura surgió de una frustración muy concreta trabajando a diario en Linux: quería la carpeta de archivos Markdown simples de Obsidian combinada con tareas reales y un calendario integrados, bajo una licencia de código abierto y con sincronización limpia entre mi estación de trabajo Linux, mi Mac y mi teléfono.',
+						'En Linux, cada alternativa dejaba un hueco incómodo. Obsidian te da archivos Markdown limpios, pero la aplicación y su servidor de sincronización son de código cerrado y gestionar tareas o calendarios exige apilar plugins comunitarios frágiles. Otras herramientas guardan las notas dentro de tablas SQLite en lugar de archivos visibles, corren dentro de envoltorios Electron pesados o imponen un modelo de esquema jerárquico.',
+						'Mientras tanto, simplemente no existía una experiencia nativa, rápida y gratis en Linux para tareas y calendario junto a notas Markdown. Esa pieza faltante se convirtió en el plano de Noura.',
+					],
+				},
+				{
+					id: 'built-the-linux-way',
+					heading: 'Hecho a la manera de Linux: Rust nativo, código MIT y archivos simples',
+					paragraphs: [
+						'A quienes usan Linux les importa qué corre en su hardware y qué toca sus archivos. Noura se compila en un binario nativo de Rust renderizado con egui y eframe, logrando un arranque ágil y un consumo de RAM muy inferior al de los espacios envueltos en navegador.',
+						'Cada nota, tarea, resumen de proyecto, entrada de calendario y transcripción vive dentro de un directorio normal en disco. Edita cualquier archivo Markdown en Neovim, Helix, Emacs o VS Code mientras Noura recarga los cambios externos con seguridad y deja los archivos sin cambios idénticos byte a byte. Borra todos los archivos caché index.sqlite cuando quieras y Noura reconstruye el índice directo desde el disco.',
+						'Incluso los módulos de trabajo (Tareas, Proyectos Kanban, Calendario, Dictado, Transcripción de reuniones, IA y MCP) son plugins WebAssembly modulares sobre un SDK bajo licencia MIT que puedes inspeccionar, desactivar por carpeta o ampliar en Rust y TypeScript.',
+					],
+					figure: {
+						src: '/screens/calendar.webp',
+						alt: 'Cuadrícula nativa de Calendario y Tareas de Noura sincronizada desde archivos Markdown simples en escritorio',
+						caption:
+							'Noura trae una interfaz nativa y gratis de Calendario y Tareas en Linux sin depender de plataformas propietarias en la nube.',
+						width: 2400,
+						height: 1560,
+					},
+				},
+				{
+					id: 'free-tasks-calendar-sync',
+					heading: 'Tareas y calendario gratis en Linux, con sincronización MIT entre dispositivos',
+					paragraphs: [
+						'Tener un flujo de trabajo ordenado en Linux no debería exigir una suscripción solo para ver un calendario semanal o seguir tareas personales. Todo dentro de la aplicación de escritorio de Noura (editor Markdown, Tareas, Proyectos, Calendario, Dictado local, Transcripción local de reuniones, IA con claves propias u Ollama y noura-mcp) es gratis para siempre bajo licencia MIT.',
+						'Cuando quieres moverte sin fricciones entre una PC con Linux, una laptop Mac y otros equipos, Noura incluye un plan Gratis alojado de sincronización cifrada de extremo a extremo (100 MB, 1 espacio de trabajo, dispositivos ilimitados, hasta 4 miembros). Standard ($4/mes anual) y Plus ($8/mes anual) amplían la cuota cifrada.',
+						'¿Prefieres correr la sincronización en tu propio servidor Linux o homelab? El servidor oficial MIT se compila en Rust y funciona sobre SQLite o PostgreSQL sin costo de licencia.',
+					],
+					diagram: {
+						src: '/blog/diagrams/noura-for-linux-stack-es.webp',
+						alt: 'Comparativa entre un conjunto de cuatro aplicaciones separadas en Linux frente a un solo binario nativo de Noura en Rust bajo licencia MIT',
+						caption: 'Noura reemplaza un parche de herramientas separadas de notas, tareas, calendario y sincronización en Linux con un solo binario nativo en Rust y archivos Markdown simples.',
+						width: 1840,
+						height: 820,
+					},
+				},
+				{
+					id: 'linux-comparison',
+					heading: 'Noura en Linux frente al parche habitual de herramientas',
+					paragraphs: [
+						'Así se compara Noura frente a unir herramientas separadas en un escritorio Linux.',
+					],
+					table: {
+						headers: ['Capacidad', 'Noura en Linux', 'Parche habitual en Linux'],
+						rows: [
+							[
+								'Licencia',
+								'Código abierto MIT (app de escritorio + servidor oficial de sincronización)',
+								'Mixta; las bóvedas más populares suelen ser de código cerrado',
+							],
+							[
+								'Entorno y memoria',
+								'Binario nativo Rust + egui; poca RAM y arranque en frío rápido',
+								'Múltiples ventanas Electron y servicios en segundo plano',
+							],
+							[
+								'Tareas y Calendario',
+								'Plugins integrados gratis de Tareas Kanban, Proyectos y Calendario',
+								'Apps de escritorio separadas o bloques de consulta frágiles en Markdown',
+							],
+							[
+								'Propiedad de archivos',
+								'Archivos Markdown y comunes en una carpeta normal',
+								'Repartidos entre bases SQLite, calendarios ICS y bóvedas',
+							],
+							[
+								'Sincronización entre dispositivos',
+								'Plan Gratis E2EE de 100 MB o servidor oficial MIT autoalojado en Rust',
+								'Sincronización propietaria paga o espejos de archivos propensos a conflictos',
+							],
+							[
+								'Voz e IA',
+								'Voz a texto local, Ollama en equipo, claves propias y MCP integrado',
+								'Scripts sueltos o envoltorios dependientes de la nube',
+							],
+						],
+					},
+				},
+				{
+					id: 'linux-quickstart',
+					heading: 'Empieza en Linux en dos minutos',
+					paragraphs: [
+						'Descarga el paquete nativo para Linux (o compila directo desde el repositorio MIT con Rust y wasm32-wasip2), apunta Noura a cualquier carpeta Markdown de tu directorio personal, activa Tareas, Proyectos y Calendario en Ajustes > Plugins y conecta otra máquina con la sincronización E2EE Gratis o tu propio servidor. Los clientes móviles siguen planificados en la hoja de ruta sobre nuestro motor central en Rust.',
+					],
+				},
+			],
+			takeaways: [
+				'Creado en Linux para unir carpetas Markdown simples con Tareas y Calendario nativos gratis.',
+				'Compilado de forma nativa en Rust con código abierto MIT desde la app de escritorio hasta el servidor de sincronización.',
+				'Sincroniza entre Linux, macOS y Windows gratis hasta 100 MB, o se autoaloja en SQLite o PostgreSQL.',
+			],
+			relatedLinks: [
+				{ label: 'Guía de Noura para Linux', href: '/es/solutions/linux/' },
+				{ label: 'Explorar Calendario', href: '/es/product/calendar/' },
+				{ label: 'Autoalojamiento y precios', href: '/es/pricing/' },
+			],
+			faqs: [
+				{
+					question: '¿Toda la aplicación de Noura es de código abierto en Linux?',
+					answer:
+						'Sí. El cliente de escritorio en Rust, las crates del formato de espacio, los plugins WebAssembly oficiales, los SDK y el servidor oficial de sincronización tienen licencia MIT en GitHub.',
+				},
+				{
+					question: '¿Tareas y Calendario son completamente gratis en Linux?',
+					answer:
+						'Sí. Notas Markdown, Tareas, Proyectos, Calendario, dictado por voz local, transcripción local de reuniones, IA con Ollama y el servidor MCP son 100 % gratis en la aplicación de escritorio.',
+				},
+				{
+					question: '¿Puedo sincronizar entre mi PC Linux, mi Mac y futuros dispositivos móviles?',
+					answer:
+						'Sí. Hoy Noura sincroniza sin problemas entre Linux, macOS y Windows con nuestro plan Gratis E2EE de 100 MB, los planes pagos Standard y Plus o tu servidor MIT autoalojado, con clientes móviles en la hoja de ruta.',
+				},
+				{
+					question: '¿Puedo seguir usando Neovim, Vim o Git en la misma carpeta?',
+					answer:
+						'Sí. Noura trata los archivos en disco como la fuente canónica de verdad, observa cambios externos de forma segura y mantiene los archivos Markdown sin cambios idénticos byte a byte.',
+				},
+				{
+					question: '¿Puedo autoalojar la sincronización de Noura en mi homelab Linux o VPS?',
+					answer:
+						'Sí. Ejecuta nuestra crate sync-server bajo licencia MIT con SQLite para instalaciones simples o con PostgreSQL para despliegues más grandes; el servidor solo guarda datos cifrados.',
 				},
 			],
 		},

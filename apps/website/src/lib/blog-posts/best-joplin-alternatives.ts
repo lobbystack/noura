@@ -593,4 +593,309 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'best-joplin-alternatives',
+		title: 'Las 7 mejores alternativas a Joplin en 2026',
+		metaTitle: '7 mejores alternativas a Joplin en 2026 | Noura',
+		description:
+			'Compara las 7 mejores alternativas a Joplin en 2026 para carpetas Markdown simples, cifrado E2EE, tareas nativas y agentes IA sin archivos UUID opacos.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '10 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Joplin se ganó una comunidad fiel con notas Markdown de código abierto y sincronización cifrada de extremo a extremo gratuita sobre Dropbox, OneDrive, WebDAV y Nextcloud. Quienes buscan alternativas a Joplin en 2026 suelen chocar con los mismos cuatro muros: notas atrapadas en SQLite local y archivos de sincronización con nombres UUID, una interfaz Electron envejecida, tareas reducidas a casillas y plugins de IA limitados al escritorio. Aquí tienes siete reemplazos prácticos y dónde encaja cada uno.',
+		heroVisual: {
+			src: '/blog/best-joplin-alternatives-es.webp',
+			alt: 'Tarjeta comparativa de las 7 mejores alternativas a Joplin en 2026 con Noura, Obsidian, Notesnook, Standard Notes, TriliumNext, Logseq y Anytype',
+			caption:
+				'Siete alternativas abiertas o locales a Joplin comparadas en formato de almacenamiento, cifrado de extremo a extremo, tareas y flujos de IA.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'why-people-leave-joplin',
+				heading: 'Por qué muchos dejan atrás Joplin en 2026',
+				paragraphs: [
+					'Joplin sigue haciendo bien varias bases importantes. Es código abierto, funciona en escritorio, móvil y terminal, incluye un recortador web confiable y cifra tus notas antes de subirlas a Dropbox, OneDrive, Nextcloud, WebDAV, S3 o Joplin Cloud. Como archivador digital que sincroniza gratis sobre almacenamiento que ya pagas, sigue siendo fácil de recomendar.',
+					'La fricción aparece en cuanto tus notas deben convivir con otras herramientas o sostener la ejecución diaria. Joplin guarda las notas en una base SQLite local y escribe los destinos de sincronización como archivos planos con nombres hexadecimales UUID como 1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d.md. No puedes explorar tu árbol de carpetas en Finder, lanzar ripgrep sobre nombres legibles, abrir una libreta limpia en VS Code ni hacer un diff claro en Git.',
+					'El día a día revela otros tres límites. La interfaz Electron de escritorio se siente anticuada y pesada frente a aplicaciones nativas más recientes. Las tareas son notas con casilla de verificación y una alarma, no un verdadero espacio de tareas, proyectos y calendario. Y la IA depende de plugins comunitarios fragmentados exclusivos de escritorio que se rompen al actualizar y rara vez atienden flujos en segundo plano.',
+				],
+				figure: {
+					src: '/blog/apps/joplin.webp',
+					alt: 'Interfaces de escritorio y móvil de Joplin mostrando libretas, etiquetas, lista de notas, lista de verificación, tabla e imágenes',
+					caption:
+						'Joplin en escritorio y móvil con libretas y etiquetas a la izquierda, lista de notas buscable y una nota con listas, tabla e imágenes adjuntas.',
+					width: 1920,
+					height: 1170,
+				},
+			},
+			{
+				id: 'quick-comparison',
+				heading: 'Cómo se comparan las 7 alternativas a Joplin',
+				paragraphs: [
+					'Cada una de estas siete aplicaciones sustituye una faceta diferente de Joplin. Unas entregan carpetas Markdown legibles en disco, otras priorizan aplicaciones móviles pulidas con E2EE y algunas suman bases de datos completas o agentes de IA persistentes.',
+				],
+				table: {
+					headers: ['Herramienta', 'Formato y E2EE', 'Ideal para'],
+					rows: [
+						[
+							'Noura',
+							'Carpeta .md simple (caché SQLite desechable); sincronización E2EE MIT autoalojada o alojada',
+							'Espacio nativo en Rust bajo licencia MIT con Tareas, Proyectos, Calendario, Transcripción y Orbs',
+						],
+						[
+							'Obsidian',
+							'Carpeta .md simple; Obsidian Sync E2EE de pago (código cerrado)',
+							'Usuarios avanzados que necesitan apps iOS/Android y más de 2000 plugins comunitarios',
+						],
+						[
+							'Notesnook',
+							'Base local cifrada; nube E2EE de conocimiento cero o servidor autoalojado',
+							'Libretas abiertas en texto enriquecido con apps muy pulidas en iOS, Android y web',
+						],
+						[
+							'Standard Notes',
+							'Base cifrada; sincronización E2EE auditada (alojada o autoalojada)',
+							'Archivos privados a largo plazo donde las auditorías de seguridad pesan más',
+						],
+						[
+							'TriliumNext',
+							'SQLite document.db; servidor de sincronización autoalojado (AGPL-3.0)',
+							'Árboles jerárquicos profundos con clonación de notas e interfaz web gratuita',
+						],
+						[
+							'Logseq',
+							'Logseq OG (.md, mantenimiento) o Logseq DB (SQLite + Markdown Mirror)',
+							'Quienes piensan en viñetas diarias con enlaces bidireccionales por bloques y superetiquetas',
+						],
+						[
+							'Anytype',
+							'Almacén local cifrado de objetos; P2P + respaldo E2EE o any-sync autoalojado',
+							'Objetos y relaciones estilo Notion primero en local para escritorio y móvil',
+						],
+					],
+				},
+			},
+			{
+				id: 'noura',
+				heading:
+					'1. Noura: carpetas Markdown simples, velocidad nativa en Rust y Orbs integrados',
+				paragraphs: [
+					'Noura es un espacio de trabajo de escritorio bajo licencia MIT escrito en Rust con egui para macOS, Windows y Linux. Cada nota, tarea, ficha de proyecto, evento de calendario, transcripción de reunión y chat de IA vive como un archivo Markdown normal dentro de una carpeta corriente en tu disco. Un archivo local index.sqlite acelera la búsqueda de texto completo, y puedes borrarlo cuando quieras sin perder nada porque Noura reconstruye exactamente el mismo estado desde tus archivos.',
+					'La sincronización es opcional y cifra de extremo a extremo antes de que un solo byte salga de tu dispositivo. Como el servidor oficial de sincronización también es código abierto MIT, puedes autoalojarlo en un VPS pequeño con SQLite o escalarlo a PostgreSQL y S3 sin costo de software. Si prefieres sincronización E2EE alojada, los planes parten de Gratis (100 MB, 1 espacio, hasta 4 miembros), seguido de Standard ($4/mes anual o $5 mensual para 1 GB) y Plus ($8/mes anual o $10 mensual para 10 GB).',
+					'Donde Joplin se queda en notas con casillas, Noura incluye plugins WebAssembly oficiales que activas por carpeta: Tareas (Hoy, Próximos 7 días, Todas y Mis listas), Proyectos (Tablero, Lista y Archivos), Calendario (mes, semana y día con tareas fechadas) y Dictado y Transcripción de reuniones locales sin conexión. Cada plugin corre en la misma interfaz aislada disponible para desarrolladores externos y escribe Markdown simple en tu carpeta.',
+					'En 2026, los flujos de IA dejaron atrás los simples paneles de chat para pasar a agentes persistentes: herramientas locales como OpenClaw, o Claude Duet, Grok Bot, Meta Muse y Manus corriendo en máquinas virtuales en la nube. Las máquinas virtuales alojadas conllevan un riesgo real de custodia (Manus tuvo que borrar meses de datos de usuarios durante su cierre en Meta en 2026). Noura integra agentes persistentes llamados Orbs directamente en tu espacio local. Cada Orb sigue instrucciones en Markdown simple y escribe memoria persistente en Markdown en tu carpeta, admite horarios y disparadores, aplica Grants acotados y la Regla de Dos contra inyecciones de prompts, y se conecta a claves API BYOK, ChatGPT Plus/Pro o modelos locales Ollama.',
+				],
+				bullets: [
+					'Ventajas: carpetas .md legibles reales (sin nombres UUID), interfaz nativa rápida en Rust, cliente y servidor E2EE bajo MIT, Tareas, Proyectos, Calendario, Transcripción sin conexión y Orbs integrados.',
+					'Inconvenientes: hoy solo escritorio en macOS, Windows y Linux (apps móviles en la hoja de ruta), sin recortador web integrado todavía y un catálogo de plugins de terceros más pequeño que Obsidian o Joplin.',
+				],
+				figure: {
+					src: '/screens/tasks.webp',
+					alt: 'Aplicación de escritorio de Noura mostrando vistas nativas de Tareas (Hoy, Próximos 7 días, Todas, Mis listas) respaldadas por archivos Markdown simples',
+					caption:
+						'Tareas de Noura llega como plugin WebAssembly integrado con vistas de Hoy, Próximos 7 días, Todas y Mis listas guardadas en Markdown simple dentro de tu carpeta.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'obsidian',
+				heading:
+					'2. Obsidian: bóveda Markdown simple con el mayor catálogo de plugins',
+				paragraphs: [
+					'Obsidian es el destino más habitual para usuarios de Joplin que quieren archivos .md reales en disco junto con apps móviles desde el primer día. Abres cualquier carpeta como bóveda, editas notas en cualquier editor externo, sincronizas con Git o Syncthing si prefieres, o pagas Obsidian Sync para sincronización cifrada de extremo a extremo en macOS, Windows, Linux, iOS y Android.',
+					'Su catálogo comunitario de más de 2000 plugins cubre casi cualquier necesidad, desde tablas Dataview y tableros Kanban hasta repetición espaciada y recortes web con el Obsidian Web Clipper oficial. Esa flexibilidad tiene concesiones reales si elegiste Joplin por principios de código abierto o tareas ligeras integradas.',
+				],
+				bullets: [
+					'Ventajas: archivos Markdown legibles, apps maduras en iOS y Android, recortador web oficial, catálogo inmenso de plugins y buenas herramientas de enlaces inversos y grafo.',
+					'Inconvenientes: app de escritorio y servidor Sync de código cerrado, consumo de memoria de Electron, sincronización oficial de pago sin servidor autoalojado, y tareas o calendarios dependientes de plugins comunitarios y emojis en línea.',
+				],
+				figure: {
+					src: '/blog/apps/obsidian.webp',
+					alt: 'Interfaz de escritorio de Obsidian en modo oscuro con árbol de archivos, nota Markdown, vista de grafo y menciones enlazadas',
+					caption:
+						'Obsidian en modo oscuro con barra lateral de archivos y etiquetas, nota Markdown abierta junto al grafo y paneles de esquema y enlaces inversos a la derecha.',
+					width: 1920,
+					height: 1018,
+				},
+			},
+			{
+				id: 'notesnook',
+				heading:
+					'3. Notesnook: notas abiertas en texto enriquecido con E2EE y grandes apps móviles',
+				paragraphs: [
+					'Si te gustaba Joplin por su privacidad abierta y el modelo de libretas más que por tener archivos de texto sueltos en disco, Notesnook se siente como un sustituto más limpio y actual. Su interfaz recuerda a Evernote con libretas anidadas, etiquetas, recordatorios, adjuntos cifrados y aplicaciones ágiles en escritorio, web, iOS y Android.',
+					'Todo lleva cifrado de extremo a extremo por defecto, y Notesnook publica un servidor de sincronización abierto autoalojable mediante Docker si prefieres no pagar sus planes en la nube (Essential alrededor de $20/año, Pro cerca de $90/año). Igual que Joplin, Notesnook guarda tus notas en una base cifrada en lugar de una carpeta normal de archivos .md.',
+				],
+				bullets: [
+					'Ventajas: código abierto, E2EE de conocimiento cero por defecto, apps móviles y web muy cuidadas, servidor Docker autoalojable y editor de texto enriquecido limpio.',
+					'Inconvenientes: almacenamiento en base de datos en lugar de carpetas Markdown simples, el plan gratuito en la nube limita libretas y adjuntos, herramientas mínimas de proyectos o calendario y sin entorno local de agentes IA.',
+				],
+				figure: {
+					src: '/blog/apps/notesnook.webp',
+					alt: 'Interfaz en modo oscuro de Notesnook con libretas y etiquetas, lista de notas y una nota de texto enriquecido con lista de verificación y tabla',
+					caption:
+						'Notesnook en modo oscuro con tres paneles: libretas y etiquetas a la izquierda, resúmenes de notas al centro y editor enriquecido con listas y tabla.',
+					width: 1920,
+					height: 1204,
+				},
+			},
+			{
+				id: 'standard-notes',
+				heading:
+					'4. Standard Notes: notas con E2EE auditado pensadas para privacidad duradera',
+				paragraphs: [
+					'Standard Notes antepone las garantías de privacidad y la longevidad a las funciones de espacio de trabajo. Sus clientes y servidor de sincronización son código abierto, su cifrado ha pasado auditorías de seguridad independientes y su motor sincroniza de forma estable en escritorio, web, iOS y Android.',
+					'El plan gratuito cubre notas cifradas en texto plano y dispositivos ilimitados, ideal para perfiles minimalistas. Desbloquear editores Markdown, texto enriquecido, carpetas anidadas y adjuntos exige planes de pago Productivity o Professional (aproximadamente $90 a $120 al año), salvo que montes tu propio servidor autoalojado con extensiones.',
+				],
+				bullets: [
+					'Ventajas: E2EE auditado de forma independiente, cliente abierto y servidor autoalojable, sincronización confiable en web y móvil, y sólido historial en privacidad.',
+					'Inconvenientes: notas dentro de una base cifrada en lugar de carpetas Markdown legibles, edición Markdown reservada a planes alojados caros y ausencia de tableros de proyectos, calendario o agentes.',
+				],
+				figure: {
+					src: '/blog/apps/standard-notes.webp',
+					alt: 'Interfaz de escritorio de tres paneles de Standard Notes con vistas, etiquetas anidadas, notas fijadas y editor Markdown',
+					caption:
+						'Diseño de escritorio de Standard Notes con vistas guardadas y etiquetas anidadas a la izquierda, notas fijadas y progreso de tareas al centro, y editor a la derecha.',
+					width: 1074,
+					height: 516,
+				},
+			},
+			{
+				id: 'triliumnext',
+				heading:
+					'5. TriliumNext: árboles jerárquicos profundos e interfaz web autoalojada gratis',
+				paragraphs: [
+					'TriliumNext (el sucesor comunitario oficial bajo AGPL-3.0 de Trilium Notes desde junio de 2025) atrae a usuarios de Joplin a los que las libretas planas se les quedaron pequeñas y buscan un árbol infinito. Permite clonar una nota en varias ramas, enfocar una subrama para concentrarte en un proyecto, escribir en CKEditor 5 WYSIWYG y llevar registros diarios con Day Notes bajo #calendarRoot.',
+					'Autoalojar TriliumNext te da una interfaz completa en el navegador sin costo. Eso sí, hereda la misma crítica de almacenamiento que Joplin: todo vive dentro de un único archivo SQLite (document.db). Las versiones de cliente y servidor van atadas al sincronizar, las tareas exigen plantillas y scripts en JavaScript, y el soporte móvil sigue siendo limitado (una app Android en Capacitor sin sincronización en segundo plano y sin app oficial para iOS).',
+				],
+				bullets: [
+					'Ventajas: código abierto AGPL-3.0, jerarquía infinita con clonación y enfoque de ramas, edición rica en CKEditor 5 e interfaz web autoalojada gratuita.',
+					'Inconvenientes: todo vive dentro del SQLite document.db, sincronización acoplada por versión, interfaz utilitaria, sincronización móvil débil sin app oficial de iOS y sin gestor nativo de tareas o proyectos.',
+				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'Interfaz de escritorio de TriliumNext con el árbol jerárquico de notas, editor enriquecido, tabla de contenidos y vista móvil',
+					caption:
+						'Interfaz de escritorio de TriliumNext con árbol plegable de notas, editor de texto enriquecido, tabla de contenidos a la derecha y diseño web móvil.',
+					width: 1920,
+					height: 1315,
+				},
+			},
+			{
+				id: 'logseq',
+				heading:
+					'6. Logseq: editor de esquemas abierto tras su división de julio de 2026',
+				paragraphs: [
+					'Logseq ganó reputación con diarios, esquemas de viñetas y enlaces bidireccionales por bloques sobre archivos Markdown locales. Para quienes piensan en listas anidadas y menciones enlazadas en vez de las carpetas de libretas de Joplin, ofrece una forma rápida de capturar notas de reuniones e investigación.',
+					'Conviene entender la división de arquitectura de julio de 2026 antes de migrar. Logseq ahora sigue dos vías: Logseq OG mantiene carpetas directas de Markdown y Org en disco, pero quedó en modo de mantenimiento sin nuevas funciones. El desarrollo activo pasó a Logseq DB, que guarda el grafo en SQLite para ofrecer superetiquetas, propiedades tipadas y sincronización más ágil, con un Markdown Mirror opcional que proyecta copias a disco en lugar de editar archivos .md directamente.',
+				],
+				bullets: [
+					'Ventajas: código abierto AGPL, buen flujo de esquemas y diarios, referencias bidireccionales por bloque y propiedades tipadas en Logseq DB.',
+					'Inconvenientes: Logseq OG está en mantenimiento mientras Logseq DB vuelve a SQLite; el formato de viñetas estorba en documentos largos y el acabado móvil y de sincronización aún va detrás de apps dedicadas.',
+				],
+				figure: {
+					src: '/blog/apps/logseq.webp',
+					alt: 'Interfaz de escritorio de Logseq mostrando el diario con esquema de viñetas anidadas y enlaces entre páginas',
+					caption:
+						'Vista de diario de Logseq con accesos laterales a pizarras, tarjetas y grafo, más viñetas anidadas conectadas por dobles corchetes.',
+					width: 983,
+					height: 847,
+				},
+			},
+			{
+				id: 'anytype',
+				heading:
+					'7. Anytype: espacio local de objetos con E2EE y sincronización P2P',
+				paragraphs: [
+					'Anytype combina cifrado de extremo a extremo local primero con objetos tipados, relaciones y vistas personalizadas al estilo Notion. Los dispositivos en la misma red local se sincronizan punto a punto sin ningún servidor, y el plan gratuito suma 100 MB de respaldo remoto cifrado en escritorio, iOS y Android. Quienes autoalojan también pueden desplegar la pila oficial any-sync en Docker.',
+					'Si dejas Joplin expresamente para obtener archivos Markdown legibles en disco, Anytype no te dará eso. Guarda los objetos en un almacén local binario/SQLite que exige exportar para sacar Markdown, su cliente usa licencia de código visible y no código abierto OSI, y la pila autoalojada oficial requiere MongoDB, Redis y S3.',
+				],
+				bullets: [
+					'Ventajas: buen E2EE local primero, sincronización P2P en red local gratuita más 100 MB de respaldo remoto cifrado, apps de escritorio y móvil, y objetos tipados completos.',
+					'Inconvenientes: sin carpeta Markdown simple directa en disco, cliente con licencia de código visible, curva de aprendizaje más exigente que las libretas y pila autoalojada pesada con múltiples contenedores.',
+				],
+				figure: {
+					src: '/blog/apps/anytype.webp',
+					alt: 'Interfaz de escritorio de Anytype mostrando un conjunto en vista galería y una tarjeta de objeto abierta con propiedades tipadas y etiquetas',
+					caption:
+						'Anytype mostrando una vista de galería de un conjunto de plantas detrás de una página de objeto estructurada con relaciones tipadas y etiquetas.',
+					width: 1878,
+					height: 1048,
+				},
+			},
+			{
+				id: 'how-to-migrate-from-joplin',
+				heading: 'Cómo sacar tus notas de Joplin limpiamente',
+				paragraphs: [
+					'No intentes copiar la carpeta de sincronización de Joplin desde Dropbox, Nextcloud o WebDAV hacia otra aplicación. Esos archivos llevan nombres UUID opacos y cabeceras internas de metadatos que solo Joplin entiende.',
+					'En su lugar, abre Joplin en escritorio, elige Archivo > Exportar todo > MD - Markdown + Front Matter y selecciona una carpeta vacía de destino. Joplin recrea la jerarquía de tus libretas como subcarpetas normales, nombra cada archivo con el título de la nota, conserva fechas de creación y etiquetas en frontmatter YAML y coloca los adjuntos en una carpeta local _resources.',
+					'Desde ahí, apunta Noura (u Obsidian) directamente a esa carpeta exportada. Noura abre los archivos Markdown en su sitio sin importarlos a una base oculta, deja las notas sin cambios idénticas byte por byte y te permite activar Tareas, Proyectos, Calendario, Transcripción u Orbs cuando los necesites.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Aplicación de escritorio de Noura mostrando un árbol de carpetas Markdown legibles junto a una nota abierta',
+					caption:
+						'Después de exportar desde Joplin como Markdown + Front Matter, Noura lee tus libretas como carpetas y archivos .md normales directamente en disco.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+		],
+		takeaways: [
+			'Elige Noura si quieres código abierto MIT, carpetas Markdown reales en disco, interfaz nativa rápida en Rust, sincronización E2EE autoalojada MIT, Tareas/Proyectos/Calendario/Transcripción integrados y Orbs locales.',
+			'Elige Obsidian si las apps iOS/Android y más de 2000 plugins pesan más que el código abierto, o Notesnook y Standard Notes si prefieres apps móviles con E2EE auditado antes que archivos .md planos.',
+			'Exporta siempre desde Joplin usando MD - Markdown + Front Matter en lugar de copiar su directorio de sincronización con nombres UUID.',
+		],
+		relatedLinks: [
+			{
+				label: 'Por qué SQLite es una caché desechable en Noura',
+				href: '/es/blog/sqlite-is-a-disposable-cache-not-our-database/',
+			},
+			{
+				label: 'Autoaloja sincronización Markdown cifrada en un VPS de $5',
+				href: '/es/blog/self-host-end-to-end-encrypted-markdown-sync/',
+			},
+			{
+				label: 'Aislar agentes de IA con la Regla de Dos',
+				href: '/es/blog/sandboxing-ai-agents-with-the-rule-of-two/',
+			},
+		],
+		faqs: [
+			{
+				question:
+					'¿Por qué los archivos de sincronización de Joplin tienen nombres de letras y números aleatorios?',
+				answer:
+					'Joplin guarda tus notas activas en una base SQLite local y serializa cada nota, libreta, etiqueta y adjunto como un archivo plano con nombre UUID (como 1a2b3c4d...md) en tu destino de sincronización. Eso simplifica la gestión de conflictos para Joplin, pero impide navegar o editar directamente tus notas sincronizadas como un árbol legible de carpetas.',
+			},
+			{
+				question:
+					'¿Qué alternativa a Joplin combina carpetas Markdown simples con sincronización E2EE de código abierto?',
+				answer:
+					'Noura guarda cada nota, tarea, proyecto, evento de calendario y transcripción como archivos Markdown simples en una carpeta normal y publica tanto la app de escritorio en Rust como el servidor de sincronización cifrada bajo licencia MIT. Puedes autoalojar el servidor en SQLite o PostgreSQL, o usar planes alojados E2EE desde Gratis con 100 MB.',
+			},
+			{
+				question:
+					'¿Cuál es la mejor alternativa a Joplin si necesito apps para iOS y Android hoy mismo?',
+				answer:
+					'Elige Obsidian si quieres archivos Markdown simples en móvil con sincronización E2EE de pago, o Notesnook y Standard Notes si prefieres apps móviles abiertas con E2EE sin exigir archivos .md planos en disco. Hoy Noura ofrece apps nativas de escritorio para macOS, Windows y Linux, con clientes móviles en la hoja de ruta.',
+			},
+			{
+				question:
+					'¿Puedo seguir sincronizando con WebDAV o Dropbox sin pagar suscripción?',
+				answer:
+					'Con aplicaciones de carpetas simples como Noura u Obsidian puedes sincronizar localmente con Syncthing o Git, aunque los servicios de nube de terceros no aplican E2EE por sí solos. Noura ofrece un plan alojado E2EE gratuito de 100 MB y un servidor oficial MIT autoalojable gratis que corre en un VPS de $5.',
+			},
+			{
+				question:
+					'¿Cómo exporto mis notas de Joplin sin perder etiquetas ni estructura de carpetas?',
+				answer:
+					'En Joplin de escritorio, usa Archivo > Exportar todo > MD - Markdown + Front Matter. Eso conserva el árbol de libretas como carpetas, los títulos de notas, las etiquetas y las fechas en frontmatter YAML estándar que tanto Noura como Obsidian leen limpiamente.',
+			},
+		],
+	},
 };
