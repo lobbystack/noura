@@ -13,10 +13,6 @@ struct SearchView: View {
     @State private var searchTask: Task<Void, Never>?
     @FocusState private var isFocused: Bool
 
-    private var chatEnabled: Bool {
-        app.isPluginEnabled("chat")
-    }
-
     private var availableFilters: [SearchFilter] {
         SearchFilter.allCases.filter { candidate in
             guard let pluginID = candidate.requiredPluginID else { return true }
@@ -26,15 +22,6 @@ struct SearchView: View {
 
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var workspaceName: String {
-        let trimmed = app.currentWorkspace?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? "Noura" : trimmed
-    }
-
-    private var placeholderText: String {
-        chatEnabled ? "Search or ask…" : "Search…"
     }
 
     private var groupedRecents: [ChronologicalSection] {
@@ -88,13 +75,6 @@ struct SearchView: View {
     @ViewBuilder
     private var content: some View {
         List {
-            if chatEnabled {
-                askAIRow
-                    .listRowBackground(Color(uiColor: .systemBackground))
-                    .listRowInsets(EdgeInsets(top: 12, leading: 20, bottom: 12, trailing: 20))
-                    .listRowSeparator(.hidden)
-            }
-
             if trimmedQuery.isEmpty {
                 if items.isEmpty && !isLoading {
                     emptyState(
@@ -133,44 +113,7 @@ struct SearchView: View {
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemBackground))
         .scrollDismissesKeyboard(.interactively)
-        .contentMargins(.top, isSheet ? 10 : 4, for: .scrollContent)
-    }
-
-    private var askAIRow: some View {
-        Button {
-            let prompt = trimmedQuery
-            isFocused = false
-            if isSheet {
-                dismiss()
-            }
-            app.askAIFromSearch(prompt: prompt)
-        } label: {
-            HStack(spacing: 14) {
-                ZStack {
-                    Circle()
-                        .fill(Color(uiColor: .secondarySystemFill))
-                    Image(systemName: "bubble.left")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(.primary)
-                }
-                .frame(width: 34, height: 34)
-                .accessibilityHidden(true)
-
-                Text(
-                    trimmedQuery.isEmpty
-                        ? "Ask AI in \(workspaceName)"
-                        : "Ask AI “\(trimmedQuery)”"
-                )
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(.primary)
-                .lineLimit(2)
-
-                Spacer(minLength: 0)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("search-ask-ai-row")
+        .contentMargins(.top, isSheet ? 16 : 4, for: .scrollContent)
     }
 
     private func searchRow(_ item: SearchResult) -> some View {
@@ -238,7 +181,7 @@ struct SearchView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
 
-            TextField(placeholderText, text: $query)
+            TextField("Search", text: $query)
                 .font(.body)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()

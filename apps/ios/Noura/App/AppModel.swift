@@ -156,7 +156,6 @@ final class AppModel {
     var pendingSearchQuery: String?
     var pendingFileRoute: FileRoute?
     var pendingChatThreadID: String?
-    var pendingChatPrompt: String?
     var pendingTaskID: String?
     var pendingCalendarEntryID: String?
     var pendingOrbID: String?
@@ -893,11 +892,6 @@ final class AppModel {
             pendingOrbID = item.objectID ?? item.targetID
             openPlugin(.orbs)
         }
-    }
-
-    func askAIFromSearch(prompt: String) {
-        pendingChatPrompt = prompt
-        openPlugin(.chat)
     }
 
     // MARK: - Plugins

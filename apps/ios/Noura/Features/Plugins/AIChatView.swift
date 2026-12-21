@@ -98,12 +98,8 @@ struct AIThreadsScreen: View {
             await app.refreshContent()
         }
         .errorAlert($errorMessage)
-        .onAppear {
-            consumePendingThread()
-            consumePendingPrompt()
-        }
+        .onAppear { consumePendingThread() }
         .onChange(of: app.pendingChatThreadID) { _, _ in consumePendingThread() }
-        .onChange(of: app.pendingChatPrompt) { _, _ in consumePendingPrompt() }
     }
 
     private var providerCard: some View {
@@ -139,30 +135,6 @@ struct AIThreadsScreen: View {
                     app.pendingChatThreadID = nil
                     openedThread = thread
                 }
-            }
-        }
-    }
-
-    private func consumePendingPrompt() {
-        guard let prompt = app.pendingChatPrompt else { return }
-        app.pendingChatPrompt = nil
-        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !isCreating else { return }
-        if needsProvider {
-            showingProviders = true
-            return
-        }
-        isCreating = true
-        Task {
-            defer { isCreating = false }
-            do {
-                let thread = try await app.createThread(title: "New chat")
-                openedThread = thread
-                if !trimmed.isEmpty {
-                    _ = try? await app.sendMessage(threadID: thread.id, text: trimmed)
-                }
-            } catch {
-                errorMessage = error.localizedDescription
             }
         }
     }
