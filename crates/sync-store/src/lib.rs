@@ -96,6 +96,7 @@ mod retention;
 pub mod rows;
 mod run_blobs;
 mod shares;
+mod stats;
 
 #[cfg(feature = "conformance")]
 pub mod conformance;
@@ -129,6 +130,7 @@ pub use chains::SIGN_IN_TTL;
 pub use invitations::{INVITATION_TTL, InvitationCreation, MAX_INVITATIONS};
 pub use run_blobs::{RunBlobCreation, RunBlobRecorded, decode_envelopes, encode_envelopes};
 pub use shares::{MAX_SHARE_DAYS, MAX_SHARES, ShareCreation};
+pub use stats::{PlanStateCount, ServerStats};
 use sync_protocol::types::{Digest, Id, SecretKey};
 
 pub use billing::{
@@ -1576,6 +1578,11 @@ pub trait ReadTxn: Send {
         &mut self,
         account: Id,
     ) -> impl Future<Output = Result<Option<(u64, u8)>>> + Send;
+    /// Aggregate counts for `current_month` without any identifiers.
+    fn server_stats(
+        &mut self,
+        current_month: u64,
+    ) -> impl Future<Output = Result<ServerStats>> + Send;
     /// Up to `limit` stored subscriptions after the account `after`, by
     /// account.
     fn account_plans_after(

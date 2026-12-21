@@ -9,11 +9,11 @@ rust-version.workspace = true
 # The store conformance suite, which each store's tests run through
 # `conformance_tests!`. It builds signed records with sync-key-envelope and
 # reads the fixtures in docs/workspace-format/fixtures.
-conformance = ["dep:serde", "dep:serde_json"]
+conformance = ["dep:serde_json"]
 
 [dependencies]
 hashlink.workspace = true
-serde = { workspace = true, optional = true }
+serde.workspace = true
 serde_json = { workspace = true, optional = true }
 # Verifies recovery proofs (§12).
 sync-key-envelope = { version = "0.6.1", path = "../sync-key-envelope" }

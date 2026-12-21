@@ -470,3 +470,136 @@ async fn an_acknowledged_push_survives_a_crash() {
         sync_protocol::messages::EntryRecord::Operation(stored) if *stored == op
     ));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stats_reports_aggregate_counts_without_identifiers() {
+    let root = tempfile::tempdir().expect("temporary directory");
+    let data = root.path().join("data");
+    assert!(run(&["migrate"], &data).status.success());
+
+    // Empty migrated database reports zeros.
+    let empty_text = run(&["stats"], &data);
+    assert!(empty_text.status.success(), "{}", stderr(&empty_text));
+    assert_eq!(
+        String::from_utf8_lossy(&empty_text.stdout).trim(),
+        "accounts: 0\n\
+         workspaces: 0\n\
+         active_device_sessions: 0\n\
+         active_accounts_with_session: 0\n\
+         active_accounts_this_month: 0\n\
+         active_accounts_last_month: 0\n\
+         subscriptions: none"
+    );
+
+    // `--json` applies only to `stats`.
+    let rejected = run(&["migrate", "--json"], &data);
+    assert_eq!(rejected.status.code(), Some(2));
+
+    // Seed two accounts with devices, one workspace, one removed session,
+    // activity across current and previous months, and one subscription.
+    let first = seed(&data, 2).await;
+    let second = seed(&data, 1).await;
+    let created = first.creation();
+    let server = Server::start(&data);
+    let client = Client::new(server.base(), Some(first.token(0)));
+    let _: PushResponse = client
+        .post("/v2/workspaces", created.body.clone())
+        .await
+        .decode();
+    server.kill();
+
+    let current_month = i64::try_from(sync_server::maintenance::month_of(
+        sync_server::restore::unix_now(),
+    ))
+    .expect("month fits");
+    let email = "private-person@example.com";
+    let removed_device = second.keys[0].device();
+    let mut connection = database(&data).await;
+    sqlx::query("INSERT INTO account_emails (account, email) VALUES (?1, ?2)")
+        .bind(&first.account.0[..])
+        .bind(email)
+        .execute(&mut connection)
+        .await
+        .expect("email");
+    sqlx::query("UPDATE sessions SET removed = ?1 WHERE account = ?2 AND device = ?3")
+        .bind(&[1u8; 32][..])
+        .bind(&second.account.0[..])
+        .bind(&removed_device.0[..])
+        .execute(&mut connection)
+        .await
+        .expect("remove session");
+    sqlx::query("INSERT INTO account_activity (account, month, warnings) VALUES (?1, ?2, 0)")
+        .bind(&first.account.0[..])
+        .bind(current_month)
+        .execute(&mut connection)
+        .await
+        .expect("current activity");
+    sqlx::query("INSERT INTO account_activity (account, month, warnings) VALUES (?1, ?2, 0)")
+        .bind(&second.account.0[..])
+        .bind(current_month - 1)
+        .execute(&mut connection)
+        .await
+        .expect("previous activity");
+    sqlx::query(
+        "INSERT INTO account_plans (account, provider, customer, subscription, plan, state, changed_at)
+         VALUES (?1, 'polar', 'cus-secret', 'sub-secret', 'plus_year', 1, 1)",
+    )
+    .bind(&first.account.0[..])
+    .execute(&mut connection)
+    .await
+    .expect("plan");
+    connection.close().await.expect("closed");
+
+    let text = run(&["stats"], &data);
+    assert!(text.status.success(), "{}", stderr(&text));
+    let text_out = String::from_utf8_lossy(&text.stdout);
+    assert_eq!(
+        text_out.trim(),
+        "accounts: 2\n\
+         workspaces: 1\n\
+         active_device_sessions: 2\n\
+         active_accounts_with_session: 1\n\
+         active_accounts_this_month: 1\n\
+         active_accounts_last_month: 1\n\
+         subscriptions:\n  \
+           plus_year (active): 1"
+    );
+
+    let json = run(&["stats", "--json"], &data);
+    assert!(json.status.success(), "{}", stderr(&json));
+    let json_out = String::from_utf8_lossy(&json.stdout);
+    let parsed: serde_json::Value = serde_json::from_str(&json_out).expect("valid json");
+    assert_eq!(parsed["accounts"], 2);
+    assert_eq!(parsed["workspaces"], 1);
+    assert_eq!(parsed["active_device_sessions"], 2);
+    assert_eq!(parsed["active_accounts_with_session"], 1);
+    assert_eq!(parsed["active_accounts_this_month"], 1);
+    assert_eq!(parsed["active_accounts_last_month"], 1);
+    assert_eq!(
+        parsed["subscriptions"],
+        serde_json::json!([{
+            "plan": "plus_year",
+            "state": "active",
+            "count": 1
+        }])
+    );
+
+    // Neither output contains emails, account/workspace/device IDs, or billing IDs.
+    let ids = [
+        first.account,
+        second.account,
+        created.workspace,
+        first.keys[0].device(),
+        first.keys[1].device(),
+        removed_device,
+    ];
+    for out in [text_out.as_ref(), json_out.as_ref()] {
+        assert!(!out.contains(email));
+        assert!(!out.contains("cus-secret"));
+        assert!(!out.contains("sub-secret"));
+        for id in ids {
+            assert!(!out.contains(&id.to_base64url()));
+            assert!(!out.contains(&sync_protocol::types::to_hex(&id.0)));
+        }
+    }
+}

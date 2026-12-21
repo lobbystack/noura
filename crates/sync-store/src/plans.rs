@@ -114,7 +114,8 @@ pub fn is_paid(plan: &str) -> bool {
 }
 
 /// Where a stored subscription stands, as the store keeps it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SubscriptionState {
     /// Paid and running.
     Active,
@@ -126,6 +127,15 @@ pub enum SubscriptionState {
 }
 
 impl SubscriptionState {
+    /// The state's short name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::PastDue => "past_due",
+            Self::Ended => "ended",
+        }
+    }
+
     /// The stored code.
     pub fn code(self) -> u8 {
         match self {

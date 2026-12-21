@@ -13,6 +13,7 @@
 //!                         --old-en TEXT --new-en TEXT --old-fr TEXT --new-fr TEXT
 //!                         [--data DIR] [--database-url URL]
 //! sync-server billing grandfather --plan PLAN [--data DIR] [--database-url URL]
+//! sync-server stats       [--json] [--data DIR] [--database-url URL]
 //! sync-server version
 //! ```
 //!
@@ -92,9 +93,9 @@ use std::process::ExitCode;
 use sync_server::postgres::{SECRET_FILE_VARIABLE, SECRET_VARIABLE, secret_from};
 
 const USAGE: &str = "usage: sync-server <migrate|serve|healthcheck|blobs migrate-to-s3|backup|restore|\
-                     mark-restored|billing announce-price|billing grandfather|version> [--data DIR] \
-                     [--database-url URL] [--listen ADDRESS] [--origin ORIGIN] [--to FILE] \
-                     [--from FILE] [--secret FILE]";
+                     mark-restored|billing announce-price|billing grandfather|stats|version> \
+                     [--data DIR] [--database-url URL] [--listen ADDRESS] [--origin ORIGIN] \
+                     [--to FILE] [--from FILE] [--secret FILE] [--json]";
 
 /// The options of `billing announce-price`.
 const PRICE_OPTIONS: [&str; 6] = [
@@ -123,6 +124,8 @@ struct Arguments {
     /// The options of `billing announce-price` and `billing grandfather`,
     /// by flag.
     price: std::collections::BTreeMap<&'static str, String>,
+    /// Print `stats` output as JSON.
+    json: bool,
 }
 
 fn arguments() -> Result<Arguments, String> {
@@ -141,7 +144,12 @@ fn arguments() -> Result<Arguments, String> {
     let mut origin = env("NOURA_PUBLIC_ORIGIN");
     let (mut to, mut from, mut secret) = (None, None, None);
     let mut price = std::collections::BTreeMap::new();
+    let mut json = false;
     while let Some(flag) = args.next() {
+        if flag == "--json" {
+            json = true;
+            continue;
+        }
         let value = args
             .next()
             .ok_or_else(|| format!("{flag} needs a value\n{USAGE}"))?;
@@ -161,6 +169,9 @@ fn arguments() -> Result<Arguments, String> {
             },
         }
     }
+    if json && command != "stats" {
+        return Err(format!("--json applies only to stats\n{USAGE}"));
+    }
     Ok(Arguments {
         command,
         data_dir,
@@ -171,6 +182,7 @@ fn arguments() -> Result<Arguments, String> {
         from,
         secret,
         price,
+        json,
     })
 }
 
@@ -589,6 +601,71 @@ fn grandfather(mut arguments: Arguments) -> Result<(), String> {
     Ok(())
 }
 
+fn format_stats(stats: &sync_store::ServerStats, json: bool) -> Result<String, String> {
+    if json {
+        return serde_json::to_string_pretty(stats)
+            .map_err(|e| format!("can't serialize stats: {e}"));
+    }
+    let mut out = format!(
+        "accounts: {}\n\
+         workspaces: {}\n\
+         active_device_sessions: {}\n\
+         active_accounts_with_session: {}\n\
+         active_accounts_this_month: {}\n\
+         active_accounts_last_month: {}\n",
+        stats.accounts,
+        stats.workspaces,
+        stats.active_device_sessions,
+        stats.active_accounts_with_session,
+        stats.active_accounts_this_month,
+        stats.active_accounts_last_month,
+    );
+    if stats.subscriptions.is_empty() {
+        out.push_str("subscriptions: none");
+    } else {
+        out.push_str("subscriptions:");
+        for entry in &stats.subscriptions {
+            out.push_str(&format!(
+                "\n  {} ({}): {}",
+                entry.plan,
+                entry.state.as_str(),
+                entry.count
+            ));
+        }
+    }
+    Ok(out)
+}
+
+fn stats(arguments: Arguments) -> Result<(), String> {
+    let database = postgres(arguments.database_url)?;
+    let config = sync_server::Config::new(arguments.data_dir, listen_address(&arguments.listen)?);
+    let current_month = sync_server::maintenance::month_of(sync_server::restore::unix_now());
+    let stats = runtime().block_on(async {
+        match &database {
+            None => {
+                let store = sync_server::open_store(&config)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                store
+                    .server_stats(current_month)
+                    .await
+                    .map_err(|e| e.to_string())
+            }
+            Some(database) => {
+                let store = sync_server::postgres::open_store(database)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                store
+                    .server_stats(current_month)
+                    .await
+                    .map_err(|e| e.to_string())
+            }
+        }
+    })?;
+    println!("{}", format_stats(&stats, arguments.json)?);
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let arguments = match arguments() {
         Ok(arguments) => arguments,
@@ -606,6 +683,7 @@ fn main() -> ExitCode {
         "mark-restored" => mark_restored(arguments),
         "billing announce-price" => announce_price(arguments),
         "billing grandfather" => grandfather(arguments),
+        "stats" => stats(arguments),
         "healthcheck" => listen_address(&arguments.listen).and_then(|listen| {
             if sync_server::healthcheck(listen) {
                 Ok(())
@@ -676,5 +754,65 @@ mod tests {
             }
         );
         assert!(blob_store_from(Some("bucket".into()), None, Some("maybe".into())).is_err());
+    }
+
+    #[test]
+    fn stats_formats_as_text_and_json() {
+        let empty = sync_store::ServerStats {
+            accounts: 0,
+            workspaces: 0,
+            active_device_sessions: 0,
+            active_accounts_with_session: 0,
+            active_accounts_this_month: 0,
+            active_accounts_last_month: 0,
+            subscriptions: Vec::new(),
+        };
+        assert_eq!(
+            format_stats(&empty, false).unwrap(),
+            "accounts: 0\n\
+             workspaces: 0\n\
+             active_device_sessions: 0\n\
+             active_accounts_with_session: 0\n\
+             active_accounts_this_month: 0\n\
+             active_accounts_last_month: 0\n\
+             subscriptions: none"
+        );
+
+        let populated = sync_store::ServerStats {
+            accounts: 2,
+            workspaces: 3,
+            active_device_sessions: 4,
+            active_accounts_with_session: 2,
+            active_accounts_this_month: 1,
+            active_accounts_last_month: 1,
+            subscriptions: vec![
+                sync_store::PlanStateCount {
+                    plan: "plus_year".into(),
+                    state: sync_store::SubscriptionState::Active,
+                    count: 1,
+                },
+                sync_store::PlanStateCount {
+                    plan: "standard_month".into(),
+                    state: sync_store::SubscriptionState::PastDue,
+                    count: 1,
+                },
+            ],
+        };
+        assert_eq!(
+            format_stats(&populated, false).unwrap(),
+            "accounts: 2\n\
+             workspaces: 3\n\
+             active_device_sessions: 4\n\
+             active_accounts_with_session: 2\n\
+             active_accounts_this_month: 1\n\
+             active_accounts_last_month: 1\n\
+             subscriptions:\n  \
+               plus_year (active): 1\n  \
+               standard_month (past_due): 1"
+        );
+        let json: serde_json::Value =
+            serde_json::from_str(&format_stats(&populated, true).unwrap()).unwrap();
+        assert_eq!(json["accounts"], 2);
+        assert_eq!(json["subscriptions"][1]["state"], "past_due");
     }
 }

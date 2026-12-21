@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n                 (SELECT COUNT(*) FROM accounts) AS \"accounts!\",\n                 (SELECT COUNT(*) FROM workspaces) AS \"workspaces!\",\n                 (SELECT COUNT(*) FROM sessions WHERE removed IS NULL) AS \"active_device_sessions!\",\n                 (SELECT COUNT(DISTINCT account) FROM sessions WHERE removed IS NULL) AS \"active_accounts_with_session!\",\n                 (SELECT COUNT(*) FROM account_activity WHERE month = $1) AS \"active_accounts_this_month!\",\n                 (SELECT COUNT(*) FROM account_activity WHERE month = $2) AS \"active_accounts_last_month!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "accounts!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "workspaces!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "active_device_sessions!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "active_accounts_with_session!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "active_accounts_this_month!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "active_accounts_last_month!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "0a297f063c32b8bbc00074c43298e3c1ff9493edf4de2ff1ceea2675e6e5186e"
+}
