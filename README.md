@@ -2,13 +2,13 @@
 
 **The open workspace for teams and AI agents.**
 
-Noura is a native Rust workspace that works offline and uses ~60% less RAM than Electron apps. Notes, tasks, projects, calendar events, transcripts, and autonomous AI agents are plain Markdown files in one folder you own. Everything is a plugin on top of a small core, and you can ask AI to build new plugins for you.
+Noura is a native Rust workspace that works offline and uses ~60% less RAM than Electron apps. Notes, tasks, projects, calendar events, transcripts, and autonomous AI agents are plain Markdown files in one folder you own. Adapt Noura to how you work, not the other way around. Everything is a plugin on top of a small core, and you can ask the built-in AI to build any new tool you want.
 
 [![CI](https://github.com/lobbystack/noura/actions/workflows/ci.yml/badge.svg)](https://github.com/lobbystack/noura/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![Latest release](https://img.shields.io/github/v/release/lobbystack/noura?label=release&color=6366f1)](https://github.com/lobbystack/noura/releases) [![Website: noura.app](https://img.shields.io/badge/website-noura.app-6366f1)](https://noura.app)
 
 [Website](https://noura.app) · [Docs](https://noura.app/docs) · [Download](#try-noura) · [Self-hosting](docs/self-hosting.md) · [Contributing](#contributing)
 
-![Noura workspace showing Orbs, Files, Tasks, and Calendar](assets/readme-hero.webp)
+![](assets/readme-hero.webp)
 
 ## One shared brain in plain Markdown
 
@@ -16,12 +16,12 @@ Every note, task, project, calendar event, transcript, and agent memory in Noura
 
 A save finishes only after the updated bytes reach disk. Delete the local cache at any time and Noura rebuilds the entire workspace from your files. Stable object IDs keep internal links intact across moves and renames.
 
-## Autonomous AI teammates (Orbs) and interactive Chat
+## Autonomous AI teammates (Orbs) and Chat
 
-Because your workspace is plain Markdown, AI reads and updates your notes, tasks, projects, and schedules directly. Noura ships two built-in AI plugins with separate roles:
+Because your workspace is plain Markdown, AI reads and updates your notes, tasks, projects, and schedules directly. Noura has two ways to work with AI:
 
-- **Orbs**: autonomous AI teammates that get work done on their own. Each Orb is a plain Markdown file that runs on schedules, when files change (such as a finished meeting transcript), or on demand. They pick up open tasks, check folders and logs, run shell commands inside an operating system sandbox, send briefings, and keep persistent Markdown memory. Before deleting files or contacting a new host, an Orb pauses behind a device-signed approval gate you can review on desktop or mobile.
-- **Chat**: an interactive workspace agent operating directly on your open folder. Use Chat to query context, update documents, manage tasks, run sandboxed commands, and draft new plugins.
+- **Orbs**: autonomous AI teammates like OpenClaw, Grok Bot, and Meta Muse. Each Orb is defined in a Markdown file that runs on schedules, when files change (such as a finished meeting transcript), or on demand. They pick up open tasks, check folders and logs, run shell commands inside an operating system sandbox, send briefings, and keep persistent Markdown memory. Before deleting files or contacting a new host, an Orb pauses behind a device-signed approval gate you can review on desktop or mobile.
+- **Chat**: a minimal AI harness like Pi running directly on your folder. Give it a task and it reads and edits files, runs shell commands in an operating system sandbox, calls external tools over MCP, and builds new plugins for Noura.
 
 Connect your own API keys for 300+ providers, sign in with ChatGPT Plus or Pro, or run local models offline through Ollama. Noura charges no AI credit markup. Credentials stay in your operating system keychain, never in workspace files, caches, logs, or sync snapshots.
 
@@ -47,12 +47,12 @@ Seven built-in plugins ship with Noura:
 - **Calendar**: month, week, and day views combining events and dated tasks
 - **Dictation**: offline on-device voice typing into Noura or other desktop apps
 - **Meeting transcription**: local microphone and system audio capture into searchable Markdown transcripts and summaries
-- **Chat**: interactive workspace agent with sandboxed shell access and outbound MCP
-- **Orbs**: autonomous AI teammates that run on schedules, when files change, or on demand, with Markdown memory and approval gates
+- **Chat**: minimal AI harness like Pi with file editing, sandboxed shell access, outbound MCP, and plugin building
+- **Orbs**: autonomous AI teammates like OpenClaw, Grok Bot, and Meta Muse, with schedules, file watchers, Markdown memory, and approval gates
 
 Turn any plugin on or off per folder in **Settings > Plugins**. Enabling a plugin adds its views to your sidebar while keeping all of its data in plain Markdown files your agents can read and edit directly. Disabling it hides those views while leaving every file untouched on disk.
 
-Describe a tool in Chat, from a Pomodoro timer to a team tracker. Noura writes the plugin, compiles it offline on your computer, and stages it for your approval without developer setup. You can also install community plugins or [write your own](docs/plugins/README.md) in Rust or TypeScript. The same plugin boundary can grow to hold future team chat, calls, and internal company tools in your folder.
+Want a Pomodoro timer, a habit tracker, or a team CRM? Ask the built-in AI to add it, review its permissions, and turn it on. You can also install community plugins or [write your own](docs/plugins/README.md) in Rust or TypeScript. The same plugin boundary can grow to hold future team chat, calls, and internal company tools in your folder.
 
 ## Native Rust with end-to-end encrypted sync
 
