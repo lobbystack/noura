@@ -286,6 +286,7 @@ struct CalendarPluginView: View {
     @State private var pushedDay: Date?
     @State private var showingDetailPopover = false
     @State private var pendingPopoverSelection = false
+    @State private var selectedEntryForPopover: ParsedCalendarEntry?
     @State private var entriesByMonth: [String: [ParsedCalendarEntry]] = [:]
     @State private var visibleMonthID: String = CalendarMonthHelper.monthKey(for: Date())
     @State private var scrollToMonthRequest: ScrollToMonthRequest?
@@ -581,26 +582,23 @@ struct CalendarPluginView: View {
         }
         .sheet(isPresented: $showingDetailPopover, onDismiss: {
             clearPluginPopoverIfPresent()
+            selectedEntryForPopover = nil
         }) {
             if let popover = popoverNode {
-                NavigationStack {
-                    PluginViewRenderer(
-                        root: popover,
-                        onEvent: { event in
-                            sendPageEvent(event)
-                        }
-                    )
-                    .navigationTitle("Details")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("Done") {
-                                dismissDetailPopover()
-                            }
-                        }
+                CalendarEntryDetailsSheet(
+                    popover: popover,
+                    entry: selectedEntryForPopover,
+                    onEvent: { event in
+                        sendPageEvent(event)
+                    },
+                    onClose: {
+                        dismissDetailPopover()
+                    },
+                    onOpenEntry: {
+                        sendPageEvent(.pressed(node: "open"))
+                        dismissDetailPopover()
                     }
-                }
-                .presentationDetents([.medium, .large])
+                )
             }
         }
         .onChange(of: popoverNode?.id) { _, newValue in
@@ -798,6 +796,7 @@ struct CalendarPluginView: View {
         let targetMonthID = day.map { CalendarMonthHelper.monthKey(for: $0, calendar: calendar) }
             ?? CalendarMonthHelper.monthKey(for: entry.startDate, calendar: calendar)
 
+        selectedEntryForPopover = entry
         pendingPopoverSelection = true
         Task { @MainActor in
             if currentMode == "month", activePluginMonthKey != targetMonthID {

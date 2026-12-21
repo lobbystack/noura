@@ -119,7 +119,7 @@ private struct PluginNodeView: View {
         case .split:
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(Array(node.children.enumerated()), id: \.element.id) { index, child in
-                    if index == 1 {
+                    if index == 1 && !hiddenNodeIDs.contains(child.id) {
                         Divider()
                     }
                     PluginNodeView(

@@ -168,7 +168,13 @@ final class KernelFlowUITests: XCTestCase {
             let marker = "Plugin task \(Int(Date().timeIntervalSince1970))"
             addField.tap()
             addField.typeText(marker + "\n")
-            XCTAssertTrue(app.staticTexts[marker].firstMatch.waitForExistence(timeout: 15), "The plugin should draw the new task")
+            let createdRow = app.staticTexts[marker].firstMatch
+            XCTAssertTrue(createdRow.waitForExistence(timeout: 15), "The plugin should draw the new task")
+            createdRow.tap()
+            XCTAssertTrue(app.buttons["details-close-button"].waitForExistence(timeout: 8), "Tapping a task should open the native details sheet")
+            XCTAssertTrue(app.buttons["details-edit-button"].waitForExistence(timeout: 5), "Edit button should appear")
+            XCTAssertTrue(app.buttons["task-delete-button"].waitForExistence(timeout: 5), "Delete task button should appear")
+            app.buttons["details-close-button"].tap()
         }
 
         // Open Calendar tab and verify Apple Calendar-style grid and top-right view/filter menu.
@@ -198,8 +204,9 @@ final class KernelFlowUITests: XCTestCase {
         let firstEntry = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'calendar-entry-'")).firstMatch
         if firstEntry.waitForExistence(timeout: 5) {
             firstEntry.tap()
-            XCTAssertTrue(app.navigationBars["Details"].waitForExistence(timeout: 8), "Event pill should open Details directly")
-            app.buttons["Done"].tap()
+            XCTAssertTrue(app.buttons["details-close-button"].waitForExistence(timeout: 8), "Event pill should open Apple-style details sheet directly")
+            XCTAssertTrue(app.staticTexts["Options"].waitForExistence(timeout: 5), "Options section should appear")
+            app.buttons["details-close-button"].tap()
         }
 
         // Tapping a day cell pushes into Apple Calendar's Day-in-Week view.

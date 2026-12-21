@@ -586,15 +586,59 @@ private struct TasksListDetailScreen: View {
     let route: TasksListRoute
     let reloadToken: Int
 
+    @State private var pageState: PluginViewState?
     @State private var localReloadToken = 0
+    @State private var showingTaskDetails = false
+    @State private var showingFiltersSheet = false
+
+    private struct ReloadKey: Hashable {
+        let pageID: String
+        let generation: Int
+        let reloadToken: Int
+    }
+
+    private var pageRoot: PluginViewNode? {
+        guard case .loaded(let root) = pageState else { return nil }
+        return root
+    }
+
+    private var detailPaneNode: PluginViewNode? {
+        guard let root = pageRoot,
+              let panes = root.children.first(where: { $0.id == "panes" }),
+              let detail = panes.children.first(where: { $0.id == "panes-second" }),
+              !detail.children.isEmpty else {
+            return nil
+        }
+        return detail
+    }
+
+    private var filtersNode: PluginViewNode? {
+        pageRoot?.children.first(where: { $0.id == "filters" })
+    }
 
     var body: some View {
-        PluginViewHost(
-            place: .page(pageID: pageID),
-            reloadToken: reloadToken + localReloadToken,
-            suppressTitle: route.title,
-            hiddenNodeIDs: ["toggle-filters", "new-task"]
-        )
+        Group {
+            switch pageState {
+            case .none:
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .loaded(let root):
+                PluginViewRenderer(
+                    root: root,
+                    onEvent: { event in
+                        handleEvent(event)
+                    },
+                    suppressTitle: route.title,
+                    hiddenNodeIDs: ["toggle-filters", "new-task", "panes-second", "filters"]
+                )
+            case .failed(let message):
+                ContentUnavailableView(
+                    "Can't show Tasks",
+                    systemImage: "checklist",
+                    description: Text(message)
+                )
+            }
+        }
         .navigationTitle(route.title)
         .navigationBarTitleDisplayMode(.inline)
         .hidesUniversalNewButton()
@@ -602,8 +646,11 @@ private struct TasksListDetailScreen: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
                     Task { @MainActor in
-                        await app.sendPluginEvent(place: .page(pageID: pageID), event: .pressed(node: "toggle-filters"))
-                        localReloadToken &+= 1
+                        if filtersNode == nil {
+                            await app.sendPluginEvent(place: .page(pageID: pageID), event: .pressed(node: "toggle-filters"))
+                            await reloadPage()
+                        }
+                        showingFiltersSheet = true
                     }
                 } label: {
                     Image(systemName: "line.3.horizontal.decrease")
@@ -612,15 +659,62 @@ private struct TasksListDetailScreen: View {
                 .accessibilityIdentifier("tasks-filters-button")
 
                 Button {
-                    Task { @MainActor in
-                        await app.sendPluginEvent(place: .page(pageID: pageID), event: .pressed(node: "new-task"))
-                        localReloadToken &+= 1
-                    }
+                    handleEvent(.pressed(node: "new-task"))
                 } label: {
                     Image(systemName: "plus")
                 }
                 .accessibilityLabel("New task")
             }
+        }
+        .sheet(isPresented: $showingTaskDetails) {
+            if let detail = detailPaneNode {
+                TaskDetailsSheet(
+                    detailRoot: detail,
+                    onEvent: { event in
+                        handleEvent(event)
+                    },
+                    onClose: {
+                        showingTaskDetails = false
+                    }
+                )
+            }
+        }
+        .sheet(isPresented: $showingFiltersSheet) {
+            NavigationStack {
+                Group {
+                    if let filters = filtersNode {
+                        PluginViewRenderer(
+                            root: filters,
+                            onEvent: { event in
+                                handleEvent(event)
+                            }
+                        )
+                    } else {
+                        ProgressView()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+                .background(Color(uiColor: .systemGroupedBackground))
+                .navigationTitle("Filters")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(role: .cancel) {
+                            showingFiltersSheet = false
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.primary)
+                        }
+                        .accessibilityLabel("Close")
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationBackground(Color(uiColor: .systemGroupedBackground))
+        }
+        .task(id: ReloadKey(pageID: pageID, generation: app.refreshGeneration, reloadToken: reloadToken + localReloadToken)) {
+            await reloadPage()
         }
         .task(id: route.id) {
             await app.sendPluginEvent(
@@ -632,6 +726,36 @@ private struct TasksListDetailScreen: View {
                 localReloadToken &+= 1
             }
         }
+    }
+
+    private func handleEvent(_ event: PluginEvent) {
+        let shouldOpenDetails: Bool
+        if case .selected(let node, _) = event, node.hasPrefix("tasks-") {
+            shouldOpenDetails = true
+        } else {
+            shouldOpenDetails = false
+        }
+
+        Task { @MainActor in
+            let before = pageState
+            await app.sendPluginEvent(place: .page(pageID: pageID), event: event)
+            await reloadPage()
+            for _ in 0..<8 where pageState == before {
+                try? await Task.sleep(nanoseconds: 80_000_000)
+                await reloadPage()
+            }
+            if shouldOpenDetails && detailPaneNode != nil {
+                showingTaskDetails = true
+            }
+        }
+    }
+
+    private func reloadPage() async {
+        let next = await app.pluginView(place: .page(pageID: pageID))
+        if case .failed = next, case .loaded = pageState {
+            return
+        }
+        pageState = next
     }
 }
 
