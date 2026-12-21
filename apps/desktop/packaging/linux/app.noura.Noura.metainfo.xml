@@ -60,6 +60,22 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.7.0" date="2026-12-21">
+      <description>
+        <p>
+          Full English, French, and Spanish localization across the desktop app
+          and all seven built-in plugins, with a live Language picker under
+          Settings &gt; General. Chat and Orbs are now separate plugins, AI runs
+          use core file and shell tools with bundled Noura docs and a Code Mode
+          MCP bridge, and Orbs gain quiet runs, schedules, watch triggers,
+          memory flush, queued remote runs, and an encrypted live run relay.
+          This release also adds review-gated self-extension and plugin
+          proposals, offline plugin authoring docs with an optional JS plugin
+          starter, in-app account deletion in Settings &gt; Account, and a
+          noura-sync stats command.
+        </p>
+      </description>
+    </release>
     <release version="0.6.1" date="2026-12-20">
       <description>
         <p>
