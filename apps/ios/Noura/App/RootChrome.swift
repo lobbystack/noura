@@ -105,50 +105,76 @@ struct SearchToolbarButton: View {
     }
 }
 
+/// Shared New menu actions used by the floating iPhone button and iPad toolbar button.
+struct NewMenuContent: View {
+    @Environment(AppModel.self) private var app
+    let includeFolder: Bool
+
+    var body: some View {
+        Button {
+            app.createNoteFromNewMenu()
+        } label: {
+            Label("Note", systemImage: "doc.text")
+        }
+
+        if app.isPluginEnabled("tasks") {
+            Button {
+                app.showingQuickNewTask = true
+            } label: {
+                Label("Task", systemImage: "checklist")
+            }
+        }
+
+        if app.isPluginEnabled("calendar") {
+            Button {
+                app.createEventFromNewMenu()
+            } label: {
+                Label("Event", systemImage: "calendar")
+            }
+        }
+
+        if app.isPluginEnabled("ai") {
+            Button {
+                app.openNewChatFromNewMenu()
+            } label: {
+                Label("Chat", systemImage: "bubble.left")
+            }
+        }
+
+        if includeFolder {
+            Divider()
+            Button {
+                app.showingQuickNewFolder = true
+            } label: {
+                Label("Folder", systemImage: "folder.badge.plus")
+            }
+        }
+    }
+}
+
+/// Top-right New menu button for iPad SplitRootView.
+struct NewToolbarMenuButton: View {
+    let includeFolder: Bool
+
+    var body: some View {
+        Menu {
+            NewMenuContent(includeFolder: includeFolder)
+        } label: {
+            Image(systemName: "square.and.pencil")
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel("New")
+        .accessibilityIdentifier("toolbar-new-button")
+    }
+}
+
 /// Floating circular New button positioned at bottom-right above the tab bar on root tabs.
 struct UniversalNewButton: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
         Menu {
-            Button {
-                app.createNoteFromNewMenu()
-            } label: {
-                Label("Note", systemImage: "doc.text")
-            }
-
-            if app.isPluginEnabled("tasks") {
-                Button {
-                    app.showingQuickNewTask = true
-                } label: {
-                    Label("Task", systemImage: "checklist")
-                }
-            }
-
-            if app.isPluginEnabled("calendar") {
-                Button {
-                    app.createEventFromNewMenu()
-                } label: {
-                    Label("Event", systemImage: "calendar")
-                }
-            }
-
-            if app.isPluginEnabled("ai") {
-                Button {
-                    app.openNewChatFromNewMenu()
-                } label: {
-                    Label("Chat", systemImage: "bubble.left")
-                }
-            }
-
-            if app.selectedTab == .files {
-                Divider()
-                Button {
-                    app.showingQuickNewFolder = true
-                } label: {
-                    Label("Folder", systemImage: "folder.badge.plus")
-                }
-            }
+            NewMenuContent(includeFolder: app.selectedTab == .files)
         } label: {
             buttonSurface
         }

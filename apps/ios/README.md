@@ -54,47 +54,45 @@ xcodebuild -project apps/ios/Noura.xcodeproj -scheme Noura \
 
 ```
 apps/ios/
-  project.yml                 XcodeGen spec: app target, test target, mobile-ffi xcconfig
+  project.yml                 XcodeGen spec: app, extensions, test targets, mobile-ffi xcconfig
   Config/MobileFFI.xcconfig   Linker flags and MOBILE_FFI_ENABLED, written by the sync script
-  Config/Info.plist           Generated from project.yml
+  Config/Info.plist           Generated from project.yml (version 0.6.1, export compliance, launch color)
+  Config/PrivacyInfo.xcprivacy Privacy manifest bundled into the app and both extensions
   Generated/MobileFFI/        UniFFI Swift bindings copied by the sync script (placeholder when demo-only)
   scripts/sync-mobile-ffi.sh  Copies target/ios-ffi/<platform> into .build and enables the adapter
   Noura/
-    App/                      NouraApp, RootView (TabView on iPhone, NavigationSplitView on iPad), AppModel
+    App/                      NouraApp, RootView (TabView on iPhone, NavigationSplitView on iPad), RootChrome, AppModel
     Design/                   Theme tokens, plugin icon tiles, shared components, name entry sheet
     Models/                   Value types shared with the store, date helpers
     Data/                     NouraStore protocol, DemoNouraStore, DemoSeed, FFINouraStore
     Features/
-      Inbox/                  Greeting, Needs attention, Recent notes
+      Inbox/                  Greeting, Needs attention, Recent notes (legacy/deep-link surface)
       Files/                  Workspace switcher, file browser, folder screen, move sheet, CRUD
       Editor/                 Note editor, MarkdownTextView, MarkdownEditorController, properties, link picker
       EditorHost/             editor-egui Metal surface seam and README
-      Search/                 Quick field with grouped results (notes, folders, tasks, projects)
-      Plugins/                Plugins hub, Tasks (list and board), Projects, Calendar, AI, PluginViewRenderer
-      Settings/               Workspaces, Sync and account, Plugins, Appearance, About, reset demo data
+      Search/                 Sheet search with grouped results (notes, folders, tasks, projects)
+      Plugins/                Tasks (Reminders-style hub), Projects, Calendar (Month/Week/Day), Orbs Home, native details sheets, PluginViewRenderer
+      Settings/               Workspaces, Interface (tab bar customization), Sync and account, Plugins, Appearance, About, Open-source licenses
       Viewers/                Image zoom viewer and PDFKit viewer
-    Resources/Assets.xcassets Brand icon and accent color for light and dark appearance
+    Resources/Assets.xcassets AppIcon (opaque RGB), AppIconPreview, LaunchBackground, AccentColor, OrbIcon assets
   Tests/NouraTests/           Demo store tests plus real-kernel FFI tests
-  Tests/NouraUITests/         XCUITest flow: create, edit, rename, search, plugins settings
+  Tests/NouraUITests/         XCUITest flow: create, edit, rename, search, plugin views, sync and account
 ```
 
 ## What works in this build
 
-- iPhone bottom tab bar with Inbox, Files, Search, Plugins, Settings. iPad uses a sidebar and detail split view with the same screens.
-- Inbox shows a time-of-day greeting, tasks due today with one-tap completion, notes with unresolved Title Links, and recent notes.
-- Files lists folders, notes, and attachments with a workspace menu, new note and folder, rename, move, and delete. Swipe actions and context menus both work. Two demo workspaces ship: Noura Démo and Field Notes.
-- Note editor uses a native `UITextView` wrapper with selection, undo and redo, IME marked text handling, autosave with a save state indicator, title rename in Properties, backlinks, word count, a share sheet, and a link picker that inserts `[[Title]]`. The keyboard accessory bar has heading styles, bold, italic, checklist, link, attach placeholder, undo, redo, and dismiss.
-- Attachments open in an image viewer with pinch zoom or a PDFKit viewer. The demo workspace includes one PNG and one PDF generated on first launch.
-- Search groups results into Notes, In notes, Folders, Tasks, and Projects, highlights matches in snippets, and jumps to task and project pages.
-- With the kernel linked, the Plugins hub lists the running plugins' real pages from `pluginPages()`, plus the native Orbs Home and the desktop-only plugins. Opening a plugin page renders its checked `ViewNode` tree with native SwiftUI controls and sends events back through `sendPluginEvent`. The renderer covers panels, lists, checkboxes, tables and sorting, forms and inputs, editable fields, menus, boards, cards, calendar grids and entries, grouped pickers, virtual lists with chunked `pluginRows` loading, conversation messages, composers, and kernel host nodes.
-- Settings shows real plugin settings sections when a plugin provides one, with a toggle to enable installed plugins. The Inbox draws plugin Inbox sections, including the Calendar plugin's Due today and Next 7 days views. The demo store keeps the hand-built Tasks, Projects, Calendar, and AI sample screens.
-- Settings covers workspace switching, Sync & Account, plugins, appearance (System, Light, Dark), About, and resetting demo data. Dark mode uses semantic system colors plus brand tokens.
-- Sync & Account signs in through `ASWebAuthenticationSession` (the `noura` callback scheme is registered in `Info.plist`), shows the device code, supports two-device approval with matching codes on the new iPhone and an existing device, lists devices and alerts, handles device removal, workspace downloads, plan buttons, recovery kit export and replacement confirmation, kit recovery with a secret, invitations, reset waits and acceptance, and member management. The kernel's `LiveAccount` runs the account and workspace sync; the SwiftUI screen only projects `accountSnapshot()`, `membersSnapshot()`, and `syncSnapshot()`, then sends actions back.
-- Orbs Home projects `orbsHome()`, starts runs through `sendToOrb`, lists Orbs, schedules, suggestions, and runs, opens a run view with plan, steps, files, and sources, supports Undo and Continue, Orb review sheets, Orb capability sheets, and key-based AI provider setup. The app keeps the UI on native SwiftUI and leaves all run logic in `app-core`.
-- Attachments open in the image and PDFKit viewers through `readAttachment`: note editing can insert a photo from the photo library or an image/PDF from Files through `createAttachment`, and the inserted Markdown links to the workspace file.
-- Workspace sync covers turn on/off, pause/resume, pending uploads, last synced time, errors, encrypted attachments, conflict branch choice, held versions, restore notices and review lines. Returning to the foreground reconciles external files and wakes sync; `BGAppRefreshTask` (`org.noura.ios.sync`, registered in `Info.plist`) runs the same refresh when iOS permits it while the device is unlocked.
-- Text-mode notes use the Rust collaboration sandbox on Pulley through `MobileTextDocument`: local edits send UTF-16 splices to the document, remote edits and undo arrive through `poll()` and update the native `UITextView` in place. The toolbar shows a live collaboration indicator and the number of remote collaborators. Collab cursors cross the encrypted realtime presence channel and render in the editor; the mobile-ffi host test covers two devices exchanging text and cursors. The native editor stays the default; the editor-egui Metal host seam is unchanged because no Rust C ABI host library exists in this branch.
-- `DemoNouraStore` persists edits as JSON in `UserDefaults`, so the workspace survives relaunches.
+- iPhone uses an icon-only bottom tab bar with Files plus customizable enabled plugins (Tasks, Calendar, and AI by default, capped at four plugin tabs alongside Files). Every root tab shares the same top bar: a circular workspace menu button on the left (Switch workspace, Settings) and a Search icon on the right, plus a native large title and a floating New button at the bottom right (Note, Task, Event, Chat, and Folder on Files). iPad uses a balanced `NavigationSplitView` with the same workspace menu, a toolbar New menu, and Search.
+- Files lists folders, notes, and attachments with swipe actions, context menus, rename, move, delete, and a workspace switcher. Two demo workspaces ship when running without the kernel: Noura Démo and Field Notes.
+- Note editor wraps `UITextView` with selection, undo and redo, IME marked text handling, autosave with save status, title rename in Properties, backlinks, word count, a share sheet, and a link picker that inserts `[[Title]]`. The keyboard accessory bar provides heading styles, bold, italic, checklist, link, photo and file attachment insertion, undo, redo, and dismiss.
+- Attachments open in an image viewer with pinch zoom or a PDFKit viewer through `readAttachment`. Photo library and Files picker imports call `createAttachment` and insert a Markdown link to the workspace file.
+- Search opens as a sheet from every tab, groups results into Notes, In notes, Folders, Tasks, and Projects, highlights matches in snippets, and jumps directly to results.
+- With the kernel linked, bundled first-party plugins (`ai`, `calendar`, `projects`, `tasks`) run inside Wasmtime's Pulley interpreter with no JIT. Tasks presents a Reminders-style overview (Today, Next 7 days, All, Completed, and My lists) pushing into list detail screens. Calendar renders a full-bleed continuous-scroll Month view, a Day-in-Week strip view, and a Week/Day switcher in the top-right toolbar menu, with native Apple-style Details sheets on direct event and task taps. Projects adds a `+` button in the top-right toolbar pill.
+- Settings includes Interface (choose which enabled plugins appear in the bottom tab bar), Workspaces, Sync & Account, Plugins, Appearance (System, Light, Dark), About (with bundled `THIRD_PARTY_NOTICES.md`, Privacy Policy, Terms of Service, and Website links), and resetting demo data. Dark mode uses semantic system colors plus an adaptive `LaunchBackground` colorset (`#FFFFFF` light, `#0B0B0D` dark) to avoid white launch flashes.
+- Sync & Account signs in through `ASWebAuthenticationSession` (the `noura` callback scheme is registered in `Info.plist`), shows the device code, supports two-device approval with matching codes, lists devices and alerts, handles device removal, workspace downloads, read-only plan status (no external billing or checkout links on iOS), recovery kit export to a backup-excluded temporary folder with share-sheet cleanup, kit recovery with import error alerts, invitations, reset waits, and member management. The kernel's `LiveAccount` runs account and workspace sync; SwiftUI projects `accountSnapshot()`, `membersSnapshot()`, and `syncSnapshot()`.
+- Orbs Home projects `orbsHome()`, lists Orbs (with `+ New Orb` in the `Your Orbs` header), schedules, suggestions, and runs, opens a run view with plan, steps, files, sources, Stop, Undo, and Continue, and exposes approval cards, Orb review sheets, Orb capability sheets, and key-based AI provider setup. Mobile builds do not execute Orb runs or fire scheduled/event triggers locally; desktop execution and synced remote control land separately.
+- Workspace sync covers turning sync on or off, pause and resume, pending uploads, last synced time, errors, encrypted attachments, conflict branch choice, held versions, restore notices, and review lines. Returning to the foreground reconciles external files and wakes sync; `BGAppRefreshTask` (`org.noura.ios.sync`) runs the same refresh when iOS permits it while unlocked.
+- Text-mode notes use the Rust collaboration sandbox on Pulley through `MobileTextDocument`: local edits send UTF-16 splices, remote edits and undo arrive through `poll()` and update the native `UITextView` in place, and live collaborator count and cursor presence update over the encrypted realtime presence channel.
+- `DemoNouraStore` persists edits as JSON in `UserDefaults`, so the fallback workspace survives relaunches.
 
 ## Data layer and mobile-ffi
 
@@ -116,14 +114,14 @@ The kernel adapter follows the exported Swift API from `crates/mobile-ffi/README
 - Live text notes keep a `MobileTextDocument` per open note path. `NoteEditorView` polls it every 100 ms while visible, sends minimal local splices, applies remote splices to the text binding, and skips the revision-checked file save while the note lives in its document. Live cursor presence is reported through `setNoteSelection` and read through `noteCursors`; `TextBridge::serve` updates cursors for every open text note, so a device sees collaborators even before it reports a selection of its own.
 - `AppModel.backgroundRefresh()` runs on return to the foreground and from the SwiftUI `.backgroundTask(.appRefresh("org.noura.ios.sync"))` handler. `BackgroundSync` schedules the next `BGAppRefreshTaskRequest`.
 
-Remaining integration work:
+Remaining release and integration work:
 
-1. Wire the settings rows to kernel preferences instead of local appearance defaults, and remove the duplicate demo rows where the kernel already answers.
-2. Replace the native note editor with the `editor-egui` host after a standalone Rust host crate exposes a C ABI and a simulator Metal proof.
-3. Add a workspace chooser for opening folders outside `Documents/Noura`.
-4. Add plugin installation from folders or release archives and plugin update review on iOS.
-5. Add ChatGPT sign-in for the ChatGPT plan path; key-based providers already connect from Orbs Home.
-6. Run the physical-device checklist in `docs/security/ios-keychain-audit.md` for Keychain protection, backup restore, and background refresh.
+1. Build and archive a signed device binary for TestFlight (`scripts/build-ios-ffi.sh device release`, `apps/ios/scripts/sync-mobile-ffi.sh target/ios-ffi/device`, `scripts/build-ios-plugins.sh`, `DEVELOPMENT_TEAM` set in Xcode), then confirm `group.org.noura.shared` is enabled on all three provisioning profiles.
+2. Complete the in-app account deletion backend (`DELETE /v2/account`) and UI before App Store submission (Guideline 5.1.1(v)).
+3. Add synced remote control for Orbs so messages, approvals, and stops flow from iPhone to a paired desktop runner over Sync v2.
+4. Run the physical-device checklist in `docs/security/ios-keychain-audit.md` for Keychain protection, backup restore, Share Extension ingestion, Files.app edits, and background refresh.
+5. Wire remaining settings rows to kernel preferences, add a workspace folder picker outside `Documents/Noura`, and replace the native note editor with the `editor-egui` host once a standalone C ABI library exists.
+6. Keep third-party `.wasm` plugin installation disabled on iOS v1 (Guideline 4.7) and keep unused microphone/speech usage strings absent until mobile speech lands.
 
 ## Editor host seam
 

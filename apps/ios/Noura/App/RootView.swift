@@ -257,7 +257,8 @@ struct SplitRootView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     WorkspaceMenuButton()
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    NewToolbarMenuButton(includeFolder: app.sidebarSelection == nil || app.sidebarSelection == .files)
                     SearchToolbarButton()
                 }
             }

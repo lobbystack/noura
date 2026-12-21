@@ -97,12 +97,16 @@ private final class DocumentPresenter: NSObject, UIDocumentInteractionController
         top.present(activity, animated: true)
     }
 
-    func documentInteractionControllerViewControllerForPreview(_ controller: UIDocumentInteractionController) -> UIViewController {
-        topViewController() ?? UIViewController()
+    nonisolated func documentInteractionControllerViewControllerForPreview(_ controller: UIDocumentInteractionController) -> UIViewController {
+        MainActor.assumeIsolated {
+            topViewController() ?? UIViewController()
+        }
     }
 
-    func documentInteractionControllerDidEndPreview(_ controller: UIDocumentInteractionController) {
-        self.controller = nil
+    nonisolated func documentInteractionControllerDidEndPreview(_ controller: UIDocumentInteractionController) {
+        MainActor.assumeIsolated {
+            self.controller = nil
+        }
     }
 
     private func topViewController() -> UIViewController? {
