@@ -188,6 +188,31 @@ enum CalendarMonthHelper {
         }
     }
 
+    static func dayKey(for date: Date, calendar: Calendar = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: calendar.startOfDay(for: date))
+    }
+
+    static func weekDays(containing date: Date, calendar: Calendar = .current) -> [Date] {
+        let startOfTarget = calendar.startOfDay(for: date)
+        let weekday = calendar.component(.weekday, from: startOfTarget)
+        let offset = (weekday - calendar.firstWeekday + 7) % 7
+        guard let start = calendar.date(byAdding: .day, value: -offset, to: startOfTarget) else {
+            return [startOfTarget]
+        }
+        return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
+    }
+
+    static func dayBannerText(for date: Date, calendar: Calendar = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        formatter.dateFormat = "EEEE · MMM d, yyyy"
+        return formatter.string(from: date)
+    }
+
     static func monthTitle(for monthStart: Date, referenceDate: Date = Date(), calendar: Calendar = .current) -> String {
         let sameYear = calendar.component(.year, from: monthStart) == calendar.component(.year, from: referenceDate)
         let formatter = DateFormatter()
@@ -228,11 +253,6 @@ private struct CalendarFilterItem: Identifiable {
     var id: String { "\(listNodeID):\(itemID)" }
 }
 
-private struct SelectedDaySheet: Identifiable {
-    let day: Date
-    var id: TimeInterval { day.timeIntervalSince1970 }
-}
-
 private struct ScrollToMonthRequest: Equatable {
     let monthID: String
     let animated: Bool
@@ -263,8 +283,9 @@ struct CalendarPluginView: View {
 
     @State private var pageState: PluginViewState?
     @State private var sidebarState: PluginViewState?
-    @State private var selectedDaySheet: SelectedDaySheet?
+    @State private var pushedDay: Date?
     @State private var showingDetailPopover = false
+    @State private var pendingPopoverSelection = false
     @State private var entriesByMonth: [String: [ParsedCalendarEntry]] = [:]
     @State private var visibleMonthID: String = CalendarMonthHelper.monthKey(for: Date())
     @State private var scrollToMonthRequest: ScrollToMonthRequest?
@@ -452,11 +473,14 @@ struct CalendarPluginView: View {
                         onStep: stepPeriod
                     )
                 case "day":
-                    DayCalendarView(
-                        day: focusDate,
+                    DayInWeekTimelineView(
+                        selectedDay: focusDate,
                         entries: entries,
+                        todayCircleColor: todayCircleColor,
+                        onSelectDay: selectDayInPlugin,
                         onSelectEntry: { selectEntry($0, on: focusDate) },
-                        onStep: stepPeriod
+                        onStepWeek: { forward in stepDayInPlugin(by: forward ? 7 : -7) },
+                        onStepDay: { forward in stepDayInPlugin(by: forward ? 1 : -1) }
                     )
                 default:
                     MonthCalendarView(
@@ -469,7 +493,15 @@ struct CalendarPluginView: View {
                         navTitle: navTitle,
                         todayCircleColor: todayCircleColor,
                         onSelectDay: { day in
-                            selectedDaySheet = SelectedDaySheet(day: day)
+                            let normalized = calendar.startOfDay(for: day)
+                            pushedDay = normalized
+                            let targetKey = CalendarMonthHelper.monthKey(for: normalized, calendar: calendar)
+                            if entriesByMonth[targetKey] == nil {
+                                scheduleMonthSync(for: targetKey, debounce: false)
+                            }
+                        },
+                        onSelectEntry: { entry, day in
+                            selectEntry(entry, on: day)
                         }
                     )
                 }
@@ -523,17 +555,33 @@ struct CalendarPluginView: View {
                 }
             }
         }
-        .sheet(item: $selectedDaySheet) { sheet in
-            DayAgendaSheet(
-                day: sheet.day,
-                entries: entriesForDay(sheet.day),
-                onSelectEntry: { entry in
-                    selectedDaySheet = nil
-                    selectEntry(entry, on: sheet.day)
+        .navigationDestination(item: $pushedDay) { day in
+            CalendarDayInWeekScreen(
+                selectedDay: Binding(
+                    get: { pushedDay ?? day },
+                    set: { newDay in
+                        let normalized = calendar.startOfDay(for: newDay)
+                        pushedDay = normalized
+                        let targetKey = CalendarMonthHelper.monthKey(for: normalized, calendar: calendar)
+                        if entriesByMonth[targetKey] == nil {
+                            scheduleMonthSync(for: targetKey, debounce: true)
+                        }
+                    }
+                ),
+                entriesProvider: { entriesForDay($0) },
+                backTitle: navTitle,
+                todayCircleColor: todayCircleColor,
+                showsRootChrome: showsRootChrome,
+                toolbarMenu: AnyView(viewAndFiltersMenu),
+                todayButtonBottomPadding: todayButtonBottomPadding,
+                onSelectEntry: { entry, targetDay in
+                    selectEntry(entry, on: targetDay)
                 }
             )
         }
-        .sheet(isPresented: $showingDetailPopover) {
+        .sheet(isPresented: $showingDetailPopover, onDismiss: {
+            clearPluginPopoverIfPresent()
+        }) {
             if let popover = popoverNode {
                 NavigationStack {
                     PluginViewRenderer(
@@ -546,7 +594,9 @@ struct CalendarPluginView: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
-                            Button("Done") { showingDetailPopover = false }
+                            Button("Done") {
+                                dismissDetailPopover()
+                            }
                         }
                     }
                 }
@@ -554,7 +604,12 @@ struct CalendarPluginView: View {
             }
         }
         .onChange(of: popoverNode?.id) { _, newValue in
-            showingDetailPopover = (newValue != nil)
+            if pendingPopoverSelection && newValue != nil {
+                pendingPopoverSelection = false
+                showingDetailPopover = true
+            } else if newValue == nil {
+                showingDetailPopover = false
+            }
         }
         .onChange(of: visibleMonthID) { _, newValue in
             guard currentMode == "month", pageRoot != nil else { return }
@@ -681,6 +736,9 @@ struct CalendarPluginView: View {
     }
 
     private func switchMode(_ modeID: String, nodeID: String) {
+        if pushedDay != nil {
+            pushedDay = nil
+        }
         sendPageEvent(.changed(node: nodeID, value: .choice(modeID))) {
             if modeID == "month", let pluginMonth = activePluginMonthKey {
                 visibleMonthID = pluginMonth
@@ -707,15 +765,73 @@ struct CalendarPluginView: View {
         sendPageEvent(.pressed(node: forward ? "next" : "previous"))
     }
 
+    private func selectDayInPlugin(_ day: Date) {
+        let target = calendar.startOfDay(for: day)
+        let current = calendar.startOfDay(for: focusDate)
+        let delta = calendar.dateComponents([.day], from: current, to: target).day ?? 0
+        stepDayInPlugin(by: delta)
+    }
+
+    private func stepDayInPlugin(by delta: Int) {
+        guard delta != 0 else { return }
+        syncTask?.cancel()
+        syncTask = Task { @MainActor in
+            let steps = min(abs(delta), 31)
+            let eventName = delta > 0 ? "next" : "previous"
+            for _ in 0..<steps {
+                guard !Task.isCancelled, currentMode == "day" else { return }
+                let before = focusDate
+                await app.sendPluginEvent(place: .page(pageID: pageID), event: .pressed(node: eventName))
+                for _ in 0..<6 {
+                    let nextPage = await app.pluginView(place: .page(pageID: pageID))
+                    if nextPage.isLoaded {
+                        pageState = nextPage
+                        if focusDate != before { break }
+                    }
+                    try? await Task.sleep(nanoseconds: 50_000_000)
+                }
+            }
+        }
+    }
+
     private func selectEntry(_ entry: ParsedCalendarEntry, on day: Date?) {
         let targetMonthID = day.map { CalendarMonthHelper.monthKey(for: $0, calendar: calendar) }
             ?? CalendarMonthHelper.monthKey(for: entry.startDate, calendar: calendar)
 
+        pendingPopoverSelection = true
         Task { @MainActor in
             if currentMode == "month", activePluginMonthKey != targetMonthID {
                 _ = await stepPluginToMonth(targetMonthID)
             }
-            sendPageEvent(.selected(node: calendarNodeID, item: entry.id))
+            let before = pageState
+            await app.sendPluginEvent(
+                place: .page(pageID: pageID),
+                event: .selected(node: calendarNodeID, item: entry.id)
+            )
+            await reloadAll(invalidateCache: false)
+            for _ in 0..<8 where popoverNode == nil && pageState == before {
+                try? await Task.sleep(nanoseconds: 60_000_000)
+                await reloadAll(invalidateCache: false)
+            }
+            if popoverNode != nil {
+                pendingPopoverSelection = false
+                showingDetailPopover = true
+            } else {
+                pendingPopoverSelection = false
+            }
+        }
+    }
+
+    private func dismissDetailPopover() {
+        showingDetailPopover = false
+        clearPluginPopoverIfPresent()
+    }
+
+    private func clearPluginPopoverIfPresent() {
+        guard let popoverID = popoverNode?.id else { return }
+        Task { @MainActor in
+            await app.sendPluginEvent(place: .page(pageID: pageID), event: .cancelled(node: popoverID))
+            await reloadAll(invalidateCache: false)
         }
     }
 
@@ -854,6 +970,7 @@ private struct MonthCalendarView: View {
     let navTitle: String
     let todayCircleColor: Color
     let onSelectDay: (Date) -> Void
+    let onSelectEntry: (ParsedCalendarEntry, Date) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var rowHeight: CGFloat = 104
@@ -1001,10 +1118,13 @@ private struct MonthCalendarView: View {
 
     private func monthHeaderRow(monthStart: Date, monthKey: String, height: CGFloat) -> some View {
         let isCurrentMonth = monthKey == currentMonthID
+        let isPinned = monthKey == visibleMonthID
         return HStack {
             Text(CalendarMonthHelper.monthTitle(for: monthStart, calendar: calendar))
                 .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(isCurrentMonth ? todayCircleColor : Color.primary)
+                .opacity(isPinned ? 0 : 1)
+                .animation(.easeInOut(duration: 0.12), value: isPinned)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)
@@ -1045,11 +1165,12 @@ private struct MonthCalendarView: View {
         let isWeekend = calendar.isDateInWeekend(day)
         let dayEntries = entries.filter { $0.occurs(on: day, calendar: calendar) }
         let layout = CalendarMonthHelper.visiblePillLayout(entryCount: dayEntries.count, rowHeight: rowHeight)
+        let dayID = CalendarMonthHelper.dayKey(for: day, calendar: calendar)
 
-        return Button {
-            onSelectDay(day)
-        } label: {
-            VStack(spacing: 3) {
+        return VStack(spacing: 3) {
+            Button {
+                onSelectDay(day)
+            } label: {
                 Text("\(calendar.component(.day, from: day))")
                     .font(.system(size: 16, weight: isToday ? .bold : .semibold))
                     .foregroundStyle(isToday ? Color.white : (isWeekend ? Color.secondary : Color.primary))
@@ -1059,10 +1180,19 @@ private struct MonthCalendarView: View {
                             Circle().fill(todayCircleColor)
                         }
                     }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(DateText.fullDay(day))\(isToday ? ", today" : "")\(dayEntries.isEmpty ? "" : ", \(dayEntries.count) items")")
+            .accessibilityIdentifier("calendar-day-\(dayID)")
 
-                VStack(spacing: 2) {
-                    ForEach(dayEntries.prefix(layout.shown)) { entry in
-                        let tint = Theme.tint(named: entry.colorName ?? "indigo")
+            VStack(spacing: 2) {
+                ForEach(dayEntries.prefix(layout.shown)) { entry in
+                    let tint = Theme.tint(named: entry.colorName ?? "indigo")
+                    Button {
+                        onSelectEntry(entry, day)
+                    } label: {
                         Text(entry.title)
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(colorScheme == .dark ? .white.opacity(0.95) : tint)
@@ -1075,92 +1205,157 @@ private struct MonthCalendarView: View {
                                 RoundedRectangle(cornerRadius: 4, style: .continuous)
                                     .fill(tint.opacity(colorScheme == .dark ? 0.34 : 0.18))
                             )
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(entry.title)
+                    .accessibilityIdentifier("calendar-entry-\(entry.id)")
+                }
+            }
+            .padding(.horizontal, 1.5)
+
+            Button {
+                onSelectDay(day)
+            } label: {
+                VStack(spacing: 0) {
                     if layout.overflow > 0 {
                         Text("+\(layout.overflow)")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .frame(height: 12, alignment: .center)
-                            .padding(.horizontal, 3)
+                            .padding(.horizontal, 4.5)
                     }
+                    Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 1.5)
-
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .contentShape(Rectangle())
             }
-            .padding(.top, 5)
-            .padding(.bottom, 6)
-            .frame(maxWidth: .infinity, alignment: .top)
-            .frame(height: rowHeight, alignment: .top)
-            .clipped()
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(DateText.fullDay(day))\(isToday ? ", today" : "")\(dayEntries.isEmpty ? "" : ", \(dayEntries.count) items")")
+        .padding(.top, 5)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity, alignment: .top)
+        .frame(height: rowHeight, alignment: .top)
+        .clipped()
     }
 }
 
-// MARK: - Day agenda sheet (opened on tapping a day in Month view)
+// MARK: - Pushed Day-in-Week Screen (Apple Calendar style)
 
-private struct DayAgendaSheet: View {
+private struct CalendarDayInWeekScreen: View {
     @Environment(\.dismiss) private var dismiss
-    let day: Date
-    let entries: [ParsedCalendarEntry]
-    let onSelectEntry: (ParsedCalendarEntry) -> Void
+    @Binding var selectedDay: Date
+    let entriesProvider: (Date) -> [ParsedCalendarEntry]
+    let backTitle: String
+    let todayCircleColor: Color
+    let showsRootChrome: Bool
+    let toolbarMenu: AnyView
+    let todayButtonBottomPadding: CGFloat
+    let onSelectEntry: (ParsedCalendarEntry, Date) -> Void
 
-    private var sortedEntries: [ParsedCalendarEntry] {
-        entries.sorted { lhs, rhs in
-            if lhs.isAllDay != rhs.isAllDay { return lhs.isAllDay }
-            return lhs.startDate < rhs.startDate
-        }
+    private let calendar = Calendar.current
+
+    private var isToday: Bool {
+        calendar.isDateInToday(selectedDay)
     }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if sortedEntries.isEmpty {
-                    ContentUnavailableView("No events", systemImage: "calendar")
-                } else {
-                    List(sortedEntries) { entry in
-                        Button {
-                            onSelectEntry(entry)
-                        } label: {
-                            HStack(spacing: 12) {
-                                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                    .fill(Theme.tint(named: entry.colorName ?? "indigo"))
-                                    .frame(width: 3.5, height: 34)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(entry.title)
-                                        .font(.body)
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(2)
-                                    Text(entry.timeLabel)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 0)
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .padding(.vertical, 2)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
+        DayInWeekTimelineView(
+            selectedDay: selectedDay,
+            entries: entriesProvider(selectedDay),
+            todayCircleColor: todayCircleColor,
+            onSelectDay: { day in
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    selectedDay = calendar.startOfDay(for: day)
+                }
+            },
+            onSelectEntry: { entry in
+                onSelectEntry(entry, selectedDay)
+            },
+            onStepWeek: { forward in
+                if let next = calendar.date(byAdding: .day, value: forward ? 7 : -7, to: selectedDay) {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        selectedDay = calendar.startOfDay(for: next)
                     }
-                    .listStyle(.insetGrouped)
+                }
+            },
+            onStepDay: { forward in
+                if let next = calendar.date(byAdding: .day, value: forward ? 1 : -1, to: selectedDay) {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        selectedDay = calendar.startOfDay(for: next)
+                    }
                 }
             }
-            .navigationTitle(Calendar.current.isDateInToday(day) ? "Today" : DateText.fullDay(day))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+        )
+        .overlay(alignment: .bottomLeading) {
+            if !isToday {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        selectedDay = calendar.startOfDay(for: Date())
+                    }
+                } label: {
+                    todayPillSurface
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 20)
+                .padding(.bottom, todayButtonBottomPadding)
+                .accessibilityLabel("Today")
+                .accessibilityIdentifier("calendar-today-button")
+                .transition(.scale(scale: 0.88).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.18), value: isToday)
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    dismiss()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 16, weight: .semibold))
+                        Text(backTitle)
+                            .font(.system(size: 17, weight: .medium))
+                    }
+                    .foregroundStyle(.primary)
+                }
+                .accessibilityLabel(backTitle)
+                .accessibilityIdentifier("calendar-back-button")
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                toolbarMenu
+                if showsRootChrome {
+                    SearchToolbarButton()
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .hidesUniversalNewButton()
+    }
+
+    @ViewBuilder
+    private var todayPillSurface: some View {
+        if #available(iOS 26.0, *) {
+            Text("Today")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 18)
+                .frame(height: 50)
+                .contentShape(Capsule())
+                .glassEffect(.regular.interactive(), in: .capsule)
+        } else {
+            Text("Today")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 18)
+                .frame(height: 50)
+                .background(.regularMaterial, in: Capsule())
+                .overlay(Capsule().stroke(Theme.cardStroke, lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.14), radius: 10, x: 0, y: 4)
+        }
     }
 }
 
@@ -1345,62 +1540,64 @@ private struct WeekCalendarView: View {
     }
 }
 
-// MARK: - Full-bleed Day Timeline
+// MARK: - Full-bleed Day-in-Week Timeline (Apple Calendar style)
 
-private struct DayCalendarView: View {
-    let day: Date
+private struct DayInWeekTimelineView: View {
+    let selectedDay: Date
     let entries: [ParsedCalendarEntry]
+    let todayCircleColor: Color
+    let onSelectDay: (Date) -> Void
     let onSelectEntry: (ParsedCalendarEntry) -> Void
-    let onStep: (Bool) -> Void
+    let onStepWeek: (Bool) -> Void
+    let onStepDay: (Bool) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     private let calendar = Calendar.current
     private let hourHeight: CGFloat = 54
 
+    private var weekDays: [Date] {
+        CalendarMonthHelper.weekDays(containing: selectedDay, calendar: calendar)
+    }
+
     private var allDayEntries: [ParsedCalendarEntry] {
-        entries.filter { $0.isAllDay && $0.occurs(on: day, calendar: calendar) }
+        entries.filter { $0.isAllDay && $0.occurs(on: selectedDay, calendar: calendar) }
     }
 
     private var timedEntries: [ParsedCalendarEntry] {
         entries
-            .filter { !$0.isAllDay && $0.occurs(on: day, calendar: calendar) }
+            .filter { !$0.isAllDay && $0.occurs(on: selectedDay, calendar: calendar) }
             .sorted { $0.startDate < $1.startDate }
+    }
+
+    private var initialScrollHour: Int {
+        if let first = timedEntries.first {
+            let hour = calendar.component(.hour, from: first.startDate)
+            return max(0, min(hour - 1, 7))
+        }
+        return 7
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            if !allDayEntries.isEmpty {
-                Divider()
-                HStack(alignment: .top, spacing: 10) {
-                    Text("All day")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 52, alignment: .trailing)
-                        .padding(.top, 5)
-                    VStack(spacing: 4) {
-                        ForEach(allDayEntries) { entry in
-                            let tint = Theme.tint(named: entry.colorName ?? "indigo")
-                            Button {
-                                onSelectEntry(entry)
-                            } label: {
-                                Text(entry.title)
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(colorScheme == .dark ? .white.opacity(0.95) : tint)
-                                    .lineLimit(1)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(RoundedRectangle(cornerRadius: 6).fill(tint.opacity(colorScheme == .dark ? 0.34 : 0.16)))
+            interactiveWeekStrip
+                .padding(.top, 4)
+                .padding(.bottom, 8)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 36)
+                        .onEnded { value in
+                            if abs(value.translation.width) > abs(value.translation.height) * 1.3 {
+                                onStepWeek(value.translation.width < 0)
                             }
-                            .buttonStyle(.plain)
                         }
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-            }
+                )
 
-            Divider()
+            dateBanner
+
+            if !allDayEntries.isEmpty {
+                allDaySection
+                Divider()
+            }
 
             ScrollViewReader { proxy in
                 ScrollView {
@@ -1426,7 +1623,7 @@ private struct DayCalendarView: View {
                             }
 
                             ForEach(timedEntries) { entry in
-                                let metrics = timelineMetrics(for: entry, on: day, hourHeight: hourHeight, calendar: calendar)
+                                let metrics = timelineMetrics(for: entry, on: selectedDay, hourHeight: hourHeight, calendar: calendar)
                                 let tint = Theme.tint(named: entry.colorName ?? "indigo")
                                 Button {
                                     onSelectEntry(entry)
@@ -1449,36 +1646,143 @@ private struct DayCalendarView: View {
                                     .overlay(alignment: .leading) {
                                         RoundedRectangle(cornerRadius: 2).fill(tint).frame(width: 3)
                                     }
+                                    .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .padding(.trailing, 12)
                                 .offset(y: metrics.offset)
+                                .accessibilityLabel("\(entry.title), \(entry.timeLabel)")
                             }
 
-                            if calendar.isDateInToday(day) {
+                            if calendar.isDateInToday(selectedDay) {
                                 currentTimeLine
                             }
                         }
                         .frame(maxWidth: .infinity, minHeight: hourHeight * 24, alignment: .topLeading)
                     }
-                    .padding(.top, 10)
+                    .padding(.top, 14)
                     .padding(.bottom, 108)
                 }
                 .clipped()
                 .onAppear {
-                    proxy.scrollTo(7, anchor: .top)
+                    proxy.scrollTo(initialScrollHour, anchor: UnitPoint(x: 0, y: 0.04))
                 }
+                .onChange(of: selectedDay) { _, _ in
+                    proxy.scrollTo(initialScrollHour, anchor: UnitPoint(x: 0, y: 0.04))
+                }
+                .gesture(
+                    DragGesture(minimumDistance: 44)
+                        .onEnded { value in
+                            if abs(value.translation.width) > abs(value.translation.height) * 1.4 {
+                                onStepDay(value.translation.width < 0)
+                            }
+                        }
+                )
             }
         }
         .background(Color(uiColor: .systemBackground))
-        .gesture(
-            DragGesture(minimumDistance: 44)
-                .onEnded { value in
-                    if abs(value.translation.width) > abs(value.translation.height) * 1.4 {
-                        onStep(value.translation.width < 0)
+    }
+
+    private var interactiveWeekStrip: some View {
+        HStack(spacing: 0) {
+            ForEach(weekDays, id: \.self) { day in
+                let isSelected = calendar.isDate(day, inSameDayAs: selectedDay)
+                let isToday = calendar.isDateInToday(day)
+                let isWeekend = calendar.isDateInWeekend(day)
+                let dayID = CalendarMonthHelper.dayKey(for: day, calendar: calendar)
+
+                Button {
+                    onSelectDay(day)
+                } label: {
+                    VStack(spacing: 5) {
+                        Text(DateText.weekdayInitial(day))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(isToday ? todayCircleColor : Color.secondary)
+
+                        Text("\(calendar.component(.day, from: day))")
+                            .font(.system(size: 17, weight: isSelected || isToday ? .bold : .medium))
+                            .foregroundStyle(dayNumberForeground(isSelected: isSelected, isToday: isToday, isWeekend: isWeekend))
+                            .frame(width: 38, height: 32)
+                            .background {
+                                if isSelected {
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(isToday ? todayCircleColor : Color.primary)
+                                }
+                            }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(DateText.fullDay(day))\(isToday ? ", today" : "")\(isSelected ? ", selected" : "")")
+                .accessibilityIdentifier("week-strip-day-\(dayID)")
+            }
+        }
+        .padding(.horizontal, 8)
+    }
+
+    private func dayNumberForeground(isSelected: Bool, isToday: Bool, isWeekend: Bool) -> Color {
+        if isSelected {
+            return isToday ? .white : Color(uiColor: .systemBackground)
+        }
+        if isToday {
+            return todayCircleColor
+        }
+        return isWeekend ? .secondary : .primary
+    }
+
+    private var dateBanner: some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(Color(uiColor: .separator).opacity(0.45))
+                .frame(height: 0.5)
+            Text(CalendarMonthHelper.dayBannerText(for: selectedDay, calendar: calendar))
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.primary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(Color(uiColor: .secondarySystemBackground).opacity(colorScheme == .dark ? 0.55 : 0.7))
+                .accessibilityIdentifier("calendar-day-banner")
+            Rectangle()
+                .fill(Color(uiColor: .separator).opacity(0.45))
+                .frame(height: 0.5)
+        }
+    }
+
+    private var allDaySection: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text("All day")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 52, alignment: .trailing)
+                .padding(.top, 6)
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 4) {
+                    ForEach(allDayEntries) { entry in
+                        let tint = Theme.tint(named: entry.colorName ?? "indigo")
+                        Button {
+                            onSelectEntry(entry)
+                        } label: {
+                            Text(entry.title)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(colorScheme == .dark ? .white.opacity(0.95) : tint)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(tint.opacity(colorScheme == .dark ? 0.34 : 0.16)))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(entry.title)
                     }
                 }
-        )
+            }
+            .frame(maxHeight: 112)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 
     private var currentTimeLine: some View {

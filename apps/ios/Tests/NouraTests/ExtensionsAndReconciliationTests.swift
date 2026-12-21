@@ -397,6 +397,14 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         XCTAssertEqual(overflowFive.overflow, 3)
         let renderedHeight = 38 + CGFloat(overflowFive.shown) * 16 + CGFloat(overflowFive.shown) * 2 + 14 + 6
         XCTAssertLessThanOrEqual(renderedHeight, 108)
+
+        let dec24 = CalendarEntryParser.parseDay("2026-12-24", calendar: calendar)!
+        XCTAssertEqual(CalendarMonthHelper.dayKey(for: dec24, calendar: calendar), "2026-12-24")
+        let weekOfDec24 = CalendarMonthHelper.weekDays(containing: dec24, calendar: calendar)
+        XCTAssertEqual(weekOfDec24.count, 7)
+        XCTAssertEqual(CalendarMonthHelper.dayKey(for: weekOfDec24[0], calendar: calendar), "2026-12-20")
+        XCTAssertEqual(CalendarMonthHelper.dayKey(for: weekOfDec24[6], calendar: calendar), "2026-12-26")
+        XCTAssertTrue(CalendarMonthHelper.dayBannerText(for: dec24, calendar: calendar).contains("2026"))
     }
 
     func testFilePresenterDetectsExternalCoordinatedWrite() async throws {

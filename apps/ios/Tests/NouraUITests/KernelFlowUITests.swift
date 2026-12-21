@@ -194,6 +194,29 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Month"].waitForExistence(timeout: 5))
         app.buttons["Month"].tap()
 
+        // Tapping an event pill opens its details sheet directly (no intermediate day agenda modal).
+        let firstEntry = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'calendar-entry-'")).firstMatch
+        if firstEntry.waitForExistence(timeout: 5) {
+            firstEntry.tap()
+            XCTAssertTrue(app.navigationBars["Details"].waitForExistence(timeout: 8), "Event pill should open Details directly")
+            app.buttons["Done"].tap()
+        }
+
+        // Tapping a day cell pushes into Apple Calendar's Day-in-Week view.
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let targetDate = Calendar.current.date(byAdding: .day, value: 4, to: Date()) ?? Date()
+        let dayButton = app.buttons["calendar-day-\(formatter.string(from: targetDate))"]
+        XCTAssertTrue(dayButton.waitForExistence(timeout: 5), "Target day cell should exist")
+        dayButton.tap()
+        XCTAssertTrue(app.staticTexts["calendar-day-banner"].waitForExistence(timeout: 8), "Day-in-week banner should appear")
+        XCTAssertTrue(app.buttons["calendar-today-button"].waitForExistence(timeout: 5), "Today pill should appear for a non-today day")
+        let backButton = app.buttons["calendar-back-button"]
+        XCTAssertTrue(backButton.waitForExistence(timeout: 5), "Back button should show month title")
+        backButton.tap()
+        XCTAssertTrue(dayButton.waitForExistence(timeout: 5), "Back button should return to Month view")
+
         // Scroll vertically in Month view to reveal the next month and Today pill.
         app.swipeUp()
         let todayButton = app.buttons["calendar-today-button"]
