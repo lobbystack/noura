@@ -13,6 +13,7 @@ use jiff::{
 };
 use plugin_sdk::{
     Color, EditableStyle, Error, Value, View,
+    locale::{self, Lang},
     objects::{self, Changes, NewObject},
 };
 use serde_json::{Map, Value as Json, json};
@@ -40,8 +41,13 @@ pub(crate) const OPEN: &str = "open";
 
 /// The title a new event takes, and the calendar Noura makes for your
 /// first event when you have none.
-const NEW_EVENT: &str = "New event";
-const FIRST_CALENDAR: &str = "Calendar";
+fn new_event_title() -> &'static str {
+    locale::lang().pick("New event", "Nouvel événement", "Nuevo evento")
+}
+
+fn first_calendar_title() -> &'static str {
+    locale::lang().pick("Calendar", "Calendrier", "Calendario")
+}
 
 /// How far apart the times to pick from are, and how long an event
 /// without an end lasts, as the grid draws it.
@@ -231,6 +237,7 @@ fn start_times(now: &Now, start: Timestamp) -> Vec<(String, String)> {
 /// for a day, by the minutes after the start, with its own end among
 /// them. An end on another day names its weekday.
 fn end_times(now: &Now, start: Timestamp, end: Timestamp) -> Vec<(String, String)> {
+    let lang = locale::lang();
     let first = now.local(start).date();
     let mut lengths: Vec<i64> = (1..=24 * 60 / STEP).map(|step| step * STEP).collect();
     let own = start.duration_until(end).as_mins();
@@ -246,7 +253,10 @@ fn end_times(now: &Now, start: Timestamp, end: Timestamp) -> Vec<(String, String
             let label = if local.date() == first {
                 clock(now, at)
             } else {
-                format!("{} {}", local.strftime("%a"), clock(now, at))
+                let day = lang.short_sunday_weekday_name(
+                    usize::try_from(local.weekday().to_sunday_zero_offset()).unwrap_or(0),
+                );
+                format!("{day} {}", clock(now, at))
             };
             (format!("{minutes}"), label)
         })
@@ -282,10 +292,11 @@ fn event_details(
     entry: &Entry,
     (body, own, calendar): (&str, &[Own], Option<&str>),
 ) {
+    let lang = locale::lang();
     view.editable(
         popover,
         TITLE,
-        "Title",
+        lang.pick("Title", "Titre", "Título"),
         &entry.title,
         EditableStyle::Title,
         false,
@@ -293,31 +304,58 @@ fn event_details(
     let span = Span::of(&entry.properties);
     match span {
         Some(Span::AllDay { first, after }) => {
-            view.date_picker(popover, DAY, "Starts", Some(&first.to_string()));
+            view.date_picker(
+                popover,
+                DAY,
+                lang.pick("Starts", "Début", "Inicio"),
+                Some(&first.to_string()),
+            );
             let last = add_days(after, -1);
-            view.date_picker(popover, LAST, "Ends", Some(&last.to_string()));
+            view.date_picker(
+                popover,
+                LAST,
+                lang.pick("Ends", "Fin", "Fin"),
+                Some(&last.to_string()),
+            );
         }
         Some(Span::Timed { start, end }) => {
             let day = now.local(start).date().to_string();
-            view.date_picker(popover, DAY, "Date", Some(&day));
+            view.date_picker(popover, DAY, lang.pick("Date", "Date", "Fecha"), Some(&day));
             let starts = start_times(now, start);
             let starts: Vec<(&str, &str, Option<Color>)> = starts
                 .iter()
                 .map(|(id, label)| (id.as_str(), label.as_str(), None))
                 .collect();
-            view.picker(popover, START, "Starts", &starts, Some(&clock(now, start)));
+            view.picker(
+                popover,
+                START,
+                lang.pick("Starts", "Début", "Inicio"),
+                &starts,
+                Some(&clock(now, start)),
+            );
             let ends = end_times(now, start, end);
             let ends: Vec<(&str, &str, Option<Color>)> = ends
                 .iter()
                 .map(|(id, label)| (id.as_str(), label.as_str(), None))
                 .collect();
             let length = start.duration_until(end).as_mins().to_string();
-            view.picker(popover, END, "Ends", &ends, Some(&length));
+            view.picker(
+                popover,
+                END,
+                lang.pick("Ends", "Fin", "Fin"),
+                &ends,
+                Some(&length),
+            );
         }
         None => {}
     }
     let all_day = matches!(span, Some(Span::AllDay { .. }));
-    view.input(popover, ALL_DAY, "All day", Value::Checkbox(all_day));
+    view.input(
+        popover,
+        ALL_DAY,
+        lang.pick("All day", "Toute la journée", "Todo el día"),
+        Value::Checkbox(all_day),
+    );
     if !own.is_empty() {
         let options: Vec<(&str, &str, Option<Color>)> = own
             .iter()
@@ -332,18 +370,38 @@ fn event_details(
         let chosen = calendar
             .filter(|id| own.iter().any(|calendar| calendar.id == *id))
             .unwrap_or(own[0].id.as_str());
-        view.picker(popover, CALENDAR, "Calendar", &options, Some(chosen));
+        view.picker(
+            popover,
+            CALENDAR,
+            lang.pick("Calendar", "Calendrier", "Calendario"),
+            &options,
+            Some(chosen),
+        );
     }
-    view.editable(popover, NOTES, "Notes", body, EditableStyle::Body, false);
-    view.button(popover, DELETE, "Delete");
+    view.editable(
+        popover,
+        NOTES,
+        lang.pick("Notes", "Notes", "Notas"),
+        body,
+        EditableStyle::Body,
+        false,
+    );
+    view.button(
+        popover,
+        DELETE,
+        lang.pick("Delete", "Supprimer", "Eliminar"),
+    );
 }
 
 /// What the entry is, as its popover names it: a meeting, a task's due
 /// date, or its type's name.
 fn kind(entry: &Entry) -> String {
+    let lang = locale::lang();
     match (entry.source_type.as_str(), entry.property.as_str()) {
-        ("transcription", _) => "Meeting".to_owned(),
-        ("task", "due") => "Task due".to_owned(),
+        ("transcription", _) => lang.pick("Meeting", "Réunion", "Reunión").to_owned(),
+        ("task", "due") => lang
+            .pick("Task due", "Échéance de tâche", "Tarea pendiente")
+            .to_owned(),
         (object_type, _) => {
             let mut letters = object_type.chars();
             letters.next().map_or_else(String::new, |first| {
@@ -355,6 +413,8 @@ fn kind(entry: &Entry) -> String {
 
 /// When the entry happens, in words: its day or days, and its times.
 fn when(now: &Now, entry: &Entry) -> Option<String> {
+    let lang = locale::lang();
+    let to = lang.pick("to", "au", "al");
     let mut properties = Map::new();
     properties.insert("start".into(), json!(entry.start));
     if let Some(end) = &entry.end {
@@ -364,23 +424,24 @@ fn when(now: &Now, entry: &Entry) -> Option<String> {
     Some(match Span::of(&properties)? {
         Span::AllDay { first, after } if after == add_days(first, 1) => day(first),
         Span::AllDay { first, after } => {
-            format!("{} to {}", day(first), day(add_days(after, -1)))
+            format!("{} {to} {}", day(first), day(add_days(after, -1)))
         }
         Span::Timed { start, .. } if entry.end.is_none() => {
             format!("{}, {}", day(now.local(start).date()), clock(now, start))
         }
         Span::Timed { start, end } => {
             let (first, last) = (now.local(start).date(), now.local(end).date());
+            let range = lang.pick("to", "à", "a");
             if first == last {
                 format!(
-                    "{}, {} to {}",
+                    "{}, {} {range} {}",
                     day(first),
                     clock(now, start),
                     clock(now, end)
                 )
             } else {
                 format!(
-                    "{}, {} to {}, {}",
+                    "{}, {} {range} {}, {}",
                     day(first),
                     clock(now, start),
                     day(last),
@@ -391,17 +452,20 @@ fn when(now: &Now, entry: &Entry) -> Option<String> {
     })
 }
 
-/// The status names of tasks and projects.
-const STATUSES: [(&str, &str); 6] = [
-    ("todo", "To do"),
-    ("in-progress", "In progress"),
-    ("done", "Done"),
-    ("cancelled", "Cancelled"),
-    ("active", "Active"),
-    ("archived", "Archived"),
-];
+fn status_label(status: &str, lang: Lang) -> Option<&'static str> {
+    Some(match status {
+        "todo" => lang.pick("To do", "À faire", "Por hacer"),
+        "in-progress" => lang.pick("In progress", "En cours", "En curso"),
+        "done" => lang.pick("Done", "Terminé", "Hecho"),
+        "cancelled" => lang.pick("Cancelled", "Annulé", "Cancelado"),
+        "active" => lang.pick("Active", "Actif", "Activo"),
+        "archived" => lang.pick("Archived", "Archivé", "Archivado"),
+        _ => return None,
+    })
+}
 
 fn entry_details(view: &mut View, popover: u32, now: &Now, entry: &Entry) {
+    let lang = locale::lang();
     view.section_heading(popover, "entry-title", &entry.title, None);
     view.text(popover, "entry-kind", &kind(entry));
     if let Some(when) = when(now, entry) {
@@ -414,18 +478,18 @@ fn entry_details(view: &mut View, popover: u32, now: &Now, entry: &Entry) {
         .map(|names| names.iter().filter_map(Json::as_str).collect())
         .unwrap_or_default();
     if !attendees.is_empty() {
-        view.text(
-            popover,
-            "entry-attendees",
-            &format!("With {}", join(&attendees)),
-        );
+        let with = match lang {
+            Lang::En => format!("With {}", join(&attendees)),
+            Lang::Fr => format!("Avec {}", join(&attendees)),
+            Lang::Es => format!("Con {}", join(&attendees)),
+        };
+        view.text(popover, "entry-attendees", &with);
     }
     let status = entry
         .properties
         .get("status")
         .and_then(Json::as_str)
-        .and_then(|status| STATUSES.iter().find(|(id, _)| *id == status))
-        .map(|(_, name)| *name);
+        .and_then(|status| status_label(status, lang));
     if let Some(status) = status {
         view.text(popover, "entry-status", status);
     }
@@ -434,19 +498,24 @@ fn entry_details(view: &mut View, popover: u32, now: &Now, entry: &Entry) {
         view.text(
             popover,
             "entry-shared-id",
-            "Another file has the same ID, so Open might show that file.",
+            lang.pick(
+                "Another file has the same ID, so Open might show that file.",
+                "Un autre fichier porte le même identifiant : Ouvrir pourrait afficher ce fichier.",
+                "Otro archivo tiene el mismo ID, por lo que Abrir podría mostrar ese archivo.",
+            ),
         );
     }
-    view.button(popover, OPEN, "Open");
+    view.button(popover, OPEN, lang.pick("Open", "Ouvrir", "Abrir"));
 }
 
 /// `names` as a sentence lists them: `Ada`, `Ada and Grace`, or `Ada,
 /// Grace and Alan`.
 fn join(names: &[&str]) -> String {
+    let and = locale::lang().pick("and", "et", "y");
     match names {
         [] => String::new(),
         [one] => (*one).to_owned(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] => format!("{} {and} {last}", rest.join(", ")),
     }
 }
 
@@ -554,7 +623,7 @@ pub(crate) fn create(
 ) -> Result<String, String> {
     let calendar = match calendar.or_else(|| own.first().map(|calendar| calendar.id.clone())) {
         Some(id) => id,
-        None => calendars::create(FIRST_CALENDAR, own).map_err(|error| problem(&error))?,
+        None => calendars::create(first_calendar_title(), own).map_err(|error| problem(&error))?,
     };
     let start = now.at(day, Time::constant(9, 0, 0, 0));
     let end = now.at(day, Time::constant(10, 0, 0, 0));
@@ -562,7 +631,7 @@ pub(crate) fn create(
     // Noura numbers the name after one that's taken.
     objects::create(&NewObject {
         object_type: EVENT.to_owned(),
-        title: NEW_EVENT.to_owned(),
+        title: new_event_title().to_owned(),
         path: None,
         body: String::new(),
         properties: properties.to_string(),
@@ -586,14 +655,43 @@ pub(crate) fn delete(id: &str) -> Result<(), String> {
 
 /// What a failed write says, in one sentence.
 pub(crate) fn problem(error: &Error) -> String {
+    let lang = locale::lang();
     match error {
-        Error::RevisionConflict(_) => "The event changed in another app. Try again.".to_owned(),
-        Error::AlreadyExists(_) => "Another file in its folder has that name.".to_owned(),
-        Error::NotFound(_) => "The event isn't in the workspace anymore.".to_owned(),
-        Error::IdentityConflict(_) => {
-            "Another file has the event's ID. Remove the copy, then try again.".to_owned()
-        }
-        _ => "Noura couldn't save the event. Try again.".to_owned(),
+        Error::RevisionConflict(_) => lang
+            .pick(
+                "The event changed in another app. Try again.",
+                "L'événement a été modifié dans une autre application. Réessayez.",
+                "El evento cambió en otra aplicación. Inténtalo de nuevo.",
+            )
+            .to_owned(),
+        Error::AlreadyExists(_) => lang
+            .pick(
+                "Another file in its folder has that name.",
+                "Un autre fichier du dossier porte déjà ce nom.",
+                "Otro archivo de esa carpeta ya tiene ese nombre.",
+            )
+            .to_owned(),
+        Error::NotFound(_) => lang
+            .pick(
+                "The event isn't in the workspace anymore.",
+                "L'événement n'est plus dans l'espace.",
+                "El evento ya no está en el espacio.",
+            )
+            .to_owned(),
+        Error::IdentityConflict(_) => lang
+            .pick(
+                "Another file has the event's ID. Remove the copy, then try again.",
+                "Un autre fichier porte l'identifiant de l'événement. Supprimez le doublon puis réessayez.",
+                "Otro archivo tiene el ID del evento. Elimina el duplicado y vuelve a intentarlo.",
+            )
+            .to_owned(),
+        _ => lang
+            .pick(
+                "Noura couldn't save the event. Try again.",
+                "Noura n'a pas pu enregistrer l'événement. Réessayez.",
+                "Noura no pudo guardar el evento. Inténtalo de nuevo.",
+            )
+            .to_owned(),
     }
 }
 

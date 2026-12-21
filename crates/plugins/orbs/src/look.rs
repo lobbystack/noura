@@ -4,6 +4,7 @@
 use plugin_sdk::{
     Avatar, Color,
     ai::{self, Effort, Orb, OrbRunStatus, OrbState},
+    locale::{self, Lang},
 };
 
 /// The internal default Orb's ID, filtered out of the Orbs UI.
@@ -65,13 +66,17 @@ pub(crate) fn avatar(orb: &Orb) -> Avatar {
 }
 
 pub(crate) fn status(orb: &Orb, failed: bool) -> Option<(&'static str, Color)> {
+    let lang = locale::lang();
     match orb.state {
-        OrbState::Working => Some(("Working", Color::Blue)),
-        OrbState::Held => Some(("Waiting", Color::Orange)),
-        OrbState::Paused => Some(("Paused", Color::Gray)),
-        OrbState::Problem => Some(("Problem", Color::Red)),
-        OrbState::Review => Some(("Review", Color::Orange)),
-        OrbState::Idle if failed => Some(("Failed", Color::Red)),
+        OrbState::Working => Some((lang.pick("Working", "En cours", "Trabajando"), Color::Blue)),
+        OrbState::Held => Some((
+            lang.pick("Waiting", "En attente", "En espera"),
+            Color::Orange,
+        )),
+        OrbState::Paused => Some((lang.pick("Paused", "En pause", "En pausa"), Color::Gray)),
+        OrbState::Problem => Some((lang.pick("Problem", "Problème", "Problema"), Color::Red)),
+        OrbState::Review => Some((lang.pick("Review", "À revoir", "Revisar"), Color::Orange)),
+        OrbState::Idle if failed => Some((lang.pick("Failed", "Échec", "Falló"), Color::Red)),
         OrbState::Idle => None,
     }
 }
@@ -86,11 +91,12 @@ pub(crate) fn effort_id(effort: Effort) -> &'static str {
 }
 
 pub(crate) fn effort_label(effort: Effort) -> &'static str {
+    let lang = locale::lang();
     match effort {
-        Effort::Off => "Off",
-        Effort::Low => "Low",
-        Effort::Medium => "Medium",
-        Effort::High => "High",
+        Effort::Off => lang.pick("Off", "Désactivé", "Desactivado"),
+        Effort::Low => lang.pick("Low", "Faible", "Bajo"),
+        Effort::Medium => lang.pick("Medium", "Moyen", "Medio"),
+        Effort::High => lang.pick("High", "Élevé", "Alto"),
     }
 }
 
@@ -101,23 +107,51 @@ pub(crate) fn effort_named(id: &str) -> Option<Effort> {
 }
 
 pub(crate) fn run_status(status: OrbRunStatus, quiet: bool) -> &'static str {
+    let lang = locale::lang();
     match status {
-        OrbRunStatus::Running => "Running",
-        OrbRunStatus::Succeeded if quiet => "Nothing new",
-        OrbRunStatus::Succeeded => "Done",
-        OrbRunStatus::Failed => "Failed",
-        OrbRunStatus::Interrupted | OrbRunStatus::Cancelled => "Stopped",
+        OrbRunStatus::Running => lang.pick("Running", "En cours", "En ejecución"),
+        OrbRunStatus::Succeeded if quiet => {
+            lang.pick("Nothing new", "Rien de nouveau", "Sin novedades")
+        }
+        OrbRunStatus::Succeeded => lang.pick("Done", "Terminé", "Listo"),
+        OrbRunStatus::Failed => lang.pick("Failed", "Échec", "Falló"),
+        OrbRunStatus::Interrupted | OrbRunStatus::Cancelled => {
+            lang.pick("Stopped", "Arrêté", "Detenido")
+        }
     }
 }
 
+#[cfg(test)]
 pub(crate) fn ago(then: &str, now: &str) -> Option<String> {
+    ago_in(then, now, Lang::En)
+}
+
+pub(crate) fn ago_in(then: &str, now: &str, lang: Lang) -> Option<String> {
     let seconds = seconds(now)? - seconds(then)?;
     let minutes = seconds.max(0) / 60;
     Some(match minutes {
-        0 => "Now".to_owned(),
-        1..=59 => format!("{minutes} min ago"),
-        60..=1439 => format!("{} h ago", minutes / 60),
-        _ => format!("{} d ago", minutes / 1440),
+        0 => lang.pick("Now", "À l'instant", "Ahora").to_owned(),
+        1..=59 => match lang {
+            Lang::En => format!("{minutes} min ago"),
+            Lang::Fr => format!("Il y a {minutes} min"),
+            Lang::Es => format!("Hace {minutes} min"),
+        },
+        60..=1439 => {
+            let hours = minutes / 60;
+            match lang {
+                Lang::En => format!("{hours} h ago"),
+                Lang::Fr => format!("Il y a {hours} h"),
+                Lang::Es => format!("Hace {hours} h"),
+            }
+        }
+        _ => {
+            let days = minutes / 1440;
+            match lang {
+                Lang::En => format!("{days} d ago"),
+                Lang::Fr => format!("Il y a {days} j"),
+                Lang::Es => format!("Hace {days} d"),
+            }
+        }
     })
 }
 
@@ -209,6 +243,18 @@ mod tests {
             Some("30 min ago")
         );
         assert_eq!(ago("yesterday", now), None);
+        assert_eq!(
+            ago_in("2026-11-21T11:59:30Z", now, Lang::Fr).as_deref(),
+            Some("À l'instant")
+        );
+        assert_eq!(
+            ago_in("2026-11-21T11:48:00Z", now, Lang::Fr).as_deref(),
+            Some("Il y a 12 min")
+        );
+        assert_eq!(
+            ago_in("2026-11-17T12:00:00Z", now, Lang::Es).as_deref(),
+            Some("Hace 4 d")
+        );
     }
 
     #[test]

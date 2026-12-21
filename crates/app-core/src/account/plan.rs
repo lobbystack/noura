@@ -9,22 +9,48 @@ use sync_protocol::types::Id;
 
 use super::{OverPlanEntry, PlanView};
 
-/// A plan's name, as the account page names it.
+/// A plan's name, as the account page names it (English default).
 pub fn plan_name(plan: &str) -> &'static str {
+    plan_name_in(plan, crate::i18n::Lang::En)
+}
+
+/// A plan's name, localized for `lang`.
+pub fn plan_name_in(plan: &str, lang: crate::i18n::Lang) -> &'static str {
     match plan {
-        "standard_year" => "Standard, yearly",
-        "standard_month" => "Standard, monthly",
-        "plus_year" => "Plus, yearly",
-        "plus_month" => "Plus, monthly",
-        "plus_100gb_year" => "Plus 100 GB, yearly",
-        "plus_100gb_month" => "Plus 100 GB, monthly",
-        _ => "Free",
+        "standard_year" => lang.pick("Standard, yearly", "Standard, annuel", "Estándar, anual"),
+        "standard_month" => lang.pick(
+            "Standard, monthly",
+            "Standard, mensuel",
+            "Estándar, mensual",
+        ),
+        "plus_year" => lang.pick("Plus, yearly", "Plus, annuel", "Plus, anual"),
+        "plus_month" => lang.pick("Plus, monthly", "Plus, mensuel", "Plus, mensual"),
+        "plus_100gb_year" => lang.pick(
+            "Plus 100 GB, yearly",
+            "Plus 100 Go, annuel",
+            "Plus 100 GB, anual",
+        ),
+        "plus_100gb_month" => lang.pick(
+            "Plus 100 GB, monthly",
+            "Plus 100 Go, mensuel",
+            "Plus 100 GB, mensual",
+        ),
+        _ => lang.pick("Free", "Gratuit", "Gratis"),
     }
 }
 
 /// `bytes` in decimal units, as plans are sold.
 pub fn size(bytes: u64) -> String {
-    for (unit, scale) in [("GB", 1e9), ("MB", 1e6), ("KB", 1e3)] {
+    size_in(bytes, crate::i18n::Lang::En)
+}
+
+/// `bytes` in decimal units, localized for `lang`.
+pub fn size_in(bytes: u64, lang: crate::i18n::Lang) -> String {
+    let units = match lang {
+        crate::i18n::Lang::Fr => [("Go", 1e9), ("Mo", 1e6), ("Ko", 1e3)],
+        crate::i18n::Lang::En | crate::i18n::Lang::Es => [("GB", 1e9), ("MB", 1e6), ("KB", 1e3)],
+    };
+    for (unit, scale) in units {
         let value = bytes as f64 / scale;
         if value >= 1.0 {
             let text = format!("{value:.1}");
@@ -32,16 +58,19 @@ pub fn size(bytes: u64) -> String {
             return format!("{text} {unit}");
         }
     }
-    format!("{bytes} B")
+    let byte_unit = match lang {
+        crate::i18n::Lang::Fr => "o",
+        crate::i18n::Lang::En | crate::i18n::Lang::Es => "B",
+    };
+    format!("{bytes} {byte_unit}")
 }
 
-/// A Unix time as a date, such as `February 25, 2027`.
-fn date(seconds: u64) -> String {
+/// A Unix time as a localized long date.
+fn date(seconds: u64, lang: crate::i18n::Lang) -> String {
     jiff::Timestamp::from_second(i64::try_from(seconds).unwrap_or(i64::MAX))
         .map(|time| {
-            time.to_zoned(jiff::tz::TimeZone::UTC)
-                .strftime("%B %-d, %Y")
-                .to_string()
+            let day = time.to_zoned(jiff::tz::TimeZone::UTC).date();
+            lang.format_long_date(day.year(), day.month(), day.day())
         })
         .unwrap_or_default()
 }
@@ -49,13 +78,37 @@ fn date(seconds: u64) -> String {
 /// The Plan section for `report`, or `None` on a server that sells no
 /// plans. `names` holds each workspace's name from its profile.
 pub fn view(report: &AccountResponse, names: &BTreeMap<Id, String>) -> Option<PlanView> {
+    view_in(report, names, crate::i18n::Lang::En)
+}
+
+/// The Plan section for `report`, localized for `lang`.
+pub fn view_in(
+    report: &AccountResponse,
+    names: &BTreeMap<Id, String>,
+    lang: crate::i18n::Lang,
+) -> Option<PlanView> {
     if !report.billing {
         return None;
     }
     let used = report.used_bytes.saturating_add(report.history_bytes);
     let usage = match report.storage_bytes {
-        Some(limit) => format!("{} of {} used", size(used), size(limit)),
-        None => format!("{} used", size(used)),
+        Some(limit) => {
+            let used_s = size_in(used, lang);
+            let limit_s = size_in(limit, lang);
+            match lang {
+                crate::i18n::Lang::En => format!("{used_s} of {limit_s} used"),
+                crate::i18n::Lang::Fr => format!("{used_s} sur {limit_s} utilisés"),
+                crate::i18n::Lang::Es => format!("{used_s} de {limit_s} usados"),
+            }
+        }
+        None => {
+            let used_s = size_in(used, lang);
+            match lang {
+                crate::i18n::Lang::En => format!("{used_s} used"),
+                crate::i18n::Lang::Fr => format!("{used_s} utilisés"),
+                crate::i18n::Lang::Es => format!("{used_s} usados"),
+            }
+        }
     };
     let over_plan = report
         .workspaces
@@ -64,15 +117,19 @@ pub fn view(report: &AccountResponse, names: &BTreeMap<Id, String>) -> Option<Pl
         .filter(|w| w.state == OwnedState::OverPlan)
         .map(|w| OverPlanEntry {
             workspace: w.workspace,
-            name: names
-                .get(&w.workspace)
-                .cloned()
-                .unwrap_or_else(|| "A workspace".to_owned()),
-            closes: w.closes_at.map(date).unwrap_or_default(),
+            name: names.get(&w.workspace).cloned().unwrap_or_else(|| {
+                lang.pick(
+                    "A workspace",
+                    "Un espace de travail",
+                    "Un espacio de trabajo",
+                )
+                .to_owned()
+            }),
+            closes: w.closes_at.map(|s| date(s, lang)).unwrap_or_default(),
         })
         .collect();
     Some(PlanView {
-        name: plan_name(report.plan.as_str()).to_owned(),
+        name: plan_name_in(report.plan.as_str(), lang).to_owned(),
         usage,
         past_due: report.status == SubscriptionStatus::PastDue,
         paid: matches!(
@@ -189,6 +246,16 @@ mod tests {
         assert_eq!(plan.over_plan.len(), 1);
         assert_eq!(plan.over_plan[0].name, "Garden");
         assert_eq!(plan.over_plan[0].closes, "February 26, 2027");
+
+        let plan_fr = view_in(&report(true), &names, crate::i18n::Lang::Fr).expect("a plan");
+        assert_eq!(plan_fr.name, "Gratuit");
+        assert_eq!(plan_fr.usage, "12.3 Mo sur 100 Mo utilisés");
+        assert_eq!(plan_fr.over_plan[0].closes, "26 février 2027");
+
+        let plan_es = view_in(&report(true), &names, crate::i18n::Lang::Es).expect("a plan");
+        assert_eq!(plan_es.name, "Gratis");
+        assert_eq!(plan_es.usage, "12.3 MB de 100 MB usados");
+        assert_eq!(plan_es.over_plan[0].closes, "26 de febrero de 2027");
     }
 
     #[test]

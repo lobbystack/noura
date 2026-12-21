@@ -71,7 +71,11 @@ export const charge = (monthly: Record<Period, number>, period: Period) =>
 export const upgradeUrl = (planId: string) =>
 	`${siteConfig.syncUrl}account/upgrade?plan=${planId}`;
 
-const intlLocale: Record<Locale, string> = { en: 'en-US', fr: 'fr-CA' };
+const intlLocale: Record<Locale, string> = {
+	en: 'en-US',
+	fr: 'fr-CA',
+	es: 'es-ES',
+};
 
 export const formatUsd = (amount: number, locale: Locale) =>
 	new Intl.NumberFormat(intlLocale[locale], {
@@ -83,6 +87,7 @@ export const formatUsd = (amount: number, locale: Locale) =>
 const sizeUnits: Record<Locale, { mb: string; gb: string }> = {
 	en: { mb: 'MB', gb: 'GB' },
 	fr: { mb: 'Mo', gb: 'Go' },
+	es: { mb: 'MB', gb: 'GB' },
 };
 
 export const formatSize = (mb: number, locale: Locale) => {

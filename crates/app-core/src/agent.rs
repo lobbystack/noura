@@ -14,7 +14,8 @@ use std::{
 
 use crate::{
     AppError, NoSystem, PluginTool, System, Workspace, WorkspaceService,
-    plugins::{PluginService, Plugins, SystemClock},
+    plugins::{PluginService, Plugins, SystemClock, SystemLocale},
+    preferences::PreferencesStore,
     watch::{Rescans, Snapshot, Watch},
 };
 
@@ -139,7 +140,11 @@ impl AgentWorkspace {
             }
         };
         let mut plugins = Plugins::for_agent(app_data);
-        plugins.set_clock(Arc::new(SystemClock(system)));
+        let language = Arc::new(std::sync::RwLock::new(
+            PreferencesStore::new(app_data).load().language,
+        ));
+        plugins.set_clock(Arc::new(SystemClock(system.clone())));
+        plugins.set_locale(Arc::new(SystemLocale { system, language }));
         let plugins = Arc::new(PluginService::new(plugins));
         let started = Arc::new(Started::default());
         let start = {

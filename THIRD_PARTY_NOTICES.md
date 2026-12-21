@@ -769,6 +769,10 @@ Codex's license follows.
 
 Copyright 2025 Vercel Inc.
 
+## componentize-qjs (optional plugin compiler toolchain)
+
+Noura downloads prebuilt `componentize-qjs` v0.6.2 binaries on demand from https://github.com/andreiltd/componentize-qjs/releases/tag/v0.6.2 under the Apache License, Version 2.0 (printed in full under OpenAI Codex above). No source from `componentize-qjs` is copied into this repository or linked into Noura binaries. The repository has no `NOTICE` file and its root `LICENSE` file contains the unfilled Apache License 2.0 appendix template. See [the componentize-qjs provenance record](docs/provenance/componentize-qjs.md).
+
 ## BSL-1.0 crates (Windows clipboard)
 
 eframe reaches the Windows clipboard through arboard, which uses `clipboard-win` 5.4.1 and `error-code` 3.4.0 by Douman (https://github.com/DoumanAsh). Noura uses both unmodified, pinned in Cargo.lock. Both use the Boost Software License 1.0:

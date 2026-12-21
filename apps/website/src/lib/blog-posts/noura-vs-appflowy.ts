@@ -509,4 +509,253 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'noura-vs-appflowy',
+		title:
+			'Noura vs. AppFlowy: Markdown plano, sincronización MIT sin topes e IA local gratis',
+		metaTitle: 'Noura vs. AppFlowy: Markdown, sincronización MIT e IA local | Noura',
+		description:
+			'Compara Noura y AppFlowy: Markdown plano frente a blobs SQLite, licencia MIT frente al autoalojamiento comercial de 1 puesto, E2EE, Ollama y Orbs gratis, y precios 2026.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '9 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'AppFlowy combina un núcleo en Rust con una interfaz Flutter para replicar documentos, tableros Kanban, bases de datos en cuadrícula y calendarios de Notion en escritorio, móvil y Web. Noura cambia las bases internas por archivos Markdown comunes en disco, app de escritorio y servidor de sincronización ambos bajo licencia MIT sin muros por puesto, cifrado de extremo a extremo de conocimiento cero, transcripción sin conexión y agentes Ollama y Orbs gratuitos.',
+		heroVisual: {
+			src: '/blog/noura-vs-appflowy.webp',
+			alt: 'Gráfico comparativo de Noura y AppFlowy con los íconos de ambas aplicaciones lado a lado',
+			caption:
+				'AppFlowy lleva bases de datos y documentos estilo Notion a Flutter y SQLite con un servidor autoalojado comercial. Noura guarda todo tu espacio como archivos Markdown planos bajo licencia MIT.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'appflowy-strengths-and-storage',
+				heading: 'Las bases estilo Notion de AppFlowy frente a cómo viven tus archivos en disco',
+				paragraphs: [
+					'AppFlowy es una de las alternativas open-core más parecidas al diseño diario de Notion. Construido con backend en Rust e interfaz en Flutter, ofrece documentos anidados, bases de datos en cuadrícula, tableros Kanban, gráficos y calendarios en macOS, Windows, Linux, iOS, Android y Web, junto con respaldos locales rotativos cuando trabajas sin conexión.',
+					'AppFlowy también admite modelos locales mediante su complemento Vault Workspace para Ollama y LM Studio, y permite conectar herramientas externas a través de servidores MCP comunitarios o en contenedores.',
+					'Donde AppFlowy se aparta de un espacio basado en archivos planos es en el disco. AppFlowy guarda documentos y bases de datos dentro de archivos SQLite embebidos y blobs binarios CRDT en su directorio de datos. Puedes exportar páginas sueltas a Markdown y tablas a CSV, o comprimir un respaldo del espacio, pero VS Code, Neovim, Git o scripts locales no pueden operar directamente sobre archivos .md vivos.',
+				],
+				figure: {
+					src: '/blog/apps/appflowy.webp',
+					alt: 'Interfaz de escritorio de AppFlowy mostrando la barra lateral junto a un documento Release Review con gráficos de bloqueos y bloque de resumen IA',
+					caption:
+						'Espacio de escritorio de AppFlowy con su barra lateral junto a una página Release Review con gráficos incrustados y una columna de resumen con IA.',
+					width: 1920,
+					height: 1110,
+				},
+			},
+			{
+				id: 'plain-markdown-folder-and-rust-ui',
+				heading: 'Archivos Markdown reales en una carpeta e interfaz nativa en Rust',
+				paragraphs: [
+					'Noura guarda cada nota, tarea, ficha de proyecto, entrada de calendario, transcripción de reunión y conversación de IA como un archivo .md plano dentro de una sola carpeta en tu disco. Ningún paso de exportación se interpone entre tú y tus textos: abre cualquier archivo en otro editor, versiona la carpeta en Git o respalda con rsync.',
+					'Las notas sin cambios permanecen idénticas byte por byte al abrirse, verse y cerrarse, y los identificadores estables sobreviven a movimientos y cambios de nombre en Noura o Finder. Noura usa SQLite estrictamente fuera de tu carpeta de trabajo como caché desechable de búsqueda de texto completo. Borra cada index.sqlite del disco y Noura reconstruye el mismo estado exacto desde tus archivos Markdown.',
+					'Ambas apps usan Rust bajo el capó, pero su interfaz difiere: AppFlowy dibuja la interfaz con Flutter, mientras que Noura combina su núcleo en Rust con egui (vía eframe) para entregar un binario de escritorio nativo y ligero en macOS, Windows y Linux.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Espacio de trabajo de escritorio de Noura mostrando carpetas Markdown junto a una nota abierta en el editor nativo en Rust',
+					caption:
+						'Cada nota, tarea, ficha de proyecto, entrada de calendario y transcripción en Noura corresponde directamente a un archivo Markdown común en tu disco.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'license-split-and-self-hosting-seats',
+				heading: 'El servidor comercial de 1 puesto de AppFlowy frente al servidor MIT E2EE de Noura',
+				paragraphs: [
+					'La licencia marca la brecha más pronunciada entre ambos proyectos en 2026. El cliente de AppFlowy tiene licencia AGPL-3.0, pero su repositorio abierto original AppFlowy-Cloud fue archivado y reemplazado por AppFlowy-SelfHost-Commercial bajo licencia comercial. El autoalojamiento gratuito en ese servidor se limita estrictamente a 1 puesto de usuario (más hasta 3 invitados), así que incluso una pareja o un equipo de dos personas topa con un pago comercial en su propio servidor.',
+					'Noura mantiene tanto la app de escritorio como el servidor oficial de sincronización bajo licencia MIT, sin pagos por puesto. Corre sync-server en un VPS de $5 con una sola base SQLite embebida para uso personal o equipos pequeños, o conéctalo a PostgreSQL y almacenamiento S3 cuando necesites escalar a varios nodos.',
+					'El cifrado viene integrado desde el inicio. Noura cifra tus archivos y adjuntos en tu dispositivo antes de subirlos, de modo que tanto los planes alojados como los servidores autoalojados solo almacenan texto cifrado. La sincronización estándar de AppFlowy Cloud se basa en seguridad de transporte y almacenamiento en servidor, no en cifrado de extremo a extremo de conocimiento cero.',
+				],
+			},
+			{
+				id: 'plugins-calendar-and-offline-transcription',
+				heading:
+					'Plugins WebAssembly aislados, Calendario integrado y transcripción sin conexión',
+				paragraphs: [
+					'AppFlowy resuelve bien cuadrículas estructuradas, tableros Kanban y vistas de calendario, pero no incluye dictado por voz sin conexión ni transcripción de reuniones, ni un entorno aislado de plugins WebAssembly.',
+					'Noura usa un núcleo nativo compacto en Rust para archivos, búsqueda, editor Markdown visual y motor de voz local. Todo flujo más allá de las notas se entrega como plugin WebAssembly opcional y reemplazable en Wasmtime, bajo el mismo límite de permisos disponible para plugins de terceros en Rust y TypeScript. Activa lo que necesite cada carpeta en Configuración > Plugins:',
+				],
+				bullets: [
+					'Calendario muestra cuadrículas de mes, semana y día junto a tareas con fecha sin conectores externos.',
+					'Tareas ofrece vistas de Hoy, Próximos 7 días, Todas y Mis listas con vencimientos, prioridades y enlaces directos a tus notas.',
+					'Proyectos organiza el trabajo en varios pasos en vistas de Tablero, Lista y Archivos sobre la misma carpeta Markdown.',
+					'Dictado y Transcripción de reuniones capturan el micrófono o el audio del sistema sin conexión en tu equipo y guardan transcripciones limpias en Markdown directo en tu carpeta, sin subir nada a la nube.',
+				],
+				figure: {
+					src: '/screens/calendar.webp',
+					alt: 'Plugin nativo de Calendario de Noura mostrando una cuadrícula completa de agenda respaldada por archivos Markdown del espacio',
+					caption:
+						'Noura Calendario funciona como un plugin WebAssembly oficial con vistas nativas de agenda guardadas como archivos comunes en tu carpeta.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'free-local-ai-and-orbs-vs-vault-addon',
+				heading: 'Ollama y agentes Orbs gratis frente a Vault Workspace y AI Max de pago',
+				paragraphs: [
+					'AppFlowy divide el acceso a la IA en complementos de pago. Cloud Free incluye unas 10 respuestas de IA. La IA alojada ilimitada exige el complemento AI Max por unos $8/usuario/mes, y desbloquear modelos locales de Ollama o LM Studio con el complemento Vault Workspace cuesta unos $6/usuario/mes facturado anual. La integración MCP externa también depende de servidores comunitarios o en contenedores en vez de un binario local integrado.',
+					'El trabajo diario con IA en 2026 ya fue más allá de pedir a un asistente que resuma una página. La gente busca agentes persistentes con memoria propia que se ejecuten por horarios o eventos. Hoy muchos equipos sienten que deben elegir entre mantener un demonio local casero como OpenClaw o entregar archivos y credenciales a máquinas virtuales en la nube como Claude Duet, Grok Bot, Meta Muse y Manus. Cuando Manus tuvo que borrar meses de datos durante el cierre de su adquisición por Meta en 2026, quedó claro lo frágil que resulta dejar la memoria de tus agentes en la máquina virtual de un proveedor.',
+					'Noura incluye gratis en la app MIT modelos locales de Ollama, claves API propias (BYOK), inicio de sesión de ChatGPT Plus/Pro, un servidor local noura mcp integrado y agentes persistentes Orbs. Un Orb es un archivo Markdown común con instrucciones, guarda su memoria persistente en Markdown junto a tus notas y corre bajo demanda, según horario o cuando ocurre un evento en la carpeta (como terminar una transcripción de reunión).',
+					'El motor en Rust aplica directamente los límites de permisos. Cada Orb opera bajo Grants firmados por dispositivo que restringen carpetas, herramientas y servidores de red. Cada vez que una ejecución lee datos externos no confiables de la web, una edición compartida o una herramienta, Noura aplica la Regla de dos (Rule of Two) y pausa llamadas de red salientes antes de que texto del espacio salga de tu dispositivo.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Interfaz de chat de IA y Orbs de Noura trabajando directamente sobre archivos Markdown locales bajo permisos explícitos',
+					caption:
+						'Noura incluye soporte local para Ollama, BYOK, ChatGPT Plus/Pro y agentes programados Orbs gratis en la app MIT bajo Grants firmados y controles de la Regla de dos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'pricing-and-platforms-2026',
+				heading: 'Precios 2026 y balance de plataformas',
+				paragraphs: [
+					'El plan Cloud Free de AppFlowy ofrece 2 miembros, 5 GB de almacenamiento y unas 10 respuestas de IA. AppFlowy Pro cuesta $10–$12/miembro/mes facturado anual (unos $16/mes mensual). Sumar AI Max agrega unos $8/usuario/mes, y añadir Vault Workspace para Ollama o LM Studio cuesta unos $6/usuario/mes facturado anual. Autoalojar mediante AppFlowy-SelfHost-Commercial da 1 puesto de usuario gratuito y hasta 3 invitados antes de exigir licencia comercial.',
+					'La app nativa en Rust de Noura es gratuita, de código abierto MIT e ilimitada sin conexión, sin cuenta y sin recargos por usar Ollama local o claves BYOK. La sincronización cifrada alojada empieza en Free ($0, 100 MB, 1 espacio, hasta 4 miembros), seguida de Standard ($4/mes anual o $5/mes mensual, 1 GB, hasta 20 miembros) y Plus ($8/mes anual o $10/mes mensual, 10 GB, 10 espacios, hasta 20 miembros). Autoalojar el servidor MIT oficial no tiene costos de licencia ni topes de puestos.',
+					'En alcance de plataformas, AppFlowy cubre más terreno hoy: macOS, Windows, Linux, Web, iOS y Android. Noura ofrece compilaciones nativas de escritorio para macOS, Windows y Linux hoy, con los clientes de iOS y Android en la hoja de ruta.',
+				],
+			},
+			{
+				id: 'comparison-table',
+				heading: 'Comparativa lado a lado: Noura vs. AppFlowy',
+				paragraphs: [
+					'Ambas aplicaciones usan Rust para ofrecer rapidez local y buscan reemplazar espacios SaaS cerrados. Divergen con fuerza en archivos Markdown planos, licencias de autoalojamiento, cifrado de conocimiento cero e IA local gratis frente a de pago.',
+				],
+				table: {
+					headers: ['Criterio', 'Noura', 'AppFlowy'],
+					rows: [
+						[
+							'Licencia y código',
+							'Código abierto MIT sin divisiones (app de escritorio y servidor de sincronización)',
+							'Open-core dividido: cliente AGPL-3.0; AppFlowy-Cloud archivado y reemplazado por AppFlowy-SelfHost-Commercial',
+						],
+						[
+							'Autoalojamiento y puestos',
+							'Servidor MIT (SQLite o PostgreSQL + S3); cero límites de puestos',
+							'AppFlowy-SelfHost-Commercial; nivel gratuito limitado estrictamente a 1 puesto + 3 invitados',
+						],
+						[
+							'Formato de almacenamiento',
+							'Archivos Markdown (.md) en una carpeta; caché SQLite externa desechable',
+							'SQLite embebido + blobs binarios CRDT; exportación manual de páginas a .md y cuadrículas a .csv',
+						],
+						[
+							'Editores externos y Git',
+							'Edición directa en vivo y diffs limpios en Git; notas sin cambios idénticas byte por byte',
+							'Sin edición en vivo de carpetas .md; respaldos mediante instantáneas locales o archivos zip',
+						],
+						[
+							'Cifrado y sincronización',
+							'Cifrado E2EE de conocimiento cero por defecto en sincronización alojada y autoalojada',
+							'Sincronización estándar en la nube o autoalojada sin E2EE de conocimiento cero por defecto',
+						],
+						[
+							'Precios en 2026',
+							'Escritorio gratuito ilimitado; E2EE alojado $0 (100 MB), $4/mes anual Standard, $8/mes anual Plus; $0 autoalojado',
+							'Cloud Free $0 (2 miembros, 5 GB, ~10 respuestas IA); Pro $10–$12/miembro/mes anual (~$16 mes); AI Max ~$8/usuario/mes; Vault ~$6/usuario/mes anual',
+						],
+						[
+							'IA local y agentes',
+							'Ollama, BYOK, ChatGPT Plus/Pro y agentes persistentes Orbs gratis (memoria Markdown, horarios/eventos, Grants, Regla de dos)',
+							'Complemento Vault Workspace (~$6/usuario/mes anual) para Ollama/LM Studio; AI Max (~$8/usuario/mes) para IA alojada',
+						],
+						[
+							'Soporte MCP',
+							'noura mcp local integrado sobre servicios Rust compartidos + acceso directo en disco',
+							'Servidores MCP comunitarios y en contenedores',
+						],
+						[
+							'Tareas, Proyectos y Calendario',
+							'Plugins Wasm integrados: Tareas, Proyectos (Tablero, Lista, Archivos), Calendario (mes, semana, día)',
+							'Bases de datos en cuadrícula estilo Notion, tableros Kanban, gráficos y vistas de calendario',
+						],
+						[
+							'Voz y transcripción',
+							'Dictado y Transcripción de reuniones sin conexión directo a Markdown',
+							'Sin función integrada',
+						],
+						[
+							'Extensibilidad',
+							'Plugins WebAssembly aislados (SDK en Rust o TypeScript) activables por carpeta',
+							'Sin plataforma aislada de plugins Wasm; requiere bifurcar o modificar el código Flutter/Rust',
+						],
+						[
+							'Plataformas',
+							'macOS, Windows y Linux nativos (iOS y Android en la hoja de ruta)',
+							'macOS, Windows, Linux, Web, iOS y Android',
+						],
+					],
+				},
+			},
+			{
+				id: 'when-to-choose-each',
+				heading: 'Qué espacio encaja con tu forma de trabajar',
+				paragraphs: [
+					'Elige AppFlowy si dependes a diario de bases de datos relacionales en cuadrícula estilo Notion, gráficos incrustados y tablas con múltiples vistas, o si necesitas acceso en iOS, Android y Web hoy mismo.',
+					'Elige Noura si quieres archivos Markdown comunes en disco compatibles con Git y editores externos, app de escritorio y servidor bajo licencia MIT sin pagos por puesto, cifrado de extremo a extremo de conocimiento cero por defecto, Ollama local y agentes persistentes Orbs gratis sin pagar el complemento Vault de $6/mes, dictado y transcripción de reuniones sin conexión integrados y plugins WebAssembly aislados.',
+					'Para probar Noura con tu espacio actual de AppFlowy, exporta tus documentos a Markdown (y tus tablas a CSV) en una carpeta del disco, ábrela en Noura en macOS, Windows o Linux y activa los plugins que quieras en Configuración > Plugins.',
+				],
+			},
+		],
+		takeaways: [
+			'AppFlowy archivó su nube open source original a favor de AppFlowy-SelfHost-Commercial, que limita el autoalojamiento gratuito a 1 puesto de usuario y 3 invitados; Noura publica su app en Rust y servidor E2EE bajo MIT sin divisiones ni límites de puestos.',
+			'AppFlowy guarda los datos dentro de SQLite embebido y blobs CRDT y cobra unos $6/usuario/mes anual por su complemento de IA local Vault Workspace; Noura usa archivos Markdown planos en disco e incluye Ollama, BYOK, MCP local y agentes Orbs gratis.',
+			'Noura añade Dictado y Transcripción sin conexión, plugins Wasm aislados y sincronización E2EE de conocimiento cero, mientras AppFlowy lleva ventaja hoy en bases relacionales estilo Notion y cobertura en iOS, Android y Web.',
+		],
+		relatedLinks: [
+			{
+				label: 'Noura vs. Notion',
+				href: '/es/blog/noura-vs-notion/',
+			},
+			{
+				label: 'Autoaloja sincronización Markdown cifrada',
+				href: '/es/blog/self-host-end-to-end-encrypted-markdown-sync/',
+			},
+			{
+				label: 'Por qué SQLite es una caché desechable en Noura',
+				href: '/es/blog/sqlite-is-a-disposable-cache-not-our-database/',
+			},
+			{
+				label: 'Mejores alternativas a Notion',
+				href: '/es/blog/best-notion-alternatives/',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Puedo autoalojar AppFlowy gratis para un equipo pequeño?',
+				answer:
+					'No. AppFlowy archivó el repositorio original AppFlowy-Cloud y lo sustituyó por AppFlowy-SelfHost-Commercial bajo licencia comercial, limitando el autoalojamiento gratuito a 1 puesto de usuario más hasta 3 invitados. El servidor MIT de Noura no tiene límites de puestos y corre en SQLite o PostgreSQL sin costo de licencia.',
+			},
+			{
+				question: '¿AppFlowy guarda archivos Markdown planos en el disco como Noura?',
+				answer:
+					'No. AppFlowy almacena los espacios en bases SQLite embebidas y blobs CRDT dentro de su directorio de datos. Puedes exportar páginas a Markdown y bases de datos a CSV, mientras que Noura lee y escribe archivos .md comunes directo en tu carpeta sin exportar.',
+			},
+			{
+				question: '¿Necesito un complemento de pago para usar modelos locales de Ollama en Noura?',
+				answer:
+					'No. Mientras AppFlowy exige el complemento de pago Vault Workspace (~$6/usuario/mes anual) para usar Ollama o LM Studio en local, Noura incluye modelos locales de Ollama, claves BYOK, ChatGPT Plus/Pro, noura mcp local y agentes persistentes Orbs gratis en la app MIT.',
+			},
+			{
+				question: '¿Cómo se compara el cifrado de sincronización entre Noura y AppFlowy?',
+				answer:
+					'Noura cifra todo el contenido sincronizado y sus adjuntos en tu dispositivo antes de subirlos por defecto, de modo que tanto los servidores alojados como autoalojados solo guardan texto cifrado. La sincronización estándar de AppFlowy no ofrece cifrado de extremo a extremo de conocimiento cero por defecto.',
+			},
+			{
+				question: '¿Puedo mover mis notas de AppFlowy a Noura, y qué pasa con las apps móviles?',
+				answer:
+					'Sí. Exporta tus páginas de AppFlowy a Markdown (y tus bases a CSV) en una carpeta local y ábrela directamente en Noura en macOS, Windows o Linux. Ten en cuenta que AppFlowy ya tiene clientes de iOS, Android y Web, mientras que las apps móviles de Noura siguen en la hoja de ruta.',
+			},
+		],
+	},
 };

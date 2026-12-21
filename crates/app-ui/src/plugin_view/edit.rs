@@ -387,16 +387,16 @@ fn describe(
 }
 
 /// How a date reads on the button: Today, Tomorrow or Yesterday, a
-/// weekday within the week ahead, or a short date, with the year when it
-/// isn't this year's.
-fn date_words(day: Date, today: Date) -> String {
+/// weekday within the week ahead (via `DateNames`), or a short date, with
+/// the year when it isn't this year's.
+fn date_words(day: Date, today: Date, names: &DateNames, lang: app_core::i18n::Lang) -> String {
     match (day - today).get_days() {
-        0 => "Today".to_owned(),
-        1 => "Tomorrow".to_owned(),
-        -1 => "Yesterday".to_owned(),
-        2..7 => day.strftime("%A").to_string(),
-        _ if day.year() == today.year() => day.strftime("%b %-d").to_string(),
-        _ => day.strftime("%b %-d, %Y").to_string(),
+        0 => lang.pick("Today", "Aujourd'hui", "Hoy").to_owned(),
+        1 => lang.pick("Tomorrow", "Demain", "Mañana").to_owned(),
+        -1 => lang.pick("Yesterday", "Hier", "Ayer").to_owned(),
+        2..7 => names.weekday_long(day),
+        _ if day.year() == today.year() => names.month_day(day),
+        _ => lang.format_short_date_year(day.year(), day.month(), day.day()),
     }
 }
 
@@ -438,8 +438,10 @@ pub(super) fn date_control(
     value: Option<&str>,
 ) -> Option<Option<Date>> {
     let today = kit.app.today();
+    let lang = kit.app.lang();
+    let names = DateNames::of(kit.app.locale().as_deref());
     let chosen: Option<Date> = value.and_then(|value| value.parse().ok());
-    let words = chosen.map(|day| date_words(day, today));
+    let words = chosen.map(|day| date_words(day, today, &names, lang));
     // The month the open picker shows, or none while it's closed.
     let mut shown: Option<Date> = ui.data(|data| data.get_temp(id));
     kit.popup_open |= shown.is_some();
@@ -467,7 +469,6 @@ pub(super) fn date_control(
         ui.data_mut(|data| data.remove::<Date>(id));
         return None;
     };
-    let names = DateNames::of(kit.app.locale().as_deref());
     let mut open = true;
     let mut picked: Option<Option<Date>> = None;
     Popup::from_response(&response)
@@ -857,11 +858,49 @@ mod tests {
     #[test]
     fn a_date_reads_as_a_word_near_today_and_a_short_date_further_off() {
         let today = date(2026, 11, 21);
-        assert_eq!(date_words(today, today), "Today");
-        assert_eq!(date_words(date(2026, 11, 22), today), "Tomorrow");
-        assert_eq!(date_words(date(2026, 11, 20), today), "Yesterday");
-        assert_eq!(date_words(date(2026, 11, 24), today), "Tuesday");
-        assert_eq!(date_words(date(2026, 12, 25), today), "Dec 25");
-        assert_eq!(date_words(date(2027, 1, 2), today), "Jan 2, 2027");
+        use crate::dates::DateNames;
+        let en = DateNames::of(Some("en-US"));
+        let fr = DateNames::of(Some("fr"));
+        let es = DateNames::of(Some("es"));
+        assert_eq!(
+            date_words(today, today, &en, app_core::i18n::Lang::En),
+            "Today"
+        );
+        assert_eq!(
+            date_words(date(2026, 11, 22), today, &en, app_core::i18n::Lang::En),
+            "Tomorrow"
+        );
+        assert_eq!(
+            date_words(date(2026, 11, 20), today, &en, app_core::i18n::Lang::En),
+            "Yesterday"
+        );
+        assert_eq!(
+            date_words(date(2026, 11, 24), today, &en, app_core::i18n::Lang::En),
+            "Tuesday"
+        );
+        assert_eq!(
+            date_words(date(2026, 12, 25), today, &en, app_core::i18n::Lang::En),
+            "Dec 25"
+        );
+        assert_eq!(
+            date_words(date(2027, 1, 2), today, &en, app_core::i18n::Lang::En),
+            "Jan 2, 2027"
+        );
+        assert_eq!(
+            date_words(date(2026, 11, 22), today, &fr, app_core::i18n::Lang::Fr),
+            "Demain"
+        );
+        assert_eq!(
+            date_words(date(2026, 12, 25), today, &fr, app_core::i18n::Lang::Fr),
+            "25 déc."
+        );
+        assert_eq!(
+            date_words(date(2026, 11, 20), today, &es, app_core::i18n::Lang::Es),
+            "Ayer"
+        );
+        assert_eq!(
+            date_words(date(2027, 1, 2), today, &es, app_core::i18n::Lang::Es),
+            "2 ene 2027"
+        );
     }
 }

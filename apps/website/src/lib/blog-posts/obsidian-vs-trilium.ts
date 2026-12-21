@@ -541,4 +541,275 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'obsidian-vs-trilium',
+		title:
+			'Obsidian vs. Trilium Notes: archivos Markdown frente a un árbol autoalojado',
+		metaTitle: 'Obsidian vs. Trilium Notes (TriliumNext) en 2026 | Noura',
+		description:
+			'Compara Obsidian y Trilium Notes (TriliumNext) en formato de almacenamiento, clonación, sincronización autoalojada, tareas, apps móviles y cuándo encaja mejor Noura.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '9 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Obsidian y Trilium Notes atraen a quienes buscan control a largo plazo sobre una base de conocimiento personal grande. Resuelven el problema de maneras opuestas: Obsidian guarda archivos Markdown simples en una carpeta local detrás de un cliente de código cerrado, mientras que TriliumNext (la continuación oficial activa de Trilium Notes bajo licencia AGPL-3.0) guarda un árbol infinito de notas clonables dentro de una sola base de datos SQLite con servidor de sincronización autoalojado e interfaz web integrados.',
+		heroVisual: {
+			src: '/blog/obsidian-vs-trilium.webp',
+			alt: 'Comparación visual de bóvedas Markdown locales de Obsidian y árboles de conocimiento autoalojados de Trilium Notes',
+			caption:
+				'Obsidian prioriza archivos Markdown simples y un enorme catálogo de plugins; TriliumNext prioriza una jerarquía de código abierto con sincronización autoalojada incluida.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'storage-and-architecture',
+				heading: 'Carpetas Markdown simples frente a una sola base SQLite',
+				paragraphs: [
+					'Todas las demás diferencias entre Obsidian y Trilium Notes nacen de cómo escribe cada aplicación en el disco. Obsidian abre una carpeta común de archivos .md. Puedes buscar en la bóveda con ripgrep, editar frontmatter en lote con Python, abrir un archivo en VS Code o Vim, o llevar el historial en Git. Si dejas de usar Obsidian mañana, tus notas siguen siendo legibles sin exportar nada.',
+					'Trilium Notes sigue el camino de la base de datos. En junio de 2025, su creador original @zadam transfirió el repositorio zadam/trilium a TriliumNext/Trilium, que hoy es la continuación oficial activa bajo licencia AGPL-3.0. Cada nota, revisión, atributo, relación y archivo adjunto en TriliumNext vive dentro de un único archivo SQLite llamado document.db.',
+					'Meter todo en SQLite permite a TriliumNext ofrecer funciones difíciles de replicar en carpetas simples, como ubicar exactamente la misma nota en tres ramas del árbol sin duplicarla o correr consultas personalizadas sobre atributos promovidos. La contrapartida aparece en cuanto quieres usar herramientas externas: no puedes hacer grep directo desde la terminal, editar notas en otro editor de texto ni revisar diffs limpios en Git sin exportar primero.',
+				],
+				diagram: {
+					src: '/blog/diagrams/obsidian-vs-trilium-storage-es.webp',
+					alt: 'Comparación entre una bóveda de Obsidian con archivos Markdown simples frente a TriliumNext guardando todas las notas en una sola base SQLite document.db',
+					caption:
+						'Obsidian escribe archivos Markdown legibles en disco. TriliumNext guarda cada nota dentro de document.db y conserva instantáneas programadas en backup/.',
+					width: 1840,
+					height: 820,
+				},
+			},
+			{
+				id: 'why-people-pick-triliumnext',
+				heading: 'Por qué mucha gente elige TriliumNext en lugar de Obsidian',
+				paragraphs: [
+					'Quienes pasan de Obsidian a TriliumNext suelen señalar capacidades concretas que resultan incómodas de imitar en una bóveda Markdown.',
+					'El árbol de notas suele ser el principal atractivo. TriliumNext admite una jerarquía infinita con clonación de notas y enfoque de subárbol (hoisting). La clonación coloca una misma nota bajo varias ramas padre a la vez; editarla en una rama actualiza todos los sitios porque es el mismo registro. El hoisting aísla cualquier subárbol para convertirlo de forma temporal en la raíz de la barra lateral, transformando un proyecto en un espacio tranquilo.',
+					'La sincronización autoalojada integrada resuelve otro problema frecuente. Correr la imagen oficial de Docker de TriliumNext te da un servidor de sincronización gratuito y una interfaz web completa desde el primer minuto. Puedes abrir tus notas en el navegador de una laptop corporativa restringida sin instalar software de escritorio ni mantener Syncthing o Git.',
+					'La edición enriquecida y el diario también vienen listos. TriliumNext integra CKEditor 5 para formato WYSIWYG, tablas, fórmulas matemáticas y lienzos, junto a una estructura #calendarRoot de notas diarias que crea entradas por año, mes y día automáticamente.',
+					'Para usuarios técnicos, TriliumNext también funciona como plataforma personal programable bajo licencia abierta. Los atributos promovidos, las relaciones tipadas, la interfaz REST ETAPI y las notas de código JavaScript integradas permiten crear paneles y seguidores propios sin pagar sincronización ni depender de binarios cerrados.',
+				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'Interfaz de escritorio de TriliumNext con el árbol jerárquico de notas, editor de texto enriquecido, tabla de contenidos y vista móvil',
+					caption:
+						'Interfaz de escritorio de TriliumNext con árbol de notas plegable, editor de texto enriquecido, tabla de contenidos a la derecha y vista web móvil.',
+					width: 1920,
+					height: 1315,
+				},
+			},
+			{
+				id: 'why-people-pick-obsidian',
+				heading: 'Dónde Obsidian lleva ventaja',
+				paragraphs: [
+					'Obsidian sigue por delante para cualquiera que valore la longevidad de los archivos, el acceso móvil y un entorno de escritura limpio por encima del autoalojamiento integrado.',
+					'Las bóvedas en Markdown simple envejecen bien. Como los archivos viven en el sistema de archivos sin envoltorio de base de datos, puedes apuntar agentes de código, scripts de shell, generadores de sitios estáticos u otro editor a la misma carpeta sin escribir un cliente ETAPI. Los enlaces inversos, el cambio rápido y la vista de grafo se mantienen ágiles incluso con miles de notas.',
+					'El soporte móvil abre otra brecha clara. Obsidian ofrece aplicaciones nativas pulidas para iOS y Android que funcionan sin conexión. TriliumNext tiene una app de Android basada en Capacitor sin sincronización en segundo plano y todavía no cuenta con una app nativa oficial para iOS. En iPhone o iPad, los usuarios de TriliumNext dependen de la web móvil, una PWA o clientes de terceros.',
+					'El cuidado visual también pesa. Obsidian se siente sereno y actual desde el inicio, con cientos de temas y más de 2,000 plugins de la comunidad. La parte menos cómoda aparece al salir de las notas puras: el cliente y el backend de sincronización son de código cerrado, Obsidian Sync es de pago desde el primer día sin servidor autoalojado oficial, y añadir tareas, calendarios, tableros Kanban o IA te obliga a instalar y mantener una pila de plugins comunitarios.',
+				],
+				figure: {
+					src: '/blog/apps/obsidian.webp',
+					alt: 'Interfaz de escritorio de Obsidian en modo oscuro con árbol de archivos, nota Markdown, vista de grafo y menciones vinculadas',
+					caption:
+						'Obsidian en modo oscuro con barra lateral de archivos y etiquetas, una nota Markdown junto a la vista de grafo y paneles de esquema y enlaces inversos a la derecha.',
+					width: 1920,
+					height: 1018,
+				},
+			},
+			{
+				id: 'side-by-side-comparison',
+				heading: 'Cara a cara: Obsidian vs. Trilium Notes (TriliumNext)',
+				paragraphs: [
+					'Ambas herramientas nacen para bases de conocimiento personales de un solo usuario, pero hacen apuestas opuestas en almacenamiento, licencia, sincronización y clientes móviles.',
+				],
+				table: {
+					headers: ['Dimensión', 'Obsidian', 'Trilium Notes (TriliumNext)'],
+					rows: [
+						[
+							'Licencia y gobernanza',
+							'Cliente y backend de sincronización de código cerrado; gratuito para uso personal y comercial',
+							'Código abierto AGPL-3.0; transferido de @zadam a TriliumNext/Trilium en junio de 2025',
+						],
+						[
+							'Formato de almacenamiento',
+							'Archivos .md simples en una carpeta local; fácil usar grep, scripts y git-diff',
+							'Una sola base de datos SQLite (document.db); requiere exportar para herramientas externas',
+						],
+						[
+							'Estructura de notas',
+							'Carpetas, wikilinks, etiquetas, enlaces inversos y vista de grafo',
+							'Árbol infinito con clonación en varios padres, hoisting y herencia de atributos',
+						],
+						[
+							'Editor',
+							'Vista previa en vivo de Markdown y modo fuente',
+							'CKEditor 5 WYSIWYG, notas de código, Mermaid, Excalidraw/lienzo y mapas de relaciones',
+						],
+						[
+							'Sincronización y acceso web',
+							'Obsidian Sync de pago ($4–$8/mes anual) o Syncthing/Git por tu cuenta; sin interfaz web oficial',
+							'Servidor Docker autoalojado gratis e interfaz web completa; versiones acopladas entre cliente y servidor',
+						],
+						[
+							'Tareas y calendario',
+							'Plugins comunitarios (Tasks, Dataview, Full Calendar) usando convenciones dentro de Markdown',
+							'Notas diarias #calendarRoot integradas; sin gestor de tareas nativo (requiere plantillas, todoDate y scripts JS)',
+						],
+						[
+							'Extensibilidad',
+							'Más de 2,000 plugins JavaScript comunitarios y temas sobre Electron',
+							'Atributos promovidos, relaciones, ETAPI y scripts JavaScript integrados',
+						],
+						[
+							'Aplicaciones móviles',
+							'Apps oficiales de iOS y Android con soporte completo sin conexión',
+							'App Android Capacitor sin sincronización en segundo plano; sin app iOS nativa oficial (solo web/PWA o terceros)',
+						],
+						[
+							'Colaboración',
+							'Bóvedas compartidas con Obsidian Sync de pago; sincronización asíncrona de archivos',
+							'Enfoque individual; sin edición multiusuario en tiempo real',
+						],
+						[
+							'Interfaz y sensación',
+							'Interfaz de escritorio Electron moderna y personalizable',
+							'Interfaz CKEditor/Electron utilitaria y densa que se siente anticuada frente a apps recientes',
+						],
+						[
+							'IA y agentes',
+							'Plugins comunitarios o apuntar agentes externos a la carpeta Markdown',
+							'Scripts comunitarios o integraciones ETAPI a medida; sin entorno nativo de agentes',
+						],
+					],
+				},
+			},
+			{
+				id: 'daily-friction-points',
+				heading: 'Los roces que reportan los usuarios tras convivir con ambas apps',
+				paragraphs: [
+					'Las conversaciones en Reddit, Hacker News y GitHub repiten las mismas frustraciones en ambos bandos. Conocerlas antes ahorra semanas de migración.',
+					'La mayoría de quienes acaban buscando una tercera opción tropiezan con los mismos muros:',
+				],
+				bullets: [
+					'TriliumNext no tiene gestor de tareas nativo: llevar pendientes implica importar plantillas comunitarias, definir atributos promovidos como todoDate y cablear scripts JavaScript propios.',
+					'Las refactorizaciones de TriliumNext pueden romper scripts personales: la modernización rápida bajo TriliumNext mejoró el código, pero widgets y scripts viejos a veces dejan de funcionar entre versiones.',
+					'TriliumNext exige versiones iguales para sincronizar y encierra los datos en document.db: los clientes de escritorio no sincronizan hasta coincidir con la versión del servidor, las herramientas de texto plano y los diffs de Git no leen SQLite directo, y iOS sigue sin app nativa oficial.',
+					'Obsidian sigue siendo cerrado y con sincronización de pago: no existe servidor autoalojado oficial ni interfaz web nativa, así que sincronizar varios dispositivos implica pagar Obsidian Sync o mantener Syncthing o Git por tu cuenta.',
+					'Obsidian genera fatiga de plugins fuera de las notas puras: lograr que tareas, calendario, tableros de proyecto e IA funcionen juntos suele significar instalar y vigilar entre 8 y 12 plugins comunitarios con sus propias convenciones Markdown.',
+				],
+			},
+			{
+				id: 'noura-best-of-both',
+				heading:
+					'Cuándo encaja mejor Noura: archivos Markdown simples con sincronización libre autoalojada',
+				paragraphs: [
+					'Mucha gente compara Obsidian y Trilium Notes porque quiere archivos Markdown simples en disco y una aplicación de código abierto con servidor de sincronización autoalojado oficial. Ninguna de las dos ofrece ambas cosas a la vez. Ese espacio vacío es la razón por la que construimos Noura.',
+					'Noura guarda cada nota, tarea, ficha de proyecto, entrada de calendario, transcripción de reunión y conversación de IA como archivos Markdown y comunes dentro de una sola carpeta en tu computadora. Mantiene un índice de búsqueda SQLite local (index.sqlite) estrictamente como caché desechable: bórralo cuando quieras y Noura reconstruye el mismo estado desde disco. Conservas compatibilidad total con Git, grep, VS Code y editores externos sin quedar atrapado en SQLite.',
+					'Tanto la aplicación de escritorio como el servidor oficial de sincronización son código abierto bajo licencia MIT. El cliente está escrito de forma nativa en Rust con egui para macOS, Windows y Linux, lo que ofrece una interfaz más serena y un arranque más rápido que la carcasa utilitaria CKEditor de Trilium o un Electron cargado de plugins. La sincronización cifrada de extremo a extremo es opcional y corre en nuestros planes alojados (Gratuito de 100 MB hasta 4 miembros, Standard a $4/mes anual o $5/mes mensual, Plus a $8/mes anual o $10/mes mensual hasta 20 miembros) o en tu propio servidor con SQLite o PostgreSQL por $0 en licencias. Con total franqueza sobre el estado actual: las versiones nativas de escritorio ya están disponibles para macOS, Windows y Linux, mientras que las aplicaciones móviles siguen en la hoja de ruta.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Espacio de trabajo de escritorio de Noura mostrando una interfaz nativa en Rust tranquila con carpetas Markdown simples y una nota abierta',
+					caption:
+						'Noura combina una interfaz nativa tranquila en Rust y egui con archivos Markdown simples en una carpeta en disco, tratando a SQLite estrictamente como una caché reconstruible.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'built-in-workflows',
+				heading:
+					'Tareas, Proyectos, Calendario y voz local integrados sin mantener cadenas de plugins',
+				paragraphs: [
+					'TriliumNext te obliga a programar tu flujo de tareas con atributos promovidos y JavaScript. Obsidian te empuja a ensamblar Tasks, Dataview, Kanban y Full Calendar y recordar sintaxis de emojis. Noura incluye estos flujos diarios de forma oficial desde el inicio, construidos como plugins WebAssembly opcionales y reemplazables sobre la misma frontera de capacidades que cualquier plugin de terceros.',
+					'Activa solo las herramientas que necesita cada carpeta en Ajustes > Plugins:',
+				],
+				bullets: [
+					'Tareas con vistas Hoy, Próximos 7 días, Todas y Mis listas, fechas límite y prioridades guardadas directamente en archivos legibles del espacio.',
+					'Proyectos con vistas Tablero, Lista y Archivos para que documentación y tarjetas Kanban convivan en la misma carpeta.',
+					'Calendario con cuadrículas mensual, semanal y diaria vinculadas a tus tareas con fecha y tus notas.',
+					'Dictado local y Transcripción de reuniones en el dispositivo capturando micrófono y audio del sistema directo a Markdown buscable sin subir grabaciones a ningún servicio en la nube.',
+				],
+				figure: {
+					src: '/screens/tasks.webp',
+					alt: 'Plugin Tareas de Noura mostrando las vistas Hoy, Próximos 7 días, Todas y Mis listas dentro de la interfaz nativa de escritorio',
+					caption:
+						'Tareas viene integrado con vistas Hoy, Próximos 7 días, Todas y Mis listas respaldadas por archivos Markdown simples, sin parches en JavaScript ni pilas de plugins.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'long-running-agents-orbs',
+				heading: 'Agentes persistentes integrados (Orbs) sobre tus propios archivos',
+				paragraphs: [
+					'Para finales de 2026, el trabajo serio con IA ya superó las barras laterales de chat. La gente ejecuta agentes persistentes por horario y disparadores: demonios locales caseros como OpenClaw o agentes en máquinas virtuales en la nube como Claude Duet, Grok Bot, Meta Muse y Manus. Los agentes en máquinas virtuales alojadas conllevan un riesgo real de custodia: Manus incluso tuvo que borrar meses de datos de usuarios durante el cierre de su adquisición por Meta en 2026, dejando claro qué ocurre cuando una plataforma externa guarda la memoria de trabajo de tu agente.',
+					'Noura integra agentes persistentes directamente en tu espacio local mediante Orbs. Cada Orb se define como instrucciones en Markdown simple con memoria persistente en Markdown dentro de tu carpeta, de modo que puedes leer, editar o versionar su comportamiento como cualquier otra nota. Los Orbs corren por horario o disparadores del espacio (como resumir una transcripción local recién terminada y proponer tareas de seguimiento), usando tus propias claves de API, inicio de sesión de ChatGPT Plus/Pro o modelos locales de Ollama.',
+					'La seguridad vive en el núcleo en Rust y no en un prompt cortés del sistema. Cada Orb opera bajo permisos firmados (Grants) acotados que fijan sus carpetas, herramientas y hosts de red permitidos. Noura aplica el seguimiento de contaminación de la Regla de dos: cuando una ejecución lee entrada no confiable de la web, una edición compartida, un plugin o el navegador, el entorno se pausa y pide aprobación explícita antes de dejar salir texto del espacio de trabajo.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Interfaz de chat de IA y Orbs de Noura ejecutándose dentro del espacio Markdown local con permisos acotados',
+					caption:
+						'Los Orbs guardan sus instrucciones y su memoria persistente en Markdown simple dentro de tu carpeta, protegidos por permisos firmados y controles de la Regla de dos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+		],
+		takeaways: [
+			'Elige Obsidian si los archivos Markdown simples, las apps maduras de iOS y Android y un catálogo de más de 2,000 plugins pesan más que tener un cliente de código cerrado.',
+			'Elige TriliumNext si buscas un árbol AGPL-3.0 con clonación de notas, hoisting, scripts JS integrados y un servidor Docker con interfaz web incluido.',
+			'Elige Noura si quieres archivos Markdown simples en disco, una app de escritorio nativa en Rust bajo licencia MIT más tranquila, sincronización E2EE MIT autoalojada o alojada, Tareas/Proyectos/Calendario/Voz integrados y Orbs persistentes.',
+		],
+		relatedLinks: [
+			{ label: 'Noura vs. Obsidian', href: '/es/blog/noura-vs-obsidian/' },
+			{ label: 'Noura vs. Trilium Notes', href: '/es/blog/noura-vs-trilium/' },
+			{
+				label: 'Por qué SQLite es una caché desechable en Noura',
+				href: '/es/blog/sqlite-is-a-disposable-cache-not-our-database/',
+			},
+			{
+				label: 'Autoalojar sincronización Markdown cifrada',
+				href: '/es/blog/self-host-end-to-end-encrypted-markdown-sync/',
+			},
+			{
+				label: 'Aislar agentes de IA con la Regla de dos',
+				href: '/es/blog/sandboxing-ai-agents-with-the-rule-of-two/',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Trilium Notes sigue mantenido en 2026?',
+				answer:
+					'Sí. En junio de 2025, su autor original @zadam transfirió el repositorio zadam/trilium a TriliumNext/Trilium. TriliumNext es hoy la continuación oficial activa bajo licencia AGPL-3.0.',
+			},
+			{
+				question:
+					'¿Cuál es mejor para archivos Markdown simples: Obsidian o TriliumNext?',
+				answer:
+					'Obsidian guarda cada nota como un archivo .md simple en una carpeta local que puedes editar desde fuera o seguir con Git. TriliumNext guarda todas las notas y metadatos dentro de un solo archivo SQLite (document.db), por lo que las herramientas externas necesitan exportar o llamar a ETAPI.',
+			},
+			{
+				question:
+					'¿TriliumNext tiene una app oficial para iOS o un gestor de tareas integrado?',
+				answer:
+					'No en ambos casos. TriliumNext tiene una app de Android con Capacitor sin sincronización en segundo plano y ninguna app nativa oficial para iOS (en iOS se usa la web, una PWA o clientes de terceros). Llevar tareas exige plantillas comunitarias, atributos promovidos como todoDate y JavaScript propio.',
+			},
+			{
+				question:
+					'¿Se puede autoalojar la sincronización de Obsidian y TriliumNext?',
+				answer:
+					'TriliumNext incluye un servidor oficial de sincronización en Docker y una interfaz web gratis, aunque las versiones de cliente y servidor deben coincidir. Obsidian no tiene servidor autoalojado oficial; los usuarios pagan Obsidian Sync o configuran herramientas de terceros como Syncthing, Git o LiveSync.',
+			},
+			{
+				question:
+					'¿Cómo encaja Noura si quiero los archivos de Obsidian y el autoalojamiento abierto de Trilium?',
+				answer:
+					'Noura guarda cada nota, tarea, proyecto, evento de calendario, transcripción y memoria de Orb como Markdown simple en disco (con SQLite solo como caché de búsqueda desechable) junto a una app de escritorio en Rust bajo licencia MIT y un servidor oficial MIT cifrado de extremo a extremo que puedes autoalojar o usar en planes alojados desde el plan Gratuito de 100 MB.',
+			},
+		],
+	},
 };

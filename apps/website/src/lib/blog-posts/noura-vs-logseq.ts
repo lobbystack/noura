@@ -479,4 +479,247 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'noura-vs-logseq',
+		title:
+			'Noura vs. Logseq: archivos Markdown simples frente a una base SQLite',
+		metaTitle: 'Noura vs. Logseq: Markdown simple vs. base SQLite | Noura',
+		description:
+			'Compara Noura y Logseq tras el cambio a SQLite en 2026: carpetas Markdown simples, velocidad nativa en Rust, Tareas y Calendario integrados y Orbs locales.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '9 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'El 13 de julio de 2026, Logseq lanzó la beta de Logseq 2.0 respaldada por SQLite y pasó la versión en Markdown plano (Logseq OG) a modo de mantenimiento. Si elegiste Logseq para que tus notas vivieran como archivos de texto normales, esa división debilita el motivo principal de tu elección. Noura mantiene los archivos Markdown simples como fuente oficial dentro de una carpeta, usa SQLite estrictamente como caché desechable y reúne en una aplicación nativa en Rust Tareas, Proyectos, Calendario, transcripción sin conexión y Orbs persistentes.',
+		heroVisual: {
+			src: '/blog/noura-vs-logseq.webp',
+			alt: 'Comparación lado a lado entre la arquitectura de carpetas Markdown simples de Noura y la base de datos SQLite de Logseq',
+			caption:
+				'Logseq 2.0 trasladó el estado principal a una base de datos SQLite, mientras que Noura mantiene archivos Markdown simples en disco y emplea SQLite solo como caché reconstruible.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'july-2026-sqlite-shift',
+				heading: 'Qué cambió cuando Logseq pasó a SQLite en 2026',
+				paragraphs: [
+					'Durante años, Logseq destacó entre las aplicaciones de notas abiertas porque guardaba cada diario y cada página como un archivo Markdown u Org-mode normal. Podías versionar un grafo en Git, sincronizarlo con Syncthing o iCloud, buscar en él con ripgrep y abrir cualquier nota en Neovim o VS Code.',
+					'Eso cambió el 13 de julio de 2026, cuando Logseq publicó Logseq 2.0 Beta alrededor de una base de datos SQLite local y dejó la aplicación original basada en archivos (Logseq OG) en modo de mantenimiento. Logseq OG todavía recibe parches de seguridad y actualizaciones de Electron, pero todas las funciones nuevas van a la versión de base de datos.',
+					'Llevar el almacenamiento principal a SQLite habilita propiedades tipadas, etiquetas como clases y consultas estructuradas más rápidas dentro de Logseq. A cambio, rompe las garantías de archivos planos que atrajeron a mucha gente. Sincronizar un archivo SQLite binario activo con Syncthing, Git o iCloud conlleva riesgo de bloqueos y corrupción de la base, y muchos usuarios no quieren encerrar años de notas en un único archivo binario. Logseq añadió Markdown Mirror para proyectar el grafo en disco, pero funciona en un solo sentido: la base sobrescribe las ediciones externas y los grafos grandes sufren lentitud y picos de CPU al sincronizar el espejo. Además, muchos plugins de Markdown dejaron de funcionar durante la reescritura, agotando a quienes ya llevaban años esperando betas.',
+					'Noura aplica la regla contraria. Cada nota, tarea, proyecto, evento de calendario, transcripción de reunión y chat de IA vive como un archivo Markdown o un archivo normal dentro de una carpeta en tu equipo. Noura también usa SQLite en local (index.sqlite) para búsqueda instantánea de texto completo y vistas filtradas, pero lo trata estrictamente como caché desechable fuera de tus archivos reales. Borra index.sqlite en cualquier momento y Noura reconstruye exactamente el mismo espacio desde el disco. Los archivos sin modificar quedan idénticos byte por byte, y los cambios externos desde Git, Syncthing u otro editor se concilian sin problemas con comprobaciones de revisión BLAKE3.',
+				],
+				diagram: {
+					src: '/blog/diagrams/noura-vs-logseq-sqlite-shift-es.webp',
+					alt: 'Comparación de flujo entre el modo Logseq 2.0 DB con Markdown Mirror unidireccional frente a Noura con archivos Markdown principales y caché index.sqlite desechable',
+					caption:
+						'En el modo DB de Logseq 2.0, graph.sqlite manda y sobrescribe los cambios en Markdown Mirror. En Noura, los archivos en disco siempre ganan y index.sqlite solo acelera la búsqueda.',
+					width: 1840,
+					height: 860,
+				},
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Aplicación de escritorio de Noura mostrando una carpeta Markdown simple junto a una nota abierta',
+					caption:
+						'En Noura, la carpeta en disco es siempre la fuente de verdad. SQLite actúa solo como caché local de búsqueda que se reconstruye desde tus archivos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'documents-and-workflows-vs-outliner',
+				heading:
+					'Documentos completos y flujos integrados frente a un esquema de viñetas',
+				paragraphs: [
+					'Logseq brilla cuando tu forma de pensar encaja en listas con viñetas anidadas. Los diarios, el zoom rápido sobre bloques, las referencias entre bloques y las consultas Datalog hacen que capturar ideas y enlazar investigación resulte natural. En el modo DB, las clases tipadas y la herencia de propiedades llevan ese modelo estructurado aún más lejos.',
+					'La fricción aparece cuando un espacio tiene que sostener documentos largos y ejecución diaria. Redactar una propuesta comercial, una especificación técnica o un artículo extenso dentro de viñetas con sangría resulta incómodo, y compartir Markdown limpio con alguien fuera de Logseq suele requerir limpiar marcas de bloque y sintaxis de consulta.',
+					'Noura parte de documentos normales en un editor Markdown WYSIWYG nativo y añade los flujos cotidianos mediante seis plugins WebAssembly oficiales que puedes activar o desactivar por carpeta. Tareas incluye vistas dedicadas de Hoy, Próximos 7 días, Todas y Mis listas. Proyectos reúne vistas de Tablero, Lista y Archivos sobre la misma carpeta. Calendario muestra cuadrículas de mes, semana y día con tus tareas fechadas junto a los eventos. Dictado y Transcripción de reuniones corren localmente en tu equipo sin subir audio a la nube y guardan transcripciones limpias directo en tu carpeta. Logseq carece de transcripción de reuniones sin conexión y depende de marcas TODO en el texto y consultas manuales para seguir tareas.',
+				],
+				figure: {
+					src: '/screens/tasks.webp',
+					alt: 'Aplicación de escritorio de Noura mostrando el plugin integrado de Tareas con las vistas Hoy, Próximos 7 días, Todas y Mis listas',
+					caption:
+						'Tareas, Proyectos, Calendario, Dictado y Transcripción de reuniones se incluyen como plugins WebAssembly opcionales respaldados por archivos Markdown simples.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'rust-speed-and-calmer-ui',
+				heading: 'Velocidad nativa en Rust, interfaz más serena y sincronización MIT',
+				paragraphs: [
+					'Logseq funciona sobre Electron y ClojureScript, con un proceso de navegador Chromium debajo. En grafos grandes, el arranque en frío, la memoria y la carga de plugins se acumulan, mientras la pantalla concentra controles del grafo, bloques de consulta y paneles laterales.',
+					'Noura es un binario nativo escrito en Rust con egui y eframe para macOS, Windows y Linux. Inicia rápido, usa poca RAM y cada pantalla muestra únicamente lo que pide la tarea actual. Si apagas todos los plugins en una carpeta de redacción, Noura se comporta como un editor Markdown sobrio y veloz.',
+					'La licencia y la sincronización también se separan. Logseq usa AGPL-3.0 y reserva Logseq Sync para patrocinadores de pago, mientras las herramientas de sincronización de archivos chocan con las bases SQLite del modo DB. Noura publica tanto la aplicación de escritorio como el servidor oficial de sincronización cifrada de extremo a extremo bajo licencia MIT. El uso local sin conexión es gratuito para siempre y sin cuenta. Si quieres sincronización E2EE alojada, Noura ofrece un plan Gratis (100 MB, 1 espacio de trabajo, hasta 4 miembros), Standard a $4/mes con facturación anual ($5 mensual, 1 GB, hasta 20 miembros) y Plus a $8/mes anual ($10 mensual, 10 GB, 10 espacios, hasta 20 miembros). Quienes prefieran costo cero pueden autoalojar el servidor oficial MIT en SQLite o PostgreSQL.',
+				],
+			},
+			{
+				id: 'long-running-agents-and-orbs',
+				heading: 'Agentes persistentes integrados (Orbs)',
+				paragraphs: [
+					'A finales de 2026, la IA dentro de un espacio de trabajo se apoya en agentes persistentes que despiertan por horario o por evento, conservan contexto durante semanas y actualizan trabajo real por su cuenta. En local, herramientas como OpenClaw mostraron lo útiles que son los agentes continuos en tu propia máquina. En la nube, servicios como Claude Duet, Grok Bot, Meta Muse y Manus colocan agentes persistentes en máquinas virtuales alojadas.',
+					'Dejar tus agentes en una máquina virtual ajena implica un riesgo claro de custodia. Durante su cierre e integración en Meta en 2026, Manus tuvo que borrar meses de datos de usuarios de sus espacios en la nube. Cuando las instrucciones, los horarios y la memoria acumulada de un agente viven en el servidor de otra empresa, una compra o un cierre borra las rutinas que construiste.',
+					'Noura integra agentes persistentes directamente en la carpeta local en forma de Orbs. Cada Orb se define con instrucciones en Markdown simple y guarda su memoria persistente en Markdown dentro de tu carpeta, justo junto a tus notas, tareas y transcripciones. Los Orbs corren bajo demanda, por horario o ante eventos como el fin de una transcripción de reunión. Como un texto de instrucciones nunca frena una inyección de prompts, el núcleo en Rust aplica las barreras: los Grants acotan qué carpetas, herramientas y servidores puede tocar un Orb, y la Regla de Dos detiene llamadas salientes riesgosas cada vez que una ejecución combina archivos privados con entradas externas no confiables. Tú eliges el motor de modelos: tus propias claves API (BYOK), ChatGPT Plus o Pro, u Ollama en local.',
+					'Logseq carece de un motor nativo de agentes persistentes. Apuntar un agente local externo hacia un grafo de Logseq 2.0 DB choca directo contra SQLite, ya que Markdown Mirror es de solo lectura y sobrescribe cualquier cambio escrito en disco.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Interfaz de chat IA y Orbs de Noura operando sobre archivos Markdown simples bajo controles de permisos',
+					caption:
+						'Los Orbs guardan sus instrucciones y memoria persistente en Markdown simple dentro de tu carpeta, protegidos por Grants y comprobaciones en tiempo de ejecución de la Regla de Dos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'side-by-side-comparison',
+				heading: 'Noura vs. Logseq de un vistazo',
+				paragraphs: [
+					'En diciembre de 2026 conviven las dos ramas de Logseq: Logseq 2.0 DB recibe las novedades sobre SQLite, mientras Logseq OG sigue en modo de mantenimiento con archivos Markdown y Org.',
+				],
+				table: {
+					headers: ['Dimensión', 'Noura', 'Logseq (2.0 DB y OG)'],
+					rows: [
+						[
+							'Almacenamiento principal',
+							'Markdown simple y archivos normales en una carpeta; SQLite es caché desechable',
+							'2.0 DB: base SQLite local; OG: archivos Markdown u Org (solo mantenimiento)',
+						],
+						[
+							'Editores externos y Git',
+							'Edición bidireccional completa con VS Code, Neovim, Git y comprobaciones BLAKE3',
+							'2.0 DB: Markdown Mirror es unidireccional; OG: admite edición directa de archivos',
+						],
+						[
+							'Modelo de escritura',
+							'Editor Markdown WYSIWYG orientado a documentos con archivos estándar limpios',
+							'Esquema estricto de bloques con viñetas centrado en diarios',
+						],
+						[
+							'Tareas, Proyectos y Calendario',
+							'Plugins Wasm integrados: Tareas (Hoy, Próximos 7 días, Todas, Mis listas), Proyectos (Tablero, Lista, Archivos), Calendario (mes/semana/día)',
+							'Estados TODO en línea, fechas programadas y consultas Datalog personalizadas',
+						],
+						[
+							'Dictado y transcripción',
+							'Plugins integrados locales de Dictado y Transcripción de reuniones en tu dispositivo',
+							'Sin soporte integrado; requiere herramientas externas o soluciones comunitarias',
+						],
+						[
+							'Agentes de IA persistentes',
+							'Orbs integrados con memoria Markdown, horarios, Grants y Regla de Dos (BYOK, ChatGPT Plus/Pro, Ollama)',
+							'Sin motor nativo de agentes persistentes; solo plugins comunitarios de IA',
+						],
+						[
+							'Motor de escritorio',
+							'Rust nativo + egui (macOS, Windows, Linux)',
+							'Electron + ClojureScript (macOS, Windows, Linux)',
+						],
+						[
+							'Sistema de plugins',
+							'Plugins WebAssembly aislados en Wasmtime (SDK de Rust o TypeScript); las funciones integradas usan el mismo límite',
+							'Plugins JavaScript; muchos plugins Markdown antiguos se rompieron en 2.0 DB',
+						],
+						[
+							'Licencia abierta',
+							'MIT (cliente de escritorio y servidor oficial de sincronización)',
+							'AGPL-3.0 (aplicación de escritorio)',
+						],
+						[
+							'Sincronización y precios',
+							'E2EE alojado Gratis (100 MB, 4 miembros), Standard $4/mes anual ($5 mes), Plus $8/mes anual ($10 mes), o servidor autoalojado MIT por $0',
+							'Logseq Sync exige patrocinio de pago; Syncthing y Git no son seguros con archivos SQLite de 2.0 DB',
+						],
+						[
+							'Aplicaciones móviles',
+							'Previstas en la hoja de ruta (escritorio disponible hoy)',
+							'Aplicaciones para iOS y Android disponibles',
+						],
+					],
+				},
+			},
+			{
+				id: 'when-logseq-still-fits',
+				heading: 'Cuándo sigue conviniendo Logseq',
+				paragraphs: [
+					'Cambiar de espacio de trabajo cuesta tiempo, así que conviene revisar con calma qué partes de Logseq usas de verdad cada día.',
+				],
+				bullets: [
+					'Logseq 2.0 DB encaja mejor si tu trabajo depende de esquemas por bloques, clases tipadas con herencia de propiedades y consultas Datalog, y no te importa que SQLite sea tu almacén principal.',
+					'Logseq OG sigue teniendo sentido si usas Org-mode o diarios clásicos en viñetas sobre archivos planos y aceptas una rama congelada en mantenimiento.',
+					'Si editar en el teléfono hoy es prioridad, Logseq lleva ventaja porque ya tiene apps de iOS y Android, mientras Noura corre de forma nativa en macOS, Windows y Linux con el cliente móvil en camino.',
+					'Noura encaja mejor si tus archivos Markdown deben seguir siendo la fuente de verdad, escribes documentos completos junto a Tareas, Proyectos, Calendario y transcripción sin conexión, y quieres Orbs persistentes trabajando de forma segura sobre esa misma carpeta.',
+				],
+				figure: {
+					src: '/blog/apps/logseq.webp',
+					alt: 'Interfaz de escritorio de Logseq mostrando el diario con esquema de viñetas anidadas y enlaces entre páginas',
+					caption:
+						'Vista de diario de Logseq con accesos laterales a pizarras, tarjetas de estudio y grafo, más viñetas anidadas enlazadas con dobles corchetes.',
+					width: 983,
+					height: 847,
+				},
+			},
+			{
+				id: 'moving-your-markdown-notes',
+				heading: 'Prueba Noura con una copia de tu carpeta de Logseq',
+				paragraphs: [
+					'Si vienes de Logseq OG, copia tus carpetas pages y journals a un directorio nuevo y ábrelo en Noura. Noura lee Markdown estándar directamente sin importar tus notas a una base de datos, y deja intactos byte por byte los archivos que no edites. Si usas Logseq 2.0 DB, exporta o genera una copia de Markdown Mirror en una carpeta limpia y ábrela en Noura.',
+					'Descarga Noura gratis bajo licencia MIT para macOS, Windows o Linux, activa Tareas, Proyectos, Calendario, Transcripción o IA en Ajustes > Plugins y conserva todos tus archivos legibles fuera de la aplicación para siempre.',
+				],
+			},
+		],
+		takeaways: [
+			'Logseq 2.0 Beta (13 de julio de 2026) convirtió a SQLite en el almacén principal y pasó Logseq OG (Markdown plano) a mantenimiento; Noura mantiene Markdown plano como fuente oficial y deja SQLite como caché desechable.',
+			'Noura combina un editor de escritorio nativo en Rust con plugins WebAssembly integrados para Tareas, Proyectos, Calendario, Dictado y Transcripción de reuniones sin conexión.',
+			'Los Orbs de Noura llevan agentes persistentes y programables con memoria Markdown, Grants y comprobaciones de la Regla de Dos directo a tu carpeta local.',
+		],
+		relatedLinks: [
+			{
+				label: 'Las 7 mejores alternativas a Logseq en 2026',
+				href: '/es/blog/best-logseq-alternatives/',
+			},
+			{
+				label: 'SQLite como caché desechable',
+				href: '/es/blog/sqlite-is-a-disposable-cache-not-our-database/',
+			},
+			{
+				label: 'Aislar agentes de IA con la Regla de Dos',
+				href: '/es/blog/sandboxing-ai-agents-with-the-rule-of-two/',
+			},
+			{ label: 'Explorar Orbs', href: '/es/product/orbs/' },
+		],
+		faqs: [
+			{
+				question:
+					'¿Qué pasó con los archivos Markdown simples en Logseq 2.0?',
+				answer:
+					'El 13 de julio de 2026, Logseq lanzó Logseq 2.0 Beta sobre SQLite como línea principal y pasó Logseq OG (Markdown simple) a modo de mantenimiento, con parches de seguridad pero sin funciones nuevas. Logseq DB ofrece Markdown Mirror, una proyección unidireccional de solo lectura en disco que sobrescribe ediciones externas.',
+			},
+			{
+				question:
+					'¿En qué se diferencia el uso de SQLite en Noura frente a Logseq DB?',
+				answer:
+					'En Logseq 2.0 DB, SQLite guarda tu grafo principal. En Noura, los archivos Markdown y normales en disco conservan todo el estado duradero, mientras index.sqlite es estrictamente una caché local de búsqueda desechable fuera de tus archivos. Puedes borrar index.sqlite en cualquier momento y Noura reconstruye exactamente el mismo estado desde tu carpeta.',
+			},
+			{
+				question:
+					'¿Puedo abrir mis archivos Markdown de Logseq en Noura?',
+				answer:
+					'Sí. Copia tus carpetas pages y journals de Logseq OG (o una exportación Markdown de Logseq DB) a una carpeta de prueba y ábrela en Noura. Noura lee Markdown estándar directamente y mantiene los archivos sin cambios idénticos byte por byte. Los bloques de consultas Datalog propios de Logseq quedan como texto plano hasta que los sustituyas por vistas de Noura.',
+			},
+			{
+				question:
+					'¿Cómo se comparan los Orbs de Noura con agentes en la nube o con ejecutar OpenClaw sobre mis notas?',
+				answer:
+					'Los agentes en la nube como Claude Duet, Grok Bot, Meta Muse y Manus guardan la memoria y las rutinas en máquinas virtuales alojadas, con el riesgo de custodia visto en el borrado de datos de Manus en 2026. Los Orbs de Noura guardan instrucciones y memoria persistente como Markdown simple en tu propia carpeta, con Grants y comprobaciones de la Regla de Dos aplicados en el núcleo Rust de la aplicación.',
+			},
+			{
+				question: '¿Noura tiene aplicaciones móviles como Logseq?',
+				answer:
+					'Todavía no. Hoy Noura ofrece aplicaciones de escritorio nativas en Rust para macOS, Windows y Linux. Los clientes móviles están en la hoja de ruta y compartirán el crate app-core en Rust sin dependencias de interfaz.',
+			},
+		],
+	},
 };

@@ -8,6 +8,7 @@ use plugin_sdk::{
     EditableStyle, Event, GroupedPickerOption, PickerSection, Value, View,
     ai::{self, Effort, Model, Orb, OrbChanges, OrbStart, OrbState, Provider},
     clock,
+    locale::{self, Lang},
 };
 
 use crate::{State, look, page, reason, triggers};
@@ -31,11 +32,34 @@ const WIDTH: u32 = 320;
 const RUNS_SHOWN: u32 = 8;
 const RECENT_MODELS: usize = 5;
 
-const ROUTINE_PRESETS: [(&str, &str); 3] = [
-    ("Every day at 9:00", "every day at 9:00"),
-    ("Weekdays at 9:00", "every weekday at 9:00"),
-    ("Mondays at 9:00", "every Monday at 9:00"),
-];
+fn routine_presets(lang: Lang) -> [(&'static str, &'static str); 3] {
+    [
+        (
+            lang.pick(
+                "Every day at 9:00",
+                "Tous les jours à 9:00",
+                "Todos los días a las 9:00",
+            ),
+            "every day at 9:00",
+        ),
+        (
+            lang.pick(
+                "Weekdays at 9:00",
+                "En semaine à 9:00",
+                "Entre semana a las 9:00",
+            ),
+            "every weekday at 9:00",
+        ),
+        (
+            lang.pick(
+                "Mondays at 9:00",
+                "Les lundis à 9:00",
+                "Los lunes a las 9:00",
+            ),
+            "every Monday at 9:00",
+        ),
+    ]
+}
 
 pub(crate) fn no_changes() -> OrbChanges {
     OrbChanges {
@@ -128,7 +152,9 @@ fn model_sections(models: &[Model], providers: &[Provider]) -> Vec<PickerSection
         .collect();
     if !recent.is_empty() {
         sections.push(PickerSection {
-            heading: "Recent".to_owned(),
+            heading: locale::lang()
+                .pick("Recent", "Récents", "Recientes")
+                .to_owned(),
             options: recent,
         });
     }
@@ -151,20 +177,29 @@ fn model_sections(models: &[Model], providers: &[Provider]) -> Vec<PickerSection
 }
 
 pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb) {
+    let lang = locale::lang();
     let panel = view.side_panel(PANEL, &orb.title, WIDTH);
     view.large_avatar(panel, "orb-avatar", look::avatar(orb));
-    view.editable(panel, NAME, "Name", &orb.title, EditableStyle::Title, false);
+    view.editable(
+        panel,
+        NAME,
+        lang.pick("Name", "Nom", "Nombre"),
+        &orb.title,
+        EditableStyle::Title,
+        false,
+    );
     if orb.state == OrbState::Review {
         if let Some(reason) = &orb.problem {
             view.text(panel, "orb-review-reason", reason);
         }
-        view.button(panel, REVIEW, "Review");
+        view.button(panel, REVIEW, lang.pick("Review", "Vérifier", "Revisar"));
     } else if let Some(problem) = &orb.problem {
-        view.text(
-            panel,
-            "orb-problem",
-            &format!("Noura can't run it: {problem}."),
-        );
+        let text = match lang {
+            Lang::En => format!("Noura can't run it: {problem}."),
+            Lang::Fr => format!("Noura ne peut pas l'exécuter : {problem}."),
+            Lang::Es => format!("Noura no puede ejecutarlo: {problem}."),
+        };
+        view.text(panel, "orb-problem", &text);
     }
     let providers = ai::providers().unwrap_or_default();
     let mut models = ai::models().unwrap_or_default();
@@ -179,8 +214,8 @@ pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb) {
             view.grouped_picker(
                 panel,
                 MODEL,
-                "Model",
-                "Search models",
+                lang.pick("Model", "Modèle", "Modelo"),
+                lang.pick("Search models", "Rechercher un modèle", "Buscar modelos"),
                 sections,
                 listed.then_some(chosen_id.as_str()),
             );
@@ -198,7 +233,7 @@ pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb) {
             view.choice_input(
                 panel,
                 EFFORT,
-                "Effort",
+                lang.pick("Effort", "Effort", "Esfuerzo"),
                 &efforts,
                 effort.map(look::effort_id),
             );
@@ -214,6 +249,7 @@ pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb) {
 }
 
 fn draw_suggestions(view: &mut View, state: &State, panel: u32) {
+    let lang = locale::lang();
     let Ok(home) = ai::home() else {
         return;
     };
@@ -226,7 +262,13 @@ fn draw_suggestions(view: &mut View, state: &State, panel: u32) {
         return;
     }
     let count = u32::try_from(all.len()).ok();
-    let section = view.section(panel, "orb-suggested", "Suggested", count, None);
+    let section = view.section(
+        panel,
+        "orb-suggested",
+        lang.pick("Suggested", "Suggestions", "Sugerencias"),
+        count,
+        None,
+    );
     for suggestion in &all {
         view.text(
             section,
@@ -241,23 +283,37 @@ fn draw_suggestions(view: &mut View, state: &State, panel: u32) {
         view.button(
             section,
             &format!("{START_SUGGESTION}{}", suggestion.id),
-            "Start",
+            lang.pick("Start", "Démarrer", "Iniciar"),
         );
         view.button(
             section,
             &format!("{HIDE_SUGGESTION}{}", suggestion.id),
-            "Hide",
+            lang.pick("Hide", "Masquer", "Ocultar"),
         );
     }
     if home.suggested_more && !state.suggestion_open {
-        view.button(section, SHOW_ALL, "Show all");
+        view.button(
+            section,
+            SHOW_ALL,
+            lang.pick("Show all", "Tout afficher", "Ver todo"),
+        );
     }
 }
 
 fn draw_routines_for_orb(view: &mut View, state: &State, panel: u32, orb: &Orb) {
-    view.section_heading(panel, "routines", "Routines", None);
+    let lang = locale::lang();
+    view.section_heading(
+        panel,
+        "routines",
+        lang.pick("Routines", "Routines", "Rutinas"),
+        None,
+    );
     if !orb.triggers.is_empty() {
-        let list = view.list(panel, TRIGGERS, "Triggers");
+        let list = view.list(
+            panel,
+            TRIGGERS,
+            lang.pick("Triggers", "Déclencheurs", "Disparadores"),
+        );
         for (index, trigger) in orb.triggers.iter().enumerate() {
             let item = view.item(
                 list,
@@ -265,43 +321,87 @@ fn draw_routines_for_orb(view: &mut View, state: &State, panel: u32, orb: &Orb) 
                 &triggers::words(trigger),
                 None,
             );
-            let menu = view.menu(item, &format!("trigger-menu-{index}"), "Trigger options");
-            view.menu_item(menu, &format!("{REMOVE_TRIGGER}{index}"), "Remove", true);
+            let menu = view.menu(
+                item,
+                &format!("trigger-menu-{index}"),
+                lang.pick(
+                    "Trigger options",
+                    "Options du déclencheur",
+                    "Opciones del disparador",
+                ),
+            );
+            view.menu_item(
+                menu,
+                &format!("{REMOVE_TRIGGER}{index}"),
+                lang.pick("Remove", "Retirer", "Quitar"),
+                true,
+            );
         }
     }
-    let create = view.button(panel, CREATE_ROUTINE, "Create a routine");
-    let menu = view.menu(create, "routine-menu", "Create a routine");
-    for (label, schedule) in ROUTINE_PRESETS {
+    let create_label = lang.pick("Create a routine", "Créer une routine", "Crear una rutina");
+    let create = view.button(panel, CREATE_ROUTINE, create_label);
+    let menu = view.menu(create, "routine-menu", create_label);
+    for (label, schedule) in routine_presets(lang) {
         view.menu_item(menu, &format!("{ROUTINE_PRESET}{schedule}"), label, true);
     }
     view.menu_item(
         menu,
         &format!("{ROUTINE_PRESET}event transcription.finished"),
-        "When a meeting ends",
+        lang.pick(
+            "When a meeting ends",
+            "À la fin d'une réunion",
+            "Al terminar una reunión",
+        ),
         true,
     );
     view.separator(menu, "routine-separator");
-    view.menu_item(menu, ROUTINE_CUSTOM, "Custom\u{2026}", true);
+    view.menu_item(
+        menu,
+        ROUTINE_CUSTOM,
+        lang.pick(
+            "Custom\u{2026}",
+            "Personnalisé\u{2026}",
+            "Personalizado\u{2026}",
+        ),
+        true,
+    );
     if state.routine_custom {
-        view.editable(panel, ADD_TRIGGER, "Schedule", "", EditableStyle::Add, true);
+        view.editable(
+            panel,
+            ADD_TRIGGER,
+            lang.pick("Schedule", "Horaire", "Horario"),
+            "",
+            EditableStyle::Add,
+            true,
+        );
     }
 }
 
 fn draw_activity(view: &mut View, panel: u32, orb: &Orb) {
+    let lang = locale::lang();
     let runs = ai::orb_runs(&orb.id, RUNS_SHOWN).unwrap_or_default();
     if !runs.is_empty() {
-        view.section_heading(panel, "activity", "Activity", None);
+        view.section_heading(
+            panel,
+            "activity",
+            lang.pick("Activity", "Activité", "Actividad"),
+            None,
+        );
         let now = clock::now().instant;
-        let list = view.list(panel, "orb-runs", "Runs");
+        let list = view.list(
+            panel,
+            "orb-runs",
+            lang.pick("Runs", "Exécutions", "Ejecuciones"),
+        );
         view.open_on_click(list);
         for run in &runs {
             let started = match run.started_by {
-                OrbStart::You => "You",
-                OrbStart::Schedule => "Schedule",
-                OrbStart::Event => "Event",
+                OrbStart::You => lang.pick("You", "Vous", "Tú"),
+                OrbStart::Schedule => lang.pick("Schedule", "Horaire", "Horario"),
+                OrbStart::Event => lang.pick("Event", "Événement", "Evento"),
             };
             let status = look::run_status(run.status, run.quiet);
-            let detail = match look::ago(&run.started, &now) {
+            let detail = match look::ago_in(&run.started, &now, lang) {
                 Some(ago) => format!("{status} · {ago}"),
                 None => status.to_owned(),
             };
@@ -441,9 +541,15 @@ fn change(state: &mut State, changes: impl FnOnce(&Orb) -> OrbChanges) {
                 .map(|error| reason(&error))
         }
         Ok(_) => None,
-        Err(plugin_sdk::Error::RevisionConflict(_)) => {
-            Some("The Orb changed elsewhere. Showing the latest version.".to_owned())
-        }
+        Err(plugin_sdk::Error::RevisionConflict(_)) => Some(
+            locale::lang()
+                .pick(
+                    "The Orb changed elsewhere. Showing the latest version.",
+                    "L'Orb a été modifié ailleurs. Affichage de la dernière version.",
+                    "El Orb cambió en otro lugar. Mostrando la última versión.",
+                )
+                .to_owned(),
+        ),
         Err(error) => Some(reason(&error)),
     };
 }

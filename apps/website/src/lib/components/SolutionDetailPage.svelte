@@ -8,7 +8,7 @@
 	import * as Table from '$lib/components/ui/table';
 	import AppPart from '$lib/components/AppPart.svelte';
 	import SeoHead from '$lib/components/SeoHead.svelte';
-	import type { Locale } from '$lib/i18n';
+	import { localePrefix, type Locale } from '$lib/i18n';
 	import { breadcrumbSchema, faqPageSchema } from '$lib/seo';
 	import { siteConfig } from '$lib/site-config';
 	import { solutionPages, type SolutionDetailData } from '$lib/solution-pages';
@@ -28,58 +28,100 @@
 		links: Record<'download' | 'pricing' | 'product' | 'solutions', string>;
 	} = $props();
 
-	const ui = $derived(
-		locale === 'fr'
-			? {
-					back: 'Solutions',
-					primaryCta: 'Télécharger Noura',
-					secondaryCta: 'Voir les fonctionnalités',
-					syncLabel: 'Synchronisation',
-					setupKicker: 'Démarrage',
-					guaranteeKicker: 'Garanties',
-					guaranteeHeading: 'Même fondation de fichiers.',
-					faqKicker: 'Questions',
-					faqHeading: 'Questions fréquentes.',
-					relatedKicker: 'Autres solutions',
-					relatedHeading: 'Explorez d’autres usages.',
-					ctaHeading: [
-						'Essayez Noura avec un dossier.',
-						'Ajustez les extensions au besoin.',
-					],
-					ctaBody:
-						'Installez l’application sur macOS, Windows ou Linux. Aucun compte requis en local.',
-					pricingCta: 'Voir les tarifs',
-				}
-			: {
-					back: 'Solutions',
-					primaryCta: 'Download Noura',
-					secondaryCta: 'Explore product',
-					syncLabel: 'Sync option',
-					setupKicker: 'Getting started',
-					guaranteeKicker: 'Guarantees',
-					guaranteeHeading: 'Same plain-file foundation.',
-					faqKicker: 'Questions',
-					faqHeading: 'Common questions.',
-					relatedKicker: 'More solutions',
-					relatedHeading: 'Explore other workflows.',
-					ctaHeading: [
-						'Try Noura with one folder.',
-						'Shape plugins as you go.',
-					],
-					ctaBody:
-						'Install the desktop app for macOS, Windows, or Linux. Local workspaces need no account.',
-					pricingCta: 'View pricing',
-				},
-	);
+	const uiByLocale: Record<
+		Locale,
+		{
+			back: string;
+			primaryCta: string;
+			secondaryCta: string;
+			syncLabel: string;
+			setupKicker: string;
+			guaranteeKicker: string;
+			guaranteeHeading: string;
+			faqKicker: string;
+			faqHeading: string;
+			relatedKicker: string;
+			relatedHeading: string;
+			ctaHeading: [string, string];
+			ctaBody: string;
+			pricingCta: string;
+		}
+	> = {
+		en: {
+			back: 'Solutions',
+			primaryCta: 'Download Noura',
+			secondaryCta: 'Explore product',
+			syncLabel: 'Sync option',
+			setupKicker: 'Getting started',
+			guaranteeKicker: 'Guarantees',
+			guaranteeHeading: 'Same plain-file foundation.',
+			faqKicker: 'Questions',
+			faqHeading: 'Common questions.',
+			relatedKicker: 'More solutions',
+			relatedHeading: 'Explore other workflows.',
+			ctaHeading: [
+				'Try Noura with one folder.',
+				'Shape plugins as you go.',
+			],
+			ctaBody:
+				'Install the desktop app for macOS, Windows, or Linux. Local workspaces need no account.',
+			pricingCta: 'View pricing',
+		},
+		fr: {
+			back: 'Solutions',
+			primaryCta: 'Télécharger Noura',
+			secondaryCta: 'Voir les fonctionnalités',
+			syncLabel: 'Synchronisation',
+			setupKicker: 'Démarrage',
+			guaranteeKicker: 'Garanties',
+			guaranteeHeading: 'Même fondation de fichiers.',
+			faqKicker: 'Questions',
+			faqHeading: 'Questions fréquentes.',
+			relatedKicker: 'Autres solutions',
+			relatedHeading: 'Explorez d’autres usages.',
+			ctaHeading: [
+				'Essayez Noura avec un dossier.',
+				'Ajustez les extensions au besoin.',
+			],
+			ctaBody:
+				'Installez l’application sur macOS, Windows ou Linux. Aucun compte requis en local.',
+			pricingCta: 'Voir les tarifs',
+		},
+		es: {
+			back: 'Soluciones',
+			primaryCta: 'Descargar Noura',
+			secondaryCta: 'Explorar producto',
+			syncLabel: 'Opción de sincronización',
+			setupKicker: 'Primeros pasos',
+			guaranteeKicker: 'Garantías',
+			guaranteeHeading: 'La misma base de archivos planos.',
+			faqKicker: 'Preguntas',
+			faqHeading: 'Preguntas frecuentes.',
+			relatedKicker: 'Más soluciones',
+			relatedHeading: 'Explora otros flujos de trabajo.',
+			ctaHeading: [
+				'Prueba Noura con una carpeta.',
+				'Ajusta los complementos sobre la marcha.',
+			],
+			ctaBody:
+				'Instala la aplicación de escritorio para macOS, Windows o Linux. Los espacios locales no requieren cuenta.',
+			pricingCta: 'Ver precios',
+		},
+	};
+	const homeUrlByLocale: Record<Locale, string> = {
+		en: siteConfig.marketingUrl,
+		fr: `${siteConfig.marketingUrl}fr/`,
+		es: `${siteConfig.marketingUrl}es/`,
+	};
+	const solutionsIndexUrlByLocale: Record<Locale, string> = {
+		en: `${siteConfig.marketingUrl}solutions/`,
+		fr: `${siteConfig.marketingUrl}fr/solutions/`,
+		es: `${siteConfig.marketingUrl}es/solutions/`,
+	};
 
-	const homeUrl = $derived(
-		locale === 'fr' ? `${siteConfig.marketingUrl}fr/` : siteConfig.marketingUrl,
-	);
-	const solutionsIndexUrl = $derived(
-		locale === 'fr'
-			? `${siteConfig.marketingUrl}fr/solutions/`
-			: `${siteConfig.marketingUrl}solutions/`,
-	);
+	const ui = $derived(uiByLocale[locale]);
+	const homeUrl = $derived(homeUrlByLocale[locale]);
+	const solutionsIndexUrl = $derived(solutionsIndexUrlByLocale[locale]);
 	const schemas = $derived([
 		faqPageSchema(pageData.faqs),
 		breadcrumbSchema([
@@ -92,111 +134,168 @@
 		pageData.related.map((slug) => solutionPages[slug][locale]),
 	);
 	const detailHref = (slug: string) =>
-		locale === 'fr' ? `/fr/solutions/${slug}/` : `/solutions/${slug}/`;
+		`${localePrefix[locale]}/solutions/${slug}/`;
 
-	const privacyComparison = $derived(
-		locale === 'fr'
-			? {
-					heading: [
-						'Comparer les modes de stockage.',
-						'Mêmes fichiers locaux partout.',
-					],
-					columns: [
-						'Critère',
-						'Local seulement (par défaut)',
-						'Synchro chiffrée hébergée',
-						'Synchro auto-hébergée (MIT)',
-					],
-					rows: [
-						{
-							label: 'Compte requis',
-							values: ['Non', 'Oui', 'Sur votre propre serveur'],
-						},
-						{
-							label: 'Le serveur lit le contenu',
-							values: [
-								'Aucun serveur',
-								'Jamais (texte chiffré seulement)',
-								'Jamais (texte chiffré seulement)',
-							],
-						},
-						{
-							label: 'Coût et stockage',
-							values: [
-								'0 $; limité par votre disque',
-								'Gratuit (100 Mo), Standard (4 $/mois), Plus (8 $/mois)',
-								'0 $ pour le logiciel (votre serveur)',
-							],
-						},
-						{
-							label: 'Fonctionne hors ligne',
-							values: [
-								'100 % hors ligne',
-								'Édition hors ligne complète; synchro au retour',
-								'Édition hors ligne complète; synchro au retour',
-							],
-						},
-						{
-							label: 'Licence',
-							values: [
-								'MIT',
-								'Client MIT et service hébergé',
-								'MIT (SQLite ou PostgreSQL)',
-							],
-						},
-					],
-				}
-			: {
-					heading: [
-						'Compare storage and sync modes.',
-						'Same plain files everywhere.',
-					],
-					columns: [
-						'Criteria',
-						'Local-only (default)',
-						'Hosted E2EE sync',
-						'Self-hosted sync (MIT)',
-					],
-					rows: [
-						{
-							label: 'Account required',
-							values: ['No', 'Yes', 'On your own server'],
-						},
-						{
-							label: 'Server sees plaintext',
-							values: [
-								'No server involved',
-								'Never (ciphertext only)',
-								'Never (ciphertext only)',
-							],
-						},
-						{
-							label: 'Cost and storage',
-							values: [
-								'$0; limited only by your disk',
-								'Free (100 MB), Standard ($4/mo), Plus ($8/mo)',
-								'$0 software (your server cost)',
-							],
-						},
-						{
-							label: 'Works offline',
-							values: [
-								'100% offline',
-								'Full offline edits; syncs when online',
-								'Full offline edits; syncs when online',
-							],
-						},
-						{
-							label: 'License',
-							values: [
-								'MIT',
-								'MIT client and hosted service',
-								'MIT (SQLite or PostgreSQL)',
-							],
-						},
+	const privacyComparisonByLocale: Record<
+		Locale,
+		{
+			heading: [string, string];
+			columns: [string, string, string, string];
+			rows: ReadonlyArray<{ label: string; values: [string, string, string] }>;
+		}
+	> = {
+		en: {
+			heading: [
+				'Compare storage and sync modes.',
+				'Same plain files everywhere.',
+			],
+			columns: [
+				'Criteria',
+				'Local-only (default)',
+				'Hosted E2EE sync',
+				'Self-hosted sync (MIT)',
+			],
+			rows: [
+				{
+					label: 'Account required',
+					values: ['No', 'Yes', 'On your own server'],
+				},
+				{
+					label: 'Server sees plaintext',
+					values: [
+						'No server involved',
+						'Never (ciphertext only)',
+						'Never (ciphertext only)',
 					],
 				},
-	);
+				{
+					label: 'Cost and storage',
+					values: [
+						'$0; limited only by your disk',
+						'Free (100 MB), Standard ($4/mo), Plus ($8/mo)',
+						'$0 software (your server cost)',
+					],
+				},
+				{
+					label: 'Works offline',
+					values: [
+						'100% offline',
+						'Full offline edits; syncs when online',
+						'Full offline edits; syncs when online',
+					],
+				},
+				{
+					label: 'License',
+					values: [
+						'MIT',
+						'MIT client and hosted service',
+						'MIT (SQLite or PostgreSQL)',
+					],
+				},
+			],
+		},
+		fr: {
+			heading: [
+				'Comparer les modes de stockage.',
+				'Mêmes fichiers locaux partout.',
+			],
+			columns: [
+				'Critère',
+				'Local seulement (par défaut)',
+				'Synchro chiffrée hébergée',
+				'Synchro auto-hébergée (MIT)',
+			],
+			rows: [
+				{
+					label: 'Compte requis',
+					values: ['Non', 'Oui', 'Sur votre propre serveur'],
+				},
+				{
+					label: 'Le serveur lit le contenu',
+					values: [
+						'Aucun serveur',
+						'Jamais (texte chiffré seulement)',
+						'Jamais (texte chiffré seulement)',
+					],
+				},
+				{
+					label: 'Coût et stockage',
+					values: [
+						'0 $; limité par votre disque',
+						'Gratuit (100 Mo), Standard (4 $/mois), Plus (8 $/mois)',
+						'0 $ pour le logiciel (votre serveur)',
+					],
+				},
+				{
+					label: 'Fonctionne hors ligne',
+					values: [
+						'100 % hors ligne',
+						'Édition hors ligne complète; synchro au retour',
+						'Édition hors ligne complète; synchro au retour',
+					],
+				},
+				{
+					label: 'Licence',
+					values: [
+						'MIT',
+						'Client MIT et service hébergé',
+						'MIT (SQLite ou PostgreSQL)',
+					],
+				},
+			],
+		},
+		es: {
+			heading: [
+				'Compara los modos de almacenamiento.',
+				'Los mismos archivos planos en todas partes.',
+			],
+			columns: [
+				'Criterio',
+				'Solo local (por defecto)',
+				'Sincronización cifrada alojada',
+				'Sincronización autoalojada (MIT)',
+			],
+			rows: [
+				{
+					label: 'Requiere cuenta',
+					values: ['No', 'Sí', 'En tu propio servidor'],
+				},
+				{
+					label: 'El servidor lee el contenido',
+					values: [
+						'Sin servidor',
+						'Nunca (solo texto cifrado)',
+						'Nunca (solo texto cifrado)',
+					],
+				},
+				{
+					label: 'Costo y almacenamiento',
+					values: [
+						'0 US$; limitado solo por tu disco',
+						'Gratis (100 MB), Standard (4 US$/mes), Plus (8 US$/mes)',
+						'0 US$ por el software (costo de tu servidor)',
+					],
+				},
+				{
+					label: 'Funciona sin conexión',
+					values: [
+						'100 % sin conexión',
+						'Edición completa sin conexión; sincroniza al volver',
+						'Edición completa sin conexión; sincroniza al volver',
+					],
+				},
+				{
+					label: 'Licencia',
+					values: [
+						'MIT',
+						'Cliente MIT y servicio alojado',
+						'MIT (SQLite o PostgreSQL)',
+					],
+				},
+			],
+		},
+	};
+	const privacyComparison = $derived(privacyComparisonByLocale[locale]);
 </script>
 
 <SeoHead

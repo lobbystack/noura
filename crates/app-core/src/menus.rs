@@ -1,7 +1,7 @@
 //! The native menu bar as data. The desktop app builds macOS's and
 //! Windows' menus from it and sends each choice back as a command.
 
-use crate::{Command, Key, Platform, Shortcut, commands::command_id::GO_TO_PAGE};
+use crate::{Command, Key, Platform, Shortcut, commands::command_id::GO_TO_PAGE, i18n::Lang};
 
 /// The menus a command can name to be listed in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -68,22 +68,31 @@ impl SystemItem {
         Self::SelectAll,
     ];
 
-    /// The item's label in the menu.
+    /// The item's label in the menu (English default).
     pub fn label(self) -> &'static str {
+        self.label_in(Lang::En)
+    }
+
+    /// The item's label localized for `lang`.
+    pub fn label_in(self, lang: Lang) -> &'static str {
         match self {
-            Self::Services => "Services",
-            Self::Hide => "Hide Noura",
-            Self::HideOthers => "Hide Others",
-            Self::ShowAll => "Show All",
-            Self::Undo => "Undo",
-            Self::Redo => "Redo",
-            Self::Cut => "Cut",
-            Self::Copy => "Copy",
-            Self::Paste => "Paste",
-            Self::SelectAll => "Select All",
-            Self::FullScreen => "Enter Full Screen",
-            Self::Minimize => "Minimize",
-            Self::Zoom => "Zoom",
+            Self::Services => lang.pick("Services", "Services", "Servicios"),
+            Self::Hide => lang.pick("Hide Noura", "Masquer Noura", "Ocultar Noura"),
+            Self::HideOthers => lang.pick("Hide Others", "Masquer les autres", "Ocultar los demás"),
+            Self::ShowAll => lang.pick("Show All", "Tout afficher", "Mostrar todo"),
+            Self::Undo => lang.pick("Undo", "Annuler", "Deshacer"),
+            Self::Redo => lang.pick("Redo", "Rétablir", "Rehacer"),
+            Self::Cut => lang.pick("Cut", "Couper", "Cortar"),
+            Self::Copy => lang.pick("Copy", "Copier", "Copiar"),
+            Self::Paste => lang.pick("Paste", "Coller", "Pegar"),
+            Self::SelectAll => lang.pick("Select All", "Tout sélectionner", "Seleccionar todo"),
+            Self::FullScreen => lang.pick(
+                "Enter Full Screen",
+                "Activer le plein écran",
+                "Activar pantalla completa",
+            ),
+            Self::Minimize => lang.pick("Minimize", "Réduire", "Minimizar"),
+            Self::Zoom => lang.pick("Zoom", "Réduire/agrandir", "Zoom"),
         }
     }
 
@@ -154,7 +163,7 @@ enum Slot {
 /// Linux shows no menu bar, and gets the Windows layout. Groups and
 /// sections left without items, the separators around them and menus
 /// left empty drop out. A command that can't act now shows disabled.
-pub(crate) fn menu_bar(platform: Platform, commands: &[Listed<'_>]) -> Vec<Menu> {
+pub(crate) fn menu_bar_in(platform: Platform, commands: &[Listed<'_>], lang: Lang) -> Vec<Menu> {
     use MenuGroup::*;
     use Slot::{Kernel, Others, Pages, System};
     use SystemItem::*;
@@ -181,6 +190,11 @@ pub(crate) fn menu_bar(platform: Platform, commands: &[Listed<'_>]) -> Vec<Menu>
         vec![Others(MenuName::Window)],
     ];
     let help = vec![Others(MenuName::Help)];
+    let file_title = lang.pick("File", "Fichier", "Archivo");
+    let edit_title = lang.pick("Edit", "Édition", "Edición");
+    let view_title = lang.pick("View", "Affichage", "Ver");
+    let window_title = lang.pick("Window", "Fenêtre", "Ventana");
+    let help_title = lang.pick("Help", "Aide", "Ayuda");
     let layout: Vec<(&str, Vec<Vec<Slot>>)> = match platform {
         Platform::MacOs => {
             let mut view = view;
@@ -196,11 +210,11 @@ pub(crate) fn menu_bar(platform: Platform, commands: &[Listed<'_>]) -> Vec<Menu>
                         vec![Kernel(Quit)],
                     ],
                 ),
-                ("File", file),
-                ("Edit", edit),
-                ("View", view),
-                ("Window", window),
-                ("Help", vec![help]),
+                (file_title, file),
+                (edit_title, edit),
+                (view_title, view),
+                (window_title, window),
+                (help_title, vec![help]),
             ]
         }
         Platform::Windows | Platform::Linux | Platform::Ios | Platform::Android => {
@@ -208,11 +222,11 @@ pub(crate) fn menu_bar(platform: Platform, commands: &[Listed<'_>]) -> Vec<Menu>
             file.push(vec![Kernel(Settings)]);
             file.push(vec![Kernel(Quit)]);
             vec![
-                ("File", file),
-                ("Edit", edit),
-                ("View", view),
-                ("Window", window),
-                ("Help", vec![help, vec![Kernel(About)]]),
+                (file_title, file),
+                (edit_title, edit),
+                (view_title, view),
+                (window_title, window),
+                (help_title, vec![help, vec![Kernel(About)]]),
             ]
         }
     };

@@ -2,7 +2,10 @@
 //! applies at once and is saved for this device.
 
 use super::{App, Change};
-use crate::{Appearance, EditorFont, LineWidth, Preferences, TextSize, preferences::ACTUAL_SIZE};
+use crate::{
+    Appearance, EditorFont, LanguageChoice, LineWidth, Preferences, TextSize, i18n::Lang,
+    preferences::ACTUAL_SIZE,
+};
 
 impl App {
     /// This device's appearance, text size, line width, zoom and spell
@@ -46,6 +49,28 @@ impl App {
         self.change_preferences(|preferences| preferences.show_file_extensions = show);
     }
 
+    /// The display language chosen on this device.
+    pub fn language_choice(&self) -> LanguageChoice {
+        self.preferences.language
+    }
+
+    /// Change this device's display language, save it to `preferences.json`,
+    /// and refresh running plugins and observers.
+    pub fn set_language(&mut self, choice: LanguageChoice) {
+        self.change_preferences(|preferences| preferences.language = choice);
+    }
+
+    /// The active BCP 47 locale tag: the explicit language code when chosen,
+    /// otherwise the system locale falling back to `"en-US"`.
+    pub fn effective_locale(&self) -> String {
+        crate::i18n::effective_locale(self.preferences.language, self.system.locale().as_deref())
+    }
+
+    /// The active display language derived from [`Self::effective_locale`].
+    pub fn lang(&self) -> Lang {
+        Lang::from_tag(&self.effective_locale())
+    }
+
     /// Zoom in one level, up to 200%.
     pub fn zoom_in(&mut self) {
         let zoom = self.preferences.zoom_step(1);
@@ -67,10 +92,18 @@ impl App {
         let before = self.preferences;
         change(&mut self.preferences);
         if self.preferences != before {
+            let language_changed = self.preferences.language != before.language;
             self.preferences_store.save(&self.preferences);
             self.listeners.emit(Change::Preferences);
             // Every window draws with the same preferences.
             self.preferences_seen = self.session.set_preferences(self.key, self.preferences);
+            if language_changed {
+                *self
+                    .tray_menu
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                self.poll_plugins();
+            }
         }
     }
 }

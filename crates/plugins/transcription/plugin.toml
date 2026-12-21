@@ -57,3 +57,21 @@ targets = ["tasks", "projects"]
 [[capabilities]]
 name = "events"
 events = [{ id = "finished", title = "Transcription ends" }]
+
+[i18n.fr]
+name = "Transcription"
+
+[i18n.fr.shortcuts.transcription]
+title = "Transcription"
+
+[i18n.fr.events.finished]
+title = "La transcription se termine"
+
+[i18n.es]
+name = "Transcripción"
+
+[i18n.es.shortcuts.transcription]
+title = "Transcripción"
+
+[i18n.es.events.finished]
+title = "Termina la transcripción"

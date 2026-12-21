@@ -1,0 +1,71 @@
+---
+title: Sincronización cifrada
+navLabel: Sincronización cifrada
+description: Activa la sincronización cifrada de extremo a extremo, compara planes alojados, vincula otros dispositivos, exporta kits de recuperación y gestiona la sincronización de forma segura.
+tab: guide
+group: Sincronización y permisos
+order: 12
+contentType: How-to
+---
+
+Los espacios de trabajo locales de Noura no requieren cuenta ni se conectan a ningún servidor. Cuando quieras mantener carpetas sincronizadas entre dispositivos o colaborar con otras personas, activa la sincronización cifrada de extremo a extremo usando el servicio alojado de Noura o tu propio servidor autoalojado. Tus dispositivos cifran cada archivo antes de subirlo y las claves de descifrado nunca salen de los dispositivos miembros.
+
+## Planes de sincronización alojada
+
+Usa Noura en local para siempre sin límites de espacios de trabajo ni de tamaño de archivo. Los planes alojados añaden almacenamiento cifrado y colaboración en dispositivos ilimitados por cuenta:
+
+| Plan | Precio (anual / mensual) | Espacios sincronizados | Almacenamiento | Tamaño máx. de archivo | Miembros por espacio |
+| --- | --- | --- | --- | --- | --- |
+| **Free** | $0 | 1 | 100 MB | 5 MB | 4 |
+| **Standard** | $4/mes ($48/año) o $5/mes | 1 | 1 GB | 5 MB | 20 |
+| **Plus** | $8/mes ($96/año) o $10/mes | 10 | 10 GB | 200 MB | 20 |
+| **Plus (100 GB)** | $16/mes ($192/año) o $20/mes | 10 | 100 GB | 200 MB | 20 |
+
+Si autoalojas el servidor de sincronización con licencia MIT, no se aplica ninguno de los límites de los planes alojados.
+
+> [!NOTE] Los índices locales SQLite de búsqueda (`index.sqlite`) y las carpetas `.noura/undo` nunca se sincronizan. Cada ordenador construye su propio índice a partir de los archivos sincronizados en disco.
+
+## Iniciar sesión y conectar un espacio de trabajo
+
+Configurar la sincronización cifrada conecta tu ordenador a un servidor y aprueba cada dispositivo adicional comparando un código de verificación.
+
+1. Abre **Settings > Account**.
+2. Deja **Server address** en `https://sync.noura.app` para el servicio alojado, o introduce tu dirección `https://` autoalojada (`http://` solo se permite en el mismo ordenador).
+3. Pulsa **Sign in with your browser**, comprueba que el código mostrado coincida con tu navegador y completa la autenticación.
+4. Abre **Settings > Sync** dentro de tu espacio de trabajo y pulsa **Turn on sync**.
+
+Para llevar un espacio sincronizado a un segundo ordenador, inicia sesión en el nuevo equipo, compara el código de verificación en **Settings > Account** en ambas pantallas, pulsa **Codes match** y aprueba la solicitud desde tu dispositivo existente. Bajo **Your workspaces**, pulsa **Download** junto al espacio y elige una carpeta vacía.
+
+## Exportar y guardar un kit de recuperación
+
+Si pierdes todos los dispositivos con sesión iniciada, el kit de recuperación es la única forma de recuperar acceso a tus espacios cifrados sin reiniciar la lista de dispositivos.
+
+1. Abre **Settings > Account** y baja hasta **Recovery kit**.
+2. Pulsa **Export recovery kit** y elige una carpeta. Noura guarda `Noura recovery kit.noura-kit`.
+3. Anota de inmediato el secreto que aparece en pantalla. Noura lo muestra una sola vez.
+4. Pulsa **I wrote it down**.
+
+Guarda el archivo `.noura-kit` y su secreto por separado y en un lugar seguro. Cada vez que añadas o quites dispositivos, **Settings > Account** te recuerda exportar un kit actualizado para mantener tu respaldo al día.
+
+Para recuperar la cuenta en un ordenador nuevo, abre **Settings > Account** con la sesión cerrada, rellena **Kit file path** y **Kit secret**, y pulsa **Recover**. Noura muestra los cambios ocurridos desde que se exportó el kit y te deja elegir qué dispositivos existentes mantener antes de confirmar **Recover this account**.
+
+Si pierdes tanto todos tus dispositivos como el kit de recuperación, pulsa **Reset devices** e introduce el código recibido por correo (válido durante 10 minutos). En espacios compartidos, otro propietario o administrador debe verificar el código de tu nuevo dispositivo por un canal confiable antes de que tu cuenta vuelva a unirse.
+
+## Pausar sincronización, quitar un dispositivo o borrar la copia sincronizada
+
+Gestiona el estado de sincronización sin arriesgar tus archivos locales:
+
+- **Pause sync / Resume sync**: detiene temporalmente subidas y descargas en **Settings > Sync**.
+- **Remove a device**: en **Settings > Account > Devices**, pulsa **Remove** (o **Revoke** en un dispositivo de recuperación). Noura rota las claves para cambios futuros y avisa si un espacio alcanza el límite de 512 dispositivos.
+- **Turn off sync / Leave workspace**: detiene la sincronización en este equipo y conserva todos los archivos en disco.
+- **Delete synced copy**: disponible para propietarios en **Settings > Sync**. Elimina el texto cifrado del servidor y detiene la sincronización en todos lados sin tocar tus archivos locales.
+
+Si superas el límite de espacios de tu plan tras bajar de plan o fallar un pago, los espacios sobrantes pasan a solo lectura hasta que pulses **Keep synced** o actualices la facturación en **Manage billing**.
+
+## Siguientes pasos
+
+Invita a colaboradores, resuelve avisos de sincronización o ejecuta tu propio servidor.
+
+- Gestiona roles de miembros, subcarpetas restringidas y enlaces de notas en [Compartir y permisos](/es/docs/guide/sharing-and-permissions/).
+- Resuelve conflictos, versiones retenidas y avisos de restauración en [Solución de problemas](/es/docs/reference/troubleshooting/).
+- Despliega tu propio servidor en [Autoalojamiento](/es/docs/self-hosting/overview/) y [Configuración del servidor](/es/docs/self-hosting/configuration/).

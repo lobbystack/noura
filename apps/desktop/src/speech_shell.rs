@@ -68,6 +68,8 @@ pub struct SpeechShell {
     orbs: TrayMenu,
     /// The Orbs' part the tray shows now.
     shown_orbs: Option<TrayMenu>,
+    lang: app_core::i18n::Lang,
+    shown_lang: Option<app_core::i18n::Lang>,
     heard: Receiver<Heard>,
     sender: Sender<Heard>,
 }
@@ -141,14 +143,17 @@ impl SpeechShell {
                 running: Vec::new(),
             },
             shown_orbs: None,
+            lang: app_core::i18n::Lang::En,
+            shown_lang: None,
             heard,
             sender,
         }
     }
 
     /// Show `orbs` as the menu's Orbs part from the next pass.
-    pub fn set_orbs(&mut self, orbs: TrayMenu) {
+    pub fn set_orbs(&mut self, orbs: TrayMenu, lang: app_core::i18n::Lang) {
         self.orbs = orbs;
+        self.lang = lang;
     }
 
     /// Where the menu event handler sends a tray item's ID.
@@ -319,17 +324,22 @@ impl SpeechShell {
             self.shown_orbs = Some(orbs);
             return;
         }
-        if self.tray.is_some() && menus == self.menus && self.shown_orbs.as_ref() == Some(&orbs) {
+        if self.tray.is_some()
+            && menus == self.menus
+            && self.shown_orbs.as_ref() == Some(&orbs)
+            && self.shown_lang == Some(self.lang)
+        {
             return;
         }
         let dot_changed = self
             .shown_orbs
             .as_ref()
             .is_none_or(|shown| shown.dot() != orbs.dot());
-        let (menu, entries) = build_menu(&menus, &orbs);
+        let (menu, entries) = build_menu(&menus, &orbs, self.lang);
         self.entries = entries;
         self.menus = menus;
         self.shown_orbs = Some(orbs.clone());
+        self.shown_lang = Some(self.lang);
         match &self.tray {
             Some(tray) => {
                 tray.set_menu(Some(Box::new(menu)));
@@ -375,12 +385,13 @@ fn tray_supported() -> bool {
 fn build_menu(
     menus: &[MenuBarItems],
     orbs: &TrayMenu,
+    lang: app_core::i18n::Lang,
 ) -> (Menu, BTreeMap<String, (String, String)>) {
     let menu = Menu::new();
     let mut ids = BTreeMap::new();
     for (heading, entries) in [
-        (app_core::TRAY_WAITING, &orbs.waiting),
-        (app_core::TRAY_RUNNING, &orbs.running),
+        (app_core::tray_waiting_label(lang), &orbs.waiting),
+        (app_core::tray_running_label(lang), &orbs.running),
     ] {
         if entries.is_empty() {
             continue;
@@ -449,21 +460,21 @@ fn build_menu(
     }
     let _ = menu.append(&MenuItem::with_id(
         MenuId::new(OPEN),
-        app_core::TRAY_OPEN_LABEL,
+        app_core::tray_open_label(lang),
         true,
         None,
     ));
     if !orbs.waiting.is_empty() || !orbs.running.is_empty() {
         let _ = menu.append(&MenuItem::with_id(
             MenuId::new(format!("{ORBS}{}", app_core::TRAY_STOP_ALL)),
-            app_core::TRAY_STOP_ALL_LABEL,
+            app_core::tray_stop_all_label(lang),
             true,
             None,
         ));
     }
     let _ = menu.append(&MenuItem::with_id(
         MenuId::new(QUIT),
-        "Quit Noura",
+        lang.pick("Quit Noura", "Quitter Noura", "Salir de Noura"),
         true,
         None,
     ));

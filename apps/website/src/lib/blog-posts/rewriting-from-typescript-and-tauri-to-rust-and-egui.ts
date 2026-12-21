@@ -335,4 +335,170 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'rewriting-from-typescript-and-tauri-to-rust-and-egui',
+		title: 'Reescribir nuestra app de TypeScript y Tauri en Rust puro y egui',
+		metaTitle: 'Reescribir de Tauri y TypeScript a Rust y egui | Noura',
+		description:
+			'Por qué Noura dejó Tauri y TypeScript por Rust puro, egui, eframe y wgpu: separación en crates, mejoras reales y el trabajo de escritorio que el navegador ocultaba.',
+		category: 'Ingeniería',
+		publishedAt: '2026-12-19',
+		updatedAt: '2026-12-19',
+		publishedLabel: '19 de diciembre de 2026',
+		readingTime: '7 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Noura empezó como una interfaz de escritorio en TypeScript dentro de Tauri sobre un backend en Rust. El 14 de noviembre de 2026, tras aprobar la paridad de funciones, integramos el PR #16 y eliminamos la app anterior de TypeScript y Tauri. Pasar la interfaz a Rust puro con egui, eframe y wgpu eliminó el WebView embebido y la capa IPC, y también nos puso al frente de toda la plomería de escritorio que los navegadores suelen ocultar.',
+		heroVisual: {
+			src: '/blog/rewriting-from-typescript-and-tauri-to-rust-and-egui.webp',
+			alt: 'Transición de la pila anterior de TypeScript y WebView a un binario nativo de escritorio en Rust y egui',
+			caption:
+				'La aplicación de escritorio reescrita corre directamente sobre eframe y wgpu sin ningún proceso de navegador embebido entre tu teclado y tus archivos Markdown.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'why-we-left-tauri-and-webview',
+				heading: 'Por qué dejamos TypeScript y Tauri',
+				paragraphs: [
+					'Tauri funciona bien cuando quieres maquetar con herramientas web respaldadas por Rust. A diferencia de Electron, reutiliza el WebView del sistema operativo en lugar de incluir una copia aparte de Chromium. Aun así, la app anterior de Noura cargaba con dos entornos de ejecución, dos cadenas de compilación y un puente grueso entre ambos.',
+					'Cada acción del usuario cruzaba una frontera IPC serializada. Dentro de src-tauri/src/commands/, distintos archivos adaptadores manejaban llamadas de ai, chats, files, objects, os_integration, plugins, raw_markdown y workspace, junto con un gran puente sync_commands.rs. En el frontend, apps/app duplicaba los tipos del dominio en TypeScript y esperaba ida y vuelta asíncrona para dibujar árboles de archivos, editores y pantallas de plugins.',
+					'Cuando el formato de espacio de trabajo, el protocolo de sincronización, el servidor MCP y el host de plugins WebAssembly ya maduraban en Rust, mantener un entorno web solo para pintar píxeles se convirtió en la pieza disonante. El PR #16 cerró la transición el 14 de noviembre de 2026 y eliminó apps/app y src-tauri/ tras validar la paridad.',
+				],
+				diagram: {
+					src: '/blog/diagrams/rust-stack-comparison-es.webp',
+					alt: 'Diagrama de arquitectura por capas comparando la pila anterior de TypeScript y Tauri WebView con JSON IPC frente a la pila en Rust puro de Noura con app-core, app-ui y editor-egui',
+					caption: 'Dejar Tauri y el WebView del sistema eliminó el puente JSON IPC entre la interfaz y el núcleo en Rust. Todas las pantallas de escritorio llaman ahora directamente al estado tipado en Rust.',
+					width: 1840,
+					height: 860,
+				},
+			},
+			{
+				id: 'how-the-rust-crates-fit-together',
+				heading: 'Separar la lógica del producto de los píxeles',
+				paragraphs: [
+					'La reescritura nos dio la oportunidad de trazar límites estrictos entre crates en lugar de mezclar el estado de la interfaz con código del sistema. Cada capa vive dentro de un solo workspace de Cargo y se compila con la misma cadena de herramientas.',
+					'workspace-format se encarga de analizar, validar y serializar de forma canónica los archivos del espacio sin depender del sistema de archivos, bases de datos ni credenciales. local-core maneja la resolución segura de rutas, escrituras atómicas, indexación de texto completo en SQLite, observación de archivos, reconciliación y credenciales del sistema operativo.',
+					'Por encima del almacenamiento, app-core concentra el comportamiento del producto y el estado de las vistas sin depender de ninguna interfaz gráfica, para que futuros clientes móviles reutilicen las mismas transiciones sin reescribir reglas de negocio. editor-core gestiona el búfer Markdown, el análisis y las reglas de revelado también sin dependencia gráfica. En el renderizado, editor-egui combina editor-core con glyphon, unicode-linebreak y unicode-segmentation para dibujar texto sobre wgpu, mientras que app-ui dibuja pantallas y el kit de controles para plugins llamando únicamente a app-core. apps/desktop queda como una capa delgada para ventanas, menús nativos, arrastrar y soltar, notificaciones y actualizaciones.',
+				],
+			},
+			{
+				id: 'what-got-better',
+				heading: 'Qué mejoró al quitar el WebView',
+				paragraphs: [
+					'Eliminar el WebView embebido y el montículo de memoria de JavaScript redujo la latencia de arranque y el consumo de memoria, sobre todo al abrir espacios grandes o alternar entre notas, búsqueda y plugins. No hay ningún motor de navegador calentándose antes de dibujar el primer cuadro.',
+					'La mayor ganancia diaria en ingeniería fue eliminar la frontera entre lenguajes. Agregar una función ya no exige editar un servicio en Rust, añadir un adaptador de comando Tauri, regenerar o replicar tipos en TypeScript y escribir simuladores de IPC para pruebas. La interfaz de escritorio, el host de plugins, mcp-server y sync-server compilan contra exactamente los mismos contratos tipados en Rust. El único TypeScript que queda en el repositorio del producto vive en sdk/typescript para autores de plugins, porque jco requiere Node y npm.',
+					'Las pruebas de interfaz sin cabeza reemplazaron a los bancos basados en navegador. Con AccessKit activado en eframe y egui_kittest en cargo test, las pruebas manejan pantallas reales sin abrir ventana, ubican botones y campos por rol y etiqueta, simulan clics y pulsaciones de teclas y validan el comportamiento sin levantar un proceso de navegador ni WebDriver. Pruebas separadas de wgpu también renderizan pantallas a archivos PNG directamente desde el mismo binario en Rust.',
+				],
+				table: {
+					headers: ['Área de ingeniería', 'Tauri + WebView', 'Rust + egui'],
+					rows: [
+						[
+							'Carga en ejecución',
+							'Proceso WebView del sistema y memoria JavaScript junto al backend Rust',
+							'Un solo binario nativo renderizado con eframe y wgpu',
+						],
+						[
+							'Frontera interfaz / núcleo',
+							'Comandos IPC asíncronos serializados en src-tauri/src/commands/',
+							'Llamadas tipadas directas en Rust de app-ui hacia app-core',
+						],
+						[
+							'Tipos compartidos y herramientas',
+							'Backend Rust acoplado a compilaciones TypeScript y tipos duplicados',
+							'Un solo workspace Cargo compartido por escritorio, MCP, sincronización y núcleo',
+						],
+						[
+							'Pruebas automatizadas de UI',
+							'Entornos basados en navegador o capas IPC simuladas',
+							'Pruebas AccessKit sin cabeza con egui_kittest en cargo test',
+						],
+						[
+							'Renderizado Markdown',
+							'Maquetación DOM y selección de texto del navegador',
+							'Búfer editor-core con glyphon y wgpu mediante editor-egui',
+						],
+						[
+							'Integración con el SO',
+							'Envoltorios de plugins Tauri y alternativas web',
+							'Crates directas: muda, drag, ashpd, AppKit y ganchos Win32',
+						],
+						[
+							'Accesibilidad',
+							'Semántica HTML gestionada por el motor del navegador',
+							'Roles, etiquetas y estados AccessKit explícitos en controles propios',
+						],
+						[
+							'Reutilización en móvil',
+							'Núcleo Rust compartido detrás de un envoltorio web',
+							'app-core y editor-core sin UI listos para interfaces móviles nativas',
+						],
+					],
+				},
+			},
+			{
+				id: 'what-browsers-used-to-give-us-for-free',
+				heading: 'Qué resultó más difícil sin navegador',
+				paragraphs: [
+					'Soltar un WebView también significa renunciar a décadas de trabajo resuelto por los navegadores. Todo lo que HTML y CSS entregan de serie tuvo que construirse o conectarse en Rust:',
+				],
+				bullets: [
+					'Edición de texto y fuentes de respaldo: crear un editor Markdown a medida en modo inmediato implicó encargarnos nosotros mismos del moldeado tipográfico, saltos de línea Unicode, segmentación de grafemas, selección y reglas de revelado en editor-core y editor-egui, manteniendo las notas sin cambios idénticas byte a byte al abrir, mostrar y cerrar. Incluso símbolos como Comando y Mayús en la paleta necesitaron respaldo en fuentes del sistema porque las fuentes incluidas con egui no los traen.',
+					'Menús nativos y controles de ventana en Linux: las barras de menús nativas en macOS y Windows usan muda, mientras Linux desactiva el backend GTK de muda y dibuja directamente los botones de ventana sin borde. apps/desktop lee la preferencia button-layout de GNOME mediante el portal XDG Settings con ashpd (con respaldo en gsettings y escucha en vivo) para que cerrar, minimizar y maximizar queden del lado esperado.',
+					'Arrastrar y soltar entre ventanas del sistema: arrastrar una fila del árbol fuera de la ventana pasa por la crate drag, mientras que recibir archivos desde Finder o el Explorador exigió consultas de puntero en AppKit y Win32 porque winit no informa la posición en vivo del cursor durante arrastres externos.',
+					'Renderizado integrado de PDF: sin el visor PDF de un navegador, las pestañas y PDF incrustados dependen de hayro en Rust puro para analizar, desbloquear y dibujar por mosaicos. Incluso las compilaciones de depuración necesitaron reglas explícitas de optimización en Cargo para hayro y sus decodificadores para que las páginas respondieran bien al desarrollar.',
+					'Paridad de accesibilidad: HTML entrega encabezados, botones, orden de foco y roles de formulario automáticamente. En egui, cada control propio, fila de lista y widget de plugin debe exponer roles, nombres y estados AccessKit precisos para que lectores de pantalla y pruebas con egui_kittest vean un árbol coherente.',
+				],
+				figure: {
+					src: '/screens/calendar.webp',
+					alt: 'Aplicación de escritorio de Noura renderizando la vista Calendario de forma nativa con egui y wgpu sin WebView',
+					caption:
+						'Las cuadrículas, barras laterales y vistas de plugins se renderizan mediante app-ui y wgpu con etiquetas AccessKit conectadas explícitamente para lectores de pantalla y pruebas sin cabeza.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'when-this-trade-off-makes-sense',
+				heading: 'Cuándo vale la pena dejar el WebView',
+				paragraphs: [
+					'Reescribir una interfaz funcional de Tauri en egui rara vez compensa para un panel SaaS típico o un visor de documentos donde la tipografía web, las cuadrículas CSS y los ecosistemas de componentes ahorran meses. El día que dejas el WebView heredas mantenimiento real de plataforma en macOS, Windows y Linux.',
+					'En el caso de Noura, el intercambio encajaba con el resto de la arquitectura. El formato canónico del espacio, el motor seguro de archivos, la fidelidad byte a byte de Markdown, el entorno aislado de colaboración, el servidor MCP y el host de plugins WebAssembly ya estaban en Rust. Unificar la interfaz de escritorio en el mismo workspace eliminó toda una capa de serialización, metió las pruebas de UI con AccessKit dentro de cargo test y dejó el camino limpio para futuros clientes móviles sobre app-core.',
+					'Puedes descargar la compilación nativa en Rust para macOS, Windows o Linux en noura.app, o revisar el código MIT en apps/desktop, crates/app-ui, crates/app-core y crates/editor-egui para ver cómo encaja cada pieza.',
+				],
+			},
+		],
+		takeaways: [
+			'El PR #16 eliminó la app anterior de TypeScript y Tauri el 14 de noviembre de 2026 tras validar la paridad, unificando UI de escritorio, almacenamiento, MCP, sincronización y host de plugins en un solo workspace Rust.',
+			'Las crates sin UI (app-core y editor-core) mantienen el estado del producto y la edición Markdown independientes de egui, eframe y wgpu, dejando vía libre para futuros clientes móviles.',
+			'Quitar el WebView eliminó el código repetitivo de IPC y habilitó pruebas AccessKit sin cabeza con egui_kittest, al costo real de implementar texto, menús, botones en Linux, arrastrar y soltar, PDF (hayro) y accesibilidad por nuestra cuenta.',
+		],
+		relatedLinks: [
+			{ label: 'Explorar Notas', href: '/es/product/notes/' },
+			{ label: 'Noura para Linux', href: '/es/solutions/linux/' },
+			{ label: 'Guía para desarrolladores', href: '/es/solutions/developers/' },
+		],
+		faqs: [
+			{
+				question: '¿Por qué Noura dejó Tauri si Tauri ya evita empaquetar Chromium?',
+				answer:
+					'Tauri evita distribuir Chromium, pero igualmente corre un proceso WebView del sistema operativo, un motor JavaScript, una compilación de frontend separada y una capa IPC serializada entre TypeScript y Rust. Pasar a Rust puro eliminó ese puente entre lenguajes y alineó la interfaz de escritorio con el resto del workspace de Cargo.',
+			},
+			{
+				question: '¿Queda algo de TypeScript en el repositorio de Noura?',
+				answer:
+					'Sí, únicamente en sdk/typescript, que provee los paquetes @noura, tipos, host simulado y CLI para autores de plugins en TypeScript porque jco requiere Node y npm. La aplicación de escritorio, el editor, el núcleo, el servidor de sincronización y el servidor MCP están escritos por completo en Rust.',
+			},
+			{
+				question: '¿Cómo prueba Noura su interfaz de escritorio sin un navegador?',
+				answer:
+					'Noura usa egui_kittest junto con AccessKit dentro de cargo test para operar pantallas reales sin ventana, buscar controles por etiqueta y rol y simular interacciones. Pruebas separadas de wgpu también renderizan pantallas a archivos PNG directamente desde Rust.',
+			},
+			{
+				question: '¿Qué pasa con las aplicaciones móviles sin un frontend web compartido?',
+				answer:
+					'Como app-core y editor-core no tienen ninguna dependencia gráfica, los futuros clientes móviles pueden reutilizar el comportamiento del producto, los contratos de almacenamiento y la lógica del editor Markdown directamente detrás de interfaces móviles nativas en lugar de envolver un WebView de escritorio.',
+			},
+		],
+	},
 };

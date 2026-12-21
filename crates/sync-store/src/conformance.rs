@@ -40,6 +40,7 @@ mod resets;
 mod retention;
 pub mod run_blobs;
 mod shares;
+mod stats;
 pub use billing::*;
 pub use blobs::*;
 pub use checkpoints::*;
@@ -52,6 +53,7 @@ pub use resets::*;
 pub use retention::*;
 pub use run_blobs::*;
 pub use shares::*;
+pub use stats::*;
 
 /// Declares one `#[tokio::test]` per conformance case. `$open` is an async
 /// function returning a fresh store and a guard that keeps its database
@@ -183,6 +185,7 @@ macro_rules! conformance_tests {
             ending_a_paid_period_moves_the_account_to_free_and_owes_the_refund,
             price_notices_and_languages_record_once,
             deleting_an_account_removes_its_data_and_preserves_shared_workspaces,
+            server_stats_counts_aggregates_without_identifiers,
         );
     };
     (@cases $open:path; $($case:ident,)*) => {

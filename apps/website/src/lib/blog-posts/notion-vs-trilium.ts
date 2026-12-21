@@ -538,4 +538,272 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'notion-vs-trilium',
+		title:
+			'Notion vs. Trilium Notes: colaboración en la nube frente a control autoalojado',
+		metaTitle: 'Notion vs. Trilium Notes (TriliumNext) en 2026 | Noura',
+		description:
+			'Compara Notion y Trilium Notes (TriliumNext) en bases en la nube frente a SQLite autoalojado, tareas, privacidad, precios y cómo Noura une ambos enfoques.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '9 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Notion y Trilium Notes ocupan extremos opuestos en el diseño de espacios de trabajo. Notion ofrece a los equipos páginas por bloques pulidas, bases de datos relacionales, tableros Kanban y edición simultánea en tiempo real dentro de una nube propietaria. TriliumNext (la continuación oficial activa de Trilium Notes bajo AGPL-3.0) ofrece a usuarios individuales avanzados un servidor Docker autoalojado gratuito, interfaz web y un árbol infinito programable dentro de una base SQLite local.',
+		heroVisual: {
+			src: '/blog/notion-vs-trilium.webp',
+			alt: 'Comparación visual entre bloques de un espacio en la nube de Notion y un árbol de conocimiento autoalojado de Trilium Notes',
+			caption:
+				'Notion intercambia custodia de datos y cobro por asiento por colaboración sin mantenimiento; TriliumNext intercambia funciones de equipo y acabado moderno por control autoalojado.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'cloud-vs-self-hosted',
+				heading: 'Dos apuestas opuestas sobre dónde vive tu espacio de trabajo',
+				paragraphs: [
+					'Comparar Notion y Trilium Notes se resume en una decisión: elegir entre una plataforma alojada colaborativa que funciona en cualquier navegador cinco segundos después de registrarte, o una base de conocimiento personal autoalojada que responde solo a tu computadora y tu servidor.',
+					'Notion guarda todo en su propia infraestructura en la nube. Nunca actualizas un servidor, alineas versiones de cliente ni haces respaldos manuales. A cambio, Notion conserva las claves de cifrado de tus páginas, ejecuta IA en la nube sobre las notas en sus servidores, limita el trabajo sin conexión y cobra por asiento en cuanto el equipo crece.',
+					'Trilium Notes parte de la premisa opuesta. En junio de 2025, su autor original @zadam cedió zadam/trilium a TriliumNext/Trilium, que hoy lleva adelante la continuación oficial bajo licencia AGPL-3.0. TriliumNext corre localmente en tu escritorio y se acompaña de un servidor Docker autoalojado gratuito y una interfaz web, guardando cada nota, atributo y adjunto dentro de un solo archivo SQLite llamado document.db.',
+				],
+			},
+			{
+				id: 'where-notion-wins',
+				heading: 'Por qué equipos y usuarios individuales siguen eligiendo Notion',
+				paragraphs: [
+					'Notion se ganó su popularidad por motivos prácticos. Abrir una página nueva resulta amigable, dar formato por bloques apenas exige aprender sintaxis, y convertir una lista en base de datos relacional, tablero Kanban, tabla o vista de calendario toma pocos clics.',
+					'En trabajo colaborativo, Notion juega en otra liga respecto a TriliumNext. Varios compañeros pueden editar la misma especificación a la vez, dejar comentarios en línea, asignar tareas, mencionar colegas y abrir el espacio desde cualquier navegador, app de escritorio, iPhone o Android sin configurar infraestructura.',
+					'La factura y la dependencia llegan después. Notion Plus cuesta $10 por miembro al mes en facturación anual y solo incluye una prueba limitada de Notion AI; Notion AI completo y AI Meeting Notes exigen Notion Business a $20 por miembro al mes anual ($2,400 al año para un equipo de 10 personas). El trabajo sin conexión sigue siendo limitado frente a aplicaciones locales de escritorio, y exportar un espacio complejo produce archivos Markdown y tablas CSV aplanados llenos de sufijos UUID que rompen las relaciones entre bases.',
+				],
+				figure: {
+					src: '/blog/apps/notion.webp',
+					alt: 'Página de Notion mostrando una nota de reunión diaria con listas desplegables de acciones y un gráfico de barras de tareas por estado',
+					caption:
+						'Una página de reunión diaria en Notion que combina listas desplegables de acciones con un gráfico de barras integrado para seguir tareas por estado.',
+					width: 1920,
+					height: 1300,
+				},
+			},
+			{
+				id: 'where-triliumnext-wins',
+				heading: 'Por qué los perfiles técnicos preocupados por privacidad eligen TriliumNext',
+				paragraphs: [
+					'TriliumNext atrae a quienes no quieren pagar renta por asiento en la nube ni dejar notas privadas en un servidor donde el proveedor guarda las claves. Correr el contenedor Docker oficial brinda sincronización entre dispositivos y acceso desde navegador sin costo de software bajo AGPL-3.0.',
+					'Su árbol de notas hace cosas que las páginas de Notion no pueden. La clonación permite que una sola nota aparezca bajo varias ramas padre sin duplicar contenido, de modo que cualquier edición se refleja en todas partes al instante. El hoisting convierte cualquier subárbol en la raíz enfocada del espacio. También incluye CKEditor 5 para edición WYSIWYG, notas diarias #calendarRoot integradas, atributos promovidos, relaciones tipadas, una API HTTP (ETAPI) y scripts JavaScript dentro de las propias notas.',
+					'Esas ventajas traen compromisos cotidianos que aparecen una y otra vez en Reddit, Hacker News y GitHub:',
+				],
+				bullets: [
+					'Dependencia de SQLite para un solo usuario: todas las notas viven en un único archivo document.db en lugar de archivos .md simples que puedas buscar con grep, abrir en VS Code o seguir con diffs de Git, y no ofrece colaboración multiusuario en tiempo real.',
+					'Sin gestor de tareas nativo: a diferencia de las bases de datos y tableros de tareas integrados en Notion, TriliumNext no trae un sistema oficial de tareas. Llevar pendientes exige plantillas comunitarias, atributos promovidos como todoDate y scripts JavaScript propios.',
+					'Sincronización atada a la versión y scripts frágiles: los clientes de escritorio y el servidor autoalojado deben compartir exactamente la misma versión para sincronizar, y las refactorizaciones rápidas de TriliumNext han roto scripts personales antiguos.',
+					'Interfaz anticuada y brecha móvil: la interfaz utilitaria CKEditor/Electron se siente más vieja que las herramientas modernas, la app de Android en Capacitor carece de sincronización en segundo plano y todavía no existe una app nativa oficial para iOS (solo web/PWA o clientes de terceros).',
+				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'Interfaz de escritorio de TriliumNext con el árbol jerárquico de notas, editor de texto enriquecido, tabla de contenidos y vista móvil',
+					caption:
+						'Interfaz de escritorio de TriliumNext con árbol de notas plegable, editor de texto enriquecido, tabla de contenidos a la derecha y vista web móvil.',
+					width: 1920,
+					height: 1315,
+				},
+			},
+			{
+				id: 'side-by-side-comparison',
+				heading: 'Cara a cara: Notion vs. Trilium Notes (TriliumNext)',
+				paragraphs: [
+					'Notion y TriliumNext rara vez compiten por el mismo perfil: uno optimiza la colaboración gestionada en equipo y el otro el conocimiento personal autoalojado.',
+				],
+				table: {
+					headers: ['Dimensión', 'Notion', 'Trilium Notes (TriliumNext)'],
+					rows: [
+						[
+							'Alojamiento y custodia',
+							'Nube propietaria alojada por Notion; el proveedor tiene las claves',
+							'Escritorio local + servidor Docker autoalojado gratuito (AGPL-3.0, mantenido en TriliumNext/Trilium desde junio de 2025)',
+						],
+						[
+							'Almacenamiento y exportación',
+							'Base cerrada en la nube; exportar a Markdown/CSV aplana relaciones y añade sufijos UUID',
+							'Una sola base SQLite local (document.db); no guarda archivos .md directos en disco sin exportar',
+						],
+						[
+							'Tareas, Kanban y bases de datos',
+							'Bases relacionales, tableros Kanban, vistas de tareas y calendarios vinculados integrados',
+							'Solo notas diarias #calendarRoot integradas; sin gestor nativo de tareas (requiere plantillas, todoDate y scripts JS)',
+						],
+						[
+							'Colaboración',
+							'Edición simultánea en tiempo real, comentarios, permisos y acceso a invitados',
+							'Diseño para un solo usuario; sin edición en equipo en tiempo real',
+						],
+						[
+							'Fiabilidad sin conexión',
+							'Aplicación web centrada en la nube; soporte limitado sin conexión',
+							'Acceso completo sin conexión en escritorio; sincroniza al conectar con un servidor de la misma versión',
+						],
+						[
+							'Interfaz y uso diario',
+							'Interfaz pulida por bloques con curva rápida para equipos no técnicos',
+							'Interfaz CKEditor 5 / Electron utilitaria y densa pensada para usuarios avanzados',
+						],
+						[
+							'Acceso móvil y web',
+							'Aplicación web más apps nativas pulidas para iOS y Android',
+							'Interfaz web autoalojada incluida; app Android Capacitor sin sincronización en segundo plano; sin app iOS nativa oficial',
+						],
+						[
+							'Extensibilidad',
+							'API REST pública, webhooks e incrustaciones dentro de un producto cerrado',
+							'Atributos promovidos, relaciones, ETAPI y scripts JS integrados (expuestos a roturas entre cambios rápidos)',
+						],
+						[
+							'Privacidad y cifrado',
+							'Cifrado en tránsito y en reposo por el proveedor (no de extremo a extremo)',
+							'Los datos viven en tu hardware; notas protegidas opcionales dentro de Trilium',
+						],
+						[
+							'Precios',
+							'Plan personal gratuito; Plus $10/miembro/mes anual; Business $20/miembro/mes anual para Notion AI completo y AI Meeting Notes',
+							'Gratuito y código abierto (solo pagas tu VPS o servidor casero)',
+						],
+						[
+							'IA y agentes',
+							'Notion AI en la nube procesando el espacio en servidores del proveedor',
+							'Sin IA ni entorno de agentes integrado; solo scripts ETAPI propios',
+						],
+					],
+				},
+			},
+			{
+				id: 'the-gap-between-them',
+				heading: 'El compromiso que ninguna de las dos herramientas resuelve',
+				paragraphs: [
+					'Mirar ambas opciones de cerca explica por qué tanta gente salta de una a otra. Notion ofrece vistas diarias claras para notas, tareas, proyectos y calendario, pero encierra toda tu base de conocimiento en una base cerrada en la nube con cobro por asiento. TriliumNext ofrece autoalojamiento abierto sin suscripciones, pero te encierra en un único archivo SQLite, te pide convivir con una interfaz utilitaria anticuada y te obliga a mantener scripts JavaScript solo para llevar una lista de tareas.',
+					'Ninguna de las dos te deja guardar archivos Markdown simples en una carpeta normal mientras ofrece un espacio de escritorio nativo y sereno para tareas, proyectos, calendario e IA.',
+				],
+				diagram: {
+					src: '/blog/diagrams/notion-vs-trilium-gap-es.webp',
+					alt: 'Comparación en tres columnas de los compromisos de Notion, TriliumNext y Noura',
+					caption:
+						'Notion cambia propiedad por comodidad, TriliumNext cambia ergonomía y portabilidad de archivos por autoalojamiento, y Noura conserva archivos simples con flujos integrados.',
+					width: 1840,
+					height: 820,
+				},
+			},
+			{
+				id: 'noura-calm-local-files',
+				heading:
+					'Noura: la claridad de Notion sobre archivos locales simples con sincronización MIT autoalojada',
+				paragraphs: [
+					'Si te gusta la claridad diaria de Notion y la independencia frente a nubes propietarias de TriliumNext, Noura ocupa justo ese punto intermedio.',
+					'Cada nota, tarea, ficha de proyecto, entrada de calendario, transcripción de reunión y chat de IA en Noura se guarda como un archivo Markdown o común dentro de una carpeta en tu disco. SQLite (index.sqlite) actúa estrictamente como una caché local desechable para búsquedas: bórrala y Noura reconstruye el mismo estado desde tus archivos. Puedes copiar tu espacio a otro disco, inspeccionarlo en VS Code, buscar con grep desde la terminal o versionarlo en Git sin exportar nada.',
+					'El cliente de escritorio es código abierto bajo licencia MIT y está escrito de forma nativa en Rust con egui para macOS, Windows y Linux. Arranca rápido, consume poca memoria y ofrece una interfaz despejada frente a la carcasa CKEditor/Electron de Trilium. Cuando quieres sincronizar entre dispositivos o con un equipo, cada byte se cifra de extremo a extremo en tu dispositivo antes de subirse. Puedes autoalojar el servidor oficial MIT en SQLite o PostgreSQL sin costo de licencia, o usar sincronización cifrada alojada facturada por cuenta en lugar de por asiento: Gratuito (100 MB, 1 espacio, hasta 4 miembros), Standard ($4/mes anual o $5/mes mensual, 1 GB, hasta 20 miembros) y Plus ($8/mes anual o $10/mes mensual, 10 GB, hasta 20 miembros). Un matiz importante a tener presente: hoy existen apps nativas para macOS, Windows y Linux, mientras que los clientes móviles siguen en la hoja de ruta.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Aplicación de escritorio de Noura mostrando una interfaz nativa limpia en Rust con carpetas Markdown simples y una nota abierta',
+					caption:
+						'Noura ofrece una interfaz nativa tranquila sobre archivos Markdown comunes, evitando tanto el encierro en la nube de Notion como la base SQLite única de Trilium.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'tasks-projects-calendar-speech',
+				heading:
+					'Tareas, Proyectos, Calendario y transcripción local de reuniones integrados',
+				paragraphs: [
+					'En Notion tienes flujos estructurados desde el primer día, aunque AI Meeting Notes completo queda detrás del plan Business de $20/miembro/mes. En TriliumNext, las tareas exigen plantillas comunitarias, atributos promovidos como todoDate y código JavaScript de enlace.',
+					'Noura incluye estos flujos oficiales de serie como plugins WebAssembly opcionales y reemplazables, ejecutados sobre la misma frontera de capacidades que cualquier plugin de terceros:',
+				],
+				bullets: [
+					'Tareas con vistas Hoy, Próximos 7 días, Todas y Mis listas, guardadas directamente como archivos comunes del espacio.',
+					'Proyectos con vistas Tablero, Lista y Archivos para que el seguimiento Kanban y los documentos del proyecto vivan lado a lado.',
+					'Calendario con vistas mensual, semanal y diaria que muestran tus tareas con fecha junto a tus notas.',
+					'Dictado local y Transcripción de reuniones en el dispositivo capturando micrófono y audio del sistema directo a Markdown buscable en tu carpeta, gratis dentro de la app MIT y sin subir audio a servidores externos.',
+				],
+				figure: {
+					src: '/screens/calendar.webp',
+					alt: 'Vista Calendario de Noura mostrando cuadrículas mensuales y de agenda junto a tareas y notas en un espacio Markdown local',
+					caption:
+						'Calendario, Tareas, Proyectos y Transcripción local de reuniones vienen como plugins WebAssembly oficiales respaldados por archivos comunes en tu carpeta.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'long-running-agents-orbs',
+				heading:
+					'Agentes persistentes integrados (Orbs) sin entregar tu memoria a una VM en la nube',
+				paragraphs: [
+					'La IA de Notion corre en la nube de Notion sobre notas que Notion puede descifrar. Fuera de Notion, 2026 llevó la IA mucho más allá de simples paneles de chat hacia agentes persistentes que trabajan a largo plazo: demonios locales caseros como OpenClaw o agentes en máquinas virtuales en la nube como Claude Duet, Grok Bot, Meta Muse y Manus. Confiar tu estado de trabajo a una plataforma alojada en VM implica riesgos concretos de pérdida, como ocurrió cuando Manus tuvo que borrar meses de datos de usuarios durante el cierre de su compra por Meta en 2026.',
+					'Noura integra agentes persistentes directamente en tu espacio local mediante Orbs. Cada Orb vive en tu carpeta como instrucciones en Markdown simple junto a una memoria persistente en Markdown, así que las reglas y el historial de tu agente permanecen en tu disco junto a tus notas. Los Orbs corren por horarios o disparadores (por ejemplo, convertir una transcripción local recién grabada en elementos de acción estructurados) con tus propias claves de API, inicio de sesión de ChatGPT Plus/Pro o modelos locales de Ollama.',
+					'Cada Orb corre dentro del bucle de seguridad del núcleo en Rust bajo permisos firmados (Grants) acotados que fijan carpetas, herramientas y hosts permitidos. Cuando una ejecución lee entrada no confiable de la web, de una edición de un compañero, de un plugin o del navegador, el seguimiento de contaminación de la Regla de dos pausa las acciones salientes que lleven texto del espacio hasta que las revises y apruebes.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Vista de chat de IA y Orbs de Noura mostrando agentes persistentes trabajando directamente sobre archivos Markdown locales',
+					caption:
+						'Los Orbs guardan sus instrucciones y memoria persistente en Markdown simple en tu disco, regidos por permisos firmados y comprobaciones de la Regla de dos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+		],
+		takeaways: [
+			'Elige Notion si la edición colaborativa en tiempo real, las bases de datos relacionales, el acceso desde navegador y las apps móviles maduras pesan más que el pago por asiento y la dependencia de la nube.',
+			'Elige TriliumNext si buscas un wiki personal autoalojado gratuito bajo AGPL-3.0 con clonación de notas, hoisting, scripts JS integrados e interfaz web incluida.',
+			'Elige Noura si quieres la claridad diaria de Notion (Tareas, Proyectos, Calendario, Transcripción local de reuniones y Orbs persistentes) sobre archivos Markdown simples con sincronización E2EE MIT autoalojada o cobrada por cuenta.',
+		],
+		relatedLinks: [
+			{ label: 'Noura vs. Notion', href: '/es/blog/noura-vs-notion/' },
+			{ label: 'Noura vs. Trilium Notes', href: '/es/blog/noura-vs-trilium/' },
+			{
+				label: 'Mejores alternativas a Trilium Notes',
+				href: '/es/blog/best-trilium-notes-alternatives/',
+			},
+			{
+				label: 'Por qué SQLite es una caché desechable en Noura',
+				href: '/es/blog/sqlite-is-a-disposable-cache-not-our-database/',
+			},
+			{
+				label: 'Aislar agentes de IA con la Regla de dos',
+				href: '/es/blog/sandboxing-ai-agents-with-the-rule-of-two/',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Trilium Notes puede reemplazar a Notion para trabajar en equipo?',
+				answer:
+					'No directamente. TriliumNext está diseñado alrededor de un modelo de usuario único, sin edición simultánea multiusuario, comentarios ni permisos detallados por equipo. Notion resuelve la colaboración en vivo desde el inicio.',
+			},
+			{
+				question:
+					'¿Cómo se comparan Notion y TriliumNext en uso sin conexión y exportación?',
+				answer:
+					'TriliumNext funciona completamente sin conexión en escritorio, aunque las notas viven dentro de un solo archivo SQLite (document.db) que requiere exportar antes de que herramientas de texto plano puedan leerlas. Notion prioriza la nube con soporte sin conexión limitado, y su exportación genera paquetes Markdown y CSV aplanados con sufijos UUID.',
+			},
+			{
+				question:
+					'¿TriliumNext incluye gestión de tareas y tableros Kanban como Notion?',
+				answer:
+					'No. TriliumNext incluye notas diarias #calendarRoot, mientras que las listas de tareas exigen importar plantillas comunitarias, definir atributos promovidos como todoDate y mantener scripts JavaScript propios. Notion incluye bases de datos de tareas y tableros Kanban nativos.',
+			},
+			{
+				question:
+					'¿Cuánto más barato resulta autoalojar TriliumNext frente a Notion?',
+				answer:
+					'TriliumNext es gratuito bajo AGPL-3.0, así que solo pagas un VPS pequeño o tu servidor casero. Notion Plus cuesta $10 por miembro al mes en pago anual, y Business (necesario para Notion AI completo y AI Meeting Notes) cuesta $20 por miembro al mes en pago anual.',
+			},
+			{
+				question:
+					'¿Cuándo tiene más sentido Noura que Notion y TriliumNext?',
+				answer:
+					'Elige Noura cuando buscas una aplicación de escritorio nativa en Rust más tranquila, con Tareas, Proyectos, Calendario, Transcripción local gratuita y Orbs persistentes guardados como archivos Markdown simples en disco, junto a sincronización E2EE MIT opcional autoalojada o por cuenta.',
+			},
+		],
+	},
 };

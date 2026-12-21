@@ -61,19 +61,33 @@ fn row_id(index: usize) -> Id {
 
 /// The chip's text for a filter, and the name its remove button reads
 /// as.
-fn chip(scope: SearchScope) -> Option<(&'static str, &'static str)> {
+fn chip(scope: SearchScope, lang: app_core::i18n::Lang) -> Option<(&'static str, &'static str)> {
     match scope {
         SearchScope::All => None,
-        SearchScope::Names => Some(("Names", "Remove Names filter")),
-        SearchScope::Contents => Some(("Contents", "Remove Contents filter")),
+        SearchScope::Names => Some((
+            lang.pick("Names", "Noms", "Nombres"),
+            lang.pick(
+                "Remove Names filter",
+                "Retirer le filtre Noms",
+                "Quitar filtro Nombres",
+            ),
+        )),
+        SearchScope::Contents => Some((
+            lang.pick("Contents", "Contenu", "Contenido"),
+            lang.pick(
+                "Remove Contents filter",
+                "Retirer le filtre Contenu",
+                "Quitar filtro Contenido",
+            ),
+        )),
     }
 }
 
-fn heading(group: PaletteGroup) -> &'static str {
+fn heading(group: PaletteGroup, lang: app_core::i18n::Lang) -> &'static str {
     match group {
-        PaletteGroup::Files => "Files",
-        PaletteGroup::Contents => "Contents",
-        PaletteGroup::Commands => "Commands",
+        PaletteGroup::Files => lang.pick("Files", "Fichiers", "Archivos"),
+        PaletteGroup::Contents => lang.pick("Contents", "Contenu", "Contenido"),
+        PaletteGroup::Commands => lang.pick("Commands", "Commandes", "Comandos"),
     }
 }
 
@@ -143,13 +157,15 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
     let top = ((ctx.content_rect().height() - (LIST_HEIGHT + 72.0)) / 2.0).max(48.0);
     let id = Id::unique("palette");
     let frame = modal_frame(&ctx).inner_margin(margin(SPACE_8));
+    let lang = app.lang();
+    let search_label = lang.pick("Search", "Rechercher", "Buscar");
     let modal = BoundedModal::new(id, frame, crate::common::BACKDROP)
         .anchor(Align2::CENTER_TOP, vec2(0.0, top))
         .show(&ctx, |ui| {
             ui.set_width(WIDTH);
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Dialog)
-                .accessibility_label("Search");
+                .accessibility_label(search_label);
             ui.bounded_scope(builder, |ui| {
                 let mut query = app
                     .palette()
@@ -167,7 +183,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
                         PaletteKey::RemoveFilter => remove_filter = true,
                     }
                 }
-                let chip = chip(scope).map(|(text, name)| {
+                let chip = chip(scope, lang).map(|(text, name)| {
                     let galley = line(ui, text, SUPPORTING_SIZE, f32::INFINITY);
                     (galley, name)
                 });
@@ -181,7 +197,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
                     .add(
                         TextEdit::singleline(&mut query)
                             .id(field_id())
-                            .hint_text("Search")
+                            .hint_text(search_label)
                             .margin(Margin {
                                 left: (32.0 + chip_width).min(127.0) as i8,
                                 right: 10,
@@ -190,7 +206,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
                             })
                             .desired_width(f32::INFINITY),
                     )
-                    .accessible_name("Search");
+                    .accessible_name(search_label);
                 let glass = Rect::from_center_size(
                     pos2(field.rect.left() + 16.0, field.rect.center().y),
                     vec2(ICON_SMALL, ICON_SMALL),
@@ -234,7 +250,11 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
                 }
                 ui.add_space(SPACE_6); // half-step: the filters to the results
                 if let Some(total) = app.palette_total().filter(|total| *total > 0) {
-                    let files = if total == 1 { "file" } else { "files" };
+                    let files = if total == 1 {
+                        lang.pick("file", "fichier", "archivo")
+                    } else {
+                        lang.pick("files", "fichiers", "archivos")
+                    };
                     note(ui, &theme, &format!("{total} {files}"));
                     ui.add_space(SPACE_4);
                 }
@@ -329,6 +349,7 @@ fn results(
     let Some(selected) = app.palette().map(|palette| palette.selected()) else {
         return (None, false);
     };
+    let lang = app.lang();
     let status = app.palette_status();
     let (clicked, near_end) = match status {
         PaletteStatus::Results => {
@@ -336,16 +357,24 @@ fn results(
             let rows: Vec<(PaletteGroup, Row)> = app
                 .palette_results()
                 .iter()
-                .map(|item| (item.group(), row(item, platform)))
+                .map(|item| (item.group(), row(item, platform, lang)))
                 .collect();
-            list(ui, view, theme, &rows, selected)
+            list(ui, view, theme, &rows, selected, lang)
         }
         PaletteStatus::Searching => {
-            note(ui, theme, "Searching\u{2026}");
+            note(
+                ui,
+                theme,
+                lang.pick("Searching\u{2026}", "Recherche\u{2026}", "Buscando\u{2026}"),
+            );
             (None, false)
         }
         PaletteStatus::NoResults => {
-            note(ui, theme, "No results");
+            note(
+                ui,
+                theme,
+                lang.pick("No results", "Aucun résultat", "Sin resultados"),
+            );
             (None, false)
         }
         PaletteStatus::Idle | PaletteStatus::Failed => (None, false),
@@ -355,7 +384,7 @@ fn results(
 }
 
 /// How search draws `item`.
-fn row(item: &PaletteItem, platform: Platform) -> Row {
+fn row(item: &PaletteItem, platform: Platform, lang: app_core::i18n::Lang) -> Row {
     match item {
         PaletteItem::File(found) => Row {
             label: found.name.clone(),
@@ -368,8 +397,15 @@ fn row(item: &PaletteItem, platform: Platform) -> Row {
         PaletteItem::Hit(hit) => finder::hit_row(hit),
         PaletteItem::More { total, .. } => {
             let label = total.map_or_else(
-                || "Show all".to_owned(),
-                |total| format!("Show all {total}"),
+                || {
+                    lang.pick("Show all", "Tout afficher", "Mostrar todo")
+                        .to_owned()
+                },
+                |total| match lang {
+                    app_core::i18n::Lang::En => format!("Show all {total}"),
+                    app_core::i18n::Lang::Fr => format!("Afficher les {total}"),
+                    app_core::i18n::Lang::Es => format!("Mostrar los {total}"),
+                },
             );
             Row {
                 label,
@@ -433,6 +469,7 @@ fn list(
     theme: &Palette,
     rows: &[(PaletteGroup, Row)],
     selected: usize,
+    lang: app_core::i18n::Lang,
 ) -> (Option<usize>, bool) {
     let mut groups: Vec<(PaletteGroup, Vec<(usize, &Row)>)> = Vec::new();
     for (index, (group, row)) in rows.iter().enumerate() {
@@ -456,7 +493,7 @@ fn list(
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for (group, members) in &groups {
-                        let name = heading(*group);
+                        let name = heading(*group, lang);
                         if headings {
                             let (rect, _) = ui.allocate_exact_size(
                                 vec2(ui.available_width(), HEADING_HEIGHT),

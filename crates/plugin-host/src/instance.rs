@@ -13,9 +13,9 @@ use wasmtime::component::{Component, HasSelf, Linker, LinkerInstance, ResourceTy
 use wasmtime::{Engine, Store, UpdateDeadline};
 
 use crate::{
-    AiChats, Capability, ClockReading, DeviceClock, EntryKind, Limits, Listed, MenuBarService,
-    Navigation, NewObject, NotificationService, ObjectChanges, ObjectRead, ObjectRecord,
-    ObjectTypes, PasteService, PluginConfig, PluginEvents, PropertyProblem, Router,
+    AiChats, Capability, ClockReading, DeviceClock, DeviceLocale, EntryKind, Limits, Listed,
+    MenuBarService, Navigation, NewObject, NotificationService, ObjectChanges, ObjectRead,
+    ObjectRecord, ObjectTypes, PasteService, PluginConfig, PluginEvents, PropertyProblem, Router,
     SERVICE_WRITTEN_TYPES, ServiceError, ShortcutService, SpeechService, TypeError,
     WorkspaceObjects, WorkspacePath, WorkspaceReads,
     object_types::type_of_id,
@@ -82,8 +82,8 @@ pub use bindings::noura::plugin::ui::{
     Status as ItemStatus, Submission, Table, Target, Value, VirtualList, VirtualRow,
 };
 use bindings::noura::plugin::{
-    ai, clock, command_calls, config, events, global_shortcuts, menu_bar, navigation, network,
-    notifications, objects, paste, speech, types, workspace,
+    ai, clock, command_calls, config, events, global_shortcuts, locale, menu_bar, navigation,
+    network, notifications, objects, paste, speech, types, workspace,
 };
 
 /// The capability behind object types, their panels and object writes.
@@ -156,6 +156,8 @@ pub struct Services {
     /// The instant now and this device's time zone. Without one, plugins
     /// read this computer's clock and time zone.
     pub clock: Option<Arc<dyn DeviceClock>>,
+    /// The active display locale tag. Without one, plugins receive `"en"`.
+    pub locale: Option<Arc<dyn DeviceLocale>>,
     /// Opens objects and the plugin's pages in the window you acted in,
     /// for `views`. Without one, every request fails.
     pub navigation: Option<Arc<dyn Navigation>>,
@@ -815,6 +817,15 @@ impl clock::Host for HostState {
         clock::Reading {
             instant: reading.instant,
             time_zone: reading.time_zone,
+        }
+    }
+}
+
+impl locale::Host for HostState {
+    fn current(&mut self) -> String {
+        match &self.services.locale {
+            Some(locale) => locale.current(),
+            None => "en".to_owned(),
         }
     }
 }

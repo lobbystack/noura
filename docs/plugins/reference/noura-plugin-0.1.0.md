@@ -11,6 +11,7 @@
     - interface `noura:plugin/network@0.1.0`
     - interface `noura:plugin/command-calls@0.1.0`
     - interface `noura:plugin/clock@0.1.0`
+    - interface `noura:plugin/locale@0.1.0`
     - interface `noura:plugin/navigation@0.1.0`
     - interface `noura:plugin/ai@0.1.0`
     - interface `noura:plugin/speech@0.1.0`
@@ -687,6 +688,24 @@ The instant now and this device's time zone.
 ##### Return values
 
 - <a id="now.0"></a> [`reading`](#reading)
+
+## <a id="noura_plugin_locale_0_1_0"></a>Import interface noura:plugin/locale@0.1.0
+
+The display language and region active in Noura, as a BCP 47 tag such as
+`en-US`, `fr-CA` or `es-MX`. Needs no capability.
+
+----
+
+### Functions
+
+#### <a id="current"></a>`current: func`
+
+The effective locale tag chosen in Settings, or this device's locale
+falling back to `en-US`.
+
+##### Return values
+
+- <a id="current.0"></a> `string`
 
 ## <a id="noura_plugin_navigation_0_1_0"></a>Import interface noura:plugin/navigation@0.1.0
 

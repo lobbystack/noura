@@ -74,10 +74,18 @@ pub enum SpeechModelSection {
 
 impl SpeechModelSection {
     pub fn title(self) -> &'static str {
+        self.title_in(crate::i18n::Lang::En)
+    }
+
+    pub fn title_in(self, lang: crate::i18n::Lang) -> &'static str {
         match self {
-            Self::OnThisComputer => "On this computer",
-            Self::ForYourLanguages => "For your languages",
-            Self::Others => "Other models",
+            Self::OnThisComputer => {
+                lang.pick("On this computer", "Sur cet ordinateur", "En este equipo")
+            }
+            Self::ForYourLanguages => {
+                lang.pick("For your languages", "Pour vos langues", "Para tus idiomas")
+            }
+            Self::Others => lang.pick("Other models", "Autres modèles", "Otros modelos"),
         }
     }
 }

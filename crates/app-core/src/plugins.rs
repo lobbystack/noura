@@ -49,10 +49,10 @@ use std::{
 
 use local_core::HostRequests;
 use plugin_host::{
-    Archive, Candidate, Capability, DeviceClock, Event, Grant, InstallError, Navigation, Node,
-    NodeKind, ObjectTypes, PluginHost, PluginManifest, ReleaseUrl, Releases, Router, RunningPlugin,
-    Services, Surface, Value, View, ViewError, ViewKind, ViewNode, VirtualRow, WorkspaceObjects,
-    WorkspaceReads, check_rows,
+    Archive, Candidate, Capability, DeviceClock, DeviceLocale, Event, Grant, InstallError,
+    Navigation, Node, NodeKind, ObjectTypes, PluginHost, PluginManifest, ReleaseUrl, Releases,
+    Router, RunningPlugin, Services, Surface, Value, View, ViewError, ViewKind, ViewNode,
+    VirtualRow, WorkspaceObjects, WorkspaceReads, check_rows,
 };
 use serde::{Deserialize, Serialize};
 
@@ -61,7 +61,7 @@ use crate::{
 };
 pub use frame::PluginFrame;
 use navigation::{Navigator, Openings};
-pub(crate) use navigation::{Opening, SystemClock};
+pub(crate) use navigation::{Opening, SystemClock, SystemLocale};
 use reload::{Reload, Watcher};
 pub use service::{PluginAction, PluginSource};
 pub(crate) use service::{PluginInput, PluginService, Shortcuts, ViewAt};
@@ -265,14 +265,14 @@ impl PluginInstall {
     }
 
     /// A dialog that shows what `candidate`, from `source`, asks for.
-    fn ready(source: String, from_github: bool, candidate: Candidate) -> Self {
+    fn ready(source: String, from_github: bool, candidate: Candidate, locale: &str) -> Self {
         let manifest = candidate.manifest();
         Self {
             source,
             from_github,
             downloading: false,
             id: manifest.id.clone(),
-            name: manifest.name.clone(),
+            name: manifest.localized_name(locale).to_owned(),
             version: manifest.version.to_string(),
             platforms: canonical_platforms(&manifest.platforms),
             capabilities: lines(&manifest.capabilities),
@@ -695,6 +695,8 @@ pub(crate) struct Plugins {
     listing_drawn: u64,
     /// The clock running plugins read.
     clock: Option<Arc<dyn DeviceClock>>,
+    /// The display locale running plugins read.
+    locale: Option<Arc<dyn DeviceLocale>>,
     /// What running plugins asked each window to show.
     openings: Openings,
     /// The window you used last, which takes what kernel events open.
@@ -752,6 +754,7 @@ impl Plugins {
             reloads,
             listing_drawn: 0,
             clock: None,
+            locale: None,
             openings: Openings::default(),
             last_window: None,
             wake: None,
@@ -797,6 +800,7 @@ impl Plugins {
         let Some(kernel) = &self.speech else {
             return shortcuts;
         };
+        let locale = self.locale_code();
         let declared = |id: &String, record: &Record| {
             crate::speech_kernel::approved_shortcuts(&record.approved)
                 .into_iter()
@@ -806,8 +810,15 @@ impl Plugins {
                         .speech
                         .shortcut_keys(id, &shortcut.id, shortcut.keys_here()),
                     declared: shortcut.keys_here().to_owned(),
+                    title: self.manifests.get(id).map_or_else(
+                        || shortcut.title.clone(),
+                        |manifest| {
+                            manifest
+                                .localized_shortcut_title(&shortcut.id, &shortcut.title, &locale)
+                                .to_owned()
+                        },
+                    ),
                     id: shortcut.id,
-                    title: shortcut.title,
                 })
                 .collect::<Vec<_>>()
         };
@@ -838,11 +849,13 @@ impl Plugins {
         shortcuts
     }
 
-    /// The name of the plugin `id`, as its manifest gives it, or its ID.
+    /// The name of the plugin `id`, localized for the active display locale,
+    /// or its ID.
     fn shown_name(&self, id: &str) -> String {
+        let locale = self.locale_code();
         self.manifests
             .get(id)
-            .map(|manifest| manifest.name.clone())
+            .map(|manifest| manifest.localized_name(&locale).to_owned())
             .or_else(|| {
                 SHIPPED_PLUGINS
                     .iter()
@@ -918,6 +931,18 @@ impl Plugins {
         self.clock = Some(clock);
     }
 
+    /// Give the plugins this display locale, from the next call on.
+    pub(crate) fn set_locale(&mut self, locale: Arc<dyn DeviceLocale>) {
+        self.locale = Some(locale);
+    }
+
+    /// The active BCP 47 locale tag, defaulting to `"en"`.
+    pub(crate) fn locale_code(&self) -> String {
+        self.locale
+            .as_ref()
+            .map_or_else(|| "en".to_owned(), |locale| locale.current())
+    }
+
     /// Take what running plugins asked the window `window` to show,
     /// oldest first.
     fn take_openings(&mut self, window: WindowKey) -> Vec<Opening> {
@@ -961,15 +986,16 @@ impl Plugins {
     /// The object types running plugins hold, with their schemas, and the
     /// name people see of each plugin that holds one, by plugin ID.
     fn type_owners(&self) -> (ObjectTypes, BTreeMap<String, String>) {
+        let locale = self.locale_code();
         let names = self
             .types
             .held()
             .into_iter()
             .map(|(_, plugin)| {
-                let name = self
-                    .manifests
-                    .get(&plugin)
-                    .map_or_else(|| plugin.clone(), |manifest| manifest.name.clone());
+                let name = self.manifests.get(&plugin).map_or_else(
+                    || plugin.clone(),
+                    |manifest| manifest.localized_name(&locale).to_owned(),
+                );
                 (plugin, name)
             })
             .collect();
@@ -1082,6 +1108,7 @@ impl Plugins {
         let mut ids: Vec<&String> = records.keys().chain(enabled.iter()).collect();
         ids.sort();
         ids.dedup();
+        let locale = self.locale_code();
         ids.into_iter()
             .map(|id| {
                 let record = records.get(id);
@@ -1116,7 +1143,7 @@ impl Plugins {
                     id: id.clone(),
                     name: manifest.map_or_else(
                         || shipped_name.unwrap_or_else(|| id.clone()),
-                        |manifest| manifest.name.clone(),
+                        |manifest| manifest.localized_name(&locale).to_owned(),
                     ),
                     version: manifest.map(|manifest| manifest.version.to_string()),
                     folder: record.and_then(|record| record.folder.clone()),
@@ -1259,6 +1286,7 @@ impl Plugins {
             network: Some(self.network.clone()),
             router: Arc::downgrade(&self.router),
             clock: self.clock.clone(),
+            locale: self.locale.clone(),
             navigation: Some(navigation),
             ai: self.ai.as_ref().map(|ai| ai.access(id)),
             speech: speech.as_ref().map(|services| services.speech.clone()),
@@ -1350,8 +1378,9 @@ impl Plugins {
             Ok(host) => host,
             Err(error) => return PluginInstall::refused(shown, false, error.message),
         };
+        let locale = self.locale_code();
         match host.inspect(folder) {
-            Ok(candidate) => PluginInstall::ready(path.to_owned(), false, candidate),
+            Ok(candidate) => PluginInstall::ready(path.to_owned(), false, candidate, &locale),
             Err(error) => PluginInstall::refused(shown, false, error.message),
         }
     }
@@ -1372,8 +1401,9 @@ impl Plugins {
             Ok(bytes) => bytes,
             Err(problem) => return PluginInstall::refused(shown, false, problem),
         };
+        let locale = self.locale_code();
         match Archive::read(&bytes).and_then(|archive| host.inspect_archive(archive)) {
-            Ok(candidate) => PluginInstall::ready(path.to_owned(), false, candidate),
+            Ok(candidate) => PluginInstall::ready(path.to_owned(), false, candidate, &locale),
             Err(error) => PluginInstall::refused(shown, false, error.message),
         }
     }
@@ -1398,6 +1428,7 @@ impl Plugins {
         };
         let page = release.page();
         let releases = self.releases.clone();
+        let locale = self.locale_code();
         let wake = self.wake.clone();
         let (sender, receiver) = channel();
         let downloading = page.clone();
@@ -1409,7 +1440,12 @@ impl Plugins {
                     .and_then(|downloaded| {
                         let archive = Archive::read(&downloaded.archive)?;
                         let candidate = host.inspect_archive(archive)?;
-                        Ok(PluginInstall::ready(downloaded.page, true, candidate))
+                        Ok(PluginInstall::ready(
+                            downloaded.page,
+                            true,
+                            candidate,
+                            &locale,
+                        ))
                     })
                     .unwrap_or_else(|error| {
                         tracing::warn!(code = error.code.as_str(), "a plugin release was refused");
@@ -2401,10 +2437,11 @@ impl Plugins {
         name: &str,
         arguments: &str,
     ) -> Result<ToolCall, AppError> {
-        let shown = self
-            .manifests
-            .get(plugin)
-            .map_or_else(|| plugin.to_owned(), |manifest| manifest.name.clone());
+        let locale = self.locale_code();
+        let shown = self.manifests.get(plugin).map_or_else(
+            || plugin.to_owned(),
+            |manifest| manifest.localized_name(&locale).to_owned(),
+        );
         let workspace = self
             .workspace
             .clone()
@@ -2454,6 +2491,16 @@ impl Plugins {
     fn redraw(&mut self, id: &str) {
         self.acts += 1;
         self.send(id, Job::Redraw);
+    }
+
+    /// Re-register and redraw every running plugin after the display
+    /// language changed.
+    fn locale_changed(&mut self) {
+        let ids: Vec<String> = self.running.keys().cloned().collect();
+        for id in ids {
+            self.send(&id, Job::Refresh);
+        }
+        self.changed();
     }
 
     /// Install and keep current the plugins in `folder`, the ones that ship

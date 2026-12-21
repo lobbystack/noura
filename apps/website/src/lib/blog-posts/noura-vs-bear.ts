@@ -481,4 +481,243 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'noura-vs-bear',
+		title:
+			'Noura vs. Bear: carpetas Markdown planas, código abierto y Orbs más allá de SQLite',
+		metaTitle: 'Noura vs. Bear: archivos Markdown, E2EE y Orbs | Noura',
+		description:
+			'Compara Noura y Bear (2.8–2.9 + Bear Web): carpetas Markdown frente a SQLite/CloudKit, licencia MIT, cifrado, precios 2026, Tareas, Calendario y Orbs.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '9 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Bear se ganó un público fiel gracias a su tipografía nativa en Apple, sus etiquetas anidadas y un editor Markdown rápido, y en 2026 sumó BearCLI, un servidor MCP oficial, Workspaces por etiqueta, diagramas Mermaid y Bear Web. Noura adopta un enfoque distinto: archivos Markdown planos en una carpeta propia, apps nativas en Rust bajo licencia MIT para macOS, Windows y Linux, sincronización de conocimiento cero, Tareas, Proyectos, Calendario, transcripción sin conexión y agentes autónomos Orbs.',
+		heroVisual: {
+			src: '/blog/noura-vs-bear.webp',
+			alt: 'Gráfico comparativo de Noura y Bear con los íconos de ambas aplicaciones lado a lado',
+			caption:
+				'Bear apuesta por notas Markdown cuidadas en Apple respaldadas por SQLite y CloudKit. Noura guarda notas, tareas, proyectos, calendario, transcripciones y memoria de agentes como archivos Markdown en una sola carpeta.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'bear-strengths-in-2026-and-storage-limits',
+				heading: 'Lo que lanzó Bear en 2026 y dónde frena su arquitectura',
+				paragraphs: [
+					'Bear sigue siendo una de las aplicaciones de escritura mejor cuidadas en macOS, iOS y iPadOS. Su editor Markdown Panda oculta la sintaxis con limpieza mientras mantiene encabezados, tablas, secciones plegables, enlaces inversos y etiquetas anidadas (#etiqueta/subetiqueta) muy ágiles incluso en bibliotecas grandes. Dibujar con Apple Pencil y exportar a Markdown, TextBundle, HTML, DOCX o PDF funciona con fluidez.',
+					'Shiny Frog también lanzó mejoras grandes durante 2026. Bear 2.8 incorporó BearCLI, un conector para Claude y un servidor MCP oficial para que desarrolladores y asistentes externos consulten y editen tus notas. Bear 2.9 añadió Workspaces por etiqueta (convirtiendo cualquier etiqueta en una vista dedicada) y renderizado de diagramas Mermaid. El 24 de noviembre de 2026, Bear Web abrió por fin el acceso desde navegador para suscriptores de Bear Pro en Windows, Linux y equipos de trabajo.',
+					'Los límites estructurales siguen ligados al almacenamiento y al enfoque centrado en Apple. Bear es de código cerrado y guarda las notas en una base de datos SQLite local sincronizada por Apple CloudKit en vez de archivos .md comunes en una carpeta tuya. Bear Web solo corre en el navegador, depende de un dispositivo Apple principal sincronizado por iCloud y deja de funcionar si activas la Protección de datos avanzada (ADP) de Apple. Siguen sin existir apps nativas para Windows, Linux o Android.',
+				],
+				figure: {
+					src: '/blog/apps/bear.webp',
+					alt: 'Interfaz de Bear en macOS mostrando la barra lateral de etiquetas anidadas, la lista de notas y una nota Markdown con tabla e imagen',
+					caption:
+						'Bear en macOS con su barra lateral de etiquetas anidadas, lista de notas y editor Markdown con tabla e imagen incrustada.',
+					width: 1920,
+					height: 1403,
+				},
+			},
+			{
+				id: 'plain-markdown-folder-vs-sqlite-cloudkit',
+				heading: 'Archivos Markdown planos en disco frente a SQLite y CloudKit',
+				paragraphs: [
+					'Incluso con BearCLI y el servidor MCP de Bear, las herramientas externas siguen comunicándose a través de la interfaz de su base de datos o requieren exportar primero. No puedes abrir tu biblioteca viva de Bear en VS Code o Neovim, seguir el historial en Git ni apuntar un script local a una carpeta de notas .md sin exportar antes.',
+					'Noura invierte esa relación. Cada nota, tarea, ficha de proyecto, entrada de calendario, transcripción de reunión y chat de IA vive como un archivo .md común dentro de una sola carpeta en tu disco. Los archivos sin cambios se conservan idénticos byte por byte al abrirse y cerrarse, y los identificadores estables sobreviven a movimientos y renombrados dentro de Noura o tu gestor de archivos.',
+					'Noura mantiene un índice SQLite local para búsqueda instantánea de texto completo, estrictamente fuera de tu carpeta de trabajo como caché desechable. Borra cada archivo index.sqlite del disco y Noura reconstruye el mismo estado exacto a partir de tus archivos Markdown.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Espacio de trabajo de escritorio de Noura mostrando carpetas Markdown junto a una nota abierta en el editor nativo en Rust',
+					caption:
+						'Cada nota, tarea, ficha de proyecto, entrada de calendario y transcripción en Noura corresponde a un archivo Markdown común en disco.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'tasks-projects-calendar-transcription-and-plugins',
+				heading:
+					'Tareas, Proyectos, Calendario, transcripción sin conexión y plugins Wasm',
+				paragraphs: [
+					'Bear mantiene su alcance enfocado únicamente en las notas. Puedes escribir listas de tareas en Markdown y agrupar notas con Workspaces por etiqueta, pero no incluye gestor de tareas dedicado, tablero de proyectos, cuadrícula de calendario, transcripción de reuniones sin conexión ni un entorno de plugins de terceros.',
+					'Noura usa un núcleo nativo en Rust pequeño (construido con egui sobre eframe) para archivos, búsqueda, el editor Markdown visual y el motor de voz local. Cada flujo adicional corre como un plugin WebAssembly opcional y reemplazable dentro de Wasmtime, bajo el mismo límite de permisos que los plugins de terceros en Rust y TypeScript. Activa lo que necesite cada carpeta en Configuración > Plugins:',
+				],
+				bullets: [
+					'Tareas ofrece las vistas Hoy, Próximos 7 días, Todas y Mis listas con vencimientos, prioridades y enlaces directos a tus notas.',
+					'Proyectos organiza el trabajo complejo en vistas de Tablero, Lista y Archivos sobre la misma carpeta Markdown.',
+					'Calendario muestra cuadrículas de mes, semana y día junto a tus tareas con fecha sin depender de integraciones externas.',
+					'Dictado y Transcripción de reuniones capturan el micrófono o el audio del sistema sin conexión en tu equipo y escriben transcripciones limpias en Markdown directo en tu carpeta, sin subir nada a la nube.',
+				],
+				figure: {
+					src: '/screens/calendar.webp',
+					alt: 'Aplicación de escritorio de Noura mostrando la cuadrícula nativa del plugin de Calendario vinculada a archivos y tareas',
+					caption:
+						'Noura Calendario funciona como un plugin WebAssembly oficial con vistas nativas de mes, semana y día respaldadas por archivos Markdown.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'orbs-vs-bear-mcp-and-cli',
+				heading: 'Agentes persistentes Orbs frente a BearCLI y el servidor MCP de Bear',
+				paragraphs: [
+					'Bear 2.8 facilitó mucho el trabajo con IA al incorporar BearCLI, un conector para Claude y un servidor MCP oficial. Esas interfaces permiten a clientes externos como Claude leer, buscar y actualizar tus notas bajo demanda. Bear no tiene chat de IA integrado ni entorno para ejecutar agentes autónomos programados.',
+					'En 2026, los flujos diarios con agentes avanzaron hacia rutinas persistentes que conservan memoria y se disparan por horarios o eventos del espacio de trabajo. Hoy muchos equipos eligen entre vigilar un demonio local casero como OpenClaw en su máquina o entregar archivos y credenciales a máquinas virtuales alojadas como Claude Duet, Grok Bot, Meta Muse y Manus. Cuando Manus tuvo que borrar meses de datos de usuarios durante el cierre de su adquisición por Meta en 2026, quedó claro el riesgo de dejar la memoria de tus agentes en la máquina virtual de un proveedor.',
+					'Noura integra agentes persistentes directo en tu carpeta Markdown local mediante Orbs. Un Orb es un archivo Markdown común con instrucciones, guarda su memoria como Markdown junto a tus notas y se ejecuta bajo demanda, según horario o cuando ocurre un evento en la carpeta (por ejemplo, justo al terminar una transcripción de reunión).',
+					'Las reglas de seguridad se aplican en el motor en Rust en vez de confiar en el prompt. Los Grants firmados por dispositivo limitan qué carpetas, herramientas y servidores de red puede tocar cada Orb. Cada vez que una ejecución lee contenido externo no confiable de la web, una edición compartida o la salida de una herramienta, Noura aplica la Regla de dos (Rule of Two) y pausa las llamadas salientes antes de que texto del espacio salga de tu equipo. Los Orbs soportan claves API propias (BYOK), inicio de sesión de ChatGPT Plus/Pro y modelos locales de Ollama, además de noura mcp local sobre los mismos servicios en Rust.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Interfaz de chat de IA y Orbs de Noura trabajando directamente sobre archivos Markdown locales bajo permisos explícitos',
+					caption:
+						'Los Orbs de Noura ejecutan rutinas programadas y por eventos directo en tu carpeta Markdown bajo Grants firmados y controles salientes de la Regla de dos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'encryption-2026-pricing-and-platforms',
+				heading: 'Límites de cifrado, precios de noviembre de 2026 y plataformas',
+				paragraphs: [
+					'Bear sincroniza a través de Apple CloudKit, soporta la Protección de datos avanzada (ADP) de Apple para contenido CloudKit y ofrece cifrado con contraseña por nota. Dos detalles importan en la práctica. Primero, incluso con ADP activo, Bear deja los títulos de las notas y los nombres de las etiquetas fuera del cifrado ADP estricto para que CloudKit y la app puedan indexarlos y consultarlos. Segundo, Bear Web no funciona con cuentas que tengan ADP activado, obligándote a elegir entre acceso web en Windows o Linux y el nivel máximo de cifrado de iCloud.',
+					'Noura cifra todos los bytes sincronizados en tu dispositivo antes de subirlos por defecto, de modo que el servidor solo guarda texto cifrado. Tanto la app en Rust como el servidor oficial tienen licencia MIT, así que puedes autoalojar sincronización cifrada en SQLite o PostgreSQL sin costo de licencia y sin cuenta de Apple.',
+					'Los precios cambiaron con el lanzamiento de Bear Web el 24 de noviembre de 2026. Bear Free ($0) sigue limitado a un solo dispositivo Apple, sin sincronización, sin cifrado de notas y sin Bear Web. Las nuevas suscripciones de Bear Pro cuestan $3.99/mes o $39.99/año (incluyen sincronización iCloud, Bear Web, temas, exportaciones completas y cifrado por nota), mientras que suscriptores anteriores al 24 de noviembre de 2026 pueden conservar su tarifa histórica de $2.99/mes o $29.99/año sin Bear Web.',
+					'La aplicación nativa en Rust de Noura es gratuita, de código abierto MIT e ilimitada sin conexión ni cuenta. La sincronización alojada con cifrado de extremo a extremo parte de Free ($0, 100 MB, 1 espacio, hasta 4 miembros), Standard ($4/mes facturado anual o $5 mensual, 1 GB, hasta 20 miembros) y Plus ($8/mes anual o $10 mensual, 10 GB, 10 espacios, hasta 20 miembros), junto con autoalojamiento MIT gratuito.',
+					'En plataformas, Bear ofrece apps nativas cuidadas en macOS, iOS y iPadOS más Bear Web en navegador, sin apps nativas para Windows, Linux ni Android. Noura ofrece hoy apps nativas en Rust para macOS, Windows y Linux, mientras que iOS y Android siguen en la hoja de ruta.',
+				],
+			},
+			{
+				id: 'comparison-table',
+				heading: 'Comparativa lado a lado: Noura vs. Bear',
+				paragraphs: [
+					'Ambas aplicaciones priorizan velocidad nativa y escritura limpia en Markdown. Divergen en el almacenamiento de archivos, la licencia abierta, los límites del cifrado, las plataformas y los módulos integrados.',
+				],
+				table: {
+					headers: ['Criterio', 'Noura', 'Bear'],
+					rows: [
+						[
+							'Licencia y código',
+							'Código abierto MIT (app de escritorio y servidor de sincronización)',
+							'Código cerrado (Shiny Frog)',
+						],
+						[
+							'Formato de almacenamiento',
+							'Archivos Markdown (.md) en una carpeta; caché SQLite externa desechable',
+							'Base SQLite local sincronizada por Apple CloudKit (exportable a Markdown/TextBundle)',
+						],
+						[
+							'Editores externos y Git',
+							'Edición directa en vivo en .md y diffs limpios en Git; archivos sin cambios idénticos byte por byte',
+							'Sin edición en vivo de carpetas .md; flujos externos vía BearCLI, MCP o exportación',
+						],
+						[
+							'Cifrado y sincronización',
+							'Sincronización E2EE de conocimiento cero por defecto o servidor MIT autoalojado (SQLite/PostgreSQL)',
+							'Sincronización CloudKit + bloqueo opcional por nota; títulos y etiquetas fuera de ADP; Bear Web desactiva ADP',
+						],
+						[
+							'Precios en 2026',
+							'Escritorio gratuito ilimitado; E2EE alojado $0 Free (100 MB), $4/mes anual Standard, $8/mes anual Plus; $0 autoalojado',
+							'Free $0 (1 equipo Apple, sin sincronización); Bear Pro $3.99/mes o $39.99/año con Bear Web (tarifa antigua $2.99/mes o $29.99/año sin Bear Web)',
+						],
+						[
+							'Tareas, Proyectos y Calendario',
+							'Plugins Wasm integrados: Tareas (Hoy, Próximos 7 días, Todas, Mis listas), Proyectos (Tablero, Lista, Archivos), Calendario',
+							'Listas Markdown dentro de notas y Workspaces por etiqueta; sin vistas de Tareas, Proyectos ni Calendario',
+						],
+						[
+							'Voz y transcripción',
+							'Dictado y Transcripción de reuniones sin conexión directo a Markdown',
+							'Sin función integrada',
+						],
+						[
+							'Extensibilidad',
+							'Plugins WebAssembly aislados (SDK en Rust o TypeScript) bajo un mismo límite de permisos',
+							'Sin sistema de plugins (solo CLI, x-callback-url, Atajos y MCP)',
+						],
+						[
+							'IA, CLI y MCP',
+							'Chat de IA integrado, noura mcp local y Orbs (memoria Markdown, horarios/eventos, Grants, Regla de dos; BYOK, ChatGPT Plus/Pro, Ollama)',
+							'BearCLI, conector de Claude y servidor MCP oficial (Bear 2.8); sin chat IA ni agentes autónomos integrados',
+						],
+						[
+							'Diagramas y bocetos',
+							'Enfocado en flujos de trabajo Markdown; sin dibujo con Apple Pencil ni renderizador Mermaid por ahora',
+							'Diagramas Mermaid (Bear 2.9), bocetos con Apple Pencil, secciones plegables y temas personalizados',
+						],
+						[
+							'Plataformas',
+							'Apps nativas en Rust para macOS, Windows y Linux (iOS y Android en la hoja de ruta)',
+							'macOS, iOS y iPadOS nativos + Bear Web (solo navegador vía iCloud); sin apps nativas para Windows, Linux ni Android',
+						],
+					],
+				},
+			},
+			{
+				id: 'when-to-choose-each',
+				heading: 'Qué espacio encaja con tu forma de escribir',
+				paragraphs: [
+					'Quédate con Bear si escribes sobre todo en Mac, iPhone y iPad, te gustan los Workspaces por etiquetas anidadas, los diagramas Mermaid y los bocetos con Apple Pencil, y necesitas apps maduras de iOS y iPadOS hoy mismo.',
+					'Elige Noura si quieres archivos Markdown vivos en una carpeta para Git y editores externos, apps nativas de escritorio bajo licencia MIT en macOS, Windows y Linux, sincronización E2EE completa de conocimiento cero (alojada desde $0 o autoalojada sin dejar títulos ni etiquetas sin cifrar), Tareas, Proyectos, Calendario y transcripción sin conexión integrados, plugins WebAssembly aislados y agentes Orbs.',
+					'Para probar Noura con tu archivo de Bear, exporta una etiqueta o toda tu biblioteca desde Bear como Markdown (o TextBundle) a una carpeta en disco, ábrela directamente en Noura y activa los módulos que quieras en Configuración > Plugins.',
+				],
+			},
+		],
+		takeaways: [
+			'Bear 2.8–2.9 y Bear Web añadieron BearCLI, servidor MCP, Workspaces por etiqueta, diagramas Mermaid y acceso web, pero Bear sigue siendo código cerrado sobre SQLite + CloudKit sin apps nativas para Windows, Linux ni Android.',
+			'Incluso con Protección de datos avanzada de Apple, Bear deja títulos y etiquetas fuera del cifrado ADP estricto para indexar y Bear Web no soporta ADP; Noura cifra todos los bytes en el cliente por defecto con app y servidor bajo licencia MIT.',
+			'Noura combina una carpeta Markdown viva con plugins WebAssembly opcionales para Tareas, Proyectos, Calendario, transcripción sin conexión y agentes programados Orbs protegidos por Grants y la Regla de dos.',
+		],
+		relatedLinks: [
+			{
+				label: 'Noura vs. Apple Notes',
+				href: '/es/blog/noura-vs-apple-notes/',
+			},
+			{
+				label: 'Noura vs. Craft',
+				href: '/es/blog/noura-vs-craft/',
+			},
+			{
+				label: 'Noura vs. Obsidian',
+				href: '/es/blog/noura-vs-obsidian/',
+			},
+			{
+				label: 'Mejores alternativas a Obsidian',
+				href: '/es/blog/best-obsidian-alternatives/',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Bear guarda archivos Markdown planos en una carpeta como Noura?',
+				answer:
+					'No. Bear almacena las notas en una base de datos SQLite local y las sincroniza con Apple CloudKit. Puedes exportar a Markdown o TextBundle, o interactuar mediante BearCLI y el servidor MCP de Bear, mientras que Noura guarda cada nota, tarea, proyecto, calendario y transcripción como un archivo .md vivo en una carpeta tuya.',
+			},
+			{
+				question:
+					'¿Cómo funciona Bear Web en Windows y Linux frente a Noura?',
+				answer:
+					'Bear Web (lanzado el 24 de noviembre de 2026) corre en el navegador para suscriptores de Bear Pro ($3.99/mes o $39.99/año), requiere un dispositivo Apple principal sincronizado con iCloud y no funciona cuando la Protección de datos avanzada de Apple está activa. Noura ofrece apps nativas en Rust para Windows, Linux y macOS que trabajan sin conexión con sincronización E2EE completa.',
+			},
+			{
+				question:
+					'¿Cómo se comparan el servidor MCP y BearCLI de Bear 2.8 con los Orbs de Noura?',
+				answer:
+					'BearCLI, el conector de Claude y el servidor MCP de Bear 2.8 permiten a asistentes externos leer y editar notas de Bear bajo demanda. Noura también ofrece noura mcp local y edición directa de archivos planos, además de chat de IA integrado y Orbs que corren por horarios o eventos con memoria Markdown persistente, Grants firmados y controles salientes de la Regla de dos.',
+			},
+			{
+				question: '¿Cómo se comparan los precios de Bear Pro en 2026 con Noura?',
+				answer:
+					'Bear Free ($0) cubre un solo equipo Apple sin sincronización ni Bear Web; Bear Pro cuesta $3.99/mes o $39.99/año desde el 24 de noviembre de 2026 (suscriptores antiguos mantienen $2.99/mes o $29.99/año sin Bear Web). La app de escritorio de Noura es gratuita y MIT sin conexión, la sincronización E2EE alojada empieza en Free ($0 por 100 MB, hasta 4 miembros) y Standard ($4/mes anual por 1 GB, hasta 20 miembros), y autoalojar el servidor MIT cuesta $0.',
+			},
+			{
+				question: '¿Puedo mover mis notas de Bear a Noura?',
+				answer:
+					'Sí. Exporta tus notas desde Bear en formato Markdown (o TextBundle) a una carpeta en tu equipo y ábrela directamente en Noura en macOS, Windows o Linux. Encabezados, enlaces, listas y formato Markdown abren al instante sin ningún paso de importación.',
+			},
+		],
+	},
 };

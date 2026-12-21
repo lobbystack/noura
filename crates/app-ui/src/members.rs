@@ -5,11 +5,30 @@
 //! screen holds and hands each choice to it.
 
 use app_core::App;
+use app_core::i18n::Lang;
 use app_core::members::{FolderEntry, Id, Level, MembersAction, MembersScreen, Role, role_name};
 use egui::{RichText, Sense, Stroke, TextEdit, Ui, UiBuilder, accesskit, vec2};
 
 use crate::common::{Btn, NodeBounds, Size, Variant, description, dialog_title, field_label};
 use crate::theme::{HAIRLINE, Palette, SPACE_8};
+
+fn role_label(role: Role, lang: Lang) -> &'static str {
+    match lang {
+        Lang::En => role_name(role),
+        Lang::Fr => match role {
+            Role::Owner => "Propriétaire",
+            Role::Admin => "Administrateur",
+            Role::Editor => "Éditeur",
+            Role::Viewer => "Lecteur",
+        },
+        Lang::Es => match role {
+            Role::Owner => "Propietario",
+            Role::Admin => "Administrador",
+            Role::Editor => "Editor",
+            Role::Viewer => "Lector",
+        },
+    }
+}
 
 fn hairline(ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
@@ -65,23 +84,33 @@ fn alert(ui: &mut Ui, text: &str) {
 }
 
 /// The button that gives a member `role`.
-fn make_text(role: Role) -> String {
-    match role {
-        Role::Admin => "Make admin".into(),
-        other => format!("Make {}", role_name(other).to_lowercase()),
+fn make_text(role: Role, lang: Lang) -> String {
+    let lower = role_label(role, lang).to_lowercase();
+    match (role, lang) {
+        (Role::Admin, Lang::En) => "Make admin".into(),
+        (Role::Admin, Lang::Fr) => "Nommer administrateur".into(),
+        (Role::Admin, Lang::Es) => "Hacer administrador".into(),
+        (_, Lang::En) => format!("Make {lower}"),
+        (_, Lang::Fr) => format!("Nommer {lower}"),
+        (_, Lang::Es) => format!("Hacer {lower}"),
     }
 }
 
-fn invite_text(role: Role) -> &'static str {
+fn invite_text(role: Role, lang: Lang) -> &'static str {
     match role {
-        Role::Admin => "Invite admin",
-        Role::Editor => "Invite editor",
-        _ => "Invite viewer",
+        Role::Admin => lang.pick(
+            "Invite admin",
+            "Inviter un administrateur",
+            "Invitar administrador",
+        ),
+        Role::Editor => lang.pick("Invite editor", "Inviter un éditeur", "Invitar editor"),
+        _ => lang.pick("Invite viewer", "Inviter un lecteur", "Invitar lector"),
     }
 }
 
 /// Draws the Members section.
 pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut MembersView) {
+    let lang = app.lang();
     let screen = app.members();
     if !view.refreshed {
         view.refreshed = true;
@@ -92,7 +121,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut MembersView) {
         app.members_action(MembersAction::Copied);
     }
     let mut actions = Vec::new();
-    draw(ui, &screen, view, &mut actions);
+    draw(ui, &screen, view, &mut actions, lang);
     for action in actions {
         app.members_action(action);
     }
@@ -103,6 +132,7 @@ fn draw(
     screen: &MembersScreen,
     view: &mut MembersView,
     actions: &mut Vec<MembersAction>,
+    lang: Lang,
 ) {
     ui.spacing_mut().item_spacing.y = SPACE_8;
     if let Some(why) = &screen.unavailable {
@@ -118,47 +148,93 @@ fn draw(
     if screen.busy {
         ui.horizontal(|ui| {
             ui.spinner();
-            description(ui, "Working…");
+            description(ui, lang.pick("Working…", "Traitement…", "Procesando…"));
         });
     }
     let idle = !screen.busy;
     if let Some(you) = screen.you {
-        ui.label(format!("Your role: {}", role_name(you).to_lowercase()));
+        let role = role_label(you, lang).to_lowercase();
+        let line = match lang {
+            Lang::En => format!("Your role: {role}"),
+            Lang::Fr => format!("Votre rôle : {role}"),
+            Lang::Es => format!("Tu rol: {role}"),
+        };
+        ui.label(line);
     }
     if let Some(confirm) = view.confirm.clone() {
         let confirm_open_id = egui::Id::unique("members-confirm-open");
         let was_open = ui.data(|data| data.get_temp::<bool>(confirm_open_id).unwrap_or(false));
         let (title, question, button, variant, action) = match &confirm {
             Confirm::Remove(account, who) => (
-                "Remove member?",
-                format!(
-                    "Remove {who}? They stop syncing and Noura changes the key. They keep files they already have."
-                ),
-                "Remove",
+                lang.pick("Remove member?", "Retirer le membre ?", "¿Quitar miembro?"),
+                match lang {
+                    Lang::En => format!(
+                        "Remove {who}? They stop syncing and Noura changes the key. They keep files they already have."
+                    ),
+                    Lang::Fr => format!(
+                        "Retirer {who} ? La synchronisation s'arrêtera et Noura renouvellera la clé. Les fichiers déjà présents restent sur son appareil."
+                    ),
+                    Lang::Es => format!(
+                        "¿Quitar a {who}? Dejará de sincronizarse y Noura cambiará la clave. Conservará los archivos que ya tiene."
+                    ),
+                },
+                lang.pick("Remove", "Retirer", "Quitar"),
                 Variant::Destructive,
                 MembersAction::Remove(*account),
             ),
             Confirm::Transfer(account, who) => (
-                "Transfer ownership?",
-                format!("Make {who} the owner? You become an admin."),
-                "Make owner",
+                lang.pick(
+                    "Transfer ownership?",
+                    "Transférer la propriété ?",
+                    "¿Transferir propiedad?",
+                ),
+                match lang {
+                    Lang::En => format!("Make {who} the owner? You become an admin."),
+                    Lang::Fr => {
+                        format!("Nommer {who} propriétaire ? Vous deviendrez administrateur.")
+                    }
+                    Lang::Es => {
+                        format!("¿Hacer propietario a {who}? Pasarás a ser administrador.")
+                    }
+                },
+                lang.pick("Make owner", "Nommer propriétaire", "Hacer propietario"),
                 Variant::Default,
                 MembersAction::TransferOwner(*account),
             ),
             Confirm::Leave => (
-                "Leave workspace?",
-                "Your devices stop syncing this workspace. Its files stay on this computer."
-                    .to_owned(),
-                "Leave",
+                lang.pick(
+                    "Leave workspace?",
+                    "Quitter l'espace de travail ?",
+                    "¿Salir del espacio de trabajo?",
+                ),
+                lang.pick(
+                    "Your devices stop syncing this workspace. Its files stay on this computer.",
+                    "Vos appareils arrêtent de synchroniser cet espace. Ses fichiers restent sur cet ordinateur.",
+                    "Tus dispositivos dejarán de sincronizar este espacio. Sus archivos se quedan en este equipo.",
+                )
+                .to_owned(),
+                lang.pick("Leave", "Quitter", "Salir"),
                 Variant::Destructive,
                 MembersAction::Leave,
             ),
             Confirm::TakeOff(domain, account, who) => (
-                "Remove folder access?",
-                format!(
-                    "Remove {who} from this folder? Noura changes its key, so they can\u{2019}t read new changes. They keep copies they have."
+                lang.pick(
+                    "Remove folder access?",
+                    "Retirer l'accès au dossier ?",
+                    "¿Quitar acceso a la carpeta?",
                 ),
-                "Remove access",
+                match lang {
+                    Lang::En => format!(
+                        "Remove {who} from this folder? Noura changes its key, so they can\u{2019}t read new changes. They keep copies they have."
+                    ),
+                    Lang::Fr => format!(
+                        "Retirer {who} de ce dossier ? Noura renouvelle sa clé pour bloquer l'accès aux nouvelles modifications. Les copies existantes restent."
+                    ),
+                    Lang::Es => format!(
+                        "¿Quitar a {who} de esta carpeta? Noura cambia su clave para que no pueda leer cambios nuevos. Conserva las copias que ya tiene."
+                    ),
+                },
+                lang.pick("Remove access", "Retirer l'accès", "Quitar acceso"),
                 Variant::Destructive,
                 MembersAction::TakeOff {
                     domain: *domain,
@@ -166,11 +242,23 @@ fn draw(
                 },
             ),
             Confirm::HandOff(domain, account, who) => (
-                "Transfer folder?",
-                format!(
-                    "Transfer this folder to {who}? They manage it and you lose access. You keep copies you have."
+                lang.pick(
+                    "Transfer folder?",
+                    "Transférer le dossier ?",
+                    "¿Transferir carpeta?",
                 ),
-                "Transfer",
+                match lang {
+                    Lang::En => format!(
+                        "Transfer this folder to {who}? They manage it and you lose access. You keep copies you have."
+                    ),
+                    Lang::Fr => format!(
+                        "Transférer ce dossier à {who} ? Cette personne le gérera et vous perdrez l'accès. Vous gardez vos copies."
+                    ),
+                    Lang::Es => format!(
+                        "¿Transferir esta carpeta a {who}? La administrará y perderás el acceso. Conservas las copias que ya tienes."
+                    ),
+                },
+                lang.pick("Transfer", "Transférer", "Transferir"),
                 Variant::Destructive,
                 MembersAction::HandOff {
                     domain: *domain,
@@ -178,11 +266,27 @@ fn draw(
                 },
             ),
             Confirm::DeleteFolder(domain, folder) => (
-                "Delete restriction?",
-                format!(
-                    "Delete the restriction on {folder}? Devices hold its files until you confirm where they go."
+                lang.pick(
+                    "Delete restriction?",
+                    "Supprimer la restriction ?",
+                    "¿Eliminar restricción?",
                 ),
-                "Delete restriction",
+                match lang {
+                    Lang::En => format!(
+                        "Delete the restriction on {folder}? Devices hold its files until you confirm where they go."
+                    ),
+                    Lang::Fr => format!(
+                        "Supprimer la restriction sur {folder} ? Les appareils gardent ses fichiers en attente jusqu'à confirmation."
+                    ),
+                    Lang::Es => format!(
+                        "¿Eliminar la restricción en {folder}? Los dispositivos retienen sus archivos hasta que confirmes adónde van."
+                    ),
+                },
+                lang.pick(
+                    "Delete restriction",
+                    "Supprimer la restriction",
+                    "Eliminar restricción",
+                ),
                 Variant::Destructive,
                 MembersAction::DeleteFolder(*domain),
             ),
@@ -191,13 +295,13 @@ fn draw(
             ui.ctx(),
             |ui| {
                 ui.set_width(380.0);
-                group(ui, "Confirm", |ui| {
+                group(ui, lang.pick("Confirm", "Confirmer", "Confirmar"), |ui| {
                     dialog_title(ui, title);
                     description(ui, &question);
                     let pressed = crate::common::dialog_footer(
                         ui,
                         vec![
-                            crate::common::Btn::new("Cancel"),
+                            crate::common::Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
                             crate::common::Btn::new(button)
                                 .variant(variant)
                                 .enabled(idle),
@@ -229,9 +333,11 @@ fn draw(
     } else {
         ui.data_mut(|data| data.remove::<bool>(egui::Id::unique("members-confirm-open")));
     }
-    approvals(ui, screen, actions, idle);
+    approvals(ui, screen, actions, idle, lang);
     ui.add_space(SPACE_8);
-    ui.label(RichText::new("Members").strong());
+    ui.label(RichText::new(lang.pick("Members", "Membres", "Miembros")).strong());
+    let make_owner_label = lang.pick("Make owner", "Nommer propriétaire", "Hacer propietario");
+    let remove_label = lang.pick("Remove", "Retirer", "Quitar");
     for (index, member) in screen.members.iter().enumerate() {
         if index > 0 {
             hairline(ui);
@@ -248,7 +354,7 @@ fn draw(
                 let mut buttons = Vec::new();
                 for role in &member.roles {
                     buttons.push((
-                        make_text(*role),
+                        make_text(*role, lang),
                         Variant::Outline,
                         MembersAction::SetRole {
                             account: member.account,
@@ -263,12 +369,12 @@ fn draw(
                     })
                     .sum::<f32>()
                     + if member.transferable {
-                        Btn::new("Make owner").size(Size::Sm).measure(ui) + SPACE_8
+                        Btn::new(make_owner_label).size(Size::Sm).measure(ui) + SPACE_8
                     } else {
                         0.0
                     }
                     + if member.removable {
-                        Btn::new("Remove")
+                        Btn::new(remove_label)
                             .variant(Variant::Destructive)
                             .size(Size::Sm)
                             .measure(ui)
@@ -283,10 +389,10 @@ fn draw(
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
-                    if member.removable && btn(ui, "Remove", Variant::Destructive, idle) {
+                    if member.removable && btn(ui, remove_label, Variant::Destructive, idle) {
                         view.confirm = Some(Confirm::Remove(member.account, who.clone()));
                     }
-                    if member.transferable && btn(ui, "Make owner", Variant::Outline, idle) {
+                    if member.transferable && btn(ui, make_owner_label, Variant::Outline, idle) {
                         view.confirm = Some(Confirm::Transfer(member.account, who));
                     }
                     for (text, variant, action) in buttons.into_iter().rev() {
@@ -300,25 +406,30 @@ fn draw(
     }
     if !screen.invite_roles.is_empty() {
         ui.add_space(SPACE_8);
-        ui.label(RichText::new("Invitations").strong());
+        ui.label(RichText::new(lang.pick("Invitations", "Invitations", "Invitaciones")).strong());
         description(
             ui,
-            "Links expire in 7 days. Send them over a channel you trust.",
+            lang.pick(
+                "Links expire in 7 days. Send them over a channel you trust.",
+                "Les liens expirent dans 7 jours. Envoyez-les par un canal sûr.",
+                "Los enlaces caducan en 7 días. Envíalos por un canal seguro.",
+            ),
         );
+        let your_name_label = lang.pick("Your name", "Votre nom", "Tu nombre");
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_8;
-            ui.label("Your name");
+            ui.label(your_name_label);
             ui.add(
                 TextEdit::singleline(&mut view.your_name)
                     .desired_width(200.0)
-                    .hint_text("Your name"),
+                    .hint_text(your_name_label),
             )
-            .accessible_name("Your name");
+            .accessible_name(your_name_label);
         });
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_8;
             for role in &screen.invite_roles {
-                if btn(ui, invite_text(*role), Variant::Outline, idle) {
+                if btn(ui, invite_text(*role, lang), Variant::Outline, idle) {
                     actions.push(MembersAction::Invite {
                         role: *role,
                         your_name: view.your_name.clone(),
@@ -327,8 +438,17 @@ fn draw(
             }
         });
         if screen.invitations.is_empty() {
-            description(ui, "No open invitations.");
+            description(
+                ui,
+                lang.pick(
+                    "No open invitations.",
+                    "Aucune invitation en attente.",
+                    "No hay invitaciones pendientes.",
+                ),
+            );
         } else {
+            let revoke_label = lang.pick("Revoke", "Révoquer", "Revocar");
+            let copy_link_label = lang.pick("Copy link", "Copier le lien", "Copiar enlace");
             for (index, invitation) in screen.invitations.iter().enumerate() {
                 if index > 0 {
                     hairline(ui);
@@ -336,13 +456,13 @@ fn draw(
                 group(ui, &invitation.label, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_8;
-                        let action_width = Btn::new("Revoke")
+                        let action_width = Btn::new(revoke_label)
                             .variant(Variant::Destructive)
                             .size(Size::Sm)
                             .measure(ui)
                             + SPACE_8
                             + if invitation.sent_here {
-                                Btn::new("Copy link").size(Size::Sm).measure(ui) + SPACE_8
+                                Btn::new(copy_link_label).size(Size::Sm).measure(ui) + SPACE_8
                             } else {
                                 0.0
                             };
@@ -353,17 +473,25 @@ fn draw(
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = SPACE_8;
-                            if btn(ui, "Revoke", Variant::Destructive, idle) {
+                            if btn(ui, revoke_label, Variant::Destructive, idle) {
                                 actions.push(MembersAction::Revoke(invitation.invitation));
                             }
-                            if invitation.sent_here && btn(ui, "Copy link", Variant::Outline, idle)
+                            if invitation.sent_here
+                                && btn(ui, copy_link_label, Variant::Outline, idle)
                             {
                                 actions.push(MembersAction::CopyLink(invitation.invitation));
                             }
                         });
                     });
                     if !invitation.sent_here {
-                        description(ui, "Only the computer that sent it can approve.");
+                        description(
+                            ui,
+                            lang.pick(
+                                "Only the computer that sent it can approve.",
+                                "Seul l'ordinateur qui l'a envoyée peut approuver.",
+                                "Solo el equipo que la envió puede aprobarla.",
+                            ),
+                        );
                     }
                     if let Some(warning) = &invitation.returning {
                         alert(ui, warning);
@@ -372,29 +500,52 @@ fn draw(
             }
         }
     }
-    restricted(ui, screen, view, actions, idle);
+    restricted(ui, screen, view, actions, idle, lang);
+    let leave_label = lang.pick("Leave workspace", "Quitter l'espace", "Salir del espacio");
     if screen.may_leave {
         ui.add_space(SPACE_8);
-        if btn(ui, "Leave workspace", Variant::Destructive, idle) {
+        if btn(ui, leave_label, Variant::Destructive, idle) {
             view.confirm = Some(Confirm::Leave);
         }
     } else if screen.you == Some(Role::Owner) {
         ui.add_space(SPACE_8);
-        field_label(ui, "Leave workspace");
-        description(ui, "Make another member the owner first.");
+        field_label(ui, leave_label);
+        description(
+            ui,
+            lang.pick(
+                "Make another member the owner first.",
+                "Nommez d'abord un autre membre propriétaire.",
+                "Primero haz propietario a otro miembro.",
+            ),
+        );
     }
 }
 
 /// The invited devices that wait for this computer, and the approval in
 /// progress with the code both people compare (§10).
-fn approvals(ui: &mut Ui, screen: &MembersScreen, actions: &mut Vec<MembersAction>, idle: bool) {
+fn approvals(
+    ui: &mut Ui,
+    screen: &MembersScreen,
+    actions: &mut Vec<MembersAction>,
+    idle: bool,
+    lang: Lang,
+) {
     if screen.requests.is_empty() && screen.approval.is_none() {
         return;
     }
     ui.add_space(SPACE_8);
-    ui.label(RichText::new("New members").strong());
+    ui.label(
+        RichText::new(lang.pick("New members", "Nouveaux membres", "Nuevos miembros")).strong(),
+    );
     let Some(approval) = &screen.approval else {
-        description(ui, "Check with the person you invited before you approve.");
+        description(
+            ui,
+            lang.pick(
+                "Check with the person you invited before you approve.",
+                "Vérifiez auprès de la personne invitée avant d'approuver.",
+                "Confirma con la persona que invitaste antes de aprobar.",
+            ),
+        );
         for (index, request) in screen.requests.iter().enumerate() {
             if index > 0 {
                 hairline(ui);
@@ -402,7 +553,9 @@ fn approvals(ui: &mut Ui, screen: &MembersScreen, actions: &mut Vec<MembersActio
             group(ui, &request.label, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
-                    let approve = Btn::new("Approve").variant(Variant::Default).size(Size::Sm);
+                    let approve = Btn::new(lang.pick("Approve", "Approuver", "Aprobar"))
+                        .variant(Variant::Default)
+                        .size(Size::Sm);
                     let text_width =
                         (ui.available_width() - approve.measure(ui) - SPACE_8).max(0.0);
                     ui.vertical(|ui| {
@@ -422,29 +575,59 @@ fn approvals(ui: &mut Ui, screen: &MembersScreen, actions: &mut Vec<MembersActio
         }
         return;
     };
-    group(ui, "Approving a new member", |ui| {
-        if let Some(warning) = &approval.returning {
-            alert(ui, warning);
-        }
-        match &approval.code {
-            None => {
-                ui.label("Waiting for their code\u{2026}");
+    group(
+        ui,
+        lang.pick(
+            "Approving a new member",
+            "Approbation d'un nouveau membre",
+            "Aprobando a un nuevo miembro",
+        ),
+        |ui| {
+            if let Some(warning) = &approval.returning {
+                alert(ui, warning);
             }
-            Some(code) => {
-                ui.label("Compare this code with theirs over a channel you trust:");
-                ui.add(
-                    egui::Label::new(RichText::new(code).size(24.0).monospace().strong())
-                        .selectable(true),
-                );
-                if btn(ui, "Codes match", Variant::Default, idle) {
-                    actions.push(MembersAction::ConfirmApproval);
+            match &approval.code {
+                None => {
+                    ui.label(lang.pick(
+                        "Waiting for their code\u{2026}",
+                        "En attente de son code\u{2026}",
+                        "Esperando su código\u{2026}",
+                    ));
+                }
+                Some(code) => {
+                    ui.label(lang.pick(
+                        "Compare this code with theirs over a channel you trust:",
+                        "Comparez ce code avec le sien par un canal sûr :",
+                        "Compara este código con el suyo por un canal seguro:",
+                    ));
+                    ui.add(
+                        egui::Label::new(RichText::new(code).size(24.0).monospace().strong())
+                            .selectable(true),
+                    );
+                    if btn(
+                        ui,
+                        lang.pick(
+                            "Codes match",
+                            "Les codes correspondent",
+                            "Los códigos coinciden",
+                        ),
+                        Variant::Default,
+                        idle,
+                    ) {
+                        actions.push(MembersAction::ConfirmApproval);
+                    }
                 }
             }
-        }
-        if btn(ui, "Cancel", Variant::Ghost, idle) {
-            actions.push(MembersAction::CancelApproval);
-        }
-    });
+            if btn(
+                ui,
+                lang.pick("Cancel", "Annuler", "Cancelar"),
+                Variant::Ghost,
+                idle,
+            ) {
+                actions.push(MembersAction::CancelApproval);
+            }
+        },
+    );
 }
 
 fn restricted(
@@ -453,6 +636,7 @@ fn restricted(
     view: &mut MembersView,
     actions: &mut Vec<MembersAction>,
     idle: bool,
+    lang: Lang,
 ) {
     if !screen.may_restrict
         && screen.folders.is_empty()
@@ -463,10 +647,22 @@ fn restricted(
         return;
     }
     ui.add_space(SPACE_8);
-    ui.label(RichText::new("Restricted folders").strong());
+    ui.label(
+        RichText::new(lang.pick(
+            "Restricted folders",
+            "Dossiers restreints",
+            "Carpetas restringidas",
+        ))
+        .strong(),
+    );
     if let Some(warning) = &screen.moved_in {
         alert(ui, warning);
-        if btn(ui, "Dismiss", Variant::Outline, true) {
+        if btn(
+            ui,
+            lang.pick("Dismiss", "Ignorer", "Descartar"),
+            Variant::Outline,
+            true,
+        ) {
             actions.push(MembersAction::DismissMovedIn);
         }
     }
@@ -474,7 +670,7 @@ fn restricted(
         group(ui, &entry.label, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
-                let button = Btn::new("Move").size(Size::Sm);
+                let button = Btn::new(lang.pick("Move", "Déplacer", "Mover")).size(Size::Sm);
                 let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
                 ui.vertical(|ui| {
                     ui.set_width(text_width);
@@ -492,7 +688,9 @@ fn restricted(
         group(ui, &entry.label, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
-                let button = Btn::new("Confirm").variant(Variant::Default).size(Size::Sm);
+                let button = Btn::new(lang.pick("Confirm", "Confirmer", "Confirmar"))
+                    .variant(Variant::Default)
+                    .size(Size::Sm);
                 let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
                 ui.vertical(|ui| {
                     ui.set_width(text_width);
@@ -510,20 +708,34 @@ fn restricted(
         if index > 0 {
             hairline(ui);
         }
-        folder_row(ui, folder, view, actions, idle);
+        folder_row(ui, folder, view, actions, idle, lang);
     }
     if screen.may_restrict {
+        let folder_label = lang.pick(
+            "Folder to restrict",
+            "Dossier à restreindre",
+            "Carpeta por restringir",
+        );
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_8;
-            ui.label("Folder to restrict");
+            ui.label(folder_label);
             ui.add(
                 TextEdit::singleline(&mut view.new_folder)
                     .desired_width(200.0)
-                    .hint_text("Path in the workspace"),
+                    .hint_text(lang.pick(
+                        "Path in the workspace",
+                        "Chemin dans l'espace",
+                        "Ruta en el espacio",
+                    )),
             )
-            .accessible_name("Folder to restrict");
+            .accessible_name(folder_label);
             let filled = !view.new_folder.trim().is_empty();
-            if btn(ui, "Restrict", Variant::Outline, idle && filled) {
+            if btn(
+                ui,
+                lang.pick("Restrict", "Restreindre", "Restringir"),
+                Variant::Outline,
+                idle && filled,
+            ) {
                 actions.push(MembersAction::Restrict(std::mem::take(
                     &mut view.new_folder,
                 )));
@@ -538,7 +750,17 @@ fn folder_row(
     view: &mut MembersView,
     actions: &mut Vec<MembersAction>,
     idle: bool,
+    lang: Lang,
 ) {
+    let remove_access_label = lang.pick("Remove access", "Retirer l'accès", "Quitar acceso");
+    let transfer_label = lang.pick("Transfer", "Transférer", "Transferir");
+    let can_view_label = lang.pick("Can view", "Lecture", "Puede ver");
+    let can_edit_label = lang.pick("Can edit", "Modification", "Puede editar");
+    let delete_restriction_label = lang.pick(
+        "Delete restriction",
+        "Supprimer la restriction",
+        "Eliminar restricción",
+    );
     group(ui, &folder.label, |ui| {
         ui.label(&folder.label);
         for grant in &folder.grants {
@@ -546,7 +768,7 @@ fn folder_row(
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 let action_width = if grant.removable {
-                    Btn::new("Remove access")
+                    Btn::new(remove_access_label)
                         .variant(Variant::Destructive)
                         .size(Size::Sm)
                         .measure(ui)
@@ -554,7 +776,7 @@ fn folder_row(
                 } else {
                     0.0
                 } + if grant.may_hand_off {
-                    Btn::new("Transfer").size(Size::Sm).measure(ui) + SPACE_8
+                    Btn::new(transfer_label).size(Size::Sm).measure(ui) + SPACE_8
                 } else {
                     0.0
                 };
@@ -565,11 +787,11 @@ fn folder_row(
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
-                    if grant.may_hand_off && btn(ui, "Transfer", Variant::Outline, idle) {
+                    if grant.may_hand_off && btn(ui, transfer_label, Variant::Outline, idle) {
                         view.confirm =
                             Some(Confirm::HandOff(folder.domain, grant.account, who.clone()));
                     }
-                    if grant.removable && btn(ui, "Remove access", Variant::Destructive, idle) {
+                    if grant.removable && btn(ui, remove_access_label, Variant::Destructive, idle) {
                         view.confirm = Some(Confirm::TakeOff(folder.domain, grant.account, who));
                     }
                 });
@@ -578,8 +800,8 @@ fn folder_row(
         for candidate in &folder.candidates {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
-                let action_width = Btn::new("Can view").size(Size::Sm).measure(ui)
-                    + Btn::new("Can edit").size(Size::Sm).measure(ui)
+                let action_width = Btn::new(can_view_label).size(Size::Sm).measure(ui)
+                    + Btn::new(can_edit_label).size(Size::Sm).measure(ui)
                     + SPACE_8 * 2.0;
                 let text_width = (ui.available_width() - action_width).max(0.0);
                 ui.vertical(|ui| {
@@ -588,7 +810,10 @@ fn folder_row(
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
-                    for (text, level) in [("Can edit", Level::Write), ("Can view", Level::Read)] {
+                    for (text, level) in [
+                        (can_edit_label, Level::Write),
+                        (can_view_label, Level::Read),
+                    ] {
                         if btn(ui, text, Variant::Outline, idle) {
                             actions.push(MembersAction::Grant {
                                 domain: folder.domain,
@@ -603,7 +828,7 @@ fn folder_row(
                 alert(ui, warning);
             }
         }
-        if folder.deletable && btn(ui, "Delete restriction", Variant::Destructive, idle) {
+        if folder.deletable && btn(ui, delete_restriction_label, Variant::Destructive, idle) {
             view.confirm = Some(Confirm::DeleteFolder(folder.domain, folder.label.clone()));
         }
     });

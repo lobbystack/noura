@@ -21,6 +21,14 @@ pub(crate) const FILES: &[(&str, &str)] = &[
         include_str!("../../docs/plugins/README.md"),
     ),
     (
+        "plugins/js/defaults.js",
+        include_str!("../../docs/plugins/js/defaults.js"),
+    ),
+    (
+        "plugins/js/wit/plugin.wit",
+        include_str!("../../../plugin-sdk/wit/plugin.wit"),
+    ),
+    (
         "plugins/rust-sdk/Cargo.toml",
         include_str!("../../docs/plugins/rust-sdk/Cargo.toml"),
     ),
@@ -43,6 +51,18 @@ pub(crate) const FILES: &[(&str, &str)] = &[
     (
         "examples/plugin-example.ts",
         include_str!("../../docs/examples/plugin-example.ts"),
+    ),
+    (
+        "examples/plugin-js/plugin.toml",
+        include_str!("../../docs/examples/plugin-js/plugin.toml"),
+    ),
+    (
+        "examples/plugin-js/src/plugin.js",
+        include_str!("../../docs/examples/plugin-js/src/plugin.js"),
+    ),
+    (
+        "examples/plugin-js/src/entry.js",
+        include_str!("../../docs/examples/plugin-js/src/entry.js"),
     ),
     (
         "examples/plugin-rust/Cargo.toml",
@@ -187,5 +207,27 @@ mod tests {
         );
         assert_eq!(resolve_read("noura-docs://../secret", Some(&dir)), None);
         assert_eq!(read_bundled("plugins/../orbs.md"), None);
+    }
+
+    #[test]
+    fn js_plugin_starter_and_wit_are_bundled() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = materialize(temp.path()).unwrap();
+        for rel in [
+            "plugins/README.md",
+            "plugins/js/defaults.js",
+            "plugins/js/wit/plugin.wit",
+            "examples/plugin-js/plugin.toml",
+            "examples/plugin-js/src/plugin.js",
+            "examples/plugin-js/src/entry.js",
+        ] {
+            let content = read_bundled(rel).unwrap_or_else(|| panic!("missing bundled {rel}"));
+            assert!(!content.is_empty(), "empty bundled {rel}");
+            assert!(dir.join(rel).is_file(), "not materialized: {rel}");
+        }
+        assert_eq!(
+            read_bundled("plugins/js/wit/plugin.wit"),
+            read_bundled("plugins/rust-sdk/wit/plugin.wit")
+        );
     }
 }

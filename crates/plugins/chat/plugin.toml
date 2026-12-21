@@ -20,3 +20,9 @@ name = "ai"
 # New chat from the command palette and New menu.
 [[capabilities]]
 name = "commands"
+
+[i18n.fr]
+name = "Chat"
+
+[i18n.es]
+name = "Chat"

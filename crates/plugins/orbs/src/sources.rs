@@ -77,7 +77,8 @@ pub(crate) fn sources_markdown(sources: &[(String, String)], answer: &str) -> Op
             format!("- [{}]({}) · {domain}", escape(title), link(url))
         })
         .collect();
-    Some(format!("Sources\n\n{}", lines.join("\n")))
+    let heading = plugin_sdk::locale::lang().pick("Sources", "Sources", "Fuentes");
+    Some(format!("{heading}\n\n{}", lines.join("\n")))
 }
 
 fn escape(text: &str) -> String {

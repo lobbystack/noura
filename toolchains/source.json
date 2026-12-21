@@ -51,6 +51,17 @@
             "sha256": "9c7ffc5ef480251577f6388ef1c09b5d717a61df5b23bdbd03ebf63ee9102767"
           }
         ]
+      },
+      "componentize-qjs": {
+        "version": "0.6.2",
+        "executable": "componentize-qjs-v0.6.2-aarch64-unknown-linux-gnu/componentize-qjs",
+        "parts": [
+          {
+            "url": "https://github.com/andreiltd/componentize-qjs/releases/download/v0.6.2/componentize-qjs-v0.6.2-aarch64-unknown-linux-gnu.tar.gz",
+            "format": "tar.gz",
+            "sha256": "08e2a26637230adb969faad90af88dcedc6595eb366dbdf7df7ee61ad8dd569f"
+          }
+        ]
       }
     },
     "linux-x64": {
@@ -94,6 +105,17 @@
             "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-unknown-linux-gnu.tar.gz",
             "format": "tar.gz",
             "sha256": "0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab"
+          }
+        ]
+      },
+      "componentize-qjs": {
+        "version": "0.6.2",
+        "executable": "componentize-qjs-v0.6.2-x86_64-unknown-linux-gnu/componentize-qjs",
+        "parts": [
+          {
+            "url": "https://github.com/andreiltd/componentize-qjs/releases/download/v0.6.2/componentize-qjs-v0.6.2-x86_64-unknown-linux-gnu.tar.gz",
+            "format": "tar.gz",
+            "sha256": "0369edc1588477dc3400e042b834e427c6f7d0c24da45bcf5125b5b654037d16"
           }
         ]
       }
@@ -141,6 +163,17 @@
             "sha256": "fd5de59c5e2bb987ee79ecfc4176973a0ad0befa8a8833e2dbf09a17678a6c21"
           }
         ]
+      },
+      "componentize-qjs": {
+        "version": "0.6.2",
+        "executable": "componentize-qjs-v0.6.2-aarch64-apple-darwin/componentize-qjs",
+        "parts": [
+          {
+            "url": "https://github.com/andreiltd/componentize-qjs/releases/download/v0.6.2/componentize-qjs-v0.6.2-aarch64-apple-darwin.tar.gz",
+            "format": "tar.gz",
+            "sha256": "6770e39024765a4658021fed2573dab79824a085408e95a0209922a33189dc07"
+          }
+        ]
       }
     },
     "macos-x64": {
@@ -184,6 +217,17 @@
             "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-apple-darwin.tar.gz",
             "format": "tar.gz",
             "sha256": "75e3ab5a3697d6dcc63c1a164d22e1737b7f3d14f81ee0a139eae6727f95def5"
+          }
+        ]
+      },
+      "componentize-qjs": {
+        "version": "0.6.2",
+        "executable": "componentize-qjs-v0.6.2-x86_64-apple-darwin/componentize-qjs",
+        "parts": [
+          {
+            "url": "https://github.com/andreiltd/componentize-qjs/releases/download/v0.6.2/componentize-qjs-v0.6.2-x86_64-apple-darwin.tar.gz",
+            "format": "tar.gz",
+            "sha256": "76a5b8ad8a36ffb3b7f227e30222ca8a74d513bc40a7edfb4311a792270f79fd"
           }
         ]
       }
@@ -237,6 +281,17 @@
             "sha256": "3992b7145b046670430ef0b7797c6df30072f934c944cc3cd0ef67630eef2055"
           }
         ]
+      },
+      "componentize-qjs": {
+        "version": "0.6.2",
+        "executable": "componentize-qjs-v0.6.2-aarch64-pc-windows-msvc/componentize-qjs.exe",
+        "parts": [
+          {
+            "url": "https://github.com/andreiltd/componentize-qjs/releases/download/v0.6.2/componentize-qjs-v0.6.2-aarch64-pc-windows-msvc.zip",
+            "format": "zip",
+            "sha256": "fb965795649a4e91fca916bad77adcc35ce759aa3f88d7eecf5d9bc87698cb6e"
+          }
+        ]
       }
     },
     "windows-x64": {
@@ -286,6 +341,17 @@
             "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-pc-windows-msvc.zip",
             "format": "zip",
             "sha256": "acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c"
+          }
+        ]
+      },
+      "componentize-qjs": {
+        "version": "0.6.2",
+        "executable": "componentize-qjs-v0.6.2-x86_64-pc-windows-msvc/componentize-qjs.exe",
+        "parts": [
+          {
+            "url": "https://github.com/andreiltd/componentize-qjs/releases/download/v0.6.2/componentize-qjs-v0.6.2-x86_64-pc-windows-msvc.zip",
+            "format": "zip",
+            "sha256": "66e7be51c9eee56dc35856e79a9a096e773e9b346da92ce1fb1a47d54284741b"
           }
         ]
       }

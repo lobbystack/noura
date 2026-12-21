@@ -1,7 +1,10 @@
 //! Shared identifiers and formatting helpers for plain chats: the internal
 //! default Orb handle, effort labels, and provider/model choice keys.
 
-use plugin_sdk::ai::{self, Effort, Orb, OrbState};
+use plugin_sdk::{
+    ai::{self, Effort, Orb, OrbState},
+    locale,
+};
 
 /// The default Orb's ID, used internally as the storage and settings handle
 /// for plain chats.
@@ -37,11 +40,12 @@ pub(crate) fn effort_id(effort: Effort) -> &'static str {
 }
 
 pub(crate) fn effort_label(effort: Effort) -> &'static str {
+    let lang = locale::lang();
     match effort {
-        Effort::Off => "Off",
-        Effort::Low => "Low",
-        Effort::Medium => "Medium",
-        Effort::High => "High",
+        Effort::Off => lang.pick("Off", "Désactivé", "Desactivado"),
+        Effort::Low => lang.pick("Low", "Faible", "Bajo"),
+        Effort::Medium => lang.pick("Medium", "Moyen", "Medio"),
+        Effort::High => lang.pick("High", "Élevé", "Alto"),
     }
 }
 

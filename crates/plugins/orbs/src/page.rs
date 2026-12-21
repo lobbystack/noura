@@ -11,6 +11,7 @@ use plugin_sdk::{
         self, Chat, ChatRun, Message, MessageKind, MessageStatus, Orb, OrbRunStatus, OrbState, Run,
         RunRow, RunStatus,
     },
+    locale::{self, Lang},
     navigation::{self, SettingsSection},
 };
 
@@ -94,20 +95,58 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         }
     };
     if orbs.is_empty() {
+        let lang = locale::lang();
         view.waiting(View::ROOT, "orb-waiting");
         let empty = view.empty_state(
             View::ROOT,
             "orbs-empty",
-            "Create your first Orb",
-            Some("An Orb runs on a schedule or when events happen in your workspace."),
+            lang.pick(
+                "Create your first Orb",
+                "Créez votre premier Orb",
+                "Crea tu primer Orb",
+            ),
+            Some(lang.pick(
+                "An Orb runs on a schedule or when events happen in your workspace.",
+                "Un Orb s'exécute selon un horaire ou lors d'événements dans votre espace.",
+                "Un Orb se ejecuta según un horario o cuando ocurren eventos en tu espacio.",
+            )),
             None,
         );
-        view.button(empty, NEW_ORB_EMPTY, "New orb");
+        view.button(
+            empty,
+            NEW_ORB_EMPTY,
+            lang.pick("New orb", "Nouvel Orb", "Nuevo Orb"),
+        );
         if providers.is_empty() {
-            let connect =
-                view.empty_state(View::ROOT, "no-providers", "Connect a provider", None, None);
-            view.button(connect, CHATGPT, "Sign in with ChatGPT");
-            view.button(connect, OTHER_PROVIDERS, "Other providers");
+            let connect = view.empty_state(
+                View::ROOT,
+                "no-providers",
+                lang.pick(
+                    "Connect a provider",
+                    "Connectez un fournisseur",
+                    "Conecta un proveedor",
+                ),
+                None,
+                None,
+            );
+            view.button(
+                connect,
+                CHATGPT,
+                lang.pick(
+                    "Sign in with ChatGPT",
+                    "Se connecter avec ChatGPT",
+                    "Iniciar sesión con ChatGPT",
+                ),
+            );
+            view.button(
+                connect,
+                OTHER_PROVIDERS,
+                lang.pick(
+                    "Other providers",
+                    "Autres fournisseurs",
+                    "Otros proveedores",
+                ),
+            );
         }
         return view.into_nodes();
     }
@@ -161,33 +200,82 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     if let Some(notice) = &state.notice {
         view.text(talk, "notice", notice);
     }
+    let lang = locale::lang();
     if providers.is_empty() && !busy {
-        let empty = view.empty_state(talk, "no-providers", "Connect a provider", None, None);
-        view.button(empty, CHATGPT, "Sign in with ChatGPT");
-        view.button(empty, OTHER_PROVIDERS, "Other providers");
+        let empty = view.empty_state(
+            talk,
+            "no-providers",
+            lang.pick(
+                "Connect a provider",
+                "Connectez un fournisseur",
+                "Conecta un proveedor",
+            ),
+            None,
+            None,
+        );
+        view.button(
+            empty,
+            CHATGPT,
+            lang.pick(
+                "Sign in with ChatGPT",
+                "Se connecter avec ChatGPT",
+                "Iniciar sesión con ChatGPT",
+            ),
+        );
+        view.button(
+            empty,
+            OTHER_PROVIDERS,
+            lang.pick(
+                "Other providers",
+                "Autres fournisseurs",
+                "Otros proveedores",
+            ),
+        );
     } else {
         if messages.is_empty() && problem.is_none() && state.notice.is_none() {
-            view.empty_state(talk, "start", "How can I help?", None, None);
+            view.empty_state(
+                talk,
+                "start",
+                lang.pick(
+                    "How can I help?",
+                    "Comment puis-je vous aider ?",
+                    "¿En qué te ayudo?",
+                ),
+                None,
+                None,
+            );
         }
         if look::provider_of(&orb, &providers).is_some_and(|provider| provider.kind == "chatgpt") {
-            view.markdown(
-                talk,
-                "chatgpt-plan",
-                &format!(
+            let plan = match lang {
+                Lang::En => format!(
                     "Using ChatGPT plan · [Manage usage]({})",
                     failures::MANAGE_USAGE
                 ),
-            );
+                Lang::Fr => format!(
+                    "Avec le forfait ChatGPT · [Gérer l'utilisation]({})",
+                    failures::MANAGE_USAGE
+                ),
+                Lang::Es => format!(
+                    "Usando el plan ChatGPT · [Administrar uso]({})",
+                    failures::MANAGE_USAGE
+                ),
+            };
+            view.markdown(talk, "chatgpt-plan", &plan);
         }
+        let placeholder = match lang {
+            Lang::En => format!("Message {}", orb.title),
+            Lang::Fr => format!("Écrire à {}", orb.title),
+            Lang::Es => format!("Escribir a {}", orb.title),
+        };
         let composer = view.composer(
             talk,
             COMPOSER,
-            &format!("Message {}", orb.title),
+            &placeholder,
             &state.draft,
-            "Send",
+            lang.pick("Send", "Envoyer", "Enviar"),
         );
         if busy {
-            view.stop(composer, "Stop");
+            view.stop(composer, lang.pick("Stop", "Arrêter", "Detener"));
         }
     }
     if state.panel {
@@ -202,13 +290,44 @@ fn render_home(
     orbs: &[Orb],
     providers: &[ai::Provider],
 ) -> Vec<Node> {
-    view.section_heading(View::ROOT, "home-heading", "Home", None);
+    let lang = locale::lang();
+    view.section_heading(
+        View::ROOT,
+        "home-heading",
+        lang.pick("Home", "Accueil", "Inicio"),
+        None,
+    );
     view.waiting(View::ROOT, "orb-waiting");
     if providers.is_empty() {
-        let connect =
-            view.empty_state(View::ROOT, "no-providers", "Connect a provider", None, None);
-        view.button(connect, CHATGPT, "Sign in with ChatGPT");
-        view.button(connect, OTHER_PROVIDERS, "Other providers");
+        let connect = view.empty_state(
+            View::ROOT,
+            "no-providers",
+            lang.pick(
+                "Connect a provider",
+                "Connectez un fournisseur",
+                "Conecta un proveedor",
+            ),
+            None,
+            None,
+        );
+        view.button(
+            connect,
+            CHATGPT,
+            lang.pick(
+                "Sign in with ChatGPT",
+                "Se connecter avec ChatGPT",
+                "Iniciar sesión con ChatGPT",
+            ),
+        );
+        view.button(
+            connect,
+            OTHER_PROVIDERS,
+            lang.pick(
+                "Other providers",
+                "Autres fournisseurs",
+                "Otros proveedores",
+            ),
+        );
     }
     if let Some(notice) = &state.notice {
         view.text(View::ROOT, "home-notice", notice);
@@ -223,7 +342,13 @@ fn render_home(
         .collect();
     if !running.is_empty() {
         let count = u32::try_from(running.len()).ok();
-        let section = view.section(View::ROOT, "home-running", "Running", count, None);
+        let section = view.section(
+            View::ROOT,
+            "home-running",
+            lang.pick("Running", "En cours", "En ejecución"),
+            count,
+            None,
+        );
         for row in running {
             draw_home_run(&mut view, section, row);
         }
@@ -235,14 +360,15 @@ fn render_home(
         .collect();
     if !scheduled.is_empty() {
         let count = u32::try_from(scheduled.len()).ok();
+        let scheduled_label = lang.pick("Scheduled", "Planifiés", "Programados");
         let section = view.section(
             View::ROOT,
             "home-scheduled-section",
-            "Scheduled",
+            scheduled_label,
             count,
             None,
         );
-        let list = view.list(section, SCHEDULED_LIST, "Scheduled");
+        let list = view.list(section, SCHEDULED_LIST, scheduled_label);
         view.open_on_click(list);
         for (index, row) in scheduled.iter().enumerate() {
             let name = orbs
@@ -254,13 +380,22 @@ fn render_home(
             let menu = view.menu(
                 item,
                 &format!("home-routine-menu-{index}"),
-                "Routine options",
+                lang.pick(
+                    "Routine options",
+                    "Options de la routine",
+                    "Opciones de la rutina",
+                ),
             );
-            view.menu_item(menu, &format!("{ROUTINE_RUN}{}", row.orb), "Run now", true);
+            view.menu_item(
+                menu,
+                &format!("{ROUTINE_RUN}{}", row.orb),
+                lang.pick("Run now", "Exécuter", "Ejecutar ahora"),
+                true,
+            );
             view.menu_item(
                 menu,
                 &format!("{ROUTINE_PAUSE}{}", row.orb),
-                "Pause",
+                lang.pick("Pause", "Mettre en pause", "Pausar"),
                 !row.paused,
             );
         }
@@ -272,7 +407,13 @@ fn render_home(
     };
     if !suggested.is_empty() {
         let count = u32::try_from(suggested.len()).ok();
-        let section = view.section(View::ROOT, "home-suggested", "Suggested", count, None);
+        let section = view.section(
+            View::ROOT,
+            "home-suggested",
+            lang.pick("Suggested", "Suggestions", "Sugerencias"),
+            count,
+            None,
+        );
         for suggestion in &suggested {
             view.text(
                 section,
@@ -287,16 +428,20 @@ fn render_home(
             view.button(
                 section,
                 &format!("{START_SUGGESTION}{}", suggestion.id),
-                "Start",
+                lang.pick("Start", "Démarrer", "Iniciar"),
             );
             view.button(
                 section,
                 &format!("{HIDE_SUGGESTION}{}", suggestion.id),
-                "Hide",
+                lang.pick("Hide", "Masquer", "Ocultar"),
             );
         }
         if home.suggested_more && !state.suggestion_open {
-            view.button(section, SHOW_ALL, "Show all");
+            view.button(
+                section,
+                SHOW_ALL,
+                lang.pick("Show all", "Tout afficher", "Ver todo"),
+            );
         }
     }
     let done: Vec<&RunRow> = home
@@ -306,7 +451,13 @@ fn render_home(
         .collect();
     if !done.is_empty() {
         let count = u32::try_from(done.len()).ok();
-        let section = view.section(View::ROOT, "home-activity", "Activity", count, None);
+        let section = view.section(
+            View::ROOT,
+            "home-activity",
+            lang.pick("Activity", "Activité", "Actividad"),
+            count,
+            None,
+        );
         for row in done {
             draw_home_run(&mut view, section, row);
         }
@@ -436,15 +587,24 @@ fn draw_messages(
 }
 
 fn draw_run_card(view: &mut View, talk: u32, run: &ai::OrbRun) {
+    let lang = locale::lang();
     let files = match run.changed_files {
         0 => None,
-        1 => Some("1 file".to_owned()),
-        files => Some(format!("{files} files")),
+        1 => Some(lang.pick("1 file", "1 fichier", "1 archivo").to_owned()),
+        files => Some(match lang {
+            Lang::En => format!("{files} files"),
+            Lang::Fr => format!("{files} fichiers"),
+            Lang::Es => format!("{files} archivos"),
+        }),
     };
     let sources = match run.sources {
         0 => None,
-        1 => Some("1 source".to_owned()),
-        sources => Some(format!("{sources} sources")),
+        1 => Some(lang.pick("1 source", "1 source", "1 fuente").to_owned()),
+        sources => Some(match lang {
+            Lang::En => format!("{sources} sources"),
+            Lang::Fr => format!("{sources} sources"),
+            Lang::Es => format!("{sources} fuentes"),
+        }),
     };
     let mut parts = vec![run.status_label.clone()];
     parts.extend(files);
@@ -463,7 +623,7 @@ fn draw_run_card(view: &mut View, talk: u32, run: &ai::OrbRun) {
                 .title
                 .clone()
                 .filter(|title| !title.trim().is_empty())
-                .unwrap_or_else(|| "Run".to_owned()),
+                .unwrap_or_else(|| lang.pick("Run", "Exécution", "Ejecución").to_owned()),
             subtitle: Some(parts.join(" · ")),
             state: Some(state),
             chip: run.place.as_ref().map(|place| place.name.clone()),
@@ -480,13 +640,14 @@ fn draw_message(
     who: &str,
     providers: &[ai::Provider],
 ) {
+    let lang = locale::lang();
     match message.kind {
         MessageKind::User => {
             view.message(
                 talk,
                 &message.id,
                 MessageAuthor::You,
-                "You",
+                lang.pick("You", "Vous", "Tú"),
                 &message.content,
             );
         }
@@ -502,17 +663,36 @@ fn draw_message(
             let shown = view.message(talk, &message.id, MessageAuthor::Other, who, text);
             match message.status {
                 MessageStatus::InProgress if streaming.is_none() => {
-                    view.note(shown, "Not finished.");
+                    view.note(
+                        shown,
+                        lang.pick("Not finished.", "Inachevé.", "Sin terminar."),
+                    );
                 }
                 MessageStatus::InProgress | MessageStatus::Completed => {}
-                MessageStatus::Cancelled => view.note(shown, "Stopped."),
+                MessageStatus::Cancelled => {
+                    view.note(shown, lang.pick("Stopped.", "Arrêté.", "Detenido."));
+                }
                 MessageStatus::Interrupted
                     if message.error_code.as_deref() == Some("plugin-disabled") =>
                 {
-                    view.warn(shown, "You turned off a plugin this answer used.");
+                    view.warn(
+                        shown,
+                        lang.pick(
+                            "You turned off a plugin this answer used.",
+                            "Vous avez désactivé un module utilisé par cette réponse.",
+                            "Desactivaste un complemento que usó esta respuesta.",
+                        ),
+                    );
                 }
                 MessageStatus::Interrupted => {
-                    view.note(shown, "Noura stopped before this answer finished.");
+                    view.note(
+                        shown,
+                        lang.pick(
+                            "Noura stopped before this answer finished.",
+                            "Noura s'est arrêté avant la fin de cette réponse.",
+                            "Noura se detuvo antes de terminar esta respuesta.",
+                        ),
+                    );
                 }
                 MessageStatus::Failed => {
                     let provider = failures::provider_name(message.provider.as_deref(), providers);
@@ -521,10 +701,12 @@ fn draw_message(
                         &failures::line(message.error_code.as_deref(), provider),
                     );
                     if message.error_code.as_deref() == Some("provider_plan_limit") {
+                        let label =
+                            lang.pick("Manage usage", "Gérer l'utilisation", "Administrar uso");
                         view.markdown(
                             talk,
                             &format!("{}-usage", message.id),
-                            &format!("[Manage usage]({})", failures::MANAGE_USAGE),
+                            &format!("[{label}]({})", failures::MANAGE_USAGE),
                         );
                     }
                 }
@@ -537,7 +719,11 @@ fn draw_message(
             let summary = view.activity(
                 talk,
                 &message.id,
-                "Summarized the messages above",
+                lang.pick(
+                    "Summarized the messages above",
+                    "Messages précédents résumés",
+                    "Mensajes anteriores resumidos",
+                ),
                 ActivityState::Done,
             );
             view.markdown(
@@ -603,7 +789,11 @@ fn draw_tool_call(
         .filter(|_| web)
         .and_then(|result| sources::shown_result(&result.content));
     let failed_web = matches!(shown_result, Some(sources::Shown::Failed(_)));
-    let tool = message.tool_name.as_deref().unwrap_or("a tool");
+    let lang = locale::lang();
+    let tool = message
+        .tool_name
+        .as_deref()
+        .unwrap_or_else(|| lang.pick("a tool", "un outil", "una herramienta"));
     let waiting = run.is_some_and(|run| run.status == RunStatus::WaitingForApproval);
     let status = call.map_or(MessageStatus::Completed, |call| call.status);
     let state = match status {
@@ -628,13 +818,27 @@ fn draw_tool_call(
         MessageStatus::Interrupted
             if call.and_then(|call| call.error_code.as_deref()) == Some("plugin-disabled") =>
         {
-            Some("You turned off this tool's plugin, so the call didn't run.")
+            Some(lang.pick(
+                "You turned off this tool's plugin, so the call didn't run.",
+                "Vous avez désactivé le module de cet outil, l'appel ne s'est pas exécuté.",
+                "Desactivaste el complemento de esta herramienta y la llamada no se ejecutó.",
+            ))
         }
-        MessageStatus::Interrupted => {
-            Some("Noura stopped before this call finished and won't rerun it.")
-        }
-        MessageStatus::Failed => Some("This call failed."),
-        _ if denied => Some("You denied this call, so it didn't run."),
+        MessageStatus::Interrupted => Some(lang.pick(
+            "Noura stopped before this call finished and won't rerun it.",
+            "Noura s'est arrêté avant la fin de cet appel et ne le relancera pas.",
+            "Noura se detuvo antes de completar esta llamada y no la repetirá.",
+        )),
+        MessageStatus::Failed => Some(lang.pick(
+            "This call failed.",
+            "Cet appel a échoué.",
+            "Esta llamada falló.",
+        )),
+        _ if denied => Some(lang.pick(
+            "You denied this call, so it didn't run.",
+            "Vous avez refusé cet appel, il ne s'est pas exécuté.",
+            "Rechazaste esta llamada y no se ejecutó.",
+        )),
         _ => None,
     };
     if let Some(note) = note {
@@ -657,10 +861,12 @@ fn draw_tool_call(
 }
 
 fn draw_instructions(view: &mut View, talk: u32, id: &str, content: &str) {
+    let lang = locale::lang();
     let record: serde_json::Value = serde_json::from_str(content).unwrap_or_default();
     let shown = |path: &str| {
         if path == "global" {
-            "Global AGENTS.md".to_owned()
+            lang.pick("Global AGENTS.md", "AGENTS.md global", "AGENTS.md global")
+                .to_owned()
         } else {
             path.to_owned()
         }
@@ -685,9 +891,18 @@ fn draw_instructions(view: &mut View, talk: u32, id: &str, content: &str) {
     }
     let names: Vec<&str> = loaded.iter().map(|(path, _)| path.as_str()).collect();
     let title = if names.is_empty() {
-        "Read no AGENTS.md".to_owned()
+        lang.pick(
+            "Read no AGENTS.md",
+            "Aucun AGENTS.md lu",
+            "Sin AGENTS.md leído",
+        )
+        .to_owned()
     } else {
-        format!("Read {}", names.join(", "))
+        match lang {
+            Lang::En => format!("Read {}", names.join(", ")),
+            Lang::Fr => format!("Lu : {}", names.join(", ")),
+            Lang::Es => format!("Leído: {}", names.join(", ")),
+        }
     };
     let row = view.activity(talk, id, &title, ActivityState::Done);
     let cut: Vec<&str> = loaded
@@ -696,18 +911,20 @@ fn draw_instructions(view: &mut View, talk: u32, id: &str, content: &str) {
         .map(|(path, _)| path.as_str())
         .collect();
     if !cut.is_empty() {
-        view.text(
-            row,
-            &format!("{id}-cut"),
-            &format!("Cut to fit: {}", cut.join(", ")),
-        );
+        let text = match lang {
+            Lang::En => format!("Cut to fit: {}", cut.join(", ")),
+            Lang::Fr => format!("Tronqué pour tenir : {}", cut.join(", ")),
+            Lang::Es => format!("Recortado para caber: {}", cut.join(", ")),
+        };
+        view.text(row, &format!("{id}-cut"), &text);
     }
     if !dropped.is_empty() {
-        view.text(
-            row,
-            &format!("{id}-dropped"),
-            &format!("Left out, past 32 KiB: {}", dropped.join(", ")),
-        );
+        let text = match lang {
+            Lang::En => format!("Left out, past 32 KiB: {}", dropped.join(", ")),
+            Lang::Fr => format!("Ignoré (plus de 32 Kio) : {}", dropped.join(", ")),
+            Lang::Es => format!("Omitido (más de 32 KiB): {}", dropped.join(", ")),
+        };
+        view.text(row, &format!("{id}-dropped"), &text);
     }
 }
 
@@ -720,13 +937,22 @@ fn code(json: &str) -> String {
 }
 
 fn draw_web_result(view: &mut View, row: u32, id: &str, shown: Option<sources::Shown>) {
+    let lang = locale::lang();
     let id = format!("{id}-web");
     match shown {
         Some(sources::Shown::Sources(sources)) if sources.is_empty() => {
-            view.text(row, &id, "The search found nothing.");
+            view.text(
+                row,
+                &id,
+                lang.pick(
+                    "The search found nothing.",
+                    "La recherche n'a rien donné.",
+                    "La búsqueda no encontró nada.",
+                ),
+            );
         }
         Some(sources::Shown::Sources(sources)) => {
-            let list = view.list(row, &id, "Sources");
+            let list = view.list(row, &id, lang.pick("Sources", "Sources", "Fuentes"));
             for (index, (title, url)) in sources.iter().enumerate() {
                 view.item(
                     list,
@@ -737,22 +963,36 @@ fn draw_web_result(view: &mut View, row: u32, id: &str, shown: Option<sources::S
             }
         }
         Some(sources::Shown::Failed(reason)) => {
-            view.text(row, &id, &format!("The web call failed: {reason}"));
+            let text = match lang {
+                Lang::En => format!("The web call failed: {reason}"),
+                Lang::Fr => format!("L'appel web a échoué : {reason}"),
+                Lang::Es => format!("La llamada web falló: {reason}"),
+            };
+            view.text(row, &id, &text);
         }
         Some(sources::Shown::Page) | None => {}
     }
 }
 
 fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provider]) {
+    let lang = locale::lang();
     if let Some(failure) = waiting(run) {
         view.text(talk, "run-status", &failure.message);
-        view.button(talk, CONTINUE, "Continue");
+        view.button(
+            talk,
+            CONTINUE,
+            lang.pick("Continue", "Continuer", "Continuar"),
+        );
         return;
     }
     let line = match run.status {
         RunStatus::Failed => run.failure.as_ref().and_then(|failure| {
             if !failures::speaks_for(&failure.code) {
-                Some(format!("The answer failed: {}", failure.message))
+                Some(match lang {
+                    Lang::En => format!("The answer failed: {}", failure.message),
+                    Lang::Fr => format!("La réponse a échoué : {}", failure.message),
+                    Lang::Es => format!("La respuesta falló: {}", failure.message),
+                })
             } else if run.message.is_none() {
                 let provider = failures::provider_name(Some(&run.provider), providers);
                 Some(failures::line(Some(&failure.code), provider))
@@ -768,9 +1008,14 @@ fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provi
         {
             None
         }
-        RunStatus::Interrupted => {
-            Some("You turned off a plugin this answer relied on, so it stopped.".to_owned())
-        }
+        RunStatus::Interrupted => Some(
+            lang.pick(
+                "You turned off a plugin this answer relied on, so it stopped.",
+                "Vous avez désactivé un module utilisé par cette réponse, elle s'est arrêtée.",
+                "Desactivaste un complemento necesario para esta respuesta y se detuvo.",
+            )
+            .to_owned(),
+        ),
         RunStatus::Streaming
         | RunStatus::WaitingForApproval
         | RunStatus::Completed

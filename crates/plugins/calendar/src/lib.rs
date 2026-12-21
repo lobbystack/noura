@@ -35,6 +35,7 @@ use plugin_sdk::{
     CalendarMode, Color, Command, Event, Icon, InboxSection, Node, ObjectType, Page, Plugin,
     Target, Value, View,
     config::ConfigError,
+    locale::{self, Lang},
     navigation::{self, Placement},
     objects,
 };
@@ -125,12 +126,29 @@ impl Mode {
         }
     }
 
-    /// The labels of Previous and Next.
-    fn steps(self) -> (&'static str, &'static str) {
+    fn label(self, lang: Lang) -> &'static str {
         match self {
-            Self::Month => ("Previous month", "Next month"),
-            Self::Week => ("Previous week", "Next week"),
-            Self::Day => ("Previous day", "Next day"),
+            Self::Month => lang.pick("Month", "Mois", "Mes"),
+            Self::Week => lang.pick("Week", "Semaine", "Semana"),
+            Self::Day => lang.pick("Day", "Jour", "Día"),
+        }
+    }
+
+    /// The labels of Previous and Next.
+    fn steps(self, lang: Lang) -> (&'static str, &'static str) {
+        match self {
+            Self::Month => (
+                lang.pick("Previous month", "Mois précédent", "Mes anterior"),
+                lang.pick("Next month", "Mois suivant", "Mes siguiente"),
+            ),
+            Self::Week => (
+                lang.pick("Previous week", "Semaine précédente", "Semana anterior"),
+                lang.pick("Next week", "Semaine suivante", "Semana siguiente"),
+            ),
+            Self::Day => (
+                lang.pick("Previous day", "Jour précédent", "Día anterior"),
+                lang.pick("Next day", "Jour suivant", "Día siguiente"),
+            ),
         }
     }
 }
@@ -193,7 +211,9 @@ impl Plugin for Calendar {
     fn pages() -> Vec<Page> {
         vec![Page {
             id: PAGE.into(),
-            title: "Calendar".into(),
+            title: locale::lang()
+                .pick("Calendar", "Calendrier", "Calendario")
+                .into(),
         }]
     }
 
@@ -210,12 +230,20 @@ impl Plugin for Calendar {
     }
 
     fn render_panel(object: String) -> Vec<Node> {
-        let mut view = View::panel("event-panel", Some("Event"));
+        let lang = locale::lang();
+        let mut view = View::panel(
+            "event-panel",
+            Some(lang.pick("Event", "Événement", "Evento")),
+        );
         if objects::get(&object)
             .ok()
             .is_some_and(|item| item.object_type == EVENT)
         {
-            view.button(View::ROOT, "open-event", "Open event");
+            view.button(
+                View::ROOT,
+                "open-event",
+                lang.pick("Open event", "Ouvrir l'événement", "Abrir evento"),
+            );
         }
         view.into_nodes()
     }
@@ -255,7 +283,9 @@ impl Plugin for Calendar {
     fn inbox_sections() -> Vec<InboxSection> {
         vec![InboxSection {
             id: SECTION.into(),
-            title: "Next 7 days".into(),
+            title: locale::lang()
+                .pick("Next 7 days", "7 prochains jours", "Próximos 7 días")
+                .into(),
         }]
     }
 
@@ -269,7 +299,15 @@ impl Plugin for Calendar {
             Event::Pressed(node)
                 if node == OPEN_CALENDAR && navigation::open_page(PAGE).is_err() =>
             {
-                state().notice = Some("Noura couldn't open the calendar.".to_owned());
+                state().notice = Some(
+                    locale::lang()
+                        .pick(
+                            "Noura couldn't open the calendar.",
+                            "Noura n'a pas pu ouvrir le calendrier.",
+                            "Noura no pudo abrir el calendario.",
+                        )
+                        .to_owned(),
+                );
             }
             _ => {}
         }
@@ -278,31 +316,49 @@ impl Plugin for Calendar {
     fn commands() -> Vec<Command> {
         vec![Command {
             id: "new-event".into(),
-            title: "New event".into(),
+            title: locale::lang()
+                .pick("New event", "Nouvel événement", "Nuevo evento")
+                .into(),
             palette: true,
             plugins: false,
         }]
     }
 
     fn run_command(id: String, _input: String) -> Result<String, String> {
+        let lang = locale::lang();
         match id.as_str() {
             "new-event" => {
                 new_event();
-                navigation::open_page(PAGE)
-                    .map_err(|_| "Noura couldn't open the calendar.".to_owned())?;
+                navigation::open_page(PAGE).map_err(|_| {
+                    lang.pick(
+                        "Noura couldn't open the calendar.",
+                        "Noura n'a pas pu ouvrir le calendrier.",
+                        "Noura no pudo abrir el calendario.",
+                    )
+                    .to_owned()
+                })?;
                 Ok(String::new())
             }
-            _ => Err(format!("Calendar has no command {id}.")),
+            _ => Err(match lang {
+                Lang::En => format!("Calendar has no command {id}."),
+                Lang::Fr => format!("Calendrier n'a aucune commande {id}."),
+                Lang::Es => format!("Calendario no tiene el comando {id}."),
+            }),
         }
     }
 }
 
 /// Every dated entry in the workspace, or why it couldn't be read.
 fn all_entries(state: &mut State) -> Result<Vec<Entry>, String> {
-    state
-        .entries
-        .all()
-        .map_err(|_| "Noura couldn't read the workspace.".to_owned())
+    state.entries.all().map_err(|_| {
+        locale::lang()
+            .pick(
+                "Noura couldn't read the workspace.",
+                "Noura n'a pas pu lire l'espace.",
+                "Noura no pudo leer el espacio.",
+            )
+            .to_owned()
+    })
 }
 
 /// The calendars, what you hid, and the entries of the calendars you
@@ -374,7 +430,15 @@ fn within<T: rules::CalendarItem>(
 ) -> Result<Vec<T>, String> {
     let start = now.midnight(first);
     let end = now.midnight(add_days(first, count));
-    select_calendar_entries(all, &start, &end).map_err(|_| "The period has no days.".to_owned())
+    select_calendar_entries(all, &start, &end).map_err(|_| {
+        locale::lang()
+            .pick(
+                "The period has no days.",
+                "La période ne contient aucun jour.",
+                "El período no tiene días.",
+            )
+            .to_owned()
+    })
 }
 
 impl rules::CalendarItem for (Entry, Color) {
@@ -427,25 +491,42 @@ fn page() -> Vec<Node> {
     };
     let shown = all.and_then(|all| within(all.entries, &now, first, count));
 
+    let lang = locale::lang();
     let mut view = View::panel("root", None);
     // The title is the period the page shows, the month in bold and the
     // year after it, or the day: the tab and the rail already say
     // Calendar. Its buttons are the mode, Previous, Today and Next, then
     // New event at its end.
     let period = match mode {
-        Mode::Month | Mode::Week => focus.strftime("%B").to_string(),
-        Mode::Day => focus.strftime("%B %-d,").to_string(),
+        Mode::Month | Mode::Week => lang.month_heading(focus.month()),
+        Mode::Day => match lang {
+            Lang::En => format!("{} {},", lang.month_name(focus.month()), focus.day()),
+            Lang::Fr | Lang::Es => lang.format_day_month(focus.day(), focus.month()),
+        },
     };
     let year = focus.strftime("%Y").to_string();
     let heading = view.period_heading(View::ROOT, "title", &period, Some(&year));
     // New event comes first, so it stands out, as New task does; the
     // page header puts it at its far end.
-    view.button(heading, "new-event", "New event");
-    let modes: Vec<(&str, &str)> = Mode::ALL.iter().map(|(_, id, name)| (*id, *name)).collect();
-    view.choice_input(heading, "mode", "View", &modes, Some(mode.id()));
-    let (previous, next) = mode.steps();
+    view.button(
+        heading,
+        "new-event",
+        lang.pick("New event", "Nouvel événement", "Nuevo evento"),
+    );
+    let modes: Vec<(&str, &str)> = Mode::ALL
+        .iter()
+        .map(|(m, id, _)| (*id, m.label(lang)))
+        .collect();
+    view.choice_input(
+        heading,
+        "mode",
+        lang.pick("View", "Vue", "Vista"),
+        &modes,
+        Some(mode.id()),
+    );
+    let (previous, next) = mode.steps(lang);
     view.button(heading, "previous", previous);
-    view.button(heading, "today", "Today");
+    view.button(heading, "today", lang.pick("Today", "Aujourd'hui", "Hoy"));
     view.button(heading, "next", next);
     if let Some(notice) = &state.notice {
         view.text(View::ROOT, "notice", notice);
@@ -461,16 +542,18 @@ fn page() -> Vec<Node> {
         }
     };
     if entries.len() > MOST_SHOWN {
-        view.text(
-            View::ROOT,
-            "too-many",
-            &format!("Showing the first 5,000 of {} entries.", entries.len()),
-        );
+        let count = entries.len();
+        let msg = match lang {
+            Lang::En => format!("Showing the first 5,000 of {count} entries."),
+            Lang::Fr => format!("Affichage des 5 000 premières entrées sur {count}."),
+            Lang::Es => format!("Mostrando las primeras 5.000 de {count} entradas."),
+        };
+        view.text(View::ROOT, "too-many", &msg);
     }
     let grid = view.calendar(
         View::ROOT,
         "calendar",
-        "Calendar",
+        lang.pick("Calendar", "Calendrier", "Calendario"),
         mode.grid(),
         &focus.to_string(),
     );
@@ -509,23 +592,45 @@ fn page() -> Vec<Node> {
 
 /// The question before a calendar that holds events moves to the trash.
 fn delete_panel(view: &mut View, own: &[Own], id: &str) {
+    let lang = locale::lang();
     let Some(calendar) = own.iter().find(|calendar| calendar.id == id) else {
         return;
     };
     let count = calendars::events_of(id).map_or(0, |events| events.len());
-    let panel = view.add_panel(View::ROOT, "delete-calendar", Some("Delete calendar"));
-    view.text(
-        panel,
-        "delete-title",
-        &format!("Delete \u{201c}{}\u{201d}?", calendar.name),
+    let panel = view.add_panel(
+        View::ROOT,
+        "delete-calendar",
+        Some(lang.pick(
+            "Delete calendar",
+            "Supprimer le calendrier",
+            "Eliminar calendario",
+        )),
     );
-    let detail = match count {
-        1 => "Its event moves to the trash too.".to_owned(),
-        count => format!("Its {count} events move to the trash too."),
+    let question = match lang {
+        Lang::En => format!("Delete \u{201c}{}\u{201d}?", calendar.name),
+        Lang::Fr => format!("Supprimer «\u{a0}{}\u{a0}» ?", calendar.name),
+        Lang::Es => format!("¿Eliminar «{}»?", calendar.name),
+    };
+    view.text(panel, "delete-title", &question);
+    let detail = match (lang, count) {
+        (Lang::En, 1) => "Its event moves to the trash too.".to_owned(),
+        (Lang::En, count) => format!("Its {count} events move to the trash too."),
+        (Lang::Fr, 1) => "Son événement ira aussi à la corbeille.".to_owned(),
+        (Lang::Fr, count) => format!("Ses {count} événements iront aussi à la corbeille."),
+        (Lang::Es, 1) => "Su evento también se moverá a la papelera.".to_owned(),
+        (Lang::Es, count) => format!("Sus {count} eventos también se moverán a la papelera."),
     };
     view.text(panel, "delete-detail", &detail);
-    view.button(panel, "confirm-delete", "Delete");
-    view.button(panel, "cancel-delete", "Cancel");
+    view.button(
+        panel,
+        "confirm-delete",
+        lang.pick("Delete", "Supprimer", "Eliminar"),
+    );
+    view.button(
+        panel,
+        "cancel-delete",
+        lang.pick("Cancel", "Annuler", "Cancelar"),
+    );
 }
 
 /// The sidebar: your calendars, then the built-in ones of the types whose
@@ -619,12 +724,24 @@ fn handle(event: Event) {
             if let Some(key) = Key::of_node(&check.item) {
                 let notice = Settings::set_hidden(&key, !check.checked)
                     .err()
-                    .map(|error| match error {
-                        ConfigError::SettingsInvalid(_) => {
-                            "Noura couldn't save which calendars show. The settings file can't be read."
-                                .to_owned()
+                    .map(|error| {
+                        let lang = locale::lang();
+                        match error {
+                            ConfigError::SettingsInvalid(_) => lang
+                                .pick(
+                                    "Noura couldn't save which calendars show. The settings file can't be read.",
+                                    "Noura n'a pas pu enregistrer les calendriers affichés. Le fichier de réglages est illisible.",
+                                    "Noura no pudo guardar qué calendarios se muestran. No se puede leer el archivo de ajustes.",
+                                )
+                                .to_owned(),
+                            _ => lang
+                                .pick(
+                                    "Noura couldn't save which calendars show. Try again.",
+                                    "Noura n'a pas pu enregistrer les calendriers affichés. Réessayez.",
+                                    "Noura no pudo guardar qué calendarios se muestran. Inténtalo de nuevo.",
+                                )
+                                .to_owned(),
                         }
-                        _ => "Noura couldn't save which calendars show. Try again.".to_owned(),
                     });
                 state().sidebar_notice = notice;
             }
@@ -775,12 +892,29 @@ fn delete_calendar(id: &str) {
 
 /// What a failed change to a calendar says, in one sentence.
 fn calendar_problem(error: &plugin_sdk::Error) -> String {
+    let lang = locale::lang();
     match error {
-        plugin_sdk::Error::AlreadyExists(_) => "Another calendar has that name.".to_owned(),
-        plugin_sdk::Error::RevisionConflict(_) => {
-            "The calendar changed in another app. Try again.".to_owned()
-        }
-        _ => "Noura couldn't change the calendar. Try again.".to_owned(),
+        plugin_sdk::Error::AlreadyExists(_) => lang
+            .pick(
+                "Another calendar has that name.",
+                "Un autre calendrier porte déjà ce nom.",
+                "Otro calendario ya tiene ese nombre.",
+            )
+            .to_owned(),
+        plugin_sdk::Error::RevisionConflict(_) => lang
+            .pick(
+                "The calendar changed in another app. Try again.",
+                "Le calendrier a été modifié dans une autre application. Réessayez.",
+                "El calendario cambió en otra aplicación. Inténtalo de nuevo.",
+            )
+            .to_owned(),
+        _ => lang
+            .pick(
+                "Noura couldn't change the calendar. Try again.",
+                "Noura n'a pas pu modifier le calendrier. Réessayez.",
+                "Noura no pudo cambiar el calendario. Inténtalo de nuevo.",
+            )
+            .to_owned(),
     }
 }
 
@@ -796,7 +930,15 @@ fn open(key: &str) {
     };
     let notice = navigation::open_object(&id, Placement::NewTab)
         .err()
-        .map(|_| "Noura couldn't open it.".to_owned());
+        .map(|_| {
+            locale::lang()
+                .pick(
+                    "Noura couldn't open it.",
+                    "Noura n'a pas pu l'ouvrir.",
+                    "Noura no pudo abrirlo.",
+                )
+                .to_owned()
+        });
     state().notice = notice;
 }
 
@@ -806,6 +948,8 @@ fn open(key: &str) {
 /// lists before tomorrow's all-day entries, which the rules order by
 /// midnight in UTC.
 fn next_seven_days() -> Vec<Node> {
+    let lang = locale::lang();
+    let title = lang.pick("Next 7 days", "7 prochains jours", "Próximos 7 días");
     let now = Now::read();
     let entries = shown(&mut state())
         .and_then(|all| within(all.entries, &now, now.today, 7))
@@ -815,20 +959,27 @@ fn next_seven_days() -> Vec<Node> {
             entries
         });
     let mut view = View::panel(SECTION, None);
-    let heading = view.section_heading(
-        View::ROOT,
-        "upcoming-heading",
-        "Next 7 days",
-        Some(Icon::Calendar),
+    let heading = view.section_heading(View::ROOT, "upcoming-heading", title, Some(Icon::Calendar));
+    view.button(
+        heading,
+        OPEN_CALENDAR,
+        lang.pick("Calendar", "Calendrier", "Calendario"),
     );
-    view.button(heading, OPEN_CALENDAR, "Calendar");
     let card = view.add_panel(View::ROOT, "upcoming-card", None);
     match entries {
         Ok(entries) if entries.is_empty() => {
-            view.text(card, "nothing", "Nothing scheduled this week.");
+            view.text(
+                card,
+                "nothing",
+                lang.pick(
+                    "Nothing scheduled this week.",
+                    "Rien de prévu cette semaine.",
+                    "Nada programado esta semana.",
+                ),
+            );
         }
         Ok(entries) => {
-            let list = view.list(card, "upcoming", "Next 7 days");
+            let list = view.list(card, "upcoming", title);
             for (entry, color) in entries.iter().take(UPCOMING) {
                 let item = view.item(
                     list,

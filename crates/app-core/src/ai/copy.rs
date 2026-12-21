@@ -10,9 +10,9 @@ use jiff::{Timestamp, tz::TimeZone};
 use serde_json::Value;
 use workspace_format::orb::{ApprovalMode, Capabilities, EVERYTHING, RunStatus};
 
-use crate::{Platform, grants::PauseReason};
+use crate::{Platform, grants::PauseReason, i18n::Lang};
 
-pub use triggers::words as trigger_words;
+pub use triggers::{words as trigger_words, words_in as trigger_words_in};
 
 /// The ID of the place that is this device.
 pub const THIS_DEVICE: &str = "this-device";
@@ -20,73 +20,110 @@ pub const THIS_DEVICE: &str = "this-device";
 /// This device's name as a place a run runs: `This Mac`, `This PC` or
 /// `This computer`.
 pub fn this_device(platform: Platform) -> &'static str {
+    this_device_in(platform, Lang::En)
+}
+
+/// This device's name localized for `lang`.
+pub fn this_device_in(platform: Platform, lang: Lang) -> &'static str {
     match platform {
-        Platform::MacOs => "This Mac",
-        Platform::Windows => "This PC",
-        Platform::Linux => "This computer",
-        Platform::Ios | Platform::Android => "This device",
+        Platform::MacOs => lang.pick("This Mac", "Ce Mac", "Este Mac"),
+        Platform::Windows => lang.pick("This PC", "Ce PC", "Este PC"),
+        Platform::Linux => lang.pick("This computer", "Cet ordinateur", "Este equipo"),
+        Platform::Ios | Platform::Android => {
+            lang.pick("This device", "Cet appareil", "Este dispositivo")
+        }
     }
 }
 
-/// `This Mac`, `This PC` or `This computer` in the middle of a sentence:
-/// `this Mac`.
+/// `This Mac`, `This PC` or `This computer` in the middle of a sentence.
 pub(crate) fn this_device_in_a_sentence(platform: Platform) -> &'static str {
-    match platform {
-        Platform::MacOs => "this Mac",
-        Platform::Windows => "this PC",
-        Platform::Linux => "this computer",
-        Platform::Ios | Platform::Android => "this device",
-    }
+    this_device_in_a_sentence_in(platform, Lang::En)
 }
 
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
+pub(crate) fn this_device_in_a_sentence_in(platform: Platform, lang: Lang) -> &'static str {
+    match platform {
+        Platform::MacOs => lang.pick("this Mac", "ce Mac", "este Mac"),
+        Platform::Windows => lang.pick("this PC", "ce PC", "este PC"),
+        Platform::Linux => lang.pick("this computer", "cet ordinateur", "este equipo"),
+        Platform::Ios | Platform::Android => {
+            lang.pick("this device", "cet appareil", "este dispositivo")
+        }
+    }
+}
 
 /// A day as a sentence names it: `3 December`, with its year when it
 /// isn't the year of `now`, in `zone`.
-fn day(at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
+fn day(at: Timestamp, now: Timestamp, zone: &TimeZone, lang: Lang) -> String {
     let date = at.to_zoned(zone.clone()).date();
-    let month = MONTHS[usize::try_from(date.month() - 1).unwrap_or(0)];
     if date.year() == now.to_zoned(zone.clone()).date().year() {
-        format!("{} {month}", date.day())
+        lang.format_day_month(date.day(), date.month())
     } else {
-        format!("{} {month} {}", date.day(), date.year())
+        lang.format_day_month_year(date.day(), date.month(), date.year())
     }
 }
 
-/// Why an Orb waits for review, in one sentence, as its review sheet and
-/// Waiting for you say it on `platform`, with days in `zone`.
+/// Why an Orb waits for review, in one sentence (English default).
 pub fn pause_reason(
     reason: &PauseReason,
     platform: Platform,
     now: Timestamp,
     zone: &TimeZone,
 ) -> String {
+    pause_reason_in(reason, platform, now, zone, Lang::En)
+}
+
+/// Why an Orb waits for review, localized for `lang`.
+pub fn pause_reason_in(
+    reason: &PauseReason,
+    platform: Platform,
+    now: Timestamp,
+    zone: &TimeZone,
+    lang: Lang,
+) -> String {
     match reason {
-        PauseReason::ChangedBy(name) => format!("{name} changed what it can do."),
-        PauseReason::ChangedByItself => "It changed what it can do.".to_owned(),
-        PauseReason::ChangedBySomeone => "Someone changed what it can do.".to_owned(),
+        PauseReason::ChangedBy(name) => match lang {
+            Lang::En => format!("{name} changed what it can do."),
+            Lang::Fr => format!("{name} a modifié ses autorisations."),
+            Lang::Es => format!("{name} cambió sus permisos."),
+        },
+        PauseReason::ChangedByItself => lang
+            .pick(
+                "It changed what it can do.",
+                "Ses autorisations ont changé.",
+                "Cambió sus permisos.",
+            )
+            .to_owned(),
+        PauseReason::ChangedBySomeone => lang
+            .pick(
+                "Someone changed what it can do.",
+                "Quelqu'un a modifié ses autorisations.",
+                "Alguien cambió sus permisos.",
+            )
+            .to_owned(),
         PauseReason::Ended(until) => {
-            format!("Your approval ended on {}.", day(*until, now, zone))
+            let formatted = day(*until, now, zone, lang);
+            match lang {
+                Lang::En => format!("Your approval ended on {formatted}."),
+                Lang::Fr => format!("Votre approbation a expiré le {formatted}."),
+                Lang::Es => format!("Tu aprobación venció el {formatted}."),
+            }
         }
-        PauseReason::NotHere => format!(
-            "It isn't set to run on {}.",
-            this_device_in_a_sentence(platform)
-        ),
-        PauseReason::NotApproved => "Not approved yet.".to_owned(),
-        PauseReason::Other(pause) => pause.reason().to_owned(),
+        PauseReason::NotHere => {
+            let device = this_device_in_a_sentence_in(platform, lang);
+            match lang {
+                Lang::En => format!("It isn't set to run on {device}."),
+                Lang::Fr => format!("Il n'est pas configuré pour tourner sur {device}."),
+                Lang::Es => format!("No está configurado para ejecutarse en {device}."),
+            }
+        }
+        PauseReason::NotApproved => lang
+            .pick(
+                "Not approved yet.",
+                "Pas encore approuvé.",
+                "Aún no aprobado.",
+            )
+            .to_owned(),
+        PauseReason::Other(pause) => pause.reason_in(lang).to_owned(),
     }
 }
 
@@ -109,17 +146,13 @@ pub fn duration(seconds: u64) -> String {
 }
 
 /// The day `at` falls on relative to `now`, in `zone`, as Schedule rows
-/// show it: `Today`, `Tomorrow`, a weekday within the week, or a date.
+/// show it (English default).
 pub fn day_label(at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
-    const WEEKDAYS: [&str; 7] = [
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-        "Thursday",
-        "Friday",
-        "Saturday",
-        "Sunday",
-    ];
+    day_label_in(at, now, zone, Lang::En)
+}
+
+/// The day `at` falls on relative to `now`, localized for `lang`.
+pub fn day_label_in(at: Timestamp, now: Timestamp, zone: &TimeZone, lang: Lang) -> String {
     let date = at.to_zoned(zone.clone()).date();
     let today = now.to_zoned(zone.clone()).date();
     let days = date
@@ -127,13 +160,13 @@ pub fn day_label(at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
         .map(|span| i64::from(span.get_days()))
         .unwrap_or(i64::MAX);
     match days {
-        0 => "Today".to_owned(),
-        1 => "Tomorrow".to_owned(),
+        0 => lang.pick("Today", "Aujourd'hui", "Hoy").to_owned(),
+        1 => lang.pick("Tomorrow", "Demain", "Mañana").to_owned(),
         2..=6 => {
             let index = usize::try_from(date.weekday().to_monday_zero_offset()).unwrap_or(0);
-            WEEKDAYS.get(index).copied().unwrap_or("Soon").to_owned()
+            crate::i18n::capitalize(lang.weekday_name(index))
         }
-        _ => day(at, now, zone),
+        _ => day(at, now, zone, lang),
     }
 }
 
@@ -220,18 +253,33 @@ pub fn capability_lines(
     lines
 }
 
-/// How a run stands or ended, in a word or two. `quiet` says it found
-/// nothing to report.
+/// How a run stands or ended, in a word or two (English default).
 pub fn run_status(status: RunStatus, quiet: bool) -> &'static str {
+    run_status_in(status, quiet, Lang::En)
+}
+
+/// How a run stands or ended, localized for `lang`.
+pub fn run_status_in(status: RunStatus, quiet: bool, lang: Lang) -> &'static str {
     match status {
-        RunStatus::Queued => "Queued for your computer",
-        RunStatus::Running => "Running",
-        RunStatus::Waiting => "Waiting for you",
-        RunStatus::Succeeded if quiet => "Nothing new",
-        RunStatus::Succeeded => "Done",
-        RunStatus::Interrupted | RunStatus::Cancelled => "Stopped",
-        RunStatus::Failed => "Failed",
+        RunStatus::Queued => lang.pick(
+            "Queued for your computer",
+            "En file pour votre ordinateur",
+            "En cola para tu equipo",
+        ),
+        RunStatus::Running => lang.pick("Running", "En cours", "En ejecución"),
+        RunStatus::Waiting => lang.pick("Waiting for you", "En attente", "Esperando tu respuesta"),
+        RunStatus::Succeeded if quiet => {
+            lang.pick("Nothing new", "Rien de nouveau", "Sin novedades")
+        }
+        RunStatus::Succeeded => lang.pick("Done", "Terminé", "Listo"),
+        RunStatus::Interrupted | RunStatus::Cancelled => lang.pick("Stopped", "Arrêté", "Detenido"),
+        RunStatus::Failed => lang.pick("Failed", "Échec", "Error"),
     }
+}
+
+/// How Home says a run ended once Undo run took it back, localized for `lang`.
+pub fn undone_in(lang: Lang) -> &'static str {
+    lang.pick("Undone", "Annulé", "Deshecho")
 }
 
 /// A plugin tool's names for the step table: its plugin's display name,
@@ -669,5 +717,27 @@ mod tests {
         assert_eq!(this_device(Platform::MacOs), "This Mac");
         assert_eq!(this_device(Platform::Windows), "This PC");
         assert_eq!(this_device(Platform::Linux), "This computer");
+        assert_eq!(this_device_in(Platform::MacOs, Lang::Fr), "Ce Mac");
+        assert_eq!(this_device_in(Platform::Windows, Lang::Es), "Este PC");
+        assert_eq!(
+            run_status_in(RunStatus::Running, false, Lang::Fr),
+            "En cours"
+        );
+        assert_eq!(
+            run_status_in(RunStatus::Waiting, false, Lang::Es),
+            "Esperando tu respuesta"
+        );
+        assert_eq!(
+            crate::grants::Pause::UnknownDevice.reason_in(Lang::En),
+            "An unrecognized device approved this."
+        );
+        assert_eq!(
+            crate::grants::Pause::UnknownDevice.reason_in(Lang::Fr),
+            "Un appareil non reconnu a approuvé ceci."
+        );
+        assert_eq!(
+            crate::grants::Pause::UnknownDevice.reason_in(Lang::Es),
+            "Un dispositivo no reconocido aprobó esto."
+        );
     }
 }

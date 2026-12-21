@@ -308,3 +308,145 @@ fn plugin_proposal_validates_stages_discards_and_hot_loads() {
             .any(|(id, _)| id.starts_with("plugin:hello:"))
     });
 }
+
+#[test]
+fn bundled_js_plugin_starter_compiles_and_renders_live() {
+    let bin = std::env::var_os("NOURA_TEST_COMPONENTIZE_QJS")
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_file());
+    let Some(bin) = bin else {
+        // Set NOURA_TEST_COMPONENTIZE_QJS to run live componentize-qjs compilation.
+        return;
+    };
+
+    let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let docs_root = tempfile::tempdir().unwrap();
+    let wit_dir = docs_root.path().join("plugins/js/wit");
+    std::fs::create_dir_all(&wit_dir).unwrap();
+    let wit_path = wit_dir.join("plugin.wit");
+    std::fs::copy(manifest_dir.join("../plugin-sdk/wit/plugin.wit"), &wit_path).unwrap();
+    std::fs::copy(
+        manifest_dir.join("docs/plugins/js/defaults.js"),
+        docs_root.path().join("plugins/js/defaults.js"),
+    )
+    .unwrap();
+
+    let app_data = tempfile::tempdir().unwrap();
+    let folders = orb_runtime::RunFolders::create(app_data.path(), "js-plugin-test").unwrap();
+    let plugin_dir = folders.scratch().join("sample-js");
+    std::fs::create_dir_all(plugin_dir.join("src")).unwrap();
+    std::fs::create_dir_all(plugin_dir.join("dist")).unwrap();
+    std::fs::copy(
+        manifest_dir.join("docs/examples/plugin-js/plugin.toml"),
+        plugin_dir.join("plugin.toml"),
+    )
+    .unwrap();
+    std::fs::copy(
+        manifest_dir.join("docs/examples/plugin-js/src/plugin.js"),
+        plugin_dir.join("src/plugin.js"),
+    )
+    .unwrap();
+    std::fs::copy(
+        manifest_dir.join("docs/examples/plugin-js/src/entry.js"),
+        plugin_dir.join("src/entry.js"),
+    )
+    .unwrap();
+    std::fs::copy(
+        docs_root.path().join("plugins/js/defaults.js"),
+        plugin_dir.join("src/defaults.js"),
+    )
+    .unwrap();
+
+    let policy = orb_runtime::Policy::new(folders)
+        .with_docs_dir(docs_root.path())
+        .with_path_entry(bin.parent().unwrap());
+    let sandbox: Box<dyn orb_runtime::Sandbox> = match orb_runtime::probe() {
+        orb_runtime::SandboxStatus::Sandboxed => Box::new(orb_runtime::sandboxed(policy)),
+        orb_runtime::SandboxStatus::Unavailable(_) => Box::new(orb_runtime::full_access(policy)),
+    };
+    let req = orb_runtime::StartRequest {
+        argv: vec![
+            "componentize-qjs".into(),
+            "--wit".into(),
+            wit_path.to_string_lossy().into_owned(),
+            "--world".into(),
+            "plugin".into(),
+            "--js".into(),
+            plugin_dir
+                .join("src/entry.js")
+                .to_string_lossy()
+                .into_owned(),
+            "--module-root".into(),
+            plugin_dir.join("src").to_string_lossy().into_owned(),
+            "--sync".into(),
+            "--stub-wasi".into(),
+            "--opt-size".into(),
+            "--output".into(),
+            plugin_dir
+                .join("dist/plugin.wasm")
+                .to_string_lossy()
+                .into_owned(),
+        ],
+        cwd: Some(plugin_dir.clone()),
+        ..Default::default()
+    };
+    let pid = sandbox.start(req).unwrap();
+    let mut seq = 0;
+    let mut out = String::new();
+    let exit = loop {
+        let resp = sandbox
+            .read(pid, seq, 65_536, std::time::Duration::from_secs(30))
+            .unwrap();
+        seq = resp.next_seq;
+        for chunk in resp.chunks {
+            if let orb_runtime::Output::Stdout(bytes) | orb_runtime::Output::Stderr(bytes) =
+                chunk.output
+            {
+                out.push_str(&String::from_utf8_lossy(&bytes));
+            }
+        }
+        if let Some(exit) = resp.exit {
+            break exit;
+        }
+    };
+    assert!(exit.success(), "componentize-qjs failed: {exit:?}\n{out}");
+    assert!(plugin_dir.join("dist/plugin.wasm").is_file());
+
+    let fixture = Fixture::new(&[(
+        "Notes/Welcome Note.md",
+        b"---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r99\ntype: note\n---\nHello.\n",
+    )]);
+    let system = FakeSystem::new();
+    system.set_clock("2026-12-21T14:00:00Z", "America/Toronto");
+    let mut app = fixture.app_with(system);
+
+    let stage_dir = fixture.root.join("sample-js-stage");
+    std::fs::create_dir_all(stage_dir.join("dist")).unwrap();
+    std::fs::copy(
+        plugin_dir.join("plugin.toml"),
+        stage_dir.join("plugin.toml"),
+    )
+    .unwrap();
+    std::fs::copy(
+        plugin_dir.join("dist/plugin.wasm"),
+        stage_dir.join("dist/plugin.wasm"),
+    )
+    .unwrap();
+
+    let proposal_id = app.stage_test_plugin_proposal(&stage_dir).unwrap();
+    let item = app
+        .waiting()
+        .into_iter()
+        .find(|item| item.id == format!("plugin-proposal:{proposal_id}"))
+        .expect("sample-js proposal waits");
+    app.act_on_waiting(&item, &WaitingAction::ApprovePlugin)
+        .unwrap();
+    crate::support::plugins::wait_until(&mut app, "sample-js plugin renders live", |app| {
+        let frame = app.plugin_frame();
+        frame.pages().iter().any(|(id, _)| {
+            id == "plugin:sample-js:main"
+                && format!("{:?}", frame.sidebar(id)).contains("Welcome Note")
+                && format!("{:?}", frame.page(id)).contains("1 Markdown note found.")
+        })
+    });
+}

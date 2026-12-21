@@ -9,13 +9,14 @@
 
 use plugin_sdk::{
     Color, Editable, EditableStyle, Error, Event, Icon, NodeKind, Value, View,
+    locale::{self, Lang},
     navigation::{self, Placement},
     objects::{self, Changes, Object},
 };
 use serde_json::json;
 
 use crate::{
-    CHANGED_ELSEWHERE, State,
+    State,
     body::{Body, Subtask},
     links, menus, reason, settings, state,
     task::{self, PRIORITIES, STATUSES, Task},
@@ -53,14 +54,17 @@ pub(crate) fn render(
     lists: &[String],
     state: &mut State,
 ) {
+    let lang = locale::lang();
     let object = match objects::get(id) {
         Ok(object) => object,
         Err(error) => {
-            view.text(
-                pane,
-                &node("problem"),
-                &format!("Noura couldn't read the task: {}", reason(&error)),
-            );
+            let why = reason(&error);
+            let msg = match lang {
+                Lang::En => format!("Noura couldn't read the task: {why}"),
+                Lang::Fr => format!("Noura n'a pas pu lire la tâche : {why}"),
+                Lang::Es => format!("Noura no pudo leer la tarea: {why}"),
+            };
+            view.text(pane, &node("problem"), &msg);
             return;
         }
     };
@@ -74,15 +78,20 @@ pub(crate) fn render(
         // A due time shows its day; picking a day drops the time.
         task::Due::At(_) => due.day(&crate::views::Now::read().zone).to_string(),
     });
-    view.date_picker(pane, &node("due"), "Due date", due.as_deref());
+    view.date_picker(
+        pane,
+        &node("due"),
+        lang.pick("Due date", "Échéance", "Fecha límite"),
+        due.as_deref(),
+    );
     let statuses: Vec<(&str, &str, Option<Color>)> = STATUSES
         .iter()
-        .map(|(id, name)| (*id, *name, None))
+        .map(|(id, _)| (*id, task::status_label(id, lang), None))
         .collect();
     view.picker(
         pane,
         &node("status"),
-        "Status",
+        lang.pick("Status", "Statut", "Estado"),
         &statuses,
         STATUSES
             .iter()
@@ -91,25 +100,51 @@ pub(crate) fn render(
     );
     let priorities: Vec<(&str, &str, Option<Color>)> = PRIORITIES
         .iter()
-        .map(|(id, name)| {
+        .map(|(id, _)| {
             let flag = FLAGS.iter().find(|(flag, _)| flag == id).map(|(_, c)| *c);
-            (*id, *name, flag)
+            (*id, task::priority_label(id, lang), flag)
         })
         .collect();
     view.picker(
         pane,
         &node("priority"),
-        "Priority",
+        lang.pick("Priority", "Priorité", "Prioridad"),
         &priorities,
         PRIORITIES
             .iter()
             .any(|(id, _)| *id == task.priority)
             .then_some(task.priority.as_str()),
     );
-    let more = view.button(pane, &node("more"), "More");
-    let menu = view.menu(more, &node("more-menu"), "Task actions");
-    view.menu_item(menu, &node("open"), "Open in editor", true);
-    view.menu_item(menu, &node("trash"), "Move to Trash", true);
+    let more = view.button(pane, &node("more"), lang.pick("More", "Plus", "Más"));
+    let menu = view.menu(
+        more,
+        &node("more-menu"),
+        lang.pick(
+            "Task actions",
+            "Actions sur la tâche",
+            "Acciones de la tarea",
+        ),
+    );
+    view.menu_item(
+        menu,
+        &node("open"),
+        lang.pick(
+            "Open in editor",
+            "Ouvrir dans l'éditeur",
+            "Abrir en el editor",
+        ),
+        true,
+    );
+    view.menu_item(
+        menu,
+        &node("trash"),
+        lang.pick(
+            "Move to Trash",
+            "Mettre à la corbeille",
+            "Mover a la papelera",
+        ),
+        true,
+    );
 
     if let Some(notice) = state.panel_notices.get(&task.id) {
         view.text(pane, &node("notice"), notice);
@@ -118,7 +153,7 @@ pub(crate) fn render(
     view.editable(
         pane,
         &node("title"),
-        "Title",
+        lang.pick("Title", "Titre", "Título"),
         &task.title,
         EditableStyle::Title,
         focus,
@@ -127,13 +162,17 @@ pub(crate) fn render(
     view.editable(
         pane,
         &node("description"),
-        "Description",
+        lang.pick("Description", "Description", "Descripción"),
         body.description(),
         EditableStyle::Body,
         false,
     );
     if !body.subtasks.is_empty() {
-        let list = view.list(pane, &node(SUBTASKS), "Subtasks");
+        let list = view.list(
+            pane,
+            &node(SUBTASKS),
+            lang.pick("Subtasks", "Sous-tâches", "Subtareas"),
+        );
         for (index, subtask) in body.subtasks.iter().enumerate() {
             let item = view.checkbox_item(
                 list,
@@ -143,27 +182,38 @@ pub(crate) fn render(
                 subtask.done,
             );
             if state.renaming_subtask == Some(index) {
-                view.name_field(item, SUBTASK_NAME, "Subtask", &subtask.text);
-            } else {
-                let menu = view.menu(
+                view.name_field(
                     item,
-                    &format!("subtask-menu-{index}"),
-                    &format!("Actions for {}", subtask.text),
+                    SUBTASK_NAME,
+                    lang.pick("Subtask", "Sous-tâche", "Subtarea"),
+                    &subtask.text,
                 );
+            } else {
+                let actions = match lang {
+                    Lang::En => format!("Actions for {}", subtask.text),
+                    Lang::Fr => format!("Actions pour {}", subtask.text),
+                    Lang::Es => format!("Acciones para {}", subtask.text),
+                };
+                let menu = view.menu(item, &format!("subtask-menu-{index}"), &actions);
                 view.menu_item(
                     menu,
                     &format!("subtask-rename:{index}"),
-                    "Rename\u{2026}",
+                    lang.pick("Rename\u{2026}", "Renommer\u{2026}", "Renombrar\u{2026}"),
                     true,
                 );
-                view.menu_item(menu, &format!("subtask-delete:{index}"), "Delete", true);
+                view.menu_item(
+                    menu,
+                    &format!("subtask-delete:{index}"),
+                    lang.pick("Delete", "Supprimer", "Eliminar"),
+                    true,
+                );
             }
         }
     }
     view.editable(
         pane,
         &node("add-subtask"),
-        "Add subtask",
+        lang.pick("Add subtask", "Ajouter une sous-tâche", "Agregar subtarea"),
         "",
         EditableStyle::Add,
         false,
@@ -174,7 +224,9 @@ pub(crate) fn render(
     // Who does the task, after a person as the due date sits after a
     // calendar.
     let assignee = Editable {
-        label: "Assignee".to_owned(),
+        label: lang
+            .pick("Assignee", "Responsable", "Responsable")
+            .to_owned(),
         value: task.assignee.clone().unwrap_or_default(),
         style: EditableStyle::Line,
         focus: false,
@@ -183,21 +235,32 @@ pub(crate) fn render(
     view.add(pane, &node("assignee"), NodeKind::Editable(assignee));
 
     if let Some(problem) = &object.problem {
-        view.text(
-            pane,
-            &node("schema-problem"),
-            &format!(
+        let msg = match lang {
+            Lang::En => format!(
                 "{} doesn't fit the task fields: {}",
                 problem.property, problem.code
             ),
-        );
+            Lang::Fr => format!(
+                "{} ne correspond pas aux champs de tâche : {}",
+                problem.property, problem.code
+            ),
+            Lang::Es => format!(
+                "{} no coincide con los campos de tarea: {}",
+                problem.property, problem.code
+            ),
+        };
+        view.text(pane, &node("schema-problem"), &msg);
     }
 }
 
 /// The subfolder list the task belongs to, as a picker.
 fn list_picker(view: &mut View, pane: u32, task: &Task, root: &str, lists: &[String]) {
+    let lang = locale::lang();
     let current = settings::list_of_path(&task.path, root);
-    let mut options: Vec<(String, String)> = vec![("none".to_owned(), "No list".to_owned())];
+    let mut options: Vec<(String, String)> = vec![(
+        "none".to_owned(),
+        lang.pick("No list", "Aucune liste", "Sin lista").to_owned(),
+    )];
     for list in lists {
         options.push((format!("is:{list}"), list.clone()));
     }
@@ -211,14 +274,25 @@ fn list_picker(view: &mut View, pane: u32, task: &Task, root: &str, lists: &[Str
         .iter()
         .map(|(id, name)| (id.as_str(), name.as_str(), None))
         .collect();
-    view.picker(pane, &node("list"), "List", &options, Some(&chosen));
+    view.picker(
+        pane,
+        &node("list"),
+        lang.pick("List", "Liste", "Lista"),
+        &options,
+        Some(&chosen),
+    );
 }
 
 /// The project the task belongs to, as a picker. A link that leads to no
 /// project, as after you delete the project, shows as an unknown one
 /// until you pick another.
 fn project_picker(view: &mut View, pane: u32, task: &Task, projects: &[(String, String)]) {
-    let mut options: Vec<(String, String)> = vec![("none".to_owned(), "No project".to_owned())];
+    let lang = locale::lang();
+    let mut options: Vec<(String, String)> = vec![(
+        "none".to_owned(),
+        lang.pick("No project", "Aucun projet", "Sin proyecto")
+            .to_owned(),
+    )];
     options.extend(projects.iter().cloned());
     let chosen = match (&task.project, &task.project_link) {
         (Some(id), _) => id.clone(),
@@ -226,13 +300,23 @@ fn project_picker(view: &mut View, pane: u32, task: &Task, projects: &[(String, 
         (None, None) => "none".to_owned(),
     };
     if !options.iter().any(|(id, _)| *id == chosen) {
-        options.push((chosen.clone(), "Unknown project".to_owned()));
+        options.push((
+            chosen.clone(),
+            lang.pick("Unknown project", "Projet inconnu", "Proyecto desconocido")
+                .to_owned(),
+        ));
     }
     let options: Vec<(&str, &str, Option<Color>)> = options
         .iter()
         .map(|(id, name)| (id.as_str(), name.as_str(), None))
         .collect();
-    view.picker(pane, &node("project"), "Project", &options, Some(&chosen));
+    view.picker(
+        pane,
+        &node("project"),
+        lang.pick("Project", "Projet", "Proyecto"),
+        &options,
+        Some(&chosen),
+    );
 }
 
 /// Handle what happened in the pane of the selected task `id`. Returns
@@ -255,14 +339,29 @@ pub(crate) fn handle(id: &str, event: &Event) -> bool {
         Event::Selected(target) | Event::Activated(target) if target.node == node(SUBTASKS) => {}
         Event::Chosen(item) if *item == node("open") => {
             if let Err(error) = navigation::open_object(id, Placement::Preview) {
-                notice(id, format!("Couldn't open the task: {}", reason(&error)));
+                let why = reason(&error);
+                notice(
+                    id,
+                    match locale::lang() {
+                        Lang::En => format!("Couldn't open the task: {why}"),
+                        Lang::Fr => format!("Impossible d'ouvrir la tâche : {why}"),
+                        Lang::Es => format!("No se pudo abrir la tarea: {why}"),
+                    },
+                );
             }
         }
         Event::Chosen(item) if *item == node("trash") => {
             if let Err(error) = navigation::trash_object(id) {
+                let why = reason(&error);
                 notice(
                     id,
-                    format!("Couldn't move the task to the trash: {}", reason(&error)),
+                    match locale::lang() {
+                        Lang::En => format!("Couldn't move the task to the trash: {why}"),
+                        Lang::Fr => {
+                            format!("Impossible de mettre la tâche à la corbeille : {why}")
+                        }
+                        Lang::Es => format!("No se pudo mover la tarea a la papelera: {why}"),
+                    },
                 );
             }
         }
@@ -356,12 +455,20 @@ fn edit_body(id: &str, edit: impl FnOnce(&Body) -> String) {
     let object = match objects::get(id) {
         Ok(object) => object,
         Err(error) => {
-            notice(id, format!("Couldn't change the task: {}", reason(&error)));
+            let why = reason(&error);
+            notice(
+                id,
+                match locale::lang() {
+                    Lang::En => format!("Couldn't change the task: {why}"),
+                    Lang::Fr => format!("Impossible de modifier la tâche : {why}"),
+                    Lang::Es => format!("No se pudo modificar la tarea: {why}"),
+                },
+            );
             return;
         }
     };
     if object.revision != revision {
-        notice(id, CHANGED_ELSEWHERE.to_owned());
+        notice(id, crate::changed_elsewhere().to_owned());
         return;
     }
     let body = edit(&Body::parse(&object.body));
@@ -397,9 +504,14 @@ fn set_property(id: &str, field: &str, value: Value) {
         ("project", Value::Choice(Some(project))) => match links::link_for(&project) {
             Ok(link) => (json!({ "project": link }), Vec::new()),
             Err(error) => {
+                let why = reason(&error);
                 notice(
                     id,
-                    format!("Couldn't change the project. {}", reason(&error)),
+                    match locale::lang() {
+                        Lang::En => format!("Couldn't change the project. {why}"),
+                        Lang::Fr => format!("Impossible de modifier le projet. {why}"),
+                        Lang::Es => format!("No se pudo cambiar el proyecto. {why}"),
+                    },
                 );
                 return;
             }
@@ -418,7 +530,15 @@ fn move_to_list(id: &str, choice: &str) {
     let object = match objects::get(id) {
         Ok(object) => object,
         Err(error) => {
-            notice(id, format!("Couldn't move the task. {}", reason(&error)));
+            let why = reason(&error);
+            notice(
+                id,
+                match locale::lang() {
+                    Lang::En => format!("Couldn't move the task. {why}"),
+                    Lang::Fr => format!("Impossible de déplacer la tâche. {why}"),
+                    Lang::Es => format!("No se pudo mover la tarea. {why}"),
+                },
+            );
             return;
         }
     };
@@ -472,12 +592,17 @@ fn after_write(id: &str, written: Result<Object, Error>) {
         Err(Error::RevisionConflict(_)) => {
             state
                 .panel_notices
-                .insert(id.to_owned(), CHANGED_ELSEWHERE.to_owned());
+                .insert(id.to_owned(), crate::changed_elsewhere().to_owned());
         }
         Err(error) => {
+            let why = reason(&error);
             state.panel_notices.insert(
                 id.to_owned(),
-                format!("Couldn't change the task: {}", reason(&error)),
+                match locale::lang() {
+                    Lang::En => format!("Couldn't change the task: {why}"),
+                    Lang::Fr => format!("Impossible de modifier la tâche : {why}"),
+                    Lang::Es => format!("No se pudo modificar la tarea: {why}"),
+                },
             );
         }
     }

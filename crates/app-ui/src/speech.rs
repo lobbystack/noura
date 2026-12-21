@@ -3,6 +3,7 @@
 //! grades, speed, size and delete; then the plugins' shortcuts. `app-core`
 //! sorts, filters and grades the rows; this file only draws them.
 
+use app_core::i18n::Lang;
 use app_core::{
     App, Platform, PluginAction, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter,
     SpeechModelRow, SpeechModelSection, SpeechModelsPage, SpeechShortcut, speech_language_name,
@@ -103,13 +104,13 @@ fn size(bytes: u64) -> String {
 }
 
 /// How a screen reader names `bars` of speed out of four.
-fn speed_name(bars: u8) -> &'static str {
+fn speed_name(bars: u8, lang: Lang) -> &'static str {
     match bars {
-        0 => "Very slow",
-        1 => "Slow",
-        2 => "Moderate",
-        3 => "Fast",
-        _ => "Very fast",
+        0 => lang.pick("Very slow", "Très lent", "Muy lento"),
+        1 => lang.pick("Slow", "Lent", "Lento"),
+        2 => lang.pick("Moderate", "Modéré", "Moderado"),
+        3 => lang.pick("Fast", "Rapide", "Rápido"),
+        _ => lang.pick("Very fast", "Très rapide", "Muy rápido"),
     }
 }
 
@@ -142,12 +143,16 @@ fn read_as(
 }
 
 /// A grade chip: filled for an A, toned for a B, outlined below.
-fn grade_chip(ui: &mut Ui, language: &str, grade: Option<&str>) {
+fn grade_chip(ui: &mut Ui, language: &str, grade: Option<&str>, lang: Lang) {
     let palette = Palette::of(ui.ctx());
     let name = speech_language_name(language);
     let read = match grade {
         Some(grade) => format!("{name} {grade}"),
-        None => format!("No {name}"),
+        None => match lang {
+            Lang::En => format!("No {name}"),
+            Lang::Fr => format!("Sans {name}"),
+            Lang::Es => format!("Sin {name}"),
+        },
     };
     let response = read_as(ui, vec2(GRADE, 22.0), Role::Label, None, read);
     if !ui.is_rect_visible(response.rect) {
@@ -181,14 +186,17 @@ fn grade_chip(ui: &mut Ui, language: &str, grade: Option<&str>) {
 }
 
 /// Four bars, filled up to the model's speed.
-fn speed_meter(ui: &mut Ui, speed: Option<u8>) {
+fn speed_meter(ui: &mut Ui, speed: Option<u8>, lang: Lang) {
     let palette = Palette::of(ui.ctx());
-    let value = speed.map_or("Not measured", speed_name);
+    let value = speed.map_or(
+        lang.pick("Not measured", "Non mesurée", "Sin medir"),
+        |bars| speed_name(bars, lang),
+    );
     let response = read_as(
         ui,
         vec2(SPEED, 22.0),
         Role::Meter,
-        Some("Speed"),
+        Some(lang.pick("Speed", "Vitesse", "Velocidad")),
         value.to_owned(),
     );
     if !ui.is_rect_visible(response.rect) {
@@ -267,7 +275,13 @@ fn radio(ui: &mut Ui, row: &SpeechModelRow) -> bool {
 }
 
 /// One model's row.
-fn model_row(ui: &mut Ui, row: &SpeechModelRow, languages: &[String], action: &mut Option<Action>) {
+fn model_row(
+    ui: &mut Ui,
+    row: &SpeechModelRow,
+    languages: &[String],
+    lang: Lang,
+    action: &mut Option<Action>,
+) {
     let palette = Palette::of(ui.ctx());
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
@@ -305,11 +319,16 @@ fn model_row(ui: &mut Ui, row: &SpeechModelRow, languages: &[String], action: &m
                         }
                     }
                     (false, None) => {
-                        let label = format!("Download {}", row.name);
+                        let name = &row.name;
+                        let label = match lang {
+                            Lang::En => format!("Download {name}"),
+                            Lang::Fr => format!("Télécharger {name}"),
+                            Lang::Es => format!("Descargar {name}"),
+                        };
                         if Btn::icon_only(icons::DOWNLOAD, &label)
                             .size(Size::Sm)
                             .show(ui)
-                            .on_hover_text("Download")
+                            .on_hover_text(lang.pick("Download", "Télécharger", "Descargar"))
                             .clicked()
                         {
                             *action = Some(Action::Download(row.id.clone()));
@@ -329,9 +348,11 @@ fn model_row(ui: &mut Ui, row: &SpeechModelRow, languages: &[String], action: &m
                                 let gap = crate::theme::spacing(ui.ctx()).gap_icon;
                                 ui.spacing_mut().item_spacing.x = gap;
                                 let mut extras = 0.0;
+                                let recommended_label =
+                                    lang.pick("Recommended", "Recommandé", "Recomendado");
                                 if row.recommended {
                                     let badge_text = ui.painter().layout_no_wrap(
-                                        "Recommended".to_owned(),
+                                        recommended_label.to_owned(),
                                         font(ui.ctx(), SUPPORTING_SIZE, Weight::Medium),
                                         palette.brand,
                                     );
@@ -358,22 +379,43 @@ fn model_row(ui: &mut Ui, row: &SpeechModelRow, languages: &[String], action: &m
                                     );
                                 ui.label(name);
                                 if row.recommended {
-                                    status_badge(ui, "Recommended", true);
+                                    status_badge(ui, recommended_label, true);
                                 }
                                 if row.streaming {
-                                    tag(ui, icons::BROADCAST, "Live preview");
+                                    tag(
+                                        ui,
+                                        icons::BROADCAST,
+                                        lang.pick(
+                                            "Live preview",
+                                            "Aperçu en direct",
+                                            "Vista en directo",
+                                        ),
+                                    );
                                 }
                                 if row.translation {
-                                    tag(ui, icons::TRANSLATE, "Translates");
+                                    tag(
+                                        ui,
+                                        icons::TRANSLATE,
+                                        lang.pick("Translates", "Traduit", "Traduce"),
+                                    );
                                 }
                             });
                             let (line, color) = match (row.downloading, &row.problem) {
                                 (Some((received, total)), _) => {
                                     let percent = (received * 100).checked_div(total).unwrap_or(0);
-                                    (
-                                        format!("Downloading {percent}% of {}", size(row.size)),
-                                        palette.muted_foreground,
-                                    )
+                                    let total_size = size(row.size);
+                                    let text = match lang {
+                                        Lang::En => {
+                                            format!("Downloading {percent}% of {total_size}")
+                                        }
+                                        Lang::Fr => {
+                                            format!("Téléchargement {percent} % sur {total_size}")
+                                        }
+                                        Lang::Es => {
+                                            format!("Descargando {percent} % de {total_size}")
+                                        }
+                                    };
+                                    (text, palette.muted_foreground)
                                 }
                                 (None, Some(problem)) => (problem.clone(), palette.destructive),
                                 (None, None) => (row.description.clone(), palette.muted_foreground),
@@ -412,9 +454,9 @@ fn model_row(ui: &mut Ui, row: &SpeechModelRow, languages: &[String], action: &m
                     },
                 );
                 for (language, grade) in languages.iter().zip(&row.grades) {
-                    grade_chip(ui, language, *grade);
+                    grade_chip(ui, language, *grade, lang);
                 }
-                speed_meter(ui, row.speed);
+                speed_meter(ui, row.speed, lang);
                 let size_text = size(row.size);
                 ui.allocate_ui_with_layout(
                     vec2(SIZE, ROW_HEIGHT),
@@ -427,22 +469,32 @@ fn model_row(ui: &mut Ui, row: &SpeechModelRow, languages: &[String], action: &m
                 ui.allocate_ui(vec2(ACTION, ACTION), |ui| {
                     match (row.downloaded, row.downloading) {
                         (_, Some(_)) => {
-                            let label = format!("Cancel {}", row.name);
+                            let name = &row.name;
+                            let label = match lang {
+                                Lang::En => format!("Cancel {name}"),
+                                Lang::Fr => format!("Annuler {name}"),
+                                Lang::Es => format!("Cancelar {name}"),
+                            };
                             if Btn::icon_only(icons::CLOSE, &label)
                                 .size(Size::Sm)
                                 .show(ui)
-                                .on_hover_text("Cancel")
+                                .on_hover_text(lang.pick("Cancel", "Annuler", "Cancelar"))
                                 .clicked()
                             {
                                 *action = Some(Action::Cancel(row.id.clone()));
                             }
                         }
                         (true, None) => {
-                            let label = format!("Delete {}", row.name);
+                            let name = &row.name;
+                            let label = match lang {
+                                Lang::En => format!("Delete {name}"),
+                                Lang::Fr => format!("Supprimer {name}"),
+                                Lang::Es => format!("Eliminar {name}"),
+                            };
                             if Btn::icon_only(icons::TRASH, &label)
                                 .size(Size::Sm)
                                 .show(ui)
-                                .on_hover_text("Delete")
+                                .on_hover_text(lang.pick("Delete", "Supprimer", "Eliminar"))
                                 .clicked()
                             {
                                 *action = Some(Action::Delete {
@@ -481,7 +533,7 @@ fn model_row(ui: &mut Ui, row: &SpeechModelRow, languages: &[String], action: &m
 }
 
 /// A section's name, with the column heads across from it on the first.
-fn section_head(ui: &mut Ui, title: &str, columns: Option<&[String]>) {
+fn section_head(ui: &mut Ui, title: &str, columns: Option<&[String]>, lang: Lang) {
     let palette = Palette::of(ui.ctx());
     ui.horizontal(|ui| {
         ui.set_height(28.0);
@@ -499,7 +551,10 @@ fn section_head(ui: &mut Ui, title: &str, columns: Option<&[String]>) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_space(12.0 - GAP);
             ui.allocate_exact_size(vec2(ACTION, 1.0), Sense::hover());
-            for (text, width) in [("Size", SIZE), ("Speed", SPEED)] {
+            for (text, width) in [
+                (lang.pick("Size", "Taille", "Tamaño"), SIZE),
+                (lang.pick("Speed", "Vitesse", "Velocidad"), SPEED),
+            ] {
                 ui.allocate_ui_with_layout(
                     vec2(width, 20.0),
                     Layout::centered_and_justified(egui::Direction::LeftToRight),
@@ -523,7 +578,7 @@ fn section_head(ui: &mut Ui, title: &str, columns: Option<&[String]>) {
 }
 
 /// The search field and the two filters.
-fn search_bar(ui: &mut Ui, filter: &mut SpeechModelFilter) {
+fn search_bar(ui: &mut Ui, filter: &mut SpeechModelFilter, lang: Lang) {
     Frame::new()
         .inner_margin(margin_xy(SPACE_12, SPACE_8))
         .show(ui, |ui| {
@@ -531,18 +586,27 @@ fn search_bar(ui: &mut Ui, filter: &mut SpeechModelFilter) {
                 ui.set_min_height(28.0);
                 ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_inline;
                 let options = [
-                    (0usize, "Live preview", Some(icons::BROADCAST)),
-                    (1usize, "Translates", Some(icons::TRANSLATE)),
+                    (
+                        0usize,
+                        lang.pick("Live preview", "Aperçu en direct", "Vista en directo"),
+                        Some(icons::BROADCAST),
+                    ),
+                    (
+                        1usize,
+                        lang.pick("Translates", "Traduit", "Traduce"),
+                        Some(icons::TRANSLATE),
+                    ),
                 ];
                 let filters = common::segmented_toggles_width(ui, &options);
                 let search =
                     (ui.available_width() - filters - ui.spacing().item_spacing.x).max(80.0);
+                let hint = lang.pick("Search models", "Rechercher des modèles", "Buscar modelos");
                 ui.add(
                     TextEdit::singleline(&mut filter.search)
-                        .hint_text("Search models")
+                        .hint_text(hint)
                         .desired_width(search),
                 )
-                .accessible_name("Search models");
+                .accessible_name(hint);
                 let mut states = [filter.live_preview, filter.translates];
                 if common::segmented_toggles(ui, &options, &mut states) {
                     filter.live_preview = states[0];
@@ -554,10 +618,11 @@ fn search_bar(ui: &mut Ui, filter: &mut SpeechModelFilter) {
 
 /// The title and, across from it, the language the grades are for.
 fn title_row(ui: &mut Ui, app: &mut App) -> Option<Result<(), app_core::AppError>> {
+    let lang = app.lang();
     let language = app.speech_language().unwrap_or_else(|| "en".to_owned());
     let mut chosen = None;
     ui.horizontal(|ui| {
-        field_label(ui, "Models");
+        field_label(ui, lang.pick("Models", "Modèles", "Modelos"));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let current = speech_language_name(&language);
             let button = Btn::new(current).size(Size::Sm);
@@ -578,7 +643,7 @@ fn title_row(ui: &mut Ui, app: &mut App) -> Option<Result<(), app_core::AppError
             let value = current.to_owned();
             ui.ctx().accesskit_node_builder(trigger.id, |node| {
                 node.set_role(Role::ComboBox);
-                node.set_label("Language");
+                node.set_label(lang.pick("Language", "Langue", "Idioma"));
                 node.set_value(value);
                 node.set_has_popup(egui::accesskit::HasPopup::Listbox);
             });
@@ -609,6 +674,7 @@ fn title_row(ui: &mut Ui, app: &mut App) -> Option<Result<(), app_core::AppError
 
 /// The Speech section of Settings.
 pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView) {
+    let lang = app.lang();
     let palette = Palette::of(ui.ctx());
     if let Some(problem) = &view.problem {
         alert(ui, problem);
@@ -626,12 +692,12 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
     let page = &built.page;
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
-        .accessibility_label("Models");
+        .accessibility_label(lang.pick("Models", "Modèles", "Modelos"));
     ui.bounded_scope(builder, |ui| {
         section_card(ui.ctx()).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 0.0;
-            search_bar(ui, &mut view.filter);
+            search_bar(ui, &mut view.filter, lang);
             ui.painter().hline(
                 ui.max_rect().x_range(),
                 ui.cursor().top(),
@@ -644,7 +710,14 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
                         ui.add_space(SPACE_8);
                         ui.horizontal(|ui| {
                             ui.add_space(12.0 + MARK + GAP);
-                            muted(ui, "No models match");
+                            muted(
+                                ui,
+                                lang.pick(
+                                    "No models match",
+                                    "Aucun modèle ne correspond",
+                                    "Ningún modelo coincide",
+                                ),
+                            );
                         });
                         ui.add_space(SPACE_8);
                     }
@@ -652,22 +725,29 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
                         if index > 0 {
                             ui.add_space(SPACE_12);
                         }
-                        let title = section.title();
+                        let title = section.title_in(lang);
                         let group = UiBuilder::new()
                             .accessibility_role(Role::Group)
                             .accessibility_label(title);
                         ui.bounded_scope(group, |ui| {
                             let columns = (index == 0).then_some(page.languages.as_slice());
-                            section_head(ui, title, columns);
+                            section_head(ui, title, columns, lang);
                             if rows.is_empty() && *section == SpeechModelSection::OnThisComputer {
                                 ui.horizontal(|ui| {
                                     ui.set_height(ROW_HEIGHT * 0.75);
                                     ui.add_space(12.0 + MARK + GAP);
-                                    muted(ui, "No models yet");
+                                    muted(
+                                        ui,
+                                        lang.pick(
+                                            "No models yet",
+                                            "Aucun modèle",
+                                            "Sin modelos todavía",
+                                        ),
+                                    );
                                 });
                             }
                             for row in rows {
-                                model_row(ui, row, &page.languages, &mut action);
+                                model_row(ui, row, &page.languages, lang, &mut action);
                             }
                         });
                     }
@@ -696,21 +776,36 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
         let modal = crate::common::dialog(ui.ctx(), egui::Id::unique("speech-delete-model")).show(
             ui.ctx(),
             |ui| {
+                let a11y = match lang {
+                    Lang::En => format!("Delete {name}"),
+                    Lang::Fr => format!("Supprimer {name}"),
+                    Lang::Es => format!("Eliminar {name}"),
+                };
+                let title = match lang {
+                    Lang::En => format!("Delete {name}?"),
+                    Lang::Fr => format!("Supprimer {name} ?"),
+                    Lang::Es => format!("¿Eliminar {name}?"),
+                };
                 let builder = UiBuilder::new()
                     .accessibility_role(Role::Dialog)
-                    .accessibility_label(format!("Delete {name}"));
+                    .accessibility_label(a11y);
                 ui.bounded_scope(builder, |ui| {
                     ui.set_width(380.0);
-                    crate::common::dialog_title(ui, &format!("Delete {name}?"));
+                    crate::common::dialog_title(ui, &title);
                     description(
                         ui,
-                        "Removes this model from your computer. You can download it again.",
+                        lang.pick(
+                            "Removes this model from your computer. You can download it again.",
+                            "Supprime ce modèle de votre ordinateur. Vous pourrez le retélécharger.",
+                            "Elimina este modelo de tu equipo. Puedes volver a descargarlo.",
+                        ),
                     );
                     let pressed = crate::common::dialog_footer(
                         ui,
                         vec![
-                            Btn::new("Cancel"),
-                            Btn::new("Delete").variant(Variant::Destructive),
+                            Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                            Btn::new(lang.pick("Delete", "Supprimer", "Eliminar"))
+                                .variant(Variant::Destructive),
                         ],
                     );
                     if !was_open {
@@ -752,7 +847,8 @@ fn shortcuts_group(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView) {
     if shortcuts.is_empty() {
         return;
     }
-    crate::settings::card_group(ui, "Shortcuts", |ui| {
+    let lang = app.lang();
+    crate::settings::card_group(ui, lang.pick("Shortcuts", "Raccourcis", "Atajos"), |ui| {
         for (index, shortcut) in shortcuts.iter().enumerate() {
             if index > 0 {
                 ui.separator();
@@ -780,6 +876,7 @@ fn shortcut_row(
     shortcut: &SpeechShortcut,
     key: &str,
 ) {
+    let lang = app.lang();
     let keys = app.keys_label(&shortcut.keys);
     let recording =
         app.recording_shortcut().as_ref() == Some(&(shortcut.plugin.clone(), shortcut.id.clone()));
@@ -791,8 +888,15 @@ fn shortcut_row(
         ui.label(RichText::new(&shortcut.title).size(BODY_SIZE));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if shortcut.status == ShortcutStatus::PluginOff {
-                let response = Btn::new("Turn on").size(Size::Sm).show(ui);
-                let label = format!("Turn on {}", shortcut.plugin_name);
+                let response = Btn::new(lang.pick("Turn on", "Activer", "Activar"))
+                    .size(Size::Sm)
+                    .show(ui);
+                let plugin_name = &shortcut.plugin_name;
+                let label = match lang {
+                    Lang::En => format!("Turn on {plugin_name}"),
+                    Lang::Fr => format!("Activer {plugin_name}"),
+                    Lang::Es => format!("Activar {plugin_name}"),
+                };
                 ui.ctx()
                     .accesskit_node_builder(response.id, |node| node.set_label(&label));
                 turn_on = response.clicked();
@@ -800,14 +904,14 @@ fn shortcut_row(
                 return;
             }
             if shortcut.keys != shortcut.declared {
-                reset = Btn::new("Reset")
+                reset = Btn::new(lang.pick("Reset", "Réinitialiser", "Restablecer"))
                     .variant(Variant::Ghost)
                     .size(Size::Sm)
                     .show(ui)
                     .clicked();
             }
             let shown = if recording {
-                "Press keys"
+                lang.pick("Press keys", "Appuyez sur des touches", "Pulsa las teclas")
             } else {
                 keys.as_str()
             };
@@ -831,12 +935,22 @@ fn shortcut_row(
         });
     });
     if shortcut.status == ShortcutStatus::PluginOff {
-        description(
-            ui,
-            &format!("{} is off in this workspace.", shortcut.plugin_name),
-        );
+        let plugin_name = &shortcut.plugin_name;
+        let line = match lang {
+            Lang::En => format!("{plugin_name} is off in this workspace."),
+            Lang::Fr => format!("{plugin_name} est désactivée dans cet espace."),
+            Lang::Es => format!("{plugin_name} está desactivado en este espacio."),
+        };
+        description(ui, &line);
     } else if shortcut.status == ShortcutStatus::Refused {
-        alert(ui, "These keys didn\u{2019}t register. Choose others.");
+        alert(
+            ui,
+            lang.pick(
+                "These keys didn\u{2019}t register. Choose others.",
+                "Ces touches n'ont pas pu être enregistrées. Choisissez-en d'autres.",
+                "Estas teclas no se pudieron registrar. Elige otras.",
+            ),
+        );
     }
     if let Some((problem_key, problem)) = &view.shortcut_problem
         && problem_key == key

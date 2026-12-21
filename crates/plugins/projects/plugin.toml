@@ -30,3 +30,39 @@ targets = ["tasks"]
 name = "tools"
 read-only = ["list"]
 words = { list = { ask = "List projects", doing = "Listing projects", done = "Listed projects" }, create = { ask = "Create a project", doing = "Creating a project", done = "Created a project" }, update = { ask = "Update a project", doing = "Updating a project", done = "Updated a project" } }
+
+[i18n.fr]
+name = "Projets"
+
+[i18n.fr.tools.list.words]
+ask = "Lister les projets"
+doing = "Liste les projets"
+done = "Projets listés"
+
+[i18n.fr.tools.create.words]
+ask = "Créer un projet"
+doing = "Crée un projet"
+done = "Projet créé"
+
+[i18n.fr.tools.update.words]
+ask = "Mettre à jour un projet"
+doing = "Met à jour un projet"
+done = "Projet mis à jour"
+
+[i18n.es]
+name = "Proyectos"
+
+[i18n.es.tools.list.words]
+ask = "Listar proyectos"
+doing = "Listando proyectos"
+done = "Proyectos listados"
+
+[i18n.es.tools.create.words]
+ask = "Crear un proyecto"
+doing = "Creando un proyecto"
+done = "Proyecto creado"
+
+[i18n.es.tools.update.words]
+ask = "Actualizar un proyecto"
+doing = "Actualizando un proyecto"
+done = "Proyecto actualizado"

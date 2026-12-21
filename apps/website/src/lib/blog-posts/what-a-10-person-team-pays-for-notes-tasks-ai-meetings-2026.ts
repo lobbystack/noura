@@ -359,4 +359,185 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'what-a-10-person-team-pays-for-notes-tasks-ai-meetings-2026',
+		title:
+			'Cuánto paga un equipo de 10 personas por notas, tareas, IA y reuniones en 2026',
+		metaTitle: 'Costo para 10 personas: notas, tareas e IA (2026)',
+		description:
+			'Compara precios anuales 2026 para 10 personas en Notion, ClickUp, Obsidian Sync y Noura (alojado o autoalojado), más costos de IA y apps móviles.',
+		category: 'Precios',
+		publishedAt: '2026-12-19',
+		updatedAt: '2026-12-19',
+		publishedLabel: '19 de diciembre de 2026',
+		readingTime: '6 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Cobrar por asiento parece poco a $4 o $20 al mes hasta que multiplicas por diez personas y doce meses. Cuando un equipo necesita notas compartidas, tareas, proyectos, calendario, IA y transcripciones de reuniones, la factura anual sube de $480 solo por notas hasta $2,400 antes de complementos. Noura cobra la sincronización alojada por propietario del espacio en lugar de por miembro invitado, lo que deja un espacio compartido de 10 personas en $48 o $96 al año, o $0 en licencias si lo autoalojas.',
+		heroVisual: {
+			src: '/blog/what-a-10-person-team-pays-for-notes-tasks-ai-meetings-2026.webp',
+			alt: 'Herramientas separadas por asiento para Notas, Tareas, IA y Reuniones contrastadas con Noura reuniendo las cuatro para 10 personas',
+			caption:
+				'Cada integrante usa la aplicación de escritorio MIT gratuita con Notas, Tareas, Proyectos, Calendario, Dictado local, Transcripción de reuniones, chat de IA, Orbs y MCP.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'why-per-seat-adds-up',
+				heading: 'Cómo se multiplica el cobro por asiento con diez personas',
+				paragraphs: [
+					'La mayoría de las aplicaciones de espacio de trabajo atan cada plan al número de usuarios. Aunque una sola persona gestione el tablero de proyectos y nueve colegas solo lean documentos, revisen fechas de entrega y entren a reuniones, cada cuenta paga la misma cuota mensual.',
+					'Noura factura al propietario del espacio de trabajo, no a cada miembro. La aplicación de escritorio es gratuita bajo licencia MIT para macOS, Windows y Linux. Los planes de pago cubren el almacenamiento cifrado de extremo a extremo alojado para los espacios de tu propiedad. Unirse al espacio de otra persona es gratis en todos los planes y no consume almacenamiento del invitado, así que un equipo de 10 personas que comparte un espacio propiedad de una sola cuenta paga un solo plan, no diez.',
+					'Verificamos los precios anuales publicados en dólares estadounidenses en diciembre de 2026, antes de impuestos sobre ventas o IVA.',
+				],
+			},
+			{
+				id: 'annual-cost-breakdown',
+				heading: 'Costo anual para diez personas en cuatro opciones',
+				paragraphs: [
+					'En las herramientas por asiento, el total anual es la tarifa mensual del plan anual multiplicada por 10 personas y por 12 meses. En Noura, una cuenta es propietaria del espacio compartido (Standard y Plus permiten hasta 20 miembros por espacio) y las otras nueve se unen sin costo.',
+					'El plan Gratuito de Noura limita el almacenamiento a 100 MB y a 4 miembros por espacio, por lo que un equipo de 10 personas parte en Standard ($48/año) o Plus ($96/año para 10 GB, o $192/año para 100 GB).',
+				],
+				table: {
+					headers: ['Configuración', 'Costo anual (10 personas)', 'Alcance incluido'],
+					rows: [
+						[
+							'Notion Plus',
+							'$1,200/año ($10/miembro/mes)',
+							'Notas, documentos y proyectos con prueba limitada de IA; IA completa y AI Meeting Notes requieren Business',
+						],
+						[
+							'Notion Business',
+							'$2,400/año ($20/miembro/mes)',
+							'Notas, tareas, bases de datos, Notion AI completo y AI Meeting Notes incluidos por miembro',
+						],
+						[
+							'ClickUp Unlimited',
+							'$840/año ($7/usuario/mes)',
+							'Tareas, documentos y vistas de proyecto antes de complementos separados de IA o notas de reunión',
+						],
+						[
+							'ClickUp Business',
+							'$1,440/año ($12/usuario/mes)',
+							'Controles ampliados de proyectos y tareas antes de complementos separados de IA o notas de reunión',
+						],
+						[
+							'Obsidian Sync Standard',
+							'$480/año ($4/usuario/mes)',
+							'1 GB de sincronización de notas por miembro (escritorio gratis en uso comercial); sin tareas, calendario ni transcripción integrados',
+						],
+						[
+							'Obsidian Sync Plus',
+							'$960/año ($8/usuario/mes)',
+							'10 GB de sincronización de notas por miembro; sin tareas, calendario ni transcripción de reuniones integrados',
+						],
+						[
+							'Noura Standard alojado',
+							'$48/año ($4/mes total)',
+							'1 espacio, 1 GB, hasta 20 miembros, archivos de hasta 5 MB, E2EE y todos los plugins integrados',
+						],
+						[
+							'Noura Plus alojado (10 GB)',
+							'$96/año ($8/mes total)',
+							'10 espacios, 10 GB, hasta 20 miembros, archivos de hasta 200 MB, E2EE y todos los plugins integrados',
+						],
+						[
+							'Noura Plus alojado (100 GB)',
+							'$192/año ($16/mes total)',
+							'10 espacios, 100 GB, hasta 20 miembros, archivos de hasta 200 MB, E2EE y todos los plugins integrados',
+						],
+						[
+							'Noura autoalojado (MIT)',
+							'$0 en licencias ($60 a $120/año de VPS)',
+							'Tu propio servidor de sincronización con SQLite o PostgreSQL en un VPS típico de $5 a $10/mes',
+						],
+					],
+				},
+			},
+			{
+				id: 'line-item-comparison',
+				heading: 'Cuentas línea por línea para un espacio de equipo',
+				paragraphs: [
+					'Pasar de Notion Business ($2,400/año) a Noura Plus alojado de 10 GB ($96/año) ahorra $2,304 al año antes de contar tokens de API de IA. Frente a ClickUp Business ($1,440/año), la diferencia es de $1,344 al año antes de complementos de ClickUp AI o consumo de API. Incluso frente a Obsidian Sync Plus ($960/año), Noura Plus alojado cuesta una décima parte para 10 personas e incluye Tareas, Proyectos, Calendario, Dictado y Transcripción de reuniones.',
+					'Contratar a las personas 11 a 20 agranda la diferencia. En herramientas por asiento, diez integrantes más duplican la factura. En Noura Standard o Plus, hasta 20 miembros comparten el mismo espacio sin cargos adicionales por asiento.',
+				],
+				diagram: {
+					src: '/blog/diagrams/team-pricing-comparison-es.webp',
+					alt: 'Gráfico de barras horizontales comparando costos anuales para un equipo de 10 personas entre el cobro por asiento de Notion, ClickUp y Obsidian Sync frente a la sincronización por cuenta de Noura',
+					caption:
+						'El cobro por asiento multiplica a cada usuario por 12 meses. Noura cobra una vez por cuenta propietaria y los miembros se unen gratis, reduciendo la sincronización alojada de 10 personas a $48 o $96 al año.',
+					width: 1840,
+					height: 980,
+				},
+			},
+			{
+				id: 'byok-and-local-ai-costs',
+				heading: 'Tokens con tu propia clave y transcripción local frente a asientos de IA',
+				paragraphs: [
+					'La IA incluida explica la mitad del precio de Notion Business. Subir 10 asientos de Plus ($1,200/año) a Business ($2,400/año) suma $1,200/año para activar Notion AI completo y AI Meeting Notes en toda la plantilla, incluidas las personas que abren la app una vez por semana.',
+					'Noura no revende tokens con recargo por asiento. El Dictado local y la Transcripción local de reuniones corren en cada computadora mediante el motor de voz integrado sin tarifa por minuto en la nube. El chat de IA, los Orbs y MCP se conectan a tus propias claves de API (BYOK), pagando el consumo real directo al proveedor, o a modelos locales de Ollama por $0 en inferencia.',
+					'Un equipo que resume reuniones con moderación gasta mucho menos de $1,200/año en tokens directos, o nada si usa Ollama. Un equipo que corre agentes pesados de forma continua sobre modelos de frontera puede gastar más que una cuota fija por asiento, aunque el consumo queda visible en la factura del proveedor y los usuarios ocasionales no generan gasto.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Chat de IA y Orbs de Noura en escritorio trabajando sobre archivos Markdown locales',
+					caption:
+						'El chat de IA y los Orbs leen y editan tu carpeta usando tus propias claves de API o modelos locales de Ollama, sin recargo de IA por asiento.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'honest-tradeoffs',
+				heading: 'Compromisos que conviene revisar antes de elegir',
+				paragraphs: [
+					'Una factura más baja no cubre todas las diferencias. Hoy Noura prioriza el escritorio en su versión 0.6.0 (macOS, Windows y Linux), con las aplicaciones móviles aún en la hoja de ruta. Notion, ClickUp y Obsidian ya ofrecen apps para iOS y Android, y tanto Notion como ClickUp funcionan en cualquier navegador.',
+					'Los topes de almacenamiento y tamaño de archivo también importan. Standard alojado limita cada archivo a 5 MB dentro de 1 GB total cifrado, suficiente para notas Markdown, tareas y transcripciones. Los equipos que guardan adjuntos pesados, PDFs grandes o audio exportado necesitan Plus (200 MB por archivo, 10 GB o 100 GB totales) o su propio servidor autoalojado.',
+					'La propiedad de la cuenta también define cómo escala la facturación. Si un propietario aloja hasta 10 espacios para el equipo, una suscripción Plus cubre a los 20 miembros. Si distintos departamentos prefieren ser dueños de sus propios espacios sincronizados en planes alojados, cada cuenta propietaria paga su plan. Todos los precios mostrados excluyen impuestos sobre ventas o IVA que se calculan al pagar.',
+				],
+			},
+		],
+		takeaways: [
+			'Los planes anuales por asiento para 10 personas van de $480 a $2,400/año antes de complementos; Noura cobra a un propietario de espacio ($48/año Standard, $96/año Plus 10 GB o $192/año Plus 100 GB) para hasta 20 miembros.',
+			'Autoalojar el servidor de sincronización MIT de Noura deja el costo de licencia en $0, con solo $60 a $120/año de un VPS típico de $5 a $10/mes.',
+			'Ten en cuenta el consumo de tokens con tus claves (o $0 con Ollama local), impuestos o IVA al pagar y el enfoque actual de escritorio en la versión 0.6.0 con apps móviles en camino.',
+		],
+		relatedLinks: [
+			{ label: 'Ver precios de sincronización alojada', href: '/es/pricing/' },
+			{
+				label: 'Noura para pequeñas empresas',
+				href: '/es/solutions/small-business/',
+			},
+			{
+				label: 'Explorar la sincronización cifrada',
+				href: '/es/product/sync/',
+			},
+		],
+		faqs: [
+			{
+				question:
+					'¿Los miembros invitados necesitan una cuenta de pago en Noura para unirse a un espacio?',
+				answer:
+					'No. Unirse al espacio de otra persona es gratis en todos los planes y no consume almacenamiento del miembro invitado. Solo el plan del propietario cuenta el almacenamiento del espacio compartido, hasta 20 miembros por espacio en Standard o Plus.',
+			},
+			{
+				question:
+					'¿Un equipo de 10 personas puede usar el plan Gratuito de sincronización de Noura?',
+				answer:
+					'No. El plan Gratuito permite 100 MB de almacenamiento y hasta 4 miembros por espacio. Un equipo de 10 personas necesita Standard alojado ($48/año), Plus alojado ($96/año para 10 GB o $192/año para 100 GB) o el servidor de sincronización MIT autoalojado.',
+			},
+			{
+				question:
+					'¿Cuánto cuestan la IA y la transcripción de reuniones en Noura?',
+				answer:
+					'El Dictado y la Transcripción de reuniones corren localmente en cada dispositivo por $0 dentro de la app de escritorio MIT. El chat de IA y los Orbs cuestan $0 con modelos locales de Ollama, o el uso real de tokens pagado directamente a tu proveedor con tu propia clave de API.',
+			},
+			{
+				question:
+					'¿Estos precios corresponden a facturación anual e incluyen impuestos?',
+				answer:
+					'Sí, todas las cifras de esta comparativa usan facturación anual en dólares estadounidenses publicada en diciembre de 2026. El impuesto sobre ventas o el IVA se calcula y añade aparte al finalizar la compra cuando corresponde.',
+			},
+		],
+	},
 };

@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 
 use plugin_sdk::{
     Color, Error, Event, Icon, Node, Value, View,
+    locale::{self, Lang},
     navigation::{self, Placement},
     objects::{self, Changes},
     workspace::{self, EntryKind},
@@ -17,7 +18,7 @@ use plugin_sdk::{
 use serde_json::json;
 
 use crate::{
-    CHANGED_ELSEWHERE, PAGE,
+    PAGE,
     dates::{self, Now},
     order,
     project::{Project, STATUSES as PROJECT_STATUSES, status_color},
@@ -26,10 +27,22 @@ use crate::{
 };
 
 /// What a task section says while the Tasks plugin is off.
-const TASKS_OFF: &str = "Turn on Tasks in Settings to see this project's tasks.";
+fn tasks_off() -> &'static str {
+    locale::lang().pick(
+        "Turn on Tasks in Settings to see this project's tasks.",
+        "Activez Tâches dans les Réglages pour voir les tâches de ce projet.",
+        "Activa Tareas en Ajustes para ver las tareas de este proyecto.",
+    )
+}
 
 /// What the board says when a move met a task that changed since.
-const MOVE_CHANGED: &str = "The task changed, so it didn't move.";
+fn move_changed() -> &'static str {
+    locale::lang().pick(
+        "The task changed, so it didn't move.",
+        "La tâche a été modifiée, elle n'a pas été déplacée.",
+        "La tarea cambió y no se movió.",
+    )
+}
 
 /// The active tab on the full-page project workspace.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -41,8 +54,13 @@ pub(crate) enum ProjectTab {
 }
 
 impl ProjectTab {
-    const CHOICES: [(&'static str, &'static str); 3] =
-        [("board", "Board"), ("list", "List"), ("files", "Files")];
+    fn choices(lang: Lang) -> [(&'static str, &'static str); 3] {
+        [
+            ("board", lang.pick("Board", "Tableau", "Tablero")),
+            ("list", lang.pick("List", "Liste", "Lista")),
+            ("files", lang.pick("Files", "Fichiers", "Archivos")),
+        ]
+    }
 
     pub(crate) fn id(self) -> &'static str {
         match self {
@@ -103,15 +121,18 @@ fn task_status_color(status: &str) -> Color {
 /// view switcher (`Board` | `List` | `Files`), status picker, `More` menu
 /// and `Add task`, followed by the active tab's content.
 pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
-    let mut view = View::panel("root", Some("Projects"));
+    let lang = locale::lang();
+    let mut view = View::panel("root", Some(lang.pick("Projects", "Projets", "Proyectos")));
     let object = match objects::get(id) {
         Ok(object) => object,
         Err(error) => {
-            view.text(
-                View::ROOT,
-                "problem",
-                &format!("Noura couldn't read the project: {}", reason(&error)),
-            );
+            let why = reason(&error);
+            let msg = match lang {
+                Lang::En => format!("Noura couldn't read the project: {why}"),
+                Lang::Fr => format!("Noura n'a pas pu lire le projet : {why}"),
+                Lang::Es => format!("Noura no pudo leer el proyecto: {why}"),
+            };
+            view.text(View::ROOT, "problem", &msg);
             return view.into_nodes();
         }
     };
@@ -128,21 +149,47 @@ pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
     );
     // Child 0 of a page heading renders as the primary action on the far
     // right; the others keep their order before it.
-    view.button(heading, "add-task", "Add task");
+    view.button(
+        heading,
+        "add-task",
+        lang.pick("Add task", "Ajouter une tâche", "Agregar tarea"),
+    );
     crate::new_project_button(&mut view, heading);
     view.choice_input(
         heading,
         "project-view",
-        "View",
-        &ProjectTab::CHOICES,
+        lang.pick("View", "Vue", "Vista"),
+        &ProjectTab::choices(lang),
         Some(tab.id()),
     );
     status_picker(&mut view, heading, &project);
-    let more = view.button(heading, "project-actions", "More");
-    let menu = view.menu(more, "project-menu", "Project actions");
-    view.menu_item(menu, "open-overview", "Open overview note", true);
+    let more = view.button(heading, "project-actions", lang.pick("More", "Plus", "Más"));
+    let menu = view.menu(
+        more,
+        "project-menu",
+        lang.pick(
+            "Project actions",
+            "Actions du projet",
+            "Acciones del proyecto",
+        ),
+    );
+    view.menu_item(
+        menu,
+        "open-overview",
+        lang.pick(
+            "Open overview note",
+            "Ouvrir la note d'aperçu",
+            "Abrir nota de resumen",
+        ),
+        true,
+    );
     view.separator(menu, "project-menu-sep");
-    view.menu_item(menu, "delete", "Delete project", true);
+    view.menu_item(
+        menu,
+        "delete",
+        lang.pick("Delete project", "Supprimer le projet", "Eliminar proyecto"),
+        true,
+    );
     crate::new_project_field(&mut view);
 
     let mut state = state();
@@ -152,20 +199,36 @@ pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
         view.text(View::ROOT, "notice", notice);
     }
     if let Some(problem) = &object.problem {
-        view.text(
-            View::ROOT,
-            "schema-problem",
-            &format!(
+        let msg = match lang {
+            Lang::En => format!(
                 "{} doesn't fit the project fields: {}",
                 problem.property, problem.code
             ),
-        );
+            Lang::Fr => format!(
+                "{} ne correspond pas aux champs de projet : {}",
+                problem.property, problem.code
+            ),
+            Lang::Es => format!(
+                "{} no coincide con los campos de proyecto: {}",
+                problem.property, problem.code
+            ),
+        };
+        view.text(View::ROOT, "schema-problem", &msg);
     }
     if remembered.confirming {
         delete_confirmation(&mut view);
     }
     if remembered.naming {
-        view.name_field(View::ROOT, "new-task-name", "New task name", "");
+        view.name_field(
+            View::ROOT,
+            "new-task-name",
+            lang.pick(
+                "New task name",
+                "Nom de la nouvelle tâche",
+                "Nombre de la nueva tarea",
+            ),
+            "",
+        );
         if let Some(problem) = &remembered.naming_problem {
             view.text(View::ROOT, "new-task-problem", problem);
         }
@@ -209,9 +272,14 @@ pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
 /// The action Noura shows on a project's Markdown file when opened from
 /// Files: a single Open project button that brings it up in Projects.
 pub(crate) fn render_inspector(id: &str) -> Vec<Node> {
-    let mut view = View::panel("project", Some("Project"));
+    let lang = locale::lang();
+    let mut view = View::panel("project", Some(lang.pick("Project", "Projet", "Proyecto")));
     if objects::get(id).is_ok() {
-        view.button(View::ROOT, "open-project", "Open project");
+        view.button(
+            View::ROOT,
+            "open-project",
+            lang.pick("Open project", "Ouvrir le projet", "Abrir proyecto"),
+        );
     }
     view.into_nodes()
 }
@@ -219,17 +287,28 @@ pub(crate) fn render_inspector(id: &str) -> Vec<Node> {
 /// What a task section says when Tasks didn't list the tasks.
 fn unlisted(refused: &Refused) -> String {
     match refused {
-        Refused::Off => TASKS_OFF.to_owned(),
-        Refused::Changed => CHANGED_ELSEWHERE.to_owned(),
-        Refused::Other(message) => format!("Noura couldn't list the tasks. {message}"),
+        Refused::Off => tasks_off().to_owned(),
+        Refused::Changed => crate::changed_elsewhere().to_owned(),
+        Refused::Other(message) => match locale::lang() {
+            Lang::En => format!("Noura couldn't list the tasks. {message}"),
+            Lang::Fr => format!("Noura n'a pas pu lister les tâches. {message}"),
+            Lang::Es => format!("Noura no pudo listar las tareas. {message}"),
+        },
     }
 }
 
 /// The project's status picker chip in the full-page header.
 fn status_picker(view: &mut View, parent: u32, project: &Project) {
+    let lang = locale::lang();
     let mut options: Vec<(&str, &str, Option<Color>)> = PROJECT_STATUSES
         .iter()
-        .map(|(id, label)| (*id, *label, Some(status_color(id))))
+        .map(|(id, _)| {
+            (
+                *id,
+                crate::project::status_label(id, lang),
+                Some(status_color(id)),
+            )
+        })
         .collect();
     if !options.iter().any(|(id, _, _)| *id == project.status) {
         options.push((
@@ -238,16 +317,23 @@ fn status_picker(view: &mut View, parent: u32, project: &Project) {
             Some(status_color(&project.status)),
         ));
     }
-    view.picker(parent, "status", "Status", &options, Some(&project.status));
+    view.picker(
+        parent,
+        "status",
+        lang.pick("Status", "Statut", "Estado"),
+        &options,
+        Some(&project.status),
+    );
 }
 
 /// The name people see for a task priority.
 fn priority_label(value: &str) -> &str {
+    let lang = locale::lang();
     match value {
-        "low" => "Low",
-        "medium" => "Medium",
-        "high" => "High",
-        "urgent" => "Urgent",
+        "low" => lang.pick("Low", "Faible", "Baja"),
+        "medium" => lang.pick("Medium", "Moyenne", "Media"),
+        "high" => lang.pick("High", "Élevée", "Alta"),
+        "urgent" => lang.pick("Urgent", "Urgente", "Urgente"),
         other => other,
     }
 }
@@ -255,6 +341,7 @@ fn priority_label(value: &str) -> &str {
 /// A card's detail: when the task is due, and its priority unless it is
 /// medium.
 fn card_detail(task: &Task, now: &Now) -> Option<String> {
+    let lang = locale::lang();
     let mut parts = Vec::new();
     if let Some(due) = task
         .properties
@@ -262,7 +349,11 @@ fn card_detail(task: &Task, now: &Now) -> Option<String> {
         .and_then(serde_json::Value::as_str)
         .and_then(|due| dates::when(due, now))
     {
-        parts.push(format!("Due {due}"));
+        parts.push(match lang {
+            Lang::En => format!("Due {due}"),
+            Lang::Fr => format!("Échéance : {due}"),
+            Lang::Es => format!("Vence: {due}"),
+        });
     }
     if task.priority != "medium" {
         parts.push(priority_label(&task.priority).to_owned());
@@ -292,10 +383,16 @@ fn cache_columns(tasks: &[Task], remembered: &mut Remembered) {
 /// The board: a column per task status, each card at its board order key,
 /// then by stable ID, with a menu that moves it.
 fn board(view: &mut View, parent: u32, tasks: &[Task], remembered: &mut Remembered, now: &Now) {
-    let board = view.board(parent, "board", "Task board");
+    let lang = locale::lang();
+    let board = view.board(
+        parent,
+        "board",
+        lang.pick("Task board", "Tableau des tâches", "Tablero de tareas"),
+    );
     remembered.columns.clear();
-    for (status, label) in STATUSES {
-        let column = view.board_column(board, &format!("column:{status}"), label);
+    for (status, _) in STATUSES {
+        let label = status_label(status);
+        let column = view.board_column(board, &format!("column:{status}"), &label);
         let mut cards: Vec<&Task> = tasks.iter().filter(|task| task.status == status).collect();
         cards.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id)));
         for (index, task) in cards.iter().enumerate() {
@@ -305,24 +402,31 @@ fn board(view: &mut View, parent: u32, tasks: &[Task], remembered: &mut Remember
                 &task.title,
                 card_detail(task, now).as_deref(),
             );
-            let menu = view.menu(
-                card,
-                &format!("card-menu:{}", task.id),
-                &format!("Move {}", task.title),
+            let menu_label = match lang {
+                Lang::En => format!("Move {}", task.title),
+                Lang::Fr => format!("Déplacer {}", task.title),
+                Lang::Es => format!("Mover {}", task.title),
+            };
+            let menu = view.menu(card, &format!("card-menu:{}", task.id), &menu_label);
+            view.menu_item(
+                menu,
+                &format!("move-up:{}", task.id),
+                lang.pick("Move up", "Monter", "Subir"),
+                index > 0,
             );
-            view.menu_item(menu, &format!("move-up:{}", task.id), "Move up", index > 0);
             view.menu_item(
                 menu,
                 &format!("move-down:{}", task.id),
-                "Move down",
+                lang.pick("Move down", "Descendre", "Bajar"),
                 index + 1 < cards.len(),
             );
             view.separator(menu, &format!("card-gap:{}", task.id));
-            for (other, other_label) in STATUSES {
+            for (other, _) in STATUSES {
+                let other_label = status_label(other);
                 view.menu_item(
                     menu,
                     &format!("move-to:{other}:{}", task.id),
-                    other_label,
+                    &other_label,
                     other != status,
                 );
             }
@@ -342,6 +446,7 @@ fn board(view: &mut View, parent: u32, tasks: &[Task], remembered: &mut Remember
 /// The project's tasks as a calm Apple Reminders-style list, each with its
 /// status dot, due date and priority.
 fn task_list(view: &mut View, listed: &Result<Vec<Task>, Refused>, now: &Now) {
+    let lang = locale::lang();
     let tasks = match listed {
         Ok(tasks) => tasks,
         Err(refused) => {
@@ -353,8 +458,12 @@ fn task_list(view: &mut View, listed: &Result<Vec<Task>, Refused>, now: &Now) {
         view.empty_state(
             View::ROOT,
             "tasks-empty",
-            "No tasks yet",
-            Some("Add a task to track work in this project."),
+            lang.pick("No tasks yet", "Aucune tâche", "Aún no hay tareas"),
+            Some(lang.pick(
+                "Add a task to track work in this project.",
+                "Ajoutez une tâche pour suivre l'avancement de ce projet.",
+                "Agrega una tarea para seguir el trabajo en este proyecto.",
+            )),
             Some(Icon::Tasks),
         );
         return;
@@ -366,7 +475,11 @@ fn task_list(view: &mut View, listed: &Result<Vec<Task>, Refused>, now: &Now) {
             .cmp(&b.title.to_lowercase())
             .then_with(|| a.id.cmp(&b.id))
     });
-    let list = view.list(View::ROOT, "tasks", "Project tasks");
+    let list = view.list(
+        View::ROOT,
+        "tasks",
+        lang.pick("Project tasks", "Tâches du projet", "Tareas del proyecto"),
+    );
     for task in tasks {
         let mut parts = vec![status_label(&task.status)];
         if let Some(detail) = card_detail(task, now) {
@@ -386,12 +499,29 @@ fn task_list(view: &mut View, listed: &Result<Vec<Task>, Refused>, now: &Now) {
 /// The Files tab: the project's Markdown overview, this month's dated work,
 /// and the notes and files in the project's folder.
 fn files_tab(view: &mut View, project: &Project, listed: &Result<Vec<Task>, Refused>, now: &Now) {
-    let overview_heading =
-        view.section_heading(View::ROOT, "overview-heading", "Overview", Some(Icon::Note));
-    view.button(overview_heading, "edit-overview", "Edit overview");
+    let lang = locale::lang();
+    let overview_heading = view.section_heading(
+        View::ROOT,
+        "overview-heading",
+        lang.pick("Overview", "Aperçu", "Resumen"),
+        Some(Icon::Note),
+    );
+    view.button(
+        overview_heading,
+        "edit-overview",
+        lang.pick("Edit overview", "Modifier l'aperçu", "Editar resumen"),
+    );
     let body = project.body.trim();
     if body.is_empty() {
-        view.text(View::ROOT, "overview-empty", "No overview written yet.");
+        view.text(
+            View::ROOT,
+            "overview-empty",
+            lang.pick(
+                "No overview written yet.",
+                "Aucun aperçu rédigé.",
+                "Aún no hay resumen.",
+            ),
+        );
     } else {
         view.markdown(View::ROOT, "overview-body", body);
     }
@@ -402,10 +532,11 @@ fn files_tab(view: &mut View, project: &Project, listed: &Result<Vec<Task>, Refu
 
 /// This month's dated work for the project and its tasks.
 fn this_month(view: &mut View, project: &Project, listed: &Result<Vec<Task>, Refused>, now: &Now) {
+    let lang = locale::lang();
     view.section_heading(
         View::ROOT,
         "dated-heading",
-        "This month",
+        lang.pick("This month", "Ce mois-ci", "Este mes"),
         Some(Icon::Calendar),
     );
     let mut dated = dates::of(&project.id, &project.title, &project.properties);
@@ -416,9 +547,25 @@ fn this_month(view: &mut View, project: &Project, listed: &Result<Vec<Task>, Ref
     }
     let dated = dates::this_month(dated, now);
     if dated.is_empty() {
-        view.text(View::ROOT, "dated-empty", "No dated work this month.");
+        view.text(
+            View::ROOT,
+            "dated-empty",
+            lang.pick(
+                "No dated work this month.",
+                "Aucune échéance ce mois-ci.",
+                "No hay trabajo con fecha este mes.",
+            ),
+        );
     } else {
-        let list = view.list(View::ROOT, "dated", "This month's dated work");
+        let list = view.list(
+            View::ROOT,
+            "dated",
+            lang.pick(
+                "This month's dated work",
+                "Échéances du mois",
+                "Trabajo con fecha de este mes",
+            ),
+        );
         for entry in &dated {
             view.item(
                 list,
@@ -432,7 +579,11 @@ fn this_month(view: &mut View, project: &Project, listed: &Result<Vec<Task>, Ref
         view.text(
             View::ROOT,
             "dated-off",
-            "Tasks is off, so tasks are left out.",
+            lang.pick(
+                "Tasks is off, so tasks are left out.",
+                "Tâches est désactivé, les tâches ne sont pas affichées.",
+                "Tareas está desactivado, así que las tareas se omiten.",
+            ),
         );
     }
 }
@@ -450,9 +601,23 @@ fn name_and_place<'a>(path: &'a str, folder: &str) -> (&'a str, Option<&'a str>)
 /// The notes in the project's folder and its subfolders, and the other
 /// files there besides the project's own file and tasks.
 fn notes_and_files(view: &mut View, project: &Project) {
-    view.section_heading(View::ROOT, "notes-heading", "Notes", Some(Icon::Note));
+    let lang = locale::lang();
+    view.section_heading(
+        View::ROOT,
+        "notes-heading",
+        lang.pick("Notes", "Notes", "Notas"),
+        Some(Icon::Note),
+    );
     let Some(folder) = project.folder() else {
-        view.text(View::ROOT, "notes-none", "This project has no folder.");
+        view.text(
+            View::ROOT,
+            "notes-none",
+            lang.pick(
+                "This project has no folder.",
+                "Ce projet n'a pas de dossier.",
+                "Este proyecto no tiene carpeta.",
+            ),
+        );
         return;
     };
     let mut entries: Vec<workspace::Entry> = match workspace::list_entries() {
@@ -462,14 +627,13 @@ fn notes_and_files(view: &mut View, project: &Project) {
             .filter(|entry| entry.kind == EntryKind::File && entry.path.starts_with(&folder))
             .collect(),
         Err(error) => {
-            view.text(
-                View::ROOT,
-                "notes-problem",
-                &format!(
-                    "Noura couldn't list the project's folder: {}",
-                    reason(&error)
-                ),
-            );
+            let why = reason(&error);
+            let msg = match lang {
+                Lang::En => format!("Noura couldn't list the project's folder: {why}"),
+                Lang::Fr => format!("Noura n'a pas pu lister le dossier du projet : {why}"),
+                Lang::Es => format!("Noura no pudo listar la carpeta del proyecto: {why}"),
+            };
+            view.text(View::ROOT, "notes-problem", &msg);
             return;
         }
     };
@@ -493,10 +657,18 @@ fn notes_and_files(view: &mut View, project: &Project) {
         view.text(
             View::ROOT,
             "notes-empty",
-            "No notes in this project's folder.",
+            lang.pick(
+                "No notes in this project's folder.",
+                "Aucune note dans le dossier de ce projet.",
+                "No hay notas en la carpeta de este proyecto.",
+            ),
         );
     } else {
-        let list = view.list(View::ROOT, "notes", "Project notes");
+        let list = view.list(
+            View::ROOT,
+            "notes",
+            lang.pick("Project notes", "Notes du projet", "Notas del proyecto"),
+        );
         for note in notes {
             let (name, place) = name_and_place(&note.path, &folder);
             let title = name.strip_suffix(".md").unwrap_or(name);
@@ -504,7 +676,12 @@ fn notes_and_files(view: &mut View, project: &Project) {
             view.item(list, &format!("note:{id}"), title, place);
         }
     }
-    view.section_heading(View::ROOT, "files-heading", "Files", Some(Icon::Folder));
+    view.section_heading(
+        View::ROOT,
+        "files-heading",
+        lang.pick("Files", "Fichiers", "Archivos"),
+        Some(Icon::Folder),
+    );
     let files: Vec<&workspace::Entry> = entries
         .iter()
         .filter(|entry| {
@@ -517,11 +694,23 @@ fn notes_and_files(view: &mut View, project: &Project) {
         view.text(
             View::ROOT,
             "files-empty",
-            "No other files in this project's folder.",
+            lang.pick(
+                "No other files in this project's folder.",
+                "Aucun autre fichier dans le dossier de ce projet.",
+                "No hay otros archivos en la carpeta de este proyecto.",
+            ),
         );
         return;
     }
-    let list = view.list(View::ROOT, "files", "Project files");
+    let list = view.list(
+        View::ROOT,
+        "files",
+        lang.pick(
+            "Project files",
+            "Fichiers du projet",
+            "Archivos del proyecto",
+        ),
+    );
     for file in files {
         let (name, place) = name_and_place(&file.path, &folder);
         view.item(list, &format!("file:{}", file.path), name, place);
@@ -530,15 +719,33 @@ fn notes_and_files(view: &mut View, project: &Project) {
 
 /// Inline confirmation before moving a project to the trash.
 fn delete_confirmation(view: &mut View) {
-    let ask = view.add_panel(View::ROOT, "delete-section", Some("Delete this project?"));
-    view.text(ask, "delete-question", "Delete this project?");
+    let lang = locale::lang();
+    let question = lang.pick(
+        "Delete this project?",
+        "Supprimer ce projet ?",
+        "¿Eliminar este proyecto?",
+    );
+    let ask = view.add_panel(View::ROOT, "delete-section", Some(question));
+    view.text(ask, "delete-question", question);
     view.text(
         ask,
         "delete-warning",
-        "The project file moves to the trash. Its tasks stay where they are.",
+        lang.pick(
+            "The project file moves to the trash. Its tasks stay where they are.",
+            "Le fichier du projet ira à la corbeille. Ses tâches resteront en place.",
+            "El archivo del proyecto se moverá a la papelera. Sus tareas permanecerán donde están.",
+        ),
     );
-    view.button(ask, "delete-confirm", "Delete project");
-    view.button(ask, "delete-cancel", "Cancel");
+    view.button(
+        ask,
+        "delete-confirm",
+        lang.pick("Delete project", "Supprimer le projet", "Eliminar proyecto"),
+    );
+    view.button(
+        ask,
+        "delete-cancel",
+        lang.pick("Cancel", "Annuler", "Cancelar"),
+    );
 }
 
 /// Change what the view of `project` remembers.
@@ -652,8 +859,13 @@ fn open(project: &str, item: &str) {
         return;
     };
     if let Err(error) = navigation::open_object(id, Placement::Preview) {
+        let why = reason(&error);
         remember(project, |remembered| {
-            remembered.notice = Some(format!("Couldn't open it: {}", reason(&error)));
+            remembered.notice = Some(match locale::lang() {
+                Lang::En => format!("Couldn't open it: {why}"),
+                Lang::Fr => format!("Impossible de l'ouvrir : {why}"),
+                Lang::Es => format!("No se pudo abrir: {why}"),
+            });
         });
     }
 }
@@ -676,8 +888,15 @@ fn set_status(project: &str, status: &str) {
     );
     let notice = match written {
         Ok(_) => None,
-        Err(Error::RevisionConflict(_)) => Some(CHANGED_ELSEWHERE.to_owned()),
-        Err(error) => Some(format!("Couldn't change the status: {}", reason(&error))),
+        Err(Error::RevisionConflict(_)) => Some(crate::changed_elsewhere().to_owned()),
+        Err(error) => {
+            let why = reason(&error);
+            Some(match locale::lang() {
+                Lang::En => format!("Couldn't change the status: {why}"),
+                Lang::Fr => format!("Impossible de modifier le statut : {why}"),
+                Lang::Es => format!("No se pudo cambiar el estado: {why}"),
+            })
+        }
     };
     remember(project, |remembered| remembered.notice = notice);
 }
@@ -698,11 +917,23 @@ fn delete(project: &str) {
             }
         }
         Err(error) => {
+            let lang = locale::lang();
             let notice = match error {
-                Error::RevisionConflict(_) => {
-                    "The project changed elsewhere. Showing the latest version.".to_owned()
+                Error::RevisionConflict(_) => lang
+                    .pick(
+                        "The project changed elsewhere. Showing the latest version.",
+                        "Le projet a été modifié ailleurs. Affichage de la dernière version.",
+                        "El proyecto cambió en otro lugar. Mostrando la última versión.",
+                    )
+                    .to_owned(),
+                other => {
+                    let why = reason(&other);
+                    match lang {
+                        Lang::En => format!("Couldn't delete the project: {why}"),
+                        Lang::Fr => format!("Impossible de supprimer le projet : {why}"),
+                        Lang::Es => format!("No se pudo eliminar el proyecto: {why}"),
+                    }
                 }
-                other => format!("Couldn't delete the project: {}", reason(&other)),
             };
             remember(project, |remembered| {
                 remembered.confirming = false;
@@ -729,15 +960,23 @@ fn add_task(project: &str, name: &str) {
         "priority": "medium",
         "kanban_order": order::between(last.as_deref(), None),
     });
+    let lang = locale::lang();
     let problem = match tasks::create(name, properties) {
         Ok(()) => None,
-        Err(Refused::Off) => Some(TASKS_OFF.to_owned()),
-        Err(Refused::Changed) => Some(format!(
-            "Couldn't add \u{201c}{name}\u{201d}. {CHANGED_ELSEWHERE}"
-        )),
-        Err(Refused::Other(message)) => {
-            Some(format!("Couldn't add \u{201c}{name}\u{201d}. {message}"))
-        }
+        Err(Refused::Off) => Some(tasks_off().to_owned()),
+        Err(Refused::Changed) => Some({
+            let changed = crate::changed_elsewhere();
+            match lang {
+                Lang::En => format!("Couldn't add \u{201c}{name}\u{201d}. {changed}"),
+                Lang::Fr => format!("Impossible d'ajouter «\u{a0}{name}\u{a0}». {changed}"),
+                Lang::Es => format!("No se pudo agregar «{name}». {changed}"),
+            }
+        }),
+        Err(Refused::Other(message)) => Some(match lang {
+            Lang::En => format!("Couldn't add \u{201c}{name}\u{201d}. {message}"),
+            Lang::Fr => format!("Impossible d'ajouter «\u{a0}{name}\u{a0}». {message}"),
+            Lang::Es => format!("No se pudo agregar «{name}». {message}"),
+        }),
     };
     remember(project, |remembered| {
         remembered.naming = problem.is_some();
@@ -822,14 +1061,17 @@ fn move_card(project: &str, task: &str, status: &str, position: usize) {
     };
     let notice = match tasks::update(task, &revision, properties) {
         Ok(()) => None,
-        Err(Refused::Changed) => Some(MOVE_CHANGED.to_owned()),
-        Err(Refused::Off) => Some(TASKS_OFF.to_owned()),
+        Err(Refused::Changed) => Some(move_changed().to_owned()),
+        Err(Refused::Off) => Some(tasks_off().to_owned()),
         Err(Refused::Other(message)) => {
             let message = message.trim();
-            Some(if message.is_empty() {
-                "Couldn't move the task.".to_owned()
-            } else {
-                format!("Couldn't move the task. {message}")
+            Some(match (locale::lang(), message.is_empty()) {
+                (Lang::En, true) => "Couldn't move the task.".to_owned(),
+                (Lang::En, false) => format!("Couldn't move the task. {message}"),
+                (Lang::Fr, true) => "Impossible de déplacer la tâche.".to_owned(),
+                (Lang::Fr, false) => format!("Impossible de déplacer la tâche. {message}"),
+                (Lang::Es, true) => "No se pudo mover la tarea.".to_owned(),
+                (Lang::Es, false) => format!("No se pudo mover la tarea. {message}"),
             })
         }
     };

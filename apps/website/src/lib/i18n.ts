@@ -1,18 +1,42 @@
 /**
- * The site is in English, with French versions of the product, solutions,
- * pricing, and legal pages. French pages live under `/fr/` at the same path
- * as their English page.
+ * The site is in English, with French and Spanish versions of the product,
+ * solutions, pricing, blog, about, and legal pages. Translated pages live under
+ * `/fr/` and `/es/` at the same path as their English page.
  */
 import { blogSlugs } from '$lib/blog-posts';
 import { productSlugs } from '$lib/product-pages';
 import { solutionSlugs } from '$lib/solution-pages';
 
-export type Locale = 'en' | 'fr';
+export type Locale = 'en' | 'fr' | 'es';
+
+export const locales: ReadonlyArray<Locale> = ['en', 'fr', 'es'];
 
 /** The `lang` and `hreflang` value for each locale. */
-export const langTag: Record<Locale, string> = { en: 'en', fr: 'fr-CA' };
+export const langTag: Record<Locale, string> = {
+	en: 'en',
+	fr: 'fr-CA',
+	es: 'es',
+};
 
-/** English paths that have a French version under `/fr`. */
+export const localePrefix: Record<Locale, string> = {
+	en: '',
+	fr: '/fr',
+	es: '/es',
+};
+
+export const localeLabel: Record<Locale, string> = {
+	en: 'English',
+	fr: 'Français',
+	es: 'Español',
+};
+
+export const localeShortLabel: Record<Locale, string> = {
+	en: 'EN',
+	fr: 'FR',
+	es: 'ES',
+};
+
+/** English paths that have French and Spanish versions under `/fr` and `/es`. */
 export const translatedPaths: ReadonlyArray<string> = [
 	'/',
 	'/about/',
@@ -28,13 +52,18 @@ export const translatedPaths: ReadonlyArray<string> = [
 	...solutionSlugs.map((slug) => `/solutions/${slug}/`),
 ];
 
-export const localeFromPath = (path: string): Locale =>
-	path === '/fr' || path.startsWith('/fr/') ? 'fr' : 'en';
+export const localeFromPath = (path: string): Locale => {
+	if (path === '/fr' || path.startsWith('/fr/')) return 'fr';
+	if (path === '/es' || path.startsWith('/es/')) return 'es';
+	return 'en';
+};
 
-/** Both language versions of a page, or null when it exists only in English. */
+/** Every language version of a page, or null when it exists only in English. */
 export function alternates(path: string): Record<Locale, string> | null {
-	const english = localeFromPath(path) === 'fr' ? path.slice(3) : path;
+	const locale = localeFromPath(path);
+	const english =
+		locale === 'en' ? path : path.slice(localePrefix[locale].length) || '/';
 	return translatedPaths.includes(english)
-		? { en: english, fr: `/fr${english}` }
+		? { en: english, fr: `/fr${english}`, es: `/es${english}` }
 		: null;
 }

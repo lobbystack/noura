@@ -3,8 +3,9 @@
 //! right. Escape or the close button closes it.
 
 use app_core::{
-    ABOUT_LINKS, App, Appearance, EditorFont, FILES_PAGE, LICENSE, LineWidth, McpTest,
-    NewNoteLocation, NoticeKind, Settings, TextSize, VERSION, settings_section,
+    ABOUT_LINKS, App, Appearance, EditorFont, FILES_PAGE, LICENSE, LanguageChoice, LineWidth,
+    McpTest, NewNoteLocation, NoticeKind, Settings, TextSize, VERSION, about_link_title_in,
+    section_title_in, settings_section,
 };
 use egui::{
     CornerRadius, Frame, Id, Margin, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui,
@@ -109,12 +110,13 @@ pub(crate) fn show(
         MAX_WIDTH.min(screen.x - 48.0).max(320.0),
         MAX_HEIGHT.min(screen.y - 48.0).max(240.0),
     );
+    let lang = app.lang();
     let frame = modal_frame(ui.ctx());
     let id = Id::unique("settings");
     let modal = BoundedModal::new(id, frame, common::BACKDROP).show(ui.ctx(), |ui| {
         let builder = UiBuilder::new()
             .accessibility_role(Role::Dialog)
-            .accessibility_label("Settings");
+            .accessibility_label(lang.pick("Settings", "Réglages", "Ajustes"));
         ui.bounded_scope(builder, |ui| {
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
             let nav_rect = Rect::from_min_size(rect.min, vec2(NAV_WIDTH, rect.height()));
@@ -174,7 +176,7 @@ pub(crate) fn show(
                 vec2(28.0, 28.0),
             );
             let mut close_ui = ui.new_child(UiBuilder::new().max_rect(close_rect));
-            close = Btn::icon_only(icons::CLOSE, "Close")
+            close = Btn::icon_only(icons::CLOSE, lang.pick("Close", "Fermer", "Cerrar"))
                 .variant(Variant::Ghost)
                 .size(Size::Sm)
                 .show(&mut close_ui)
@@ -189,6 +191,7 @@ pub(crate) fn show(
 /// The sheet's title, Search settings and the section list: each group's
 /// title, then its sections.
 fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
+    let lang = app.lang();
     let palette = Palette::of(ui.ctx());
     let width = ui.available_width();
     ui.spacing_mut().item_spacing.y = 0.0;
@@ -196,17 +199,33 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
     ui.horizontal(|ui| {
         ui.set_height(24.0);
         ui.add_space(SPACE_8);
-        ui.label(RichText::new("Settings").font(font(ui.ctx(), BODY_SIZE, Weight::Semibold)));
+        ui.label(
+            RichText::new(lang.pick("Settings", "Réglages", "Ajustes")).font(font(
+                ui.ctx(),
+                BODY_SIZE,
+                Weight::Semibold,
+            )),
+        );
     });
     ui.add_space(SPACE_16);
     let mut query = settings.query.clone();
+    let search_label = lang.pick(
+        "Search settings",
+        "Rechercher dans les réglages",
+        "Buscar ajustes",
+    );
+    let search_hint = lang.pick(
+        "Search settings\u{2026}",
+        "Rechercher\u{2026}",
+        "Buscar ajustes\u{2026}",
+    );
     let search = ui
         .add(
             TextEdit::singleline(&mut query)
-                .hint_text("Search settings\u{2026}")
+                .hint_text(search_hint)
                 .desired_width(width),
         )
-        .accessible_name("Search settings");
+        .accessible_name(search_label);
     if search.changed() {
         app.set_settings_query(&query);
     }
@@ -214,7 +233,11 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
     let mut chosen = None;
     let builder = UiBuilder::new()
         .accessibility_role(Role::Navigation)
-        .accessibility_label("Settings sections");
+        .accessibility_label(lang.pick(
+            "Settings sections",
+            "Sections des réglages",
+            "Secciones de ajustes",
+        ));
     ScrollArea::vertical()
         .id_salt("settings-sections")
         .auto_shrink(false)
@@ -231,9 +254,13 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
                             ui.horizontal(|ui| {
                                 ui.add_space(SPACE_8);
                                 ui.label(
-                                    RichText::new("No settings found")
-                                        .size(BODY_SIZE)
-                                        .color(palette.muted_foreground),
+                                    RichText::new(lang.pick(
+                                        "No settings found",
+                                        "Aucun réglage trouvé",
+                                        "No se encontraron ajustes",
+                                    ))
+                                    .size(BODY_SIZE)
+                                    .color(palette.muted_foreground),
                                 );
                             });
                         });
@@ -242,15 +269,16 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
                         if index > 0 {
                             ui.add_space(SPACE_24);
                         }
+                        let group_title = group.title_in(lang);
                         let builder = UiBuilder::new()
                             .accessibility_role(Role::Group)
-                            .accessibility_label(group.title());
+                            .accessibility_label(group_title);
                         ui.bounded_scope(builder, |ui| {
                             ui.horizontal(|ui| {
                                 ui.set_height(16.0);
                                 ui.add_space(SPACE_8);
                                 ui.label(
-                                    RichText::new(group.title())
+                                    RichText::new(group_title)
                                         .size(SUPPORTING_SIZE)
                                         .color(palette.muted_foreground),
                                 );
@@ -261,7 +289,9 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
                                     ui.add_space(SPACE_4);
                                 }
                                 let selected = section.id == settings.section;
-                                let mut btn = Btn::new(&section.title)
+                                let section_title =
+                                    section_title_in(&section.id, lang).unwrap_or(&section.title);
+                                let mut btn = Btn::new(section_title)
                                     .icon(section_icon(&section.id))
                                     .variant(Variant::Ghost)
                                     .size(Size::Sm)
@@ -334,19 +364,17 @@ fn content(
     picker: &mut dyn FolderPicker,
     spelling: bool,
 ) {
-    let title = app
-        .settings_sections()
-        .into_iter()
-        .flat_map(|(_, sections)| sections)
-        .find(|section| section.id == settings.section)
-        .map(|section| section.title.clone())
-        .unwrap_or_else(|| {
-            if settings.section == settings_section::SPEECH {
-                "Speech".to_owned()
-            } else {
-                String::new()
-            }
-        });
+    let lang = app.lang();
+    let title = section_title_in(&settings.section, lang)
+        .map(str::to_owned)
+        .or_else(|| {
+            app.settings_sections()
+                .into_iter()
+                .flat_map(|(_, sections)| sections)
+                .find(|section| section.id == settings.section)
+                .map(|section| section.title.clone())
+        })
+        .unwrap_or_default();
     let plugin_details_shown = settings.section == settings_section::PLUGINS
         && settings
             .plugin_details
@@ -472,12 +500,14 @@ fn switch_field(
 }
 
 fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
+    let lang = app.lang();
     let preferences = *app.preferences();
     let mut appearance = preferences.appearance;
-    card_group(ui, "Appearance", |ui| {
+    let appearance_title = lang.pick("Appearance", "Apparence", "Apariencia");
+    card_group(ui, appearance_title, |ui| {
         let builder = UiBuilder::new()
             .accessibility_role(Role::RadioGroup)
-            .accessibility_label("Appearance");
+            .accessibility_label(appearance_title);
         ui.bounded_scope(builder, |ui| {
             let options: Vec<_> = Appearance::ALL
                 .into_iter()
@@ -487,7 +517,7 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
                         Appearance::Dark => icons::MOON,
                         Appearance::MatchSystem => icons::DESKTOP,
                     };
-                    (choice, choice.title(), Some(icon))
+                    (choice, choice.title_in(lang), Some(icon))
                 })
                 .collect();
             common::segmented_with_icons(ui, &options, &mut appearance);
@@ -497,26 +527,86 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
         app.set_appearance(appearance);
     }
 
+    let current_language = app.language_choice();
+    let language_title = lang.pick("Language", "Langue", "Idioma");
+    let mut chosen_language = None;
+    card_group(ui, language_title, |ui| {
+        ui.horizontal(|ui| {
+            field_label(ui, language_title);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let current_label = current_language.title_in(lang);
+                let trigger = Btn::new(current_label)
+                    .variant(Variant::Outline)
+                    .size(Size::Sm)
+                    .show(ui);
+                ui.ctx().accesskit_node_builder(trigger.id, |node| {
+                    node.set_role(Role::ComboBox);
+                    node.set_label(language_title);
+                    node.set_value(current_label);
+                });
+                egui::Popup::menu(&trigger)
+                    .width(220.0)
+                    .frame(common::menu_frame(ui.ctx()))
+                    .align(egui::RectAlign::BOTTOM_END)
+                    .gap(SPACE_4)
+                    .show(|ui| {
+                        ui.set_width(212.0);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        for choice in LanguageChoice::ALL {
+                            if common::menu_item(
+                                ui,
+                                None,
+                                choice.title_in(lang),
+                                None,
+                                choice == current_language,
+                                true,
+                            )
+                            .clicked()
+                            {
+                                chosen_language = Some(choice);
+                                ui.close();
+                            }
+                        }
+                    });
+            });
+        });
+    });
+    if let Some(choice) = chosen_language {
+        app.set_language(choice);
+    }
+
     let login = &settings.open_at_login;
     let mut enabled = login.enabled.unwrap_or(false);
     let mut login_changed = false;
-    card_group(ui, "Behavior", |ui| {
-        login_changed = switch_field(
-            ui,
-            "Open at login",
-            None,
-            &mut enabled,
-            login.enabled.is_some(),
-            login.problem.as_deref(),
-        );
-    });
+    card_group(
+        ui,
+        lang.pick("Behavior", "Comportement", "Comportamiento"),
+        |ui| {
+            login_changed = switch_field(
+                ui,
+                lang.pick(
+                    "Open at login",
+                    "Ouvrir à la session",
+                    "Abrir al iniciar sesión",
+                ),
+                None,
+                &mut enabled,
+                login.enabled.is_some(),
+                login.problem.as_deref(),
+            );
+        },
+    );
     if login_changed {
         app.set_open_at_login(enabled);
     }
 
-    card_group(ui, "Updates", |ui| {
-        crate::updates::update_settings(ui, app);
-    });
+    card_group(
+        ui,
+        lang.pick("Updates", "Mises à jour", "Actualizaciones"),
+        |ui| {
+            crate::updates::update_settings(ui, app);
+        },
+    );
 }
 
 fn switch_icon_row(ui: &mut Ui, icon: Icon, label: &str, on: &mut bool, enabled: bool) -> bool {
@@ -541,16 +631,43 @@ fn switch_icon_row(ui: &mut Ui, icon: Icon, label: &str, on: &mut bool, enabled:
 }
 
 fn interface(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang();
     let preferences = *app.preferences();
     let mut files = preferences.files_in_every_sidebar;
     let mut extensions = preferences.show_file_extensions;
     let mut files_changed = false;
     let mut extensions_changed = false;
-    card_group(ui, "Sidebar", |ui| {
-        files_changed = switch_field(ui, "Files in plugin sidebars", None, &mut files, true, None);
-        ui.separator();
-        extensions_changed = switch_field(ui, "File extensions", None, &mut extensions, true, None);
-    });
+    card_group(
+        ui,
+        lang.pick("Sidebar", "Barre latérale", "Barra lateral"),
+        |ui| {
+            files_changed = switch_field(
+                ui,
+                lang.pick(
+                    "Files in plugin sidebars",
+                    "Fichiers dans les barres d'extensions",
+                    "Archivos en barras de complementos",
+                ),
+                None,
+                &mut files,
+                true,
+                None,
+            );
+            ui.separator();
+            extensions_changed = switch_field(
+                ui,
+                lang.pick(
+                    "File extensions",
+                    "Extensions de fichiers",
+                    "Extensiones de archivo",
+                ),
+                None,
+                &mut extensions,
+                true,
+                None,
+            );
+        },
+    );
     if files_changed {
         app.set_files_in_every_sidebar(files);
     }
@@ -572,31 +689,39 @@ fn interface(ui: &mut Ui, app: &mut App) {
         let mut toggled = None;
         let mut reset_order = false;
         let has_custom_order = app.has_custom_rail_order();
-        card_group(ui, "Sidebar rail", |ui| {
-            for (index, (id, title)) in plugin_pages.iter().enumerate() {
-                if index > 0 {
+        card_group(
+            ui,
+            lang.pick("Sidebar rail", "Barre d'icônes", "Barra de navegación"),
+            |ui| {
+                for (index, (id, title)) in plugin_pages.iter().enumerate() {
+                    if index > 0 {
+                        ui.separator();
+                    }
+                    let mut visible = app.is_rail_page_visible(id);
+                    if switch_icon_row(
+                        ui,
+                        crate::side_panel::page_icon(id),
+                        title,
+                        &mut visible,
+                        true,
+                    ) {
+                        toggled = Some((id.clone(), visible));
+                    }
+                }
+                if has_custom_order {
                     ui.separator();
-                }
-                let mut visible = app.is_rail_page_visible(id);
-                if switch_icon_row(
-                    ui,
-                    crate::side_panel::page_icon(id),
-                    title,
-                    &mut visible,
-                    true,
-                ) {
-                    toggled = Some((id.clone(), visible));
-                }
-            }
-            if has_custom_order {
-                ui.separator();
-                reset_order = Btn::new("Reset order")
+                    reset_order = Btn::new(lang.pick(
+                        "Reset order",
+                        "Réinitialiser l'ordre",
+                        "Restablecer orden",
+                    ))
                     .variant(Variant::Outline)
                     .size(Size::Sm)
                     .show(ui)
                     .clicked();
-            }
-        });
+                }
+            },
+        );
         if let Some((id, visible)) = toggled {
             app.set_rail_page_visible(&id, visible);
         }
@@ -612,24 +737,28 @@ fn interface(ui: &mut Ui, app: &mut App) {
             .filter(|action| app.is_create_action_visible(&action.command_id))
             .count();
         let mut toggled = None;
-        card_group(ui, "New menu", |ui| {
-            for (index, action) in actions.iter().enumerate() {
-                if index > 0 {
-                    ui.separator();
+        card_group(
+            ui,
+            lang.pick("New menu", "Menu Nouveau", "Menú Nuevo"),
+            |ui| {
+                for (index, action) in actions.iter().enumerate() {
+                    if index > 0 {
+                        ui.separator();
+                    }
+                    let mut visible = app.is_create_action_visible(&action.command_id);
+                    let enabled = !(visible && visible_count <= 1);
+                    if switch_icon_row(
+                        ui,
+                        crate::workspace::create_action_icon(action.icon),
+                        &action.label,
+                        &mut visible,
+                        enabled,
+                    ) {
+                        toggled = Some((action.command_id.clone(), visible));
+                    }
                 }
-                let mut visible = app.is_create_action_visible(&action.command_id);
-                let enabled = !(visible && visible_count <= 1);
-                if switch_icon_row(
-                    ui,
-                    crate::workspace::create_action_icon(action.icon),
-                    &action.label,
-                    &mut visible,
-                    enabled,
-                ) {
-                    toggled = Some((action.command_id.clone(), visible));
-                }
-            }
-        });
+            },
+        );
         if let Some((command_id, visible)) = toggled {
             app.set_create_action_visible(&command_id, visible);
         }
@@ -639,6 +768,7 @@ fn interface(ui: &mut Ui, app: &mut App) {
 /// The Editor section. `spelling` says whether the system has a spell
 /// checker to turn on.
 fn editor(ui: &mut Ui, app: &mut App, spelling: bool) {
+    let lang = app.lang();
     let current = *app.preferences();
     let mut editor_font = current.editor_font;
     let mut text_size = current.text_size;
@@ -646,31 +776,50 @@ fn editor(ui: &mut Ui, app: &mut App, spelling: bool) {
     let mut spell_check = current.spell_check;
     let mut spelling_changed = false;
 
-    card_group(ui, "Typography", |ui| {
-        field(ui, "Font", Role::RadioGroup, |ui| {
-            let options: Vec<_> = EditorFont::ALL
-                .into_iter()
-                .map(|choice| (choice, choice.title()))
-                .collect();
-            common::segmented(ui, &options, &mut editor_font);
-        });
-        ui.separator();
-        field(ui, "Text size", Role::RadioGroup, |ui| {
-            let options: Vec<_> = TextSize::ALL
-                .into_iter()
-                .map(|choice| (choice, choice.title()))
-                .collect();
-            common::segmented(ui, &options, &mut text_size);
-        });
-        ui.separator();
-        field(ui, "Line width", Role::RadioGroup, |ui| {
-            let options: Vec<_> = LineWidth::ALL
-                .into_iter()
-                .map(|choice| (choice, choice.title()))
-                .collect();
-            common::segmented(ui, &options, &mut line_width);
-        });
-    });
+    card_group(
+        ui,
+        lang.pick("Typography", "Typographie", "Tipografía"),
+        |ui| {
+            field(
+                ui,
+                lang.pick("Font", "Police", "Fuente"),
+                Role::RadioGroup,
+                |ui| {
+                    let options: Vec<_> = EditorFont::ALL
+                        .into_iter()
+                        .map(|choice| (choice, choice.title_in(lang)))
+                        .collect();
+                    common::segmented(ui, &options, &mut editor_font);
+                },
+            );
+            ui.separator();
+            field(
+                ui,
+                lang.pick("Text size", "Taille du texte", "Tamaño del texto"),
+                Role::RadioGroup,
+                |ui| {
+                    let options: Vec<_> = TextSize::ALL
+                        .into_iter()
+                        .map(|choice| (choice, choice.title_in(lang)))
+                        .collect();
+                    common::segmented(ui, &options, &mut text_size);
+                },
+            );
+            ui.separator();
+            field(
+                ui,
+                lang.pick("Line width", "Largeur des lignes", "Ancho de línea"),
+                Role::RadioGroup,
+                |ui| {
+                    let options: Vec<_> = LineWidth::ALL
+                        .into_iter()
+                        .map(|choice| (choice, choice.title_in(lang)))
+                        .collect();
+                    common::segmented(ui, &options, &mut line_width);
+                },
+            );
+        },
+    );
 
     if editor_font != current.editor_font {
         app.set_editor_font(editor_font);
@@ -683,9 +832,19 @@ fn editor(ui: &mut Ui, app: &mut App, spelling: bool) {
     }
 
     if spelling {
-        card_group(ui, "Writing", |ui| {
-            spelling_changed =
-                switch_field(ui, "Check spelling", None, &mut spell_check, true, None);
+        card_group(ui, lang.pick("Writing", "Rédaction", "Escritura"), |ui| {
+            spelling_changed = switch_field(
+                ui,
+                lang.pick(
+                    "Check spelling",
+                    "Vérifier l'orthographe",
+                    "Revisar ortografía",
+                ),
+                None,
+                &mut spell_check,
+                true,
+                None,
+            );
         });
         if spelling_changed {
             app.set_spell_check(spell_check);
@@ -694,27 +853,36 @@ fn editor(ui: &mut Ui, app: &mut App, spelling: bool) {
 }
 
 /// The empty state for a section that needs an open workspace.
-fn no_workspace(ui: &mut Ui) {
+fn no_workspace(ui: &mut Ui, lang: app_core::i18n::Lang) {
     common::empty_state(
         ui,
         None,
-        "No workspace open",
-        Some("Open a folder to manage workspace settings."),
+        lang.pick(
+            "No workspace open",
+            "Aucun espace de travail ouvert",
+            "Ningún espacio de trabajo abierto",
+        ),
+        Some(lang.pick(
+            "Open a folder to manage workspace settings.",
+            "Ouvrez un dossier pour gérer les réglages de l'espace.",
+            "Abre una carpeta para configurar el espacio de trabajo.",
+        )),
     );
 }
 
 /// The Workspace section: the folder location and the platform's reveal
 /// action, followed by Ignored files so both live in one place.
 fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
+    let lang = app.lang();
     let Some(workspace) = app.workspace() else {
-        no_workspace(ui);
+        no_workspace(ui, lang);
         return;
     };
     let root = workspace.root().to_owned();
-    let reveal_label = app.platform().reveal_label();
+    let reveal_label = app.platform().reveal_label_in(lang);
     let palette = Palette::of(ui.ctx());
     let mut reveal = false;
-    card_group(ui, "Folder", |ui| {
+    card_group(ui, lang.pick("Folder", "Dossier", "Carpeta"), |ui| {
         ui.add(
             egui::Label::new(
                 RichText::new(&root)
@@ -734,104 +902,123 @@ fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
     }
     let current_location = app.new_note_location().clone();
     let folders = app.workspace_folders();
+    let current_folder_label = lang.pick("Current folder", "Dossier actuel", "Carpeta actual");
+    let root_label = lang.pick("Workspace root", "Racine de l'espace", "Raíz del espacio");
+    let save_in_label = lang.pick("Save in", "Enregistrer dans", "Guardar en");
     let location_label = match &current_location {
-        NewNoteLocation::CurrentFolder => "Current folder".to_owned(),
-        NewNoteLocation::WorkspaceRoot => "Workspace root".to_owned(),
+        NewNoteLocation::CurrentFolder => current_folder_label.to_owned(),
+        NewNoteLocation::WorkspaceRoot => root_label.to_owned(),
         NewNoteLocation::Folder(path) => path.clone(),
     };
     let mut chosen_location = None;
-    card_group(ui, "New notes", |ui| {
-        ui.horizontal(|ui| {
-            field_label(ui, "Save in");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let trigger = Btn::new(&location_label)
-                    .variant(Variant::Outline)
-                    .size(Size::Sm)
-                    .show(ui);
-                ui.ctx().accesskit_node_builder(trigger.id, |node| {
-                    node.set_role(Role::ComboBox);
-                    node.set_label("Save in");
-                    node.set_value(location_label.clone());
-                });
-                egui::Popup::menu(&trigger)
-                    .width(240.0)
-                    .frame(common::menu_frame(ui.ctx()))
-                    .align(egui::RectAlign::BOTTOM_END)
-                    .gap(SPACE_4)
-                    .show(|ui| {
-                        ui.set_width(232.0);
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        if common::menu_item(
-                            ui,
-                            None,
-                            "Current folder",
-                            None,
-                            current_location == NewNoteLocation::CurrentFolder,
-                            true,
-                        )
-                        .clicked()
-                        {
-                            chosen_location = Some(NewNoteLocation::CurrentFolder);
-                            ui.close();
-                        }
-                        if common::menu_item(
-                            ui,
-                            None,
-                            "Workspace root",
-                            None,
-                            current_location == NewNoteLocation::WorkspaceRoot,
-                            true,
-                        )
-                        .clicked()
-                        {
-                            chosen_location = Some(NewNoteLocation::WorkspaceRoot);
-                            ui.close();
-                        }
-                        if !folders.is_empty() {
-                            common::menu_separator(ui);
-                            egui::ScrollArea::vertical()
-                                .max_height(300.0)
-                                .show(ui, |ui| {
-                                    for folder in &folders {
-                                        let selected = matches!(
-                                            &current_location,
-                                            NewNoteLocation::Folder(path) if path == folder
-                                        );
-                                        if common::menu_item(
-                                            ui,
-                                            Some(icons::FOLDER),
-                                            folder,
-                                            None,
-                                            selected,
-                                            true,
-                                        )
-                                        .clicked()
-                                        {
-                                            chosen_location =
-                                                Some(NewNoteLocation::Folder(folder.clone()));
-                                            ui.close();
-                                        }
-                                    }
-                                });
-                        }
+    card_group(
+        ui,
+        lang.pick("New notes", "Nouvelles notes", "Notas nuevas"),
+        |ui| {
+            ui.horizontal(|ui| {
+                field_label(ui, save_in_label);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let trigger = Btn::new(&location_label)
+                        .variant(Variant::Outline)
+                        .size(Size::Sm)
+                        .show(ui);
+                    ui.ctx().accesskit_node_builder(trigger.id, |node| {
+                        node.set_role(Role::ComboBox);
+                        node.set_label(save_in_label);
+                        node.set_value(location_label.clone());
                     });
+                    egui::Popup::menu(&trigger)
+                        .width(240.0)
+                        .frame(common::menu_frame(ui.ctx()))
+                        .align(egui::RectAlign::BOTTOM_END)
+                        .gap(SPACE_4)
+                        .show(|ui| {
+                            ui.set_width(232.0);
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            if common::menu_item(
+                                ui,
+                                None,
+                                current_folder_label,
+                                None,
+                                current_location == NewNoteLocation::CurrentFolder,
+                                true,
+                            )
+                            .clicked()
+                            {
+                                chosen_location = Some(NewNoteLocation::CurrentFolder);
+                                ui.close();
+                            }
+                            if common::menu_item(
+                                ui,
+                                None,
+                                root_label,
+                                None,
+                                current_location == NewNoteLocation::WorkspaceRoot,
+                                true,
+                            )
+                            .clicked()
+                            {
+                                chosen_location = Some(NewNoteLocation::WorkspaceRoot);
+                                ui.close();
+                            }
+                            if !folders.is_empty() {
+                                common::menu_separator(ui);
+                                egui::ScrollArea::vertical()
+                                    .max_height(300.0)
+                                    .show(ui, |ui| {
+                                        for folder in &folders {
+                                            let selected = matches!(
+                                                &current_location,
+                                                NewNoteLocation::Folder(path) if path == folder
+                                            );
+                                            if common::menu_item(
+                                                ui,
+                                                Some(icons::FOLDER),
+                                                folder,
+                                                None,
+                                                selected,
+                                                true,
+                                            )
+                                            .clicked()
+                                            {
+                                                chosen_location =
+                                                    Some(NewNoteLocation::Folder(folder.clone()));
+                                                ui.close();
+                                            }
+                                        }
+                                    });
+                            }
+                        });
+                });
             });
-        });
-    });
+        },
+    );
     if let Some(location) = chosen_location {
         app.set_new_note_location(location);
     }
-    card_group(ui, "Ignored files", |ui| {
-        description(ui, "Uses .gitignore patterns.");
-        crate::ignored_files::page(ui, app, &mut view.ignored);
-    });
+    card_group(
+        ui,
+        lang.pick("Ignored files", "Fichiers ignorés", "Archivos ignorados"),
+        |ui| {
+            description(
+                ui,
+                lang.pick(
+                    "Uses .gitignore patterns.",
+                    "Utilise les motifs .gitignore.",
+                    "Usa patrones .gitignore.",
+                ),
+            );
+            crate::ignored_files::page(ui, app, &mut view.ignored);
+        },
+    );
 }
 
 /// The Sync section: folder sync status & conflicts, followed by People &
 /// sharing.
 fn sync_section(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
+    let lang = app.lang();
     crate::folder_sync::section(ui, app);
-    card_group(ui, "People", |ui| {
+    card_group(ui, lang.pick("People", "Membres", "Personas"), |ui| {
         crate::members::section(ui, app, &mut view.members);
     });
 }
@@ -839,8 +1026,9 @@ fn sync_section(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
 /// The External tools section: the MCP configuration for the open workspace
 /// with Copy and Test connection inside one clean card.
 fn ai_tools(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang();
     let Some(setup) = app.mcp_setup() else {
-        no_workspace(ui);
+        no_workspace(ui, lang);
         return;
     };
     let palette = Palette::of(ui.ctx());
@@ -848,7 +1036,7 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
     let mut test = false;
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
-        .accessibility_label("Configuration");
+        .accessibility_label(lang.pick("Configuration", "Configuration", "Configuración"));
     ui.bounded_scope(builder, |ui| {
         common::section_card(ui.ctx())
             .inner_margin(margin(SPACE_16))
@@ -859,11 +1047,25 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
                     ui.vertical(|ui| {
                         ui.set_width((ui.available_width() - 90.0).max(120.0));
                         ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
-                        field_label(ui, "MCP configuration");
-                        description(ui, "Paste into your assistant\u{2019}s MCP settings.");
+                        field_label(
+                            ui,
+                            lang.pick(
+                                "MCP configuration",
+                                "Configuration MCP",
+                                "Configuración MCP",
+                            ),
+                        );
+                        description(
+                            ui,
+                            lang.pick(
+                                "Paste into your assistant\u{2019}s MCP settings.",
+                                "Collez-la dans les réglages MCP de votre assistant.",
+                                "Pégala en los ajustes MCP de tu asistente.",
+                            ),
+                        );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        copy = Btn::new("Copy")
+                        copy = Btn::new(lang.pick("Copy", "Copier", "Copiar"))
                             .icon(icons::COPY)
                             .size(Size::Sm)
                             .enabled(setup.configuration.is_ok())
@@ -902,26 +1104,47 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
                     ui.spacing_mut().item_spacing.x = SPACE_12;
                     let testing = setup.test == McpTest::Testing;
                     let configured = setup.configuration.is_ok();
-                    test = Btn::new("Test connection")
-                        .size(Size::Sm)
-                        .enabled(configured && !testing)
-                        .show(ui)
-                        .clicked();
+                    test = Btn::new(lang.pick(
+                        "Test connection",
+                        "Tester la connexion",
+                        "Probar conexión",
+                    ))
+                    .size(Size::Sm)
+                    .enabled(configured && !testing)
+                    .show(ui)
+                    .clicked();
                     let (role, text, color) = match &setup.test {
                         McpTest::NotRun => return,
                         McpTest::Testing => (
                             Role::Status,
-                            "Testing\u{2026}".to_owned(),
+                            lang.pick(
+                                "Testing\u{2026}",
+                                "Test en cours\u{2026}",
+                                "Probando\u{2026}",
+                            )
+                            .to_owned(),
                             palette.muted_foreground,
                         ),
                         McpTest::Works(server) => (
                             Role::Status,
-                            format!("Connected to {server}."),
+                            match lang {
+                                app_core::i18n::Lang::En => format!("Connected to {server}."),
+                                app_core::i18n::Lang::Fr => format!("Connecté à {server}."),
+                                app_core::i18n::Lang::Es => format!("Conectado a {server}."),
+                            },
                             palette.foreground,
                         ),
                         McpTest::Failed(reason) => (
                             Role::Alert,
-                            format!("Connection failed. {reason}"),
+                            match lang {
+                                app_core::i18n::Lang::En => format!("Connection failed. {reason}"),
+                                app_core::i18n::Lang::Fr => {
+                                    format!("Échec de la connexion. {reason}")
+                                }
+                                app_core::i18n::Lang::Es => {
+                                    format!("Falló la conexión. {reason}")
+                                }
+                            },
                             palette.destructive,
                         ),
                     };
@@ -972,25 +1195,43 @@ fn about(ui: &mut Ui, app: &mut App) {
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = SPACE_12;
-            about_row(ui, "Version", value(VERSION.to_owned()));
+            let lang = app.lang();
+            about_row(
+                ui,
+                lang.pick("Version", "Version", "Versión"),
+                value(VERSION.to_owned()),
+            );
             ui.separator();
-            about_row(ui, "License", value(LICENSE.to_owned()));
+            about_row(
+                ui,
+                lang.pick("License", "Licence", "Licencia"),
+                value(LICENSE.to_owned()),
+            );
             ui.separator();
-            about_row(ui, "Diagnostics", |ui| {
-                copy = Btn::new("Copy diagnostics")
+            about_row(
+                ui,
+                lang.pick("Diagnostics", "Diagnostic", "Diagnóstico"),
+                |ui| {
+                    copy = Btn::new(lang.pick(
+                        "Copy diagnostics",
+                        "Copier le diagnostic",
+                        "Copiar diagnóstico",
+                    ))
                     .size(Size::Sm)
                     .show(ui)
                     .clicked();
-            });
+                },
+            );
         });
     ui.add_space(SPACE_24);
     ui.spacing_mut().item_spacing.y = SPACE_8;
+    let lang = app.lang();
     let builder = UiBuilder::new()
         .accessibility_role(Role::List)
-        .accessibility_label("Links");
+        .accessibility_label(lang.pick("Links", "Liens", "Enlaces"));
     ui.bounded_scope(builder, |ui| {
         for link in &ABOUT_LINKS {
-            if common::link_item(ui, link.title, link.url).clicked() {
+            if common::link_item(ui, about_link_title_in(link.title, lang), link.url).clicked() {
                 opened = Some(link);
             }
         }

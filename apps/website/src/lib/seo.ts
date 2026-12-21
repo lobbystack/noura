@@ -1,4 +1,4 @@
-import type { Locale } from '$lib/i18n';
+import { langTag, type Locale } from '$lib/i18n';
 import { plans } from '$lib/plans';
 import { siteConfig } from '$lib/site-config';
 
@@ -29,17 +29,20 @@ export function organizationSchema(): JsonLd {
 	};
 }
 
+const siteUrlByLocale: Record<Locale, string> = {
+	en: siteConfig.marketingUrl,
+	fr: `${siteConfig.marketingUrl}fr/`,
+	es: `${siteConfig.marketingUrl}es/`,
+};
+
 export function websiteSchema(locale: Locale): JsonLd {
 	return {
 		'@context': 'https://schema.org',
 		'@type': 'WebSite',
 		'@id': `${siteConfig.marketingUrl}#website`,
 		name: 'Noura',
-		url:
-			locale === 'fr'
-				? `${siteConfig.marketingUrl}fr/`
-				: siteConfig.marketingUrl,
-		inLanguage: locale === 'fr' ? 'fr-CA' : 'en',
+		url: siteUrlByLocale[locale],
+		inLanguage: langTag[locale],
 		publisher: { '@id': `${siteConfig.marketingUrl}#organization` },
 	};
 }
@@ -63,11 +66,48 @@ export function softwareSourceCodeSchema(): JsonLd {
 	};
 }
 
+const appCopyByLocale: Record<
+	Locale,
+	{
+		description: string;
+		desktopOffer: string;
+		freeOffer: string;
+		standardOffer: string;
+		plusOffer: string;
+	}
+> = {
+	en: {
+		description:
+			'Open-source, local-first plain Markdown workspace for humans and AI. Ships with built-in plugins for tasks, projects, calendar, dictation, meeting transcription, and AI, and extends with custom or Orb-built plugins in one folder you own.',
+		desktopOffer: 'Noura Desktop App (MIT)',
+		freeOffer: 'Hosted Encrypted Sync · Free',
+		standardOffer: 'Hosted Encrypted Sync · Standard (yearly)',
+		plusOffer: 'Hosted Encrypted Sync · Plus (yearly)',
+	},
+	fr: {
+		description:
+			'Espace de travail local et libre en Markdown ordinaire pour les humains et l’IA. Livré avec des extensions intégrées pour tâches, projets, calendrier, dictée, transcription et IA, et extensible par d’autres extensions ou des Orbs dans un seul dossier à vous.',
+		desktopOffer: 'Application de bureau Noura (MIT)',
+		freeOffer: 'Synchronisation chiffrée · Gratuit',
+		standardOffer: 'Synchronisation chiffrée · Standard (annuel)',
+		plusOffer: 'Synchronisation chiffrée · Plus (annuel)',
+	},
+	es: {
+		description:
+			'Espacio de trabajo local y de código abierto en Markdown plano para personas e IA. Incluye complementos integrados de tareas, proyectos, calendario, dictado, transcripción de reuniones e IA, y se amplía con otros complementos u Orbs dentro de una sola carpeta tuya.',
+		desktopOffer: 'Aplicación de escritorio Noura (MIT)',
+		freeOffer: 'Sincronización cifrada · Gratis',
+		standardOffer: 'Sincronización cifrada · Standard (anual)',
+		plusOffer: 'Sincronización cifrada · Plus (anual)',
+	},
+};
+
 export function softwareApplicationSchema(
 	locale: Locale,
 	release?: ReleaseMeta | null,
 ): JsonLd {
 	const [freePlan, standardPlan, plusPlan] = plans;
+	const copy = appCopyByLocale[locale];
 	return {
 		'@context': 'https://schema.org',
 		'@type': 'SoftwareApplication',
@@ -90,20 +130,14 @@ export function softwareApplicationSchema(
 			release && release.date > SITE_UPDATED_ISO
 				? release.date
 				: SITE_UPDATED_ISO,
-		inLanguage: locale === 'fr' ? 'fr-CA' : 'en',
+		inLanguage: langTag[locale],
 		sameAs: [siteConfig.githubUrl],
-		description:
-			locale === 'fr'
-				? 'Espace de travail local et libre en Markdown ordinaire pour les humains et l’IA. Livré avec des extensions intégrées pour tâches, projets, calendrier, dictée, transcription et IA, et extensible par d’autres extensions ou des Orbs dans un seul dossier à vous.'
-				: 'Open-source, local-first plain Markdown workspace for humans and AI. Ships with built-in plugins for tasks, projects, calendar, dictation, meeting transcription, and AI, and extends with custom or Orb-built plugins in one folder you own.',
+		description: copy.description,
 		publisher: { '@id': `${siteConfig.marketingUrl}#organization` },
 		offers: [
 			{
 				'@type': 'Offer',
-				name:
-					locale === 'fr'
-						? 'Application de bureau Noura (MIT)'
-						: 'Noura Desktop App (MIT)',
+				name: copy.desktopOffer,
 				price: '0',
 				priceCurrency: 'USD',
 				availability: 'https://schema.org/InStock',
@@ -111,10 +145,7 @@ export function softwareApplicationSchema(
 			},
 			{
 				'@type': 'Offer',
-				name:
-					locale === 'fr'
-						? 'Synchronisation chiffrée · Gratuit'
-						: 'Hosted Encrypted Sync · Free',
+				name: copy.freeOffer,
 				price: String(freePlan.monthly.year),
 				priceCurrency: 'USD',
 				availability: 'https://schema.org/InStock',
@@ -122,10 +153,7 @@ export function softwareApplicationSchema(
 			},
 			{
 				'@type': 'Offer',
-				name:
-					locale === 'fr'
-						? 'Synchronisation chiffrée · Standard (annuel)'
-						: 'Hosted Encrypted Sync · Standard (yearly)',
+				name: copy.standardOffer,
 				price: String(standardPlan.monthly.year),
 				priceCurrency: 'USD',
 				availability: 'https://schema.org/InStock',
@@ -133,10 +161,7 @@ export function softwareApplicationSchema(
 			},
 			{
 				'@type': 'Offer',
-				name:
-					locale === 'fr'
-						? 'Synchronisation chiffrée · Plus (annuel)'
-						: 'Hosted Encrypted Sync · Plus (yearly)',
+				name: copy.plusOffer,
 				price: String(plusPlan.monthly.year),
 				priceCurrency: 'USD',
 				availability: 'https://schema.org/InStock',
@@ -199,7 +224,7 @@ export function blogPostingSchema(post: {
 		},
 		datePublished: post.datePublished,
 		dateModified: post.dateModified,
-		inLanguage: post.locale === 'fr' ? 'fr-CA' : 'en',
+		inLanguage: langTag[post.locale],
 		image: post.image,
 		author: { '@id': `${siteConfig.marketingUrl}#organization` },
 		publisher: { '@id': `${siteConfig.marketingUrl}#organization` },

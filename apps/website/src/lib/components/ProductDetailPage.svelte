@@ -6,7 +6,7 @@
 	import * as Card from '$lib/components/ui/card';
 	import AppPart from '$lib/components/AppPart.svelte';
 	import SeoHead from '$lib/components/SeoHead.svelte';
-	import type { Locale } from '$lib/i18n';
+	import { localePrefix, type Locale } from '$lib/i18n';
 	import { productPages, type ProductDetailData } from '$lib/product-pages';
 	import { breadcrumbSchema, faqPageSchema } from '$lib/seo';
 	import { siteConfig } from '$lib/site-config';
@@ -28,52 +28,91 @@
 		links: Record<'download' | 'pricing' | 'product' | 'solutions', string>;
 	} = $props();
 
-	const ui = $derived(
-		locale === 'fr'
-			? {
-					back: 'Produit',
-					primaryCta: 'Télécharger Noura',
-					secondaryCta: 'Voir les tarifs',
-					howKicker: 'Fonctionnement',
-					proofKicker: 'Architecture locale',
-					faqKicker: 'Questions',
-					faqHeading: 'Détails avant d’installer.',
-					relatedKicker: 'À découvrir aussi',
-					relatedHeading: 'Autres outils du même espace.',
-					ctaHeading: ['Commencez avec un dossier.', 'Ajoutez au besoin.'],
-					ctaBody:
-						'Téléchargez Noura gratuitement sur macOS, Windows ou Linux. Aucun compte requis en local.',
-					ctaSolutions: 'Voir les solutions',
-					copy: 'Copier',
-					copied: 'Copié',
-				}
-			: {
-					back: 'Product',
-					primaryCta: 'Download Noura',
-					secondaryCta: 'See sync plans',
-					howKicker: 'How it works',
-					proofKicker: 'Local-first design',
-					faqKicker: 'Questions',
-					faqHeading: 'Details before you install.',
-					relatedKicker: 'Keep exploring',
-					relatedHeading: 'More tools in the same workspace.',
-					ctaHeading: ['Start with a folder.', 'Add modules as you grow.'],
-					ctaBody:
-						'Download Noura free for macOS, Windows, or Linux. Local workspaces need no account.',
-					ctaSolutions: 'Explore solutions',
-					copy: 'Copy',
-					copied: 'Copied',
-				},
-	);
+	const uiByLocale: Record<
+		Locale,
+		{
+			back: string;
+			primaryCta: string;
+			secondaryCta: string;
+			howKicker: string;
+			proofKicker: string;
+			faqKicker: string;
+			faqHeading: string;
+			relatedKicker: string;
+			relatedHeading: string;
+			ctaHeading: [string, string];
+			ctaBody: string;
+			ctaSolutions: string;
+			copy: string;
+			copied: string;
+		}
+	> = {
+		en: {
+			back: 'Product',
+			primaryCta: 'Download Noura',
+			secondaryCta: 'See sync plans',
+			howKicker: 'How it works',
+			proofKicker: 'Local-first design',
+			faqKicker: 'Questions',
+			faqHeading: 'Details before you install.',
+			relatedKicker: 'Keep exploring',
+			relatedHeading: 'More tools in the same workspace.',
+			ctaHeading: ['Start with a folder.', 'Add modules as you grow.'],
+			ctaBody:
+				'Download Noura free for macOS, Windows, or Linux. Local workspaces need no account.',
+			ctaSolutions: 'Explore solutions',
+			copy: 'Copy',
+			copied: 'Copied',
+		},
+		fr: {
+			back: 'Produit',
+			primaryCta: 'Télécharger Noura',
+			secondaryCta: 'Voir les tarifs',
+			howKicker: 'Fonctionnement',
+			proofKicker: 'Architecture locale',
+			faqKicker: 'Questions',
+			faqHeading: 'Détails avant d’installer.',
+			relatedKicker: 'À découvrir aussi',
+			relatedHeading: 'Autres outils du même espace.',
+			ctaHeading: ['Commencez avec un dossier.', 'Ajoutez au besoin.'],
+			ctaBody:
+				'Téléchargez Noura gratuitement sur macOS, Windows ou Linux. Aucun compte requis en local.',
+			ctaSolutions: 'Voir les solutions',
+			copy: 'Copier',
+			copied: 'Copié',
+		},
+		es: {
+			back: 'Producto',
+			primaryCta: 'Descargar Noura',
+			secondaryCta: 'Ver planes de sincronización',
+			howKicker: 'Cómo funciona',
+			proofKicker: 'Diseño local primero',
+			faqKicker: 'Preguntas',
+			faqHeading: 'Detalles antes de instalar.',
+			relatedKicker: 'Sigue explorando',
+			relatedHeading: 'Más herramientas en el mismo espacio.',
+			ctaHeading: ['Empieza con una carpeta.', 'Añade módulos según creces.'],
+			ctaBody:
+				'Descarga Noura gratis para macOS, Windows o Linux. Los espacios locales no requieren cuenta.',
+			ctaSolutions: 'Explorar soluciones',
+			copy: 'Copiar',
+			copied: 'Copiado',
+		},
+	};
+	const homeUrlByLocale: Record<Locale, string> = {
+		en: siteConfig.marketingUrl,
+		fr: `${siteConfig.marketingUrl}fr/`,
+		es: `${siteConfig.marketingUrl}es/`,
+	};
+	const productIndexUrlByLocale: Record<Locale, string> = {
+		en: `${siteConfig.marketingUrl}product/`,
+		fr: `${siteConfig.marketingUrl}fr/product/`,
+		es: `${siteConfig.marketingUrl}es/product/`,
+	};
 
-	const homeUrl = $derived(
-		locale === 'fr' ? `${siteConfig.marketingUrl}fr/` : siteConfig.marketingUrl,
-	);
-	const productIndexUrl = $derived(
-		locale === 'fr'
-			? `${siteConfig.marketingUrl}fr/product/`
-			: `${siteConfig.marketingUrl}product/`,
-	);
+	const ui = $derived(uiByLocale[locale]);
+	const homeUrl = $derived(homeUrlByLocale[locale]);
+	const productIndexUrl = $derived(productIndexUrlByLocale[locale]);
 	const schemas = $derived([
 		faqPageSchema(pageData.faqs),
 		breadcrumbSchema([
@@ -86,7 +125,7 @@
 		pageData.related.map((slug) => productPages[slug][locale]),
 	);
 	const detailHref = (slug: string) =>
-		locale === 'fr' ? `/fr/product/${slug}/` : `/product/${slug}/`;
+		`${localePrefix[locale]}/product/${slug}/`;
 
 	let copied = $state(false);
 	let copyTimer: ReturnType<typeof setTimeout> | undefined;

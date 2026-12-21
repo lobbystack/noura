@@ -256,6 +256,12 @@ impl PluginService {
         self.with(|plugins| plugins.files_changed(listing));
     }
 
+    /// Re-register and redraw running plugins after the display language
+    /// changed.
+    pub(crate) fn locale_changed(&self) {
+        self.with(|plugins| plugins.locale_changed());
+    }
+
     /// Hand a running plugin `input`. Returns whether a running plugin
     /// took it: for a command, whether one offers it.
     pub(crate) fn send(&self, input: PluginInput<'_>) -> bool {

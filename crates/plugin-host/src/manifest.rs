@@ -29,6 +29,12 @@ const MAX_ID_LENGTH: usize = 64;
 /// The longest display name.
 const MAX_NAME_LENGTH: usize = 80;
 
+/// The longest manifest description.
+const MAX_DESCRIPTION_LENGTH: usize = 240;
+
+/// The longest `[i18n.<lang>]` language key.
+const MAX_LANG_KEY_LENGTH: usize = 16;
+
 /// What a plugin's manifest declares.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginManifest {
@@ -37,6 +43,8 @@ pub struct PluginManifest {
     pub id: String,
     /// The name people see.
     pub name: String,
+    /// Optional short description of the plugin.
+    pub description: Option<String>,
     pub version: semver::Version,
     /// The `noura:plugin` version the plugin was built against.
     pub interface_version: semver::Version,
@@ -50,6 +58,45 @@ pub struct PluginManifest {
     /// The words each tool of the plugin's `tools` capability shows while
     /// it asks, runs and finishes, by tool name.
     pub tool_words: BTreeMap<String, ToolWord>,
+    /// Optional localized strings keyed by lowercase BCP 47 language code
+    /// (such as `"fr"` or `"es"`).
+    pub i18n: BTreeMap<String, ManifestLocale>,
+}
+
+/// Localized strings for a single language under `[i18n.<lang>]`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ManifestLocale {
+    /// Localized display name for the plugin.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Localized description for the plugin.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Localized shortcut titles keyed by shortcut ID.
+    #[serde(default)]
+    pub shortcuts: BTreeMap<String, TitleEntry>,
+    /// Localized event titles keyed by event ID.
+    #[serde(default)]
+    pub events: BTreeMap<String, TitleEntry>,
+    /// Localized tool wording keyed by tool name.
+    #[serde(default)]
+    pub tools: BTreeMap<String, ToolLocale>,
+}
+
+/// A localized title entry (for a shortcut or event).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TitleEntry {
+    pub title: String,
+}
+
+/// Localized entries for a single tool under `[i18n.<lang>.tools.<name>]`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolLocale {
+    #[serde(default)]
+    pub words: ToolWord,
 }
 
 /// The words a plugin's manifest gives for one of its tools: what an
@@ -637,6 +684,77 @@ impl PluginManifest {
         })?;
         raw.check(text)
     }
+
+    /// Look up `[i18n.<lang>]`, trying exact normalized tag (`fr-ca`) then
+    /// primary subtag (`fr`).
+    fn locale_entry(&self, lang_code: &str) -> Option<&ManifestLocale> {
+        let normalized = lang_code.trim().to_ascii_lowercase().replace('_', "-");
+        if normalized.is_empty() {
+            return None;
+        }
+        self.i18n.get(&normalized).or_else(|| {
+            let (base, _) = normalized.split_once('-')?;
+            self.i18n.get(base)
+        })
+    }
+
+    /// The plugin's display name for `lang_code`, falling back to [`Self::name`].
+    pub fn localized_name<'a>(&'a self, lang_code: &str) -> &'a str {
+        self.locale_entry(lang_code)
+            .and_then(|entry| entry.name.as_deref())
+            .unwrap_or(&self.name)
+    }
+
+    /// The plugin's description for `lang_code`, falling back to [`Self::description`].
+    pub fn localized_description<'a>(&'a self, lang_code: &str) -> Option<&'a str> {
+        self.locale_entry(lang_code)
+            .and_then(|entry| entry.description.as_deref())
+            .or(self.description.as_deref())
+    }
+
+    /// The shortcut title for `id` in `lang_code`, falling back to `default`.
+    pub fn localized_shortcut_title<'a>(
+        &'a self,
+        id: &str,
+        default: &'a str,
+        lang_code: &str,
+    ) -> &'a str {
+        self.locale_entry(lang_code)
+            .and_then(|entry| entry.shortcuts.get(id))
+            .map_or(default, |entry| entry.title.as_str())
+    }
+
+    /// The event title for `id` in `lang_code`, falling back to `default`.
+    pub fn localized_event_title<'a>(
+        &'a self,
+        id: &str,
+        default: &'a str,
+        lang_code: &str,
+    ) -> &'a str {
+        self.locale_entry(lang_code)
+            .and_then(|entry| entry.events.get(id))
+            .map_or(default, |entry| entry.title.as_str())
+    }
+
+    /// The tool words for `tool` in `lang_code`, merging localized fields over
+    /// the default words in [`Self::tool_words`].
+    pub fn localized_tool_words(&self, tool: &str, lang_code: &str) -> Option<ToolWord> {
+        let base = self.tool_words.get(tool);
+        let localized = self
+            .locale_entry(lang_code)
+            .and_then(|entry| entry.tools.get(tool))
+            .map(|entry| &entry.words);
+        match (base, localized) {
+            (None, None) => None,
+            (Some(base), None) => Some(base.clone()),
+            (None, Some(localized)) => Some(localized.clone()),
+            (Some(base), Some(localized)) => Some(ToolWord {
+                ask: localized.ask.clone().or_else(|| base.ask.clone()),
+                doing: localized.doing.clone().or_else(|| base.doing.clone()),
+                done: localized.done.clone().or_else(|| base.done.clone()),
+            }),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -644,12 +762,16 @@ impl PluginManifest {
 struct RawManifest {
     id: Spanned<String>,
     name: Spanned<String>,
+    #[serde(default)]
+    description: Option<Spanned<String>>,
     version: Spanned<String>,
     interface_version: Spanned<String>,
     entry: Spanned<String>,
     platforms: Spanned<Vec<Spanned<String>>>,
     #[serde(default)]
     capabilities: Vec<RawCapability>,
+    #[serde(default)]
+    i18n: BTreeMap<String, Spanned<ManifestLocale>>,
 }
 
 #[derive(Deserialize)]
@@ -707,6 +829,25 @@ impl RawManifest {
                 format!("The plugin's name must be 1 to {MAX_NAME_LENGTH} characters of text."),
             ));
         }
+        let description = match self.description {
+            Some(description) => {
+                let text_value = description.get_ref().trim();
+                if text_value.is_empty()
+                    || text_value.chars().count() > MAX_DESCRIPTION_LENGTH
+                    || text_value.chars().any(char::is_control)
+                {
+                    return Err(invalid(
+                        description.span(),
+                        format!(
+                            "The plugin's description must be 1 to {MAX_DESCRIPTION_LENGTH} \
+                             characters of text."
+                        ),
+                    ));
+                }
+                Some(text_value.to_owned())
+            }
+            None => None,
+        };
         let version = semver::Version::parse(self.version.get_ref()).map_err(|_| {
             invalid(
                 self.version.span(),
@@ -820,15 +961,179 @@ impl RawManifest {
             }
             capabilities.push(capability);
         }
+        let mut i18n = BTreeMap::new();
+        for (lang, entry) in self.i18n {
+            let span = entry.span();
+            if !valid_lang_key(&lang) {
+                return Err(invalid(
+                    span,
+                    format!(
+                        "The language key \u{201c}{lang}\u{201d} under [i18n] must be 2 to \
+                         {MAX_LANG_KEY_LENGTH} lowercase letters, digits or hyphens, starting \
+                         with a letter."
+                    ),
+                ));
+            }
+            let raw_locale = entry.into_inner();
+            let localized_name = match raw_locale.name {
+                Some(value) => {
+                    let trimmed = value.trim();
+                    if trimmed.is_empty()
+                        || trimmed.chars().count() > MAX_NAME_LENGTH
+                        || trimmed.chars().any(char::is_control)
+                    {
+                        return Err(invalid(
+                            span,
+                            format!(
+                                "The localized name for \u{201c}{lang}\u{201d} must be 1 to \
+                                 {MAX_NAME_LENGTH} characters of text."
+                            ),
+                        ));
+                    }
+                    Some(trimmed.to_owned())
+                }
+                None => None,
+            };
+            let localized_description = match raw_locale.description {
+                Some(value) => {
+                    let trimmed = value.trim();
+                    if trimmed.is_empty()
+                        || trimmed.chars().count() > MAX_DESCRIPTION_LENGTH
+                        || trimmed.chars().any(char::is_control)
+                    {
+                        return Err(invalid(
+                            span,
+                            format!(
+                                "The localized description for \u{201c}{lang}\u{201d} must be 1 \
+                                 to {MAX_DESCRIPTION_LENGTH} characters of text."
+                            ),
+                        ));
+                    }
+                    Some(trimmed.to_owned())
+                }
+                None => None,
+            };
+            let mut shortcuts = BTreeMap::new();
+            for (shortcut_id, title_entry) in raw_locale.shortcuts {
+                if !valid_plugin_id(&shortcut_id) {
+                    return Err(invalid(
+                        span.clone(),
+                        format!(
+                            "The shortcut ID \u{201c}{shortcut_id}\u{201d} in [i18n.{lang}] must \
+                             start with a lowercase letter and hold only lowercase letters, \
+                             digits and hyphens."
+                        ),
+                    ));
+                }
+                let trimmed = title_entry.title.trim();
+                if trimmed.is_empty()
+                    || trimmed.chars().count() > MAX_NAME_LENGTH
+                    || trimmed.chars().any(char::is_control)
+                {
+                    return Err(invalid(
+                        span.clone(),
+                        format!(
+                            "The localized title for shortcut \u{201c}{shortcut_id}\u{201d} in \
+                             [i18n.{lang}] must be 1 to {MAX_NAME_LENGTH} characters of text."
+                        ),
+                    ));
+                }
+                shortcuts.insert(
+                    shortcut_id,
+                    TitleEntry {
+                        title: trimmed.to_owned(),
+                    },
+                );
+            }
+            let mut events = BTreeMap::new();
+            for (event_id, title_entry) in raw_locale.events {
+                if !valid_plugin_id(&event_id) {
+                    return Err(invalid(
+                        span.clone(),
+                        format!(
+                            "The event ID \u{201c}{event_id}\u{201d} in [i18n.{lang}] must start \
+                             with a lowercase letter and hold only lowercase letters, digits and \
+                             hyphens."
+                        ),
+                    ));
+                }
+                let trimmed = title_entry.title.trim();
+                if trimmed.is_empty()
+                    || trimmed.chars().count() > MAX_NAME_LENGTH
+                    || trimmed.chars().any(char::is_control)
+                {
+                    return Err(invalid(
+                        span.clone(),
+                        format!(
+                            "The localized title for event \u{201c}{event_id}\u{201d} in \
+                             [i18n.{lang}] must be 1 to {MAX_NAME_LENGTH} characters of text."
+                        ),
+                    ));
+                }
+                events.insert(
+                    event_id,
+                    TitleEntry {
+                        title: trimmed.to_owned(),
+                    },
+                );
+            }
+            let mut tools = BTreeMap::new();
+            for (tool, tool_locale) in raw_locale.tools {
+                if !valid_tool_name(&tool) {
+                    return Err(invalid(
+                        span.clone(),
+                        format!(
+                            "The tool name \u{201c}{tool}\u{201d} in [i18n.{lang}] must start \
+                             with a lowercase letter and hold only lowercase letters, digits, \
+                             hyphens and underscores."
+                        ),
+                    ));
+                }
+                for (field, word) in [
+                    ("ask", &tool_locale.words.ask),
+                    ("doing", &tool_locale.words.doing),
+                    ("done", &tool_locale.words.done),
+                ] {
+                    let Some(word) = word else {
+                        continue;
+                    };
+                    if word.is_empty()
+                        || word.chars().count() > MAX_TOOL_WORD_CHARS
+                        || word.contains(['\n', '\r'])
+                    {
+                        return Err(invalid(
+                            span.clone(),
+                            format!(
+                                "The {field} word of {tool} in [i18n.{lang}] must be 1 to \
+                                 {MAX_TOOL_WORD_CHARS} characters on one line."
+                            ),
+                        ));
+                    }
+                }
+                tools.insert(tool, tool_locale);
+            }
+            i18n.insert(
+                lang,
+                ManifestLocale {
+                    name: localized_name,
+                    description: localized_description,
+                    shortcuts,
+                    events,
+                    tools,
+                },
+            );
+        }
         Ok(PluginManifest {
             id: id.clone(),
             name: name.to_owned(),
+            description,
             version,
             interface_version,
             entry: entry.clone(),
             platforms,
             capabilities,
             tool_words,
+            i18n,
         })
     }
 }
@@ -1212,6 +1517,16 @@ fn valid_target(target: &str) -> bool {
 /// Whether `id` can name a plugin's command: the rules of a plugin ID.
 pub fn valid_command_id(id: &str) -> bool {
     valid_plugin_id(id)
+}
+
+/// Whether `key` is a valid `[i18n.<lang>]` language key such as `fr` or
+/// `fr-ca`.
+fn valid_lang_key(key: &str) -> bool {
+    let mut chars = key.chars();
+    (2..=MAX_LANG_KEY_LENGTH).contains(&key.len())
+        && chars.next().is_some_and(|first| first.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !key.ends_with('-')
 }
 
 /// Whether a manifest's entry path, or an archive entry's, names a file

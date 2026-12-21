@@ -218,4 +218,90 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 		ctaProduct: 'Explorer le produit',
 		ctaGithub: 'Voir sur GitHub',
 	},
+	es: {
+		title: 'Acerca de Noura: misión y visión de espacio abierto',
+		description:
+			'Por qué creamos Noura, un espacio de trabajo Markdown de código abierto para tu segundo cerebro o tu empresa donde todo es un plugin y la IA trabaja sobre tus archivos.',
+		heroHeading: ['Por qué creamos', 'Noura.'],
+		heroIntro:
+			'Las herramientas cerradas encierran tu segundo cerebro y el conocimiento de tu empresa en nubes privadas y funciones fijas. Creamos un espacio de trabajo Markdown abierto donde todo es un plugin y la IA trabaja directamente sobre cada archivo que te pertenece.',
+		storyHeading: ['El software no debería', 'obligarte a elegir.'],
+		storyParagraphs: [
+			'Las aplicaciones cerradas te piden guardar tu segundo cerebro o el conocimiento de tu empresa en nubes privadas y bases de datos propietarias. Las apps simples de notas se quedan cortas en cuanto necesitas tareas, proyectos o transcripciones de reuniones. Las suites pesadas encierran el trabajo diario en formatos rígidos y guardan la base de datos en sus servidores.',
+			'La mayoría de las personas y equipos pequeños terminan repartiendo su trabajo entre media docena de herramientas desconectadas para notas, tareas, tableros de proyecto, calendarios, dictado y grabaciones de llamadas. El contexto se dispersa en cuentas separadas y los asistentes de IA solo ven una pequeña parte de lo que ocurre.',
+			'Noura usa un núcleo local ligero para archivos, búsqueda y un editor Markdown limpio, y construye todo lo demás como plugins. Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones e IA vienen listos de fábrica. Los plugins de la comunidad, propios o creados con Orbs pueden ampliar esa misma aplicación con temporizadores Pomodoro, chat de equipo, llamadas o herramientas internas de empresa que guardan sus datos como Markdown en la misma carpeta.',
+			'Como todo tu espacio de trabajo es Markdown plano en una sola carpeta, y la IA lee y escribe Markdown con soltura, puede trabajar directamente en tu segundo cerebro o en tu empresa. Pídele crear y asignar tareas, actualizar proyectos, redactar documentación, recordar datos clave o ayudarte a adaptar Noura creando un nuevo plugin.',
+		],
+		principlesHeading: ['Seis principios', 'detrás de cada decisión.'],
+		principlesIntro:
+			'Noura empieza simple desde el primer día y se adapta por carpeta a medida que cambia tu trabajo, sin atarte a nuestra nube ni a una sola forma de organizarte.',
+		principles: [
+			{
+				title: 'Simple como tomar notas desde el primer día',
+				body: 'Abre una carpeta y empieza a escribir al instante en un editor visual de Markdown. Cada archivo sigue siendo Markdown legible en tu equipo desde la primera línea.',
+				icon: FileTextIcon,
+			},
+			{
+				title: 'Base lista para usar, abierta a cualquier plugin',
+				body: 'Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones e IA vienen listos de fábrica. Desactiva lo que una carpeta no necesite, reemplázalos o añade plugins para temporizadores Pomodoro, chat de equipo, llamadas o herramientas internas.',
+				icon: SlidersHorizontalIcon,
+			},
+			{
+				title: 'Todo más allá del núcleo es un plugin',
+				body: 'Los archivos, la búsqueda y el editor forman un pequeño núcleo en Rust. Las herramientas integradas corren como plugins WebAssembly bajo los mismos límites de permisos que los plugins de terceros y los que creas con Orbs.',
+				icon: PuzzleIcon,
+			},
+			{
+				title: 'Una carpeta Markdown para personas e IA',
+				body: 'Tu segundo cerebro personal o los registros de tu empresa viven en una carpeta de archivos Markdown normales. Como la IA lee y escribe Markdown de forma nativa, trabaja directamente sobre notas, tareas, proyectos y archivos de plugins.',
+				icon: FolderOpenIcon,
+			},
+			{
+				title: 'Un cerebro abierto que sobrevive a la aplicación',
+				body: 'Cada nota, tarea, proyecto, chat y archivo de plugin sigue siendo un archivo Markdown normal en la carpeta que elijas. Haz copias de seguridad, gestiónalo con versiones o ábrelo sin conexión en cualquier otro editor.',
+				icon: HardDriveIcon,
+			},
+			{
+				title: 'Código abierto MIT y sostenible',
+				body: 'Tanto la aplicación de escritorio como el servidor opcional de sincronización cifrada son de código abierto bajo licencia MIT. La sincronización opcional financia el desarrollo mientras la aplicación de escritorio sigue siendo gratuita.',
+				icon: Code2Icon,
+			},
+		],
+		aiHeading: ['Todo es Markdown,', 'así que la IA trabaja en tu carpeta.'],
+		aiIntro:
+			'Los modelos de IA leen y escriben Markdown con precisión. Como tu segundo cerebro o tu empresa viven en una sola carpeta de Markdown plano, la IA puede crear y asignar tareas, redactar documentación, actualizar proyectos, guardar datos que quieres que recuerde y ayudarte a personalizar Noura creando nuevos plugins con Orbs.',
+		aiRules: [
+			{
+				title: 'Herramientas compartidas y nuevos plugins con Orbs',
+				body: 'Activa Tareas, Calendario, Transcripción o cualquier plugin propio en una carpeta, y tanto tu barra lateral como tu IA obtienen esas herramientas al instante. Los Orbs también te ayudan a adaptar Noura creando plugins nuevos que guardan sus datos como Markdown en la misma carpeta.',
+			},
+			{
+				title: 'Permisos claros en cada paso',
+				body: 'En el chat, Noura pregunta antes de que la IA borre un archivo, salga del alcance de la tarea o actúe en un sitio nuevo; activa el modo Ask para confirmar cada cambio. Los Orbs solo pueden usar las herramientas listadas en su archivo y las claves API permanecen en el gestor de credenciales de tu sistema.',
+			},
+			{
+				title: 'El modelo que prefieras, o ninguno',
+				body: 'Conecta claves de más de 300 proveedores, ejecuta modelos locales sin conexión con Ollama, inicia sesión con ChatGPT Plus o Pro, o apaga la IA por completo en carpetas sensibles. Cada modelo trabaja directamente sobre tus archivos Markdown.',
+			},
+		],
+		makerHeading: 'Independiente y abierto por diseño',
+		makerBody:
+			'Noura se construye en Quebec, Canadá, por Lobbystack Inc. La aplicación no recopila analíticas ni reportes de fallos, y el sitio web funciona sin cookies de rastreo. Nuestro modelo es directo: la aplicación de escritorio es gratuita y de código abierto MIT, y la sincronización opcional cifrada de extremo a extremo financia el trabajo continuo.',
+		makerMeta: [
+			{ label: 'Licencia', value: 'MIT (app y servidor de sincronización)' },
+			{ label: 'Sede', value: 'Quebec, Canadá' },
+			{ label: 'Telemetría', value: 'Ninguna en la aplicación' },
+			{
+				label: 'Contacto',
+				value: 'hello@noura.app',
+				href: 'mailto:hello@noura.app',
+			},
+		],
+		ctaHeading: ['Empieza con una carpeta.', 'Dale forma sobre la marcha.'],
+		ctaBody:
+			'Descarga Noura gratis para macOS, Windows o Linux. Los espacios locales funcionan sin conexión y sin cuenta.',
+		ctaDownload: 'Descargar Noura',
+		ctaProduct: 'Explorar el producto',
+		ctaGithub: 'Ver en GitHub',
+	},
 };

@@ -7,7 +7,10 @@
 use std::cmp::Ordering;
 
 use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
-use plugin_sdk::clock;
+use plugin_sdk::{
+    clock,
+    locale::{self, Lang},
+};
 use serde_json::{Map, Value};
 
 /// The properties that date an object, in the order the page names them.
@@ -169,10 +172,15 @@ pub(crate) fn this_month(mut dated: Vec<Dated>, now: &Now) -> Vec<Dated> {
 /// How a dated value reads, as `Due Oct 24`, `Starts Oct 1, 09:00` or
 /// `Oct 3`.
 pub(crate) fn label(dated: &Dated, now: &Now) -> String {
-    let when = when(&dated.start, now).unwrap_or_else(|| dated.start.clone());
-    match dated.property {
-        "due" => format!("Due {when}"),
-        "start" => format!("Starts {when}"),
+    let lang = locale::lang();
+    let when = when_in(&dated.start, now, lang).unwrap_or_else(|| dated.start.clone());
+    match (dated.property, lang) {
+        ("due", Lang::En) => format!("Due {when}"),
+        ("due", Lang::Fr) => format!("Échéance : {when}"),
+        ("due", Lang::Es) => format!("Vence: {when}"),
+        ("start", Lang::En) => format!("Starts {when}"),
+        ("start", Lang::Fr) => format!("Début : {when}"),
+        ("start", Lang::Es) => format!("Inicia: {when}"),
         _ => when,
     }
 }
@@ -180,13 +188,50 @@ pub(crate) fn label(dated: &Dated, now: &Now) -> String {
 /// A day or an instant as a short date, with the year when it isn't this
 /// year's, and an instant's 24-hour time in the device's time zone.
 pub(crate) fn when(value: &str, now: &Now) -> Option<String> {
+    when_in(value, now, locale::lang())
+}
+
+pub(crate) fn when_in(value: &str, now: &Now, lang: Lang) -> Option<String> {
     let day_name = |day: Date| match day.year().cmp(&now.today.year()) {
-        Ordering::Equal => day.strftime("%b %-d").to_string(),
-        _ => day.strftime("%b %-d, %Y").to_string(),
+        Ordering::Equal => lang.format_short_date(day.month(), day.day()),
+        _ => lang.format_short_date_year(day.year(), day.month(), day.day()),
     };
     if value.len() == 10 {
         return value.parse::<Date>().ok().map(day_name);
     }
     let at = value.parse::<Timestamp>().ok()?.to_zoned(now.zone.clone());
     Some(format!("{}, {}", day_name(at.date()), at.strftime("%H:%M")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_dates_localize_across_en_fr_es() {
+        let now = Now {
+            zone: TimeZone::UTC,
+            today: "2026-10-01".parse().unwrap(),
+        };
+        assert_eq!(
+            when_in("2026-10-24", &now, Lang::En).as_deref(),
+            Some("Oct 24")
+        );
+        assert_eq!(
+            when_in("2026-10-24", &now, Lang::Fr).as_deref(),
+            Some("24 oct.")
+        );
+        assert_eq!(
+            when_in("2026-10-24", &now, Lang::Es).as_deref(),
+            Some("24 oct")
+        );
+        assert_eq!(
+            when_in("2027-02-05", &now, Lang::Fr).as_deref(),
+            Some("5 févr. 2027")
+        );
+        assert_eq!(
+            when_in("2027-02-05", &now, Lang::Es).as_deref(),
+            Some("5 feb 2027")
+        );
+    }
 }

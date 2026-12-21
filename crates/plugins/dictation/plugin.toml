@@ -31,3 +31,15 @@ name = "notifications"
 # Custom words, the shortcut's behavior and the paste method.
 [[capabilities]]
 name = "settings"
+
+[i18n.fr]
+name = "Dictée"
+
+[i18n.fr.shortcuts.dictation]
+title = "Dictée"
+
+[i18n.es]
+name = "Dictado"
+
+[i18n.es.shortcuts.dictation]
+title = "Dictado"

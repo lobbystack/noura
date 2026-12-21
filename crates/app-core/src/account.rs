@@ -338,25 +338,56 @@ pub struct DeviceEntry {
 }
 
 impl DeviceEntry {
-    /// What a device row calls it.
+    /// What a device row calls it (English default).
     pub fn title(&self) -> &'static str {
+        self.title_in(crate::i18n::Lang::En)
+    }
+
+    /// What a device row calls it, localized for `lang`.
+    pub fn title_in(&self, lang: crate::i18n::Lang) -> &'static str {
         match (self.this_device, self.recovery, self.removed) {
-            (true, _, _) => "This computer",
-            (_, true, true) => "Revoked recovery kit",
-            (_, true, false) => "Recovery kit",
-            (_, false, true) => "Removed device",
-            _ => "Device",
+            (true, _, _) => lang.pick("This computer", "Cet ordinateur", "Este equipo"),
+            (_, true, true) => lang.pick(
+                "Revoked recovery kit",
+                "Trousse de récupération révoquée",
+                "Kit de recuperación revocado",
+            ),
+            (_, true, false) => lang.pick(
+                "Recovery kit",
+                "Trousse de récupération",
+                "Kit de recuperación",
+            ),
+            (_, false, true) => {
+                lang.pick("Removed device", "Appareil retiré", "Dispositivo quitado")
+            }
+            _ => lang.pick("Device", "Appareil", "Dispositivo"),
         }
     }
 
     /// What a keep checkbox calls it: its identity, never a fingerprint.
     pub fn keep_label(&self) -> String {
+        self.keep_label_in(crate::i18n::Lang::En)
+    }
+
+    /// What a keep checkbox calls it, localized for `lang`.
+    pub fn keep_label_in(&self, lang: crate::i18n::Lang) -> String {
+        let device_word = lang.pick("Device", "Appareil", "Dispositivo");
         match (self.this_device, self.recovery, self.removed) {
-            (true, _, _) => "This computer".to_owned(),
-            (_, true, _) => "Recovery kit".to_owned(),
-            (_, _, true) => "Removed device".to_owned(),
-            _ if self.how.is_empty() => format!("Device {}", short_id(&self.device)),
-            _ => format!("Device {} ({})", short_id(&self.device), self.how),
+            (true, _, _) => lang
+                .pick("This computer", "Cet ordinateur", "Este equipo")
+                .to_owned(),
+            (_, true, _) => lang
+                .pick(
+                    "Recovery kit",
+                    "Trousse de récupération",
+                    "Kit de recuperación",
+                )
+                .to_owned(),
+            (_, _, true) => lang
+                .pick("Removed device", "Appareil retiré", "Dispositivo quitado")
+                .to_owned(),
+            _ if self.how.is_empty() => format!("{device_word} {}", short_id(&self.device)),
+            _ => format!("{device_word} {} ({})", short_id(&self.device), self.how),
         }
     }
 }
@@ -387,7 +418,16 @@ pub struct RequestEntry {
 impl RequestEntry {
     /// What the list calls this device.
     pub fn label(&self) -> String {
-        format!("Device {}", short_id(&self.device))
+        self.label_in(crate::i18n::Lang::En)
+    }
+
+    /// What the list calls this device, localized for `lang`.
+    pub fn label_in(&self, lang: crate::i18n::Lang) -> String {
+        format!(
+            "{} {}",
+            lang.pick("Device", "Appareil", "Dispositivo"),
+            short_id(&self.device)
+        )
     }
 }
 
@@ -406,7 +446,16 @@ pub struct ApprovalView {
 impl ApprovalView {
     /// What the approval calls this device.
     pub fn label(&self) -> String {
-        format!("Device {}", short_id(&self.device))
+        self.label_in(crate::i18n::Lang::En)
+    }
+
+    /// What the approval calls this device, localized for `lang`.
+    pub fn label_in(&self, lang: crate::i18n::Lang) -> String {
+        format!(
+            "{} {}",
+            lang.pick("Device", "Appareil", "Dispositivo"),
+            short_id(&self.device)
+        )
     }
 }
 

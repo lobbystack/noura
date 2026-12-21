@@ -31,44 +31,75 @@
 		links: Record<'blog' | 'download' | 'pricing' | 'product', string>;
 	} = $props();
 
-	const ui = $derived(
-		locale === 'fr'
-			? {
-					blogLabel: 'Blogue',
-					backToBlog: 'Retour au blogue',
-					takeawaysHeading: 'Points essentiels à retenir',
-					relatedHeading: 'Ressources liées',
-					faqHeading: 'Questions fréquentes',
-					ctaHeading: ['Essayez Noura avec', 'vos propres fichiers.'],
-					ctaBody:
-						'Téléchargez l’application gratuite sous licence MIT sur macOS, Windows ou Linux. Ouvrez n’importe quel dossier Markdown sans compte.',
-					ctaDownload: 'Télécharger Noura',
-					ctaPricing: 'Voir les tarifs',
-					ctaProduct: 'Explorer les fonctionnalités',
-				}
-			: {
-					blogLabel: 'Blog',
-					backToBlog: 'All articles',
-					takeawaysHeading: 'Key takeaways',
-					relatedHeading: 'Related resources',
-					faqHeading: 'Frequently asked questions',
-					ctaHeading: ['Try Noura on', 'your own Markdown folder.'],
-					ctaBody:
-						'Download the free MIT desktop app for macOS, Windows, or Linux. Open any folder of plain Markdown files with no account required.',
-					ctaDownload: 'Download Noura',
-					ctaPricing: 'See sync plans',
-					ctaProduct: 'Explore features',
-				},
-	);
+	const uiByLocale: Record<
+		Locale,
+		{
+			blogLabel: string;
+			backToBlog: string;
+			takeawaysHeading: string;
+			relatedHeading: string;
+			faqHeading: string;
+			ctaHeading: [string, string];
+			ctaBody: string;
+			ctaDownload: string;
+			ctaPricing: string;
+			ctaProduct: string;
+		}
+	> = {
+		en: {
+			blogLabel: 'Blog',
+			backToBlog: 'All articles',
+			takeawaysHeading: 'Key takeaways',
+			relatedHeading: 'Related resources',
+			faqHeading: 'Frequently asked questions',
+			ctaHeading: ['Try Noura on', 'your own Markdown folder.'],
+			ctaBody:
+				'Download the free MIT desktop app for macOS, Windows, or Linux. Open any folder of plain Markdown files with no account required.',
+			ctaDownload: 'Download Noura',
+			ctaPricing: 'See sync plans',
+			ctaProduct: 'Explore features',
+		},
+		fr: {
+			blogLabel: 'Blogue',
+			backToBlog: 'Retour au blogue',
+			takeawaysHeading: 'Points essentiels à retenir',
+			relatedHeading: 'Ressources liées',
+			faqHeading: 'Questions fréquentes',
+			ctaHeading: ['Essayez Noura avec', 'vos propres fichiers.'],
+			ctaBody:
+				'Téléchargez l’application gratuite sous licence MIT sur macOS, Windows ou Linux. Ouvrez n’importe quel dossier Markdown sans compte.',
+			ctaDownload: 'Télécharger Noura',
+			ctaPricing: 'Voir les tarifs',
+			ctaProduct: 'Explorer les fonctionnalités',
+		},
+		es: {
+			blogLabel: 'Blog',
+			backToBlog: 'Todos los artículos',
+			takeawaysHeading: 'Puntos clave',
+			relatedHeading: 'Recursos relacionados',
+			faqHeading: 'Preguntas frecuentes',
+			ctaHeading: ['Prueba Noura con', 'tu propia carpeta Markdown.'],
+			ctaBody:
+				'Descarga la aplicación de escritorio gratuita bajo licencia MIT para macOS, Windows o Linux. Abre cualquier carpeta de archivos Markdown sin crear una cuenta.',
+			ctaDownload: 'Descargar Noura',
+			ctaPricing: 'Ver planes de sincronización',
+			ctaProduct: 'Explorar funciones',
+		},
+	};
+	const homeUrlByLocale: Record<Locale, string> = {
+		en: siteConfig.marketingUrl,
+		fr: `${siteConfig.marketingUrl}fr/`,
+		es: `${siteConfig.marketingUrl}es/`,
+	};
+	const blogIndexUrlByLocale: Record<Locale, string> = {
+		en: `${siteConfig.marketingUrl}blog/`,
+		fr: `${siteConfig.marketingUrl}fr/blog/`,
+		es: `${siteConfig.marketingUrl}es/blog/`,
+	};
 
-	const homeUrl = $derived(
-		locale === 'fr' ? `${siteConfig.marketingUrl}fr/` : siteConfig.marketingUrl,
-	);
-	const blogIndexUrl = $derived(
-		locale === 'fr'
-			? `${siteConfig.marketingUrl}fr/blog/`
-			: `${siteConfig.marketingUrl}blog/`,
-	);
+	const ui = $derived(uiByLocale[locale]);
+	const homeUrl = $derived(homeUrlByLocale[locale]);
+	const blogIndexUrl = $derived(blogIndexUrlByLocale[locale]);
 	const ogImage = $derived(
 		`${siteConfig.marketingUrl}${post.heroVisual.src.replace(/^\//, '')}`,
 	);
@@ -208,18 +239,35 @@
 						{/if}
 
 						{#if section.figure}
+							{@const isAppScreen = section.figure.src.startsWith('/screens/')}
 							<figure
 								class="mx-auto mt-2 w-full max-w-[920px] overflow-hidden rounded-3xl border border-border bg-card p-2.5 shadow-[0_12px_36px_rgba(22,22,26,0.06)]"
 							>
-								<img
-									class="block h-auto w-full rounded-2xl"
-									src={asset(section.figure.src)}
-									alt={section.figure.alt}
-									width={section.figure.width}
-									height={section.figure.height}
-									decoding="async"
-									loading="lazy"
-								/>
+								{#if isAppScreen}
+									<div
+										class="app-screen-stage overflow-hidden rounded-2xl px-5 pt-5 pb-0 sm:px-8 sm:pt-8"
+									>
+										<img
+											class="block h-auto w-full rounded-t-xl bg-background shadow-[0_14px_40px_rgba(33,29,29,0.12),0_2px_8px_rgba(33,29,29,0.06)] ring-1 ring-black/5 dark:shadow-[0_16px_44px_rgba(0,0,0,0.45)] dark:ring-white/10"
+											src={asset(section.figure.src)}
+											alt={section.figure.alt}
+											width={section.figure.width}
+											height={section.figure.height}
+											decoding="async"
+											loading="lazy"
+										/>
+									</div>
+								{:else}
+									<img
+										class="block h-auto w-full rounded-2xl"
+										src={asset(section.figure.src)}
+										alt={section.figure.alt}
+										width={section.figure.width}
+										height={section.figure.height}
+										decoding="async"
+										loading="lazy"
+									/>
+								{/if}
 								<figcaption
 									class="px-4 pt-3 pb-1 text-center text-xs leading-relaxed text-muted-foreground"
 								>
@@ -407,3 +455,39 @@
 		</div>
 	</section>
 </main>
+
+<style>
+	.app-screen-stage {
+		background:
+			radial-gradient(
+				ellipse 70% 70% at 6% 4%,
+				rgba(255, 255, 255, 0.42) 0%,
+				rgba(255, 255, 255, 0) 56%
+			),
+			radial-gradient(
+				ellipse 68% 72% at 96% 96%,
+				rgba(151, 142, 255, 0.34) 0%,
+				rgba(151, 142, 255, 0) 60%
+			),
+			radial-gradient(
+				ellipse 56% 48% at 94% 6%,
+				rgba(197, 196, 255, 0.42) 0%,
+				rgba(197, 196, 255, 0) 64%
+			),
+			linear-gradient(135deg, #f4f2ff 0%, #e5e5ff 52%, #c5c4ff 100%);
+	}
+	:global(.dark) .app-screen-stage {
+		background:
+			radial-gradient(
+				ellipse 72% 72% at 8% 4%,
+				rgba(147, 145, 254, 0.24) 0%,
+				rgba(147, 145, 254, 0) 56%
+			),
+			radial-gradient(
+				ellipse 68% 72% at 96% 96%,
+				rgba(102, 99, 216, 0.36) 0%,
+				rgba(102, 99, 216, 0) 60%
+			),
+			linear-gradient(135deg, #1b1b20 0%, #1e1e24 46%, #2c2a3a 100%);
+	}
+</style>

@@ -22,15 +22,17 @@ pub(crate) struct WebSettingsView {
 
 /// The Web search section of Settings.
 pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut WebSettingsView) {
+    let lang = app.lang();
     if let Some(problem) = app.web_search_problem() {
         alert(ui, &problem);
         return;
     }
     let mut on = app.web_search().enabled;
     let mut flipped = false;
+    let label = lang.pick(WEB_SEARCH, "Recherche web", "Búsqueda web");
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
-        .accessibility_label(WEB_SEARCH);
+        .accessibility_label(label);
     ui.bounded_scope(builder, |ui| {
         section_card(ui.ctx())
             .inner_margin(margin(SPACE_16))
@@ -41,13 +43,13 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut WebSettingsView) {
                     ui.vertical(|ui| {
                         ui.set_width(width);
                         ui.spacing_mut().item_spacing.y = SPACE_4;
-                        field_label(ui, WEB_SEARCH);
+                        field_label(ui, label);
                         if let Some(problem) = &view.problem {
                             alert(ui, problem);
                         }
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                        flipped = switch(ui, &mut on, WEB_SEARCH, true).changed();
+                        flipped = switch(ui, &mut on, label, true).changed();
                     });
                 });
             });

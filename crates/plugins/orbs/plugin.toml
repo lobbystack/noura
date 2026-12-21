@@ -20,3 +20,9 @@ name = "ai"
 # New orb from the command palette and inside the Orbs page.
 [[capabilities]]
 name = "commands"
+
+[i18n.fr]
+name = "Orbs"
+
+[i18n.es]
+name = "Orbs"

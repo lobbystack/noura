@@ -311,3 +311,113 @@ fn a_manifest_accepts_desktop_mobile_and_web_platforms() {
         [Platform::Desktop, Platform::Mobile, Platform::Web]
     );
 }
+
+#[test]
+fn localized_manifest_strings_resolve_with_fallback_and_validate() {
+    let manifest = plugin_host::PluginManifest::parse(
+        r#"id = "tasks"
+name = "Tasks"
+description = "Manage tasks."
+version = "0.1.0"
+interface-version = "0.1.0"
+entry = "tasks.wasm"
+platforms = ["desktop"]
+
+[[capabilities]]
+name = "global-shortcuts"
+shortcuts = [{ id = "quick-add", title = "Quick add", keys = "Alt+T" }]
+
+[[capabilities]]
+name = "events"
+events = [{ id = "done", title = "Task completed" }]
+
+[[capabilities]]
+name = "tools"
+words = { create = { ask = "Create a task", doing = "Creating a task", done = "Created a task" } }
+
+[i18n.fr]
+name = "Tâches"
+description = "Gérer les tâches."
+
+[i18n.fr.shortcuts.quick-add]
+title = "Ajout rapide"
+
+[i18n.fr.events.done]
+title = "Tâche terminée"
+
+[i18n.fr.tools.create.words]
+ask = "Créer une tâche"
+"#,
+    )
+    .expect("valid localized manifest");
+
+    assert_eq!(manifest.localized_name("fr"), "Tâches");
+    assert_eq!(manifest.localized_name("fr-CA"), "Tâches");
+    assert_eq!(manifest.localized_name("fr_FR"), "Tâches");
+    assert_eq!(manifest.localized_name("es"), "Tasks");
+    assert_eq!(
+        manifest.localized_description("fr"),
+        Some("Gérer les tâches.")
+    );
+    assert_eq!(manifest.localized_description("es"), Some("Manage tasks."));
+    assert_eq!(
+        manifest.localized_shortcut_title("quick-add", "Quick add", "fr-CA"),
+        "Ajout rapide"
+    );
+    assert_eq!(
+        manifest.localized_shortcut_title("quick-add", "Quick add", "es"),
+        "Quick add"
+    );
+    assert_eq!(
+        manifest.localized_event_title("done", "Task completed", "fr"),
+        "Tâche terminée"
+    );
+    assert_eq!(
+        manifest.localized_tool_words("create", "fr"),
+        Some(plugin_host::ToolWord {
+            ask: Some("Créer une tâche".to_owned()),
+            doing: Some("Creating a task".to_owned()),
+            done: Some("Created a task".to_owned()),
+        })
+    );
+    assert_eq!(manifest.localized_tool_words("missing", "fr"), None);
+
+    for (extra, expected) in [
+        ("[i18n.FR]\nname = \"Tâches\"", "language key"),
+        ("[i18n.fr]\nunknown = \"x\"", "unknown field"),
+        ("[i18n.fr]\nname = \"   \"", "localized name"),
+        ("[i18n.fr.shortcuts.Bad]\ntitle = \"x\"", "shortcut ID"),
+        ("[i18n.fr.events.Bad]\ntitle = \"x\"", "event ID"),
+        ("[i18n.fr.tools.Bad.words]\nask = \"x\"", "tool name"),
+        (
+            "[i18n.fr.tools.create.words]\nask = \"line1\\nline2\"",
+            "on one line",
+        ),
+    ] {
+        let text = format!(
+            "id = \"tasks\"\nname = \"Tasks\"\nversion = \"0.1.0\"\ninterface-version = \"0.1.0\"\n\
+             entry = \"tasks.wasm\"\nplatforms = [\"desktop\"]\n\n{extra}\n"
+        );
+        let err = plugin_host::PluginManifest::parse(&text).unwrap_err();
+        assert_eq!(err.code, InstallErrorCode::InvalidManifest, "{extra}");
+        assert!(err.message.contains(expected), "{}: {}", extra, err.message);
+    }
+}
+
+#[test]
+fn shipped_plugin_manifests_parse_with_fr_and_es_names() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../plugins");
+    for (id, fr, es) in [
+        ("calendar", "Calendrier", "Calendario"),
+        ("chat", "Chat", "Chat"),
+        ("dictation", "Dictée", "Dictado"),
+        ("orbs", "Orbs", "Orbs"),
+        ("projects", "Projets", "Proyectos"),
+        ("tasks", "Tâches", "Tareas"),
+        ("transcription", "Transcription", "Transcripción"),
+    ] {
+        let manifest = read_manifest(&root.join(id)).expect(id);
+        assert_eq!(manifest.localized_name("fr"), fr, "{id} fr");
+        assert_eq!(manifest.localized_name("es"), es, "{id} es");
+    }
+}

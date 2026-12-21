@@ -780,4 +780,343 @@ const fr: SolutionsCopy = {
 	ctaPricing: 'Voir les tarifs',
 };
 
-export const solutionsCopy: Record<Locale, SolutionsCopy> = { en, fr };
+const es: SolutionsCopy = {
+	title: 'Soluciones para estudiantes, equipos y desarrolladores · Noura',
+	description:
+		'El cerebro abierto y espacio Markdown extensible para tu vida personal o tu empresa. Todo más allá de los archivos y el editor es un plugin, listo para personas e IA.',
+	eyebrow: 'Soluciones',
+	heading: ['Un núcleo simple.', 'Adaptado a cada espacio.'],
+	intro:
+		'Lleva tu segundo cerebro personal o toda tu empresa desde una carpeta abierta de archivos Markdown bajo licencia MIT. Todo más allá de los archivos y el editor Markdown es un plugin. Empieza con Tareas, Proyectos, Calendario, IA, Dictado y Transcripción, y amplía la misma carpeta con nuevos plugins a medida que crezcan tus necesidades.',
+	primaryCta: 'Descargar Noura',
+	secondaryCta: 'Explorar funciones',
+	students: {
+		id: 'students',
+		badge: 'App gratis + Sincronización gratis',
+		kicker: 'Estudiantes y educación',
+		heading: ['Guarda cada materia y entrega', 'en una carpeta sin conexión.'],
+		lead: 'El Wi-Fi del campus falla y el presupuesto estudiantil suele ser ajustado. Noura funciona sin conexión en macOS, Windows y Linux por $0, abre los PDF del programa junto a tus notas Markdown y te deja archivos que siguen siendo tuyos después de graduarte.',
+		cards: [
+			{
+				title: 'Apuntes junto a los PDF del curso',
+				body: 'Abre diapositivas y lecturas al lado de tus notas y busca en todo el semestre desde la paleta de comandos.',
+			},
+			{
+				title: 'Entregas en un solo calendario',
+				body: 'Convierte las fechas del temario en tareas con vencimiento y revisa exámenes, laboratorios y bloques semanales en la misma vista de mes o semana.',
+			},
+			{
+				title: 'Proyectos en grupo de hasta 4 compañeros',
+				body: 'Activa el plan Gratis de sincronización (100 MB, 1 espacio, 4 miembros) para compartir apuntes y repartir tareas entre portátiles.',
+			},
+			{
+				title: 'Transcripción de clases en tu equipo',
+				body: 'Ejecuta modelos locales de voz a texto en tu equipo para transcribir repasos de estudio sin subir audio a una nube externa.',
+			},
+		],
+		setupNote: 'Recomendado: App gratis + Sincronización gratis (100 MB, 4 miembros)',
+		plugins: ['Tareas', 'Calendario', 'Transcripción', 'IA (opcional)'],
+		ctaLabel: 'Descargar gratis para tu portátil',
+		ctaTarget: 'download',
+		screen: 'files',
+		alt: 'Notas Markdown abiertas en Noura junto a carpetas organizadas de cursos y proyectos',
+	},
+	smallBusiness: {
+		id: 'small-business',
+		badge: 'Hasta 20 miembros · Desde $4 USD/mes',
+		kicker: 'Pequeñas empresas y equipos',
+		heading: ['El cerebro abierto de tu empresa', 'en un espacio Markdown.'],
+		lead: 'Las apps cerradas reparten el conocimiento de la empresa entre wikis, gestores de tareas y resúmenes sueltos. Reúne el cerebro de tu empresa en un espacio Markdown abierto donde personas e IA comparten la misma carpeta. Sincroniza de extremo a extremo hasta 20 personas desde $4 USD al mes por persona en facturación anual, o aloja el servidor MIT.',
+		cards: [
+			{
+				title: 'IA que actualiza la carpeta de tu empresa',
+				body: 'Como los documentos, minutas, tareas y proyectos están en Markdown plano en una carpeta, tu IA aprobada puede crear y asignar tareas, redactar documentación, actualizar proyectos y guardar contexto del equipo.',
+			},
+			{
+				title: 'Una sola aplicación que crece con tu equipo',
+				body: 'Empieza con Tareas, Proyectos, Calendario, IA y Transcripción. Como todo más allá de los archivos y el editor es un plugin, puedes añadir temporizadores Pomodoro, chat de equipo, llamadas o herramientas internas en la misma carpeta Markdown.',
+			},
+			{
+				title: 'Rutinas semanales y herramientas propias con Orbs',
+				body: 'Define un Orb en un archivo para señalar tareas vencidas cada mañana laboral, resumir transcripciones de reuniones o ayudar a crear un plugin nuevo con el proveedor de IA aprobado por tu empresa.',
+			},
+			{
+				title: 'Sincronización cifrada o autoalojamiento MIT',
+				body: 'Cada dispositivo cifra los archivos de clientes antes de subirlos, así que los servidores nunca los leen. Elige Estándar ($4 USD/mes anual, 1 GB, 20 miembros), Plus ($8 USD/mes anual, 10 espacios, 10 a 100 GB) o aloja el servidor MIT en tus propios equipos.',
+			},
+		],
+		setupNote:
+			'Recomendado: Estándar ($4 USD/mes anual) o Plus ($8 USD/mes anual, hasta 100 GB)',
+		plugins: ['Proyectos', 'Tareas', 'Calendario', 'IA y Orbs', 'Transcripción'],
+		ctaLabel: 'Comparar planes para equipos',
+		ctaTarget: 'pricing',
+		screen: 'tasks',
+		alt: 'Tareas de proyecto agrupadas por fecha límite en Noura junto a los detalles de la tarea',
+	},
+	moreLead: [
+		'Pensado también para trabajo individual y desarrolladores.',
+		'La misma base de archivos planos, lista para un segundo cerebro o para código.',
+	],
+	secondary: [
+		{
+			id: 'solo',
+			kicker: 'Independientes e investigación',
+			title: 'Un segundo cerebro personal abierto en Markdown plano',
+			lead: 'Guarda notas, tareas, PDF de referencia y planes diarios en una carpeta abierta que puedes respaldar con Time Machine, rsync o Git. Trabaja directo con tu IA preferida o con Ollama local sobre los mismos archivos Markdown para que tu segundo cerebro se mantenga ordenado y siga siendo tuyo.',
+			points: [
+				'Pide a la IA crear tareas, redactar resúmenes y guardar en archivos Markdown lo que quieras que recuerde.',
+				'Dicta sin conexión con modelos locales de voz dentro de Noura u otras apps, y busca notas, PDF y tareas sin internet.',
+				'Amplía tu carpeta con plugins propios u Orbs, y sincroniza tus equipos con Gratis o Estándar o quédate sin conexión.',
+			],
+			chips: ['Dictado', 'Pestañas PDF', 'Ollama', 'Sin conexión'],
+			part: 'calendar-day',
+			ctaLabel: 'Explorar funciones',
+			ctaTarget: 'product',
+		},
+		{
+			id: 'developers',
+			kicker: 'Desarrolladores y creadores con IA',
+			title: 'Archivos listos para Git, MCP integrado y plugins Wasm',
+			lead: 'Edita Markdown y metadatos YAML en Vim, VS Code o scripts mientras Noura vigila los cambios del disco. Conecta agentes externos por MCP y desarrolla plugins aislados en TypeScript o Rust.',
+			points: [
+				'La aplicación de escritorio y el servidor MCP llaman a los mismos servicios centrales en Rust.',
+				'Crea vistas propias con el kit de TypeScript o el SDK de Rust sobre Wasmtime.',
+				'Autoaloja el servidor de sincronización MIT en SQLite o PostgreSQL.',
+			],
+			chips: ['MCP', 'Wasmtime', 'TypeScript / Rust', 'MIT'],
+			part: 'mcp',
+			ctaLabel: 'Leer guía de autoalojamiento',
+			ctaTarget: 'selfHosting',
+		},
+		{
+			id: 'linux',
+			kicker: 'Usuarios de Linux',
+			title: 'Notas, tareas y calendario libres en Rust',
+			lead: 'Deja atrás las apps pesadas en Electron en Linux. Usa un espacio nativo rápido en Rust con carpetas Markdown planas, Tareas y Calendario integrados y sincronización cifrada gratis o autoalojada.',
+			points: [
+				'Corre de forma nativa sin conexión en Linux con mucho menos consumo de RAM que las apps Electron.',
+				'Edita los mismos archivos Markdown en Neovim, Helix, VS Code o Git.',
+				'Sincroniza entre Linux, Mac y Windows con el plan Gratis cifrado o el servidor MIT autoalojado.',
+			],
+			chips: ['Rust nativo', 'Tareas y Calendario', 'MIT', 'Autoalojable'],
+			part: 'file-tree',
+			ctaLabel: 'Descargar para Linux',
+			ctaTarget: 'download',
+		},
+	],
+	plannerKicker: 'Guía de configuración',
+	plannerHeading: ['Ajusta la configuración', 'a tu semana.'],
+	plannerIntro:
+		'Elige un perfil para ver qué plugins activar, qué plan de sincronización encaja mejor y cómo organizar tu primera carpeta.',
+	plannerPluginsLabel: 'Plugins por activar',
+	plannerSyncLabel: 'Opción de sincronización',
+	audiences: [
+		{
+			id: 'students',
+			label: 'Estudiantes',
+			icon: BookOpenIcon,
+			tagline: 'Una carpeta sin conexión por semestre, sin suscripciones.',
+			plugins: ['Tareas', 'Calendario', 'Transcripción'],
+			syncPlan: 'Sincronización Gratis: 1 espacio, 100 MB, hasta 4 miembros',
+			steps: [
+				{
+					title: 'Crea una carpeta para el semestre',
+					detail:
+						'Añade una subcarpeta por curso para apuntes en Markdown y PDF del programa.',
+				},
+				{
+					title: 'Activa Tareas y Calendario',
+					detail:
+						'Registra exámenes y entregas una sola vez para verlos tanto en Tareas como en Calendario.',
+				},
+				{
+					title: 'Comparte proyectos en grupo gratis',
+					detail:
+						'Invita hasta a 3 compañeros en el plan Gratis cuando arranque un trabajo grupal.',
+				},
+			],
+			ctaLabel: 'Descargar Noura gratis',
+			ctaTarget: 'download',
+		},
+		{
+			id: 'small-business',
+			label: 'Pequeñas empresas',
+			icon: BriefcaseIcon,
+			tagline:
+				'Espacios compartidos hasta para 20 personas con sincronización cifrada.',
+			plugins: ['Proyectos', 'Tareas', 'Calendario', 'IA y Orbs', 'Transcripción'],
+			syncPlan:
+				'Estándar ($4 USD/mes anual, 1 GB, 20 miembros) o Plus ($8 USD/mes anual, 10 espacios, 10 a 100 GB)',
+			steps: [
+				{
+					title: 'Organiza los espacios del equipo',
+					detail:
+						'Usa un espacio compartido en Estándar o separa clientes en Plus (hasta 10 espacios).',
+				},
+				{
+					title: 'Conecta tu proveedor de IA aprobado',
+					detail:
+						'Guarda las claves API en el gestor de credenciales del sistema y añade un Orb diario de seguimiento.',
+				},
+				{
+					title: 'Activa la sincronización cifrada',
+					detail:
+						'Invita hasta a 20 compañeros o aloja el servidor MIT en la infraestructura de tu empresa.',
+				},
+			],
+			ctaLabel: 'Comparar planes de sincronización',
+			ctaTarget: 'pricing',
+		},
+		{
+			id: 'solo',
+			label: 'Independientes e investigación',
+			icon: StickyNoteIcon,
+			tagline: 'Archivo en Markdown plano con voz local y búsqueda instantánea.',
+			plugins: ['Dictado', 'Calendario', 'IA'],
+			syncPlan: 'Sin conexión (sin cuenta) o sincronización Gratis / Estándar',
+			steps: [
+				{
+					title: 'Abre tu carpeta de notas',
+					detail:
+						'Mantén PDF, imágenes y notas Markdown juntos para que la búsqueda cubra cada referencia.',
+				},
+				{
+					title: 'Descarga un modelo de voz local',
+					detail:
+						'Dicta ideas sin conexión en Noura o pégalas en tus aplicaciones de escritura.',
+				},
+				{
+					title: 'Añade Ollama o una clave API',
+					detail:
+						'Consulta tu archivo en local o con el proveedor en la nube que prefieras.',
+				},
+			],
+			ctaLabel: 'Explorar funciones',
+			ctaTarget: 'product',
+		},
+		{
+			id: 'developers',
+			label: 'Desarrolladores e IA',
+			icon: CodeIcon,
+			tagline: 'Archivos planos para Git, MCP para agentes y Wasmtime para plugins.',
+			plugins: ['IA', 'Tareas', 'Proyectos', 'Plugins Wasm propios'],
+			syncPlan: 'Git, sincronización Plus o servidor MIT autoalojado',
+			steps: [
+				{
+					title: 'Guarda especificaciones y tareas en Markdown',
+					detail:
+						'Edita archivos desde tu editor de código mientras Noura recarga el disco y marca conflictos.',
+				},
+				{
+					title: 'Copia la configuración MCP',
+					detail:
+						'Conecta asistentes de código de confianza para leer y actualizar tareas mediante el núcleo en Rust.',
+				},
+				{
+					title: 'Publica un plugin propio',
+					detail:
+						'Usa el kit de TypeScript o el SDK de Rust para añadir vistas adaptadas a tu flujo.',
+				},
+			],
+			ctaLabel: 'Leer guía de autoalojamiento',
+			ctaTarget: 'selfHosting',
+		},
+		{
+			id: 'linux',
+			label: 'Usuarios de Linux',
+			icon: TerminalIcon,
+			tagline:
+				'Notas de código abierto MIT, tareas y calendario nativos para Linux.',
+			plugins: ['Tareas', 'Proyectos', 'Calendario', 'IA y MCP'],
+			syncPlan:
+				'Sincronización Gratis cifrada (100 MB, dispositivos ilimitados) o servidor MIT autoalojado',
+			steps: [
+				{
+					title: 'Abre cualquier carpeta local',
+					detail:
+						'Guarda tus notas Markdown y archivos en directorios compatibles con Neovim, Helix y Git.',
+				},
+				{
+					title: 'Activa Tareas y Calendario gratis',
+					detail:
+						'Usa plugins WebAssembly nativos de Tareas, Proyectos y Calendario en Linux sin complementos de pago.',
+				},
+				{
+					title: 'Sincroniza Linux, Mac y Windows',
+					detail:
+						'Conecta tus equipos con el plan Gratis cifrado o ejecuta el servidor MIT en Rust en tu propia máquina.',
+				},
+			],
+			ctaLabel: 'Descargar Noura gratis',
+			ctaTarget: 'download',
+		},
+	],
+	privacyId: 'privacy',
+	privacyKicker: 'Propiedad por diseño',
+	privacyHeading: ['Tus archivos siguen siendo tuyos.', 'En cualquier plan.'],
+	privacyStats: [
+		{
+			value: '0',
+			label: 'Analíticas o rastreadores de fallos en la app',
+			detail:
+				'La aplicación de escritorio no envía telemetría ni reportes de fallos. El sitio web cuenta visitas sin cookies.',
+		},
+		{
+			value: '100%',
+			label: 'Archivos planos en tu disco',
+			detail:
+				'Tu carpeta guarda los archivos reales. Respáldala, muévela o ábrela en otra aplicación cuando quieras.',
+		},
+	],
+	privacyTall: {
+		badge: 'Cifrado de extremo a extremo',
+		value: 'MIT',
+		label: 'App y servidor de código abierto',
+		body: 'La sincronización alojada cifra cada archivo en los dispositivos de los miembros antes de subirlo. El servidor solo guarda datos cifrados y no puede leer tu espacio. Revisa el código en GitHub o ejecuta el servidor en tu propia máquina.',
+	},
+	privacyMoreHeading: 'Incluido en cada espacio de trabajo',
+	privacyChecks: [
+		'Funciona sin conexión en macOS, Windows y Linux',
+		'Gestor de credenciales del sistema para claves API de IA',
+		'Permisos verificados antes de que un plugin toque tus archivos',
+		'Identificadores estables que sobreviven a movimientos y renombrados',
+		'Revisión de conflictos ante ediciones externas simultáneas',
+		'Sin cuenta obligatoria para espacios locales',
+	],
+	faqKicker: 'Preguntas',
+	faqHeading: 'Dudas habituales de estudiantes y equipos.',
+	faqs: [
+		{
+			question: '¿Hay descuento para estudiantes o Noura ya es gratis?',
+			answer:
+				'La aplicación de escritorio es gratis para estudiantes y para todo el mundo. La sincronización Gratis también cubre 1 espacio, 100 MB, dispositivos ilimitados y hasta 4 miembros para trabajos en grupo por $0.',
+		},
+		{
+			question: '¿Cómo funciona el precio para una pequeña empresa de 8 o 15 personas?',
+			answer:
+				'Cada persona con un plan de pago paga $4 USD al mes con facturación anual en Estándar (1 espacio, 1 GB, hasta 20 miembros) o $8 USD al mes con facturación anual en Plus (10 espacios, 10 GB, hasta 20 miembros). También puedes autoalojar el servidor MIT sin pagar licencias.',
+		},
+		{
+			question:
+				'¿Una pequeña empresa puede separar espacios por cliente o departamento?',
+			answer:
+				'Sí. Con Plus puedes sincronizar hasta 10 espacios distintos, cada uno con sus propios miembros y plugins activados. Los espacios locales no tienen límite.',
+		},
+		{
+			question: '¿Noura entrena modelos de IA con notas de estudiantes o empresas?',
+			answer:
+				'No. Noura no aloja sus propios modelos de IA. Las solicitudes van desde tu equipo al proveedor que configuraste, o se quedan en local si usas Ollama.',
+		},
+	],
+	ctaHeading: [
+		'Prueba Noura con una carpeta.',
+		'Escala cuando tu equipo esté listo.',
+	],
+	ctaBody:
+		'Descarga la aplicación de escritorio para macOS, Windows o Linux. Activa los plugins que encajen con tu trabajo.',
+	ctaDownload: 'Descargar Noura',
+	ctaProduct: 'Explorar el producto',
+	ctaPricing: 'Ver precios',
+};
+
+export const solutionsCopy: Record<Locale, SolutionsCopy> = { en, fr, es };

@@ -499,4 +499,252 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'noura-vs-capacities',
+		title:
+			'Noura vs. Capacities: Markdown plano, E2EE y Tareas gratis fuera de la nube cerrada',
+		metaTitle: 'Noura vs. Capacities: Markdown plano, E2EE y Orbs | Noura',
+		description:
+			'Compara Noura y Capacities: archivos Markdown planos, E2EE frente a texto claro en la nube, licencia MIT, Tareas/Calendario/MCP de pago, precios 2026 y Orbs.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '9 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Capacities es una de las aplicaciones de notas por objetos más accesibles, con notas diarias, objetos tipados, vista de grafo, conectores MCP en Pro y una exportación limpia a Markdown. Noura sigue un enfoque local y de código abierto bajo licencia MIT: archivos Markdown comunes en disco, sincronización cifrada de extremo a extremo, velocidad nativa en Rust, Tareas, Calendario y transcripción sin conexión gratis, y Orbs compatibles con BYOK u Ollama.',
+		heroVisual: {
+			src: '/blog/noura-vs-capacities.webp',
+			alt: 'Gráfico comparativo de Noura y Capacities con los íconos de ambas aplicaciones lado a lado',
+			caption:
+				'Capacities organiza espacios sincronizados en la nube alrededor de objetos tipados y notas diarias. Noura guarda notas, tareas, proyectos, calendario, transcripciones y memoria de agentes como archivos Markdown en una carpeta local.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'capacities-strengths-and-limits',
+				heading:
+					'Dónde destaca Capacities y dónde se nota la nube cerrada',
+				paragraphs: [
+					'Capacities vuelve accesible la gestión personal del conocimiento por objetos sin obligarte a diseñar esquemas desde cero. Desde el primer día reúne notas diarias, objetos tipados (Libros, Reuniones, Podcasts, Películas, Proyectos), una vista de grafo interactiva y Mobile App 2.0 en iOS y Android. Su plan gratuito Basic ofrece objetos y bloques ilimitados (con 5 GB iniciales de multimedia y luego 100 MB al mes), y los respaldos completos en Markdown con frontmatter YAML te permiten exportar tus notas limpiamente cuando quieras.',
+					'Capacities Pro también se integra bien con flujos modernos: CalDAV y calendarios, gestión de tareas, pizarras, consultas inteligentes, sincronización con Readwise, API pública y conectores MCP (AI Chat Connectors) para que Claude, ChatGPT o Cursor busquen y añadan contenido a tu espacio.',
+					'Los compromisos provienen de su arquitectura centrada en la nube. Capacities es de código cerrado y declara explícitamente que no ofrece cifrado de extremo a extremo, ya que necesita texto en claro en sus servidores para ejecutar búsqueda global, consultas inteligentes, API pública e IA alojada. En escritorio guarda una caché sin conexión dentro de su propio almacén gestionado en vez de dejarte trabajar sobre archivos .md vivos, y las bóvedas grandes pueden disparar picos cercanos a 2 GB de RAM y lentitud en su cliente Electron.',
+				],
+				figure: {
+					src: '/blog/apps/capacities.webp',
+					alt: 'Interfaz de escritorio de Capacities mostrando una nota diaria con etiquetas de tipos de objeto, listas de tareas, bloque de Agenda y minicalendario de noviembre',
+					caption:
+						'Capacities en escritorio con su nota diaria, etiquetas de objetos tipados, listas de tareas, agenda y minicalendario.',
+					width: 1920,
+					height: 1204,
+				},
+			},
+			{
+				id: 'plain-markdown-on-disk',
+				heading: 'Archivos Markdown vivos frente a caché gestionada y archivos zip de exportación',
+				paragraphs: [
+					'Exportar Markdown con frontmatter YAML desde Capacities funciona muy bien como salida de emergencia, pero tus notas del día a día siguen viviendo en la base de datos en la nube y en una caché local interna. Editores externos, commits de Git, scripts locales y agentes de programación no pueden modificar tus archivos activos de Capacities directamente en disco.',
+					'Noura invierte ese modelo de almacenamiento. Cada nota, tarea, ficha de proyecto, evento de calendario, transcripción de reunión y conversación de IA se guarda directamente como un archivo .md común dentro de una carpeta bajo tu control. Abre cualquier archivo en VS Code o Neovim, versiona cambios en Git o respalda la carpeta con rsync con Noura abierto o cerrado. Las notas sin cambios permanecen idénticas byte por byte y los identificadores estables sobreviven a movimientos y renombrados.',
+					'Noura construye un índice SQLite local para búsquedas rápidas de texto completo, estrictamente fuera de la carpeta de trabajo como caché desechable. Borra cada archivo index.sqlite del disco y Noura reconstruye el mismo estado exacto desde tus archivos Markdown.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Espacio de trabajo de escritorio de Noura mostrando carpetas Markdown junto a una nota abierta en el editor nativo en Rust',
+					caption:
+						'En Noura, notas, tareas, proyectos, calendario, transcripciones y memoria de agentes viven directamente como archivos Markdown planos en tu disco.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'privacy-e2ee-and-rust-speed',
+				heading: 'Cifrado E2EE de conocimiento cero, licencia MIT y velocidad nativa en Rust',
+				paragraphs: [
+					'Capacities protege los datos sincronizados en tránsito y en reposo en sus servidores, con opciones de enrutamiento en la UE, pero mantiene acceso en claro en servidor para su búsqueda, API e IA en la nube. Si guardas notas de clientes, borradores legales, registros financieros o documentación interna, confiar texto en claro al servidor es una decisión relevante.',
+					'Noura cifra los bytes sincronizados en tu dispositivo antes de subirlos para que el servidor solo maneje texto cifrado. Tanto la app nativa en Rust como el servidor oficial de sincronización tienen licencia MIT: puedes trabajar sin conexión y sin cuenta para siempre, usar la sincronización E2EE alojada o autoalojar el servidor en SQLite o PostgreSQL sin costo de licencia.',
+					'La aplicación de escritorio de Noura está compilada en Rust nativo con egui sobre eframe en lugar de empaquetar Chromium con Electron. Cambiar entre notas, Calendario, Tareas y búsqueda se mantiene ágil sin picos de varios gigabytes de memoria al crecer tu carpeta.',
+				],
+			},
+			{
+				id: 'free-tasks-calendar-and-transcription',
+				heading:
+					'Tareas, Calendario, Proyectos y transcripción sin conexión sin muro de pago Pro',
+				paragraphs: [
+					'En Capacities, el plan gratuito Basic permite escribir notas y entradas diarias, pero Tareas, integraciones de Calendario, Consultas inteligentes, Pizarras, la API pública y los conectores MCP quedan detrás de la suscripción Pro ($9.99/mes facturado anual o $11.99/mes mensual). Capacities tampoco incluye transcripción de reuniones sin conexión.',
+					'Noura mantiene un núcleo compacto en Rust para archivos locales, búsqueda, el editor Markdown visual y el motor de voz local. Cada flujo adicional viene gratis en la app MIT como un plugin WebAssembly opcional y reemplazable en Wasmtime, bajo el mismo límite de permisos usado por plugins de terceros en Rust y TypeScript. Activa solo lo que cada carpeta necesita en Configuración > Plugins:',
+				],
+				bullets: [
+					'Calendario muestra cuadrículas interactivas de mes, semana y día junto a tareas con fecha sin suscripción de pago.',
+					'Tareas ofrece vistas de Hoy, Próximos 7 días, Todas y Mis listas con vencimientos, prioridades y enlaces directos a tus notas.',
+					'Proyectos añade vistas de Tablero, Lista y Archivos guardadas en la misma carpeta Markdown.',
+					'Dictado y Transcripción de reuniones capturan el micrófono o el audio del sistema sin conexión en tu equipo y escriben transcripciones en Markdown directo en tu carpeta, sin subir audio a la nube.',
+				],
+				figure: {
+					src: '/screens/calendar.webp',
+					alt: 'Plugin nativo de Calendario de Noura mostrando vistas de mes y agenda junto a tareas con fecha dentro de la app de escritorio en Rust',
+					caption:
+						'Noura Calendario corre como un plugin WebAssembly integrado con cuadrículas nativas respaldadas por archivos comunes de tu carpeta.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'orbs-vs-capacities-ai-and-mcp',
+				heading:
+					'Orbs con BYOK y Ollama frente a Capacities Pro+ AI y conectores MCP',
+				paragraphs: [
+					'Capacities Pro ($9.99/mes anual o $11.99/mes mensual) incluye un presupuesto mensual modesto de IA y conectores MCP para Claude, ChatGPT y Cursor. Un uso intensivo de IA exige el complemento Plus por +$8.33/mes anual (+$10/mes mensual), lo que lleva Pro+ a unos $18.32/mes facturado anual. Capacities también retiró el soporte para clave API propia (BYOK) y enruta todas las llamadas integradas a través de sus proveedores gestionados.',
+					'Noura incluye noura mcp local gratis en su app MIT, junto con acceso directo a archivos planos para que agentes externos trabajen sobre tu carpeta sin conexión, sin conector en la nube y sin suscripción.',
+					'Dentro de la app, Noura combina el chat de IA con Orbs: agentes persistentes definidos en archivos Markdown comunes que guardan su memoria en Markdown dentro de tu carpeta. Un Orb puede correr bajo demanda, por horario o ante un evento del espacio de trabajo (como resumir una transcripción y actualizar tu lista de tareas apenas termina una llamada).',
+					'La seguridad se aplica en el entorno de ejecución en Rust. Los Grants firmados por dispositivo limitan qué carpetas, herramientas y servidores de red puede tocar cada Orb. Cuando una ejecución lee contenido no confiable de la web, una edición compartida o una herramienta, Noura aplica la Regla de dos (Rule of Two) y pausa las llamadas salientes antes de que texto del espacio salga de tu equipo. Tú eliges cómo corren los modelos: claves API propias (BYOK), inicio de sesión de ChatGPT o modelos locales de Ollama, sin recargo por asiento.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Interfaz de chat de IA y Orbs de Noura trabajando directamente sobre archivos Markdown locales bajo permisos explícitos',
+					caption:
+						'Los Orbs de Noura ejecutan rutinas programadas y por eventos directo en tu carpeta Markdown usando claves BYOK, ChatGPT o Ollama local bajo Grants firmados y controles de la Regla de dos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'pricing-and-platforms',
+				heading: 'Precios 2026 y balance de plataformas',
+				paragraphs: [
+					'Si solo tomas notas y no usas Tareas, Calendario, MCP ni IA, Capacities Basic por $0 resulta generoso. En cuanto activas Tareas, Calendario y MCP, Capacities Pro cuesta $9.99/mes facturado anual ($11.99/mes mensual), Believer parte de $12.49/mes anual y sumar el complemento Plus AI lleva Pro+ a unos $18.32/mes anual.',
+					'La app nativa en Rust de Noura cuesta $0, es código abierto MIT e ilimitada sin conexión con Tareas, Proyectos, Calendario, transcripción sin conexión, noura mcp local y Orbs con BYOK/ChatGPT/Ollama incluidos. Solo pagas si eliges sincronización alojada E2EE: Free ($0, 100 MB, 1 espacio, hasta 4 miembros), Standard ($4/mes anual o $5/mes mensual, 1 GB, hasta 20 miembros) y Plus ($8/mes anual o $10/mes mensual, 10 GB, 10 espacios, hasta 20 miembros), o $0 si autoalojas el servidor MIT.',
+					'El alcance de plataformas es la razón más clara para elegir Capacities hoy. Capacities funciona ya en Web, macOS, Windows, Linux y Mobile App 2.0 para iOS y Android. Noura ofrece apps nativas de escritorio para macOS, Windows y Linux hoy, con iOS y Android planificados en la hoja de ruta.',
+				],
+			},
+			{
+				id: 'comparison-table',
+				heading: 'Comparativa lado a lado: Noura vs. Capacities',
+				paragraphs: [
+					'Ambas aplicaciones respetan la portabilidad Markdown y admiten flujos MCP. Se separan en texto claro en la nube frente a E2EE, archivos locales vivos frente a caché gestionada, funciones de pago y agentes autónomos.',
+				],
+				table: {
+					headers: ['Criterio', 'Noura', 'Capacities'],
+					rows: [
+						[
+							'Licencia y código',
+							'Código abierto MIT (app de escritorio y servidor de sincronización)',
+							'Código cerrado, SaaS centrado en la nube',
+						],
+						[
+							'Formato de almacenamiento',
+							'Archivos Markdown (.md) vivos en una carpeta; caché SQLite externa desechable',
+							'Base de datos en la nube + caché local gestionada; exportación y respaldos completos en Markdown + frontmatter YAML',
+						],
+						[
+							'Editores externos y Git',
+							'Edición en vivo en VS Code, Neovim, Git y herramientas CLI; estabilidad byte por byte',
+							'Sin edición en vivo de .md en disco; depende de archivos de exportación y respaldo',
+						],
+						[
+							'Cifrado y sincronización',
+							'Sincronización E2EE de conocimiento cero alojada o servidor MIT autoalojado (SQLite/PostgreSQL)',
+							'TLS + cifrado en reposo; explícitamente sin E2EE (texto en claro en servidor para búsqueda e IA)',
+						],
+						[
+							'Motor de escritorio',
+							'Binario nativo en Rust + egui (eframe) con bajo consumo de memoria',
+							'App de escritorio Electron (picos reportados de ~2 GB de RAM y lentitud en bóvedas grandes) + app Web',
+						],
+						[
+							'Precios en 2026',
+							'Escritorio gratuito ilimitado (todos los plugins incluidos); E2EE alojado $0 Free (100 MB), $4/mes anual Standard, $8/mes anual Plus; $0 autoalojado MIT',
+							'Basic $0 (5 GB multimedia luego 100 MB/mes); Pro $9.99/mes anual ($11.99 mes); Believer $12.49/mes anual; complemento Plus AI +$8.33/mes anual (~$18.32/mes Pro+)',
+						],
+						[
+							'Tareas, Proyectos y Calendario',
+							'Plugins Wasm integrados gratis por carpeta: Tareas, Proyectos (Tablero, Lista, Archivos), Calendario',
+							'Tareas, integraciones de Calendario/CalDAV, Consultas inteligentes y Pizarras requieren Pro ($9.99–$11.99/mes)',
+						],
+						[
+							'Voz y transcripción',
+							'Dictado y Transcripción de reuniones sin conexión directo a Markdown',
+							'Sin transcripción de reuniones sin conexión integrada',
+						],
+						[
+							'Modelo de objetos y grafo',
+							'Markdown en carpetas + frontmatter YAML con IDs estables y plugins Wasm',
+							'Tipos de objeto cuidados (Libro, Reunión, Podcast, etc.), Notas diarias, vista de grafo y sincronización con Readwise',
+						],
+						[
+							'IA, MCP y agentes',
+							'noura mcp local gratis + acceso directo a carpeta + Orbs (memoria Markdown, horarios/eventos, Grants, Regla de dos; BYOK, ChatGPT, Ollama)',
+							'Conectores MCP de chat IA en Pro (Claude, ChatGPT, Cursor) + asistente IA alojado (complemento Plus para uso intensivo; BYOK retirado)',
+						],
+						[
+							'Plataformas',
+							'macOS, Windows y Linux nativos (iOS y Android en la hoja de ruta)',
+							'Web, macOS, Windows, Linux, iOS y Android (Mobile App 2.0)',
+						],
+					],
+				},
+			},
+			{
+				id: 'when-to-choose-each',
+				heading: 'Qué espacio de trabajo encaja contigo',
+				paragraphs: [
+					'Quédate en Capacities si te encantan los Tipos de objeto con vistas automáticas y la vista de grafo, dependes hoy de Mobile App 2.0 o del acceso web, usas pizarras integradas y Readwise, y te sientes cómodo con un servicio en la nube cerrado sin cifrado de extremo a extremo.',
+					'Elige Noura si quieres archivos Markdown vivos en disco compatibles con Git y editores externos, cifrado E2EE de conocimiento cero con autoalojamiento MIT, velocidad nativa en Rust sin picos de RAM de Electron, Tareas, Calendario, Proyectos y transcripción de reuniones sin conexión gratis, y Orbs con BYOK u Ollama local trabajando sobre tu carpeta.',
+					'Como Capacities exporta Markdown limpio con frontmatter YAML, probar Noura toma dos minutos: descarga un respaldo Markdown desde Capacities, descomprímelo en una carpeta de tu equipo, ábrela en Noura y activa los plugins que prefieras en Configuración > Plugins.',
+				],
+			},
+		],
+		takeaways: [
+			'Capacities es de código cerrado, centrado en la nube y explícitamente sin cifrado de extremo a extremo; Noura es código abierto MIT (app de escritorio y servidor) con sincronización E2EE de conocimiento cero y archivos .md vivos en disco.',
+			'Capacities restringe Tareas, Calendario y MCP a Pro ($9.99/mes anual), retiró BYOK y cobra +$8.33/mes por uso intensivo de IA; Noura incluye Tareas, Proyectos, Calendario, transcripción sin conexión, noura mcp local y Orbs con BYOK/ChatGPT/Ollama gratis.',
+			'Capacities sobresale por sus Tipos de objeto, vista de grafo, pizarras, Readwise y Mobile App 2.0 hoy, mientras Noura destaca por velocidad nativa en Rust, control real de carpetas, plugins WebAssembly aislados y agentes locales autónomos.',
+		],
+		relatedLinks: [
+			{
+				label: 'Noura vs. Obsidian',
+				href: '/es/blog/noura-vs-obsidian/',
+			},
+			{
+				label: 'Noura vs. Notion',
+				href: '/es/blog/noura-vs-notion/',
+			},
+			{
+				label: 'Conecta Claude, Cursor y LLMs locales a Markdown mediante MCP',
+				href: '/es/blog/connect-claude-cursor-local-llms-to-markdown-via-mcp/',
+			},
+			{
+				label: 'Mejores alternativas a Obsidian',
+				href: '/es/blog/best-obsidian-alternatives/',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Capacities ofrece cifrado de extremo a extremo (E2EE)?',
+				answer:
+					'No. Capacities cifra los datos en tránsito y en reposo en sus servidores, y aclara que no ofrece cifrado de extremo a extremo porque necesita texto en claro en servidor para búsqueda global, consultas inteligentes, API pública e IA alojada. Noura cifra cada byte en tu dispositivo antes de subirlo tanto en sus planes alojados como en su servidor MIT autoalojado.',
+			},
+			{
+				question:
+					'Si Capacities exporta Markdown + YAML, ¿por qué importa el almacenamiento en vivo de Noura?',
+				answer:
+					'La exportación Markdown + YAML de Capacities sirve muy bien para respaldos y migración, pero tus datos diarios siguen en una base de datos en la nube y una caché local interna. En Noura, los archivos .md de tu carpeta son la fuente viva, así que Git, VS Code, Neovim, rsync y agentes de código locales leen y editan tu espacio de inmediato sin exportar.',
+			},
+			{
+				question: '¿Capacities sigue soportando clave API propia (BYOK) para IA?',
+				answer:
+					'No. Capacities eliminó BYOK para pasar a su presupuesto de IA enrutado en Pro ($9.99/mes anual), el complemento Plus AI (+$8.33/mes anual, unos $18.32/mes en Pro+) y los conectores MCP en Pro. Noura soporta claves BYOK, inicio de sesión de ChatGPT y modelos locales de Ollama gratis en la app MIT.',
+			},
+			{
+				question:
+					'¿Cómo se comparan los conectores MCP de Capacities con los Orbs y noura mcp?',
+				answer:
+					'Capacities Pro permite que clientes externos como Claude, ChatGPT o Cursor consulten y añadan notas en tu espacio en la nube vía MCP. Noura incluye noura mcp local gratis, permite acceso directo sin conexión a archivos en disco y añade Orbs integrados que corren por horarios o eventos con memoria Markdown persistente, Grants firmados y controles salientes de la Regla de dos.',
+			},
+			{
+				question: '¿Puedo importar mi respaldo de Capacities en Noura?',
+				answer:
+					'Sí. Exporta un respaldo Markdown desde Capacities (incluye frontmatter YAML), descomprime la carpeta en tu disco y ábrela directamente en Noura en macOS, Windows o Linux. Notas, frontmatter y estructura interna quedan legibles como archivos planos; las Pizarras y Consultas inteligentes propias de Capacities no se transfieren como vistas vivas.',
+			},
+		],
+	},
 };

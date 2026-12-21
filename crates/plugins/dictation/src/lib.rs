@@ -20,7 +20,7 @@ mod words;
 
 use std::sync::Mutex;
 
-use plugin_sdk::{Event, KernelEvent, Node, Plugin};
+use plugin_sdk::{Event, KernelEvent, Node, Plugin, locale};
 
 use dictation::{Dictation, SHORTCUT};
 use host::Kernel;
@@ -38,7 +38,7 @@ impl Plugin for DictationPlugin {
         // Noura asks for the page when the plugin starts, which is when the
         // menu first shows.
         state().refresh_menu(&Kernel);
-        Some("Dictation".into())
+        Some(locale::lang().pick("Dictation", "Dictée", "Dictado").into())
     }
 
     fn render_settings() -> Vec<Node> {

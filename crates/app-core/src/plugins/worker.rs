@@ -235,6 +235,7 @@ impl Worker {
             match job {
                 Job::Refresh => {
                     acted = false;
+                    panels_again = true;
                     refused_types = Some(register_object_types(&self.plugin));
                     registrations = register(&self.plugin);
                     registered = Some(registrations.clone());

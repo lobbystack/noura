@@ -105,6 +105,7 @@ struct RunnerFlow {
 /// The Orbs part of the AI plugin's page: Keep running, Skills, then
 /// Suggestions and Stop all Orbs.
 pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
+    let lang = app.lang();
     let (focused_now, moving_now) = ui.input(|i| {
         let focused = i
             .events
@@ -136,20 +137,30 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
     let skills = &snapshot.skills;
     let mut flipped: Option<(String, bool)> = None;
     let mut opened: Option<String> = None;
-    crate::settings::card_group(ui, SKILLS, |ui| {
+    crate::settings::card_group(ui, lang.pick(SKILLS, "Compétences", "Habilidades"), |ui| {
         if let Some(problem) = &view.problem {
             alert(ui, problem);
         }
         if skills.is_empty() {
-            field_label(ui, "No skills");
-            description(ui, "Add skills to .agents/skills.");
+            field_label(
+                ui,
+                lang.pick("No skills", "Aucune compétence", "Sin habilidades"),
+            );
+            description(
+                ui,
+                lang.pick(
+                    "Add skills to .agents/skills.",
+                    "Ajoutez des compétences dans .agents/skills.",
+                    "Agrega habilidades en .agents/skills.",
+                ),
+            );
             return;
         }
         for (index, skill) in skills.iter().enumerate() {
             if index > 0 {
                 ui.separator();
             }
-            row(ui, skill, &mut flipped, &mut opened);
+            row(ui, skill, lang, &mut flipped, &mut opened);
         }
     });
     let mut stop = false;
@@ -164,9 +175,10 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
                 alert(ui, problem);
             }
             ui.horizontal(|ui| {
-                field_label(ui, "Suggestions");
+                let suggestions_label = lang.pick("Suggestions", "Suggestions", "Sugerencias");
+                field_label(ui, suggestions_label);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if switch(ui, &mut suggestions, "Suggestions", true).changed() {
+                    if switch(ui, &mut suggestions, suggestions_label, true).changed() {
                         suggestions_changed = true;
                         if let Err(error) = app.set_ai_suggestions(suggestions) {
                             view.stop_problem = Some(error.message);
@@ -174,7 +186,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
                     }
                 });
             });
-            stop = Btn::new(STOP_ALL)
+            stop = Btn::new(lang.pick(STOP_ALL, "Arrêter tous les Orbs", "Detener todos los Orbs"))
                 .variant(Variant::Destructive)
                 .show(ui)
                 .clicked();
@@ -210,45 +222,60 @@ fn keep_running(
     keep_running_on: bool,
     runners: &[String],
 ) -> bool {
+    let lang = app.lang();
     let paid = app.plan_paid();
     let mut on = keep_running_on;
     let mut see_plans = false;
     let mut add_runner = false;
     let mut problem = None;
     let mut toggled = false;
-    crate::settings::card_group(ui, KEEP_GROUP, |ui| {
+    let keep_group = lang.pick(KEEP_GROUP, "Continuer à exécuter", "Seguir ejecutando");
+    let keep_label = lang.pick(
+        KEEP_RUNNING,
+        "Garder les Orbs actifs",
+        "Mantener los Orbs activos",
+    );
+    let keep_line = lang.pick(
+        KEEP_RUNNING_LINE,
+        "Tourne sur les serveurs de Noura quand vos ordinateurs sont éteints.",
+        "Se ejecuta en los servidores de Noura cuando tus equipos están apagados.",
+    );
+    let see_plans_label = lang.pick("See plans", "Voir les offres", "Ver planes");
+    let runners_label = lang.pick("Runners", "Exécuteurs", "Ejecutores");
+    let add_runner_label = lang.pick("Add runner", "Ajouter un exécuteur", "Agregar ejecutor");
+    crate::settings::card_group(ui, keep_group, |ui| {
         let palette = Palette::of(ui.ctx());
         ui.horizontal_top(|ui| {
             let trailing_width = if paid {
                 32.0
             } else {
-                Btn::new("See plans").size(Size::Sm).measure(ui)
+                Btn::new(see_plans_label).size(Size::Sm).measure(ui)
             };
             let width = (ui.available_width() - trailing_width - SPACE_12).max(0.0);
             ui.vertical(|ui| {
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing.y = SPACE_4;
                 ui.label(
-                    RichText::new(KEEP_RUNNING)
+                    RichText::new(keep_label)
                         .size(BODY_SIZE)
                         .color(palette.foreground),
                 );
                 ui.label(
-                    RichText::new(KEEP_RUNNING_LINE)
+                    RichText::new(keep_line)
                         .size(SUPPORTING_SIZE)
                         .color(palette.muted_foreground),
                 );
             });
             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                 if paid {
-                    if switch(ui, &mut on, KEEP_RUNNING, true).changed() {
+                    if switch(ui, &mut on, keep_label, true).changed() {
                         toggled = true;
                         problem = app
                             .set_orbs_keep_running(on)
                             .err()
                             .map(|error| error.message);
                     }
-                } else if Btn::new("See plans").size(Size::Sm).show(ui).clicked() {
+                } else if Btn::new(see_plans_label).size(Size::Sm).show(ui).clicked() {
                     see_plans = true;
                 }
             });
@@ -259,7 +286,7 @@ fn keep_running(
         ui.separator();
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new("Runners")
+                RichText::new(runners_label)
                     .size(BODY_SIZE)
                     .color(palette.foreground),
             );
@@ -271,7 +298,7 @@ fn keep_running(
                 );
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if Btn::new("Add runner").size(Size::Sm).show(ui).clicked() {
+                if Btn::new(add_runner_label).size(Size::Sm).show(ui).clicked() {
                     add_runner = true;
                 }
             });
@@ -292,34 +319,47 @@ fn runner_dialog(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
     let Some(flow_state) = view.runner_flow.as_mut() else {
         return;
     };
+    let lang = app.lang();
+    let title = lang.pick("Add runner", "Ajouter un exécuteur", "Agregar ejecutor");
+    let link_label = lang.pick(
+        "Paste the runner\u{2019}s link",
+        "Collez le lien de l\u{2019}exécuteur",
+        "Pega el enlace del ejecutor",
+    );
     let mut close = false;
     let mut approved = false;
     let modal = dialog(ui.ctx(), Id::unique("add-runner")).show(ui.ctx(), |ui| {
         let builder = UiBuilder::new()
             .accessibility_role(Role::Dialog)
-            .accessibility_label("Add runner");
+            .accessibility_label(title);
         ui.bounded_scope(builder, |ui| {
             ui.set_width(420.0);
-            dialog_title(ui, "Add runner");
+            dialog_title(ui, title);
             ui.add_space(SPACE_12);
-            field_label(ui, "Paste the runner\u{2019}s link");
+            field_label(ui, link_label);
             ui.add(
                 TextEdit::singleline(&mut flow_state.link)
                     .hint_text("https://")
                     .desired_width(f32::INFINITY),
             )
-            .accessible_name("Paste the runner\u{2019}s link");
+            .accessible_name(link_label);
             if !flow_state.link.trim().is_empty() {
                 ui.add_space(SPACE_12);
-                ui.label("Check the code matches");
+                ui.label(lang.pick(
+                    "Check the code matches",
+                    "Vérifiez que le code correspond",
+                    "Comprueba que el código coincida",
+                ));
                 description(ui, &pairing_code(&flow_state.link));
             }
             let ready = !flow_state.link.trim().is_empty();
             let pressed = dialog_footer(
                 ui,
                 vec![
-                    Btn::new("Cancel"),
-                    Btn::new("Approve").variant(Variant::Default).enabled(ready),
+                    Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                    Btn::new(lang.pick("Approve", "Approuver", "Aprobar"))
+                        .variant(Variant::Default)
+                        .enabled(ready),
                 ],
             );
             if pressed[0].clicked() {
@@ -359,6 +399,7 @@ fn pairing_code(link: &str) -> String {
 fn row(
     ui: &mut Ui,
     skill: &SkillRow,
+    lang: app_core::i18n::Lang,
     flipped: &mut Option<(String, bool)>,
     opened: &mut Option<String>,
 ) {
@@ -412,15 +453,15 @@ fn row(
                         *opened = Some(skill.name.clone());
                     }
                     if skill.problem.is_some() {
-                        status_badge(ui, "Invalid", false);
+                        status_badge(ui, lang.pick("Invalid", "Invalide", "Inválida"), false);
                     } else if skill.changed {
-                        status_badge(ui, "Changed", true);
+                        status_badge(ui, lang.pick("Changed", "Modifiée", "Modificada"), true);
                     }
                 });
                 match (&skill.problem, &skill.description) {
                     (Some(problem), _) => {
                         ui.label(
-                            RichText::new(problem_line(problem))
+                            RichText::new(problem_line(problem, lang))
                                 .size(BODY_SIZE)
                                 .color(palette.destructive),
                         );
@@ -451,25 +492,57 @@ fn row(
 }
 
 /// What's wrong with a skill, from its problem, such as `name: invalid`.
-fn problem_line(problem: &str) -> &'static str {
+fn problem_line(problem: &str, lang: app_core::i18n::Lang) -> &'static str {
     match problem {
-        "frontmatter: missing" => "SKILL.md has no frontmatter; add a YAML header at the top.",
-        "frontmatter: invalid" => {
-            "Can\u{2019}t read SKILL.md\u{2019}s frontmatter; fix its YAML syntax."
-        }
-        "name: missing" => "SKILL.md has no name; add a name field to its frontmatter.",
-        "name: invalid" => {
-            "Name must use lowercase letters, digits, and hyphens; rename it in SKILL.md."
-        }
-        "name: folder_mismatch" => "Name doesn\u{2019}t match the folder; update one to match.",
-        "description: missing" => {
-            "SKILL.md has no description; add a description field to its frontmatter."
-        }
-        "description: invalid" => {
-            "Description must be 1 to 1,024 characters; shorten or update it in SKILL.md."
-        }
-        "files: symlink" => "Skill contains a symlink; replace it with a regular file.",
-        "files: too_large" => "Skill is too large; remove unused files from its folder.",
-        _ => "Can\u{2019}t read this skill; check its SKILL.md file.",
+        "frontmatter: missing" => lang.pick(
+            "SKILL.md has no frontmatter; add a YAML header at the top.",
+            "SKILL.md n\u{2019}a pas d\u{2019}en-tête ; ajoutez un bloc YAML en haut du fichier.",
+            "SKILL.md no tiene frontmatter; agrega un encabezado YAML al principio.",
+        ),
+        "frontmatter: invalid" => lang.pick(
+            "Can\u{2019}t read SKILL.md\u{2019}s frontmatter; fix its YAML syntax.",
+            "Impossible de lire l\u{2019}en-tête de SKILL.md ; corrigez sa syntaxe YAML.",
+            "No se puede leer el frontmatter de SKILL.md; corrige su sintaxis YAML.",
+        ),
+        "name: missing" => lang.pick(
+            "SKILL.md has no name; add a name field to its frontmatter.",
+            "SKILL.md n\u{2019}a pas de nom ; ajoutez un champ name à son en-tête.",
+            "SKILL.md no tiene nombre; agrega un campo name en su frontmatter.",
+        ),
+        "name: invalid" => lang.pick(
+            "Name must use lowercase letters, digits, and hyphens; rename it in SKILL.md.",
+            "Le nom doit contenir des lettres minuscules, des chiffres et des tirets ; renommez-le dans SKILL.md.",
+            "El nombre debe usar minúsculas, dígitos y guiones; cámbialo en SKILL.md.",
+        ),
+        "name: folder_mismatch" => lang.pick(
+            "Name doesn\u{2019}t match the folder; update one to match.",
+            "Le nom ne correspond pas au dossier ; mettez l\u{2019}un des deux à jour.",
+            "El nombre no coincide con la carpeta; actualiza uno para que coincida.",
+        ),
+        "description: missing" => lang.pick(
+            "SKILL.md has no description; add a description field to its frontmatter.",
+            "SKILL.md n\u{2019}a pas de description ; ajoutez un champ description à son en-tête.",
+            "SKILL.md no tiene descripción; agrega un campo description en su frontmatter.",
+        ),
+        "description: invalid" => lang.pick(
+            "Description must be 1 to 1,024 characters; shorten or update it in SKILL.md.",
+            "La description doit faire de 1 à 1 024 caractères ; raccourcissez-la ou mettez-la à jour dans SKILL.md.",
+            "La descripción debe tener de 1 a 1.024 caracteres; acórtala o actualízala en SKILL.md.",
+        ),
+        "files: symlink" => lang.pick(
+            "Skill contains a symlink; replace it with a regular file.",
+            "La compétence contient un lien symbolique ; remplacez-le par un fichier ordinaire.",
+            "La habilidad contiene un enlace simbólico; reemplázalo por un archivo normal.",
+        ),
+        "files: too_large" => lang.pick(
+            "Skill is too large; remove unused files from its folder.",
+            "La compétence est trop volumineuse ; supprimez les fichiers inutilisés de son dossier.",
+            "La habilidad es demasiado grande; elimina archivos sin usar de su carpeta.",
+        ),
+        _ => lang.pick(
+            "Can\u{2019}t read this skill; check its SKILL.md file.",
+            "Impossible de lire cette compétence ; vérifiez son fichier SKILL.md.",
+            "No se puede leer esta habilidad; revisa su archivo SKILL.md.",
+        ),
     }
 }

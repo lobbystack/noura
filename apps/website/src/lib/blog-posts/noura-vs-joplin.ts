@@ -470,4 +470,242 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'noura-vs-joplin',
+		title:
+			'Noura vs. Joplin: carpetas Markdown legibles, tareas nativas y Orbs',
+		metaTitle: 'Noura vs. Joplin: Markdown real, tareas y Orbs | Noura',
+		description:
+			'Compara Noura y Joplin: carpetas Markdown legibles frente a SQLite y archivos UUID, interfaz en Rust, Tareas, Proyectos, transcripción local y agentes Orbs.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '8 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Joplin lleva años siendo un reemplazo abierto y confiable de Evernote, con aplicaciones móviles maduras y cifrado de extremo a extremo gratuito sobre servicios en la nube. Aun así, su carpeta de sincronización guarda archivos con nombres UUID opacos respaldados por una base SQLite que manda sobre todo. Noura trabaja sobre una carpeta Markdown normal en tu disco y suma Tareas, Proyectos, Calendario, transcripción sin conexión y agentes Orbs en una aplicación nativa en Rust.',
+		heroVisual: {
+			src: '/blog/noura-vs-joplin.webp',
+			alt: 'Comparativa entre Noura y Joplin que contrasta carpetas Markdown legibles con archivos de sincronización UUID opacos',
+			caption:
+				'Noura trabaja directamente sobre carpetas Markdown con nombres legibles, mientras que Joplin depende de una base SQLite local y archivos de sincronización con nombres UUID.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'readable-folder-vs-uuid-blobs',
+				heading:
+					'Carpetas Markdown reales frente a SQLite y archivos UUID opacos',
+				paragraphs: [
+					'Joplin es software libre (AGPL-3.0-or-later) y se ha ganado a sus usuarios por buenas razones: libretas y etiquetas familiares, edición Markdown estable, un excelente recortador web para el navegador y cifrado de extremo a extremo integrado sobre OneDrive, Dropbox, WebDAV, Nextcloud, S3 o Syncthing.',
+					'La sorpresa suele llegar al abrir la carpeta donde Joplin guarda los datos. En tu equipo, la base de datos SQLite local de Joplin es la fuente principal. Cuando sincronizas hacia una carpeta o un servicio en la nube, Joplin escribe archivos planos nombrados con identificadores internos como 1a2b3c4d9f8e7a6b5c4d3e2f1a0b9c8d.md y un pie de metadatos serializados. Esos archivos existen para el protocolo interno de sincronización de Joplin: editarlos en VS Code, Neovim o desde un script rompe la sincronización o provoca conflictos.',
+					'Noura guarda cada nota, tarea, resumen de proyecto, evento de calendario, transcripción y chat de IA como un archivo Markdown con nombre legible dentro de las carpetas que tú organices. Puedes abrir cualquier archivo en otro editor, revisar cambios con Git o copiar la carpeta a un disco externo sin exportar nada. Las notas sin cambios permanecen idénticas byte por byte, los identificadores estables sobreviven a movimientos y renombrados, y index.sqlite vive fuera del espacio de trabajo como caché desechable que Noura reconstruye desde el disco si lo borras.',
+				],
+				diagram: {
+					src: '/blog/diagrams/noura-vs-joplin-folder-es.webp',
+					alt: 'Comparación entre los archivos de sincronización con nombres UUID y metadatos internos de Joplin frente a las carpetas y archivos Markdown legibles de Noura',
+					caption:
+						'Los destinos de sincronización de Joplin usan nombres UUID opacos y advierten contra ediciones directas. Noura mantiene carpetas legibles y protege las ediciones externas con comprobaciones de revisión.',
+					width: 1840,
+					height: 860,
+				},
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Aplicación de escritorio de Noura mostrando carpetas Markdown legibles junto a una nota abierta en el editor nativo en Rust',
+					caption:
+						'Cada nota, tarea y ficha de proyecto en Noura existe como un archivo Markdown normal dentro de las carpetas que tú nombras y controlas.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'interface-and-rust-speed',
+				heading: 'Velocidad nativa en Rust y una interfaz más limpia',
+				paragraphs: [
+					'El cliente de escritorio de Joplin corre sobre Electron con un diseño utilitario de tres paneles inspirado en el Evernote clásico. Instalar plugins comunitarios para añadir pestañas, calendarios o tableros Kanban funciona, pero la interfaz se siente anticuada y el consumo de memoria de Chromium crece conforme aumentan tus notas y plugins.',
+					'Noura está escrita de forma nativa en Rust con egui (mediante eframe) para macOS, Windows y Linux. Arranca rápido, consume poca RAM y mantiene una pantalla despejada. Todo lo que va más allá de archivos, búsqueda y el editor Markdown llega como plugins WebAssembly que puedes activar o desactivar carpeta por carpeta en Ajustes > Plugins, para que cada espacio muestre solo las herramientas que usas ahí.',
+				],
+				figure: {
+					src: '/blog/apps/joplin.webp',
+					alt: 'Interfaces de escritorio y móvil de Joplin mostrando libretas, etiquetas, lista de notas, lista de tareas, tabla e imágenes',
+					caption:
+						'Joplin en escritorio y móvil con libretas y etiquetas a la izquierda, lista de notas buscable y una nota con listas de verificación, tabla e imágenes adjuntas.',
+					width: 1920,
+					height: 1170,
+				},
+			},
+			{
+				id: 'tasks-projects-calendar-voice',
+				heading:
+					'Tareas, Proyectos, Calendario y transcripción de reuniones sin conexión',
+				paragraphs: [
+					'Joplin incluye tareas pendientes que funcionan como notas con casilla de verificación y una alarma opcional dentro de una libreta. Sirven para recordatorios rápidos, pero se quedan cortas cuando planificas semanas completas o proyectos de varias etapas. Ver una cuadrícula de calendario exige plugins comunitarios como Agenda o Calendar Notes, y Joplin carece de dictado por voz o transcripción de reuniones sin conexión.',
+					'Noura incluye de serie plugins WebAssembly oficiales para el trabajo diario, y todos guardan sus datos en Markdown normal dentro de tu carpeta:',
+				],
+				bullets: [
+					'Tareas ofrece vistas dedicadas de Hoy, Próximos 7 días, Todas y Mis listas, con fechas límite, prioridades y enlaces directos a tus notas.',
+					'Proyectos organiza iniciativas más grandes en vistas de Tablero, Lista y Archivos dentro del mismo espacio.',
+					'Calendario muestra vistas de mes, semana y día junto a tus tareas con fecha, sin depender de plugins de terceros.',
+					'Dictado y Transcripción de reuniones capturan el micrófono o el audio del sistema localmente sin conexión y guardan transcripciones limpias en Markdown directo en tu carpeta.',
+				],
+				figure: {
+					src: '/screens/tasks.webp',
+					alt: 'Plugin nativo de Tareas en Noura mostrando las vistas Hoy, Próximos 7 días, Todas y Mis listas junto a las carpetas del espacio de trabajo',
+					caption:
+						'Tareas de Noura viene como plugin WebAssembly oficial con vistas de escritorio nativas respaldadas por archivos Markdown simples.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'orbs-vs-rag-plugins',
+				heading:
+					'Agentes persistentes integrados (Orbs) frente a plugins RAG de escritorio',
+				paragraphs: [
+					'En Joplin, la IA depende de plugins comunitarios exclusivos de escritorio como Jarvis o AI Assistant. Sirven para resumir una nota, sugerir etiquetas o hacer consultas RAG sobre tus libretas mientras estás frente a la pantalla, y hasta ahí llegan.',
+					'El trabajo con agentes ha avanzado hacia agentes persistentes que conservan memoria y se ejecutan según horarios o eventos del espacio de trabajo. Hoy la mayoría elige entre mantener un demonio local por su cuenta como OpenClaw o entregar archivos y credenciales a máquinas virtuales en la nube como Claude Duet, Grok Bot, Meta Muse y Manus. En 2026, Manus tuvo que borrar meses de datos de usuarios durante el cierre de su adquisición por Meta, dejando claro lo que pasa cuando los archivos y el historial de un agente viven en la máquina virtual de un tercero.',
+					'Noura integra agentes persistentes directamente en el espacio de trabajo mediante Orbs. Cada Orb vive como instrucciones en Markdown plano en tu carpeta, guarda su memoria persistente en Markdown junto a tus notas y corre bajo demanda, por horario o ante eventos como el cierre de una transcripción de reunión.',
+					'Los límites de seguridad viven en el entorno de ejecución en Rust en lugar de confiar en que un prompt evite fugas. Cada Orb opera bajo Grants firmados por dispositivo que restringen carpetas, herramientas y servidores de red. Cada vez que una ejecución lee datos externos no confiables (de la web, una nota compartida o la respuesta de una herramienta), Noura aplica la Regla de Dos y pausa las llamadas salientes que intenten sacar texto del espacio de trabajo fuera de tu equipo. Los Orbs funcionan con claves API propias (BYOK), inicio de sesión de ChatGPT Plus/Pro o modelos locales con Ollama.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Interfaz de chat IA y Orbs en Noura operando sobre archivos Markdown locales bajo permisos explícitos',
+					caption:
+						'Los Orbs ejecutan rutinas programadas y por eventos directamente sobre tu carpeta Markdown bajo Grants firmados y comprobaciones de la Regla de Dos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'sync-web-clipper-and-mobile',
+				heading: 'Opciones de sincronización, recortador web y madurez móvil',
+				paragraphs: [
+					'Joplin mantiene tres ventajas claras hoy: aplicaciones maduras para iOS y Android, un recortador web confiable para guardar artículos en tus libretas y cifrado E2EE integrado y gratuito sobre almacenamiento que ya tengas (Dropbox, OneDrive, Nextcloud, WebDAV, S3 o Syncthing), además de Joplin Cloud y Joplin Server.',
+					'Noura es completamente de código abierto bajo licencia MIT tanto para la aplicación de escritorio como para el servidor oficial de sincronización cifrada de extremo a extremo (autoalojable en SQLite o PostgreSQL sin costo de licencia). Si prefieres sincronización alojada, Noura ofrece planes cifrados desde un plan Gratis (100 MB, 1 espacio de trabajo, hasta 4 miembros), Standard ($4/mes con facturación anual o $5 mensual, 1 GB) y Plus ($8/mes anual o $10 mensual, 10 GB). El uso local sin conexión no requiere cuenta. Hoy Noura corre de forma nativa en macOS, Windows y Linux, mientras que los clientes para iOS y Android siguen en la hoja de ruta.',
+				],
+			},
+			{
+				id: 'comparison-table',
+				heading: 'Comparativa lado a lado: Noura vs. Joplin',
+				paragraphs: [
+					'Ambas aplicaciones son de código abierto y ofrecen cifrado de extremo a extremo. Se diferencian en cómo guardan los archivos en disco, las herramientas de flujo de trabajo nativas, el motor de escritorio y los agentes persistentes.',
+				],
+				table: {
+					headers: ['Capacidad', 'Noura', 'Joplin'],
+					rows: [
+						[
+							'Licencia',
+							'MIT (aplicación de escritorio y servidor oficial de sincronización)',
+							'AGPL-3.0-or-later (cliente; componentes de servidor bajo condiciones propias)',
+						],
+						[
+							'Formato de almacenamiento',
+							'Archivos Markdown con nombres legibles; caché SQLite externa desechable',
+							'Base SQLite local principal; archivos .md con nombres UUID opacos en destinos de sincronización',
+						],
+						[
+							'Editores externos y Git',
+							'Edición directa completa y diffs limpios en Git; conservación byte por byte',
+							'Editar los archivos sincronizados directamente rompe la sincronización; requiere exportar',
+						],
+						[
+							'Interfaz y motor de escritorio',
+							'Rust nativo + egui; diseño limpio y menor uso de RAM',
+							'Electron; diseño clásico utilitario de tres paneles',
+						],
+						[
+							'Tareas y Proyectos',
+							'Tareas integradas (Hoy, Próximos 7 días, Todas, Mis listas) y Proyectos (Tablero, Lista, Archivos)',
+							'Notas con casilla de verificación y alarma simple; Kanban mediante plugins comunitarios',
+						],
+						[
+							'Calendario',
+							'Calendario integrado (mes, semana, día) vinculado a tareas con fecha',
+							'Solo mediante plugins comunitarios (como Agenda o Calendar Notes)',
+						],
+						[
+							'Voz y transcripción',
+							'Dictado y Transcripción de reuniones locales y sin conexión integrados',
+							'Sin funciones integradas',
+						],
+						[
+							'IA y agentes persistentes',
+							'Chat IA y Orbs integrados (memoria Markdown, disparadores, Grants, Regla de Dos; BYOK, ChatGPT Plus/Pro u Ollama)',
+							'Plugins comunitarios de RAG/resumen solo en escritorio (Jarvis, AI Assistant)',
+						],
+						[
+							'Sincronización y cifrado',
+							'Servidor E2EE autoalojado MIT (SQLite/PostgreSQL) o alojado desde $0 Gratis (100 MB), $4/mes anual Standard, $8/mes anual Plus',
+							'E2EE gratuito vía Dropbox, OneDrive, WebDAV, Nextcloud, S3, Syncthing, además de Joplin Cloud / Server',
+						],
+						[
+							'Móvil y recortador web',
+							'macOS, Windows y Linux hoy (móvil en hoja de ruta); sin recortador de navegador todavía',
+							'Apps maduras en macOS, Windows, Linux, iOS, Android, CLI y Web Clipper oficial',
+						],
+					],
+				},
+			},
+			{
+				id: 'when-to-choose-each',
+				heading: 'Cómo elegir entre Noura y Joplin',
+				paragraphs: [
+					'Quédate con Joplin si necesitas aplicaciones para iOS y Android desde hoy, si tu rutina gira en torno a recortar páginas web desde Chrome o Firefox hacia libretas, o si buscas sincronización E2EE gratuita directamente sobre una cuenta de Dropbox, OneDrive o Nextcloud que ya pagas.',
+					'Elige Noura si prefieres archivos Markdown reales y legibles en disco en vez de SQLite y archivos UUID, una aplicación de escritorio en Rust más serena, Tareas, Proyectos, Calendario y transcripción de reuniones sin conexión de serie, sincronización E2EE bajo licencia MIT y agentes Orbs que trabajen de forma segura sobre tu propia carpeta.',
+					'Para probar Noura con tus notas actuales, usa Exportar > MD - Markdown + Front Matter en Joplin hacia una carpeta local y abre esa carpeta directamente en Noura en macOS, Windows o Linux.',
+				],
+			},
+		],
+		takeaways: [
+			'Joplin depende de una base SQLite local principal y escribe archivos con nombres UUID opacos en los destinos de sincronización; Noura guarda archivos Markdown con nombres legibles y usa SQLite solo como caché reconstruible.',
+			'Noura sustituye las notas con casillas y los plugins comunitarios de calendario de Joplin por Tareas, Proyectos, Calendario y Transcripción de reuniones sin conexión en Rust nativo.',
+			'Noura integra agentes persistentes Orbs directamente sobre tu carpeta Markdown con Grants firmados y comprobaciones de la Regla de Dos, yendo más allá de los plugins RAG de escritorio y sin recurrir a máquinas virtuales en la nube.',
+		],
+		relatedLinks: [
+			{
+				label: 'SQLite como caché desechable',
+				href: '/es/blog/sqlite-is-a-disposable-cache-not-our-database/',
+			},
+			{
+				label: 'Aislar agentes de IA con la Regla de Dos',
+				href: '/es/blog/sandboxing-ai-agents-with-the-rule-of-two/',
+			},
+			{
+				label: 'Noura vs. TriliumNext',
+				href: '/es/blog/noura-vs-trilium/',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Puedo migrar mis libretas de Joplin a Noura?',
+				answer:
+					'Sí. En Joplin de escritorio, elige Archivo > Exportar todo > MD - Markdown + Front Matter para guardar tus libretas como carpetas legibles y archivos Markdown en disco. Abre esa carpeta exportada en Noura y tus notas y subcarpetas aparecerán de inmediato, sin ataduras de importación.',
+			},
+			{
+				question:
+					'¿Por qué puedo editar archivos de Noura en VS Code o Git mientras que editar los archivos sincronizados de Joplin rompe la sincronización?',
+				answer:
+					'La carpeta de sincronización de Joplin guarda archivos serializados con nombres UUID (como 1a2b3c4d...md) generados desde su base SQLite local principal, por lo que cualquier cambio externo desincroniza sus metadatos. Noura trata tu carpeta Markdown legible como la única fuente de verdad, detecta cambios externos de forma segura con comprobaciones de revisión y usa SQLite solo como índice de búsqueda desechable.',
+			},
+			{
+				question:
+					'¿Cómo se compara la sincronización de Noura con el E2EE en la nube de Joplin?',
+				answer:
+					'Joplin permite sincronizar con E2EE gratis sobre Dropbox, OneDrive, WebDAV, Nextcloud, S3 o Syncthing, además de Joplin Cloud. Noura ofrece un servidor oficial de sincronización E2EE bajo licencia MIT autoalojable en SQLite o PostgreSQL, y sincronización E2EE alojada desde un plan Gratis de 100 MB (hasta 4 miembros), Standard ($4/mes anual) y Plus ($8/mes anual).',
+			},
+			{
+				question:
+					'¿En qué se diferencian los Orbs de Noura de plugins de IA de Joplin como Jarvis?',
+				answer:
+					'Los plugins comunitarios de IA en Joplin ejecutan resúmenes interactivos o consultas RAG en escritorio solo cuando les escribes. Los Orbs de Noura son agentes persistentes integrados con instrucciones en Markdown, memoria Markdown duradera, disparadores por horario y eventos, Grants firmados por dispositivo y comprobaciones de la Regla de Dos que pausan llamadas salientes riesgosas tras leer datos externos.',
+			},
+			{
+				question:
+					'¿Noura tiene aplicaciones para iOS y Android como Joplin?',
+				answer:
+					'Todavía no. Joplin ya cuenta con aplicaciones maduras para iOS y Android. Noura funciona de forma nativa en macOS, Windows y Linux, con las aplicaciones móviles previstas en la hoja de ruta.',
+			},
+		],
+	},
 };

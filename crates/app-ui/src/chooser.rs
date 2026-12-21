@@ -35,13 +35,26 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui, problem: Option<&str>) {
 }
 
 fn contents(state: &mut NouraUi, ui: &mut Ui, problem: Option<&str>) {
+    let lang = state.app.lang();
     let busy = state.app.is_busy();
     let palette = Palette::of(ui.ctx());
     let (title, description, icon) = match problem {
-        Some(problem) => ("Can\u{2019}t open the workspace", problem, icons::WARNING),
+        Some(problem) => (
+            lang.pick(
+                "Can\u{2019}t open the workspace",
+                "Impossible d'ouvrir l'espace de travail",
+                "No se puede abrir el espacio de trabajo",
+            ),
+            problem,
+            icons::WARNING,
+        ),
         None => (
-            "Open a folder",
-            "Noura adds a .noura folder to it. Your files stay as they are.",
+            lang.pick("Open a folder", "Ouvrir un dossier", "Abrir una carpeta"),
+            lang.pick(
+                "Noura adds a .noura folder to it. Your files stay as they are.",
+                "Noura y ajoute un dossier .noura. Vos fichiers restent inchangés.",
+                "Noura añade una carpeta .noura. Tus archivos permanecen intactos.",
+            ),
             icons::FOLDER_OPEN,
         ),
     };
@@ -79,13 +92,17 @@ fn contents(state: &mut NouraUi, ui: &mut Ui, problem: Option<&str>) {
             } else {
                 icons::FOLDER_OPEN
             };
-            let open = Btn::new("Open folder\u{2026}")
-                .icon(icon)
-                .variant(Variant::Default)
-                .enabled(!busy);
-            let retry = problem
-                .is_some()
-                .then(|| Btn::new("Try again").enabled(!busy));
+            let open = Btn::new(lang.pick(
+                "Open folder\u{2026}",
+                "Ouvrir un dossier\u{2026}",
+                "Abrir carpeta\u{2026}",
+            ))
+            .icon(icon)
+            .variant(Variant::Default)
+            .enabled(!busy);
+            let retry = problem.is_some().then(|| {
+                Btn::new(lang.pick("Try again", "Réessayer", "Reintentar")).enabled(!busy)
+            });
             let buttons = open.measure(ui)
                 + retry.as_ref().map_or(0.0, |button| {
                     ui.spacing().item_spacing.x + button.measure(ui)
@@ -111,7 +128,7 @@ fn contents(state: &mut NouraUi, ui: &mut Ui, problem: Option<&str>) {
         ui.horizontal(|ui| {
             ui.add_space(SPACE_8);
             ui.label(
-                RichText::new("Recent")
+                RichText::new(lang.pick("Recent", "Récents", "Recientes"))
                     .size(SUPPORTING_SIZE)
                     .color(palette.muted_foreground),
             );

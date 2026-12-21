@@ -100,50 +100,57 @@ pub enum WaitingKind {
 }
 
 impl WaitingItem {
-    /// The item's first line: the action, the question, "{Orb} is
-    /// paused" or the run's title.
+    /// The item's first line (English default).
     pub fn line(&self) -> String {
+        self.line_in(crate::i18n::Lang::En)
+    }
+
+    /// The item's first line, localized for `lang`.
+    pub fn line_in(&self, lang: crate::i18n::Lang) -> String {
         match &self.kind {
             WaitingKind::Approval { action, .. } => action.clone(),
             WaitingKind::Question { text, .. } => text.clone(),
-            WaitingKind::Review { .. } => format!("{} is paused", self.orb.name),
+            WaitingKind::Review { .. } => match lang {
+                crate::i18n::Lang::En => format!("{} is paused", self.orb.name),
+                crate::i18n::Lang::Fr => format!("{} est en pause", self.orb.name),
+                crate::i18n::Lang::Es => format!("{} está en pausa", self.orb.name),
+            },
             WaitingKind::Limit { .. } => self
                 .run
                 .as_ref()
                 .map_or_else(|| self.orb.name.clone(), |run| run.title.clone()),
-            WaitingKind::BrowserWait { host, pays } => {
-                if *pays {
-                    format!("Pay on {host}")
-                } else {
-                    format!("Sign in to {host}")
-                }
-            }
-            WaitingKind::Proposal { proposal } => format!("Change {}", proposal.path),
-            WaitingKind::PluginProposal { proposal } => {
-                format!("Install plugin {}", proposal.name)
-            }
+            WaitingKind::BrowserWait { host, pays } => match (pays, lang) {
+                (true, crate::i18n::Lang::En) => format!("Pay on {host}"),
+                (true, crate::i18n::Lang::Fr) => format!("Payer sur {host}"),
+                (true, crate::i18n::Lang::Es) => format!("Pagar en {host}"),
+                (false, crate::i18n::Lang::En) => format!("Sign in to {host}"),
+                (false, crate::i18n::Lang::Fr) => format!("Se connecter à {host}"),
+                (false, crate::i18n::Lang::Es) => format!("Iniciar sesión en {host}"),
+            },
+            WaitingKind::Proposal { proposal } => match lang {
+                crate::i18n::Lang::En => format!("Change {}", proposal.path),
+                crate::i18n::Lang::Fr => format!("Modifier {}", proposal.path),
+                crate::i18n::Lang::Es => format!("Cambiar {}", proposal.path),
+            },
+            WaitingKind::PluginProposal { proposal } => match lang {
+                crate::i18n::Lang::En => format!("Install plugin {}", proposal.name),
+                crate::i18n::Lang::Fr => format!("Installer l'extension {}", proposal.name),
+                crate::i18n::Lang::Es => format!("Instalar el complemento {}", proposal.name),
+            },
         }
     }
 
-    /// The item's second line at `now`: the Orb, the run and how long ago
-    /// it asked, such as `Client mail · Weekly update · 4 min`, or the
-    /// reason it's paused, or what ran out.
+    /// The item's second line at `now` (English default).
     pub fn detail(&self, now: Timestamp) -> String {
+        self.detail_in(now, crate::i18n::Lang::En)
+    }
+
+    /// The item's second line at `now`, localized for `lang`.
+    pub fn detail_in(&self, now: Timestamp, lang: crate::i18n::Lang) -> String {
         match &self.kind {
-            WaitingKind::Approval { .. } | WaitingKind::Question { .. } => {
-                let mut parts = vec![self.orb.name.clone()];
-                if let Some(run) = &self.run
-                    && !run.title.trim().is_empty()
-                    && run.title != self.orb.name
-                {
-                    parts.push(run.title.clone());
-                }
-                parts.push(crate::inbox::ago(self.since, now));
-                parts.join(" \u{b7} ")
-            }
-            WaitingKind::Review { reason } => reason.clone(),
-            WaitingKind::Limit { line, .. } => line.clone(),
-            WaitingKind::BrowserWait { .. }
+            WaitingKind::Approval { .. }
+            | WaitingKind::Question { .. }
+            | WaitingKind::BrowserWait { .. }
             | WaitingKind::Proposal { .. }
             | WaitingKind::PluginProposal { .. } => {
                 let mut parts = vec![self.orb.name.clone()];
@@ -153,9 +160,11 @@ impl WaitingItem {
                 {
                     parts.push(run.title.clone());
                 }
-                parts.push(crate::inbox::ago(self.since, now));
+                parts.push(crate::inbox::ago_in(self.since, now, lang));
                 parts.join(" \u{b7} ")
             }
+            WaitingKind::Review { reason } => reason.clone(),
+            WaitingKind::Limit { line, .. } => line.clone(),
         }
     }
 

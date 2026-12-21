@@ -80,6 +80,11 @@ impl Context<'_> {
                 self.account_page(),
                 self.merchant.email
             ),
+            Lang::Es => format!(
+                "Para cancelar, inicie sesión en {} y elija Cancelar plan, o escriba a {}.",
+                self.account_page(),
+                self.merchant.email
+            ),
         }
     }
 
@@ -96,6 +101,11 @@ impl Context<'_> {
                 self.merchant.terms(lang),
                 self.merchant.contact()
             ),
+            Lang::Es => format!(
+                "Términos: {}\nVendedor: {}\n",
+                self.merchant.terms(lang),
+                self.merchant.contact()
+            ),
         }
     }
 }
@@ -107,7 +117,7 @@ pub fn money(amount: u64, currency: &str, lang: Lang) -> String {
     let (units, cents) = (amount / 100, amount % 100);
     match lang {
         Lang::En => format!("{code} {units}.{cents:02}"),
-        Lang::Fr => format!("{units},{cents:02} {code}"),
+        Lang::Fr | Lang::Es => format!("{units},{cents:02} {code}"),
     }
 }
 
@@ -138,6 +148,24 @@ pub fn date(time: u64, lang: Lang) -> String {
             let first = if day.day() == 1 { "er" } else { "" };
             format!("{}{first} {month} {}", day.day(), day.year())
         }
+        Lang::Es => {
+            const MONTHS: [&str; 12] = [
+                "enero",
+                "febrero",
+                "marzo",
+                "abril",
+                "mayo",
+                "junio",
+                "julio",
+                "agosto",
+                "septiembre",
+                "octubre",
+                "noviembre",
+                "diciembre",
+            ];
+            let month = MONTHS[usize::try_from(day.month() - 1).unwrap_or(0)];
+            format!("{} de {month} de {}", day.day(), day.year())
+        }
     }
 }
 
@@ -146,8 +174,10 @@ fn period(interval: Option<&str>, lang: Lang) -> &'static str {
     match (interval == Some("year"), lang) {
         (true, Lang::En) => "year",
         (true, Lang::Fr) => "année",
+        (true, Lang::Es) => "año",
         (false, Lang::En) => "month",
         (false, Lang::Fr) => "mois",
+        (false, Lang::Es) => "mes",
     }
 }
 
@@ -267,11 +297,58 @@ pub fn contract(
                     ));
                 }
             }
+            Lang::Es => {
+                subject = "Su contrato de Noura Sync".to_owned();
+                text.push_str("Este correo es su contrato de Noura Sync. Consérvelo o imprímalo.\n\n");
+                text.push_str(&format!("Cliente: {name}\n"));
+                if !address.is_empty() {
+                    text.push_str(&format!("Dirección de facturación: {address}\n"));
+                }
+                text.push_str(&format!("Fecha: {}\n", when(order.paid_at)));
+                text.push_str(&format!("Plan: {plan}\n"));
+                text.push_str(&format!("Precio: {} al {every}, sin impuestos\n", money(price)));
+                text.push_str(&format!("Impuestos: {}\n", money(order.tax)));
+                text.push_str(&format!("Total cobrado: {}\n", money(order.total)));
+                text.push_str(&format!(
+                    "Facturación: cada {every}, por adelantado. Próxima renovación: {renews}.\n"
+                ));
+                if quebec {
+                    let monthly = if yearly { price.div_ceil(12) } else { price };
+                    text.push_str(&format!("Tarifa mensual: {}\n", money(monthly)));
+                    text.push_str(&format!("Fin del período actual: {renews}\n"));
+                }
+                text.push('\n');
+                text.push_str(&format!(
+                    "Renovación automática: el plan se renueva cada {every} al precio vigente hasta que lo cancele, y autoriza el cobro de cada renovación."
+                ));
+                if yearly {
+                    text.push_str(" Le escribimos dos veces antes de cada renovación anual.");
+                }
+                if quebec && yearly {
+                    text.push_str(" Después de su primer año, el plan continúa sin fecha fija de término, facturado un año por adelantado.");
+                }
+                text.push_str("\n\n");
+                text.push_str(&context.how_to_cancel(lang));
+                if quebec {
+                    text.push_str(" La cancelación surte efecto el día que la envía, o en una fecha posterior que elija, y le reembolsamos la parte no utilizada del período sin cargos.");
+                } else {
+                    text.push_str(" El plan sigue activo hasta el final del período pagado y después su cuenta pasa al plan Gratuito.");
+                }
+                text.push_str("\n\n");
+                text.push_str("Reembolsos: puede obtener el reembolso completo de cualquier cobro, impuestos incluidos, si lo solicita dentro de los 14 días posteriores. Elija Reembolsar último pago en la página de su cuenta o escríbanos. Un reembolso termina el período pagado y su cuenta pasa al plan Gratuito.\n\n");
+                if let Some(consent) = consent {
+                    text.push_str(&format!(
+                        "Su consentimiento: el {}, aceptó la renovación automática y pidió que la suscripción comenzara de inmediato, durante el período de desistimiento de 14 días. Si es consumidor en la Unión Europea o en el Reino Unido, aún puede desistir dentro de los 14 días posteriores a la compra con Desistir del contrato aquí en la página de su cuenta, y le reembolsamos todo lo que pagó.\n\n",
+                        when(consent.accepted_at)
+                    ));
+                }
+            }
         }
         text.push_str(&context.footer(lang));
         text.push_str(lang.pick(
             "Polar processes the payment as merchant of record and sends your receipt.\n",
             "Polar traite le paiement à titre de marchand officiel et vous envoie le reçu.\n",
+            "Polar procesa el pago como vendedor oficial y le envía su recibo.\n",
         ));
         (subject, text)
     })
@@ -299,10 +376,16 @@ pub fn canceled_at_period_end(
                 context.account_page(),
                 context.footer(lang)
             ),
+            Lang::Es => format!(
+                "Canceló su plan {plan}. Sigue activo hasta el {ends}. Después, su cuenta pasa al plan Gratuito y no se le volverá a cobrar.\n\nPara conservar el plan, elija Gestionar facturación en {} antes de esa fecha.\n\n{}",
+                context.account_page(),
+                context.footer(lang)
+            ),
         };
         let subject = match lang {
             Lang::En => format!("Your Noura plan ends on {ends}"),
             Lang::Fr => format!("Votre forfait Noura prend fin le {ends}"),
+            Lang::Es => format!("Su plan de Noura finaliza el {ends}"),
         };
         (subject, text)
     })
@@ -360,6 +443,10 @@ pub fn ended_today(
                 "Votre forfait Noura est résilié".to_owned(),
                 format!("Vous avez résilié votre forfait {plan} le {on}, et il a pris fin ce jour-là."),
             ),
+            (EndReason::Canceled, Lang::Es) => (
+                "Su plan de Noura está cancelado".to_owned(),
+                format!("Canceló su plan {plan} el {on}, y finalizó ese día."),
+            ),
             (EndReason::Refunded, Lang::En) => (
                 "Your Noura refund".to_owned(),
                 format!("You asked for a refund of your last payment for the {plan} plan on {on}. The period it paid for has ended."),
@@ -367,6 +454,10 @@ pub fn ended_today(
             (EndReason::Refunded, Lang::Fr) => (
                 "Votre remboursement Noura".to_owned(),
                 format!("Vous avez demandé le remboursement de votre dernier paiement pour le forfait {plan} le {on}. La période qu\u{2019}il couvrait a pris fin."),
+            ),
+            (EndReason::Refunded, Lang::Es) => (
+                "Su reembolso de Noura".to_owned(),
+                format!("Solicitó el reembolso de su último pago del plan {plan} el {on}. El período cubierto ha finalizado."),
             ),
             (EndReason::Withdrawn, Lang::En) => (
                 "We received your withdrawal".to_owned(),
@@ -376,20 +467,29 @@ pub fn ended_today(
                 "Nous avons reçu votre rétractation".to_owned(),
                 format!("Nous avons reçu votre rétractation du contrat Noura Sync, forfait {plan}, le {on}."),
             ),
+            (EndReason::Withdrawn, Lang::Es) => (
+                "Recibimos su desistimiento".to_owned(),
+                format!("Recibimos su desistimiento del contrato de Noura Sync, plan {plan}, el {on}."),
+            ),
         };
         let refund_line = match (refund, lang) {
             (0, Lang::En) => "Nothing of the period was left to refund.".to_owned(),
             (0, Lang::Fr) => "Il ne restait rien de la période à rembourser.".to_owned(),
+            (0, Lang::Es) => "No quedaba nada del período por reembolsar.".to_owned(),
             (_, Lang::En) => format!(
                 "We're refunding {amount} plus the tax you paid on it, within 14 days, to the payment method you used. Your bank may take a few more days to show it."
             ),
             (_, Lang::Fr) => format!(
                 "Nous vous remboursons {amount}, plus les taxes payées sur ce montant, dans les 14 jours, sur le moyen de paiement utilisé. Votre institution financière peut prendre quelques jours de plus pour l\u{2019}afficher."
             ),
+            (_, Lang::Es) => format!(
+                "Le reembolsamos {amount}, más los impuestos pagados sobre ese monto, dentro de 14 días al método de pago que usó. Su banco puede tardar unos días más en mostrarlo."
+            ),
         };
         let free = lang.pick(
             "Your account is now on the Free plan.",
             "Votre compte est maintenant au forfait Gratuit.",
+            "Su cuenta ahora está en el plan Gratuito.",
         );
         let text = format!(
             "{opening} {free}\n\n{refund_line}\n\n{}",
@@ -424,6 +524,10 @@ pub fn renewal_reminder(
                 format!("Votre forfait Noura se renouvelle le {on}"),
                 format!("Votre forfait {plan} se renouvelle le {on}, au prix de {price} plus taxes."),
             ),
+            (true, Lang::Es) => (
+                format!("Su plan de Noura se renueva el {on}"),
+                format!("Su plan {plan} se renueva el {on} por {price} más impuestos."),
+            ),
             (false, Lang::En) => (
                 "Your Noura plan renews every month".to_owned(),
                 format!("Your {plan} plan renews every month, for {price} plus tax. The next renewal is on {on}."),
@@ -431,6 +535,10 @@ pub fn renewal_reminder(
             (false, Lang::Fr) => (
                 "Votre forfait Noura se renouvelle chaque mois".to_owned(),
                 format!("Votre forfait {plan} se renouvelle chaque mois, au prix de {price} plus taxes. Le prochain renouvellement a lieu le {on}."),
+            ),
+            (false, Lang::Es) => (
+                "Su plan de Noura se renueva cada mes".to_owned(),
+                format!("Su plan {plan} se renueva cada mes por {price} más impuestos. La próxima renovación es el {on}."),
             ),
         };
         let text = format!(
@@ -455,7 +563,8 @@ pub fn price_notice(
         let plan = plan_name(&change.plan, lang);
         let on = super::terms::date(change.effective_day.saturating_mul(sync_store::plans::DAY), lang);
         let (old, new) = match lang {
-            Lang::En => (&change.old_en, &change.new_en),
+            // PriceChangeRow currently stores English and French clauses only.
+            Lang::En | Lang::Es => (&change.old_en, &change.new_en),
             Lang::Fr => (&change.old_fr, &change.new_fr),
         };
         let (subject, text) = match lang {
@@ -483,6 +592,18 @@ pub fn price_notice(
                     context.footer(lang)
                 ),
             ),
+            Lang::Es => (
+                if reminder {
+                    format!("Recordatorio: el precio de su plan de Noura cambia el {on}")
+                } else {
+                    format!("El precio de su plan de Noura cambia el {on}")
+                },
+                format!(
+                    "El {on} cambia esta cláusula de su plan {plan}.\n\nAhora: {old}\nDesde el {on}: {new}\n\nEl nuevo precio se aplica a partir de su primera renovación después del {on}. Puede rechazar el cambio cancelando su plan, sin costo, hasta 30 días después del {on}: inicie sesión en {} y elija Cancelar plan, y le reembolsamos la parte del período que pagó y no usó.\n\n{}",
+                    context.account_page(),
+                    context.footer(lang)
+                ),
+            ),
         };
         (subject, text)
     })
@@ -496,9 +617,12 @@ mod tests {
     fn amounts_and_dates_read_in_each_language() {
         assert_eq!(money(9_600, "usd", Lang::En), "USD 96.00");
         assert_eq!(money(805, "eur", Lang::Fr), "8,05 EUR");
+        assert_eq!(money(805, "eur", Lang::Es), "8,05 EUR");
         assert_eq!(date(1_795_766_400, Lang::En), "November 27, 2026");
         assert_eq!(date(1_795_766_400, Lang::Fr), "27 novembre 2026");
         assert_eq!(date(1_798_761_600, Lang::Fr), "1er janvier 2027");
+        assert_eq!(date(1_795_766_400, Lang::Es), "27 de noviembre de 2026");
+        assert_eq!(date(1_798_761_600, Lang::Es), "1 de enero de 2027");
     }
 
     #[test]
@@ -506,8 +630,8 @@ mod tests {
         let langs = MailLang::for_account(Some("en"), true);
         let mail = langs.compose("a@example.com", |lang| {
             (
-                lang.pick("Hello", "Bonjour").to_owned(),
-                lang.pick("English\n", "Français\n").to_owned(),
+                lang.pick("Hello", "Bonjour", "Hola").to_owned(),
+                lang.pick("English\n", "Français\n", "Español\n").to_owned(),
             )
         });
         assert_eq!(mail.subject, "Bonjour / Hello");
@@ -515,6 +639,8 @@ mod tests {
         assert!(mail.body.ends_with("English\n"));
         let alone = MailLang::for_account(Some("fr"), false);
         assert_eq!((alone.first, alone.both), (Lang::Fr, false));
+        let spanish = MailLang::for_account(Some("es"), false);
+        assert_eq!((spanish.first, spanish.both), (Lang::Es, false));
         assert_eq!(MailLang::for_account(None, false).first, Lang::En);
     }
 }

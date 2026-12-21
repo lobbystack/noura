@@ -321,4 +321,166 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'why-every-feature-is-a-webassembly-plugin',
+		title: 'Por qué cada función de Noura es un plugin WebAssembly',
+		metaTitle: 'Por qué cada función de Noura es un plugin WebAssembly | Noura',
+		description:
+			'Noura mantiene un núcleo compacto en Rust y entrega Tareas, Proyectos, Calendario, Dictado, Transcripción e IA como plugins WebAssembly aislados en una sola interfaz.',
+		category: 'Arquitectura',
+		publishedAt: '2026-12-19',
+		updatedAt: '2026-12-19',
+		publishedLabel: '19 de diciembre de 2026',
+		readingTime: '6 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'La mayoría de las aplicaciones de escritorio acoplan una API de plugins a un costado de un monolito. Las extensiones de terceros reciben puntos de enganche limitados mientras las funciones integradas conservan acceso privado a la base de datos, al sistema de archivos y a la interfaz. Noura sigue el camino contrario: un núcleo compacto en Rust maneja archivos, búsqueda y el editor Markdown, mientras Tareas, Proyectos, Calendario, Dictado, Transcripción e IA se compilan como componentes WebAssembly bajo exactamente la misma frontera de capacidades que el código de terceros.',
+		heroVisual: {
+			src: '/blog/why-every-feature-is-a-webassembly-plugin.webp',
+			alt: 'Tarjeta de Plugins listando Tareas, Calendario, Proyectos, Orbs y Transcripción como módulos WebAssembly aislados',
+			caption:
+				'Tareas se compila como componente WebAssembly desde crates/plugins/tasks y se dibuja con el kit nativo de widgets egui mientras escribe archivos Markdown comunes.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'a-small-core-and-six-plugins',
+				heading: 'Un núcleo compacto en Rust y seis plugins integrados',
+				paragraphs: [
+					'El núcleo en Rust de Noura consta de cinco crates, más un motor nativo de voz para el hardware de audio: workspace-format valida esquemas y serializa Markdown de forma determinista sin dependencias de disco ni base de datos; local-core resuelve rutas seguras, hace escrituras atómicas, mantiene el índice SQLite de texto completo, observa archivos y gestiona credenciales del sistema; app-core coordina el comportamiento del producto y el estado de las vistas; editor-core controla el búfer Markdown y las reglas de revelado; y app-ui dibuja las pantallas y el kit de widgets de los plugins.',
+					'Todo lo que la gente suele tratar como funciones básicas vive fuera de ese núcleo, en crates/plugins/. Hoy la aplicación de escritorio incluye seis plugins integrados: tasks, projects, calendar, dictation, transcription y ai. Cada uno compila hacia el destino de componentes WebAssembly wasm32-wasip2 contra la interfaz WIT noura:plugin@0.1.0 y corre dentro de wasmtime 48.0.12.',
+					'Los autores externos apuntan exactamente al mismo contrato. Quienes escriben en Rust usan plugin-sdk, y quienes usan TypeScript trabajan con los paquetes de sdk/typescript y jco para emitir un componente compatible. No existe una segunda API privilegiada reservada al código oficial.',
+				],
+				diagram: {
+					src: '/blog/diagrams/wasm-plugin-manifest-es.webp',
+					alt: 'Manifiesto mínimo plugin.toml de capacidades para Tasks junto a cómo plugin-host valida llamadas en la frontera, dibuja vistas nativas en egui y guarda objetos Markdown',
+					caption:
+						'Cada plugin integrado o de terceros declara sus capacidades en plugin.toml. plugin-host comprueba esos permisos en cada llamada antes de dibujar widgets nativos o escribir archivos.',
+					width: 1840,
+					height: 880,
+				},
+			},
+			{
+				id: 'same-sandbox-for-everyone',
+				heading: 'Una sola frontera de capacidades para código oficial y de terceros',
+				paragraphs: [
+					'Cada plugin corre con las importaciones WASI bloqueadas. Un componente no recibe acceso directo al sistema de archivos ni sockets de red sin filtro; solo puede invocar las interfaces noura:plugin respaldadas por las capacidades declaradas en plugin.toml y aprobadas en este dispositivo. Escribir archivos pasa por la interfaz objects, que aplica los esquemas registrados, comprueba revisiones y bloquea carpetas restringidas como .noura, .git, node_modules y target.',
+					'Los ajustes siguen la misma separación a través de la interfaz config, sin pedir capacidades extra ni rutas crudas. Los ajustes del plugin ligados al espacio de trabajo se guardan en YAML dentro de .noura/settings/ para sincronizarse junto a tus notas, mientras las preferencias del dispositivo viven en los datos locales de la aplicación y nunca salen de la computadora.',
+					'Las aprobaciones de capacidades nunca viven dentro de los archivos del espacio. Abrir una carpeta compartida que lista un plugin en .noura/workspace.yaml no ejecuta nada de ese plugin en un equipo donde no lo aprobaste. La única diferencia con los plugins integrados está en la instalación: como viajan dentro del mismo binario firmado que el núcleo, Noura los instala al iniciar con sus capacidades declaradas ya aprobadas. Aun así, revocar un permiso en Ajustes > Plugins se mantiene en futuras actualizaciones, y las actualizaciones de terceros que piden nuevas capacidades o nuevas herramientas de IA de solo lectura siempre se pausan para revisión.',
+				],
+				table: {
+					headers: ['Núcleo', 'Plugins integrados', 'Plugins de terceros'],
+					rows: [
+						[
+							'Crates nativas de Rust compiladas dentro del binario de escritorio',
+							'Seis componentes wasm32-wasip2 distribuidos en crates/plugins/',
+							'Componentes wasm32-wasip2 instalados desde una carpeta o release de GitHub',
+						],
+						[
+							'Acceso directo al sistema, GPU, audio, SQLite y almacén de credenciales',
+							'Aislados en Wasmtime; sistema de archivos y sockets WASI bloqueados',
+							'Aislados en Wasmtime; sistema de archivos y sockets WASI bloqueados',
+						],
+						[
+							'Sin aviso de aprobación de plugin; forma el entorno confiable',
+							'Preaprobados al iniciar dentro de la app firmada; las revocaciones persisten',
+							'Aviso explícito de aprobación por dispositivo al instalar y al pedir permisos nuevos',
+						],
+						[
+							'Siempre activo en cualquier espacio abierto',
+							'Se activan por carpeta mediante enabled_plugins en .noura/workspace.yaml',
+							'Se activan por carpeta mediante enabled_plugins en .noura/workspace.yaml',
+						],
+						[
+							'Dibuja píxeles directamente con eframe y wgpu',
+							'Devuelve árboles de interfaz validados que dibuja el kit de widgets app-ui',
+							'Devuelve árboles de interfaz validados que dibuja el kit de widgets app-ui',
+						],
+						[
+							'Define interfaces WIT públicas y comprueba capacidades',
+							'Usa noura:plugin@0.1.0 con plugin-sdk',
+							'Usa noura:plugin@0.1.0 con plugin-sdk o sdk/typescript',
+						],
+					],
+				},
+			},
+			{
+				id: 'six-limits-that-push-code-into-the-kernel',
+				heading: 'Los seis límites que llevan código al núcleo',
+				paragraphs: [
+					'Construir un espacio de trabajo real dentro de un sandbox obliga a trazar una regla clara entre lo que va en crates de Rust del núcleo y lo que va en WebAssembly. En Noura, toda función nueva nace como plugin sobre las interfaces existentes. Si necesita un servicio del host que existe sin interfaz, añadimos una llamada protegida por capacidad en plugin.wit (así se añadió la interfaz events para que Transcripción pudiera disparar Orbs). Si el sandbox en sí no puede ofrecer algo, construimos un motor en el núcleo sin interfaz detrás de una capacidad que los plugins de terceros también pueden usar.',
+					'Solo seis límites concretos llevan código al núcleo:',
+				],
+				bullets: [
+					'Hardware y superficies del sistema operativo: micrófono, audio del sistema, GPU, atajos globales, pegado en otras aplicaciones, barra de menús y notificaciones del sistema.',
+					'Bibliotecas nativas que no compilan a WebAssembly, como transcribe-cpp para la inferencia local de voz a texto.',
+					'Trabajo que necesita más de 1 segundo de CPU de plugin por llamada, o ejecución continua entre llamadas.',
+					'Secretos y límites de seguridad que un plugin nunca debe poder levantarse a sí mismo, como claves API en local-core, comprobaciones de hosts salientes en peticiones web y disparadores de Orbs administrados por app-core.',
+					'Estado que pertenece al dispositivo y no al espacio de trabajo, o que debe seguir respondiendo cuando el plugin está apagado en la carpeta abierta.',
+					'Trabajo atado de forma directa a un fotograma de pantalla o a cada pulsación de tecla, porque cada plugin corre en su propio hilo y la ventana dibuja la última instantánea de vista.',
+				],
+				figure: {
+					src: '/screens/calendar.webp',
+					alt: 'Aplicación de escritorio Noura mostrando el plugin WebAssembly Calendario con vistas mensual y de agenda',
+					caption:
+						'Calendario usa las mismas capacidades views, object-types, inbox-sections y commands disponibles para plugins externos, respaldado por archivos comunes en la carpeta del espacio.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'does-webassembly-cost-rust-its-speed',
+				heading: '¿WebAssembly sacrifica la velocidad de Rust?',
+				paragraphs: [
+					'La voz es un buen ejemplo de esa separación. La captura de audio y la inferencia de modelos viven en crates/speech dentro del núcleo sin dependencia de interfaz, mientras dictation y transcription siguen siendo plugins WebAssembly que deciden qué capturar, dónde escribir notas Markdown y qué mostrar en pantalla. Ningún plugin lanza procesos externos.',
+					'Esa separación también responde a la duda habitual sobre rendimiento. Wasmtime compila cada componente a código máquina nativo con Cranelift en lugar de interpretar bytecode. Mientras tanto, el trabajo pesado permanece en crates nativas de Rust del host: E/S de disco, búsqueda de texto completo en SQLite, renderizado wgpu, lectura de PDF, inferencia de voz y cifrado. Los plugins calculan transiciones de estado compactas y árboles de nodos de interfaz.',
+					'Poner techo a esas llamadas protege la aplicación de código descontrolado. Cada plugin tiene un límite de 256 MiB de memoria, 1 segundo de trabajo propio de CPU (controlado por interrupción de épocas) y 120 segundos de tiempo total por llamada, además de un máximo de 10,000 nodos de interfaz y 64 niveles de anidamiento por árbol de vista. app-core ejecuta cada plugin en su propio hilo, reinicia su almacén tras un fallo y detiene un plugin hasta reiniciar Noura si falla tres veces en un periodo corto. La contrapartida es que las vistas de plugins llegan de forma asíncrona mediante un árbol serializado en vez de compartir memoria de fotogramas con el bucle de interfaz, razón por la cual la edición tecla por tecla en Markdown se queda en Rust nativo dentro de editor-core y editor-egui.',
+				],
+			},
+			{
+				id: 'what-this-gives-users-and-authors',
+				heading: 'Qué ganan los usuarios y autores de plugins con esta separación',
+				paragraphs: [
+					'Cada espacio lista sus plugins activos bajo enabled_plugins en .noura/workspace.yaml. Si apagas Tareas, Proyectos, Calendario, Dictado, Transcripción e IA en una carpeta de escritura, Noura funciona como un editor Markdown sencillo sin cargar esas vistas, herramientas ni procesos en segundo plano.',
+					'Los desarrolladores pueden leer los seis plugins integrados como ejemplos funcionales. Si un equipo quiere otro tablero de proyectos o un tipo de objeto CRM propio, no tiene que bifurcar la aplicación ni pedir hooks privados al host. Compila contra el mismo archivo WIT, usa el mismo kit de widgets nativo y expone herramientas de IA que crates/mcp-server publica de forma automática con el prefijo del plugin, como tasks.list, bajo las mismas aprobaciones del dispositivo. Al desactivar el plugin, sus herramientas MCP desaparecen de inmediato.',
+					'Descarga Noura para macOS, Windows o Linux para revisar los seis plugins integrados en Ajustes > Plugins, o explora crates/plugins/ y sdk/typescript en el repositorio MIT para escribir tu propio componente sobre el mismo host.',
+				],
+			},
+		],
+		takeaways: [
+			'Las seis funciones integradas de Noura (tasks, projects, calendar, dictation, transcription y ai) corren como componentes WebAssembly wasm32-wasip2 en Wasmtime 48.0.12 junto a plugins de terceros.',
+			'El trabajo pesado nativo se queda en crates de Rust del host detrás de comprobaciones de capacidades, de modo que cada plugin corre lógica acotada (256 MiB de memoria, 1 s de CPU y 120 s totales por llamada) sin bloquear el hilo de interfaz.',
+			'Las aprobaciones por dispositivo viven fuera de los archivos del espacio, y desactivar un plugin en .noura/workspace.yaml detiene sus vistas, comandos y herramientas MCP en esa carpeta.',
+		],
+		relatedLinks: [
+			{ label: 'Explorar Plugins', href: '/es/product/plugins/' },
+			{ label: 'Explorar Tareas', href: '/es/product/tasks/' },
+			{ label: 'Guía para desarrolladores', href: '/es/solutions/developers/' },
+		],
+		faqs: [
+			{
+				question:
+					'¿Los plugins integrados tienen accesos ocultos que faltan a los plugins de terceros?',
+				answer:
+					'No. Tanto los plugins integrados como los de terceros compilan al mismo destino wasm32-wasip2, enlazan contra noura:plugin@0.1.0, dibujan con el mismo kit de widgets app-ui y pasan las mismas comprobaciones de capacidades en plugin-host. La única diferencia es que los plugins integrados vienen dentro de la app firmada y arrancan preaprobados.',
+			},
+			{
+				question:
+					'¿Por qué crates/speech está en el núcleo mientras dictation y transcription son plugins?',
+				answer:
+					'El acceso al hardware de audio, la captura del audio del sistema, los atajos globales, el pegado en otras aplicaciones y la biblioteca nativa transcribe-cpp están fuera de lo que WebAssembly puede ofrecer de forma segura. Colocar el motor en crates/speech expone una capacidad reutilizable para cualquier plugin aprobado mientras la lógica del producto se queda en WebAssembly.',
+			},
+			{
+				question:
+					'¿Un plugin de terceros puede ejecutarse automáticamente cuando abro un espacio compartido?',
+				answer:
+					'No. Aunque .noura/workspace.yaml indica qué IDs de plugins habilita un espacio, las aprobaciones de capacidades viven estrictamente en los datos locales de tu dispositivo. Un plugin listado en una carpeta sincronizada o compartida no ejecuta nada hasta que lo instalas y apruebas en ese equipo.',
+			},
+			{
+				question: '¿Qué lenguajes puedo usar para escribir un plugin de Noura?',
+				answer:
+					'Puedes escribir plugins en Rust con plugin-sdk (compilando directamente a wasm32-wasip2) o en TypeScript con sdk/typescript y jco. Cualquier lenguaje capaz de apuntar al WebAssembly Component Model y a la interfaz WIT noura:plugin@0.1.0 funciona sobre el mismo host.',
+			},
+		],
+	},
 };

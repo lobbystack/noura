@@ -1784,9 +1784,876 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 	},
 };
 
+const es: Record<SolutionSlug, SolutionDetailData> = {
+	students: {
+		slug: 'students',
+		name: 'Estudiantes',
+		shortSummary:
+			'Apuntes sin conexión, PDF, fechas de entrega y sincronización para 4.',
+		title: 'Espacio sin conexión para estudiantes y trabajos en grupo · Noura',
+		description:
+			'Organiza apuntes, PDF del temario, fechas de exámenes y trabajos en grupo de hasta 4 personas en carpetas Markdown sin conexión por $0 con sincronización cifrada gratis.',
+		category: 'Perfiles',
+		heading: ['Cada curso en una carpeta.', 'Gratis hasta graduarte y después.'],
+		intro:
+			'El Wi-Fi del campus falla y el presupuesto estudiantil suele ser ajustado. Noura corre sin conexión en macOS, Windows y Linux por $0, mantiene los PDF del temario junto a tus apuntes Markdown y te deja archivos que siguen siendo tuyos años después.',
+		setupNote: 'Espacio típico de estudiante',
+		plugins: ['Tareas', 'Calendario', 'Transcripción', 'IA (opcional)'],
+		syncSummary:
+			'App gratis + Sincronización gratis (1 espacio, 100 MB, hasta 4 miembros)',
+		visual: {
+			kind: 'screen',
+			file: 'files',
+			alt: 'Noura mostrando apuntes de clase junto a carpetas organizadas del semestre',
+		},
+		workflowsHeading: ['Pensado para clases,', 'laboratorios y trabajos en grupo.'],
+		workflowsIntro:
+			'Activa Tareas, Calendario y Transcripción dentro del espacio del semestre mientras mantienes limpias tus demás carpetas.',
+		workflows: [
+			{
+				title: 'Apuntes junto a los PDF del curso',
+				body: 'Abre diapositivas y lecturas en pestañas junto a tus apuntes Markdown y busca en todas tus materias en milisegundos.',
+			},
+			{
+				title: 'Un calendario para exámenes y laboratorios',
+				body: 'Anota las entregas del temario como tareas y ve cada fecha límite junto a tus bloques de clase en el calendario mensual o semanal.',
+			},
+			{
+				title: 'Proyectos en grupo de hasta 4 compañeros',
+				body: 'Comparte una carpeta de proyecto con el plan Gratis (100 MB, 4 miembros) para repartir tareas y redactar informes en conjunto.',
+			},
+			{
+				title: 'Transcripción de clases en tu equipo',
+				body: 'Usa modelos locales de voz a texto en tu portátil para transcribir sesiones de estudio sin subir audio a una nube externa.',
+			},
+		],
+		stepsHeading: ['Prepara tu semestre', 'en tres minutos.'],
+		steps: [
+			{
+				title: 'Crea una carpeta para el semestre',
+				body: 'Añade una subcarpeta por materia para apuntes en Markdown, diapositivas y PDF de lecturas.',
+			},
+			{
+				title: 'Activa Tareas y Calendario',
+				body: 'Enciende ambos plugins en Settings > Plugins para ver exámenes en listas y en la cuadrícula del calendario.',
+			},
+			{
+				title: 'Comparte trabajos grupales gratis',
+				body: 'Invita hasta a 3 compañeros en el plan Gratis cuando arranque un proyecto en equipo, o trabaja cada curso sin conexión.',
+			},
+		],
+		guarantees: [
+			{
+				value: '$0',
+				title: 'App de escritorio y sincronización para 4',
+				body: 'La aplicación de escritorio es gratis siempre. La sincronización Gratis cubre 1 espacio, 100 MB, dispositivos ilimitados y hasta 4 miembros.',
+			},
+			{
+				value: '100%',
+				title: 'Markdown plano que conservas',
+				body: 'Al graduarte, cada apunte y PDF sigue siendo legible en Finder, Explorador, Git o cualquier editor de texto.',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Necesito un correo universitario para usar Noura gratis?',
+				answer:
+					'No. La aplicación de escritorio y el plan Gratis cuestan $0 para todo el mundo sin verificación académica.',
+			},
+			{
+				question: '¿Noura funciona en aulas o viajes sin Wi-Fi?',
+				answer:
+					'Sí. Todas las notas, tareas, calendarios, búsqueda y modelos locales de voz funcionan sin conexión en tu portátil.',
+			},
+			{
+				question: '¿Qué pasa si nuestro trabajo grupal necesita más de 100 MB?',
+				answer:
+					'La sincronización Estándar ($4 USD/mes anual) amplía un espacio a 1 GB y hasta 20 miembros.',
+			},
+		],
+		related: ['course-notes', 'voice-workflows', 'solo'],
+	},
+	'small-business': {
+		slug: 'small-business',
+		name: 'Pequeñas empresas',
+		shortSummary:
+			'Espacios compartidos, tableros y sincronización cifrada hasta para 20.',
+		title: 'Noura para pequeñas empresas · Noura',
+		description:
+			'Reúne minutas, tableros de proyecto, calendarios y sincronización cifrada de extremo a extremo para equipos de hasta 20 personas desde $4 USD al mes anual.',
+		category: 'Perfiles',
+		heading: ['Notas, tableros y sincronización', 'para equipos pequeños.'],
+		intro:
+			'Las empresas pequeñas pierden horas saltando entre wikis, gestores de tareas y resúmenes de llamadas dispersos. Reúne documentos de clientes, tableros de proyecto y agendas en un espacio cifrado hasta para 20 personas.',
+		setupNote: 'Espacio típico de equipo',
+		plugins: ['Proyectos', 'Tareas', 'Calendario', 'IA y Orbs', 'Transcripción'],
+		syncSummary:
+			'Estándar ($4 USD/mes anual, 1 GB, 20 miembros) o Plus ($8 USD/mes anual, 10 espacios, hasta 100 GB)',
+		visual: {
+			kind: 'screen',
+			file: 'tasks',
+			alt: 'Tareas de un proyecto de equipo agrupadas por fecha límite en Noura',
+		},
+		workflowsHeading: [
+			'Cambia las herramientas dispersas',
+			'por una carpeta compartida.',
+		],
+		workflowsIntro:
+			'Convierte transcripciones de reuniones en tareas asignadas y mantén cada entregable visible para las personas invitadas.',
+		workflows: [
+			{
+				title: 'Minutas conectadas a tableros',
+				body: 'Toma notas durante llamadas con clientes, convierte preguntas abiertas en tareas y sigue el avance en tableros dentro del mismo espacio.',
+			},
+			{
+				title: 'Colaboración cifrada de extremo a extremo',
+				body: 'Los archivos se cifran en el equipo de cada persona antes de subirlos. Los servidores guardan datos cifrados y no pueden leer archivos de clientes.',
+			},
+			{
+				title: 'Orbs de seguimiento diario',
+				body: 'Ejecuta un Orb cada mañana laboral para listar tareas vencidas o resumir llamadas usando el proveedor de IA aprobado por tu empresa.',
+			},
+			{
+				title: 'Planes alojados o autoalojamiento MIT',
+				body: 'Empieza en Estándar ($4 USD/mes anual) o Plus ($8 USD/mes anual con 10 espacios y hasta 100 GB), o corre sync-server en infraestructura propia.',
+			},
+		],
+		stepsHeading: ['Monta un espacio de equipo', 'sin llamadas de configuración.'],
+		steps: [
+			{
+				title: 'Crea espacios de empresa o clientes',
+				body: 'Usa un centro compartido en Estándar o separa hasta 10 espacios de clientes en Plus.',
+			},
+			{
+				title: 'Activa Proyectos, Tareas y Calendario',
+				body: 'Dale al equipo un solo lugar para documentos, fechas límite y agendas semanales.',
+			},
+			{
+				title: 'Invita hasta a 20 miembros',
+				body: 'Suma al equipo con sincronización cifrada de extremo a extremo o aloja el servidor MIT internamente.',
+			},
+		],
+		guarantees: [
+			{
+				value: '$4',
+				title: 'USD por persona al mes (facturación anual)',
+				body: 'Estándar da 1 GB y 20 miembros por $4 USD/mes anual ($5 mensual). Plus da 10 espacios y 10 GB por $8 USD/mes anual.',
+			},
+			{
+				value: '20',
+				title: 'Miembros por espacio',
+				body: 'Invita a colegas y clientes con cifrado de conocimiento cero en macOS, Windows y Linux.',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Podemos separar espacios por cliente o departamento?',
+				answer:
+					'Sí. Plus incluye 10 espacios sincronizados (con opción de 100 GB por $16 USD/mes anual), y los espacios locales son ilimitados.',
+			},
+			{
+				question: '¿Podemos alojar la sincronización en nuestros propios servidores?',
+				answer:
+					'Sí. El servidor de sincronización bajo licencia MIT corre sobre SQLite o PostgreSQL en tu propia infraestructura.',
+			},
+			{
+				question: '¿Cómo funciona la cancelación para planes de equipo?',
+				answer:
+					'Cancela en cualquier momento desde tu cuenta en sync.noura.app. Los reembolsos completos aplican dentro de los 14 días de un cobro, y en Quebec puedes terminar hoy con reembolso prorrateado.',
+			},
+		],
+		related: ['team-projects', 'privacy', 'students'],
+	},
+	solo: {
+		slug: 'solo',
+		name: 'Independientes e investigación',
+		shortSummary: 'Archivo Markdown duradero con voz local y búsqueda rápida.',
+		title: 'Noura para trabajo independiente e investigación · Noura',
+		description:
+			'Construye un archivo personal de investigación con PDF, notas Markdown, dictado local y búsqueda de texto completo reconstruible sin ataduras.',
+		category: 'Perfiles',
+		heading: ['Una biblioteca de investigación', 'legible dentro de diez años.'],
+		intro:
+			'Guarda artículos, borradores largos y agendas diarias en una carpeta que puedes respaldar con Time Machine, rsync o Git. Dicta ideas sin conexión y consulta tus notas con modelos locales o en la nube.',
+		setupNote: 'Espacio típico individual',
+		plugins: ['Dictado', 'Calendario', 'IA'],
+		syncSummary:
+			'Sin conexión (sin cuenta) o sincronización Gratis / Estándar entre tus equipos',
+		visual: { kind: 'part', name: 'calendar-day' },
+		workflowsHeading: ['Enfócate en escribir', 'y leer a fondo.'],
+		workflowsIntro:
+			'Deja apagados los tableros de equipo cuando trabajas por tu cuenta para mantener una interfaz despejada.',
+		workflows: [
+			{
+				title: 'PDF junto a notas de síntesis',
+				body: 'Abre PDF de referencia e imágenes en pestañas al lado de tus borradores Markdown en la misma carpeta.',
+			},
+			{
+				title: 'Dictado local sin manos',
+				body: 'Descarga modelos de voz en tu equipo para dictar notas en Noura o pegar el texto en otras aplicaciones.',
+			},
+			{
+				title: 'Búsqueda instantánea desde la paleta',
+				body: 'Busca entre cientos de artículos y notas en milisegundos con un índice local SQLite que puedes reconstruir cuando quieras.',
+			},
+			{
+				title: 'El proveedor de IA que prefieras',
+				body: 'Mantén la inferencia 100% local con Ollama o pega tu propia clave para más de 300 proveedores.',
+			},
+		],
+		stepsHeading: ['Empieza con tu', 'carpeta de notas actual.'],
+		steps: [
+			{
+				title: 'Abre tu carpeta de archivo',
+				body: 'Noura indexa archivos Markdown y PDF sin moverlos a una bóveda propietaria.',
+			},
+			{
+				title: 'Deja activos solo los plugins que usas',
+				body: 'Activa Dictado, Calendario o IA mientras mantienes ocultos Tareas y Proyectos.',
+			},
+			{
+				title: 'Respalda como siempre',
+				body: 'Sigue usando Time Machine, rsync, Git o la sincronización cifrada opcional Gratis o Estándar entre dispositivos.',
+			},
+		],
+		guarantees: [
+			{
+				value: '0',
+				title: 'Cuentas obligatorias en local',
+				body: 'Instala Noura y trabaja sin conexión de forma indefinida sin iniciar sesión.',
+			},
+			{
+				value: '100%',
+				title: 'Markdown y YAML portables',
+				body: 'Cada nota sigue siendo Markdown estándar que puedes abrir en cualquier editor.',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Puedo abrir una carpeta existente de archivos Markdown?',
+				answer:
+					'Sí. Abre tu carpeta actual directamente como un espacio de Noura sin convertir tus archivos.',
+			},
+			{
+				question: '¿Noura modifica notas que solo abro para leer?',
+				answer:
+					'No. Abrir y consultar una nota la deja idéntica byte a byte en el disco.',
+			},
+			{
+				question: '¿Puedo usar IA local sin enviar tráfico a la nube?',
+				answer:
+					'Sí. Conecta Ollama en los ajustes de IA y usa modelos locales descargados para el dictado.',
+			},
+		],
+		related: ['local-ai', 'voice-workflows', 'privacy'],
+	},
+	developers: {
+		slug: 'developers',
+		name: 'Desarrolladores y creadores con IA',
+		shortSummary: 'Archivos listos para Git, MCP integrado y plugins Wasmtime.',
+		title: 'Noura para desarrolladores y creadores con IA · Noura',
+		description:
+			'Trabaja con Markdown compatible con Git, servidor MCP sobre el núcleo compartido, plugins Wasmtime en TypeScript o Rust y servidor de sincronización MIT.',
+		category: 'Perfiles',
+		heading: ['Archivos listos para Git.', 'MCP y Wasm integrados.'],
+		intro:
+			'Edita especificaciones y tareas en Vim, VS Code o scripts mientras Noura vigila los cambios en disco. Expone notas y tareas a agentes de código por MCP o amplía Noura con plugins aislados en TypeScript y Rust.',
+		setupNote: 'Espacio típico de desarrollo',
+		plugins: ['IA', 'Tareas', 'Proyectos', 'Plugins Wasm propios'],
+		syncSummary:
+			'Git, sincronización Plus o servidor MIT autoalojado (SQLite / PostgreSQL)',
+		visual: { kind: 'part', name: 'mcp' },
+		workflowsHeading: ['Basado en protocolos abiertos', 'y servicios en Rust.'],
+		workflowsIntro:
+			'Sin capas cerradas en la nube: la aplicación de escritorio, los plugins y el servidor MCP llaman a los mismos servicios de local-core.',
+		workflows: [
+			{
+				title: 'Editores externos y Git',
+				body: 'Especificaciones y tareas usan Markdown plano y metadatos YAML. Edita desde cualquier terminal o IDE y revisa conflictos con seguridad.',
+			},
+			{
+				title: 'Servidor MCP integrado',
+				body: 'Conecta Claude Desktop, Cursor o agentes propios directo a tu carpeta local sin lógica duplicada.',
+			},
+			{
+				title: 'SDK de plugins Wasmtime',
+				body: 'Crea vistas y herramientas aisladas en TypeScript (paquetes @noura con jco) o Rust (plugin-sdk) con permisos aprobados por el usuario.',
+			},
+			{
+				title: 'Servidor de sincronización MIT autoalojable',
+				body: 'Ejecuta sync-server sobre SQLite o PostgreSQL y revisa todo el protocolo en el repositorio.',
+			},
+		],
+		stepsHeading: ['Extiende y automatiza', 'en minutos.'],
+		steps: [
+			{
+				title: 'Apunta Noura a un repositorio o proyecto',
+				body: 'Guarda notas de arquitectura y listas de tareas junto al código fuente si quieres.',
+			},
+			{
+				title: 'Copia la configuración MCP',
+				body: 'Expone notas y tareas a agentes de código de confianza que corren en tu equipo.',
+			},
+			{
+				title: 'Publica un plugin en TypeScript o Rust',
+				body: 'Prueba contra kit-host o cargo test y carga tu componente .wasm desde una carpeta local.',
+			},
+		],
+		guarantees: [
+			{
+				value: 'MIT',
+				title: 'App, SDK y servidor de código abierto',
+				body: 'La aplicación de escritorio, workspace-format, plugin-sdk y sync-server usan licencia MIT.',
+			},
+			{
+				value: 'Wasm',
+				title: 'Modelo de permisos aislado',
+				body: 'Los plugins corren dentro de Wasmtime y nunca reciben credenciales del sistema operativo.',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Puedo mantener un espacio de Noura dentro de un repositorio Git?',
+				answer:
+					'Sí. Notas, tareas, proyectos y .noura/workspace.yaml son archivos de texto diseñados para diffs y control de versiones.',
+			},
+			{
+				question: '¿Cómo funcionan las pruebas de plugins en TypeScript?',
+				answer:
+					'El kit de TypeScript prueba directamente contra crates/kit-host por stdio usando el mismo servicio anfitrión.',
+			},
+			{
+				question: '¿Puedo ejecutar Noura desde el código fuente?',
+				answer:
+					'Sí. Instala la versión de Rust fijada, añade wasm32-wasip2, compila los plugins incluidos y ejecuta cargo run -p desktop.',
+			},
+		],
+		related: ['local-ai', 'privacy', 'team-projects'],
+	},
+	linux: {
+		slug: 'linux',
+		name: 'Usuarios de Linux',
+		shortSummary:
+			'Notas Markdown, tareas y calendario libres en Rust bajo licencia MIT.',
+		title: 'Notas, tareas y calendario de código abierto para Linux · Noura',
+		description:
+			'Usa un espacio nativo en Rust en Linux para notas Markdown planas, Tareas y Calendario gratis con sincronización cifrada MIT entre Linux, macOS y Windows.',
+		category: 'Perfiles',
+		heading: ['Pensado en Linux primero.', 'Código abierto MIT y archivos locales.'],
+		intro:
+			'Linux tiene grandes editores de texto, pero faltaba una aplicación de código abierto con carpetas Markdown planas, gestor nativo de tareas y un calendario real sincronizado entre Linux, Mac y Windows. Noura nació en Rust nativo para cubrir ese hueco.',
+		setupNote: 'Configuración típica en Linux',
+		plugins: ['Tareas', 'Proyectos', 'Calendario', 'IA y MCP'],
+		syncSummary:
+			'Sincronización cifrada Gratis (100 MB, dispositivos ilimitados) o servidor MIT autoalojado en SQLite/PostgreSQL',
+		visual: {
+			kind: 'screen',
+			file: 'calendar',
+			alt: 'Interfaz nativa de Calendario y Tareas de Noura sobre archivos Markdown locales',
+		},
+		workflowsHeading: ['A la manera de Linux:', 'binario nativo y archivos planos.'],
+		workflowsIntro:
+			'Sin consumo excesivo de Electron, sin sincronización cerrada y con total libertad para usar Neovim, Helix, VS Code o Git.',
+		workflows: [
+			{
+				title: 'Tareas y Calendario nativos gratis en Linux',
+				body: 'Deja de encadenar scripts y calendarios sueltos. Activa los plugins Wasm integrados de Tareas, Proyectos y Calendario en cualquier carpeta.',
+			},
+			{
+				title: 'Binario rápido en Rust, sin peso de Electron',
+				body: 'Compilado de forma nativa con Rust y egui para cambiar de carpeta, filtrar tareas y buscar notas al instante con menos RAM.',
+			},
+			{
+				title: 'Sincronización entre Linux, Mac y Windows',
+				body: 'Mantén al día tu estación Linux y tu portátil con el plan Gratis cifrado de extremo a extremo, o aloja el servidor MIT.',
+			},
+			{
+				title: 'Carpetas Markdown para cualquier editor',
+				body: 'Edita notas en Neovim, Helix o VS Code y lleva cambios con Git. Borra index.sqlite cuando quieras y Noura reconstruye el estado desde el disco.',
+			},
+		],
+		stepsHeading: ['Empieza en Linux', 'en dos minutos.'],
+		steps: [
+			{
+				title: 'Abre cualquier carpeta Markdown',
+				body: 'Descarga la versión nativa para Linux o compila desde el código MIT y apunta Noura a un directorio local.',
+			},
+			{
+				title: 'Activa Tareas, Calendario y Proyectos',
+				body: 'Enciende los plugins integrados que necesites por carpeta sin tocar tus directorios simples de notas.',
+			},
+			{
+				title: 'Elige Gratis cifrado o autoalojamiento',
+				body: 'Sincroniza dispositivos ilimitados en Gratis (100 MB), Estándar ($4 USD/mes anual) o ejecuta sync-server en tu propia máquina Linux.',
+			},
+		],
+		guarantees: [
+			{
+				value: 'MIT',
+				title: 'App y servidor de código abierto',
+				body: 'Inspecciona, empaqueta, compila desde el código fuente y autoaloja tanto la app en Rust como el servidor de sincronización.',
+			},
+			{
+				value: 'Rust',
+				title: 'Velocidad nativa sin Electron',
+				body: 'Corre sin conexión directo sobre tu sistema de archivos con menor uso de memoria y búsqueda instantánea.',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Por qué Noura pone tanto foco en Linux?',
+				answer:
+					'Noura empezó en Linux porque faltaban aplicaciones de escritorio gratuitas bajo licencia MIT que unieran carpetas Markdown planas con Tareas, Calendario y sincronización multidispositivo.',
+			},
+			{
+				question: '¿Puedo autoalojar la sincronización en mi servidor Linux?',
+				answer:
+					'Sí. El paquete oficial sync-server tiene licencia MIT, corre en SQLite o PostgreSQL y guarda solo datos cifrados de extremo a extremo.',
+			},
+			{
+				question: '¿Puedo editar las mismas notas Markdown desde Neovim o Vim?',
+				answer:
+					'Sí. Noura vigila cambios externos en el disco, conserva sin cambios byte a byte las notas intactas y sigue movimientos mediante IDs estables.',
+			},
+		],
+		related: ['developers', 'privacy', 'local-ai'],
+	},
+	'course-notes': {
+		slug: 'course-notes',
+		name: 'Apuntes y fechas de entrega',
+		shortSummary:
+			'Combina apuntes Markdown de clase, PDF y calendario de exámenes.',
+		title: 'Apuntes, PDF del temario y fechas de exámenes · Noura',
+		description:
+			'Mantén conectados apuntes de clase, PDF del programa, lecturas y fechas de exámenes en un espacio Markdown sin conexión que conservas al graduarte.',
+		category: 'Flujos de trabajo',
+		heading: ['Clases, PDF y exámenes', 'en una carpeta por semestre.'],
+		intro:
+			'Deja de repartir apuntes entre diapositivas, PDF abiertos en el navegador y recordatorios en el teléfono. Abre el temario junto a tus apuntes Markdown y lleva cada entrega en un solo calendario.',
+		setupNote: 'Configuración para cursos',
+		plugins: ['Tareas', 'Calendario', 'Transcripción'],
+		syncSummary:
+			'Sin conexión o sincronización Gratis entre portátil y equipo de laboratorio',
+		visual: {
+			kind: 'screen',
+			file: 'calendar',
+			alt: 'Vista de calendario mostrando fechas de exámenes y entregas de tareas',
+		},
+		workflowsHeading: ['Del PDF del temario', 'al cierre del semestre.'],
+		workflowsIntro:
+			'Todo el material de un periodo queda indexado en un solo sitio y listo para consultarse después.',
+		workflows: [
+			{
+				title: 'PDF del programa en la pestaña de al lado',
+				body: 'Mantén listas de lectura y diapositivas abiertas junto a la nota donde las resumes.',
+			},
+			{
+				title: 'Fechas del temario convertidas en tareas',
+				body: 'Registra parciales, entregas de laboratorio y ensayos como tareas con fecha enlazadas a tus apuntes.',
+			},
+			{
+				title: 'Búsqueda en todas las materias',
+				body: 'Busca un teorema o término en la paleta de comandos para encontrar tanto el apunte de clase como el material de apoyo.',
+			},
+			{
+				title: 'Repaso con voz local',
+				body: 'Transcribe sesiones de estudio grabadas en tu equipo a Markdown para repasar antes del examen.',
+			},
+		],
+		stepsHeading: ['Organiza un semestre', 'en tres pasos.'],
+		steps: [
+			{
+				title: 'Una carpeta por materia',
+				body: 'Guarda los PDF y apuntes semanales en subcarpetas por curso dentro de tu espacio del semestre.',
+			},
+			{
+				title: 'Anota cada fecha límite una sola vez',
+				body: 'Registra entregas en Tareas con fecha límite para que aparezcan automáticamente en el Calendario.',
+			},
+			{
+				title: 'Revisa cada semana en vista Día o Semana',
+				body: 'Detecta semanas cargadas antes de los parciales sin cambiar de aplicación.',
+			},
+		],
+		guarantees: [
+			{
+				value: '100%',
+				title: 'Funciona sin conexión en el aula',
+				body: 'No necesitas Wi-Fi para abrir PDF, buscar apuntes o revisar entregas próximas.',
+			},
+			{
+				value: '$0',
+				title: 'Gratis cada semestre',
+				body: 'Instálalo en macOS, Windows o Linux sin suscripción.',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Puedo archivar un semestre cuando terminen los finales?',
+				answer:
+					'Sí. Tu semestre es una carpeta normal que puedes guardar en cualquier lugar de tu equipo o disco externo.',
+			},
+			{
+				question: '¿La IA puede ayudarme a convertir un temario en tareas?',
+				answer:
+					'Sí. Pide al chat de IA extraer las fechas límite de una nota del curso a Tareas. Los chats nuevos inician en Auto; activa Ask para confirmar cada creación.',
+			},
+			{
+				question: '¿La búsqueda lee dentro de las notas Markdown?',
+				answer:
+					'Sí. La búsqueda de texto completo indexa nombres de archivo, contenido de notas, tareas y proyectos localmente.',
+			},
+		],
+		related: ['students', 'voice-workflows', 'solo'],
+	},
+	'team-projects': {
+		slug: 'team-projects',
+		name: 'Proyectos y tableros en equipo',
+		shortSummary:
+			'Conecta minutas, tableros de tareas y sincronización cifrada.',
+		title: 'Proyectos compartidos y tableros de tareas en equipo · Noura',
+		description:
+			'Mantén documentos de clientes, tableros de tareas, fechas límite y sincronización cifrada de extremo a extremo en una carpeta plana hasta para 20 miembros.',
+		category: 'Flujos de trabajo',
+		heading: ['De la minuta de arranque', 'al proyecto entregado.'],
+		intro:
+			'Cuando las notas viven en una app y los tableros en otra, el contexto se duplica y se desactualiza. Mantén documentos, tareas y tableros en la misma carpeta cifrada.',
+		setupNote: 'Configuración para proyectos en equipo',
+		plugins: ['Proyectos', 'Tareas', 'Calendario', 'IA y Orbs'],
+		syncSummary:
+			'Estándar ($4 USD/mes anual) o Plus ($8 USD/mes anual), 20 miembros',
+		visual: {
+			kind: 'screen',
+			file: 'tasks',
+			alt: 'Tareas de equipo agrupadas por fecha límite con el panel de detalles abierto',
+		},
+		workflowsHeading: ['Un solo espacio', 'para definir y ejecutar.'],
+		workflowsIntro:
+			'Dale a cada integrante los mismos archivos, tableros y calendario sin copiar el contexto dos veces.',
+		workflows: [
+			{
+				title: 'Especificaciones ligadas a tareas',
+				body: 'Crea entregables directamente desde las preguntas abiertas de un documento de proyecto.',
+			},
+			{
+				title: 'Listas agrupadas y tableros',
+				body: 'Alterna entre listas por fecha límite y tableros de proyecto respaldados por los mismos archivos Markdown.',
+			},
+			{
+				title: 'Resúmenes matutinos automáticos',
+				body: 'Programa un Orb en días laborables para mostrar entregables atrasados sin perseguir reportes manuales.',
+			},
+			{
+				title: 'Cifrado hasta para 20 miembros',
+				body: 'Sincroniza avances de extremo a extremo en macOS, Windows y Linux para equipos de hasta 20 personas.',
+			},
+		],
+		stepsHeading: ['Lanza un tablero compartido', 'en minutos.'],
+		steps: [
+			{
+				title: 'Activa Proyectos, Tareas y Calendario',
+				body: 'Configura los plugins una sola vez en el manifiesto del espacio compartido.',
+			},
+			{
+				title: 'Redacta el plan y enlaza entregables',
+				body: 'Escribe la nota de inicio y crea tareas vinculadas directamente a ella.',
+			},
+			{
+				title: 'Activa la sincronización cifrada',
+				body: 'Invita hasta a 20 compañeros o ejecuta el servidor MIT internamente.',
+			},
+		],
+		guarantees: [
+			{
+				value: '20',
+				title: 'Miembros por espacio sincronizado',
+				body: 'Incluido tanto en Estándar ($4 USD/mes anual) como en Plus ($8 USD/mes anual).',
+			},
+			{
+				value: '10',
+				title: 'Espacios sincronizados en Plus',
+				body: 'Separa clientes o departamentos con 10 GB (o 100 GB) de almacenamiento cifrado.',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Todo el equipo necesita el mismo sistema operativo?',
+				answer:
+					'No. Pueden combinar macOS, Windows y Linux dentro del mismo espacio sincronizado.',
+			},
+			{
+				question: '¿Qué ocurre si dos personas editan un archivo a la vez?',
+				answer:
+					'Noura rastrea revisiones y muestra los cambios que se solapan para revisarlos en lugar de descartarlos en silencio.',
+			},
+			{
+				question: '¿Podemos autoalojar en lugar de pagar por usuario?',
+				answer:
+					'Sí. Ejecuta nuestro servidor de sincronización bajo licencia MIT en tu propia máquina con SQLite o PostgreSQL.',
+			},
+		],
+		related: ['small-business', 'privacy', 'developers'],
+	},
+	'voice-workflows': {
+		slug: 'voice-workflows',
+		name: 'Voz y notas de reunión',
+		shortSummary: 'Dicta sin conexión y transcribe llamadas con modelos locales.',
+		title: 'Dictado sin conexión y notas de reunión · Noura',
+		description:
+			'Dicta notas localmente, captura micrófono y audio del sistema en tu equipo y resume transcripciones de reuniones con Orbs en tu carpeta de Noura.',
+		category: 'Flujos de trabajo',
+		heading: ['Captura voz en local.', 'Convierte llamadas en tareas.'],
+		intro:
+			'Olvídate de bots intrusivos en tus reuniones. Captura micrófono y audio del sistema con modelos de voz a texto en tu equipo, dicta en cualquier app y deja que un Orb prepare las tareas de seguimiento.',
+		setupNote: 'Configuración de voz',
+		plugins: ['Dictado', 'Transcripción', 'IA y Orbs', 'Tareas'],
+		syncSummary:
+			'Los modelos quedan en tu equipo; las transcripciones Markdown se sincronizan si quieres',
+		visual: { kind: 'part', name: 'plugins' },
+		workflowsHeading: ['De la voz', 'al Markdown estructurado.'],
+		workflowsIntro:
+			'La captura de voz corre dentro del núcleo nativo de Noura, manteniendo el audio sin procesar en tu equipo.',
+		workflows: [
+			{
+				title: 'Dicta en Noura o en otras apps',
+				body: 'Dicta borradores rápidos en tus notas o pega el texto reconocido directo en correo y mensajería.',
+			},
+			{
+				title: 'Graba micrófono y audio del sistema',
+				body: 'Transcribe ambos lados de videollamadas, entrevistas y clases usando modelos locales.',
+			},
+			{
+				title: 'Resúmenes con Orb tras la reunión',
+				body: 'Dispara un Orb al terminar la transcripción para resumir acuerdos y registrar tareas.',
+			},
+			{
+				title: 'Almacenamiento local de modelos',
+				body: 'Los modelos descargados y la elección de micrófono se quedan en la carpeta de datos de la app en tu equipo.',
+			},
+		],
+		stepsHeading: ['Empieza a transcribir', 'sin bots de audio en la nube.'],
+		steps: [
+			{
+				title: 'Activa Dictado y Transcripción',
+				body: 'Enciende ambos plugins de voz en Settings > Plugins.',
+			},
+			{
+				title: 'Descarga un modelo local',
+				body: 'Elige un modelo de voz del catálogo directamente en tu equipo.',
+			},
+			{
+				title: 'Conecta un Orb opcional tras la reunión',
+				body: 'Extrae decisiones y tareas desde transcripciones terminadas en formato Markdown.',
+			},
+		],
+		guarantees: [
+			{
+				value: '0',
+				title: 'Bots uniéndose a tus llamadas',
+				body: 'El audio se captura localmente por micrófono y audio del sistema sin participantes externos.',
+			},
+			{
+				value: 'Local',
+				title: 'Motor de voz en tu equipo',
+				body: 'El reconocimiento de audio se ejecuta sin conexión en tu propia máquina.',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Los modelos de voz cuentan en mi espacio de sincronización?',
+				answer:
+					'No. Los modelos y ajustes del dispositivo quedan en la carpeta local de datos de la app, aparte de la sincronización.',
+			},
+			{
+				question: '¿Puedo resumir transcripciones con un modelo local?',
+				answer:
+					'Sí. Combina Transcripción con Ollama para que ni el audio ni el texto transcrito salgan de tu equipo.',
+			},
+			{
+				question: '¿Dictado funciona fuera de Noura?',
+				answer:
+					'Sí. Noura puede pegar el texto dictado en otras aplicaciones de escritorio.',
+			},
+		],
+		related: ['students', 'solo', 'local-ai'],
+	},
+	'local-ai': {
+		slug: 'local-ai',
+		name: 'IA local y MCP',
+		shortSummary:
+			'Ollama, claves en el sistema, Orbs y servidor MCP sobre archivos locales.',
+		title: 'IA local con Ollama, Orbs y MCP · Noura',
+		description:
+			'Ejecuta modelos de Ollama en tu equipo, guarda claves API en el gestor de credenciales del sistema, automatiza con Orbs y conecta agentes MCP.',
+		category: 'Flujos de trabajo',
+		heading: ['IA bajo tus reglas.', 'Tus claves quedan en tu llavero.'],
+		intro:
+			'Trabaja en local con Ollama, trae tu propia clave API para más de 300 proveedores o inicia sesión con ChatGPT Plus o Pro. Guarda credenciales en el gestor del sistema, automatiza con Orbs en archivos y expone tareas mediante MCP.',
+		setupNote: 'Configuración de IA y MCP',
+		plugins: ['IA', 'Tareas', 'Proyectos'],
+		syncSummary:
+			'Funciona totalmente sin conexión con Ollama, o con cualquier plan de sincronización',
+		visual: {
+			kind: 'screen',
+			file: 'ai',
+			alt: 'Chat de IA en Noura leyendo tareas y escribiendo actualizaciones en el espacio',
+		},
+		workflowsHeading: ['Diseñado para', 'permisos de IA claros.'],
+		workflowsIntro:
+			'Cada integración hace visible el flujo de datos para que siempre sepas qué modelo ve qué.',
+		workflows: [
+			{
+				title: 'Totalmente local con Ollama',
+				body: 'Apunta Noura a Ollama en tu máquina para que tus notas y consultas nunca salgan de tu hardware.',
+			},
+			{
+				title: 'Más de 300 proveedores y ChatGPT',
+				body: 'Elige entre más de 300 proveedores como OpenAI, Anthropic, Google Gemini, Mistral, DeepSeek y xAI, o Continue with ChatGPT (plan Plus o Pro). Las respuestas pueden buscar en la web y citar fuentes.',
+			},
+			{
+				title: 'Orbs definidos en archivos',
+				body: 'Lanza agentes desde el Inicio de Orbs o según un horario, con una lista explícita de las herramientas permitidas en el archivo.',
+			},
+			{
+				title: 'Servidor MCP sobre el núcleo compartido',
+				body: 'Deja que Claude Desktop o Cursor lean y editen notas y tareas a través de local-core.',
+			},
+		],
+		stepsHeading: ['Conecta IA', 'sin ceder tus claves.'],
+		steps: [
+			{
+				title: 'Elige Ollama o añade una clave API',
+				body: 'Las claves API se guardan en el Llavero de macOS, Administrador de credenciales de Windows o el almacén de secretos de Linux.',
+			},
+			{
+				title: 'Revisa las aprobaciones de herramientas',
+				body: 'Activa Ask para confirmar cada cambio mientras pruebas instrucciones, o quédate en Auto y aprueba solo las llamadas que pidan permiso.',
+			},
+			{
+				title: 'Conecta herramientas MCP de confianza',
+				body: 'Copia la configuración MCP desde Settings cuando quieras que agentes externos de código lean tu carpeta.',
+			},
+		],
+		guarantees: [
+			{
+				value: 'OS',
+				title: 'Almacén de credenciales del sistema',
+				body: 'Los secretos nunca se escriben en archivos del espacio, tablas SQLite, registros ni copias de sincronización.',
+			},
+			{
+				value: '300+',
+				title: 'Proveedores, Ollama y ChatGPT',
+				body: 'Cambia de proveedor cuando quieras sin modificar una sola nota o tarea.',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Noura ve mis claves API o revende créditos de IA?',
+				answer:
+					'No. Las claves quedan en el gestor de credenciales del sistema y las solicitudes van directo al proveedor que elegiste o a Ollama.',
+			},
+			{
+				question: '¿Los chats se guardan en mi espacio?',
+				answer:
+					'Sí. El historial de conversaciones se guarda como archivos Markdown legibles dentro de tu carpeta.',
+			},
+			{
+				question: '¿Las herramientas MCP piden confirmación en cada edición?',
+				answer:
+					'No. MCP corre sin confirmaciones por llamada, así que conecta solo herramientas de confianza.',
+			},
+		],
+		related: ['developers', 'voice-workflows', 'privacy'],
+	},
+	privacy: {
+		slug: 'privacy',
+		name: 'Privacidad y propiedad de archivos',
+		shortSummary:
+			'Archivos Markdown locales, métricas sin cookies y sincronización cifrada.',
+		title: 'Privacidad en archivos planos y sincronización de conocimiento cero · Noura',
+		description:
+			'Archivos Markdown planos en tu disco, cero telemetría en la app, conteo de visitas sin cookies, código abierto MIT y sincronización cifrada opcional o autoalojada.',
+		category: 'Propiedad',
+		heading: ['Archivos planos primero.', 'Sincronización cifrada opcional.'],
+		intro:
+			'Todas las funciones locales operan sin conexión y sin nuestros servidores. Tu carpeta contiene archivos Markdown normales, y la sincronización opcional cifra todo antes de subirlo.',
+		setupNote: 'Garantías de arquitectura',
+		plugins: ['Válido con cualquier combinación de plugins'],
+		syncSummary:
+			'Sincronización cifrada alojada opcional o sync-server MIT autoalojado',
+		visual: { kind: 'part', name: 'file-tree' },
+		workflowsHeading: ['Arquitectura diseñada', 'para propiedad permanente.'],
+		workflowsIntro:
+			'Estas reglas se aplican en el cliente de escritorio, los plugins, el servidor MCP y el protocolo de sincronización.',
+		workflows: [
+			{
+				title: 'Archivos planos en tu disco',
+				body: 'Tus notas, tareas y proyectos siguen siendo archivos Markdown normales que puedes respaldar o editar en cualquier sitio.',
+			},
+			{
+				title: 'Sin analíticas ni reportes de fallos en la app',
+				body: 'La aplicación de escritorio no envía analíticas ni telemetría. noura.app cuenta visitas sin cookies.',
+			},
+			{
+				title: 'Sincronización cifrada de extremo a extremo',
+				body: 'Los dispositivos cifran los archivos localmente antes de subirlos. Los servidores alojados no pueden leer tu espacio.',
+			},
+			{
+				title: 'Código abierto bajo licencia MIT',
+				body: 'Inspecciona el cliente de escritorio, el entorno de plugins y el servidor de sincronización en GitHub o compila tu propia versión.',
+			},
+		],
+		stepsHeading: ['Comprueba la propiedad', 'en tu propio equipo.'],
+		steps: [
+			{
+				title: 'Revisa tu carpeta de trabajo',
+				body: 'Abre cualquier nota, tarea o proyecto en TextEdit, Bloc de notas o Vim y verás Markdown estándar.',
+			},
+			{
+				title: 'Haz copias externas con facilidad',
+				body: 'Respalda tu carpeta con Time Machine, rsync o Git siempre que quieras.',
+			},
+			{
+				title: 'Audita o autoaloja la sincronización',
+				body: 'Revisa los paquetes sync-protocol y sync-server en GitHub bajo licencia MIT.',
+			},
+		],
+		guarantees: [
+			{
+				value: '0',
+				title: 'Telemetría y analíticas en la app',
+				body: 'Cero analíticas y cero reportes de fallos en la aplicación de escritorio. El sitio cuenta visitas sin cookies.',
+			},
+			{
+				value: 'MIT',
+				title: 'Licencia de la app y del servidor',
+				body: 'Lee, audita, modifica y autoaloja sin bloqueos propietarios.',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Noura puede leer mi espacio si activo la sincronización alojada?',
+				answer:
+					'No. Tus dispositivos cifran los archivos antes de subirlos y las claves permanecen en tus dispositivos y en los de los miembros invitados.',
+			},
+			{
+				question: '¿Qué pasa si Noura cerrara la sincronización alojada?',
+				answer:
+					'Tus archivos ya están en tu equipo en Markdown plano, y puedes autoalojar el servidor de sincronización de código abierto.',
+			},
+			{
+				question: '¿Dónde están publicados los términos legales y la privacidad?',
+				answer:
+					'Nuestra Política de privacidad, los Términos y la Política de cookies están publicados en el pie de página del sitio.',
+			},
+		],
+		related: ['small-business', 'developers', 'solo'],
+	},
+};
+
 export const solutionPages: Record<
 	SolutionSlug,
 	Record<Locale, SolutionDetailData>
 > = Object.fromEntries(
-	solutionSlugs.map((slug) => [slug, { en: en[slug], fr: fr[slug] }]),
+	solutionSlugs.map((slug) => [slug, { en: en[slug], fr: fr[slug], es: es[slug] }]),
 ) as Record<SolutionSlug, Record<Locale, SolutionDetailData>>;

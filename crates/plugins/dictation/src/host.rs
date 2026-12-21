@@ -6,6 +6,7 @@
 use plugin_sdk::{
     Error,
     config::{self, ConfigError, Scope},
+    locale,
     menu_bar::{self, Entry},
     navigation::{self, SettingsSection},
     notifications::{self, Action, Notification},
@@ -74,10 +75,23 @@ pub(crate) trait Host {
 pub(crate) struct Kernel;
 
 fn words(error: Error) -> String {
+    let lang = locale::lang();
     match error {
         Error::Failed(message) => message,
-        Error::CapabilityNotDeclared(_) => "Noura's speech isn't allowed for Dictation.".to_owned(),
-        _ => "Dictation couldn't start. Try again.".to_owned(),
+        Error::CapabilityNotDeclared(_) => lang
+            .pick(
+                "Noura's speech isn't allowed for Dictation.",
+                "La reconnaissance vocale de Noura n'est pas autorisée pour la dictée.",
+                "El reconocimiento de voz de Noura no está permitido para Dictado.",
+            )
+            .to_owned(),
+        _ => lang
+            .pick(
+                "Dictation couldn't start. Try again.",
+                "La dictée n'a pas pu démarrer. Réessayez.",
+                "Dictado no pudo iniciar. Inténtalo de nuevo.",
+            )
+            .to_owned(),
     }
 }
 
@@ -109,10 +123,23 @@ impl Host for Kernel {
     }
 
     fn paste(&self, text: &str, method: Method) -> Result<(), String> {
+        let lang = locale::lang();
         paste::paste(text, method).map_err(|error| match error {
             Error::Failed(message) => message,
-            Error::CapabilityNotDeclared(_) => "Pasting isn't allowed for Dictation.".to_owned(),
-            _ => "Dictation couldn't paste. Use Copy Last Dictation.".to_owned(),
+            Error::CapabilityNotDeclared(_) => lang
+                .pick(
+                    "Pasting isn't allowed for Dictation.",
+                    "Le collage n'est pas autorisé pour la dictée.",
+                    "No se permite pegar en Dictado.",
+                )
+                .to_owned(),
+            _ => lang
+                .pick(
+                    "Dictation couldn't paste. Use Copy Last Dictation.",
+                    "La dictée n'a pas pu coller le texte. Utilisez Copier la dernière dictée.",
+                    "Dictado no pudo pegar el texto. Usa Copiar último dictado.",
+                )
+                .to_owned(),
         })
     }
 

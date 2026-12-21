@@ -4,6 +4,7 @@
 
 use plugin_sdk::{
     KernelEvent,
+    locale::{self, Lang},
     menu_bar::{self, Entry, EntryKind},
     notifications::{self, Action, Notification},
     objects::Changes,
@@ -24,7 +25,13 @@ pub(crate) const SHORTCUT: &str = "transcription";
 const OFFER: &str = "offer";
 
 /// What the panel says when a recording ends with no text.
-pub(crate) const NO_SPEECH: &str = "Noura heard no speech. Check your microphone and try again.";
+fn no_speech() -> &'static str {
+    locale::lang().pick(
+        "Noura heard no speech. Check your microphone and try again.",
+        "Noura n'a détecté aucune voix. Vérifiez votre micro puis réessayez.",
+        "Noura no detectó voz. Revisa tu micrófono y vuelve a intentarlo.",
+    )
+}
 
 /// Offer to transcribe the call another app, named `app` when the system
 /// says, turned the microphone on for.
@@ -32,14 +39,27 @@ fn offer(app: Option<&str>) {
     if state().active.is_some() {
         return;
     }
-    let body = app.map_or_else(String::new, |app| format!("{app} is using the microphone."));
+    let lang = locale::lang();
+    let body = app.map_or_else(String::new, |app| match lang {
+        Lang::En => format!("{app} is using the microphone."),
+        Lang::Fr => format!("{app} utilise le micro."),
+        Lang::Es => format!("{app} está usando el micrófono."),
+    });
     let _ = notifications::notify(&Notification {
         id: OFFER.to_owned(),
-        title: "Transcribe this call?".to_owned(),
+        title: lang
+            .pick(
+                "Transcribe this call?",
+                "Transcrire cet appel ?",
+                "¿Transcribir esta llamada?",
+            )
+            .to_owned(),
         body,
         actions: vec![Action {
             id: "transcribe".to_owned(),
-            label: "Transcribe".to_owned(),
+            label: lang
+                .pick("Transcribe", "Transcrire", "Transcribir")
+                .to_owned(),
         }],
     });
 }
@@ -48,21 +68,54 @@ fn offer(app: Option<&str>) {
 /// Transcription, and Transcribe This Call while another app uses the
 /// microphone.
 pub(crate) fn refresh_menu() {
+    let lang = locale::lang();
     let mut state = state();
     let mut entries: Vec<(&str, &str, bool)> = Vec::new();
     match &state.active {
-        Some(active) if !active.stopping => entries.push(("stop", "Stop Transcription", true)),
-        Some(_) => entries.push(("start", "Start Transcription", false)),
+        Some(active) if !active.stopping => entries.push((
+            "stop",
+            lang.pick(
+                "Stop Transcription",
+                "Arrêter la transcription",
+                "Detener transcripción",
+            ),
+            true,
+        )),
+        Some(_) => entries.push((
+            "start",
+            lang.pick(
+                "Start Transcription",
+                "Démarrer la transcription",
+                "Iniciar transcripción",
+            ),
+            false,
+        )),
         None => {
             if state.offer {
-                entries.push(("offer", "Transcribe This Call", true));
+                entries.push((
+                    "offer",
+                    lang.pick(
+                        "Transcribe This Call",
+                        "Transcrire cet appel",
+                        "Transcribir esta llamada",
+                    ),
+                    true,
+                ));
             }
-            entries.push(("start", "Start Transcription", true));
+            entries.push((
+                "start",
+                lang.pick(
+                    "Start Transcription",
+                    "Démarrer la transcription",
+                    "Iniciar transcripción",
+                ),
+                true,
+            ));
         }
     }
     let key: Vec<String> = entries
         .iter()
-        .map(|(id, _, enabled)| format!("{id}:{enabled}"))
+        .map(|(id, label, enabled)| format!("{id}:{enabled}:{label}"))
         .collect();
     if state.menu.as_ref() == Some(&key) {
         return;
@@ -85,8 +138,15 @@ pub(crate) fn refresh_menu() {
 
 /// Start recording into the Transcription `object`.
 pub(crate) fn start(object: &str) -> Result<(), String> {
+    let lang = locale::lang();
     if state().active.is_some() {
-        return Err("A Transcription is already recording.".to_owned());
+        return Err(lang
+            .pick(
+                "A Transcription is already recording.",
+                "Une transcription est déjà en cours.",
+                "Ya hay una transcripción en curso.",
+            )
+            .to_owned());
     }
     let preferences = speech::read_preferences().map_err(|error| reason(&error))?;
     let mut sources = vec![Source::Microphone];
@@ -103,10 +163,12 @@ pub(crate) fn start(object: &str) -> Result<(), String> {
     let start = meeting::rfc3339(&meeting::now());
     if let Err(error) = meeting::set(object, json!({ "start": start })) {
         let _ = speech::cancel(&recording);
-        return Err(format!(
-            "Noura couldn't save the start time: {}",
-            reason(&error)
-        ));
+        let why = reason(&error);
+        return Err(match lang {
+            Lang::En => format!("Noura couldn't save the start time: {why}"),
+            Lang::Fr => format!("Noura n'a pas pu enregistrer l'heure de début : {why}"),
+            Lang::Es => format!("Noura no pudo guardar la hora de inicio: {why}"),
+        });
     }
     let _ = notifications::withdraw(OFFER);
     {
@@ -125,11 +187,24 @@ pub(crate) fn start(object: &str) -> Result<(), String> {
 
 /// Make a Transcription, open it and start recording into it.
 pub(crate) fn start_new() -> Result<String, String> {
+    let lang = locale::lang();
     if state().active.is_some() {
-        return Err("A Transcription is already recording.".to_owned());
+        return Err(lang
+            .pick(
+                "A Transcription is already recording.",
+                "Une transcription est déjà en cours.",
+                "Ya hay una transcripción en curso.",
+            )
+            .to_owned());
     }
-    let object = meeting::create(None)
-        .map_err(|error| format!("Noura couldn't make the Transcription: {}", reason(&error)))?;
+    let object = meeting::create(None).map_err(|error| {
+        let why = reason(&error);
+        match lang {
+            Lang::En => format!("Noura couldn't make the Transcription: {why}"),
+            Lang::Fr => format!("Noura n'a pas pu créer la transcription : {why}"),
+            Lang::Es => format!("Noura no pudo crear la transcripción: {why}"),
+        }
+    })?;
     open(&object.id);
     if let Err(problem) = start(&object.id) {
         state().problems.insert(object.id.clone(), problem.clone());
@@ -144,7 +219,13 @@ pub(crate) fn stop() -> Result<(), String> {
     let recording = {
         let mut state = state();
         let Some(active) = state.active.as_mut().filter(|active| !active.stopping) else {
-            return Err("No Transcription is recording.".to_owned());
+            return Err(locale::lang()
+                .pick(
+                    "No Transcription is recording.",
+                    "Aucune transcription n'est en cours.",
+                    "No hay ninguna transcripción en curso.",
+                )
+                .to_owned());
         };
         active.stopping = true;
         active.recording.clone()
@@ -234,15 +315,17 @@ const FINISHED: &str = "finished";
 /// Write the Transcript, the end time and the audio of a recording that
 /// ended, forget it, then write the Summary when you have a provider.
 fn finish(active: &Active, recording: &speech::Recording) {
+    let lang = locale::lang();
     let object = active.object.clone();
-    let mut problem = recording
-        .failure
-        .clone()
-        .map(|failure| format!("The recording stopped: {failure}"));
+    let mut problem = recording.failure.clone().map(|failure| match lang {
+        Lang::En => format!("The recording stopped: {failure}"),
+        Lang::Fr => format!("L'enregistrement s'est arrêté : {failure}"),
+        Lang::Es => format!("La grabación se detuvo: {failure}"),
+    });
     let written = write_transcript(active, recording);
     match &written {
         Err(error) => problem = Some(error.clone()),
-        Ok(0) if problem.is_none() => problem = Some(NO_SPEECH.to_owned()),
+        Ok(0) if problem.is_none() => problem = Some(no_speech().to_owned()),
         Ok(_) => {}
     }
     if let Err(error) = keep_audio(&active.recording, &object) {
@@ -277,7 +360,12 @@ fn finish(active: &Active, recording: &speech::Recording) {
 /// Transcription. Returns how many turns it wrote.
 fn write_transcript(active: &Active, recording: &speech::Recording) -> Result<usize, String> {
     let failed = |error: plugin_sdk::Error| {
-        format!("Noura couldn't save the Transcript: {}", reason(&error))
+        let why = reason(&error);
+        match locale::lang() {
+            Lang::En => format!("Noura couldn't save the Transcript: {why}"),
+            Lang::Fr => format!("Noura n'a pas pu enregistrer la transcription : {why}"),
+            Lang::Es => format!("Noura no pudo guardar la transcripción: {why}"),
+        }
     };
     let turns = turns::turns(&recording.segments);
     let transcription = plugin_sdk::objects::get(&active.object).map_err(failed)?;
@@ -304,5 +392,12 @@ fn keep_audio(recording: &str, object: &str) -> Result<(), String> {
         Audio::Folder => speech::save_audio(recording, object).map(drop),
         Audio::Device => speech::keep_audio(recording, settings.audio_days),
     };
-    kept.map_err(|error| format!("Noura couldn't keep the audio: {}", reason(&error)))
+    kept.map_err(|error| {
+        let why = reason(&error);
+        match locale::lang() {
+            Lang::En => format!("Noura couldn't keep the audio: {why}"),
+            Lang::Fr => format!("Noura n'a pas pu conserver l'audio : {why}"),
+            Lang::Es => format!("Noura no pudo conservar el audio: {why}"),
+        }
+    })
 }

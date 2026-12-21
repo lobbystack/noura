@@ -40,11 +40,32 @@ pub struct TrayEntry {
 pub const TRAY_OPEN: &str = "open";
 pub const TRAY_STOP_ALL: &str = "stop-all";
 
-/// The menu's headings and its own entries' labels.
+/// The menu's headings and its own entries' labels (English defaults).
 pub const TRAY_WAITING: &str = "Waiting for you";
 pub const TRAY_RUNNING: &str = "Running";
 pub const TRAY_OPEN_LABEL: &str = "Open Noura";
 pub const TRAY_STOP_ALL_LABEL: &str = "Stop all Orbs";
+
+/// Localized tray menu headings and entries.
+pub fn tray_waiting_label(lang: crate::i18n::Lang) -> &'static str {
+    lang.pick("Waiting for you", "En attente", "Esperando tu respuesta")
+}
+
+pub fn tray_running_label(lang: crate::i18n::Lang) -> &'static str {
+    lang.pick("Running", "En cours", "En ejecución")
+}
+
+pub fn tray_open_label(lang: crate::i18n::Lang) -> &'static str {
+    lang.pick("Open Noura", "Ouvrir Noura", "Abrir Noura")
+}
+
+pub fn tray_stop_all_label(lang: crate::i18n::Lang) -> &'static str {
+    lang.pick(
+        "Stop all Orbs",
+        "Arrêter tous les Orbs",
+        "Detener todos los Orbs",
+    )
+}
 
 impl TrayMenu {
     /// Whether its item shows a dot: something waits for you.
@@ -153,12 +174,13 @@ impl App {
                 return seen.menu.clone();
             }
         }
+        let lang = self.lang();
         let waiting = self
             .waiting()
             .iter()
             .map(|item| TrayEntry {
                 id: item.id.clone(),
-                label: item.line(),
+                label: item.line_in(lang),
                 detail: None,
             })
             .collect();

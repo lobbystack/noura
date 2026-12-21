@@ -29,7 +29,9 @@ use std::{
 };
 
 use plugin_sdk::{
-    Command, Error, Event, Icon, Node, ObjectType, Page, Plugin, Tool, View, navigation, objects,
+    Command, Error, Event, Icon, Node, ObjectType, Page, Plugin, Tool, View,
+    locale::{self, Lang},
+    navigation, objects,
 };
 use serde_json::{Map, json};
 
@@ -41,7 +43,13 @@ pub(crate) const PAGE: &str = "projects";
 
 /// What a page or a panel shows when a write met a file that changed
 /// since.
-const CHANGED_ELSEWHERE: &str = "It changed elsewhere. Showing the latest version.";
+pub(crate) fn changed_elsewhere() -> &'static str {
+    locale::lang().pick(
+        "It changed elsewhere. Showing the latest version.",
+        "Cet élément a été modifié ailleurs. Affichage de la dernière version.",
+        "Cambió en otro lugar. Mostrando la última versión.",
+    )
+}
 
 /// What the Projects page shows, between calls.
 struct State {
@@ -85,7 +93,9 @@ impl Plugin for Projects {
     fn pages() -> Vec<Page> {
         vec![Page {
             id: PAGE.into(),
-            title: "Projects".into(),
+            title: locale::lang()
+                .pick("Projects", "Projets", "Proyectos")
+                .into(),
         }]
     }
 
@@ -110,6 +120,7 @@ impl Plugin for Projects {
     }
 
     fn commands() -> Vec<Command> {
+        let lang = locale::lang();
         let offered = |id: &str, title: &str| Command {
             id: id.into(),
             title: title.into(),
@@ -119,12 +130,24 @@ impl Plugin for Projects {
         vec![
             Command {
                 id: "new-project".into(),
-                title: "New project".into(),
+                title: lang
+                    .pick("New project", "Nouveau projet", "Nuevo proyecto")
+                    .into(),
                 palette: true,
                 plugins: false,
             },
-            offered("create", "Create a project"),
-            offered("update", "Update a project"),
+            offered(
+                "create",
+                lang.pick("Create a project", "Créer un projet", "Crear un proyecto"),
+            ),
+            offered(
+                "update",
+                lang.pick(
+                    "Update a project",
+                    "Mettre à jour un projet",
+                    "Actualizar un proyecto",
+                ),
+            ),
         ]
     }
 
@@ -189,13 +212,15 @@ fn active_project(list: &[Project]) -> Option<String> {
 /// so the empty Projects page stays uncluttered. New project lives in the
 /// page's header, which shows wherever the page does, sidebar or not.
 fn sidebar() -> Vec<Node> {
+    let lang = locale::lang();
     let Ok(list) = projects() else {
         return Vec::new();
     };
     if list.is_empty() {
         return Vec::new();
     }
-    let mut view = View::panel("sidebar", Some("Projects"));
+    let projects_label = lang.pick("Projects", "Projets", "Proyectos");
+    let mut view = View::panel("sidebar", Some(projects_label));
     let selected = active_project(&list);
     let counts = tasks::list(None).ok().map(|tasks| {
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
@@ -208,7 +233,7 @@ fn sidebar() -> Vec<Node> {
     });
 
     let renaming = state().renaming.clone();
-    let items = view.list(View::ROOT, "sidebar-projects", "Projects");
+    let items = view.list(View::ROOT, "sidebar-projects", projects_label);
     for project in &list {
         let detail = counts
             .as_ref()
@@ -221,32 +246,40 @@ fn sidebar() -> Vec<Node> {
             view.name_field(
                 row,
                 "sidebar-project-rename",
-                "Project name",
+                lang.pick("Project name", "Nom du projet", "Nombre del proyecto"),
                 &project.title,
             );
         } else {
             let menu = view.menu(
                 row,
                 &format!("sidebar-project-menu:{}", project.id),
-                "Project options",
+                lang.pick(
+                    "Project options",
+                    "Options du projet",
+                    "Opciones del proyecto",
+                ),
             );
             view.menu_item(
                 menu,
                 &format!("sidebar-open:{}", project.id),
-                "Open overview note",
+                lang.pick(
+                    "Open overview note",
+                    "Ouvrir la note d'aperçu",
+                    "Abrir nota de resumen",
+                ),
                 true,
             );
             view.menu_item(
                 menu,
                 &format!("sidebar-rename:{}:{}", project.id, project.revision),
-                "Rename",
+                lang.pick("Rename", "Renommer", "Renombrar"),
                 true,
             );
             view.separator(menu, &format!("sidebar-project-sep:{}", project.id));
             view.menu_item(
                 menu,
                 &format!("sidebar-delete:{}", project.id),
-                "Delete",
+                lang.pick("Delete", "Supprimer", "Eliminar"),
                 true,
             );
         }
@@ -259,7 +292,11 @@ fn sidebar() -> Vec<Node> {
 
 /// New project in the page heading `heading`.
 pub(crate) fn new_project_button(view: &mut View, heading: u32) {
-    view.button(heading, "new-project", "New project");
+    view.button(
+        heading,
+        "new-project",
+        locale::lang().pick("New project", "Nouveau projet", "Nuevo proyecto"),
+    );
 }
 
 /// The new project's name field, while it is open, and why the last
@@ -267,7 +304,16 @@ pub(crate) fn new_project_button(view: &mut View, heading: u32) {
 pub(crate) fn new_project_field(view: &mut View) {
     let state = state();
     if state.naming {
-        view.name_field(View::ROOT, "new-project-name", "New project name", "");
+        view.name_field(
+            View::ROOT,
+            "new-project-name",
+            locale::lang().pick(
+                "New project name",
+                "Nom du nouveau projet",
+                "Nombre del nuevo proyecto",
+            ),
+            "",
+        );
         if let Some(problem) = &state.naming_problem {
             view.text(View::ROOT, "new-project-problem", problem);
         }
@@ -278,28 +324,42 @@ pub(crate) fn new_project_field(view: &mut View) {
 /// empty state when the workspace has no projects yet. Its header offers
 /// New project either way.
 fn page() -> Vec<Node> {
+    let lang = locale::lang();
+    let projects_label = lang.pick("Projects", "Projets", "Proyectos");
     let list = match projects() {
         Ok(list) => list,
         Err(error) => {
-            let mut view = View::panel("root", Some("Projects"));
-            view.text(
-                View::ROOT,
-                "problem",
-                &format!("Noura couldn't list the projects: {}", reason(&error)),
-            );
+            let mut view = View::panel("root", Some(projects_label));
+            let why = reason(&error);
+            let msg = match lang {
+                Lang::En => format!("Noura couldn't list the projects: {why}"),
+                Lang::Fr => format!("Noura n'a pas pu lister les projets : {why}"),
+                Lang::Es => format!("Noura no pudo listar los proyectos: {why}"),
+            };
+            view.text(View::ROOT, "problem", &msg);
             return view.into_nodes();
         }
     };
     let Some(selected) = active_project(&list) else {
-        let mut view = View::panel("root", Some("Projects"));
-        let heading = view.page_heading(View::ROOT, "title", "Projects", None, Some(Icon::Folder));
+        let mut view = View::panel("root", Some(projects_label));
+        let heading = view.page_heading(
+            View::ROOT,
+            "title",
+            projects_label,
+            None,
+            Some(Icon::Folder),
+        );
         new_project_button(&mut view, heading);
         new_project_field(&mut view);
         view.empty_state(
             View::ROOT,
             "empty",
-            "No projects",
-            Some("Create a project to organize tasks, notes, and files."),
+            lang.pick("No projects", "Aucun projet", "No hay proyectos"),
+            Some(lang.pick(
+                "Create a project to organize tasks, notes, and files.",
+                "Créez un projet pour organiser vos tâches, notes et fichiers.",
+                "Crea un proyecto para organizar tareas, notas y archivos.",
+            )),
             Some(Icon::Folder),
         );
         return view.into_nodes();
@@ -353,9 +413,14 @@ fn handle(event: Event) {
             let object = match objects::get(&id) {
                 Ok(object) => object,
                 Err(error) => {
+                    let why = reason(&error);
                     panel::set_notice(
                         &id,
-                        format!("Couldn't rename the project: {}", reason(&error)),
+                        match locale::lang() {
+                            Lang::En => format!("Couldn't rename the project: {why}"),
+                            Lang::Fr => format!("Impossible de renommer le projet : {why}"),
+                            Lang::Es => format!("No se pudo renombrar el proyecto: {why}"),
+                        },
                     );
                     return;
                 }
@@ -367,9 +432,14 @@ fn handle(event: Event) {
             if new_path != object.path
                 && let Err(error) = objects::move_to(&id, &revision, &new_path)
             {
+                let why = reason(&error);
                 panel::set_notice(
                     &id,
-                    format!("Couldn't rename the project: {}", reason(&error)),
+                    match locale::lang() {
+                        Lang::En => format!("Couldn't rename the project: {why}"),
+                        Lang::Fr => format!("Impossible de renommer le projet : {why}"),
+                        Lang::Es => format!("No se pudo renombrar el proyecto: {why}"),
+                    },
                 );
             }
             return;
@@ -425,10 +495,12 @@ fn create(name: &str) {
     let created = match commands::new_project(name, "", properties) {
         Ok(created) => created,
         Err(error) => {
-            state().naming_problem = Some(format!(
-                "Couldn't create \u{201c}{name}\u{201d}. {}",
-                reason(&error)
-            ));
+            let why = reason(&error);
+            state().naming_problem = Some(match locale::lang() {
+                Lang::En => format!("Couldn't create \u{201c}{name}\u{201d}. {why}"),
+                Lang::Fr => format!("Impossible de créer «\u{a0}{name}\u{a0}». {why}"),
+                Lang::Es => format!("No se pudo crear «{name}». {why}"),
+            });
             return;
         }
     };
@@ -441,18 +513,57 @@ fn create(name: &str) {
 
 /// Why a call failed, in words.
 fn reason(error: &Error) -> String {
+    let lang = locale::lang();
     match error {
-        Error::RevisionConflict(_) => CHANGED_ELSEWHERE.to_owned(),
-        Error::InvalidProperty(problem) => format!(
-            "{} doesn't fit the project fields: {}.",
-            problem.property, problem.code
-        ),
-        Error::AlreadyExists(path) => format!("{path} already exists."),
-        Error::NotFound(_) => "It isn't in the workspace anymore.".to_owned(),
+        Error::RevisionConflict(_) => changed_elsewhere().to_owned(),
+        Error::InvalidProperty(problem) => match lang {
+            Lang::En => format!(
+                "{} doesn't fit the project fields: {}.",
+                problem.property, problem.code
+            ),
+            Lang::Fr => format!(
+                "{} ne correspond pas aux champs de projet : {}.",
+                problem.property, problem.code
+            ),
+            Lang::Es => format!(
+                "{} no coincide con los campos de proyecto: {}.",
+                problem.property, problem.code
+            ),
+        },
+        Error::AlreadyExists(path) => match lang {
+            Lang::En => format!("{path} already exists."),
+            Lang::Fr => format!("{path} existe déjà."),
+            Lang::Es => format!("{path} ya existe."),
+        },
+        Error::NotFound(_) => lang
+            .pick(
+                "It isn't in the workspace anymore.",
+                "Cet élément n'est plus dans l'espace.",
+                "Ya no está en el espacio.",
+            )
+            .to_owned(),
         Error::Failed(message) => message.clone(),
-        Error::CapabilityNotDeclared(_) => "Noura doesn't have permission for that.".to_owned(),
-        Error::IdentityConflict(_) => "More than one file holds this project's ID.".to_owned(),
-        _ => "Noura couldn't finish that. Try again.".to_owned(),
+        Error::CapabilityNotDeclared(_) => lang
+            .pick(
+                "Noura doesn't have permission for that.",
+                "Noura n'a pas l'autorisation pour cela.",
+                "Noura no tiene permiso para eso.",
+            )
+            .to_owned(),
+        Error::IdentityConflict(_) => lang
+            .pick(
+                "More than one file holds this project's ID.",
+                "Plusieurs fichiers portent l'identifiant de ce projet.",
+                "Más de un archivo tiene el ID de este proyecto.",
+            )
+            .to_owned(),
+        _ => lang
+            .pick(
+                "Noura couldn't finish that. Try again.",
+                "Noura n'a pas pu terminer cette action. Réessayez.",
+                "Noura no pudo completar eso. Inténtalo de nuevo.",
+            )
+            .to_owned(),
     }
 }
 

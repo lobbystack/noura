@@ -32,7 +32,11 @@ mod types;
 
 use std::{collections::BTreeMap, sync::Mutex};
 
-use plugin_sdk::{Command, Error, Event, KernelEvent, Node, ObjectType, Plugin, navigation};
+use plugin_sdk::{
+    Command, Error, Event, KernelEvent, Node, ObjectType, Plugin,
+    locale::{self, Lang},
+    navigation,
+};
 
 use types::{TRANSCRIPT, TRANSCRIPT_SCHEMA, TRANSCRIPTION, TRANSCRIPTION_SCHEMA};
 
@@ -92,22 +96,63 @@ pub(crate) fn state() -> std::sync::MutexGuard<'static, State> {
 
 /// What a host error means, in words.
 pub(crate) fn reason(error: &Error) -> String {
+    let lang = locale::lang();
     match error {
         Error::Failed(message) | Error::NetworkRefused(message) => message.clone(),
-        Error::RevisionConflict(_) => "it changed elsewhere. Try again.".to_owned(),
-        Error::NotFound(_) => "it no longer exists.".to_owned(),
-        Error::AlreadyExists(path) => format!("{path} already exists."),
-        Error::IdentityConflict(_) => "two files hold its ID.".to_owned(),
-        Error::InvalidProperty(problem) => {
-            format!("{} doesn't fit ({}).", problem.property, problem.code)
-        }
-        Error::CapabilityNotDeclared(capability) => format!("it needs {capability}."),
-        Error::TargetNotDeclared(target) | Error::TargetUnavailable(target) => {
-            format!("{target} isn't available. Turn it on in Settings.")
-        }
-        Error::Busy(plugin) => format!("{plugin} is busy. Try again."),
-        Error::InvalidPath(path) => format!("{path} isn't a path Noura writes."),
-        Error::UnsupportedPath => "a file name can't be read.".to_owned(),
+        Error::RevisionConflict(_) => lang
+            .pick(
+                "it changed elsewhere. Try again.",
+                "il a été modifié ailleurs. Réessayez.",
+                "cambió en otro lugar. Inténtalo de nuevo.",
+            )
+            .to_owned(),
+        Error::NotFound(_) => lang
+            .pick("it no longer exists.", "il n'existe plus.", "ya no existe.")
+            .to_owned(),
+        Error::AlreadyExists(path) => match lang {
+            Lang::En => format!("{path} already exists."),
+            Lang::Fr => format!("{path} existe déjà."),
+            Lang::Es => format!("{path} ya existe."),
+        },
+        Error::IdentityConflict(_) => lang
+            .pick(
+                "two files hold its ID.",
+                "deux fichiers portent son identifiant.",
+                "dos archivos tienen su ID.",
+            )
+            .to_owned(),
+        Error::InvalidProperty(problem) => match lang {
+            Lang::En => format!("{} doesn't fit ({}).", problem.property, problem.code),
+            Lang::Fr => format!("{} n'est pas valide ({}).", problem.property, problem.code),
+            Lang::Es => format!("{} no es válido ({}).", problem.property, problem.code),
+        },
+        Error::CapabilityNotDeclared(capability) => match lang {
+            Lang::En => format!("it needs {capability}."),
+            Lang::Fr => format!("l'autorisation {capability} est requise."),
+            Lang::Es => format!("necesita el permiso {capability}."),
+        },
+        Error::TargetNotDeclared(target) | Error::TargetUnavailable(target) => match lang {
+            Lang::En => format!("{target} isn't available. Turn it on in Settings."),
+            Lang::Fr => format!("{target} n'est pas disponible. Activez-le dans les Réglages."),
+            Lang::Es => format!("{target} no está disponible. Actívalo en Ajustes."),
+        },
+        Error::Busy(plugin) => match lang {
+            Lang::En => format!("{plugin} is busy. Try again."),
+            Lang::Fr => format!("{plugin} est occupé. Réessayez."),
+            Lang::Es => format!("{plugin} está ocupado. Inténtalo de nuevo."),
+        },
+        Error::InvalidPath(path) => match lang {
+            Lang::En => format!("{path} isn't a path Noura writes."),
+            Lang::Fr => format!("{path} n'est pas un chemin autorisé par Noura."),
+            Lang::Es => format!("{path} no es una ruta válida para Noura."),
+        },
+        Error::UnsupportedPath => lang
+            .pick(
+                "a file name can't be read.",
+                "un nom de fichier est illisible.",
+                "no se puede leer un nombre de archivo.",
+            )
+            .to_owned(),
     }
 }
 
@@ -139,7 +184,11 @@ impl Plugin for Transcription {
     }
 
     fn settings_page() -> Option<String> {
-        Some("Transcription".into())
+        Some(
+            locale::lang()
+                .pick("Transcription", "Transcription", "Transcripción")
+                .into(),
+        )
     }
 
     fn render_settings() -> Vec<Node> {
@@ -151,6 +200,7 @@ impl Plugin for Transcription {
     }
 
     fn commands() -> Vec<Command> {
+        let lang = locale::lang();
         let palette = |id: &str, title: &str| Command {
             id: id.into(),
             title: title.into(),
@@ -158,8 +208,22 @@ impl Plugin for Transcription {
             plugins: false,
         };
         vec![
-            palette("new-transcription", "New Transcription"),
-            palette("stop-transcription", "Stop Transcription"),
+            palette(
+                "new-transcription",
+                lang.pick(
+                    "New Transcription",
+                    "Nouvelle transcription",
+                    "Nueva transcripción",
+                ),
+            ),
+            palette(
+                "stop-transcription",
+                lang.pick(
+                    "Stop Transcription",
+                    "Arrêter la transcription",
+                    "Detener transcripción",
+                ),
+            ),
         ]
     }
 
@@ -167,7 +231,11 @@ impl Plugin for Transcription {
         match id.as_str() {
             "new-transcription" => record::start_new().map(|_| String::new()),
             "stop-transcription" => record::stop().map(|()| String::new()),
-            _ => Err(format!("Transcription has no command {id}.")),
+            _ => Err(match locale::lang() {
+                Lang::En => format!("Transcription has no command {id}."),
+                Lang::Fr => format!("Transcription n'a aucune commande {id}."),
+                Lang::Es => format!("Transcripción no tiene el comando {id}."),
+            }),
         }
     }
 

@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use plugin_sdk::{
     Event, GroupedPickerOption, PickerSection, Value, View,
     ai::{self, Effort, Model, Orb, OrbChanges, Provider},
+    locale,
 };
 
 use crate::{State, look, page, reason};
@@ -96,7 +97,9 @@ fn model_sections(models: &[Model], providers: &[Provider], handle: &Orb) -> Vec
         .collect();
     if !recent.is_empty() {
         sections.push(PickerSection {
-            heading: "Recent".to_owned(),
+            heading: locale::lang()
+                .pick("Recent", "Récents", "Recientes")
+                .to_owned(),
             options: recent,
         });
     }
@@ -119,6 +122,7 @@ fn model_sections(models: &[Model], providers: &[Provider], handle: &Orb) -> Vec
 }
 
 pub(crate) fn draw(view: &mut View, state: &State, handle: &Orb, chat_title: &str) {
+    let lang = locale::lang();
     let panel = view.side_panel(PANEL, chat_title, WIDTH);
     view.section_heading(panel, TITLE, chat_title, None);
     let providers = ai::providers().unwrap_or_default();
@@ -134,8 +138,8 @@ pub(crate) fn draw(view: &mut View, state: &State, handle: &Orb, chat_title: &st
             view.grouped_picker(
                 panel,
                 MODEL,
-                "Model",
-                "Search models",
+                lang.pick("Model", "Modèle", "Modelo"),
+                lang.pick("Search models", "Rechercher un modèle", "Buscar modelos"),
                 sections,
                 listed.then_some(chosen_id.as_str()),
             );
@@ -153,7 +157,7 @@ pub(crate) fn draw(view: &mut View, state: &State, handle: &Orb, chat_title: &st
             view.choice_input(
                 panel,
                 EFFORT,
-                "Effort",
+                lang.pick("Effort", "Effort", "Esfuerzo"),
                 &efforts,
                 effort.map(look::effort_id),
             );
@@ -211,9 +215,15 @@ fn change(state: &mut State, changes: impl FnOnce(&Orb) -> OrbChanges) {
     state.panel_notice =
         match ai::update_orb(look::DEFAULT_ORB, &changes(&handle), &handle.revision) {
             Ok(_) => None,
-            Err(plugin_sdk::Error::RevisionConflict(_)) => {
-                Some("The chat changed elsewhere. Showing the latest version.".to_owned())
-            }
+            Err(plugin_sdk::Error::RevisionConflict(_)) => Some(
+                locale::lang()
+                    .pick(
+                        "The chat changed elsewhere. Showing the latest version.",
+                        "Le chat a été modifié ailleurs. Affichage de la dernière version.",
+                        "El chat cambió en otro lugar. Mostrando la última versión.",
+                    )
+                    .to_owned(),
+            ),
             Err(error) => Some(reason(&error)),
         };
 }

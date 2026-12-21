@@ -6,6 +6,7 @@
 
 use plugin_sdk::{
     Event, Node, Submission, Value, View,
+    locale::{self, Lang},
     navigation::{self, SettingsSection},
     objects::{self, Object},
     speech::{self, RecordingState},
@@ -26,7 +27,10 @@ pub(crate) fn render(id: &str) -> Vec<Node> {
     if object.object_type != TRANSCRIPTION {
         return empty();
     }
-    let mut view = View::panel("root", Some("Transcription"));
+    let mut view = View::panel(
+        "root",
+        Some(locale::lang().pick("Transcription", "Transcription", "Transcripción")),
+    );
     let active = state().active.clone().filter(|active| active.object == id);
     match active {
         Some(active) => recording(&mut view, &active.recording, active.stopping),
@@ -42,20 +46,30 @@ pub(crate) fn render(id: &str) -> Vec<Node> {
 
 /// Stop, the timer and the live Transcript.
 fn recording(view: &mut View, recording: &str, stopping: bool) {
+    let lang = locale::lang();
     let Ok(now) = speech::read_recording(recording) else {
         return;
     };
     if stopping || now.state == RecordingState::Finishing {
-        view.text(View::ROOT, "status", "Finishing…");
+        view.text(
+            View::ROOT,
+            "status",
+            lang.pick("Finishing…", "Finalisation…", "Finalizando…"),
+        );
     } else {
-        view.button(View::ROOT, "stop", "Stop");
+        view.button(View::ROOT, "stop", lang.pick("Stop", "Arrêter", "Detener"));
     }
     view.text(View::ROOT, "timer", &turns::clock(now.elapsed_ms));
     let mut heard = now.segments.clone();
     heard.extend(now.pending.iter().cloned());
     let live = turns::markdown(&turns::turns(&heard));
     if !live.is_empty() {
-        view.section_heading(View::ROOT, "transcript-heading", "Transcript", None);
+        view.section_heading(
+            View::ROOT,
+            "transcript-heading",
+            lang.pick("Transcript", "Transcription", "Transcripción"),
+            None,
+        );
         view.markdown(View::ROOT, "transcript", &live);
     }
 }
@@ -63,20 +77,38 @@ fn recording(view: &mut View, recording: &str, stopping: bool) {
 /// Start before anything is recorded; afterwards the Summary, its tasks
 /// and the suggested project.
 fn stopped(view: &mut View, object: &Object) {
+    let lang = locale::lang();
     let transcript = meeting::transcript_of(object);
     let recorded = transcript
         .as_ref()
         .is_some_and(|transcript| !turns::lines(&transcript.body).is_empty());
     if !recorded {
-        view.button(View::ROOT, "start", "Start");
+        view.button(
+            View::ROOT,
+            "start",
+            lang.pick("Start", "Démarrer", "Iniciar"),
+        );
         return;
     }
-    let heading = view.section_heading(View::ROOT, "summary-heading", "Summary", None);
-    view.button(heading, "summarize", "Summarize");
+    let heading = view.section_heading(
+        View::ROOT,
+        "summary-heading",
+        lang.pick("Summary", "Résumé", "Resumen"),
+        None,
+    );
+    view.button(
+        heading,
+        "summarize",
+        lang.pick("Summarize", "Résumer", "Resumir"),
+    );
     let status = state().summaries.get(&object.id).cloned();
     match status {
         Some(SummaryStatus::Done { tasks }) => {
-            view.text(View::ROOT, "summary-status", "Summary added");
+            view.text(
+                View::ROOT,
+                "summary-status",
+                lang.pick("Summary added", "Résumé ajouté", "Resumen agregado"),
+            );
             if let Some(problem) = tasks {
                 view.text(View::ROOT, "tasks-problem", &problem);
             }
@@ -85,19 +117,32 @@ fn stopped(view: &mut View, object: &Object) {
             view.text(
                 View::ROOT,
                 "summary-status",
-                "Add an AI provider to summarize.",
+                lang.pick(
+                    "Add an AI provider to summarize.",
+                    "Ajoutez un fournisseur IA pour résumer.",
+                    "Agrega un proveedor de IA para resumir.",
+                ),
             );
-            view.button(View::ROOT, "ai-settings", "AI settings");
+            view.button(
+                View::ROOT,
+                "ai-settings",
+                lang.pick("AI settings", "Réglages IA", "Ajustes de IA"),
+            );
         }
         Some(SummaryStatus::Failed(problem)) => {
+            let msg = match lang {
+                Lang::En => format!("The Summary failed: {problem}"),
+                Lang::Fr => format!("Le résumé a échoué : {problem}"),
+                Lang::Es => format!("El resumen falló: {problem}"),
+            };
+            view.text(View::ROOT, "summary-status", &msg);
+        }
+        None if notes::summary(&object.body).is_some() => {
             view.text(
                 View::ROOT,
                 "summary-status",
-                &format!("The Summary failed: {problem}"),
+                lang.pick("Summary added", "Résumé ajouté", "Resumen agregado"),
             );
-        }
-        None if notes::summary(&object.body).is_some() => {
-            view.text(View::ROOT, "summary-status", "Summary added");
         }
         None => {}
     }
@@ -105,24 +150,31 @@ fn stopped(view: &mut View, object: &Object) {
     if let Some((project, title)) = suggestion
         && meeting::project_of(object).as_deref() != Some(project.as_str())
     {
-        view.button(View::ROOT, "use-project", &format!("Add to {title}"));
+        let label = match lang {
+            Lang::En => format!("Add to {title}"),
+            Lang::Fr => format!("Ajouter à {title}"),
+            Lang::Es => format!("Agregar a {title}"),
+        };
+        view.button(View::ROOT, "use-project", &label);
     }
     if let Ok(tasks) = summarize::tasks_of(&object.id)
         && !tasks.is_empty()
     {
-        view.section_heading(View::ROOT, "tasks-heading", "Tasks", None);
-        let list = view.list(View::ROOT, "tasks", "Tasks");
+        let tasks_label = lang.pick("Tasks", "Tâches", "Tareas");
+        view.section_heading(View::ROOT, "tasks-heading", tasks_label, None);
+        let list = view.list(View::ROOT, "tasks", tasks_label);
         view.open_on_click(list);
         for task in &tasks {
-            let detail = task.done.then_some("Done");
+            let detail = task.done.then_some(lang.pick("Done", "Terminé", "Hecho"));
             view.item(list, &task.id, &task.title, detail);
         }
     }
 }
 
 fn project_picker(view: &mut View, object: &Object) {
+    let lang = locale::lang();
     let projects = meeting::projects();
-    let mut choices: Vec<(&str, &str)> = vec![("none", "None")];
+    let mut choices: Vec<(&str, &str)> = vec![("none", lang.pick("None", "Aucun", "Ninguno"))];
     choices.extend(
         projects
             .iter()
@@ -132,7 +184,7 @@ fn project_picker(view: &mut View, object: &Object) {
     view.choice_input(
         View::ROOT,
         "project",
-        "Project",
+        lang.pick("Project", "Projet", "Proyecto"),
         &choices,
         Some(current.as_deref().unwrap_or("none")),
     );
@@ -144,6 +196,7 @@ const ATTENDEES_FORM: &str = "attendees-form";
 /// Who takes part, as names separated by commas, saved when you press
 /// Save or Enter rather than on each key.
 fn attendees_field(view: &mut View, object: &Object) {
+    let lang = locale::lang();
     let names: Vec<String> = meeting::properties(object)
         .get("attendees")
         .and_then(serde_json::Value::as_array)
@@ -153,13 +206,14 @@ fn attendees_field(view: &mut View, object: &Object) {
         .filter_map(serde_json::Value::as_str)
         .map(str::to_owned)
         .collect();
-    let form = view.form(View::ROOT, ATTENDEES_FORM, "Attendees", "Save");
-    view.input(
-        form,
-        "attendees",
-        "Attendees",
-        Value::Text(names.join(", ")),
+    let label = lang.pick("Attendees", "Participants", "Participantes");
+    let form = view.form(
+        View::ROOT,
+        ATTENDEES_FORM,
+        label,
+        lang.pick("Save", "Enregistrer", "Guardar"),
     );
+    view.input(form, "attendees", label, Value::Text(names.join(", ")));
 }
 
 /// The names a submission of the attendees form holds: split at commas
@@ -210,7 +264,12 @@ pub(crate) fn handle(id: &str, event: Event) {
                             state().suggestions.remove(id);
                         })
                         .map_err(|error| {
-                            format!("Noura couldn't set the project: {}", reason(&error))
+                            let why = reason(&error);
+                            match locale::lang() {
+                                Lang::En => format!("Noura couldn't set the project: {why}"),
+                                Lang::Fr => format!("Noura n'a pas pu définir le projet : {why}"),
+                                Lang::Es => format!("Noura no pudo asignar el proyecto: {why}"),
+                            }
                         }),
                     None => Ok(()),
                 }
@@ -225,15 +284,28 @@ pub(crate) fn handle(id: &str, event: Event) {
                 Value::Choice(Some(choice)) if choice != "none" => Some(choice.clone()),
                 _ => None,
             };
-            meeting::set_project(id, project.as_deref())
-                .map_err(|error| format!("Noura couldn't set the project: {}", reason(&error)))
+            meeting::set_project(id, project.as_deref()).map_err(|error| {
+                let why = reason(&error);
+                match locale::lang() {
+                    Lang::En => format!("Noura couldn't set the project: {why}"),
+                    Lang::Fr => format!("Noura n'a pas pu définir le projet : {why}"),
+                    Lang::Es => format!("Noura no pudo asignar el proyecto: {why}"),
+                }
+            })
         }
         Event::Submitted(submission) if submission.node == ATTENDEES_FORM => meeting::set(
             id,
             serde_json::json!({ "attendees": attendee_names(&submission) }),
         )
         .map(|_| ())
-        .map_err(|error| format!("Noura couldn't save the attendees: {}", reason(&error))),
+        .map_err(|error| {
+            let why = reason(&error);
+            match locale::lang() {
+                Lang::En => format!("Noura couldn't save the attendees: {why}"),
+                Lang::Fr => format!("Noura n'a pas pu enregistrer les participants : {why}"),
+                Lang::Es => format!("Noura no pudo guardar los participantes: {why}"),
+            }
+        }),
         Event::Activated(target) if target.node == "tasks" => {
             navigation::open_object(&target.item, navigation::Placement::NewTab)
                 .map_err(|error| reason(&error))

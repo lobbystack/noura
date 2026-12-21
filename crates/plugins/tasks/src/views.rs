@@ -5,7 +5,10 @@
 use std::cmp::Ordering;
 
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
-use plugin_sdk::clock;
+use plugin_sdk::{
+    clock,
+    locale::{self, Lang},
+};
 
 use crate::task::{Due, Task};
 
@@ -70,6 +73,16 @@ pub(crate) const VIEWS: [(Choice, &str, &str); 4] = [
     (Choice::All, "view:all", "All"),
     (Choice::Completed, "view:completed", "Completed"),
 ];
+
+pub(crate) fn view_label(choice: &Choice, lang: Lang) -> Option<&'static str> {
+    match choice {
+        Choice::Today => Some(lang.pick("Today", "Aujourd'hui", "Hoy")),
+        Choice::Week => Some(lang.pick("Next 7 days", "7 prochains jours", "Próximos 7 días")),
+        Choice::All => Some(lang.pick("All", "Toutes", "Todas")),
+        Choice::Completed => Some(lang.pick("Completed", "Terminées", "Completadas")),
+        Choice::Project(_) | Choice::List(_) => None,
+    }
+}
 
 /// Which project the project filter keeps.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -223,12 +236,16 @@ impl Section {
     }
 
     pub(crate) fn title(self) -> &'static str {
+        self.title_in(locale::lang())
+    }
+
+    pub(crate) fn title_in(self, lang: Lang) -> &'static str {
         match self {
-            Self::Overdue => "Overdue",
-            Self::Today => "Today",
-            Self::Upcoming => "Upcoming",
-            Self::NoDate => "No date",
-            Self::Completed => "Completed",
+            Self::Overdue => lang.pick("Overdue", "En retard", "Atrasadas"),
+            Self::Today => lang.pick("Today", "Aujourd'hui", "Hoy"),
+            Self::Upcoming => lang.pick("Upcoming", "À venir", "Próximas"),
+            Self::NoDate => lang.pick("No date", "Sans date", "Sin fecha"),
+            Self::Completed => lang.pick("Completed", "Terminées", "Completadas"),
         }
     }
 }
@@ -316,14 +333,47 @@ pub(crate) fn due_label(due: Due, now: &Now) -> String {
 }
 
 fn day_name(day: Date, today: Date) -> String {
+    day_name_in(day, today, locale::lang())
+}
+
+pub(crate) fn day_name_in(day: Date, today: Date, lang: Lang) -> String {
     // Subtracting dates gives a span of whole days.
     let offset = (day - today).get_days();
-    match offset {
-        0 => "Today".to_owned(),
-        1 => "Tomorrow".to_owned(),
-        -1 => "Yesterday".to_owned(),
-        2..7 => day.strftime("%A").to_string(),
-        _ if day.year() == today.year() => day.strftime("%b %-d").to_string(),
-        _ => day.strftime("%b %-d, %Y").to_string(),
+    lang.format_relative_day(
+        offset,
+        usize::try_from(day.weekday().to_monday_zero_offset()).unwrap_or(0),
+        day.year(),
+        day.month(),
+        day.day(),
+        day.year() == today.year(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn day_names_localize_across_en_fr_es() {
+        let today: Date = "2026-11-21".parse().unwrap();
+        let tomorrow: Date = "2026-11-22".parse().unwrap();
+        let yesterday: Date = "2026-11-20".parse().unwrap();
+        let monday: Date = "2026-11-23".parse().unwrap();
+        let later: Date = "2026-12-15".parse().unwrap();
+        let next_year: Date = "2027-02-05".parse().unwrap();
+
+        assert_eq!(day_name_in(today, today, Lang::En), "Today");
+        assert_eq!(day_name_in(today, today, Lang::Fr), "Aujourd'hui");
+        assert_eq!(day_name_in(today, today, Lang::Es), "Hoy");
+        assert_eq!(day_name_in(tomorrow, today, Lang::Fr), "Demain");
+        assert_eq!(day_name_in(yesterday, today, Lang::Es), "Ayer");
+        assert_eq!(day_name_in(monday, today, Lang::Fr), "Lundi");
+        assert_eq!(day_name_in(monday, today, Lang::Es), "Lunes");
+        assert_eq!(day_name_in(later, today, Lang::En), "Dec 15");
+        assert_eq!(day_name_in(later, today, Lang::Fr), "15 déc.");
+        assert_eq!(day_name_in(later, today, Lang::Es), "15 dic");
+        assert_eq!(day_name_in(next_year, today, Lang::En), "Feb 5, 2027");
+        assert_eq!(day_name_in(next_year, today, Lang::Fr), "5 févr. 2027");
+        assert_eq!(day_name_in(next_year, today, Lang::Es), "5 feb 2027");
     }
 }

@@ -4,7 +4,7 @@
 	import * as Card from '$lib/components/ui/card';
 	import SeoHead from '$lib/components/SeoHead.svelte';
 	import { blogIndexCopy, type BlogPost } from '$lib/blog-posts';
-	import type { Locale } from '$lib/i18n';
+	import { langTag, type Locale } from '$lib/i18n';
 	import { breadcrumbSchema, organizationSchema, type JsonLd } from '$lib/seo';
 	import { siteConfig } from '$lib/site-config';
 
@@ -27,10 +27,18 @@
 	} = $props();
 
 	const copy = $derived(blogIndexCopy[locale]);
-	const homeUrl = $derived(
-		locale === 'fr' ? `${siteConfig.marketingUrl}fr/` : siteConfig.marketingUrl,
-	);
-	const blogName = $derived(locale === 'fr' ? 'Blogue' : 'Blog');
+	const homeUrlByLocale: Record<Locale, string> = {
+		en: siteConfig.marketingUrl,
+		fr: `${siteConfig.marketingUrl}fr/`,
+		es: `${siteConfig.marketingUrl}es/`,
+	};
+	const blogNameByLocale: Record<Locale, string> = {
+		en: 'Blog',
+		fr: 'Blogue',
+		es: 'Blog',
+	};
+	const homeUrl = $derived(homeUrlByLocale[locale]);
+	const blogName = $derived(blogNameByLocale[locale]);
 
 	const collectionSchema = $derived<JsonLd>({
 		'@context': 'https://schema.org',
@@ -38,7 +46,7 @@
 		name: copy.title,
 		description: copy.description,
 		url: canonical,
-		inLanguage: locale === 'fr' ? 'fr-CA' : 'en',
+		inLanguage: langTag[locale],
 		publisher: { '@id': `${siteConfig.marketingUrl}#organization` },
 	});
 

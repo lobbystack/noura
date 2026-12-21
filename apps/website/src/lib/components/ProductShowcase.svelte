@@ -21,83 +21,126 @@
 		caption: string;
 	};
 
-	const screens = $derived<ReadonlyArray<Screen>>(
-		locale === 'fr'
-			? [
-					{
-						id: 'files',
-						label: 'Fichiers',
-						icon: FileTextIcon,
-						src: asset('/screens/files.webp'),
-						alt: 'Noura avec une note ouverte dans l’éditeur Markdown à côté des dossiers de l’espace',
-						caption:
-							'Chaque note est un fichier Markdown dans le dossier de votre choix.',
-					},
-					{
-						id: 'tasks',
-						label: 'Tâches',
-						icon: CheckSquareIcon,
-						src: asset('/screens/tasks.webp'),
-						alt: 'Vue Tâches de Noura regroupant les tâches par échéance avec le panneau de détail',
-						caption:
-							'Suivez vos échéances et priorités. Chaque tâche est son propre fichier Markdown.',
-					},
-					{
-						id: 'calendar',
-						label: 'Calendrier',
-						icon: CalendarIcon,
-						src: asset('/screens/calendar.webp'),
-						alt: 'Vue mensuelle du calendrier Noura affichant événements et tâches à leur échéance',
-						caption:
-							'Consultez événements et tâches dues par mois, semaine ou jour.',
-					},
-					{
-						id: 'ai',
-						label: 'IA',
-						icon: MessageSquareIcon,
-						src: asset('/screens/ai.webp'),
-						alt: 'Clavardage IA dans Noura lisant une note et ajoutant une tâche planifiée',
-						caption:
-							'Interrogez vos notes et laissez l’IA créer ou mettre à jour vos tâches avec le fournisseur de votre choix.',
-					},
-				]
-			: [
-					{
-						id: 'files',
-						label: 'Files',
-						icon: FileTextIcon,
-						src: asset('/screens/files.webp'),
-						alt: 'Noura with the Website relaunch note open in the Markdown editor, next to the sidebar’s folders and notes',
-						caption: 'Each note is a Markdown file in a folder you choose.',
-					},
-					{
-						id: 'tasks',
-						label: 'Tasks',
-						icon: CheckSquareIcon,
-						src: asset('/screens/tasks.webp'),
-						alt: 'The Spring launch project in Noura’s Tasks view, with tasks grouped by due date and one task, assigned to Theo, open beside the list',
-						caption:
-							'Track due dates and priorities. Each task is its own Markdown file.',
-					},
-					{
-						id: 'calendar',
-						label: 'Calendar',
-						icon: CalendarIcon,
-						src: asset('/screens/calendar.webp'),
-						alt: 'The Noura calendar showing November 2026 by month, with events from four calendars and tasks on their due dates',
-						caption: 'See events and due tasks by month, week, or day.',
-					},
-					{
-						id: 'ai',
-						label: 'AI',
-						icon: MessageSquareIcon,
-						src: asset('/screens/ai.webp'),
-						alt: 'An AI chat in Noura answering what’s left before the website relaunch with four tasks, then a finished “create from Tasks” step and the reply “Added Settle the shop redirects and analytics, due tomorrow”',
-						caption:
-							'Ask about your tasks, and the AI creates and updates them with the provider you choose.',
-					},
-				],
-	);
+	const screensByLocale = $derived<Record<Locale, ReadonlyArray<Screen>>>({
+		en: [
+			{
+				id: 'files',
+				label: 'Files',
+				icon: FileTextIcon,
+				src: asset('/screens/files.webp'),
+				alt: 'Noura with the Website relaunch note open in the Markdown editor, next to the sidebar’s folders and notes',
+				caption: 'Each note is a Markdown file in a folder you choose.',
+			},
+			{
+				id: 'tasks',
+				label: 'Tasks',
+				icon: CheckSquareIcon,
+				src: asset('/screens/tasks.webp'),
+				alt: 'The Spring launch project in Noura’s Tasks view, with tasks grouped by due date and one task, assigned to Theo, open beside the list',
+				caption:
+					'Track due dates and priorities. Each task is its own Markdown file.',
+			},
+			{
+				id: 'calendar',
+				label: 'Calendar',
+				icon: CalendarIcon,
+				src: asset('/screens/calendar.webp'),
+				alt: 'The Noura calendar showing November 2026 by month, with events from four calendars and tasks on their due dates',
+				caption: 'See events and due tasks by month, week, or day.',
+			},
+			{
+				id: 'ai',
+				label: 'AI',
+				icon: MessageSquareIcon,
+				src: asset('/screens/ai.webp'),
+				alt: 'An AI chat in Noura answering what’s left before the website relaunch with four tasks, then a finished “create from Tasks” step and the reply “Added Settle the shop redirects and analytics, due tomorrow”',
+				caption:
+					'Ask about your tasks, and the AI creates and updates them with the provider you choose.',
+			},
+		],
+		fr: [
+			{
+				id: 'files',
+				label: 'Fichiers',
+				icon: FileTextIcon,
+				src: asset('/screens/files.webp'),
+				alt: 'Noura avec une note ouverte dans l’éditeur Markdown à côté des dossiers de l’espace',
+				caption:
+					'Chaque note est un fichier Markdown dans le dossier de votre choix.',
+			},
+			{
+				id: 'tasks',
+				label: 'Tâches',
+				icon: CheckSquareIcon,
+				src: asset('/screens/tasks.webp'),
+				alt: 'Vue Tâches de Noura regroupant les tâches par échéance avec le panneau de détail',
+				caption:
+					'Suivez vos échéances et priorités. Chaque tâche est son propre fichier Markdown.',
+			},
+			{
+				id: 'calendar',
+				label: 'Calendrier',
+				icon: CalendarIcon,
+				src: asset('/screens/calendar.webp'),
+				alt: 'Vue mensuelle du calendrier Noura affichant événements et tâches à leur échéance',
+				caption:
+					'Consultez événements et tâches dues par mois, semaine ou jour.',
+			},
+			{
+				id: 'ai',
+				label: 'IA',
+				icon: MessageSquareIcon,
+				src: asset('/screens/ai.webp'),
+				alt: 'Clavardage IA dans Noura lisant une note et ajoutant une tâche planifiée',
+				caption:
+					'Interrogez vos notes et laissez l’IA créer ou mettre à jour vos tâches avec le fournisseur de votre choix.',
+			},
+		],
+		es: [
+			{
+				id: 'files',
+				label: 'Archivos',
+				icon: FileTextIcon,
+				src: asset('/screens/files.webp'),
+				alt: 'Noura con una nota abierta en el editor Markdown junto a las carpetas del espacio',
+				caption:
+					'Cada nota es un archivo Markdown dentro de la carpeta que tú elijas.',
+			},
+			{
+				id: 'tasks',
+				label: 'Tareas',
+				icon: CheckSquareIcon,
+				src: asset('/screens/tasks.webp'),
+				alt: 'Vista de Tareas en Noura agrupando tareas por vencimiento con el panel de detalle',
+				caption:
+					'Controla vencimientos y prioridades. Cada tarea es su propio archivo Markdown.',
+			},
+			{
+				id: 'calendar',
+				label: 'Calendario',
+				icon: CalendarIcon,
+				src: asset('/screens/calendar.webp'),
+				alt: 'Vista mensual del calendario de Noura con eventos y tareas en su fecha de vencimiento',
+				caption: 'Ve eventos y tareas pendientes por mes, semana o día.',
+			},
+			{
+				id: 'ai',
+				label: 'IA',
+				icon: MessageSquareIcon,
+				src: asset('/screens/ai.webp'),
+				alt: 'Chat de IA en Noura leyendo una nota y agregando una tarea programada',
+				caption:
+					'Pregunta por tus tareas y la IA las crea y actualiza con el proveedor que tú elijas.',
+			},
+		],
+	});
+
+	const screens = $derived(screensByLocale[locale]);
+	const tourLabelByLocale: Record<Locale, string> = {
+		en: 'Product tour',
+		fr: 'Aperçu du produit',
+		es: 'Recorrido del producto',
+	};
 
 	const advanceAfter = 5500;
 
@@ -178,7 +221,7 @@
 				onpointerleave={() => (tabHovered = false)}
 			>
 				<Tabs.List
-					aria-label={locale === 'fr' ? 'Aperçu du produit' : 'Product tour'}
+					aria-label={tourLabelByLocale[locale]}
 					class="flex-nowrap justify-center gap-1 rounded-full bg-background/85 p-1 shadow-[0_1px_3px_rgba(15,15,16,0.04)] group-data-horizontal/tabs:h-auto"
 				>
 					{#each screens as screen (screen.id)}

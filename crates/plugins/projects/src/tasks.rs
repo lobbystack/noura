@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use plugin_sdk::{Error, command_calls};
+use plugin_sdk::{Error, command_calls, locale};
 use serde_json::{Map, Value, json};
 
 /// The plugin whose commands Projects calls.
@@ -88,18 +88,42 @@ fn call(command: &str, input: &Value) -> Result<Value, Refused> {
             }
             let message = answer["message"]
                 .as_str()
-                .unwrap_or("Tasks couldn't finish the change.")
+                .unwrap_or_else(|| {
+                    locale::lang().pick(
+                        "Tasks couldn't finish the change.",
+                        "Tâches n'a pas pu terminer la modification.",
+                        "Tareas no pudo completar el cambio.",
+                    )
+                })
                 .to_owned();
             Err(Refused::Other(message))
         }
         Err(Error::Busy(_)) => Err(Refused::Other(
-            "Tasks is busy. Try again in a moment.".to_owned(),
+            locale::lang()
+                .pick(
+                    "Tasks is busy. Try again in a moment.",
+                    "Tâches est occupé. Réessayez dans un instant.",
+                    "Tareas está ocupado. Inténtalo en un momento.",
+                )
+                .to_owned(),
         )),
         Err(Error::CapabilityNotDeclared(_) | Error::TargetNotDeclared(_)) => Err(Refused::Other(
-            "Projects isn't allowed to use the Tasks commands.".to_owned(),
+            locale::lang()
+                .pick(
+                    "Projects isn't allowed to use the Tasks commands.",
+                    "Projets n'est pas autorisé à utiliser les commandes de Tâches.",
+                    "Proyectos no tiene permiso para usar los comandos de Tareas.",
+                )
+                .to_owned(),
         )),
         Err(_) => Err(Refused::Other(
-            "Tasks couldn't finish the change.".to_owned(),
+            locale::lang()
+                .pick(
+                    "Tasks couldn't finish the change.",
+                    "Tâches n'a pas pu terminer la modification.",
+                    "Tareas no pudo completar el cambio.",
+                )
+                .to_owned(),
         )),
     }
 }
@@ -144,8 +168,12 @@ pub(crate) fn update(id: &str, revision: &str, properties: Value) -> Result<(), 
 
 /// The name people see for a task status.
 pub(crate) fn status_label(value: &str) -> String {
-    STATUSES
-        .iter()
-        .find(|(id, _)| *id == value)
-        .map_or_else(|| value.to_owned(), |(_, label)| (*label).to_owned())
+    let lang = locale::lang();
+    match value {
+        "todo" => lang.pick("To do", "À faire", "Por hacer").to_owned(),
+        "in-progress" => lang.pick("In progress", "En cours", "En curso").to_owned(),
+        "done" => lang.pick("Done", "Terminé", "Hecho").to_owned(),
+        "cancelled" => lang.pick("Cancelled", "Annulé", "Cancelado").to_owned(),
+        other => other.to_owned(),
+    }
 }

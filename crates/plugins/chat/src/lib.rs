@@ -20,7 +20,9 @@ mod sources;
 use std::{collections::BTreeMap, sync::Mutex};
 
 use plugin_sdk::{
-    Command, Error, Event, KernelEvent, Node, ObjectType, Page, Plugin, View, navigation, objects,
+    Command, Error, Event, KernelEvent, Node, ObjectType, Page, Plugin, View,
+    locale::{self, Lang},
+    navigation, objects,
 };
 
 use schemas::{CHAT, CHAT_MESSAGE, CHAT_MESSAGE_SCHEMA, CHAT_SCHEMA};
@@ -113,15 +115,17 @@ impl Plugin for ChatPlugin {
     }
 
     fn commands() -> Vec<Command> {
+        let lang = locale::lang();
         vec![Command {
             id: "new-chat".into(),
-            title: "New chat".into(),
+            title: lang.pick("New chat", "Nouveau chat", "Nuevo chat").into(),
             palette: true,
             plugins: false,
         }]
     }
 
     fn run_command(id: String, _input: String) -> Result<String, String> {
+        let lang = locale::lang();
         match id.as_str() {
             "new-chat" => {
                 {
@@ -137,18 +141,31 @@ impl Plugin for ChatPlugin {
                 navigation::open_page(PAGE).map_err(|error| reason(&error))?;
                 Ok(String::new())
             }
-            _ => Err(format!("Chat has no command {id}.")),
+            _ => Err(match lang {
+                Lang::En => format!("Chat has no command {id}."),
+                Lang::Fr => format!("Chat n'a aucune commande {id}."),
+                Lang::Es => format!("Chat no tiene el comando {id}."),
+            }),
         }
     }
 
     fn render_panel(object: String) -> Vec<Node> {
+        let lang = locale::lang();
         let mut view = View::panel("chat-panel", Some("Chat"));
         match chat_of(&object) {
             Some(_) => {
-                view.button(View::ROOT, "open-chat", "Open chat");
+                view.button(
+                    View::ROOT,
+                    "open-chat",
+                    lang.pick("Open chat", "Ouvrir le chat", "Abrir chat"),
+                );
             }
             None => {
-                view.text(View::ROOT, "where", "Chat not found");
+                view.text(
+                    View::ROOT,
+                    "where",
+                    lang.pick("Chat not found", "Chat introuvable", "Chat no encontrado"),
+                );
             }
         }
         view.into_nodes()
@@ -194,23 +211,58 @@ fn chat_of(object: &str) -> Option<String> {
 
 /// Why a call to the host failed, in words for the page.
 fn reason(error: &Error) -> String {
+    let lang = locale::lang();
     match error {
-        Error::CapabilityNotDeclared(capability) => {
-            format!("The Chat plugin isn't allowed the {capability} capability.")
-        }
-        Error::NotFound(_) => "Noura can't find it.".to_owned(),
-        Error::RevisionConflict(_) => {
-            "The chat changed elsewhere. Showing the latest version.".to_owned()
-        }
-        Error::InvalidProperty(problem) => match problem.property.as_str() {
-            "model" => "Noura can't use that model name.".to_owned(),
-            _ => format!("The chat's {} isn't valid.", problem.property),
+        Error::CapabilityNotDeclared(capability) => match lang {
+            Lang::En => format!("The Chat plugin isn't allowed the {capability} capability."),
+            Lang::Fr => {
+                format!("Le module Chat ne dispose pas de l'autorisation {capability}.")
+            }
+            Lang::Es => format!("El complemento Chat no tiene el permiso {capability}."),
         },
-        Error::IdentityConflict(_) => "This chat is in more than one file, as after a copy in \
-            another app, so it takes no messages until you remove the copy."
+        Error::NotFound(_) => lang
+            .pick(
+                "Noura can't find it.",
+                "Noura ne trouve pas cet élément.",
+                "Noura no lo encuentra.",
+            )
+            .to_owned(),
+        Error::RevisionConflict(_) => lang
+            .pick(
+                "The chat changed elsewhere. Showing the latest version.",
+                "Le chat a été modifié ailleurs. Affichage de la dernière version.",
+                "El chat cambió en otro lugar. Mostrando la última versión.",
+            )
+            .to_owned(),
+        Error::InvalidProperty(problem) => match problem.property.as_str() {
+            "model" => lang
+                .pick(
+                    "Noura can't use that model name.",
+                    "Noura ne peut pas utiliser ce nom de modèle.",
+                    "Noura no puede usar ese nombre de modelo.",
+                )
+                .to_owned(),
+            property => match lang {
+                Lang::En => format!("The chat's {property} isn't valid."),
+                Lang::Fr => format!("La propriété {property} du chat n'est pas valide."),
+                Lang::Es => format!("La propiedad {property} del chat no es válida."),
+            },
+        },
+        Error::IdentityConflict(_) => lang
+            .pick(
+                "This chat is in more than one file, as after a copy in another app, so it takes no messages until you remove the copy.",
+                "Ce chat apparaît dans plusieurs fichiers, comme après une copie dans une autre application. Supprimez le doublon pour lui écrire.",
+                "Este chat está en más de un archivo, como tras una copia en otra aplicación. Elimina el duplicado para enviarle mensajes.",
+            )
             .to_owned(),
         Error::Failed(message) => message.clone(),
-        _ => "Noura couldn't do that.".to_owned(),
+        _ => lang
+            .pick(
+                "Noura couldn't do that.",
+                "Noura n'a pas pu effectuer cette action.",
+                "Noura no pudo hacer eso.",
+            )
+            .to_owned(),
     }
 }
 

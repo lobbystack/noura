@@ -7,6 +7,7 @@
 use plugin_sdk::{
     ai::{self, CompletionError, CompletionRequest},
     command_calls,
+    locale::{self, Lang},
     objects::{self, Changes},
 };
 use serde_json::{Value, json};
@@ -179,12 +180,28 @@ pub(crate) fn run(id: &str) -> SummaryStatus {
             .any(|provider| &provider.id == chosen)
     });
     let Ok(object) = objects::get(id) else {
-        return SummaryStatus::Failed("The Transcription no longer exists.".to_owned());
+        return SummaryStatus::Failed(
+            locale::lang()
+                .pick(
+                    "The Transcription no longer exists.",
+                    "La transcription n'existe plus.",
+                    "La transcripción ya no existe.",
+                )
+                .to_owned(),
+        );
     };
     let transcript = meeting::transcript_of(&object).map(|transcript| transcript.body);
     let lines = turns::lines(transcript.as_deref().unwrap_or_default());
     if lines.is_empty() {
-        return SummaryStatus::Failed("The Transcript is empty.".to_owned());
+        return SummaryStatus::Failed(
+            locale::lang()
+                .pick(
+                    "The Transcript is empty.",
+                    "La transcription est vide.",
+                    "La transcripción está vacía.",
+                )
+                .to_owned(),
+        );
     }
     let properties = meeting::properties(&object);
     let attendees: Vec<String> = properties
@@ -234,10 +251,12 @@ pub(crate) fn run(id: &str) -> SummaryStatus {
         properties: "{}".to_owned(),
         remove: Vec::new(),
     }) {
-        return SummaryStatus::Failed(format!(
-            "Noura couldn't save the Summary: {}",
-            reason(&error)
-        ));
+        let why = reason(&error);
+        return SummaryStatus::Failed(match locale::lang() {
+            Lang::En => format!("Noura couldn't save the Summary: {why}"),
+            Lang::Fr => format!("Noura n'a pas pu enregistrer le résumé : {why}"),
+            Lang::Es => format!("Noura no pudo guardar el resumen: {why}"),
+        });
     }
     SummaryStatus::Done {
         tasks: create_tasks(
@@ -317,7 +336,14 @@ fn create_tasks(
             "create",
             &json!({ "title": item.title, "properties": properties }).to_string(),
         )
-        .map_err(|error| format!("Noura couldn't create the tasks: {}", reason(&error)))?;
+        .map_err(|error| {
+            let why = reason(&error);
+            match locale::lang() {
+                Lang::En => format!("Noura couldn't create the tasks: {why}"),
+                Lang::Fr => format!("Noura n'a pas pu créer les tâches : {why}"),
+                Lang::Es => format!("Noura no pudo crear las tareas: {why}"),
+            }
+        })?;
     }
     Ok(())
 }

@@ -15,10 +15,10 @@ use sync_store::{
     CeremonyKind, CeremonyRow, ChainHeadRow, CheckpointProgress, CheckpointRow, ConsentRow,
     DeleteRow, DeletedAccount, DeviceGrantRow, DomainHistory, DomainRow, EpochRow, Error,
     InvitationRow, KeyRow, LeaseRow, LinkRow, LockPlan, OfferRow, OrderRow, OverPlanRow,
-    OwnedWorkspaceRow, PasskeyRow, PendingDomain, PendingPasskeyRow, PriceChangeRow, PruneScan,
-    PrunedEntry, QueuedMail, RawEntry, ReadTxn, RefundOwed, RemovedBy, Result, RewrapRow,
-    RunBlobRow, RunBlobToCollect, Session, SessionRow, ShareRow, SubscriptionState, WorkspaceRow,
-    WorkspaceUsage, WriteTxn, decode_envelopes, encode_envelopes,
+    OwnedWorkspaceRow, PasskeyRow, PendingDomain, PendingPasskeyRow, PlanStateCount,
+    PriceChangeRow, PruneScan, PrunedEntry, QueuedMail, RawEntry, ReadTxn, RefundOwed, RemovedBy,
+    Result, RewrapRow, RunBlobRow, RunBlobToCollect, ServerStats, Session, SessionRow, ShareRow,
+    SubscriptionState, WorkspaceRow, WorkspaceUsage, WriteTxn, decode_envelopes, encode_envelopes,
 };
 
 /// An [`AccountPlanRow`] from a query record holding every column of
@@ -2440,6 +2440,53 @@ impl ReadTxn for SqliteTxn {
         .map_err(db)?;
         row.map(|r| Ok((uint(r.month)?, byte(r.warnings)?)))
             .transpose()
+    }
+
+    async fn server_stats(&mut self, current_month: u64) -> Result<ServerStats> {
+        let this_month = at_most(current_month);
+        let last_month = at_most(current_month.saturating_sub(1));
+        let counts = sqlx::query!(
+            r#"SELECT
+                 (SELECT COUNT(*) FROM accounts) AS "accounts!: i64",
+                 (SELECT COUNT(*) FROM workspaces) AS "workspaces!: i64",
+                 (SELECT COUNT(*) FROM sessions WHERE removed IS NULL) AS "active_device_sessions!: i64",
+                 (SELECT COUNT(DISTINCT account) FROM sessions WHERE removed IS NULL) AS "active_accounts_with_session!: i64",
+                 (SELECT COUNT(*) FROM account_activity WHERE month = ?1) AS "active_accounts_this_month!: i64",
+                 (SELECT COUNT(*) FROM account_activity WHERE month = ?2) AS "active_accounts_last_month!: i64""#,
+            this_month,
+            last_month
+        )
+        .fetch_one(self.c())
+        .await
+        .map_err(db)?;
+        let rows = sqlx::query!(
+            r#"SELECT plan, state, COUNT(*) AS "count!: i64"
+               FROM account_plans
+               GROUP BY plan, state
+               ORDER BY plan, state"#
+        )
+        .fetch_all(self.c())
+        .await
+        .map_err(db)?;
+        let subscriptions = rows
+            .into_iter()
+            .map(|r| {
+                Ok(PlanStateCount {
+                    plan: r.plan,
+                    state: SubscriptionState::from_code(byte(r.state)?),
+                    count: uint(r.count)?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(ServerStats {
+            accounts: uint(counts.accounts)?,
+            workspaces: uint(counts.workspaces)?,
+            active_device_sessions: uint(counts.active_device_sessions)?,
+            active_accounts_with_session: uint(counts.active_accounts_with_session)?,
+            active_accounts_this_month: uint(counts.active_accounts_this_month)?,
+            active_accounts_last_month: uint(counts.active_accounts_last_month)?,
+            subscriptions,
+        })
     }
 
     async fn inactive_owners(&mut self, month: u64, limit: u32) -> Result<Vec<Id>> {

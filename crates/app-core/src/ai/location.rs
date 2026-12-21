@@ -109,10 +109,15 @@ pub enum Unavailable {
 impl Unavailable {
     /// The word shown at the place's end: `Off`, `Asleep` or `See plans`.
     pub fn label(self) -> &'static str {
+        self.label_in(crate::i18n::Lang::En)
+    }
+
+    /// The word shown at the place's end, localized for `lang`.
+    pub fn label_in(self, lang: crate::i18n::Lang) -> &'static str {
         match self {
-            Self::Off => "Off",
-            Self::Asleep => "Asleep",
-            Self::NeedsPlan => "See plans",
+            Self::Off => lang.pick("Off", "Inactif", "Apagado"),
+            Self::Asleep => lang.pick("Asleep", "En veille", "En reposo"),
+            Self::NeedsPlan => lang.pick("See plans", "Voir les forfaits", "Ver planes"),
         }
     }
 }

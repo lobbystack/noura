@@ -1,6 +1,7 @@
 //! The toolchain manifest: per platform, the exact builds of Chrome for
-//! Testing, Python, uv and Node, each with its download address, size,
-//! BLAKE3 hash and how to unpack it, signed with Noura's manifest key.
+//! Testing, Python, uv, Node and optional componentize-qjs, each with its
+//! download address, size, BLAKE3 hash and how to unpack it, signed with
+//! Noura's manifest key.
 //!
 //! `toolchains/source.json` in the repository holds the same document
 //! without sizes and hashes; the `noura-toolchains build` command fills
@@ -93,6 +94,8 @@ pub enum Tool {
     Python,
     Uv,
     Node,
+    #[serde(rename = "componentize-qjs")]
+    ComponentizeQjs,
 }
 
 impl Tool {
@@ -102,6 +105,7 @@ impl Tool {
             Self::Python => "Python",
             Self::Uv => "uv",
             Self::Node => "Node",
+            Self::ComponentizeQjs => "componentize-qjs",
         }
     }
 }
@@ -494,5 +498,35 @@ mod tests {
             let json = serde_json::to_string(&platform).unwrap();
             assert_eq!(json, format!("\"{}\"", platform.name()));
         }
+    }
+
+    #[test]
+    fn componentize_qjs_is_optional_and_pinned_in_source_json() {
+        assert_eq!(
+            serde_json::to_string(&Tool::ComponentizeQjs).unwrap(),
+            "\"componentize-qjs\""
+        );
+        assert_eq!(
+            serde_json::from_str::<Tool>("\"componentize-qjs\"").unwrap(),
+            Tool::ComponentizeQjs
+        );
+        let raw = include_str!("../../../../toolchains/source.json");
+        let source: Source = serde_json::from_str(raw).expect("source.json parses");
+        check_source(&source).expect("source.json passes validation");
+        for platform in Platform::ALL {
+            let tools = source.platforms.get(&platform).expect("platform present");
+            let tool = tools
+                .get(&Tool::ComponentizeQjs)
+                .expect("componentize-qjs pinned");
+            assert_eq!(tool.version, "0.6.2");
+            assert_eq!(tool.parts.len(), 1);
+            assert!(tool.parts[0].sha256.is_some());
+        }
+        // Existing signed manifests without componentize-qjs stay valid.
+        let mut without = source;
+        for tools in without.platforms.values_mut() {
+            tools.remove(&Tool::ComponentizeQjs);
+        }
+        check_source(&without).expect("manifest without componentize-qjs stays valid");
     }
 }

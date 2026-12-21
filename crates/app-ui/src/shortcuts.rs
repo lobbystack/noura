@@ -15,10 +15,19 @@ use crate::{
 
 /// Draw the page's groups in `ui`.
 pub(crate) fn page(ui: &mut Ui, app: &App) {
+    let lang = app.lang();
     let platform = app.platform();
     let palette = Palette::of(ui.ctx());
     for group in app.shortcut_groups() {
-        let title = group.area.title();
+        let title = match group.area {
+            app_core::Area::Anywhere => lang.pick("Anywhere", "Partout", "En todas partes"),
+            app_core::Area::FileTree => lang.pick("File tree", "Arborescence", "Árbol de archivos"),
+            app_core::Area::Tabs => lang.pick("Tabs", "Onglets", "Pestañas"),
+            app_core::Area::Pages => lang.pick("Pages", "Pages", "Páginas"),
+            app_core::Area::Writing => lang.pick("Writing", "Rédaction", "Escritura"),
+            app_core::Area::Note => lang.pick("Notes", "Notes", "Notas"),
+            app_core::Area::Pdf => "PDFs",
+        };
         crate::common::settings_group(ui, title, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.spacing_mut().interact_size.y = 20.0;
@@ -52,7 +61,7 @@ pub(crate) fn page(ui: &mut Ui, app: &App) {
                                         }
                                         if index > 0 {
                                             ui.label(
-                                                RichText::new("or")
+                                                RichText::new(lang.pick("or", "ou", "o"))
                                                     .size(SUPPORTING_SIZE)
                                                     .color(palette.muted_foreground),
                                             );

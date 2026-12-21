@@ -5,6 +5,7 @@
 use plugin_sdk::{
     Event, Node, View,
     ai::{self, Orb, OrbChanges, OrbRunStatus, OrbState},
+    locale,
 };
 
 use crate::{State, look, reason};
@@ -32,12 +33,22 @@ fn failed(orb: &Orb) -> bool {
 }
 
 pub(crate) fn sidebar(state: &State) -> Vec<Node> {
+    let lang = locale::lang();
     let mut view = View::panel("orbs-sidebar", Some("Orbs"));
     match look::custom_orbs() {
         Ok(orbs) if !orbs.is_empty() => {
-            let home_list = view.list(View::ROOT, HOME_LIST, "Overview");
+            let home_list = view.list(
+                View::ROOT,
+                HOME_LIST,
+                lang.pick("Overview", "Vue d'ensemble", "Resumen"),
+            );
             view.open_on_click(home_list);
-            view.item(home_list, HOME_ITEM, "Home", None);
+            view.item(
+                home_list,
+                HOME_ITEM,
+                lang.pick("Home", "Accueil", "Inicio"),
+                None,
+            );
             if state.home && state.orb.is_none() {
                 view.select(home_list, HOME_ITEM);
             }
@@ -55,7 +66,12 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
                     .as_ref()
                     .is_some_and(|(renaming, _)| renaming == &orb.id)
                 {
-                    view.name_field(item, ORB_RENAME, "Orb name", &orb.title);
+                    view.name_field(
+                        item,
+                        ORB_RENAME,
+                        lang.pick("Orb name", "Nom de l'Orb", "Nombre del Orb"),
+                        &orb.title,
+                    );
                 } else {
                     draw_orb_menu(&mut view, item, orb);
                 }
@@ -72,9 +88,18 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
         }
     }
     if state.naming {
-        view.name_field(View::ROOT, ORB_NAME, "Orb name", "");
+        view.name_field(
+            View::ROOT,
+            ORB_NAME,
+            lang.pick("Orb name", "Nom de l'Orb", "Nombre del Orb"),
+            "",
+        );
     }
-    view.button(View::ROOT, NEW_ORB, "New orb");
+    view.button(
+        View::ROOT,
+        NEW_ORB,
+        lang.pick("New orb", "Nouvel Orb", "Nuevo Orb"),
+    );
 
     if let Some(notice) = &state.sidebar_notice {
         view.text(View::ROOT, "orbs-notice", notice);
@@ -83,37 +108,52 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
 }
 
 fn draw_orb_menu(view: &mut View, item: u32, orb: &Orb) {
-    let menu = view.menu(item, &format!("orb-menu:{}", orb.id), "Orb options");
+    let lang = locale::lang();
+    let menu = view.menu(
+        item,
+        &format!("orb-menu:{}", orb.id),
+        lang.pick("Orb options", "Options de l'Orb", "Opciones del Orb"),
+    );
     let with_rev = |action: &str| format!("{action}{}:{}", orb.id, orb.revision);
     view.menu_item(
         menu,
         &format!("{ORB_MENU_SETTINGS}{}", orb.id),
-        "Settings",
+        lang.pick("Settings", "Réglages", "Ajustes"),
         true,
     );
-    view.menu_item(menu, &with_rev(ORB_MENU_RENAME), "Rename", true);
+    view.menu_item(
+        menu,
+        &with_rev(ORB_MENU_RENAME),
+        lang.pick("Rename", "Renommer", "Renombrar"),
+        true,
+    );
     view.separator(menu, &format!("orb-separator-actions:{}", orb.id));
     if orb.state == OrbState::Review {
         view.menu_item(
             menu,
             &format!("{ORB_MENU_REVIEW}{}", orb.id),
-            "Review",
+            lang.pick("Review", "Vérifier", "Revisar"),
             true,
         );
     } else {
         view.menu_item(
             menu,
             &format!("{ORB_MENU_RUN}{}", orb.id),
-            "Run now",
+            lang.pick("Run now", "Exécuter", "Ejecutar ahora"),
             orb.state != OrbState::Working && orb.state != OrbState::Problem,
         );
         if orb.state == OrbState::Paused {
-            view.menu_item(menu, &with_rev(ORB_MENU_RESUME), "Resume", true);
+            view.menu_item(
+                menu,
+                &with_rev(ORB_MENU_RESUME),
+                lang.pick("Resume", "Reprendre", "Reanudar"),
+                true,
+            );
         } else {
             view.menu_item(
                 menu,
                 &with_rev(ORB_MENU_PAUSE),
-                "Pause",
+                lang.pick("Pause", "Mettre en pause", "Pausar"),
                 orb.state != OrbState::Problem,
             );
         }
@@ -122,7 +162,7 @@ fn draw_orb_menu(view: &mut View, item: u32, orb: &Orb) {
     view.menu_item(
         menu,
         &with_rev(ORB_MENU_DELETE),
-        "Delete",
+        lang.pick("Delete", "Supprimer", "Eliminar"),
         orb.state != OrbState::Working,
     );
 }

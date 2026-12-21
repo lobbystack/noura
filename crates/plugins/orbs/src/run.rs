@@ -6,6 +6,7 @@
 use plugin_sdk::{
     ActivityState, Event, Icon, MessageAuthor, Node, Value, View,
     ai::{self, RunAuthor, StepIcon, StepState, ThreadItem},
+    locale::{self, Lang},
     navigation::{self, Placement},
 };
 
@@ -42,11 +43,16 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
     view.text(View::ROOT, "run-title", &shown.row.title);
     view.text(View::ROOT, "run-status", &shown.row.status_label);
     view.run_location(View::ROOT, "run-location", run);
+    let lang = locale::lang();
     if shown.can_stop {
-        view.button(View::ROOT, STOP, "Stop");
+        view.button(View::ROOT, STOP, lang.pick("Stop", "Arrêter", "Detener"));
     }
     if shown.can_continue {
-        view.button(View::ROOT, CONTINUE, "Continue");
+        view.button(
+            View::ROOT,
+            CONTINUE,
+            lang.pick("Continue", "Continuer", "Continuar"),
+        );
     }
     if let Some(notice) = &state.notice {
         view.text(View::ROOT, "run-notice", notice);
@@ -60,7 +66,7 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
                     RunAuthor::Orb => MessageAuthor::Other,
                 };
                 let who = if matches!(message.author, RunAuthor::You) {
-                    "You"
+                    lang.pick("You", "Vous", "Tú")
                 } else {
                     label
                 };
@@ -98,12 +104,17 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
             ThreadItem::RunCard(_) => {}
         }
     }
+    let placeholder = match lang {
+        Lang::En => format!("Message {label}"),
+        Lang::Fr => format!("Écrire à {label}"),
+        Lang::Es => format!("Escribir a {label}"),
+    };
     view.composer(
         talk,
         COMPOSER,
-        &format!("Message {label}"),
+        &placeholder,
         &state.draft,
-        "Send",
+        lang.pick("Send", "Envoyer", "Enviar"),
     );
     run_panel(&mut view, run, &shown);
     let _ = icon_for(StepIcon::Plugin);
@@ -111,23 +122,26 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
 }
 
 fn run_panel(view: &mut View, run: &str, shown: &ai::RunView) {
-    let panel = view.side_panel(PANEL, "Run", 400);
+    let lang = locale::lang();
+    let panel = view.side_panel(PANEL, lang.pick("Run", "Exécution", "Ejecución"), 400);
     if shown.has_browser {
         view.browser_pane(panel, "run-browser", run);
     }
     if !shown.plan.is_empty() {
-        view.section_heading(panel, "run-plan-heading", "Plan", None);
+        let plan_label = lang.pick("Plan", "Plan", "Plan");
+        view.section_heading(panel, "run-plan-heading", plan_label, None);
         let done = shown
             .plan
             .iter()
             .filter(|item| matches!(item.state, ai::PlanState::Done))
             .count();
-        view.text(
-            panel,
-            "run-plan-count",
-            &format!("{done} of {}", shown.plan.len()),
-        );
-        let list = view.list(panel, PLAN_LIST, "Plan");
+        let count_text = match lang {
+            Lang::En => format!("{done} of {}", shown.plan.len()),
+            Lang::Fr => format!("{done} sur {}", shown.plan.len()),
+            Lang::Es => format!("{done} de {}", shown.plan.len()),
+        };
+        view.text(panel, "run-plan-count", &count_text);
+        let list = view.list(panel, PLAN_LIST, plan_label);
         for (index, item) in shown.plan.iter().enumerate() {
             let checked = matches!(item.state, ai::PlanState::Done);
             view.checkbox_item(list, &format!("plan-{index}"), &item.text, None, checked);
@@ -135,38 +149,71 @@ fn run_panel(view: &mut View, run: &str, shown: &ai::RunView) {
     }
     let show_files = !shown.files.is_empty() || shown.can_undo || shown.undone;
     if show_files {
-        view.section_heading(panel, "run-files-heading", "Files", None);
+        let files_label = lang.pick("Files", "Fichiers", "Archivos");
+        view.section_heading(panel, "run-files-heading", files_label, None);
         if shown.can_undo {
-            view.button(panel, UNDO, "Undo run");
+            view.button(
+                panel,
+                UNDO,
+                lang.pick("Undo run", "Annuler l'exécution", "Deshacer ejecución"),
+            );
         } else if shown.undone {
-            view.text(panel, "run-undone", "Undone");
-        }
-        if shown.undone && !shown.kept.is_empty() {
-            let (files, pronoun) = match shown.kept.as_slice() {
-                [one] => (one.clone(), "it"),
-                [rest @ .., last] => (format!("{} and {last}", rest.join(", ")), "they"),
-                [] => return,
-            };
             view.text(
                 panel,
-                "run-kept",
-                &format!("Kept {files}: {pronoun} changed after the run."),
+                "run-undone",
+                lang.pick("Undone", "Annulé", "Deshecho"),
             );
         }
-        let list = view.list(panel, FILES_LIST, "Files");
+        if shown.undone && !shown.kept.is_empty() {
+            let kept = match lang {
+                Lang::En => {
+                    let (files, pronoun) = match shown.kept.as_slice() {
+                        [one] => (one.clone(), "it"),
+                        [rest @ .., last] => (format!("{} and {last}", rest.join(", ")), "they"),
+                        [] => return,
+                    };
+                    format!("Kept {files}: {pronoun} changed after the run.")
+                }
+                Lang::Fr => {
+                    let (files, note) = match shown.kept.as_slice() {
+                        [one] => (one.clone(), "il a été modifié après l'exécution"),
+                        [rest @ .., last] => (
+                            format!("{} et {last}", rest.join(", ")),
+                            "ils ont été modifiés après l'exécution",
+                        ),
+                        [] => return,
+                    };
+                    format!("Conservé : {files} ({note}).")
+                }
+                Lang::Es => {
+                    let (files, note) = match shown.kept.as_slice() {
+                        [one] => (one.clone(), "cambió después de la ejecución"),
+                        [rest @ .., last] => (
+                            format!("{} y {last}", rest.join(", ")),
+                            "cambiaron después de la ejecución",
+                        ),
+                        [] => return,
+                    };
+                    format!("Conservado: {files} ({note}).")
+                }
+            };
+            view.text(panel, "run-kept", &kept);
+        }
+        let list = view.list(panel, FILES_LIST, files_label);
         view.open_on_click(list);
         for (index, file) in shown.files.iter().enumerate() {
             let kind = match file.kind {
-                ai::ChangeKind::New => "New",
-                ai::ChangeKind::Edited => "Edited",
-                ai::ChangeKind::Deleted => "Deleted",
+                ai::ChangeKind::New => lang.pick("New", "Nouveau", "Nuevo"),
+                ai::ChangeKind::Edited => lang.pick("Edited", "Modifié", "Editado"),
+                ai::ChangeKind::Deleted => lang.pick("Deleted", "Supprimé", "Eliminado"),
             };
             view.item(list, &format!("file-{index}"), &file.path, Some(kind));
         }
     }
     if !shown.sources.is_empty() {
-        view.section_heading(panel, "run-sources-heading", "Sources", None);
-        let list = view.list(panel, SOURCES_LIST, "Sources");
+        let sources_label = lang.pick("Sources", "Sources", "Fuentes");
+        view.section_heading(panel, "run-sources-heading", sources_label, None);
+        let list = view.list(panel, SOURCES_LIST, sources_label);
         view.open_on_click(list);
         for (index, source) in shown.sources.iter().enumerate() {
             view.item(

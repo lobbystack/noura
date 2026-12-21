@@ -297,11 +297,19 @@ fn paint_dragged_item(ui: &Ui, item: &RailItem<'_>, paint_rect: Rect, palette: &
 }
 
 pub(crate) fn show(ui: &mut Ui, state: &mut NouraUi) {
+    let lang = state.app.lang();
     let pages: Vec<(String, String)> = state
         .app
         .rail()
         .iter()
-        .map(|page| (page.id.clone(), page.title.clone()))
+        .map(|page| {
+            let title = if page.id == app_core::FILES_PAGE {
+                lang.pick("Files", "Fichiers", "Archivos").to_owned()
+            } else {
+                page.title.clone()
+            };
+            (page.id.clone(), title)
+        })
         .collect();
     let current = state.app.current_page().to_owned();
     // A page's count, such as what waits for you in Orbs, sits on its
@@ -317,7 +325,7 @@ pub(crate) fn show(ui: &mut Ui, state: &mut NouraUi) {
     let mut moved = None;
     let builder = UiBuilder::new()
         .accessibility_role(Role::Navigation)
-        .accessibility_label("Pages");
+        .accessibility_label(lang.pick("Pages", "Pages", "Páginas"));
     // The rail starts under the title bar row.
     // Items sit `ITEM_GAP` apart and nothing more.
     ui.spacing_mut().item_spacing.y = SPACE_0;
@@ -458,17 +466,38 @@ pub(crate) fn show(ui: &mut Ui, state: &mut NouraUi) {
             egui::Popup::context_menu(&item.response)
                 .style(crate::theme::menu_style)
                 .show(|ui| {
-                    if ui.button("Open in new tab").clicked() {
+                    if ui
+                        .button(lang.pick(
+                            "Open in new tab",
+                            "Ouvrir dans un nouvel onglet",
+                            "Abrir en nueva pestaña",
+                        ))
+                        .clicked()
+                    {
                         open = Some((item.page_id.to_owned(), OpenAs::Kept));
                         ui.close();
                     }
-                    if ui.button("Open in side panel").clicked() {
+                    if ui
+                        .button(lang.pick(
+                            "Open in side panel",
+                            "Ouvrir dans le panneau latéral",
+                            "Abrir en el panel lateral",
+                        ))
+                        .clicked()
+                    {
                         open_side = Some(item.page_id.to_owned());
                         ui.close();
                     }
                     if item.page_id != app_core::FILES_PAGE {
                         ui.separator();
-                        if ui.button("Hide from rail").clicked() {
+                        if ui
+                            .button(lang.pick(
+                                "Hide from rail",
+                                "Masquer de la barre",
+                                "Ocultar de la barra",
+                            ))
+                            .clicked()
+                        {
                             hide_page = Some(item.page_id.to_owned());
                             ui.close();
                         }
@@ -668,7 +697,7 @@ fn settings_button(ui: &mut Ui, app: &App) -> egui::Response {
         ui,
         app,
         settings_button_id(),
-        "Settings",
+        app.lang().pick("Settings", "Réglages", "Ajustes"),
         command_id::SETTINGS,
         icons::SETTINGS,
     )

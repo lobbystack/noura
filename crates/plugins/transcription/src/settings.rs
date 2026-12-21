@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use plugin_sdk::{
     Error, Event, Node, Value, View, ai,
     config::{self, ConfigError, Scope},
+    locale::{self, Lang},
     speech,
 };
 use serde_json::{Map, json};
@@ -136,12 +137,31 @@ fn save(properties: serde_json::Value, prompt: Option<String>) -> Result<(), Str
         }
     })
     .map(drop)
-    .map_err(|error| match error {
-        ConfigError::SettingsInvalid(_) => {
-            "Noura couldn't save the setting. The settings file can't be read.".to_owned()
+    .map_err(|error| {
+        let lang = locale::lang();
+        match error {
+            ConfigError::SettingsInvalid(_) => lang
+                .pick(
+                    "Noura couldn't save the setting. The settings file can't be read.",
+                    "Noura n'a pas pu enregistrer le réglage. Le fichier de réglages est illisible.",
+                    "Noura no pudo guardar el ajuste. No se puede leer el archivo de ajustes.",
+                )
+                .to_owned(),
+            ConfigError::TooLarge => lang
+                .pick(
+                    "Noura couldn't save the setting: it's too long.",
+                    "Noura n'a pas pu enregistrer le réglage : il est trop long.",
+                    "Noura no pudo guardar el ajuste: es demasiado largo.",
+                )
+                .to_owned(),
+            _ => lang
+                .pick(
+                    "Noura couldn't save the setting. Try again.",
+                    "Noura n'a pas pu enregistrer le réglage. Réessayez.",
+                    "Noura no pudo guardar el ajuste. Inténtalo de nuevo.",
+                )
+                .to_owned(),
         }
-        ConfigError::TooLarge => "Noura couldn't save the setting: it's too long.".to_owned(),
-        _ => "Noura couldn't save the setting. Try again.".to_owned(),
     })
 }
 
@@ -162,12 +182,14 @@ fn page() -> std::sync::MutexGuard<'static, Page> {
     PAGE.lock().unwrap_or_else(|error| error.into_inner())
 }
 
-const DAYS: [(&str, &str); 4] = [
-    ("1", "1 day"),
-    ("7", "7 days"),
-    ("30", "30 days"),
-    ("90", "90 days"),
-];
+fn days_choices(lang: Lang) -> [(&'static str, &'static str); 4] {
+    [
+        ("1", lang.pick("1 day", "1 jour", "1 día")),
+        ("7", lang.pick("7 days", "7 jours", "7 días")),
+        ("30", lang.pick("30 days", "30 jours", "30 días")),
+        ("90", lang.pick("90 days", "90 jours", "90 días")),
+    ]
+}
 
 /// The languages the downloaded models transcribe, or every model's when
 /// none is downloaded, with their names, by name.
@@ -196,13 +218,27 @@ fn languages() -> Vec<(String, String)> {
 
 /// The page's nodes.
 pub(crate) fn render() -> Vec<Node> {
+    let lang = locale::lang();
     let settings = Settings::read();
-    let mut view = View::panel("settings", Some("Transcription"));
+    let mut view = View::panel(
+        "settings",
+        Some(lang.pick("Transcription", "Transcription", "Transcripción")),
+    );
     view.choice_input(
         View::ROOT,
         "folder",
-        "Folder",
-        &[("project", "Project folder"), ("meetings", "Meetings")],
+        lang.pick("Folder", "Dossier", "Carpeta"),
+        &[
+            (
+                "project",
+                lang.pick(
+                    "Project folder",
+                    "Dossier du projet",
+                    "Carpeta del proyecto",
+                ),
+            ),
+            ("meetings", lang.pick("Meetings", "Réunions", "Reuniones")),
+        ],
         Some(match settings.folder {
             FolderRule::Project => "project",
             FolderRule::Meetings => "meetings",
@@ -210,8 +246,11 @@ pub(crate) fn render() -> Vec<Node> {
     );
 
     let providers = ai::providers().unwrap_or_default();
-    let mut provider_choices: Vec<(String, String)> =
-        vec![("first".into(), "First provider".into())];
+    let mut provider_choices: Vec<(String, String)> = vec![(
+        "first".into(),
+        lang.pick("First provider", "Premier fournisseur", "Primer proveedor")
+            .into(),
+    )];
     provider_choices.extend(
         providers
             .iter()
@@ -220,7 +259,15 @@ pub(crate) fn render() -> Vec<Node> {
     if let Some(id) = &settings.provider
         && !providers.iter().any(|provider| &provider.id == id)
     {
-        provider_choices.push((id.clone(), "Missing provider".into()));
+        provider_choices.push((
+            id.clone(),
+            lang.pick(
+                "Missing provider",
+                "Fournisseur manquant",
+                "Proveedor faltante",
+            )
+            .into(),
+        ));
     }
     let provider_refs: Vec<(&str, &str)> = provider_choices
         .iter()
@@ -229,13 +276,16 @@ pub(crate) fn render() -> Vec<Node> {
     view.choice_input(
         View::ROOT,
         "provider",
-        "Provider",
+        lang.pick("Provider", "Fournisseur", "Proveedor"),
         &provider_refs,
         Some(settings.provider.as_deref().unwrap_or("first")),
     );
 
-    let mut language_choices: Vec<(String, String)> =
-        vec![("speech".into(), "Same as Speech".into())];
+    let mut language_choices: Vec<(String, String)> = vec![(
+        "speech".into(),
+        lang.pick("Same as Speech", "Identique à la voix", "Igual que Voz")
+            .into(),
+    )];
     language_choices.extend(languages());
     if let Some(code) = &settings.language
         && !language_choices.iter().any(|(known, _)| known == code)
@@ -249,7 +299,7 @@ pub(crate) fn render() -> Vec<Node> {
     view.choice_input(
         View::ROOT,
         "language",
-        "Language",
+        lang.pick("Language", "Langue", "Idioma"),
         &language_refs,
         Some(settings.language.as_deref().unwrap_or("speech")),
     );
@@ -260,18 +310,27 @@ pub(crate) fn render() -> Vec<Node> {
     view.input(
         View::ROOT,
         "system-audio",
-        "System audio",
+        lang.pick("System audio", "Audio système", "Audio del sistema"),
         Value::Checkbox(system_audio),
     );
 
     view.choice_input(
         View::ROOT,
         "audio",
-        "Keep audio",
+        lang.pick("Keep audio", "Conserver l'audio", "Conservar audio"),
         &[
-            ("none", "Don't keep"),
-            ("folder", "In the folder"),
-            ("device", "On this device"),
+            (
+                "none",
+                lang.pick("Don't keep", "Ne pas conserver", "No conservar"),
+            ),
+            (
+                "folder",
+                lang.pick("In the folder", "Dans le dossier", "En la carpeta"),
+            ),
+            (
+                "device",
+                lang.pick("On this device", "Sur cet appareil", "En este dispositivo"),
+            ),
         ],
         Some(match settings.audio {
             Audio::None => "none",
@@ -281,29 +340,62 @@ pub(crate) fn render() -> Vec<Node> {
     );
     match settings.audio {
         Audio::Folder => {
-            view.text(View::ROOT, "audio-syncs", "Audio in the folder syncs.");
+            view.text(
+                View::ROOT,
+                "audio-syncs",
+                lang.pick(
+                    "Audio in the folder syncs.",
+                    "L'audio placé dans le dossier est synchronisé.",
+                    "El audio en la carpeta se sincroniza.",
+                ),
+            );
         }
         Audio::Device => {
+            let days_list = days_choices(lang);
             let days = settings.audio_days.to_string();
-            let chosen = if DAYS.iter().any(|(id, _)| *id == days) {
+            let chosen = if days_list.iter().any(|(id, _)| *id == days) {
                 days.as_str()
             } else {
                 "30"
             };
-            view.choice_input(View::ROOT, "audio-days", "Keep for", &DAYS, Some(chosen));
+            view.choice_input(
+                View::ROOT,
+                "audio-days",
+                lang.pick("Keep for", "Conserver pendant", "Conservar durante"),
+                &days_list,
+                Some(chosen),
+            );
         }
         Audio::None => {}
     }
 
-    let form = view.form(View::ROOT, "prompt-form", "Summary prompt", "Save prompt");
+    let form = view.form(
+        View::ROOT,
+        "prompt-form",
+        lang.pick(
+            "Summary prompt",
+            "Consigne du résumé",
+            "Instrucciones del resumen",
+        ),
+        lang.pick("Save prompt", "Enregistrer", "Guardar"),
+    );
     let shown = if settings.prompt.is_empty() {
         prompt::DEFAULT_FORMAT.trim()
     } else {
         settings.prompt.as_str()
     };
-    view.input(form, "prompt", "Prompt", Value::Multiline(shown.to_owned()));
+    view.input(
+        form,
+        "prompt",
+        lang.pick("Prompt", "Consigne", "Instrucciones"),
+        Value::Multiline(shown.to_owned()),
+    );
     if !settings.prompt.is_empty() {
-        view.button(View::ROOT, "reset-prompt", "Reset prompt");
+        view.button(
+            View::ROOT,
+            "reset-prompt",
+            lang.pick("Reset prompt", "Réinitialiser", "Restablecer"),
+        );
     }
     if let Some(notice) = &page().notice {
         view.text(View::ROOT, "notice", notice);
@@ -339,7 +431,12 @@ pub(crate) fn handle(event: Event) {
                 save(json!({ "audio_days": days }), None)
             }
             ("system-audio", Value::Checkbox(on)) => set_system_audio(*on).map_err(|error| {
-                format!("Noura couldn't save the setting: {}", crate::reason(&error))
+                let why = crate::reason(&error);
+                match locale::lang() {
+                    Lang::En => format!("Noura couldn't save the setting: {why}"),
+                    Lang::Fr => format!("Noura n'a pas pu enregistrer le réglage : {why}"),
+                    Lang::Es => format!("Noura no pudo guardar el ajuste: {why}"),
+                }
             }),
             _ => Ok(()),
         },
@@ -360,7 +457,24 @@ pub(crate) fn handle(event: Event) {
                 text.trim().to_owned()
             };
             if let Err(problem) = prompt::system(None, "2026-01-01", &text) {
-                page().notice = Some(problem.to_string());
+                let lang = locale::lang();
+                let msg = match problem {
+                    prompt::PromptError::UnknownVariables => lang
+                        .pick(
+                            "The prompt can use only {{ language }} and {{ current_date }}.",
+                            "La consigne ne peut utiliser que {{ language }} et {{ current_date }}.",
+                            "Las instrucciones solo pueden usar {{ language }} y {{ current_date }}.",
+                        )
+                        .to_owned(),
+                    prompt::PromptError::Invalid(reason) => match lang {
+                        Lang::En => format!("The prompt isn't a valid template: {reason}"),
+                        Lang::Fr => format!("La consigne n'est pas un modèle valide : {reason}"),
+                        Lang::Es => {
+                            format!("Las instrucciones no son una plantilla válida: {reason}")
+                        }
+                    },
+                };
+                page().notice = Some(msg);
                 return;
             }
             save_prompt(text)

@@ -35,7 +35,9 @@ use std::{
 use jiff::civil::Date;
 use plugin_sdk::{
     Command, Error, Event, Heading, HeadingLevel, Icon, InboxSection, Node, NodeKind, ObjectType,
-    Page, Plugin, Tool, Value, View, navigation,
+    Page, Plugin, Tool, Value, View,
+    locale::{self, Lang},
+    navigation,
     objects::{self, Changes, NewObject},
     workspace,
 };
@@ -52,7 +54,13 @@ use views::{AssigneeFilter, Choice, Filters, ListFilter, Now, ProjectFilter, Sec
 const PAGE: &str = "tasks";
 
 /// What a list shows when a write met a file that changed since.
-const CHANGED_ELSEWHERE: &str = "It changed elsewhere. Showing the latest version.";
+pub(crate) fn changed_elsewhere() -> &'static str {
+    locale::lang().pick(
+        "It changed elsewhere. Showing the latest version.",
+        "Cet élément a été modifié ailleurs. Affichage de la dernière version.",
+        "Cambió en otro lugar. Mostrando la última versión.",
+    )
+}
 
 /// The most tasks one list draws. A view holds at most 10,000 nodes, and
 /// each task's row takes nine with its menu.
@@ -148,7 +156,7 @@ impl Plugin for Tasks {
     fn pages() -> Vec<Page> {
         vec![Page {
             id: PAGE.into(),
-            title: "Tasks".into(),
+            title: locale::lang().pick("Tasks", "Tâches", "Tareas").into(),
         }]
     }
 
@@ -173,6 +181,7 @@ impl Plugin for Tasks {
     }
 
     fn commands() -> Vec<Command> {
+        let lang = locale::lang();
         let offered = |id: &str, title: &str| Command {
             id: id.into(),
             title: title.into(),
@@ -182,15 +191,40 @@ impl Plugin for Tasks {
         vec![
             Command {
                 id: "new-task".into(),
-                title: "New task".into(),
+                title: lang
+                    .pick("New task", "Nouvelle tâche", "Nueva tarea")
+                    .into(),
                 palette: true,
                 plugins: false,
             },
-            offered("create", "Create a task"),
-            offered("update", "Update a task"),
-            offered("complete", "Complete a task"),
-            offered("reopen", "Reopen a task"),
-            offered("list", "List tasks"),
+            offered(
+                "create",
+                lang.pick("Create a task", "Créer une tâche", "Crear una tarea"),
+            ),
+            offered(
+                "update",
+                lang.pick(
+                    "Update a task",
+                    "Mettre à jour une tâche",
+                    "Actualizar una tarea",
+                ),
+            ),
+            offered(
+                "complete",
+                lang.pick(
+                    "Complete a task",
+                    "Terminer une tâche",
+                    "Completar una tarea",
+                ),
+            ),
+            offered(
+                "reopen",
+                lang.pick("Reopen a task", "Rouvrir une tâche", "Reabrir una tarea"),
+            ),
+            offered(
+                "list",
+                lang.pick("List tasks", "Lister les tâches", "Listar tareas"),
+            ),
         ]
     }
 
@@ -277,17 +311,18 @@ fn assignees(tasks: &[Task]) -> Vec<String> {
 }
 
 /// The name of the view `choice` shows.
-fn view_name(choice: &Choice, projects: &[(String, String)]) -> String {
+fn view_name(choice: &Choice, projects: &[(String, String)], lang: Lang) -> String {
     match choice {
         Choice::Project(id) => projects
             .iter()
             .find(|(project, _)| project == id)
-            .map_or_else(|| "Project".to_owned(), |(_, title)| title.clone()),
+            .map_or_else(
+                || lang.pick("Project", "Projet", "Proyecto").to_owned(),
+                |(_, title)| title.clone(),
+            ),
         Choice::List(list) => list.clone(),
-        other => VIEWS
-            .iter()
-            .find(|(choice, _, _)| choice == other)
-            .map_or("Tasks", |(_, _, name)| name)
+        other => views::view_label(other, lang)
+            .unwrap_or_else(|| lang.pick("Tasks", "Tâches", "Tareas"))
             .to_owned(),
     }
 }
@@ -302,29 +337,40 @@ const LIST_WIDTH: u32 = 440;
 /// filters' button, the filters while they show, then the list (with the
 /// new task's name field while adding) beside the selected task.
 fn page() -> Vec<Node> {
+    let lang = locale::lang();
     let now = Now::read();
     let projects = projects();
     let (root, live_lists) = settings::discover_lists();
     let ordered_lists = Settings::read().ordered_lists(&live_lists);
-    let mut view = View::panel("root", Some("Tasks"));
+    let mut view = View::panel("root", Some(lang.pick("Tasks", "Tâches", "Tareas")));
     let all = match tasks() {
         Ok(tasks) => tasks,
         Err(error) => {
-            view.text(
-                View::ROOT,
-                "problem",
-                &format!("Noura couldn't list the tasks: {}", reason(&error)),
-            );
+            let why = reason(&error);
+            let msg = match lang {
+                Lang::En => format!("Noura couldn't list the tasks: {why}"),
+                Lang::Fr => format!("Noura n'a pas pu lister les tâches : {why}"),
+                Lang::Es => format!("Noura no pudo listar las tareas: {why}"),
+            };
+            view.text(View::ROOT, "problem", &msg);
             return view.into_nodes();
         }
     };
     let mut state = state();
-    let name = view_name(&state.choice, &projects);
+    let name = view_name(&state.choice, &projects, lang);
     let heading = view.page_heading(View::ROOT, "view", &name, None, Some(Icon::Tasks));
-    view.button(heading, "new-task", "New task");
+    view.button(
+        heading,
+        "new-task",
+        lang.pick("New task", "Nouvelle tâche", "Nueva tarea"),
+    );
     // Filters that narrow the view stay in sight.
     let shown = state.filters_shown || state.filters.active();
-    let toggle = if shown { "Hide filters" } else { "Filters" };
+    let toggle = if shown {
+        lang.pick("Hide filters", "Masquer les filtres", "Ocultar filtros")
+    } else {
+        lang.pick("Filters", "Filtres", "Filtros")
+    };
     view.button(heading, FILTERS_TOGGLE, toggle);
     if let Some(notice) = &state.notice {
         view.text(View::ROOT, "notice", notice);
@@ -365,7 +411,16 @@ fn page() -> Vec<Node> {
     }
     let (list_pane, detail_pane) = view.split(View::ROOT, "panes", LIST_WIDTH);
     if state.naming {
-        view.name_field(list_pane, NEW_TASK_NAME, "New task name", "");
+        view.name_field(
+            list_pane,
+            NEW_TASK_NAME,
+            lang.pick(
+                "New task name",
+                "Nom de la nouvelle tâche",
+                "Nombre de la nueva tarea",
+            ),
+            "",
+        );
         if let Some(problem) = &state.create_problem {
             view.text(list_pane, "add-problem", problem);
         }
@@ -392,7 +447,13 @@ fn page() -> Vec<Node> {
     }
     state.focus_title = None;
     if shown.is_empty() {
-        view.empty_state(list_pane, "empty", "No tasks here", None, Some(Icon::Tasks));
+        view.empty_state(
+            list_pane,
+            "empty",
+            lang.pick("No tasks here", "Aucune tâche ici", "No hay tareas aquí"),
+            None,
+            Some(Icon::Tasks),
+        );
         return view.into_nodes();
     }
     let in_project = match &state.choice {
@@ -447,11 +508,18 @@ fn page() -> Vec<Node> {
         }
     }
     if shown.len() > MOST_SHOWN {
-        view.text(
-            list_pane,
-            "more",
-            &format!("Showing the first {MOST_SHOWN} tasks. Narrow the list with the filters."),
-        );
+        let msg = match lang {
+            Lang::En => {
+                format!("Showing the first {MOST_SHOWN} tasks. Narrow the list with the filters.")
+            }
+            Lang::Fr => format!(
+                "Affichage des {MOST_SHOWN} premières tâches. Affinez la liste avec les filtres."
+            ),
+            Lang::Es => format!(
+                "Mostrando las primeras {MOST_SHOWN} tareas. Usa los filtros para acotar la lista."
+            ),
+        };
+        view.text(list_pane, "more", &msg);
     }
     view.into_nodes()
 }
@@ -508,19 +576,43 @@ fn filters(
     assignees: &[String],
     lists: &[String],
 ) {
-    let panel = view.add_panel(View::ROOT, "filters", Some("Filters"));
-    let mut statuses = vec![("any".to_owned(), "Any status".to_owned())];
+    let lang = locale::lang();
+    let panel = view.add_panel(
+        View::ROOT,
+        "filters",
+        Some(lang.pick("Filters", "Filtres", "Filtros")),
+    );
+    let mut statuses = vec![(
+        "any".to_owned(),
+        lang.pick("Any status", "Tous les statuts", "Cualquier estado")
+            .to_owned(),
+    )];
     statuses.extend(
         STATUSES
             .iter()
-            .map(|(id, name)| ((*id).to_owned(), (*name).to_owned())),
+            .map(|(id, _)| ((*id).to_owned(), task::status_label(id, lang).to_owned())),
     );
     let status = filters.status.clone().unwrap_or_else(|| "any".to_owned());
-    choice(view, panel, "filter-status", "Status", statuses, &status);
+    choice(
+        view,
+        panel,
+        "filter-status",
+        lang.pick("Status", "Statut", "Estado"),
+        statuses,
+        &status,
+    );
 
     let mut project_choices = vec![
-        ("any".to_owned(), "Any project".to_owned()),
-        ("none".to_owned(), "No project".to_owned()),
+        (
+            "any".to_owned(),
+            lang.pick("Any project", "Tous les projets", "Cualquier proyecto")
+                .to_owned(),
+        ),
+        (
+            "none".to_owned(),
+            lang.pick("No project", "Aucun projet", "Sin proyecto")
+                .to_owned(),
+        ),
     ];
     project_choices.extend(
         projects
@@ -536,14 +628,21 @@ fn filters(
         view,
         panel,
         "filter-project",
-        "Project",
+        lang.pick("Project", "Projet", "Proyecto"),
         project_choices,
         &project,
     );
 
     let mut assignee_choices = vec![
-        ("any".to_owned(), "Anyone".to_owned()),
-        ("none".to_owned(), "No one".to_owned()),
+        (
+            "any".to_owned(),
+            lang.pick("Anyone", "Tout le monde", "Cualquiera")
+                .to_owned(),
+        ),
+        (
+            "none".to_owned(),
+            lang.pick("No one", "Personne", "Nadie").to_owned(),
+        ),
     ];
     assignee_choices.extend(
         assignees
@@ -559,14 +658,21 @@ fn filters(
         view,
         panel,
         "filter-assignee",
-        "Assignee",
+        lang.pick("Assignee", "Responsable", "Responsable"),
         assignee_choices,
         &assignee,
     );
 
     let mut list_choices = vec![
-        ("any".to_owned(), "Any list".to_owned()),
-        ("none".to_owned(), "No list".to_owned()),
+        (
+            "any".to_owned(),
+            lang.pick("Any list", "Toutes les listes", "Cualquier lista")
+                .to_owned(),
+        ),
+        (
+            "none".to_owned(),
+            lang.pick("No list", "Aucune liste", "Sin lista").to_owned(),
+        ),
     ];
     list_choices.extend(
         lists
@@ -578,12 +684,23 @@ fn filters(
         ListFilter::Without => "none".to_owned(),
         ListFilter::Is(name) => format!("is:{name}"),
     };
-    choice(view, panel, "filter-list", "List", list_choices, &list);
+    choice(
+        view,
+        panel,
+        "filter-list",
+        lang.pick("List", "Liste", "Lista"),
+        list_choices,
+        &list,
+    );
 
     view.input(
         panel,
         "filter-due",
-        "Due on or before",
+        lang.pick(
+            "Due on or before",
+            "Échéance au plus tard le",
+            "Vence hasta el",
+        ),
         Value::Date(filters.due_by.map(|day| day.to_string())),
     );
 }
@@ -611,6 +728,7 @@ fn choice(
 /// The sidebar section: reorderable Views, Projects, and subfolder-backed
 /// My lists with open task counts, colors, inline rename, and New list.
 fn sidebar() -> Vec<Node> {
+    let lang = locale::lang();
     let now = Now::read();
     let projects = projects();
     let tasks = tasks().unwrap_or_default();
@@ -625,12 +743,17 @@ fn sidebar() -> Vec<Node> {
             .count()
     };
     let count = |count: usize| (count > 0).then(|| count.to_string());
-    let mut view = View::panel("task-views", Some("Task views"));
-    let views = view.reorderable_list(View::ROOT, "views", "Views");
+    let mut view = View::panel(
+        "task-views",
+        Some(lang.pick("Task views", "Vues des tâches", "Vistas de tareas")),
+    );
+    let views = view.reorderable_list(View::ROOT, "views", lang.pick("Views", "Vues", "Vistas"));
     for id in settings.ordered_views() {
-        let Some((choice, node_id, name)) = VIEWS.iter().find(|(_, known, _)| *known == id) else {
+        let Some((choice, node_id, fallback)) = VIEWS.iter().find(|(_, known, _)| *known == id)
+        else {
             continue;
         };
+        let name = views::view_label(choice, lang).unwrap_or(fallback);
         let shown = match choice {
             Choice::Completed => None,
             choice => count(open(choice)),
@@ -641,8 +764,9 @@ fn sidebar() -> Vec<Node> {
         }
     }
     if !projects.is_empty() {
-        view.text(View::ROOT, "projects-heading", "Projects");
-        let list = view.list(View::ROOT, "projects", "Projects");
+        let projects_label = lang.pick("Projects", "Projets", "Proyectos");
+        view.text(View::ROOT, "projects-heading", projects_label);
+        let list = view.list(View::ROOT, "projects", projects_label);
         for (id, title) in &projects {
             let node = format!("project:{id}");
             let shown = count(open(&Choice::Project(id.clone())));
@@ -652,8 +776,9 @@ fn sidebar() -> Vec<Node> {
             }
         }
     }
-    view.text(View::ROOT, "lists-heading", "My lists");
-    let lists = view.reorderable_list(View::ROOT, MY_LISTS, "My lists");
+    let lists_label = lang.pick("My lists", "Mes listes", "Mis listas");
+    view.text(View::ROOT, "lists-heading", lists_label);
+    let lists = view.reorderable_list(View::ROOT, MY_LISTS, lists_label);
     let default_list = settings.default_list(&ordered_lists);
     for name in &ordered_lists {
         let node = format!("list:{name}");
@@ -662,45 +787,72 @@ fn sidebar() -> Vec<Node> {
         let item = view.item(lists, &node, name, Some(&shown));
         view.color(item, color);
         if state.renaming_list.as_deref() == Some(name.as_str()) {
-            view.name_field(item, RENAME_LIST_NAME, "List name", name);
+            view.name_field(
+                item,
+                RENAME_LIST_NAME,
+                lang.pick("List name", "Nom de la liste", "Nombre de la lista"),
+                name,
+            );
         }
         let is_default = default_list == Some(name.as_str());
-        let menu = view.menu(item, &format!("list-menu:{name}"), "List");
+        let menu = view.menu(
+            item,
+            &format!("list-menu:{name}"),
+            lang.pick("List", "Liste", "Lista"),
+        );
         view.menu_item(
             menu,
             &format!("{RENAME_LIST_ITEM}{name}"),
-            "Rename\u{2026}",
+            lang.pick("Rename\u{2026}", "Renommer\u{2026}", "Renombrar\u{2026}"),
             true,
         );
         view.menu_item(
             menu,
             &format!("{DEFAULT_LIST_ITEM}{name}"),
             if is_default {
-                "Default list"
+                lang.pick("Default list", "Liste par défaut", "Lista predeterminada")
             } else {
-                "Set as default"
+                lang.pick(
+                    "Set as default",
+                    "Définir par défaut",
+                    "Usar como predeterminada",
+                )
             },
             !is_default,
         );
         view.separator(menu, &format!("list-colors:{name}"));
-        for (palette_color, id, label) in PALETTE {
+        for (palette_color, id, _) in PALETTE {
             view.menu_item(
                 menu,
                 &format!("{COLOR_LIST_ITEM}{id}:{name}"),
-                label,
+                lang.color_name(id),
                 palette_color != color,
             );
         }
         view.separator(menu, &format!("list-end:{name}"));
-        view.menu_item(menu, &format!("{DELETE_LIST_ITEM}{name}"), "Delete", true);
+        view.menu_item(
+            menu,
+            &format!("{DELETE_LIST_ITEM}{name}"),
+            lang.pick("Delete", "Supprimer", "Eliminar"),
+            true,
+        );
         if state.choice == Choice::List(name.clone()) {
             view.select(lists, &node);
         }
     }
     if state.naming_list {
-        view.name_field(View::ROOT, NEW_LIST_NAME, "List name", "");
+        view.name_field(
+            View::ROOT,
+            NEW_LIST_NAME,
+            lang.pick("List name", "Nom de la liste", "Nombre de la lista"),
+            "",
+        );
     }
-    view.button(View::ROOT, NEW_LIST, "New list");
+    view.button(
+        View::ROOT,
+        NEW_LIST,
+        lang.pick("New list", "Nouvelle liste", "Nueva lista"),
+    );
     if let Some(problem) = &state.list_problem {
         view.text(View::ROOT, "list-problem", problem);
     }
@@ -770,14 +922,22 @@ fn handle(event: Event) {
         Event::Chosen(node) => menus::choose(&node),
         Event::Moved(moved) if moved.node == "views" => {
             if let Err(error) = Settings::move_view(&moved.item, moved.position as usize) {
-                state().list_problem = Some(format!("Couldn't save order. {error}"));
+                state().list_problem = Some(match locale::lang() {
+                    Lang::En => format!("Couldn't save order. {error}"),
+                    Lang::Fr => format!("Impossible d'enregistrer l'ordre. {error}"),
+                    Lang::Es => format!("No se pudo guardar el orden. {error}"),
+                });
             }
         }
         Event::Moved(moved) if moved.node == MY_LISTS => {
             if let Some(name) = moved.item.strip_prefix("list:") {
                 let (_, live) = settings::discover_lists();
                 if let Err(error) = Settings::move_list(name, moved.position as usize, &live) {
-                    state().list_problem = Some(format!("Couldn't save order. {error}"));
+                    state().list_problem = Some(match locale::lang() {
+                        Lang::En => format!("Couldn't save order. {error}"),
+                        Lang::Fr => format!("Impossible d'enregistrer l'ordre. {error}"),
+                        Lang::Es => format!("No se pudo guardar el orden. {error}"),
+                    });
                 }
             }
         }
@@ -811,7 +971,11 @@ fn handle_list_menu(node: &str) -> bool {
     }
     if let Some(name) = node.strip_prefix(DEFAULT_LIST_ITEM) {
         if let Err(error) = Settings::set_default_list(name) {
-            state().list_problem = Some(format!("Couldn't set the default list. {error}"));
+            state().list_problem = Some(match locale::lang() {
+                Lang::En => format!("Couldn't set the default list. {error}"),
+                Lang::Fr => format!("Impossible de définir la liste par défaut. {error}"),
+                Lang::Es => format!("No se pudo fijar la lista predeterminada. {error}"),
+            });
         } else {
             state().list_problem = None;
         }
@@ -826,7 +990,11 @@ fn handle_list_menu(node: &str) -> bool {
         && let Some(color) = settings::color_named(color_id)
     {
         if let Err(error) = Settings::set_color(name, color) {
-            state().list_problem = Some(format!("Couldn't change the color. {error}"));
+            state().list_problem = Some(match locale::lang() {
+                Lang::En => format!("Couldn't change the color. {error}"),
+                Lang::Fr => format!("Impossible de changer la couleur. {error}"),
+                Lang::Es => format!("No se pudo cambiar el color. {error}"),
+            });
         } else {
             state().list_problem = None;
         }
@@ -863,15 +1031,19 @@ fn create_list(raw: &str) {
             state.choice = Choice::List(name);
         }
         Err(Error::AlreadyExists(_)) => {
-            state().list_problem = Some(format!(
-                "A list named \u{201c}{name}\u{201d} already exists."
-            ));
+            state().list_problem = Some(match locale::lang() {
+                Lang::En => format!("A list named \u{201c}{name}\u{201d} already exists."),
+                Lang::Fr => format!("Une liste nommée «\u{a0}{name}\u{a0}» existe déjà."),
+                Lang::Es => format!("Ya existe una lista llamada «{name}»."),
+            });
         }
         Err(error) => {
-            state().list_problem = Some(format!(
-                "Couldn't create \u{201c}{name}\u{201d}. {}",
-                reason(&error)
-            ));
+            let why = reason(&error);
+            state().list_problem = Some(match locale::lang() {
+                Lang::En => format!("Couldn't create \u{201c}{name}\u{201d}. {why}"),
+                Lang::Fr => format!("Impossible de créer «\u{a0}{name}\u{a0}». {why}"),
+                Lang::Es => format!("No se pudo crear «{name}». {why}"),
+            });
         }
     }
 }
@@ -911,15 +1083,19 @@ fn rename_list(raw: &str) {
             }
         }
         Err(Error::AlreadyExists(_)) => {
-            state().list_problem = Some(format!(
-                "A list named \u{201c}{new}\u{201d} already exists."
-            ));
+            state().list_problem = Some(match locale::lang() {
+                Lang::En => format!("A list named \u{201c}{new}\u{201d} already exists."),
+                Lang::Fr => format!("Une liste nommée «\u{a0}{new}\u{a0}» existe déjà."),
+                Lang::Es => format!("Ya existe una lista llamada «{new}»."),
+            });
         }
         Err(error) => {
-            state().list_problem = Some(format!(
-                "Couldn't rename \u{201c}{old}\u{201d}. {}",
-                reason(&error)
-            ));
+            let why = reason(&error);
+            state().list_problem = Some(match locale::lang() {
+                Lang::En => format!("Couldn't rename \u{201c}{old}\u{201d}. {why}"),
+                Lang::Fr => format!("Impossible de renommer «\u{a0}{old}\u{a0}». {why}"),
+                Lang::Es => format!("No se pudo renombrar «{old}». {why}"),
+            });
         }
     }
 }
@@ -941,10 +1117,12 @@ fn delete_list(name: &str) {
             }
         }
         Err(error) => {
-            state().list_problem = Some(format!(
-                "Couldn't delete \u{201c}{name}\u{201d}. {}",
-                reason(&error)
-            ));
+            let why = reason(&error);
+            state().list_problem = Some(match locale::lang() {
+                Lang::En => format!("Couldn't delete \u{201c}{name}\u{201d}. {why}"),
+                Lang::Fr => format!("Impossible de supprimer «\u{a0}{name}\u{a0}». {why}"),
+                Lang::Es => format!("No se pudo eliminar «{name}». {why}"),
+            });
         }
     }
 }
@@ -1035,10 +1213,12 @@ fn create(name: &str) {
                 properties.insert("project".to_owned(), json!(link));
             }
             Err(error) => {
-                state().create_problem = Some(format!(
-                    "Couldn't create \u{201c}{name}\u{201d}. {}",
-                    reason(&error)
-                ));
+                let why = reason(&error);
+                state().create_problem = Some(match locale::lang() {
+                    Lang::En => format!("Couldn't create \u{201c}{name}\u{201d}. {why}"),
+                    Lang::Fr => format!("Impossible de créer «\u{a0}{name}\u{a0}». {why}"),
+                    Lang::Es => format!("No se pudo crear «{name}». {why}"),
+                });
                 return;
             }
         }
@@ -1057,10 +1237,12 @@ fn create(name: &str) {
     let created = match created {
         Ok(created) => created,
         Err(error) => {
-            state().create_problem = Some(format!(
-                "Couldn't create \u{201c}{name}\u{201d}. {}",
-                reason(&error)
-            ));
+            let why = reason(&error);
+            state().create_problem = Some(match locale::lang() {
+                Lang::En => format!("Couldn't create \u{201c}{name}\u{201d}. {why}"),
+                Lang::Fr => format!("Impossible de créer «\u{a0}{name}\u{a0}». {why}"),
+                Lang::Es => format!("No se pudo crear «{name}». {why}"),
+            });
             return;
         }
     };
@@ -1103,17 +1285,29 @@ fn set_done(id: &str, revision: &str, done: bool) -> Option<String> {
     );
     match written {
         Ok(_) => None,
-        Err(Error::RevisionConflict(_)) => Some(CHANGED_ELSEWHERE.to_owned()),
-        Err(error) => Some(format!("Couldn't change the task: {}", reason(&error))),
+        Err(Error::RevisionConflict(_)) => Some(changed_elsewhere().to_owned()),
+        Err(error) => {
+            let why = reason(&error);
+            Some(match locale::lang() {
+                Lang::En => format!("Couldn't change the task: {why}"),
+                Lang::Fr => format!("Impossible de modifier la tâche : {why}"),
+                Lang::Es => format!("No se pudo modificar la tarea: {why}"),
+            })
+        }
     }
 }
 
 /// A task opened from Files opens as a normal note with an Open task
 /// button that jumps straight to it in Tasks.
 fn panel(id: &str) -> Vec<Node> {
-    let mut view = View::panel("task", Some("Task"));
+    let lang = locale::lang();
+    let mut view = View::panel("task", Some(lang.pick("Task", "Tâche", "Tarea")));
     if objects::get(id).is_ok() {
-        view.button(View::ROOT, "open-task", "Open task");
+        view.button(
+            View::ROOT,
+            "open-task",
+            lang.pick("Open task", "Ouvrir la tâche", "Abrir tarea"),
+        );
     }
     view.into_nodes()
 }
@@ -1143,19 +1337,50 @@ fn panel_event(id: &str, event: Event) {
 
 /// Why a call failed, in words.
 fn reason(error: &Error) -> String {
+    let lang = locale::lang();
     match error {
-        Error::RevisionConflict(_) => CHANGED_ELSEWHERE.to_owned(),
-        Error::InvalidProperty(problem) => {
-            format!(
+        Error::RevisionConflict(_) => changed_elsewhere().to_owned(),
+        Error::InvalidProperty(problem) => match lang {
+            Lang::En => format!(
                 "{} doesn't fit the task fields: {}.",
                 problem.property, problem.code
+            ),
+            Lang::Fr => format!(
+                "{} ne correspond pas aux champs de tâche : {}.",
+                problem.property, problem.code
+            ),
+            Lang::Es => format!(
+                "{} no coincide con los campos de tarea: {}.",
+                problem.property, problem.code
+            ),
+        },
+        Error::AlreadyExists(path) => match lang {
+            Lang::En => format!("{path} already exists."),
+            Lang::Fr => format!("{path} existe déjà."),
+            Lang::Es => format!("{path} ya existe."),
+        },
+        Error::NotFound(_) => lang
+            .pick(
+                "It isn't in the workspace anymore.",
+                "Cet élément n'est plus dans l'espace.",
+                "Ya no está en el espacio.",
             )
-        }
-        Error::AlreadyExists(path) => format!("{path} already exists."),
-        Error::NotFound(_) => "It isn't in the workspace anymore.".to_owned(),
+            .to_owned(),
         Error::Failed(message) => message.clone(),
-        Error::CapabilityNotDeclared(_) => "Noura doesn't have permission for that.".to_owned(),
-        _ => "Noura couldn't finish that. Try again.".to_owned(),
+        Error::CapabilityNotDeclared(_) => lang
+            .pick(
+                "Noura doesn't have permission for that.",
+                "Noura n'a pas l'autorisation pour cela.",
+                "Noura no tiene permiso para eso.",
+            )
+            .to_owned(),
+        _ => lang
+            .pick(
+                "Noura couldn't finish that. Try again.",
+                "Noura n'a pas pu terminer cette action. Réessayez.",
+                "Noura no pudo completar eso. Inténtalo de nuevo.",
+            )
+            .to_owned(),
     }
 }
 

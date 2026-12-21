@@ -22,10 +22,14 @@ impl SettingsGroup {
     pub const ALL: [Self; 3] = [Self::ThisComputer, Self::Workspace, Self::App];
 
     pub fn title(self) -> &'static str {
+        self.title_in(crate::i18n::Lang::En)
+    }
+
+    pub fn title_in(self, lang: crate::i18n::Lang) -> &'static str {
         match self {
-            Self::ThisComputer => "This computer",
-            Self::Workspace => "Workspace",
-            Self::App => "App",
+            Self::ThisComputer => lang.pick("This computer", "Cet ordinateur", "Este equipo"),
+            Self::Workspace => lang.pick("Workspace", "Espace de travail", "Espacio de trabajo"),
+            Self::App => lang.pick("App", "Application", "Aplicación"),
         }
     }
 }
@@ -164,12 +168,68 @@ pub(crate) fn section_rank(id: &str) -> Option<usize> {
     SECTION_ORDER.iter().position(|known| *known == id)
 }
 
+/// The title of a kernel Settings section, localized for `lang`.
+pub fn section_title_in(id: &str, lang: crate::i18n::Lang) -> Option<&'static str> {
+    Some(match id {
+        settings_section::GENERAL => lang.pick("General", "Général", "General"),
+        settings_section::INTERFACE => lang.pick("Interface", "Interface", "Interfaz"),
+        settings_section::EDITOR => lang.pick("Editor", "Éditeur", "Editor"),
+        settings_section::SHORTCUTS => lang.pick(
+            "Keyboard shortcuts",
+            "Raccourcis clavier",
+            "Atajos de teclado",
+        ),
+        settings_section::SYNC_ACCOUNT => lang.pick("Account", "Compte", "Cuenta"),
+        settings_section::WORKSPACE => {
+            lang.pick("Workspace", "Espace de travail", "Espacio de trabajo")
+        }
+        settings_section::PLUGINS => lang.pick("Plugins", "Extensions", "Complementos"),
+        settings_section::SYNC => lang.pick("Sync", "Synchronisation", "Sincronización"),
+        settings_section::ABOUT => lang.pick("About Noura", "À propos de Noura", "Acerca de Noura"),
+        settings_section::AI => "AI",
+        settings_section::SPEECH => lang.pick("Speech", "Voix", "Voz"),
+        settings_section::AI_TOOLS => {
+            lang.pick("External tools", "Outils externes", "Herramientas externas")
+        }
+        _ => return None,
+    })
+}
+
+/// The title of an About link localized for `lang`.
+pub fn about_link_title_in(title: &str, lang: crate::i18n::Lang) -> &str {
+    match title {
+        "Website" => lang.pick("Website", "Site web", "Sitio web"),
+        "Source code" => lang.pick("Source code", "Code source", "Código fuente"),
+        "Report a problem" => lang.pick(
+            "Report a problem",
+            "Signaler un problème",
+            "Informar de un problema",
+        ),
+        "Privacy policy" => lang.pick(
+            "Privacy policy",
+            "Politique de confidentialité",
+            "Política de privacidad",
+        ),
+        "Terms and conditions" => lang.pick(
+            "Terms and conditions",
+            "Conditions d'utilisation",
+            "Términos y condiciones",
+        ),
+        "Third-party licenses" => lang.pick(
+            "Third-party licenses",
+            "Licences tierces",
+            "Licencias de terceros",
+        ),
+        other => other,
+    }
+}
+
 /// The words Search settings finds a kernel section by, as the legacy
 /// app listed them.
 pub(crate) fn section_keywords(id: &str) -> &'static str {
     match id {
         settings_section::GENERAL => {
-            "appearance theme dark light system startup login updates version"
+            "appearance theme dark light system startup login updates version language langue idioma"
         }
         settings_section::INTERFACE => {
             "rail sidebar navigation new menu button extensions files tree customize"

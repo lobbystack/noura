@@ -22,15 +22,29 @@
 		children: Snippet;
 	} = $props();
 
-	const words = {
+	const words: Record<
+		Locale,
+		{ kicker: string; effective: string; dateLocale: string }
+	> = {
 		en: { kicker: 'Legal', effective: 'Effective', dateLocale: 'en-US' },
 		fr: {
 			kicker: 'Juridique',
 			effective: 'En vigueur le',
 			dateLocale: 'fr-CA',
 		},
+		es: {
+			kicker: 'Legal',
+			effective: 'Vigente desde el',
+			dateLocale: 'es-ES',
+		},
 	};
 	const t = $derived(words[locale]);
+
+	const homeUrlByLocale: Record<Locale, string> = {
+		en: siteConfig.marketingUrl,
+		fr: `${siteConfig.marketingUrl}fr/`,
+		es: `${siteConfig.marketingUrl}es/`,
+	};
 
 	const effectiveDate = siteConfig.legal.effectiveDate;
 	const effectiveLabel = $derived(
@@ -40,9 +54,7 @@
 		}),
 	);
 	const canonical = $derived(`${siteConfig.marketingUrl}${path}`);
-	const homeUrl = $derived(
-		locale === 'fr' ? `${siteConfig.marketingUrl}fr/` : siteConfig.marketingUrl,
-	);
+	const homeUrl = $derived(homeUrlByLocale[locale]);
 	const schemas = $derived([
 		breadcrumbSchema([
 			{ name: 'Noura', url: homeUrl },

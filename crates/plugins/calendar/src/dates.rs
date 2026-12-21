@@ -2,7 +2,10 @@
 //! and how a date reads in the Inbox.
 
 use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
-use plugin_sdk::clock;
+use plugin_sdk::{
+    clock,
+    locale::{self, Lang},
+};
 
 /// The day it is in this device's time zone, and that zone.
 pub(crate) struct Now {
@@ -115,19 +118,47 @@ fn zone(name: &str) -> TimeZone {
 
 /// `day` as a list reads it, from `today`.
 pub(crate) fn day_name(day: Date, today: Date) -> String {
+    day_name_in(day, today, locale::lang())
+}
+
+pub(crate) fn day_name_in(day: Date, today: Date, lang: Lang) -> String {
     // Subtracting dates gives a span of whole days.
     let offset = (day - today).get_days();
-    match offset {
-        0 => "Today".to_owned(),
-        1 => "Tomorrow".to_owned(),
-        -1 => "Yesterday".to_owned(),
-        2..7 => day.strftime("%A").to_string(),
-        _ if day.year() == today.year() => day.strftime("%b %-d").to_string(),
-        _ => day.strftime("%b %-d, %Y").to_string(),
-    }
+    lang.format_relative_day(
+        offset,
+        usize::try_from(day.weekday().to_monday_zero_offset()).unwrap_or(0),
+        day.year(),
+        day.month(),
+        day.day(),
+        day.year() == today.year(),
+    )
 }
 
 /// `day` moved by `days`, or `day` itself at the ends of the calendar.
 pub(crate) fn add_days(day: Date, days: i64) -> Date {
     day.checked_add(days.days()).unwrap_or(day)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn day_names_localize_across_en_fr_es() {
+        let today: Date = "2026-11-21".parse().unwrap();
+        let tomorrow: Date = "2026-11-22".parse().unwrap();
+        let later: Date = "2026-12-03".parse().unwrap();
+        let next_year: Date = "2027-01-10".parse().unwrap();
+
+        assert_eq!(day_name_in(today, today, Lang::En), "Today");
+        assert_eq!(day_name_in(today, today, Lang::Fr), "Aujourd'hui");
+        assert_eq!(day_name_in(today, today, Lang::Es), "Hoy");
+        assert_eq!(day_name_in(tomorrow, today, Lang::Fr), "Demain");
+        assert_eq!(day_name_in(tomorrow, today, Lang::Es), "Mañana");
+        assert_eq!(day_name_in(later, today, Lang::En), "Dec 3");
+        assert_eq!(day_name_in(later, today, Lang::Fr), "3 déc.");
+        assert_eq!(day_name_in(later, today, Lang::Es), "3 dic");
+        assert_eq!(day_name_in(next_year, today, Lang::Fr), "10 janv. 2027");
+        assert_eq!(day_name_in(next_year, today, Lang::Es), "10 ene 2027");
+    }
 }

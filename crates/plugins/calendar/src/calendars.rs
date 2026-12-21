@@ -6,6 +6,7 @@
 use plugin_sdk::{
     Color, Error,
     config::{self, ConfigError, Scope},
+    locale::{self, Lang},
     objects::{self, Changes, NewObject, Object},
 };
 use serde_json::{Map, Value, json};
@@ -106,7 +107,9 @@ pub(crate) fn own<'a>(
         .map(|(id, title, properties)| Own {
             id: id.to_owned(),
             name: if title.trim().is_empty() {
-                "Untitled".to_owned()
+                locale::lang()
+                    .pick("Untitled", "Sans titre", "Sin título")
+                    .to_owned()
             } else {
                 title.to_owned()
             },
@@ -154,11 +157,27 @@ pub(crate) fn key_of(source_type: &str, properties: &Map<String, Value>, own: &[
 /// in the plural, as its folder is named, except Meetings for
 /// Transcriptions.
 pub(crate) fn built_in(object_type: &str) -> (String, Color) {
+    built_in_in(object_type, locale::lang())
+}
+
+pub(crate) fn built_in_in(object_type: &str, lang: Lang) -> (String, Color) {
     match object_type {
-        "task" => ("Tasks".to_owned(), Color::Orange),
-        "transcription" => ("Meetings".to_owned(), Color::Purple),
-        "note" => ("Notes".to_owned(), Color::Yellow),
-        "project" => ("Projects".to_owned(), Color::Green),
+        "task" => (
+            lang.pick("Tasks", "Tâches", "Tareas").to_owned(),
+            Color::Orange,
+        ),
+        "transcription" => (
+            lang.pick("Meetings", "Réunions", "Reuniones").to_owned(),
+            Color::Purple,
+        ),
+        "note" => (
+            lang.pick("Notes", "Notes", "Notas").to_owned(),
+            Color::Yellow,
+        ),
+        "project" => (
+            lang.pick("Projects", "Projets", "Proyectos").to_owned(),
+            Color::Green,
+        ),
         other => {
             let mut letters = other.chars();
             let name = letters.next().map_or_else(String::new, |first| {
@@ -351,6 +370,10 @@ mod tests {
         assert_eq!(built_in("transcription").0, "Meetings");
         assert_eq!(built_in("recipe"), ("Recipes".to_owned(), Color::Gray));
         assert_eq!(built_in("reading-list").0, "Reading lists");
+        assert_eq!(built_in_in("task", Lang::Fr).0, "Tâches");
+        assert_eq!(built_in_in("transcription", Lang::Fr).0, "Réunions");
+        assert_eq!(built_in_in("task", Lang::Es).0, "Tareas");
+        assert_eq!(built_in_in("project", Lang::Es).0, "Proyectos");
     }
 
     #[test]

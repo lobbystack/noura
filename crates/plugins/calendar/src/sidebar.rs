@@ -3,7 +3,7 @@
 //! its entries. Selecting one of yours makes it the calendar new events
 //! go to. Its menu renames, recolors or deletes it.
 
-use plugin_sdk::{Node, View};
+use plugin_sdk::{Node, View, locale};
 
 use crate::{
     State,
@@ -35,29 +35,44 @@ pub(crate) fn render(
     types: &[String],
     settings: &Settings,
 ) -> Vec<Node> {
-    let mut view = View::panel("calendar-sidebar", Some("Calendars"));
-    let mine = view.list(View::ROOT, MINE, "Calendars");
+    let lang = locale::lang();
+    let calendars_label = lang.pick("Calendars", "Calendriers", "Calendarios");
+    let mut view = View::panel("calendar-sidebar", Some(calendars_label));
+    let mine = view.list(View::ROOT, MINE, calendars_label);
     for calendar in own {
         let key = Key::Own(calendar.id.clone());
         let node = key.node();
         let item = view.checkbox_item(mine, &node, &calendar.name, None, !settings.hides(&key));
         view.color(item, calendar.color);
         if state.renaming.as_deref() == Some(calendar.id.as_str()) {
-            view.name_field(item, RENAME, "Calendar name", &calendar.name);
+            view.name_field(
+                item,
+                RENAME,
+                lang.pick(
+                    "Calendar name",
+                    "Nom du calendrier",
+                    "Nombre del calendario",
+                ),
+                &calendar.name,
+            );
         }
-        let menu = view.menu(item, &format!("menu:{}", calendar.id), "Calendar");
+        let menu = view.menu(
+            item,
+            &format!("menu:{}", calendar.id),
+            lang.pick("Calendar", "Calendrier", "Calendario"),
+        );
         view.menu_item(
             menu,
             &format!("{RENAME_ITEM}{}", calendar.id),
-            "Rename",
+            lang.pick("Rename", "Renommer", "Renombrar"),
             true,
         );
         view.separator(menu, &format!("colors:{}", calendar.id));
-        for (color, id, label) in PALETTE {
+        for (color, id, _) in PALETTE {
             view.menu_item(
                 menu,
                 &format!("{COLOR_ITEM}{id}:{}", calendar.id),
-                label,
+                lang.color_name(id),
                 color != calendar.color,
             );
         }
@@ -65,14 +80,24 @@ pub(crate) fn render(
         view.menu_item(
             menu,
             &format!("{DELETE_ITEM}{}", calendar.id),
-            "Delete",
+            lang.pick("Delete", "Supprimer", "Eliminar"),
             true,
         );
     }
+    let new_label = lang.pick("New calendar", "Nouveau calendrier", "Nuevo calendario");
     if state.naming_calendar {
-        let item = view.item(mine, "new-calendar-item", "New calendar", None);
+        let item = view.item(mine, "new-calendar-item", new_label, None);
         view.color(item, next_color(own));
-        view.name_field(item, NEW_NAME, "Calendar name", "");
+        view.name_field(
+            item,
+            NEW_NAME,
+            lang.pick(
+                "Calendar name",
+                "Nom du calendrier",
+                "Nombre del calendario",
+            ),
+            "",
+        );
     }
     if let Some(chosen) = state
         .calendar
@@ -81,7 +106,7 @@ pub(crate) fn render(
     {
         view.select(mine, &Key::Own(chosen.clone()).node());
     }
-    view.button(View::ROOT, NEW, "New calendar");
+    view.button(View::ROOT, NEW, new_label);
     if let Some(notice) = &state.sidebar_notice {
         view.text(View::ROOT, "calendar-notice", notice);
     }
@@ -95,7 +120,7 @@ pub(crate) fn render(
         .collect();
     built.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
     if !built.is_empty() {
-        let other = view.list(View::ROOT, OTHER, "Other");
+        let other = view.list(View::ROOT, OTHER, lang.pick("Other", "Autres", "Otros"));
         for (name, key, color) in built {
             let item = view.checkbox_item(other, &key.node(), &name, None, !settings.hides(&key));
             view.color(item, color);

@@ -77,23 +77,38 @@ impl WaitingItem {
 }
 
 impl WaitingAction {
-    /// Its button's label.
+    /// Its button's label (English default).
     pub fn label(&self) -> &str {
+        self.label_in(crate::i18n::Lang::En)
+    }
+
+    /// Its button's label, localized for `lang`.
+    pub fn label_in(&self, lang: crate::i18n::Lang) -> &str {
         match self {
-            Self::Allow => "Allow",
-            Self::AlwaysAllow => "Always allow",
-            Self::Deny => "Deny",
-            Self::Details => "Details",
+            Self::Allow => lang.pick("Allow", "Autoriser", "Permitir"),
+            Self::AlwaysAllow => {
+                lang.pick("Always allow", "Toujours autoriser", "Permitir siempre")
+            }
+            Self::Deny => lang.pick("Deny", "Refuser", "Denegar"),
+            Self::Details => lang.pick("Details", "Détails", "Detalles"),
             Self::Choose(choice) => choice,
-            Self::Reply => "Reply",
-            Self::Review => "Review",
-            Self::Continue => "Continue",
-            Self::SignIn => "Sign in",
-            Self::Pay => "Pay",
-            Self::ApproveProposal => "Approve & reload",
-            Self::DiscardProposal => "Discard",
-            Self::ApprovePlugin => "Approve & install",
-            Self::DiscardPlugin => "Discard",
+            Self::Reply => lang.pick("Reply", "Répondre", "Responder"),
+            Self::Review => lang.pick("Review", "Vérifier", "Revisar"),
+            Self::Continue => lang.pick("Continue", "Continuer", "Continuar"),
+            Self::SignIn => lang.pick("Sign in", "Se connecter", "Iniciar sesión"),
+            Self::Pay => lang.pick("Pay", "Payer", "Pagar"),
+            Self::ApproveProposal => lang.pick(
+                "Approve & reload",
+                "Approuver et recharger",
+                "Aprobar y recargar",
+            ),
+            Self::DiscardProposal => lang.pick("Discard", "Ignorer", "Descartar"),
+            Self::ApprovePlugin => lang.pick(
+                "Approve & install",
+                "Approuver et installer",
+                "Aprobar e instalar",
+            ),
+            Self::DiscardPlugin => lang.pick("Discard", "Ignorer", "Descartar"),
         }
     }
 }

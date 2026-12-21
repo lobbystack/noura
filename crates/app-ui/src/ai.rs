@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use app_core::i18n::Lang;
 use app_core::{
     AiProviderChoice, AiProviderInput, AiProviderModel, AiProviderRow, App, ChatGptStatus,
     approvals::ApprovalScope,
@@ -191,8 +192,15 @@ fn search_field(ui: &mut Ui, text: &mut String, label: &str) {
 
 /// A row you open and close: its name, a badge at its end and a caret.
 /// Returns whether you clicked it.
-pub(crate) fn provider_row(ui: &mut Ui, name: &str, badge_text: Option<&str>, open: bool) -> bool {
-    row(ui, name, badge_text, open, false).0
+pub(crate) fn provider_row(
+    ui: &mut Ui,
+    name: &str,
+    badge_text: Option<&str>,
+    badge_accent: bool,
+    open: bool,
+    lang: Lang,
+) -> bool {
+    row(ui, name, badge_text, badge_accent, open, false, lang).0
 }
 
 /// A row you open and close, as [`provider_row`], that can also hold a
@@ -202,8 +210,10 @@ fn row(
     ui: &mut Ui,
     name: &str,
     badge_text: Option<&str>,
+    badge_accent: bool,
     open: bool,
     more: bool,
+    lang: Lang,
 ) -> (bool, Option<egui::Response>) {
     let palette = Palette::of(ui.ctx());
     let (rect, response) =
@@ -272,12 +282,11 @@ fn row(
         let badge_rect =
             Rect::from_center_size(pos2(end - width / 2.0, rect.center().y), vec2(width, 20.0));
         let mut badge_ui = ui.new_child(UiBuilder::new().max_rect(badge_rect));
-        let accent = matches!(text, "Connected" | "ChatGPT plan");
-        status_badge(&mut badge_ui, text, accent);
+        status_badge(&mut badge_ui, text, badge_accent);
     }
     let more = more.then(|| {
         let mut more_ui = ui.new_child(UiBuilder::new().max_rect(more_rect));
-        Btn::icon_only(icons::MORE, "More")
+        Btn::icon_only(icons::MORE, lang.pick("More", "Plus", "Más"))
             .variant(Variant::Ghost)
             .size(Size::Sm)
             .show(&mut more_ui)
@@ -294,8 +303,10 @@ pub(crate) fn key_field(
     hint: &str,
     connected: bool,
     remove: &mut bool,
+    lang: Lang,
 ) -> bool {
     let mut save = false;
+    let api_key_label = lang.pick("API key", "Clé API", "Clave de API");
     Frame::new()
         .inner_margin(Margin {
             left: 8,
@@ -317,11 +328,11 @@ pub(crate) fn key_field(
                     palette.muted_foreground,
                     false,
                 );
-                crate::common::field_label(ui, "API key");
+                crate::common::field_label(ui, api_key_label);
             });
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
-                let button = Btn::new("Save key")
+                let button = Btn::new(lang.pick("Save key", "Enregistrer la clé", "Guardar clave"))
                     .variant(Variant::Default)
                     .enabled(!key.trim().is_empty());
                 let field = ui
@@ -331,14 +342,14 @@ pub(crate) fn key_field(
                             .hint_text(hint)
                             .desired_width(button.room_before(ui)),
                     )
-                    .accessible_name("API key");
+                    .accessible_name(api_key_label);
                 save |= field.lost_focus()
                     && ui.input(|input| input.key_pressed(egui::Key::Enter))
                     && !key.trim().is_empty();
                 save |= button.show(ui).clicked();
             });
             if connected {
-                *remove = Btn::new("Remove key")
+                *remove = Btn::new(lang.pick("Remove key", "Supprimer la clé", "Quitar clave"))
                     .variant(Variant::Ghost)
                     .size(Size::Sm)
                     .show(ui)
@@ -399,16 +410,25 @@ fn providers(
     choices: &[AiProviderChoice],
     chatgpt: &ChatGptStatus,
 ) {
+    let lang = app.lang();
     if chatgpt.first_sign_in {
         plan_notice(ui, app);
     }
     let mut change = None;
     ui.spacing_mut().item_spacing.y = SPACE_8;
-    section_title(ui, "Providers");
+    section_title(ui, lang.pick("Providers", "Fournisseurs", "Proveedores"));
     if let Some(problem) = &view.problem {
         alert(ui, problem);
     }
-    search_field(ui, &mut view.search, "Search providers");
+    search_field(
+        ui,
+        &mut view.search,
+        lang.pick(
+            "Search providers",
+            "Rechercher des fournisseurs",
+            "Buscar proveedores",
+        ),
+    );
     let mut toggled = None;
     let mut connect = None;
     let shown = shown_choices(choices, &view.search);
@@ -428,7 +448,12 @@ fn providers(
         if shown.is_empty() {
             Frame::new()
                 .inner_margin(margin_xy(SPACE_8, SPACE_16))
-                .show(ui, |ui| crate::common::muted(ui, "No providers"));
+                .show(ui, |ui| {
+                    crate::common::muted(
+                        ui,
+                        lang.pick("No providers", "Aucun fournisseur", "Sin proveedores"),
+                    )
+                });
         }
         for (index, choice) in shown.into_iter().enumerate() {
             if index > 0 {
@@ -444,12 +469,17 @@ fn providers(
                     // Only a connected provider says so. OpenAI says when your
                     // ChatGPT plan answers in place of a key.
                     let plan = choice.id == "openai" && chatgpt.signed_in;
-                    let status = if choice.connected {
-                        Some("Connected")
+                    let (status, accent) = if choice.connected {
+                        (Some(lang.pick("Connected", "Connecté", "Conectado")), true)
+                    } else if plan {
+                        (
+                            Some(lang.pick("ChatGPT plan", "Forfait ChatGPT", "Plan de ChatGPT")),
+                            true,
+                        )
                     } else {
-                        plan.then_some("ChatGPT plan")
+                        (None, false)
                     };
-                    if provider_row(ui, choice.name, status, open) {
+                    if provider_row(ui, choice.name, status, accent, open, lang) {
                         toggled = Some(row);
                     }
                     if open && choice.id == "openai" {
@@ -457,7 +487,14 @@ fn providers(
                     }
                     if open {
                         let mut remove = false;
-                        if key_field(ui, &mut view.key, "sk-...", choice.connected, &mut remove) {
+                        if key_field(
+                            ui,
+                            &mut view.key,
+                            "sk-...",
+                            choice.connected,
+                            &mut remove,
+                            lang,
+                        ) {
                             connect = Some(choice.id);
                         }
                         if remove && let Some(id) = &choice.provider {
@@ -470,13 +507,22 @@ fn providers(
         // Local or custom, last: providers that need an address.
         row_line(ui);
         let open = view.open == Some(OpenRow::Custom);
+        let custom_label = lang.pick(
+            "Local or custom",
+            "Local ou personnalisé",
+            "Local o personalizado",
+        );
         let builder = UiBuilder::new()
             .accessibility_role(Role::Group)
-            .accessibility_label("Local or custom");
+            .accessibility_label(custom_label);
         ui.bounded_scope(builder, |ui| {
-            let count = (!custom_rows.is_empty()).then(|| format!("{} set up", custom_rows.len()));
+            let count = (!custom_rows.is_empty()).then(|| match lang {
+                Lang::En => format!("{} set up", custom_rows.len()),
+                Lang::Fr => format!("{} configuré(s)", custom_rows.len()),
+                Lang::Es => format!("{} configurado(s)", custom_rows.len()),
+            });
             let status = count.as_deref();
-            if provider_row(ui, "Local or custom", status, open) {
+            if provider_row(ui, custom_label, status, false, open, lang) {
                 toggled = Some(OpenRow::Custom);
             }
             if open {
@@ -486,8 +532,13 @@ fn providers(
                         ui.label(RichText::new(&row.name).size(BODY_SIZE));
                         crate::common::muted(ui, &row.model);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let label = format!("Remove {}", row.name);
-                            let response = Btn::new("Remove")
+                            let name = &row.name;
+                            let label = match lang {
+                                Lang::En => format!("Remove {name}"),
+                                Lang::Fr => format!("Supprimer {name}"),
+                                Lang::Es => format!("Quitar {name}"),
+                            };
+                            let response = Btn::new(lang.pick("Remove", "Supprimer", "Quitar"))
                                 .variant(Variant::Ghost)
                                 .size(Size::Sm)
                                 .show(ui);
@@ -531,9 +582,10 @@ fn providers(
 /// Manage usage and Sign out, following OpenAI's guidelines for apps that
 /// use your ChatGPT plan.
 fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
+    let lang = app.lang();
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
-        .accessibility_label("ChatGPT plan");
+        .accessibility_label(lang.pick("ChatGPT plan", "Forfait ChatGPT", "Plan de ChatGPT"));
     ui.bounded_scope(builder, |ui| {
         Frame::new()
             .inner_margin(Margin {
@@ -549,21 +601,32 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
                 }
                 if status.signed_in {
                     ui.horizontal(|ui| {
-                        crate::common::field_label(ui, "Using ChatGPT plan");
+                        crate::common::field_label(
+                            ui,
+                            lang.pick(
+                                "Using ChatGPT plan",
+                                "Forfait ChatGPT actif",
+                                "Usando el plan de ChatGPT",
+                            ),
+                        );
                         if let Some(email) = &status.email {
                             crate::common::muted(ui, email);
                         }
                     });
                     ui.horizontal(|ui| {
-                        if Btn::new("Manage usage")
-                            .variant(Variant::Outline)
-                            .size(Size::Sm)
-                            .show(ui)
-                            .clicked()
+                        if Btn::new(lang.pick(
+                            "Manage usage",
+                            "Gérer l'utilisation",
+                            "Administrar uso",
+                        ))
+                        .variant(Variant::Outline)
+                        .size(Size::Sm)
+                        .show(ui)
+                        .clicked()
                         {
                             app.open_chatgpt_usage();
                         }
-                        if Btn::new("Sign out")
+                        if Btn::new(lang.pick("Sign out", "Se déconnecter", "Cerrar sesión"))
                             .variant(Variant::Ghost)
                             .size(Size::Sm)
                             .show(ui)
@@ -574,8 +637,15 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
                     });
                 } else if status.waiting {
                     ui.horizontal(|ui| {
-                        crate::common::muted(ui, "Finish in your browser.");
-                        if Btn::new("Cancel")
+                        crate::common::muted(
+                            ui,
+                            lang.pick(
+                                "Finish in your browser.",
+                                "Terminez dans votre navigateur.",
+                                "Termina en tu navegador.",
+                            ),
+                        );
+                        if Btn::new(lang.pick("Cancel", "Annuler", "Cancelar"))
                             .variant(Variant::Ghost)
                             .size(Size::Sm)
                             .show(ui)
@@ -585,16 +655,27 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
                         }
                     });
                 } else {
-                    if Btn::new("Sign in with ChatGPT")
-                        .variant(Variant::Default)
-                        .show(ui)
-                        .clicked()
+                    if Btn::new(lang.pick(
+                        "Sign in with ChatGPT",
+                        "Se connecter avec ChatGPT",
+                        "Iniciar sesión con ChatGPT",
+                    ))
+                    .variant(Variant::Default)
+                    .show(ui)
+                    .clicked()
                     {
                         app.sign_in_with_chatgpt();
                     }
                     // OpenAI shares only Plus and Pro plans, so say so
                     // before its consent page turns a free account away.
-                    crate::common::muted(ui, app_core::CHATGPT_PLANS_NEEDED);
+                    crate::common::muted(
+                        ui,
+                        lang.pick(
+                            app_core::CHATGPT_PLANS_NEEDED,
+                            "Nécessite ChatGPT Plus ou Pro.",
+                            "Requiere ChatGPT Plus o Pro.",
+                        ),
+                    );
                 }
             });
     });
@@ -603,7 +684,12 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
 /// The notice after your first ChatGPT sign-in, once: Noura now uses
 /// your plan, and where to manage it.
 fn plan_notice(ui: &mut Ui, app: &mut App) {
-    let title = "You\u{2019}re using your ChatGPT plan";
+    let lang = app.lang();
+    let title = lang.pick(
+        "You\u{2019}re using your ChatGPT plan",
+        "Vous utilisez votre forfait ChatGPT",
+        "Estás usando tu plan de ChatGPT",
+    );
     let mut manage = false;
     let mut done = false;
     let modal =
@@ -615,12 +701,21 @@ fn plan_notice(ui: &mut Ui, app: &mut App) {
                 ui.set_width(400.0);
                 crate::common::dialog_title(ui, title);
                 ui.add_space(SPACE_4);
-                ui.label("Requests to ChatGPT in Noura count toward your plan.");
+                ui.label(lang.pick(
+                    "Requests to ChatGPT in Noura count toward your plan.",
+                    "Les requêtes vers ChatGPT dans Noura sont décomptées de votre forfait.",
+                    "Las solicitudes a ChatGPT en Noura cuentan para tu plan.",
+                ));
                 let pressed = crate::common::dialog_footer(
                     ui,
                     vec![
-                        Btn::new("Manage usage"),
-                        Btn::new("Got it").variant(Variant::Default),
+                        Btn::new(lang.pick(
+                            "Manage usage",
+                            "Gérer l'utilisation",
+                            "Administrar uso",
+                        )),
+                        Btn::new(lang.pick("Got it", "Compris", "Entendido"))
+                            .variant(Variant::Default),
                     ],
                 );
                 manage = pressed[0].clicked();
@@ -667,14 +762,19 @@ fn listed<'a>(
 /// up that opens its models, each with a switch. While you search, every
 /// provider with a matching model shows it.
 fn models(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiProviderRow]) {
+    let lang = app.lang();
     view.models
         .retain(|id, _| rows.iter().any(|row| row.id == *id));
     ui.spacing_mut().item_spacing.y = SPACE_8;
-    section_title(ui, "Models");
+    section_title(ui, lang.pick("Models", "Modèles", "Modelos"));
     if let Some(problem) = &view.models_problem {
         alert(ui, problem);
     }
-    search_field(ui, &mut view.model_search, "Search models");
+    search_field(
+        ui,
+        &mut view.model_search,
+        lang.pick("Search models", "Rechercher des modèles", "Buscar modelos"),
+    );
     let query = view.model_search.trim().to_lowercase();
     let searching = !query.is_empty();
     let mut change = None;
@@ -700,22 +800,27 @@ fn models(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiProvi
             }
             shown_any = true;
             let open = searching || view.models_open.contains(&row.id);
-            let label = format!("{} models", row.name);
+            let name = &row.name;
+            let label = match lang {
+                Lang::En => format!("{name} models"),
+                Lang::Fr => format!("Modèles {name}"),
+                Lang::Es => format!("Modelos de {name}"),
+            };
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Group)
                 .accessibility_label(&label);
             ui.push_id(("ai-models", &row.id), |ui| {
                 ui.bounded_scope(builder, |ui| {
-                    let (clicked, more) = self::row(ui, &row.name, None, open, true);
+                    let (clicked, more) = self::row(ui, &row.name, None, false, open, true, lang);
                     if clicked {
                         toggled = Some(row.id.clone());
                     }
                     if let Some(more) = more {
                         let id = row.id.clone();
-                        more_menu(ui, &more, &mut change, id);
+                        more_menu(ui, &more, &mut change, id, lang);
                     }
                     if open {
-                        if let Some(chosen) = model_rows(ui, &matching) {
+                        if let Some(chosen) = model_rows(ui, &matching, lang) {
                             change = Some(ModelChange::One {
                                 provider: row.id.clone(),
                                 model: chosen.0,
@@ -730,7 +835,9 @@ fn models(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiProvi
         if !shown_any {
             Frame::new()
                 .inner_margin(margin_xy(SPACE_8, SPACE_16))
-                .show(ui, |ui| crate::common::muted(ui, "No models"));
+                .show(ui, |ui| {
+                    crate::common::muted(ui, lang.pick("No models", "Aucun modèle", "Sin modelos"))
+                });
         }
     });
     if let Some(id) = toggled
@@ -767,6 +874,7 @@ fn more_menu(
     more: &egui::Response,
     change: &mut Option<ModelChange>,
     provider: String,
+    lang: Lang,
 ) {
     egui::Popup::menu(more)
         .frame(crate::common::menu_frame(ui.ctx()))
@@ -775,7 +883,16 @@ fn more_menu(
         .show(|ui| {
             ui.set_width(160.0);
             ui.spacing_mut().item_spacing.y = 0.0;
-            for (text, on) in [("Turn all on", true), ("Turn all off", false)] {
+            for (text, on) in [
+                (
+                    lang.pick("Turn all on", "Tout activer", "Activar todos"),
+                    true,
+                ),
+                (
+                    lang.pick("Turn all off", "Tout désactiver", "Desactivar todos"),
+                    false,
+                ),
+            ] {
                 if crate::common::menu_item(ui, None, text, None, false, true).clicked() {
                     *change = Some(ModelChange::All {
                         provider: provider.clone(),
@@ -791,7 +908,7 @@ fn more_menu(
 /// offer hundreds. Each shows the model's name and a switch; the
 /// provider's own model says Default, and its switch stays on. Returns
 /// the model you switched, and whether it's now on.
-fn model_rows(ui: &mut Ui, models: &[&AiProviderModel]) -> Option<(String, bool)> {
+fn model_rows(ui: &mut Ui, models: &[&AiProviderModel], lang: Lang) -> Option<(String, bool)> {
     let palette = Palette::of(ui.ctx());
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(
@@ -839,7 +956,10 @@ fn model_rows(ui: &mut Ui, models: &[&AiProviderModel]) -> Option<(String, bool)
                 vec2(64.0, 20.0),
             );
             let mut badge_ui = row_ui.new_child(UiBuilder::new().max_rect(badge_rect));
-            badge(&mut badge_ui, "Default");
+            badge(
+                &mut badge_ui,
+                lang.pick("Default", "Par défaut", "Predeterminado"),
+            );
         }
         let switch_rect = Rect::from_min_size(
             pos2(switch_left, row_rect.center().y - 10.0),
@@ -864,10 +984,15 @@ fn custom_form(
     form: &mut CustomForm,
     problem: &mut Option<String>,
 ) -> bool {
+    let lang = app.lang();
     let mut saved = false;
     let builder = UiBuilder::new()
         .accessibility_role(Role::Form)
-        .accessibility_label("Add a local or custom provider");
+        .accessibility_label(lang.pick(
+            "Add a local or custom provider",
+            "Ajouter un fournisseur local ou personnalisé",
+            "Agregar un proveedor local o personalizado",
+        ));
     ui.bounded_scope(builder, |ui| {
         Frame::new()
             .inner_margin(Margin {
@@ -881,46 +1006,70 @@ fn custom_form(
                 let mut compatible = form.compatible;
                 let builder = UiBuilder::new()
                     .accessibility_role(Role::RadioGroup)
-                    .accessibility_label("Server");
+                    .accessibility_label(lang.pick("Server", "Serveur", "Servidor"));
                 ui.bounded_scope(builder, |ui| {
                     crate::common::segmented(
                         ui,
-                        &[(false, "Ollama"), (true, "OpenAI-compatible")],
+                        &[
+                            (false, "Ollama"),
+                            (
+                                true,
+                                lang.pick(
+                                    "OpenAI-compatible",
+                                    "Compatible OpenAI",
+                                    "Compatible con OpenAI",
+                                ),
+                            ),
+                        ],
                         &mut compatible,
                     );
                 });
                 form.compatible = compatible;
-                crate::common::field_label(ui, "Address");
+                let address_label = lang.pick("Address", "Adresse", "Dirección");
+                crate::common::field_label(ui, address_label);
                 let hint = if form.compatible { "https://" } else { "" };
                 ui.add(
                     TextEdit::singleline(&mut form.address)
                         .hint_text(hint)
                         .desired_width(f32::INFINITY),
                 )
-                .accessible_name("Address");
+                .accessible_name(address_label);
                 if !form.compatible {
-                    crate::common::description(ui, "Uses http://localhost:11434/v1/ when empty.");
+                    crate::common::description(
+                        ui,
+                        lang.pick(
+                            "Uses http://localhost:11434/v1/ when empty.",
+                            "Utilise http://localhost:11434/v1/ si le champ est vide.",
+                            "Usa http://localhost:11434/v1/ si está vacío.",
+                        ),
+                    );
                 }
-                crate::common::field_label(ui, "Model");
+                let model_label = lang.pick("Model", "Modèle", "Modelo");
+                crate::common::field_label(ui, model_label);
                 ui.add(TextEdit::singleline(&mut form.model).desired_width(f32::INFINITY))
-                    .accessible_name("Model");
+                    .accessible_name(model_label);
                 if form.compatible {
-                    crate::common::field_label(ui, "API key");
+                    let api_key_label = lang.pick("API key", "Clé API", "Clave de API");
+                    crate::common::field_label(ui, api_key_label);
                     ui.add(
                         TextEdit::singleline(&mut *form.key)
                             .password(true)
                             .hint_text("sk-...")
                             .desired_width(f32::INFINITY),
                     )
-                    .accessible_name("API key");
+                    .accessible_name(api_key_label);
                 }
                 let ready = !form.model.trim().is_empty()
                     && (!form.compatible || !form.address.trim().is_empty());
-                if Btn::new("Save provider")
-                    .variant(Variant::Default)
-                    .enabled(ready)
-                    .show(ui)
-                    .clicked()
+                if Btn::new(lang.pick(
+                    "Save provider",
+                    "Enregistrer le fournisseur",
+                    "Guardar proveedor",
+                ))
+                .variant(Variant::Default)
+                .enabled(ready)
+                .show(ui)
+                .clicked()
                 {
                     let (kind, name) = if form.compatible {
                         ("openai", "Custom")
@@ -989,6 +1138,7 @@ const SHEET_AVATAR: f32 = 32.0;
 /// once, and its menu allows it for the run, for an hour, for today or,
 /// when the Orb's file can hold it, always.
 pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView) {
+    let lang = app.lang();
     let Some(prompt) = app.approval_sheet() else {
         view.asking = None;
         return;
@@ -1005,7 +1155,7 @@ pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView)
         ui.bounded_scope(builder, |ui| {
             let inset = crate::theme::spacing(ui.ctx()).inset_page;
             ui.set_width(SHEET_WIDTH - inset * 2.0);
-            answer = sheet(ui, &prompt, opened);
+            answer = sheet(ui, &prompt, opened, lang);
         });
     });
     if answer.is_none() && crate::common::clicked_outside(&modal) {
@@ -1025,6 +1175,7 @@ fn sheet(
     ui: &mut Ui,
     prompt: &app_core::AiToolPrompt,
     opened: bool,
+    lang: Lang,
 ) -> Option<Option<ApprovalScope>> {
     let roles = crate::theme::spacing(ui.ctx());
     sheet_header(ui, prompt);
@@ -1039,18 +1190,18 @@ fn sheet(
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = roles.gap_stack;
                         for detail in &prompt.details {
-                            sheet_detail(ui, detail);
+                            sheet_detail(ui, detail, lang);
                         }
                     });
             });
     }
     ui.add_space((SPACE_24 - ui.spacing().item_spacing.y).max(SPACE_0));
-    let choices = allow_choices(prompt);
+    let choices = allow_choices(prompt, lang);
     let mut answer = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = roles.gap_inline;
-        let deny = Btn::new("Deny");
-        let widths = deny.measure(ui) + split_width(ui, !choices.is_empty());
+        let deny = Btn::new(lang.pick("Deny", "Refuser", "Denegar"));
+        let widths = deny.measure(ui) + split_width(ui, !choices.is_empty(), lang);
         ui.add_space((ui.available_width() - widths - roles.gap_inline * 2.0).max(SPACE_0));
         let denied = deny.show(ui);
         if opened {
@@ -1059,7 +1210,7 @@ fn sheet(
         if denied.clicked() {
             answer = Some(None);
         }
-        if let Some(scope) = allow_button(ui, &choices) {
+        if let Some(scope) = allow_button(ui, &choices, lang) {
             answer = Some(Some(scope));
         }
     });
@@ -1127,7 +1278,7 @@ fn mark_bg(ctx: &egui::Context, palette: &Palette) -> egui::Color32 {
 }
 
 /// One detail of the call, as [`app_core::AiToolDetail`] describes it.
-fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
+fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail, lang: Lang) {
     let palette = Palette::of(ui.ctx());
     let highlight = mark_bg(ui.ctx(), &palette);
     match detail {
@@ -1149,7 +1300,16 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
             response.context_menu(|ui| {
                 ui.set_width(120.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
-                if crate::common::menu_item(ui, None, "Copy", None, false, true).clicked() {
+                if crate::common::menu_item(
+                    ui,
+                    None,
+                    lang.pick("Copy", "Copier", "Copiar"),
+                    None,
+                    false,
+                    true,
+                )
+                .clicked()
+                {
                     ui.ctx().copy_text(url.clone());
                     ui.close();
                 }
@@ -1183,7 +1343,16 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
             response.context_menu(|ui| {
                 ui.set_width(120.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
-                if crate::common::menu_item(ui, None, "Copy", None, false, true).clicked() {
+                if crate::common::menu_item(
+                    ui,
+                    None,
+                    lang.pick("Copy", "Copier", "Copiar"),
+                    None,
+                    false,
+                    true,
+                )
+                .clicked()
+                {
                     ui.ctx().copy_text(url.clone());
                     ui.close();
                 }
@@ -1368,30 +1537,48 @@ fn middle_cut(text: &str, fits: impl Fn(&str) -> bool) -> String {
 
 /// The ways Allow's menu offers to allow the call beyond this once, each
 /// with its words, in the order of `prompt`'s scopes.
-fn allow_choices(prompt: &app_core::AiToolPrompt) -> Vec<(ApprovalScope, String)> {
+fn allow_choices(prompt: &app_core::AiToolPrompt, lang: Lang) -> Vec<(ApprovalScope, String)> {
     prompt
         .scopes
         .iter()
         .filter_map(|scope| {
             let words = match scope {
                 ApprovalScope::Once => return None,
-                ApprovalScope::Run => "Allow for this run".to_owned(),
-                ApprovalScope::Hour => "Allow for 1 hour".to_owned(),
-                ApprovalScope::Today => "Allow today".to_owned(),
-                ApprovalScope::Always => format!("Always allow {}", prompt.always.as_deref()?),
+                ApprovalScope::Run => lang
+                    .pick(
+                        "Allow for this run",
+                        "Autoriser pour cette exécution",
+                        "Permitir en esta ejecución",
+                    )
+                    .to_owned(),
+                ApprovalScope::Hour => lang
+                    .pick(
+                        "Allow for 1 hour",
+                        "Autoriser pendant 1 heure",
+                        "Permitir durante 1 hora",
+                    )
+                    .to_owned(),
+                ApprovalScope::Today => lang
+                    .pick("Allow today", "Autoriser aujourd'hui", "Permitir hoy")
+                    .to_owned(),
+                ApprovalScope::Always => {
+                    let target = prompt.always.as_deref()?;
+                    match lang {
+                        Lang::En => format!("Always allow {target}"),
+                        Lang::Fr => format!("Toujours autoriser {target}"),
+                        Lang::Es => format!("Permitir siempre {target}"),
+                    }
+                }
             };
             Some((*scope, words))
         })
         .collect()
 }
 
-/// The accessible name of the part of Allow that opens its menu.
-pub(crate) const ALLOW_MENU: &str = "More ways to allow";
-
 /// How wide Allow draws: its text, and the part that opens its menu when
 /// `menu` says it has one.
-fn split_width(ui: &Ui, menu: bool) -> f32 {
-    Btn::new("Allow").measure(ui)
+fn split_width(ui: &Ui, menu: bool, lang: Lang) -> f32 {
+    Btn::new(lang.pick("Allow", "Autoriser", "Permitir")).measure(ui)
         + if menu {
             crate::theme::CONTROL_HEIGHT
         } else {
@@ -1401,8 +1588,13 @@ fn split_width(ui: &Ui, menu: bool) -> f32 {
 
 /// Allow, a split button: its text allows the call once, and the arrow at
 /// its end opens a menu of `choices`. Returns the scope you allowed for.
-fn allow_button(ui: &mut Ui, choices: &[(ApprovalScope, String)]) -> Option<ApprovalScope> {
-    let main = Btn::new("Allow").variant(Variant::Default);
+fn allow_button(
+    ui: &mut Ui,
+    choices: &[(ApprovalScope, String)],
+    lang: Lang,
+) -> Option<ApprovalScope> {
+    let allow_label = lang.pick("Allow", "Autoriser", "Permitir");
+    let main = Btn::new(allow_label).variant(Variant::Default);
     if choices.is_empty() {
         return main.show(ui).clicked().then_some(ApprovalScope::Once);
     }
@@ -1413,9 +1605,19 @@ fn allow_button(ui: &mut Ui, choices: &[(ApprovalScope, String)]) -> Option<Appr
     let left = Rect::from_min_size(rect.min, vec2(text_width, height));
     let right = Rect::from_min_max(pos2(left.right(), rect.top()), rect.max);
     let allow = ui.interact(left, ui.make_persistent_id("allow-once"), Sense::click());
-    allow.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, "Allow"));
+    allow.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, allow_label));
     let more = ui.interact(right, ui.make_persistent_id("allow-more"), Sense::click());
-    more.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, ALLOW_MENU));
+    more.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            Role::Button,
+            true,
+            lang.pick(
+                "More ways to allow",
+                "Autres options d'autorisation",
+                "Más opciones para permitir",
+            ),
+        )
+    });
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&more));
     ui.ctx().accesskit_node_builder(more.id, |node| {
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
@@ -1453,7 +1655,7 @@ fn allow_button(ui: &mut Ui, choices: &[(ApprovalScope, String)]) -> Option<Appr
         painter.text(
             left.center(),
             egui::Align2::CENTER_CENTER,
-            "Allow",
+            allow_label,
             font,
             palette.primary_foreground,
         );
@@ -1521,8 +1723,12 @@ pub(crate) struct OrbReviewView {
 }
 
 /// The title of the sheet that asks whether an Orb may run again.
-pub(crate) fn orb_review_title(title: &str) -> String {
-    format!("{title} is paused")
+pub(crate) fn orb_review_title_in(title: &str, lang: Lang) -> String {
+    match lang {
+        Lang::En => format!("{title} is paused"),
+        Lang::Fr => format!("{title} est en pause"),
+        Lang::Es => format!("{title} está en pausa"),
+    }
 }
 
 /// The sheet that shows why an Orb waits for review and what changed in
@@ -1532,13 +1738,14 @@ pub(crate) fn orb_review_title(title: &str) -> String {
 /// click outside it keeps the Orb paused. Approve signs a grant on this
 /// device.
 pub(crate) fn orb_review(ui: &mut Ui, app: &mut App, view: &mut OrbReviewView) {
+    let lang = app.lang();
     let Some(review) = app.orb_review() else {
         view.showing = None;
         return;
     };
     let opened = view.showing.as_deref() != Some(review.orb_id.as_str());
     view.showing = Some(review.orb_id.clone());
-    let title = orb_review_title(&review.title);
+    let title = orb_review_title_in(&review.title, lang);
     let mut answer = None;
     let modal = crate::common::dialog(ui.ctx(), Id::unique("orb-review")).show(ui.ctx(), |ui| {
         let builder = UiBuilder::new()
@@ -1555,13 +1762,14 @@ pub(crate) fn orb_review(ui: &mut Ui, app: &mut App, view: &mut OrbReviewView) {
             review_header(ui, &badge, &title, &review.because);
             if !review.changes.is_empty() {
                 ui.add_space(SPACE_12);
-                changes(ui, &review.changes);
+                changes(ui, &review.changes, lang);
             }
             let pressed = crate::common::dialog_footer(
                 ui,
                 vec![
-                    Btn::new("Keep paused"),
-                    Btn::new("Approve").variant(Variant::Default),
+                    Btn::new(lang.pick("Keep paused", "Garder en pause", "Mantener en pausa")),
+                    Btn::new(lang.pick("Approve", "Approuver", "Aprobar"))
+                        .variant(Variant::Default),
                 ],
             );
             if opened {
@@ -1611,10 +1819,10 @@ fn review_header(ui: &mut Ui, orb: &app_core::OrbBadge, title: &str, under: &str
 
 /// What changed in what an Orb may do, as a bordered list: a plus before
 /// each addition, a minus before each removal.
-fn changes(ui: &mut Ui, changes: &[app_core::grants::CapabilityChange]) {
+fn changes(ui: &mut Ui, changes: &[app_core::grants::CapabilityChange], lang: Lang) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::List)
-        .accessibility_label("Changes");
+        .accessibility_label(lang.pick("Changes", "Modifications", "Cambios"));
     ui.bounded_scope(builder, |ui| {
         section_card(ui.ctx())
             .inner_margin(margin_xy(SPACE_16, SPACE_4))
@@ -1629,7 +1837,7 @@ fn changes(ui: &mut Ui, changes: &[app_core::grants::CapabilityChange]) {
                             if index > 0 {
                                 row_line(ui);
                             }
-                            change_row(ui, change);
+                            change_row(ui, change, lang);
                         }
                     });
             });
@@ -1640,14 +1848,19 @@ fn changes(ui: &mut Ui, changes: &[app_core::grants::CapabilityChange]) {
 const CHANGE_ROW: f32 = 44.0;
 
 /// One change: its sign and its words, as a list item.
-fn change_row(ui: &mut Ui, change: &app_core::grants::CapabilityChange) {
+fn change_row(ui: &mut Ui, change: &app_core::grants::CapabilityChange, lang: Lang) {
     let palette = Palette::of(ui.ctx());
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), CHANGE_ROW), Sense::hover());
     let spoken = if change.added {
         change.words.clone()
     } else {
-        format!("Remove: {}", change.words)
+        let words = &change.words;
+        match lang {
+            Lang::En => format!("Remove: {words}"),
+            Lang::Fr => format!("Retirer : {words}"),
+            Lang::Es => format!("Quitar: {words}"),
+        }
     };
     response.widget_info(|| egui::WidgetInfo::labeled(Role::ListItem, true, &spoken));
     if ui.is_rect_visible(rect) {

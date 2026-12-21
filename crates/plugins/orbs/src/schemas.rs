@@ -38,7 +38,7 @@ pub(crate) const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"trigger_key","kind":"string","nullable":true},
   {"name":"object_id","kind":"string","nullable":true},
   {"name":"slot","kind":"date","nullable":true},
-  {"name":"status","kind":{"enum":["running","waiting","succeeded","failed","interrupted","cancelled"]}},
+  {"name":"status","kind":{"enum":["queued","running","waiting","succeeded","failed","interrupted","cancelled"]}},
   {"name":"error_code","kind":"string","nullable":true},
   {"name":"tool_calls","kind":"number","default":0},
   {"name":"quiet","kind":"boolean","default":false},
@@ -74,5 +74,6 @@ pub(crate) const ORB_RUN_SCHEMA: &str = r#"{"properties":[
     {"name":"step","kind":"number"},
     {"name":"label","kind":{"enum":["web","member","plugin","mcp","command","download","browser"]}},
     {"name":"source","kind":"string"}
-  ]}},"default":[]}
+  ]}},"default":[]},
+  {"name":"stop_requested","kind":"boolean","default":false}
 ]}"#;

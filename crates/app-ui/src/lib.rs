@@ -308,6 +308,11 @@ impl NouraUi {
         self.app.menu_key()
     }
 
+    /// The active display language.
+    pub fn lang(&self) -> app_core::i18n::Lang {
+        self.app.lang()
+    }
+
     /// Run the command a native menu item stands for, chosen at `at`.
     /// What you typed in a note's name or property field goes in first.
     pub fn run_menu_command(&mut self, id: &str, at: Instant) -> bool {

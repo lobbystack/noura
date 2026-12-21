@@ -196,7 +196,11 @@ pub(crate) fn file_name(path: &str) -> &str {
 pub(crate) fn check_list_name(raw: &str) -> Result<String, &'static str> {
     let name = raw.trim();
     if name.is_empty() {
-        return Err("Enter a list name.");
+        return Err(plugin_sdk::locale::lang().pick(
+            "Enter a list name.",
+            "Saisissez un nom de liste.",
+            "Escribe un nombre de lista.",
+        ));
     }
     if let Some(problem) = menus::refused(name) {
         return Err(problem);

@@ -4,18 +4,19 @@
 use super::{App, Change};
 use crate::{
     FileLink, Inbox, LinkAction, OpenAs, PluginFrame,
-    inbox::{Attention, RecentEntry, RecentGroup, RecentNote, greeting, ordered},
+    inbox::{Attention, RecentEntry, RecentGroup, RecentNote, greeting_in, ordered},
 };
 
 impl App {
     /// What the Inbox shows now, with the plugins' sections as `frame`
     /// shows them.
     pub fn inbox(&self, frame: &PluginFrame) -> Inbox {
+        let lang = self.lang();
         let platform = self.platform();
         let now = self.system.now();
         let zone = self.system.time_zone();
         Inbox {
-            greeting: greeting(self.system.local_hour()),
+            greeting: greeting_in(self.system.local_hour(), lang),
             waiting: self.waiting(),
             needs_attention: self
                 .problems
@@ -23,8 +24,8 @@ impl App {
                 .map(|problem| Attention::of(problem, platform))
                 .collect(),
             sections: ordered(&self.rail.ordered(), self.plugin_sections(frame)),
-            recent: RecentNote::list(&self.recent, now, &zone),
-            recent_groups: RecentGroup::list(&self.gallery, now, &zone),
+            recent: RecentNote::list_in(&self.recent, now, &zone, lang),
+            recent_groups: RecentGroup::list_in(&self.gallery, now, &zone, lang),
         }
     }
 

@@ -6,6 +6,7 @@
 //! Noura adds Settings… and Quit below every plugin's entries.
 
 use plugin_sdk::{
+    locale::{self, Lang},
     menu_bar::{Entry, EntryKind},
     speech::{Model, Preferences},
 };
@@ -102,16 +103,30 @@ pub(crate) fn same(a: &[Entry], b: &[Entry]) -> bool {
 
 /// The entries to show.
 pub(crate) fn entries(inputs: &Inputs<'_>) -> Vec<Entry> {
+    entries_in(inputs, locale::lang())
+}
+
+pub(crate) fn entries_in(inputs: &Inputs<'_>, lang: Lang) -> Vec<Entry> {
     let copy_last = item(
         COPY_LAST,
-        "Copy Last Dictation",
+        lang.pick(
+            "Copy Last Dictation",
+            "Copier la dernière dictée",
+            "Copiar último dictado",
+        ),
         inputs.has_last,
         None,
         None,
     );
     if inputs.busy {
         return vec![
-            item(CANCEL, "Cancel Dictation", true, None, None),
+            item(
+                CANCEL,
+                lang.pick("Cancel Dictation", "Annuler la dictée", "Cancelar dictado"),
+                true,
+                None,
+                None,
+            ),
             copy_last,
         ];
     }
@@ -125,7 +140,9 @@ pub(crate) fn entries(inputs: &Inputs<'_>) -> Vec<Entry> {
         .collect();
     entries.push(submenu(
         MODEL_MENU,
-        active.map_or("Model", |model| model.name.as_str()),
+        active.map_or(lang.pick("Model", "Modèle", "Modelo"), |model| {
+            model.name.as_str()
+        }),
         !downloaded.is_empty(),
         None,
     ));
@@ -141,12 +158,17 @@ pub(crate) fn entries(inputs: &Inputs<'_>) -> Vec<Entry> {
     }
 
     if let Some(model) = active {
-        language_entries(&mut entries, model, inputs.preferences);
+        language_entries(&mut entries, model, inputs.preferences, lang);
     }
     entries
 }
 
-fn language_entries(entries: &mut Vec<Entry>, model: &Model, preferences: Option<&Preferences>) {
+fn language_entries(
+    entries: &mut Vec<Entry>,
+    model: &Model,
+    preferences: Option<&Preferences>,
+    lang: Lang,
+) {
     let mut codes: Vec<&str> = Vec::new();
     for code in &model.languages {
         if !codes.contains(&code.as_str()) {
@@ -156,18 +178,22 @@ fn language_entries(entries: &mut Vec<Entry>, model: &Model, preferences: Option
     if codes.len() < 2 {
         return;
     }
-    codes.sort_by_key(|code| crate::languages::name(code));
+    codes.sort_by_key(|code| crate::languages::name_in(code, lang));
     let chosen = preferences
         .and_then(|preferences| preferences.language.as_deref())
         .filter(|chosen| codes.contains(chosen));
-    let label = match chosen {
-        Some(code) => format!("Language ({})", crate::languages::name(code)),
-        None => "Language (Default)".to_owned(),
+    let label = match (lang, chosen) {
+        (Lang::En, Some(code)) => format!("Language ({})", crate::languages::name_in(code, lang)),
+        (Lang::Fr, Some(code)) => format!("Langue ({})", crate::languages::name_in(code, lang)),
+        (Lang::Es, Some(code)) => format!("Idioma ({})", crate::languages::name_in(code, lang)),
+        (Lang::En, None) => "Language (Default)".to_owned(),
+        (Lang::Fr, None) => "Langue (Par défaut)".to_owned(),
+        (Lang::Es, None) => "Idioma (Predeterminado)".to_owned(),
     };
     entries.push(submenu(LANGUAGE_MENU, &label, true, None));
     entries.push(item(
         DEFAULT_LANGUAGE,
-        "Default",
+        lang.pick("Default", "Par défaut", "Predeterminado"),
         true,
         Some(chosen.is_none()),
         Some(LANGUAGE_MENU),
@@ -176,7 +202,7 @@ fn language_entries(entries: &mut Vec<Entry>, model: &Model, preferences: Option
     let language = |code: &str, parent: &str| {
         item(
             &format!("{LANGUAGE_PREFIX}{code}"),
-            &crate::languages::name(code),
+            &crate::languages::name_in(code, lang),
             true,
             Some(chosen == Some(code)),
             Some(parent),
@@ -193,7 +219,7 @@ fn language_entries(entries: &mut Vec<Entry>, model: &Model, preferences: Option
     }
     entries.push(submenu(
         OTHER_LANGUAGES,
-        "Other Languages",
+        lang.pick("Other Languages", "Autres langues", "Otros idiomas"),
         true,
         Some(LANGUAGE_MENU),
     ));
@@ -388,5 +414,34 @@ pub(crate) mod tests {
             active_model(&models[..1], None).map(|model| model.id.as_str()),
             Some("a")
         );
+    }
+
+    #[test]
+    fn menu_labels_localize_to_french_and_spanish() {
+        let models = [model("whisper", "Whisper", &["en", "fr"], true)];
+        let chosen = preferences(None, Some("fr"));
+        let fr = super::entries_in(
+            &Inputs {
+                busy: false,
+                has_last: true,
+                models: &models,
+                preferences: Some(&chosen),
+            },
+            super::Lang::Fr,
+        );
+        assert_eq!(fr[0].label, "Copier la dernière dictée");
+        assert!(fr.iter().any(|entry| entry.label == "Langue (Français)"));
+
+        let es = super::entries_in(
+            &Inputs {
+                busy: true,
+                has_last: true,
+                models: &models,
+                preferences: Some(&chosen),
+            },
+            super::Lang::Es,
+        );
+        assert_eq!(es[0].label, "Cancelar dictado");
+        assert_eq!(es[1].label, "Copiar último dictado");
     }
 }

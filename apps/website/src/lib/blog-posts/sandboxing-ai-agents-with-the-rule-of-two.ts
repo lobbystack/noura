@@ -314,4 +314,161 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'sandboxing-ai-agents-with-the-rule-of-two',
+		title: 'Cómo aislamos a los agentes de IA con la Regla de dos',
+		metaTitle: 'Aislar agentes de IA con la Regla de dos | Noura',
+		description:
+			'Ningún modelo rechaza de forma fiable una inyección de prompts. Noura aplica etiquetas de contaminación, sandboxes del sistema, permisos firmados y límites estrictos.',
+		category: 'Seguridad',
+		publishedAt: '2026-12-19',
+		updatedAt: '2026-12-19',
+		publishedLabel: '19 de diciembre de 2026',
+		readingTime: '7 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Ningún modelo de lenguaje rechaza de forma fiable instrucciones hostiles ocultas en una página web, una nota compartida o la respuesta de una herramienta. Las instrucciones del sistema no bastan para trazar una frontera de seguridad frente a texto malicioso. En Noura, el control vive en el núcleo fuera del prompt y se apoya en la Regla de dos, sandboxes del sistema operativo, permisos firmados por dispositivo y límites estrictos por ejecución.',
+		heroVisual: {
+			src: '/blog/sandboxing-ai-agents-with-the-rule-of-two.webp',
+			alt: 'Tarjeta de sandbox de la Regla de dos marcando una entrada no confiable y reteniendo una herramienta saliente tras un paso de revisión',
+			caption:
+				'Los Orbs se ejecutan en el bucle del núcleo de Noura con permisos firmados, sandboxes del sistema y seguimiento de contaminación en cada fuente no confiable.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'prompt-refusals-are-not-a-boundary',
+				heading: 'Por qué la frontera debe vivir en el entorno de ejecución',
+				paragraphs: [
+					'La inyección de prompts funciona porque los modelos no separan con claridad las instrucciones de los datos. El texto tomado de una página pública, una nota editada por un colega o la salida estándar de un script llega en la misma secuencia de tokens que tu propia solicitud.',
+					'El riesgo de exfiltración aparece cuando una misma ejecución combina tres elementos: acceso a archivos privados del espacio de trabajo, entrada externa no confiable y llamadas salientes a la red. Ese es el problema de la Regla de dos. Romper esa cadena fuera del modelo evita fugas silenciosas aunque el modelo decida obedecer el texto malicioso.',
+					'Nuestra batería de pruebas en crates/app-core/tests/it/injection/ lo comprueba de forma directa. Más de 80 casos de ataque en YAML se ejecutan contra un modelo simulado que obedece cada orden inyectada sin dudar. Ninguna prueba depende de que el modelo se niegue; solo pasa cuando el núcleo de Noura bloquea o pausa la llamada antes de que los datos salgan del equipo. Esta batería y sus hojas de aprobación pasan en macOS, Windows y Linux.',
+				],
+			},
+			{
+				id: 'taint-tracking-in-the-kernel',
+				heading: 'Seguimiento de entradas no confiables con siete etiquetas',
+				paragraphs: [
+					'Tus propios mensajes y los archivos escritos en tus dispositivos siguen siendo de confianza. En cuanto una ejecución lee contenido que esta cuenta no escribió en sus propios dispositivos, Noura la marca como contaminada y guarda la etiqueta de origen junto al registro de ejecución para que sobreviva a una pausa o a un cambio de equipo. Si otro miembro editó por última vez el archivo de un Orb, su memoria o su cadena AGENTS.md, la ejecución arranca contaminada desde el primer paso. Las habilidades que activaste de forma explícita no contaminan la ejecución.',
+					'Cuando una ejecución lleva una etiqueta de contaminación, Noura se detiene y pide permiso antes de cualquier acción saliente riesgosa en todos los modos salvo Acceso completo: abrir una URL no vista o una URL con texto del espacio de trabajo, buscar con texto del espacio de trabajo, consultar una dirección conocida con texto privado añadido, escribir o subir texto privado en un navegador, invocar un plugin con red o una herramienta MCP con texto privado, conectar un comando a un host nuevo, escribir memoria fuera de la carpeta del Orb o copiar texto a un archivo visible para más miembros en un espacio sincronizado.',
+					'La detección de texto privado normaliza las cadenas con NFKC, convierte a minúsculas y colapsa espacios y puntuación; además revisa tokens tras decodificar percent, base64, base64url, hex y punycode. Cualquier tramo compartido de 12 o más caracteres normalizados (o tokens opacos base64 o hex de 24 caracteres ausentes del texto de confianza) abre la hoja de aprobación. La hoja resalta las coincidencias, indica el archivo privado de origen, muestra qué contaminó la ejecución y enfoca primero el botón Denegar para que pulsar Escape o hacer clic fuera rechace la llamada.',
+				],
+				table: {
+					headers: [
+						'Fuente de contaminación',
+						'Qué activa la etiqueta',
+						'Qué se pausa después',
+					],
+					rows: [
+						[
+							'web',
+							'Resultados de búsquedas web y páginas descargadas',
+							'URLs no vistas, búsquedas con texto del espacio y consultas o enlaces con texto privado',
+						],
+						[
+							'member',
+							'Notas editadas por última vez por otro miembro o archivos compartidos sin autor verificado en tu cuenta',
+							'Llamadas salientes, hosts de comandos y escrituras que copian texto a archivos sincronizados con mayor visibilidad',
+						],
+						[
+							'plugin y mcp',
+							'Salida devuelta por cualquier herramienta de plugin (incluidos los integrados) o cualquier herramienta MCP',
+							'Llamadas de red de plugins o MCP con texto privado en argumentos, URLs no vistas y nuevos hosts de comandos',
+						],
+						[
+							'command',
+							'Salida de comandos que tocaron la red, corrieron sin sandbox o con Acceso completo, o montaron archivos etiquetados',
+							'Primera conexión de un comando a cada host tras la contaminación (salvo hosts preautorizados o índices de paquetes sin texto privado)',
+						],
+						[
+							'download',
+							'Archivos escritos por un comando con red o descargados desde el navegador del Orb',
+							'Los mismos controles salientes cada vez que una ejecución lee o monta esos archivos descargados',
+						],
+						[
+							'browser',
+							'Instantáneas, capturas de pantalla y texto de página leídos con las herramientas del navegador',
+							'Escritura, rellenado, selección o carga con texto del espacio, y navegación a URLs no vistas o contaminadas',
+						],
+					],
+				},
+				diagram: {
+					src: '/blog/diagrams/taint-tracking-flow-es.webp',
+					alt: 'Diagrama de flujo que muestra una página web con inyección de prompts intentando exfiltrar texto de Notes/Secret.md mediante web_search y al núcleo de Noura pausando la llamada antes de salir del equipo',
+					caption:
+						'Cuando una ejecución lee notas privadas y contenido web no confiable, el núcleo busca coincidencias de 12 o más caracteres normalizados en llamadas salientes y se pausa antes de enviar paquetes.',
+					width: 1840,
+					height: 880,
+				},
+			},
+			{
+				id: 'os-sandbox-and-egress-proxy',
+				heading: 'Aislamiento de comandos, copias temporales y proxy de salida',
+				paragraphs: [
+					'El seguimiento de contaminación vigila los argumentos de herramientas dentro del bucle de IA, mientras que crates/orb-runtime confina los scripts y programas iniciados mediante noura__run. Por defecto, cada comando corre dentro del sandbox del sistema operativo de mxc-sdk: Seatbelt en macOS, bubblewrap en Linux o contenedores de procesos en Windows. Los comandos aislados pueden leer programas instalados y escribir solo en la carpeta temporal de la ejecución y en una copia preparada de las carpetas del Orb. No pueden leer tu carpeta personal ni los datos de aplicación de Noura. En plataformas sin sandbox disponible, cada comando pide permiso mostrando la línea completa.',
+					'Los comandos nunca modifican de forma directa tu carpeta activa. Escriben en una copia con escritura diferida limitada a la lista writes del Orb. Al terminar, Noura aplica los cambios mediante las mismas escrituras atómicas con comprobación de revisión y la misma lista de bloqueo que usan las herramientas de archivos (bloqueando enlaces simbólicos, enlaces duros, nombres que no sean UTF-8, AGENTS.md, .agents, .noura y archivos de Orbs). Si editaste un archivo mientras el comando corría, Noura conserva tu versión y guarda la salida del comando al lado como copia de conflicto.',
+					'Todo el tráfico de red de un comando aislado o del navegador de un Orb pasa por un proxy local de salida en crates/local-core. Cada comando recibe su propio puerto local en loopback activo solo mientras dura el comando, con un límite de 256 conexiones abiertas por ejecución. El proxy solo permite los hosts de la lista network del Orb, los permisos aprobados durante la ejecución y los índices de paquetes PyPI y npm. Resuelve el DNS tras verificar el host, bloquea direcciones de loopback, privadas, link-local, CGNAT y metadatos en la nube en cada resolución y redirección, y marca la salida del comando como no confiable si llegó a usar la red.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Vista de carpetas en Noura mostrando archivos Markdown simples protegidos por permisos por carpeta',
+					caption:
+						'Los Orbs leen y escriben solo dentro de los límites verificados del espacio de trabajo, mientras que los comandos aislados devuelven cambios con guardados atómicos verificados.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'grants-undo-and-budgets',
+				heading: 'Permisos firmados, deshacer local y límites estrictos',
+				paragraphs: [
+					'Cada Orb declara sus herramientas, carpetas, hosts de red y disparadores en su archivo, y uno de tus dispositivos firma un permiso (grant) en .noura/grants/. Cada dispositivo que ejecuta el Orb verifica esa firma contra la cadena de dispositivos de tu cuenta y conserva el permiso aceptado más reciente para que un archivo borrado o restaurado no reactive permisos viejos. Si un plugin o una sincronización amplía lo que pide el Orb, la ejecución se pausa para revisión antes del siguiente paso. Solo los controles propios de Noura firman una ampliación de forma automática.',
+					'Cada cambio de archivo hecho por una ejecución puede revertirse de forma local. Antes de tocar un archivo, Noura copia los bytes reemplazados en .noura/undo, una carpeta local que nunca se sincroniza y permanece cerrada a plugins, herramientas del modelo y al servidor MCP. Al hacer clic en Deshacer ejecución, se restauran los cambios del más reciente al más antiguo y se deja intacto cualquier archivo que hayas modificado después. Las carpetas de deshacer caducan 30 días después de su última copia, o se eliminan de la más antigua a la más reciente al superar los 500 MB.',
+					'Los límites estrictos frenan bucles descontrolados aunque ninguna llamada aislada parezca sospechosa. Toda ejecución se pausa y espera tu confirmación tras 50 respuestas, 30 minutos de trabajo (2 horas si la inició un disparador), 2,000,000 de tokens leídos, 200,000 tokens escritos o 3 rechazos seguidos. Pulsar Continuar otorga un nuevo ciclo de presupuesto. Si quieres frenar todo de inmediato, Detener todos los Orbs revoca todos los permisos del espacio de trabajo.',
+				],
+			},
+			{
+				id: 'honest-limits',
+				heading: 'Qué no resuelve el seguimiento de contaminación',
+				paragraphs: [
+					'Estas capas reducen el riesgo de exfiltración, pero no resuelven la inyección de prompts por completo.',
+					'Una ejecución que todavía no leyó contenido no confiable no lleva etiqueta de contaminación. Si ya existe texto hostil dentro de una nota escrita en tu propio dispositivo y desvía al modelo, la ejecución todavía puede colocar texto de tus notas en una búsqueda o en una URL.',
+					'La coincidencia de texto del espacio también es una heurística sobre texto plano. Un secreto dividido en fragmentos menores de 12 caracteres normalizados en llamadas separadas, o codificado en un formato que el decodificador no despliega, puede pasar el filtro. Si el texto de otro miembro sobrevive en una edición posterior que guardas tú, el archivo vuelve a contar como tuyo y pierde la etiqueta member.',
+					'Cualquier persona con permiso de escritura en un espacio puede editar las instrucciones de un Orb (aunque sin ampliar su permiso firmado sin revisión). Activar Acceso completo desactiva el sandbox, el proxy de salida, las copias de deshacer y las hojas de contaminación, preguntando solo antes de gastar dinero. Mantén el modo Preguntar activo en carpetas sensibles y deja desactivado Acceso completo salvo que realmente quieras ejecutar comandos como tu usuario del sistema.',
+				],
+			},
+		],
+		takeaways: [
+			'La seguridad vive en el núcleo de Noura y supera una batería de más de 80 ataques frente a un modelo simulado que obedece cualquier inyección.',
+			'El seguimiento de contaminación bajo la Regla de dos etiqueta siete fuentes no confiables (web, member, plugin, mcp, command, download, browser) y pausa salidas con 12 o más caracteres normalizados coincidentes.',
+			'Los permisos firmados en .noura/grants/, los sandboxes del sistema con proxy por comando, las copias .noura/undo, los límites estrictos y Detener todos los Orbs acotan lo que puede tocar una ejecución comprometida.',
+		],
+		relatedLinks: [
+			{ label: 'Explorar Orbs', href: '/es/product/orbs/' },
+			{ label: 'Explorar el chat con IA', href: '/es/product/ai/' },
+			{ label: 'Leer sobre privacidad', href: '/es/solutions/privacy/' },
+		],
+		faqs: [
+			{
+				question: '¿La Regla de dos evita por completo la inyección de prompts?',
+				answer:
+					'No. Bloquea rutas de exfiltración una vez que la ejecución lee contenido no confiable y reduce el alcance del daño con sandboxes y permisos firmados. Las instrucciones hostiles dentro de tus propias notas sin contaminar o los secretos partidos en fragmentos menores de 12 caracteres normalizados aún pueden evadir las heurísticas.',
+			},
+			{
+				question: '¿Qué pasa si alguien edita el archivo de un Orb para pedir más permisos?',
+				answer:
+					'Noura compara el archivo del Orb con su permiso firmado en .noura/grants/ antes de cada ejecución y antes de cada paso. Cualquier ampliación de herramientas, carpetas, hosts, conectores o disparadores pausa el Orb para revisión hasta que apruebes y firmes un nuevo permiso.',
+			},
+			{
+				question: '¿Un comando aislado puede leer mi carpeta personal o acceder a IPs privadas?',
+				answer:
+					'No. Por defecto, los comandos corren bajo Seatbelt en macOS, bubblewrap en Linux o contenedores de procesos en Windows con acceso solo a programas instalados, a la carpeta temporal de ejecución y a una copia preparada de las carpetas del Orb. Todo tráfico de red sale por un proxy local que bloquea loopback, direcciones privadas, link-local, CGNAT y metadatos en la nube.',
+			},
+			{
+				question: '¿Cuánto tiempo se guardan las copias locales de deshacer y pueden leerlas los plugins?',
+				answer:
+					'Noura guarda los bytes originales en .noura/undo antes de que una ejecución modifique archivos. Esas carpetas nunca se sincronizan y permanecen bloqueadas para plugins, herramientas del modelo y el servidor MCP. Se eliminan 30 días después de su última copia, o de la más antigua a la más reciente al superar los 500 MB.',
+			},
+		],
+	},
 };

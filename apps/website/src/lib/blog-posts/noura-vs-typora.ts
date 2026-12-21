@@ -480,4 +480,243 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'noura-vs-typora',
+		title:
+			'Noura vs. Typora: Rust nativo, sincronización MIT y Orbs sobre los mismos archivos Markdown',
+		metaTitle: 'Noura vs. Typora: Markdown plano, E2EE y Orbs | Noura',
+		description:
+			'Compara Noura y Typora 1.14: carpetas Markdown planas, Rust frente a Electron, licencia MIT frente al límite de 3 dispositivos, sincronización E2EE, Tareas, transcripción y Orbs.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '8 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Typora y Noura parten de la misma premisa: tus textos pertenecen a archivos Markdown planos en tu disco, renderizados con limpieza mientras escribes. Se separan en todo lo que rodea al editor. Typora sigue siendo un editor Electron de código cerrado para un documento a la vez, con licencia de $14.99 hasta tres equipos y sin sincronización integrada. Noura es código abierto MIT en Rust nativo, añade sincronización cifrada de conocimiento cero y crece por carpeta con Tareas, Proyectos, Calendario, transcripción sin conexión y agentes Orbs.',
+		heroVisual: {
+			src: '/blog/noura-vs-typora.webp',
+			alt: 'Gráfico comparativo de Noura y Typora con los íconos de ambas aplicaciones lado a lado',
+			caption:
+				'Ambas apps editan archivos Markdown locales directo en disco. Typora se centra en la vista previa en vivo de un documento; Noura envuelve esa misma carpeta con Rust nativo, sincronización E2EE, plugins y Orbs.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'shared-markdown-kinship',
+				heading:
+					'Lo que Typora hace bien y por qué quienes escriben en Markdown le siguen siendo fieles',
+				paragraphs: [
+					'Entre todas las apps de notas de escritorio, Typora es la más cercana a Noura en su formato de archivos. Abres una carpeta de archivos .md en Typora y editas esos mismos archivos directo en disco, sin base de datos propietaria ni asistente de importación, con una vista previa en vivo que oculta la sintaxis Markdown hasta que tu cursor entra en el bloque.',
+					'Typora también ha seguido lanzando mejoras prácticas de la versión 1.10 a la 1.14 sin pasarse a suscripción. Un pago único de $14.99 te da una licencia perpetua para macOS, Windows y Linux tras 15 días de prueba gratuita. La versión 1.13 actualizó a MathJax v4 para matemáticas en TeX, adoptó Mermaid 11.13 (sumando diagramas de Venn e Ishikawa) y estrenó una extensión oficial "Open in Typora" para VS Code y Cursor. La versión 1.14 añadió una barra flotante opcional, filtros personalizados en la barra lateral y navegación por teclado en el árbol de archivos.',
+					'Si sumas su ecosistema de temas CSS y el puente con Pandoc para exportar a Word, LaTeX, EPUB y RTF, se entiende rápido por qué redactores técnicos, académicos y programadores llevan años con Typora en su barra de tareas.',
+				],
+				figure: {
+					src: '/blog/apps/typora.webp',
+					alt: 'Ventana de Typora en macOS con el archivo toc and headers.md mostrando tabla de contenidos en vivo, encabezados, cita, enlace interno y nota al pie',
+					caption:
+						'Typora en macOS renderizando un archivo Markdown local (toc and headers.md) con tabla de contenidos en línea, encabezados, cita y nota al pie.',
+					width: 1284,
+					height: 1204,
+				},
+			},
+			{
+				id: 'rust-open-source-vs-electron-license',
+				heading:
+					'Rust nativo bajo licencia MIT frente a Electron cerrado y límite de 3 dispositivos',
+				paragraphs: [
+					'La fricción con Typora aparece en su motor y su licencia, no en el formato de archivos. Por debajo, Typora es una aplicación Electron de código cerrado empaquetada en un archivo app.asar. Cada ventana arrastra el peso de Chromium y Node.js y, al ser código propietario, no puedes auditar cómo maneja tus archivos ni escribir extensiones contra un entorno documentado.',
+					'Typora también aplica una prueba de 15 días y un tope de activación de 3 dispositivos por cada licencia de $14.99. Si alternas entre un Mac de trabajo, una estación Linux, un PC Windows y una portátil de viaje, acabas desactivando licencias o comprando una segunda.',
+					'Noura conserva el mismo modelo de archivos Markdown directos en disco, pero reemplaza Electron por una app nativa en Rust construida sobre egui y eframe. Arranca rápido y consume poca memoria en macOS, Windows y Linux. Tanto la app de escritorio como el servidor de sincronización son de código abierto MIT, gratis sin conexión en todos los equipos que tengas, sin cuenta ni cuenta regresiva de prueba. Los archivos Markdown sin cambios se mantienen idénticos byte por byte al abrirse, mostrarse y cerrarse, y el índice local de SQLite vive estrictamente fuera de tu carpeta como caché desechable que se reconstruye desde el disco.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Espacio de trabajo de escritorio de Noura mostrando carpetas Markdown junto a una nota abierta en el editor nativo en Rust',
+					caption:
+						'Noura abre carpetas Markdown comunes en una interfaz nativa en Rust, manteniendo tus archivos planos en disco sin carga de Electron ni topes de dispositivos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'e2ee-sync-and-self-hosting',
+				heading:
+					'Sincronización E2EE de conocimiento cero integrada frente a discos en la nube de terceros',
+				paragraphs: [
+					'Typora no incluye sincronización ni cifrado. Para mover notas entre dos equipos colocas tu carpeta en iCloud Drive, Dropbox, Google Drive, Nextcloud o Syncthing. Eso funciona bien para escribir en solitario hasta que una nube crea copias en conflicto sin avisar, altera marcas de tiempo o expone archivos Markdown sin cifrar a un proveedor que no ofrece conocimiento cero.',
+					'Noura trata la sincronización como algo opcional e integrado desde el principio con cifrado de extremo a extremo. Los bytes de tu espacio de trabajo se cifran en tu equipo antes de salir a la red, de modo que el servidor solo ve texto cifrado. Como la sincronización entiende las revisiones de archivos y los IDs estables de Noura, mover o renombrar notas entre máquinas sigue limpio.',
+					'Puedes usar Noura completamente sin conexión con Git o Syncthing si prefieres. Cuando quieres sincronización cifrada gestionada, Noura ofrece Free ($0, 100 MB, 1 espacio, hasta 4 miembros), Standard ($4/mes facturado anual o $5 mensual, 1 GB, hasta 20 miembros) y Plus ($8/mes anual o $10 mensual, 10 GB, 10 espacios, hasta 20 miembros). Si prefieres mantener el servidor en tu propio hardware, despliega el servidor oficial MIT en SQLite o PostgreSQL sin costo de licencia.',
+				],
+			},
+			{
+				id: 'growing-beyond-a-single-document-editor',
+				heading:
+					'Crecer más allá de un editor de un solo documento con plugins WebAssembly aislados',
+				paragraphs: [
+					'Typora tiene un enfoque reducido a propósito: edita un documento Markdown a la vez junto a un árbol de archivos. Cuando tus notas se convierten en planes de proyecto, fechas de entrega, horarios semanales o grabaciones de reuniones, toca salir de Typora hacia un gestor de tareas, un calendario y una app de transcripción.',
+					'Noura empieza igual de limpio como editor Markdown y te deja activar flujos opcionales carpeta por carpeta en Configuración > Plugins. Archivos, búsqueda, editor Markdown visual y motor de voz local viven en un núcleo pequeño en Rust. Todo lo demás corre como un plugin WebAssembly reemplazable en Wasmtime, bajo el mismo límite de permisos disponible para autores de terceros en Rust y TypeScript:',
+				],
+				bullets: [
+					'Tareas añade vistas de Hoy, Próximos 7 días, Todas y Mis listas con fechas límite, prioridades y enlaces directos a tus notas.',
+					'Proyectos organiza trabajo en varios pasos en vistas de Tablero, Lista y Archivos dentro de la misma carpeta Markdown.',
+					'Calendario muestra cuadrículas de mes, semana y día junto a tareas con fecha sin sincronizar otra herramienta.',
+					'Dictado y Transcripción de reuniones capturan el micrófono o el audio del sistema sin conexión en tu equipo y guardan transcripciones limpias en Markdown directo en tu carpeta.',
+				],
+				figure: {
+					src: '/screens/tasks.webp',
+					alt: 'Plugin nativo de Tareas de Noura mostrando las vistas Hoy, Próximos 7 días, Todas y Mis listas dentro de la app de escritorio en Rust',
+					caption:
+						'Activa Tareas, Proyectos, Calendario o transcripción sin conexión por carpeta. Déjalos apagados donde solo quieras escribir Markdown puro.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'orbs-and-mcp-for-markdown-folders',
+				heading:
+					'Agentes Markdown persistentes (Orbs) y MCP local sobre tu propia carpeta',
+				paragraphs: [
+					'Typora se conecta bien a editores de código con su extensión para VS Code y Cursor, pero deja el chat de IA, MCP y las rutinas automáticas fuera de la app. Para resumir una carpeta, sacar pendientes de una llamada o armar una revisión semanal, tienes que conectar scripts propios o clientes externos.',
+					'Noura integra la IA directo en tu carpeta Markdown mediante chat, noura mcp en local y Orbs. Un Orb es un agente persistente definido en un archivo Markdown común. Guarda su memoria a largo plazo como Markdown junto a tus notas y se ejecuta bajo demanda, por horario o ante un evento del espacio (como terminar de escribir una transcripción en disco).',
+					'Las reglas de seguridad viven en el motor en Rust en vez de esperar que un prompt rechace instrucciones maliciosas. Cada Orb corre bajo Grants firmados por dispositivo que limitan qué carpetas, herramientas y servidores de red puede tocar. Cuando lee datos no confiables de la web, una edición compartida o una herramienta, Noura aplica la Regla de dos (Rule of Two) y pausa llamadas salientes antes de que texto local salga de tu equipo. Puedes correr Orbs con claves API propias (BYOK), inicio de sesión de ChatGPT Plus/Pro o modelos locales de Ollama, mientras herramientas como Claude Code o Cursor se conectan vía noura mcp local o editan los archivos Markdown directo en disco.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Interfaz de chat de IA y Orbs de Noura trabajando directamente sobre archivos Markdown locales bajo permisos explícitos',
+					caption:
+						'Los Orbs de Noura guardan memoria persistente en Markdown plano y ejecutan tareas programadas o por eventos bajo Grants firmados y controles de la Regla de dos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'comparison-table',
+				heading: 'Comparativa lado a lado: Noura vs. Typora',
+				paragraphs: [
+					'Ambas herramientas respetan los archivos Markdown planos en disco. La diferencia está en Rust nativo de código abierto frente a Electron cerrado, sincronización cifrada integrada y elegir entre un editor enfocado o un espacio modular.',
+				],
+				table: {
+					headers: ['Criterio', 'Noura', 'Typora (1.13–1.14)'],
+					rows: [
+						[
+							'Licencia y código',
+							'Código abierto MIT (app de escritorio y servidor de sincronización)',
+							'Código cerrado, aplicación comercial propietaria',
+						],
+						[
+							'Motor y arquitectura',
+							'Binario nativo en Rust + egui (baja RAM, arranque rápido)',
+							'Electron (Chromium + Node.js empaquetados en app.asar)',
+						],
+						[
+							'Formato de almacenamiento',
+							'Archivos Markdown (.md) en una carpeta; caché SQLite externa desechable',
+							'Archivos Markdown (.md) directo en disco',
+						],
+						[
+							'Precios y límite de equipos',
+							'Gratis e ilimitado sin conexión en equipos ilimitados; E2EE alojado opcional desde $0 Free (100 MB) hasta $4/mes anual Standard / $8/mes anual Plus; $0 autoalojado',
+							'Prueba gratis de 15 días; licencia única de $14.99 válida hasta en 3 dispositivos',
+						],
+						[
+							'Sincronización y cifrado',
+							'Sincronización E2EE de conocimiento cero alojada o servidor MIT autoalojado (SQLite/PostgreSQL)',
+							'Sin función integrada (depende de iCloud, Dropbox, Git o Syncthing)',
+						],
+						[
+							'Composición y exportación',
+							'Editor Markdown visual con preservación byte por byte en archivos sin cambios',
+							'MathJax v4, Mermaid 11.13, temas CSS propios, PDF/HTML nativo + exportación Pandoc (DOCX, LaTeX, EPUB)',
+						],
+						[
+							'Tareas, Proyectos y Calendario',
+							'Plugins Wasm opcionales integrados: Tareas, Proyectos (Tablero/Lista/Archivos), Calendario',
+							'Sin función integrada (editor Markdown de un documento a la vez)',
+						],
+						[
+							'Voz y transcripción',
+							'Dictado y Transcripción de reuniones sin conexión directo a Markdown',
+							'Sin función integrada',
+						],
+						[
+							'Sistema de plugins',
+							'Plugins WebAssembly aislados (SDK en Rust o TypeScript) activables por carpeta',
+							'Sin entorno oficial de plugins (temas CSS + extensión "Open in Typora" para VS Code/Cursor)',
+						],
+						[
+							'IA y agentes persistentes',
+							'Chat de IA integrado, noura mcp local y Orbs (memoria Markdown, horarios/eventos, Grants, Regla de dos; BYOK, ChatGPT Plus/Pro, Ollama)',
+							'Sin función integrada',
+						],
+						[
+							'Plataformas',
+							'macOS, Windows y Linux nativos (iOS y Android en la hoja de ruta)',
+							'macOS, Windows y Linux (sin apps móviles oficiales)',
+						],
+					],
+				},
+			},
+			{
+				id: 'when-to-choose-each',
+				heading: 'Cuál encaja con tu forma de escribir y trabajar',
+				paragraphs: [
+					'Quédate con Typora si quieres un editor Markdown dedicado a documentos sueltos con MathJax v4, diagramas Mermaid 11.13, temas CSS propios y exportación en un clic con Pandoc a Word, LaTeX o EPUB, y te basta sincronizar con Git, iCloud o Syncthing en tres equipos o menos.',
+					'Elige Noura si quieres el mismo control sobre carpetas Markdown planas en una app nativa en Rust bajo licencia MIT sin límite de 3 dispositivos, con sincronización E2EE de conocimiento cero o autoalojamiento por $0 y módulos opcionales (Tareas, Proyectos, Calendario, Dictado y Transcripción sin conexión, agentes Orbs y MCP local) que no estorban mientras no los actives.',
+					'Como ambas apps editan archivos .md comunes, probar Noura no requiere migración: abre una copia de tu carpeta actual de Typora en Noura en macOS, Windows o Linux, deja todos los plugins apagados para escribir Markdown puro o activa Tareas, Calendario e IA en Configuración > Plugins.',
+				],
+			},
+		],
+		takeaways: [
+			'Typora y Noura editan archivos .md locales directo en disco, así que puedes abrir la misma carpeta en cualquiera de los dos sin pasos de exportación.',
+			'Typora es una app Electron de código cerrado con prueba de 15 días, licencia de $14.99 limitada a 3 dispositivos y sin sincronización; Noura es código abierto MIT en Rust nativo, gratis sin conexión en equipos ilimitados, con sincronización E2EE y autoalojamiento por $0.',
+			'Typora destaca en MathJax v4, Mermaid 11.13, temas CSS y publicación con Pandoc, mientras Noura añade plugins aislados opcionales para Tareas, Proyectos, Calendario, transcripción sin conexión, MCP local y agentes persistentes Orbs.',
+		],
+		relatedLinks: [
+			{
+				label: 'Noura vs. Obsidian',
+				href: '/es/blog/noura-vs-obsidian/',
+			},
+			{
+				label: 'Noura vs. Craft',
+				href: '/es/blog/noura-vs-craft/',
+			},
+			{
+				label: 'Autoaloja sincronización Markdown cifrada',
+				href: '/es/blog/self-host-end-to-end-encrypted-markdown-sync/',
+			},
+			{
+				label: 'Mejores alternativas a Obsidian',
+				href: '/es/blog/best-obsidian-alternatives/',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Puedo abrir mi carpeta Markdown de Typora directamente en Noura?',
+				answer:
+					'Sí. Tanto Typora como Noura trabajan sobre archivos .md comunes en tu disco. Apunta Noura a tu carpeta (o a una copia de respaldo si prefieres probar ambos en paralelo) y tus notas abren al instante. Los archivos sin cambios permanecen idénticos byte por byte al abrirse y cerrarse.',
+			},
+			{
+				question: '¿Cómo se compara la licencia de $14.99 de Typora con los precios de Noura?',
+				answer:
+					'Typora ofrece 15 días de prueba gratuita seguidos de una licencia única de $14.99 válida hasta en 3 dispositivos, sin sincronización integrada. La app nativa en Rust de Noura es gratuita y MIT sin conexión en equipos ilimitados. La sincronización cifrada de extremo a extremo opcional empieza en $0 Free (100 MB), $4/mes anual Standard (1 GB) y $8/mes anual Plus (10 GB), o $0 si autoalojas el servidor MIT.',
+			},
+			{
+				question: '¿Typora es de código abierto como Noura?',
+				answer:
+					'No. Typora es software comercial de código cerrado construido sobre Electron (empaquetado en app.asar). Tanto la aplicación de escritorio en Rust de Noura como su servidor de sincronización E2EE son código abierto bajo licencia MIT.',
+			},
+			{
+				question: '¿Typora tiene sincronización integrada o cifrado de extremo a extremo?',
+				answer:
+					'No. Typora delega la sincronización y el cifrado a herramientas de terceros como iCloud Drive, Dropbox, Git o Syncthing. Noura integra sincronización cifrada de extremo a extremo de conocimiento cero tanto en sus planes alojados como en su servidor MIT autoalojado.',
+			},
+			{
+				question:
+					'¿Puedo usar Noura solo como un editor Markdown minimalista al estilo de Typora?',
+				answer:
+					'Sí. Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones e IA son plugins WebAssembly opcionales que se activan carpeta por carpeta en Configuración > Plugins. Apágalos en una carpeta de escritura y Noura quedará enfocado únicamente en tus archivos Markdown locales.',
+			},
+		],
+	},
 };

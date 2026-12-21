@@ -883,10 +883,15 @@ fn hours(
     let all_day = Rect::from_min_size(pos2(top_left.x, header.bottom()), vec2(width, height));
     painter.hline(header.x_range(), header.bottom(), hairline(&palette));
     painter.hline(all_day.x_range(), all_day.bottom(), hairline(&palette));
+    let all_day_label = kit
+        .app
+        .lang()
+        .pick("All day", "Journée", "Todo el día")
+        .to_owned();
     let mut cells = vec![row_header(
         ui,
         Rect::from_min_size(all_day.min, vec2(GUTTER, height)),
-        "All day".to_owned(),
+        all_day_label,
         &palette,
         false,
     )];

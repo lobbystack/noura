@@ -8,7 +8,7 @@
 	import * as Tabs from '$lib/components/ui/tabs';
 	import AppPart from '$lib/components/AppPart.svelte';
 	import SeoHead from '$lib/components/SeoHead.svelte';
-	import type { Locale } from '$lib/i18n';
+	import { localePrefix, type Locale } from '$lib/i18n';
 	import { breadcrumbSchema, faqPageSchema } from '$lib/seo';
 	import { solutionPages, type SolutionSlug } from '$lib/solution-pages';
 	import type { AudienceId, SolutionsCopy } from '$lib/solutions-copy';
@@ -30,21 +30,38 @@
 		links: Record<'download' | 'pricing' | 'product', string>;
 	} = $props();
 
-	const homeUrl = $derived(
-		locale === 'fr' ? `${siteConfig.marketingUrl}fr/` : siteConfig.marketingUrl,
-	);
+	const homeUrlByLocale: Record<Locale, string> = {
+		en: siteConfig.marketingUrl,
+		fr: `${siteConfig.marketingUrl}fr/`,
+		es: `${siteConfig.marketingUrl}es/`,
+	};
+	const breadcrumbLabelByLocale: Record<Locale, string> = {
+		en: 'Solutions',
+		fr: 'Solutions',
+		es: 'Soluciones',
+	};
+	const learnMoreByLocale: Record<Locale, string> = {
+		en: 'Open full guide',
+		fr: 'Voir le guide complet',
+		es: 'Ver guía completa',
+	};
+	const workflowDirectoryHeadingByLocale: Record<Locale, [string, string]> = {
+		en: ['Guides by workflow.', 'Open a focused playbook.'],
+		fr: ['Guides par flux de travail.', 'Ouvrez un scénario complet.'],
+		es: ['Guías por flujo de trabajo.', 'Abre una guía paso a paso.'],
+	};
+
+	const homeUrl = $derived(homeUrlByLocale[locale]);
 	const schemas = $derived([
 		faqPageSchema(copy.faqs),
 		breadcrumbSchema([
 			{ name: 'Noura', url: homeUrl },
-			{ name: 'Solutions', url: canonical },
+			{ name: breadcrumbLabelByLocale[locale], url: canonical },
 		]),
 	]);
 	const detailHref = (slug: string) =>
-		locale === 'fr' ? `/fr/solutions/${slug}/` : `/solutions/${slug}/`;
-	const learnMoreLabel = $derived(
-		locale === 'fr' ? 'Voir le guide complet' : 'Open full guide',
-	);
+		`${localePrefix[locale]}/solutions/${slug}/`;
+	const learnMoreLabel = $derived(learnMoreByLocale[locale]);
 	const workflowSlugs: ReadonlyArray<SolutionSlug> = [
 		'course-notes',
 		'team-projects',
@@ -56,9 +73,7 @@
 		workflowSlugs.map((slug) => solutionPages[slug][locale]),
 	);
 	const workflowDirectoryHeading = $derived(
-		locale === 'fr'
-			? ['Guides par flux de travail.', 'Ouvrez un scénario complet.']
-			: ['Guides by workflow.', 'Open a focused playbook.'],
+		workflowDirectoryHeadingByLocale[locale],
 	);
 
 	let selectedAudience = $state<AudienceId>('students');

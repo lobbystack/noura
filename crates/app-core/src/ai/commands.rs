@@ -582,6 +582,9 @@ fn wanted_tools(command: &str) -> Vec<Tool> {
             tools.push(tool);
         }
     };
+    let mut has_node_cmd = false;
+    let mut has_js_ext = false;
+    let mut has_componentize_qjs = false;
     for word in command.split(|c: char| {
         c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '"' | '\'' | '`' | '$')
     }) {
@@ -590,19 +593,30 @@ fn wanted_tools(command: &str) -> Vec<Tool> {
         let python = matches!(name, "python" | "python3" | "pip" | "pip3")
             || name.starts_with("python3.")
             || name.ends_with(".py");
-        let node = matches!(name, "node" | "npm" | "npx")
-            || [".js", ".mjs", ".cjs"]
-                .iter()
-                .any(|end| name.ends_with(end));
+        if matches!(name, "node" | "npm" | "npx") {
+            has_node_cmd = true;
+        }
+        if [".js", ".mjs", ".cjs"]
+            .iter()
+            .any(|end| name.ends_with(end))
+        {
+            has_js_ext = true;
+        }
+        if name == "componentize-qjs" {
+            has_componentize_qjs = true;
+        }
         if python {
             want(Tool::Python);
-        }
-        if node {
-            want(Tool::Node);
         }
         if matches!(name, "uv" | "uvx") {
             want(Tool::Uv);
         }
+    }
+    if has_node_cmd || (has_js_ext && !has_componentize_qjs) {
+        want(Tool::Node);
+    }
+    if has_componentize_qjs {
+        want(Tool::ComponentizeQjs);
     }
     tools
 }
@@ -2037,6 +2051,16 @@ mod tests {
         assert_eq!(
             wanted_tools("pip install requests; uv --version"),
             [Tool::Python, Tool::Uv]
+        );
+        assert_eq!(
+            wanted_tools(
+                "componentize-qjs --wit plugin.wit --world plugin --js src/entry.js --sync --stub-wasi --opt-size -o dist/plugin.wasm"
+            ),
+            [Tool::ComponentizeQjs]
+        );
+        assert_eq!(
+            wanted_tools("node build.js && componentize-qjs --wit plugin.wit --js out.js"),
+            [Tool::Node, Tool::ComponentizeQjs]
         );
         assert!(wanted_tools("git status && ls -la").is_empty());
     }

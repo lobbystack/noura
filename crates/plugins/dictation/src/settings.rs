@@ -5,7 +5,10 @@
 //! `plugin-settings/dictation.yaml`. A value the plugin can't read counts
 //! as its default.
 
-use plugin_sdk::paste::Method;
+use plugin_sdk::{
+    locale::{self, Lang},
+    paste::Method,
+};
 use serde_json::{Value, json};
 
 use crate::activation::Mode;
@@ -26,6 +29,13 @@ impl PasteMethod {
         (Self::Clipboard, "clipboard", "Clipboard"),
         (Self::Typing, "typing", "Typing"),
     ];
+
+    pub(crate) fn label(self, lang: Lang) -> &'static str {
+        match self {
+            Self::Clipboard => lang.pick("Clipboard", "Presse-papiers", "Portapapeles"),
+            Self::Typing => lang.pick("Typing", "Saisie", "Escritura"),
+        }
+    }
 
     pub(crate) fn value(self) -> &'static str {
         match self {
@@ -113,14 +123,21 @@ impl Change {
         let mut changed = settings.clone();
         match self {
             Self::AddWord(word) => {
+                let lang = locale::lang();
                 let Some(word) = crate::words::clean_word(word) else {
-                    return Err(format!(
-                        "Use 1 to {} characters.",
-                        crate::words::LONGEST_WORD
-                    ));
+                    let max = crate::words::LONGEST_WORD;
+                    return Err(match lang {
+                        Lang::En => format!("Use 1 to {max} characters."),
+                        Lang::Fr => format!("Utilisez entre 1 et {max} caractères."),
+                        Lang::Es => format!("Usa entre 1 y {max} caracteres."),
+                    });
                 };
                 if changed.words.contains(&word) {
-                    return Err(format!("\u{201c}{word}\u{201d} is already in the list."));
+                    return Err(match lang {
+                        Lang::En => format!("\u{201c}{word}\u{201d} is already in the list."),
+                        Lang::Fr => format!("«\u{a0}{word}\u{a0}» figure déjà dans la liste."),
+                        Lang::Es => format!("«{word}» ya está en la lista."),
+                    });
                 }
                 changed.words.push(word);
             }

@@ -331,6 +331,11 @@ pub trait DeviceClock: Send + Sync {
     fn now(&self) -> ClockReading;
 }
 
+/// The active display locale plugins read: the app's, which tests can fix.
+pub trait DeviceLocale: Send + Sync {
+    fn current(&self) -> String;
+}
+
 /// Opens objects, a plugin's own pages and Settings in the window you
 /// acted in, and moves objects to the trash there, for plugins that hold
 /// the `views` capability.

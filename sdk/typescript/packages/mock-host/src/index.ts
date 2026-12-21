@@ -92,6 +92,8 @@ export interface MockHostOptions {
 	files?: Record<string, string | Uint8Array>;
 	/** What the clock reads. Defaults to this computer's clock and time zone. */
 	clock?: () => { instant: string; timeZone: string };
+	/** The active BCP 47 locale tag. Defaults to `en`. */
+	locale?: () => string;
 	/** Answers the requests that pass the manifest's `network` hosts. Without it they fail. */
 	fetch?: (request: Request) => Response;
 	/** Other plugins' commands the plugin may call, by `plugin/command`. A thrown string fails the call. */
@@ -132,6 +134,7 @@ interface Interfaces {
 	'noura:plugin/network': typeof import('noura:plugin/network@0.1.0');
 	'noura:plugin/command-calls': typeof import('noura:plugin/command-calls@0.1.0');
 	'noura:plugin/clock': typeof import('noura:plugin/clock@0.1.0');
+	'noura:plugin/locale': typeof import('noura:plugin/locale@0.1.0');
 	'noura:plugin/navigation': typeof import('noura:plugin/navigation@0.1.0');
 	'noura:plugin/ai': typeof import('noura:plugin/ai@0.1.0');
 	'noura:plugin/speech': typeof import('noura:plugin/speech@0.1.0');
@@ -804,6 +807,9 @@ export class MockHost {
 						instant: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
 						timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
 					},
+			},
+			'noura:plugin/locale': {
+				current: () => this.options.locale?.() ?? 'en',
 			},
 			'noura:plugin/navigation': {
 				openObject: (id: string, placement: 'preview' | 'new-tab') => {

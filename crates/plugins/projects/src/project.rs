@@ -1,7 +1,7 @@
 //! A project as its file holds it: today's project status, read from the
 //! object the host returns.
 
-use plugin_sdk::{Color, objects::Object};
+use plugin_sdk::{Color, locale::Lang, objects::Object};
 use serde_json::{Map, Value};
 
 /// The object type Projects registers.
@@ -74,6 +74,16 @@ impl Project {
     }
 }
 
+pub(crate) fn status_label(value: &str, lang: Lang) -> &'static str {
+    match value {
+        "planned" => lang.pick("Planned", "Planifié", "Planificado"),
+        "active" => lang.pick("Active", "Actif", "Activo"),
+        "on-hold" => lang.pick("On hold", "En pause", "En espera"),
+        "completed" => lang.pick("Completed", "Terminé", "Completado"),
+        "cancelled" => lang.pick("Cancelled", "Annulé", "Cancelado"),
+        _ => "",
+    }
+}
 /// The system color for a project status.
 pub(crate) fn status_color(value: &str) -> Color {
     match value {

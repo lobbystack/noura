@@ -32,3 +32,49 @@ name = "commands"
 name = "tools"
 read-only = ["list"]
 words = { list = { ask = "List tasks", doing = "Listing tasks", done = "Listed tasks" }, create = { ask = "Create a task", doing = "Creating a task", done = "Created a task" }, update = { ask = "Update a task", doing = "Updating a task", done = "Updated a task" }, complete = { ask = "Complete a task", doing = "Completing a task", done = "Completed a task" } }
+
+[i18n.fr]
+name = "Tâches"
+
+[i18n.fr.tools.list.words]
+ask = "Lister les tâches"
+doing = "Liste les tâches"
+done = "Tâches listées"
+
+[i18n.fr.tools.create.words]
+ask = "Créer une tâche"
+doing = "Crée une tâche"
+done = "Tâche créée"
+
+[i18n.fr.tools.update.words]
+ask = "Mettre à jour une tâche"
+doing = "Met à jour une tâche"
+done = "Tâche mise à jour"
+
+[i18n.fr.tools.complete.words]
+ask = "Terminer une tâche"
+doing = "Termine une tâche"
+done = "Tâche terminée"
+
+[i18n.es]
+name = "Tareas"
+
+[i18n.es.tools.list.words]
+ask = "Listar tareas"
+doing = "Listando tareas"
+done = "Tareas listadas"
+
+[i18n.es.tools.create.words]
+ask = "Crear una tarea"
+doing = "Creando una tarea"
+done = "Tarea creada"
+
+[i18n.es.tools.update.words]
+ask = "Actualizar una tarea"
+doing = "Actualizando una tarea"
+done = "Tarea actualizada"
+
+[i18n.es.tools.complete.words]
+ask = "Completar una tarea"
+doing = "Completando una tarea"
+done = "Tarea completada"

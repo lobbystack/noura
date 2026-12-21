@@ -19,21 +19,6 @@ pub const GALLERY_NOTES: usize = 60;
 const PREVIEW_MAX_CHARS: usize = 240;
 const PREVIEW_MAX_LINES: usize = 6;
 
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-
 /// Kind of workspace file shown in the Files gallery.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FileKind {
@@ -152,26 +137,32 @@ pub struct Inbox {
     pub recent_groups: Vec<RecentGroup>,
 }
 
-/// The greeting at `hour` o'clock: Working late before 5 am, Good
-/// morning until noon, Good afternoon until 6 pm, then Good evening.
-pub(crate) fn greeting(hour: u8) -> &'static str {
+/// The greeting at `hour` o'clock, localized for `lang`.
+pub(crate) fn greeting_in(hour: u8, lang: crate::i18n::Lang) -> &'static str {
     match hour {
-        0..5 => "Working late",
-        5..12 => "Good morning",
-        12..18 => "Good afternoon",
-        _ => "Good evening",
+        0..5 => lang.pick("Working late", "Session nocturne", "Trabajando tarde"),
+        5..12 => lang.pick("Good morning", "Bonjour", "Buenos días"),
+        12..18 => lang.pick("Good afternoon", "Bon après-midi", "Buenas tardes"),
+        _ => lang.pick("Good evening", "Bonsoir", "Buenas noches"),
     }
 }
 
-/// How long before `now` `then` was, in a word or two: `Now`, `6 min`,
-/// `3 h` or `2 d`.
-pub(crate) fn ago(then: jiff::Timestamp, now: jiff::Timestamp) -> String {
+/// How long before `now` `then` was, localized for `lang`.
+pub(crate) fn ago_in(
+    then: jiff::Timestamp,
+    now: jiff::Timestamp,
+    lang: crate::i18n::Lang,
+) -> String {
     let minutes = now.duration_since(then).as_secs().max(0) / 60;
     match minutes {
-        0 => "Now".to_owned(),
+        0 => lang.pick("Now", "Maintenant", "Ahora").to_owned(),
         1..60 => format!("{minutes} min"),
         60..1440 => format!("{} h", minutes / 60),
-        _ => format!("{} d", minutes / 1440),
+        _ => {
+            let days = minutes / 1440;
+            let unit = lang.pick("d", "j", "d");
+            format!("{days} {unit}")
+        }
     }
 }
 
@@ -361,14 +352,23 @@ impl TimeBucket {
         }
     }
 
-    /// Section heading text for this bucket.
+    /// Section heading text for this bucket (English default).
     pub fn label(self) -> String {
+        self.label_in(crate::i18n::Lang::En)
+    }
+
+    /// Section heading text for this bucket, localized for `lang`.
+    pub fn label_in(self, lang: crate::i18n::Lang) -> String {
         match self {
-            Self::Today => "Today".to_owned(),
-            Self::Yesterday => "Yesterday".to_owned(),
-            Self::Previous7Days => "Previous 7 Days".to_owned(),
-            Self::Previous30Days => "Previous 30 Days".to_owned(),
-            Self::Month { month, .. } => month_name(month).to_owned(),
+            Self::Today => lang.pick("Today", "Aujourd'hui", "Hoy").to_owned(),
+            Self::Yesterday => lang.pick("Yesterday", "Hier", "Ayer").to_owned(),
+            Self::Previous7Days => lang
+                .pick("Previous 7 Days", "7 derniers jours", "Últimos 7 días")
+                .to_owned(),
+            Self::Previous30Days => lang
+                .pick("Previous 30 Days", "30 derniers jours", "Últimos 30 días")
+                .to_owned(),
+            Self::Month { month, .. } => lang.month_heading(month),
             Self::Year(year) => year.to_string(),
         }
     }
@@ -380,11 +380,6 @@ pub struct RecentGroup {
     pub bucket: TimeBucket,
     pub label: String,
     pub notes: Vec<RecentNote>,
-}
-
-fn month_name(month: i8) -> &'static str {
-    let index = usize::try_from(month.saturating_sub(1)).unwrap_or(0);
-    MONTHS.get(index).copied().unwrap_or("January")
 }
 
 fn timestamp_from_mtime_ns(mtime_ns: i64) -> Timestamp {
@@ -399,8 +394,13 @@ pub(crate) fn folder_name(relative_path: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-/// Concise date or time label for a recent note card relative to `now`.
-pub(crate) fn format_date_label(modified: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
+/// Concise date or time label for a recent note card, localized for `lang`.
+pub(crate) fn format_date_label_in(
+    modified: Timestamp,
+    now: Timestamp,
+    zone: &TimeZone,
+    lang: crate::i18n::Lang,
+) -> String {
     let local = modified.to_zoned(zone.clone());
     let date = local.date();
     let today = now.to_zoned(zone.clone()).date();
@@ -410,16 +410,20 @@ pub(crate) fn format_date_label(modified: Timestamp, now: Timestamp, zone: &Time
         .unwrap_or(0);
     match days_ago {
         0 => local.strftime("%H:%M").to_string(),
-        1 => "Yesterday".to_owned(),
-        _ if date.year() == today.year() => date.strftime("%b %-d").to_string(),
-        _ => date.strftime("%b %-d, %Y").to_string(),
+        1 => lang.pick("Yesterday", "Hier", "Ayer").to_owned(),
+        _ if date.year() == today.year() => lang.format_short_date(date.month(), date.day()),
+        _ => lang.format_short_date_year(date.year(), date.month(), date.day()),
     }
 }
 
 impl RecentNote {
-    /// The notes from `entries`, in their order, each marked when its title
-    /// isn't unique among them.
-    pub(crate) fn list(entries: &[RecentEntry], now: Timestamp, zone: &TimeZone) -> Vec<Self> {
+    /// The notes from `entries`, localized for `lang`.
+    pub(crate) fn list_in(
+        entries: &[RecentEntry],
+        now: Timestamp,
+        zone: &TimeZone,
+        lang: crate::i18n::Lang,
+    ) -> Vec<Self> {
         let titles: Vec<String> = entries
             .iter()
             .map(|entry| {
@@ -450,7 +454,7 @@ impl RecentNote {
                     folder: folder_name(&entry.relative_path),
                     modified,
                     mtime_ns: entry.mtime_ns,
-                    date_label: format_date_label(modified, now, zone),
+                    date_label: format_date_label_in(modified, now, zone, lang),
                     preview: entry.preview.clone(),
                 }
             })
@@ -460,10 +464,21 @@ impl RecentNote {
 
 impl RecentGroup {
     /// Group `entries` (ordered newest-first) into chronological sections
-    /// relative to `now` in `zone`.
+    /// relative to `now` in `zone` (English default).
+    #[cfg(test)]
     pub(crate) fn list(entries: &[RecentEntry], now: Timestamp, zone: &TimeZone) -> Vec<Self> {
+        Self::list_in(entries, now, zone, crate::i18n::Lang::En)
+    }
+
+    /// Group `entries` into chronological sections, localized for `lang`.
+    pub(crate) fn list_in(
+        entries: &[RecentEntry],
+        now: Timestamp,
+        zone: &TimeZone,
+        lang: crate::i18n::Lang,
+    ) -> Vec<Self> {
         let today = now.to_zoned(zone.clone()).date();
-        let notes = RecentNote::list(entries, now, zone);
+        let notes = RecentNote::list_in(entries, now, zone, lang);
         let mut groups: Vec<Self> = Vec::new();
         for note in notes {
             let date = note.modified.to_zoned(zone.clone()).date();
@@ -473,7 +488,7 @@ impl RecentGroup {
             } else {
                 groups.push(Self {
                     bucket,
-                    label: bucket.label(),
+                    label: bucket.label_in(lang),
                     notes: vec![note],
                 });
             }

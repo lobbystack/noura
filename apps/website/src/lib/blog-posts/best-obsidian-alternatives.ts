@@ -747,4 +747,398 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'best-obsidian-alternatives',
+		title: 'Las 10 mejores alternativas a Obsidian en 2026',
+		metaTitle:
+			'10 mejores alternativas a Obsidian en 2026 (abiertas y locales) | Noura',
+		description:
+			'Compara las 10 mejores alternativas a Obsidian en 2026 en código abierto, archivos Markdown simples, sincronización gratuita o autoalojada, tareas y agentes IA.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '12 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Obsidian se ganó a miles de usuarios manteniendo las notas como archivos Markdown simples en tu disco. Aun así, incluso quienes lo aprecian topan con límites claros tras unos años: una aplicación y un servidor de sincronización de código cerrado, Sync de pago sin nivel gratuito, mayor consumo de memoria por Electron y desgaste de mantener plugins cuando intentas llevar tareas, calendarios y agentes de IA en la misma bóveda. Aquí están las 10 mejores alternativas a Obsidian en 2026, comparadas en licencia, formato, sincronización y concesiones diarias.',
+		heroVisual: {
+			src: '/blog/best-obsidian-alternatives-es.webp',
+			alt: 'Resumen comparativo de las 10 mejores alternativas a Obsidian en 2026 según licencia abierta, almacenamiento Markdown y sincronización',
+			caption:
+				'Solo unas pocas alternativas a Obsidian conservan archivos Markdown simples en disco; otras cambian archivos sueltos por árboles SQLite, grafos de objetos o velocidad nativa en Apple.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'quick-comparison',
+				heading: 'Las 10 mejores alternativas a Obsidian de un vistazo',
+				paragraphs: [
+					'Poca gente deja Obsidian porque le disguste Markdown. Lo dejan porque buscan código abierto, sincronización cifrada gratuita o autoalojada, vistas integradas de tareas y calendario sin mantener plugins, o un editor nativo más sereno.',
+					'Fíjate bien en la segunda columna. Varias opciones conocidas son de código abierto pero reemplazan tu carpeta de archivos .md por una base SQLite o bloques JSON, lo que cambia cómo interactúan Git, tus scripts y las herramientas externas de IA con tus notas.',
+				],
+				table: {
+					headers: [
+						'Herramienta',
+						'Código abierto y formato',
+						'Ideal para',
+					],
+					rows: [
+						[
+							'1. Noura',
+							'Código abierto MIT (cliente + servidor); carpeta .md simple en disco',
+							'Velocidad nativa en Rust, Markdown plano, Tareas/Proyectos/Calendario/Transcripción integrados y agentes Orbs',
+						],
+						[
+							'2. Logseq',
+							'AGPL-3.0; base SQLite (2.0 Beta) o .md solo en mantenimiento (OG)',
+							'Quienes llevan diarios y esquemas por bloques en árboles de viñetas',
+						],
+						[
+							'3. TriliumNext',
+							'AGPL-3.0; archivo único SQLite document.db',
+							'Autoalojamiento de un árbol jerárquico infinito con clonación de notas e interfaz web Docker',
+						],
+						[
+							'4. Joplin',
+							'AGPL-3.0; SQLite local + archivos cifrados con nombres UUID al sincronizar',
+							'Libretas estilo Evernote con sincronización E2EE gratuita en WebDAV, Nextcloud, Dropbox u OneDrive',
+						],
+						[
+							'5. Anytype',
+							'Protocolo MIT, apps de código visible; grafo local de objetos con E2EE',
+							'Usuarios de escritorio y móvil sin conexión que quieren sincronización P2P cifrada y objetos tipados',
+						],
+						[
+							'6. Capacities',
+							'Código cerrado; SaaS en la nube con caché local',
+							'Quienes se cansaron de configurar plugins y buscan PKM por objetos limpio en web y móvil',
+						],
+						[
+							'7. Bear',
+							'Código cerrado; almacén SQLite local con exportación Markdown limpia',
+							'Quienes escriben en Mac y iPhone y quieren una libreta nativa rápida de Apple con etiquetas anidadas',
+						],
+						[
+							'8. Craft',
+							'Código cerrado; formato de bloques centrado en la nube con exportación Markdown',
+							'Usuarios de Apple y Windows que comparten documentos visuales cuidados con clientes o equipos',
+						],
+						[
+							'9. SiYuan',
+							'AGPL-3.0; archivos locales de bloques JSON (motor Go)',
+							'Autoalojamiento con transclusión de bloques, consultas SQL, tarjetas de estudio y sin suscripciones',
+						],
+						[
+							'10. Zettlr',
+							'GPL-3.0; carpeta .md simple en disco',
+							'Académicos, estudiantes e investigadores que trabajan con citas de Zotero y exportación Pandoc',
+						],
+					],
+				},
+			},
+			{
+				id: 'why-people-look-beyond-obsidian',
+				heading: 'Por qué muchos buscan una alternativa a Obsidian en 2026',
+				paragraphs: [
+					'Obsidian hace muy bien una tarea concreta: editar y enlazar notas Markdown dentro de una carpeta local en escritorio y móvil. El roce empieza cuando le pides a esa carpeta que sostenga el resto de tu jornada.',
+					'Primero, Obsidian es software de código cerrado. Tus archivos Markdown son tuyos, pero no puedes auditar el cliente que los abre ni autoalojar el servidor oficial de sincronización. Obsidian Sync oficial parte de $4/mes con facturación anual (sin plan gratuito), empujando a quienes cuidan su presupuesto hacia Syncthing, soluciones manuales con Git en móvil o conflictos de iCloud.',
+					'Segundo, el cansancio de los plugins llega rápido. Convertir una bóveda de Obsidian en gestor de tareas, tablero Kanban, calendario, grabadora de voz y espacio de IA exige encadenar media docena de plugins comunitarios, memorizar emojis en línea para fechas y arreglar vistas rotas tras actualizar. Si le sumas el consumo de memoria de Electron con Chromium, el hueco queda a la vista.',
+				],
+				figure: {
+					src: '/blog/apps/obsidian.webp',
+					alt: 'Interfaz de escritorio de Obsidian en modo oscuro con árbol de archivos, nota Markdown, vista de grafo y menciones enlazadas',
+					caption:
+						'Obsidian en modo oscuro con barra lateral de archivos y etiquetas, una nota Markdown abierta junto a la vista de grafo y paneles de esquema y enlaces inversos a la derecha.',
+					width: 1920,
+					height: 1018,
+				},
+			},
+			{
+				id: 'noura',
+				heading:
+					'1. Noura: código abierto MIT, archivos Markdown simples, flujos integrados y Orbs',
+				paragraphs: [
+					'Noura conserva la mejor decisión de Obsidian, guardar todo como archivos Markdown simples en una carpeta normal en disco, y resuelve los puntos que alejan a muchos usuarios. Tanto la app nativa de escritorio (escrita en Rust y egui para macOS, Windows y Linux) como el servidor oficial de sincronización cifrada de extremo a extremo son código abierto bajo licencia MIT. SQLite queda estrictamente fuera de tu espacio como caché de búsqueda desechable que se reconstruye desde tus archivos si la borras, y las notas sin cambios permanecen idénticas byte por byte.',
+					'En vez de mandarte a buscar plugins comunitarios para trabajar cada día, Noura trae sus herramientas principales como plugins WebAssembly oficiales que activas o desactivas por carpeta: Tareas (vistas Hoy, Próximos 7 días, Todas y Mis listas), Proyectos (Tablero, Lista y Archivos), Calendario (mes, semana y día con tareas fechadas) y Dictado y Transcripción de reuniones gratuitos sin conexión que capturan micrófono y audio del sistema directo en tu equipo.',
+					'Noura también responde al giro de 2026 hacia agentes de IA persistentes sin obligarte a pegar scripts externos. Muchos usuarios de Obsidian hoy hacen malabares con demonios locales como OpenClaw junto a su bóveda, o pagan por agentes en máquinas virtuales en la nube como Claude Duet, Grok Bot, Meta Muse y Manus (que tuvo que borrar meses de datos durante el cierre de su compra por Meta en 2026). Noura integra agentes persistentes llamados Orbs directo en tu carpeta. Cada Orb guarda instrucciones y memoria persistente en Markdown en disco, corre por horario o disparadores, valida Grants firmados antes de actuar y aplica la Regla de Dos para impedir que una lectura web o una nota compartida filtre tus archivos en silencio. Los Orbs usan tus claves API guardadas en el llavero del sistema, inicio de sesión ChatGPT Plus o Pro, o modelos locales con Ollama, mientras noura mcp expone la misma carpeta a Claude o Cursor.',
+					'La sincronización E2EE alojada parte de un plan Gratis (100 MB, 1 espacio de trabajo, hasta 4 miembros), seguido de Standard ($4/mes anual o $5 mensual, hasta 20 miembros) y Plus ($8/mes anual o $10 mensual, hasta 20 miembros). Si prefieres pagar cero para siempre, autoaloja el servidor MIT en SQLite o PostgreSQL.',
+				],
+				bullets: [
+					'Puntos fuertes: cliente Rust y servidor de sincronización MIT de código abierto, archivos .md simples compatibles con bóvedas existentes, Tareas/Proyectos/Calendario nativos, transcripción de reuniones gratuita sin conexión y agentes Orbs con sincronización alojada Gratis de 100 MB o autoalojamiento por $0.',
+					'Limitaciones: hoy solo escritorio en macOS, Windows y Linux (clientes móviles en hoja de ruta), y una biblioteca de plugins de terceros más pequeña que los más de 2000 plugins de Obsidian.',
+					'Ideal para: usuarios de Obsidian que buscan archivos Markdown simples en disco, código abierto, rendimiento nativo en Rust, tareas y transcripción integradas y agentes persistentes seguros.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Aplicación de escritorio de Noura mostrando un árbol de carpetas Markdown simples junto a una nota abierta',
+					caption:
+						'Apunta Noura hacia una copia de tu carpeta Markdown actual para editar notas, organizar tareas y mantener intactos byte por byte los archivos sin cambios.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'logseq',
+				heading:
+					'2. Logseq: editor de bloques de código abierto tras la división de julio de 2026',
+				paragraphs: [
+					'Durante años, Logseq fue la respuesta abierta natural para quienes preferían diarios y esquemas de viñetas al estilo Roam frente al enfoque de páginas de Obsidian. Bajo licencia AGPL-3.0, permite referenciar viñetas concretas entre páginas, anotar PDF con comodidad y convertir bloques en tarjetas de repetición espaciada.',
+					'Esa historia cambió en julio de 2026 cuando Logseq se dividió en dos ramas. Logseq 2.0 Beta mete todo el grafo en una base SQLite para habilitar superetiquetas, propiedades tipadas y consultas rápidas, mientras Logseq OG queda como aplicación Markdown en modo de mantenimiento sin recibir las nuevas capacidades. Si los archivos Markdown simples en disco son innegociables para ti, Logseq OG se siente congelado; si adoptas Logseq 2.0 Beta, renuncias a los archivos .md sueltos.',
+				],
+				bullets: [
+					'Puntos fuertes: código abierto AGPL-3.0, flujo natural de diarios, referencias a nivel de bloque y buena anotación de PDF.',
+					'Limitaciones: la división de julio de 2026 deja el Markdown simple en Logseq OG (solo mantenimiento) mientras Logseq 2.0 Beta pasa a SQLite; escribir prosa extensa en viñetas anidadas resulta estrecho.',
+					'Ideal para: personas que piensan en esquemas y diarios por bloques y aceptan pasar a la base SQLite de Logseq.',
+				],
+				figure: {
+					src: '/blog/apps/logseq.webp',
+					alt: 'Interfaz de escritorio de Logseq mostrando el diario con esquema de viñetas anidadas y enlaces entre páginas',
+					caption:
+						'Vista de diario de Logseq con accesos laterales a pizarras, tarjetas de estudio y grafo, además de viñetas anidadas conectadas por dobles corchetes.',
+					width: 983,
+					height: 847,
+				},
+			},
+			{
+				id: 'triliumnext',
+				heading:
+					'3. TriliumNext: árbol infinito de código abierto con clonación e interfaz web',
+				paragraphs: [
+					'TriliumNext (TriliumNext/Trilium, AGPL-3.0) asumió el relevo comunitario oficial de Trilium Notes en junio de 2025. Donde Obsidian apuesta por carpetas planas y enlaces inversos, TriliumNext sobresale en jerarquías profundas. Puedes clonar cualquier nota en varias ramas del árbol para que un documento viva bajo un proyecto y bajo un tema de referencia sin duplicar texto. Los scripts en JavaScript, mapas de relaciones, Excalidraw y la interfaz web autoalojada en Docker lo hacen popular en servidores caseros.',
+					'Las concesiones conviene tenerlas claras antes de migrar. TriliumNext guarda todo en un solo archivo SQLite (document.db) en vez de archivos Markdown sueltos que puedas abrir en VS Code o Vim. Carece de gestor oficial de tareas para el día a día y sigue sin aplicación oficial para iOS.',
+				],
+				bullets: [
+					'Puntos fuertes: código abierto AGPL-3.0, árbol infinito con clonación real, scripts integrados e interfaz web rápida autoalojada en Docker.',
+					'Limitaciones: archivo único SQLite document.db en lugar de archivos Markdown simples, sin gestor de tareas nativo y sin app oficial para iOS.',
+					'Ideal para: quienes autoalojan sus herramientas y quieren una wiki personal profundamente jerarquizada accesible desde el navegador.',
+				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'Interfaz de escritorio de TriliumNext con el árbol jerárquico de notas, editor enriquecido, tabla de contenidos y vista móvil',
+					caption:
+						'Interfaz de escritorio de TriliumNext con el árbol plegable de notas, editor enriquecido, tabla de contenidos a la derecha y diseño web móvil.',
+					width: 1920,
+					height: 1315,
+				},
+			},
+			{
+				id: 'joplin',
+				heading:
+					'4. Joplin: libretas abiertas con sincronización cifrada gratuita en todas partes',
+				paragraphs: [
+					'Joplin es una aplicación de notas local primero bajo AGPL-3.0 organizada en libretas y etiquetas para macOS, Windows, Linux, iOS y Android. Su mayor ventaja frente a Obsidian es la libertad de sincronización: incluye cifrado de extremo a extremo gratuito sobre Dropbox, OneDrive, WebDAV, Nextcloud o S3 sin suscripción, además de Joplin Cloud opcional.',
+					'En la práctica, Joplin se siente muy distinto a una carpeta Markdown simple. Guarda las notas en una base SQLite local y sube archivos con nombres UUID a tu proveedor de almacenamiento, así que no puedes navegar archivos .md legibles en Finder ni usarlos directo con Git. Su interfaz en Electron se ve utilitaria frente a editores más nuevos y sus tareas son casillas básicas en notas.',
+				],
+				bullets: [
+					'Puntos fuertes: código abierto AGPL-3.0, apps confiables de escritorio y móvil, Web Clipper y sincronización E2EE gratuita en WebDAV, Nextcloud, Dropbox y OneDrive.',
+					'Limitaciones: almacenamiento SQLite con archivos de sincronización con nombres UUID en vez de carpetas Markdown limpias, interfaz Electron utilitaria y tareas centradas en notas.',
+					'Ideal para: exusuarios de Evernote u Obsidian que priorizan sincronización cifrada gratuita multiplataforma por encima de abrir archivos .md en disco.',
+				],
+				figure: {
+					src: '/blog/apps/joplin.webp',
+					alt: 'Interfaces de escritorio y móvil de Joplin mostrando libretas, etiquetas, lista de notas, lista de verificación, tabla e imágenes',
+					caption:
+						'Joplin en escritorio y móvil con libretas y etiquetas a la izquierda, lista buscable de notas y una nota con listas, tabla e imágenes adjuntas.',
+					width: 1920,
+					height: 1170,
+				},
+			},
+			{
+				id: 'anytype',
+				heading:
+					'5. Anytype: grafo local de objetos con E2EE para escritorio y móvil',
+				paragraphs: [
+					'Anytype atrae a usuarios de Obsidian que buscan más estructura integrada y sincronización móvil cifrada sin montar consultas Dataview. Notas, tareas, libros, personas y proyectos son objetos tipados conectados mediante Relaciones y Conjuntos, guardados localmente en tu equipo y sincronizados punto a punto en red local o nodos cifrados (Gratis incluye 100 MB; los planes de pago empiezan alrededor de $4/mes anual).',
+					'Pasar de Obsidian a Anytype implica dejar los archivos Markdown simples en disco por un grafo interno cifrado. El protocolo any-sync tiene licencia MIT, pero los clientes usan una licencia de código visible y no código abierto OSI, y aprender cómo interactúan Sets, Collections y Relations lleva paciencia.',
+				],
+				bullets: [
+					'Puntos fuertes: velocidad local en escritorio y móvil, cifrado E2EE integrado y sincronización LAN punto a punto, más objetos tipados sin instalar plugins.',
+					'Limitaciones: almacén interno cifrado en vez de archivos Markdown simples, curva conceptual exigente y clientes bajo licencia de código visible.',
+					'Ideal para: usuarios enfocados en la privacidad que quieren sincronización móvil sin conexión y vistas de objetos estructurados sin escribir consultas Dataview.',
+				],
+				figure: {
+					src: '/blog/apps/anytype.webp',
+					alt: 'Interfaz de escritorio de Anytype mostrando un conjunto en galería y una tarjeta de objeto abierta con propiedades tipadas y etiquetas',
+					caption:
+						'Anytype mostrando una vista galería de un conjunto de plantas detrás de una página de objeto estructurada con relaciones tipadas y etiquetas.',
+					width: 1878,
+					height: 1048,
+				},
+			},
+			{
+				id: 'capacities',
+				heading: '6. Capacities: PKM por objetos sin mantenimiento de plugins',
+				paragraphs: [
+					'Muchos usuarios de Obsidian pasan más fines de semana ajustando fragmentos CSS y tableros Dataview que escribiendo. Capacities elimina esa tentación con tipos de objetos definidos y cuidados (Notas diarias, Personas, Libros, Reuniones, Enlaces web), buena tipografía y enlaces inversos en escritorio, web y móvil.',
+					'La concesión es volver a un SaaS en la nube de código cerrado. Capacities guarda caché local para trabajar sin conexión, pero no te da una carpeta abierta de archivos Markdown ni opción autoalojada. Su plan gratuito Basic cubre bien las notas base, mientras las tareas, integraciones de calendario, consultas e IA requieren Pro ($9.99/mes anual).',
+				],
+				bullets: [
+					'Puntos fuertes: cero configuración de plugins, diseño visual sereno, buenas notas diarias y enlaces limpios entre objetos en todas las plataformas.',
+					'Limitaciones: SaaS cerrado en la nube, sin propiedad de carpetas Markdown simples, sin autoalojamiento y flujos de tareas solo en plan de pago.',
+					'Ideal para: usuarios cansados de afinar Obsidian que quieren un PKM estructurado listo desde el primer día.',
+				],
+				figure: {
+					src: '/blog/apps/capacities.webp',
+					alt: 'Interfaz de escritorio de Capacities mostrando una nota diaria con etiquetas de tipos de objeto, tarjetas de agenda y barra lateral de calendario',
+					caption:
+						'Vista de nota diaria en Capacities con accesos rápidos de objetos arriba, bloques de rutina y agenda al centro y calendario a la derecha.',
+					width: 1920,
+					height: 1204,
+				},
+			},
+			{
+				id: 'bear',
+				heading: '7. Bear: app nativa rápida de escritura Markdown para Apple',
+				paragraphs: [
+					'Si trabajas exclusivamente en macOS e iOS y solo buscas una app rápida y nativa para escribir en Markdown sin el peso de Electron, Bear tiene muy poco que reprocharle. Las etiquetas anidadas ordenan las notas sin carpetas rígidas, la tipografía es nítida, tablas y bloques de código se muestran en línea y Bear Pro ($3.99/mes o $39.99/año, ahora con Bear Web) sincroniza mediante iCloud.',
+					'Bear es de código cerrado y vive dentro del ecosistema Apple sin aplicación de escritorio para Windows ni Linux. También guarda las notas en una base SQLite local en vez de una carpeta de archivos .md en disco, y no ofrece API de plugins, tableros de proyectos ni agentes integrados.',
+				],
+				bullets: [
+					'Puntos fuertes: velocidad nativa genuina en Apple, editor Markdown agradable, organización con etiquetas anidadas y sincronización sencilla por iCloud.',
+					'Limitaciones: solo Apple, código cerrado, base SQLite interna en lugar de carpetas Markdown simples y sin plugins ni gestión de proyectos.',
+					'Ideal para: escritores de Mac y iPhone que buscan una libreta Markdown tranquila y no necesitan Linux, Windows ni extensiones.',
+				],
+				figure: {
+					src: '/blog/apps/bear.webp',
+					alt: 'Interfaz de Bear en macOS mostrando una barra lateral oscura de etiquetas, lista de notas con vistas previas y un editor Markdown limpio',
+					caption:
+						'Bear en macOS con etiquetas anidadas en la barra lateral oscura, vistas previas de notas al centro y editor Markdown compatible con avisos, listas, tablas e imágenes.',
+					width: 1920,
+					height: 1403,
+				},
+			},
+			{
+				id: 'craft',
+				heading: '8. Craft: documentos nativos pulidos y entrega a clientes',
+				paragraphs: [
+					'Craft apunta a convertir notas en documentos que da gusto enviar a otras personas. Tarjetas, subpáginas anidadas, tipografía cuidada y enlaces web compartibles en un clic se sienten nativos en macOS e iOS, con soporte en Windows y web. Starter es gratuito hasta 1500 bloques y Plus cuesta entre $6.40 y $8 al mes con facturación anual.',
+					'Craft es un editor por bloques cerrado centrado en la nube, no una bóveda Markdown local. Puedes exportar a Markdown, pero no puedes tratar tu espacio como una carpeta de archivos de texto para Git, scripts o herramientas locales de IA.',
+				],
+				bullets: [
+					'Puntos fuertes: tacto nativo en Apple, documentos compartibles muy cuidados, tarjetas visuales y notas diarias sencillas.',
+					'Limitaciones: almacenamiento en bloques en la nube de código cerrado, sin carpeta Markdown simple, sin ecosistema de plugins y límite de bloques en el plan gratuito.',
+					'Ideal para: consultores, diseñadores y fundadores que priorizan la presentación y entrega a clientes por encima de los archivos locales.',
+				],
+				figure: {
+					src: '/blog/apps/craft.webp',
+					alt: 'Interfaz de escritorio de Craft mostrando una cuadrícula de tarjetas de documentos por colores con Tasks, Calendar y Folders en la barra lateral',
+					caption:
+						'Craft en macOS en su cuadrícula All Docs, con notas con bordes de color junto a accesos laterales para Tasks, Calendar, favoritos y carpetas.',
+					width: 1920,
+					height: 781,
+				},
+			},
+			{
+				id: 'siyuan',
+				heading: '9. SiYuan: PKM abierto local por bloques',
+				paragraphs: [
+					'SiYuan (AGPL-3.0) reúne transclusión por bloques, vistas de esquema, enlaces inversos, anotación de PDF, tarjetas de repetición espaciada y consultas SQL en una aplicación local rápida impulsada por un motor en Go. Quienes autoalojan pueden sincronizar vía Docker, S3 o WebDAV, y la sincronización oficial usa un pago único en lugar de suscripción mensual.',
+					'A diferencia de Obsidian o Noura, SiYuan guarda cada página como archivo interno de bloques JSON en vez de Markdown simple en disco. Su interfaz densa con múltiples paneles y ajustes también exige tiempo de aprendizaje.',
+				],
+				bullets: [
+					'Puntos fuertes: código abierto AGPL-3.0, referencias de bloques, tarjetas integradas, consultas SQL y sincronización autoalojada sin cuotas mensuales.',
+					'Limitaciones: guarda archivos de bloques JSON en vez de .md simples, interfaz cargada y curva de aprendizaje más alta.',
+					'Ideal para: usuarios técnicos avanzados que buscan transclusión de bloques abierta y sincronización autoalojada sin pagos recurrentes.',
+				],
+				figure: {
+					src: '/blog/apps/siyuan.webp',
+					alt: 'Interfaces de escritorio y móvil de SiYuan mostrando documentos en pestañas, esquema, editor de bloques, vista de grafo y enlaces inversos',
+					caption:
+						'SiYuan con documentos en pestañas, árbol y esquema a la izquierda, editor de bloques al centro, grafo y enlaces inversos a la derecha y vista móvil oscura.',
+					width: 1920,
+					height: 1116,
+				},
+			},
+			{
+				id: 'zettlr',
+				heading:
+					'10. Zettlr: editor Markdown simple y abierto para escritura académica',
+				paragraphs: [
+					'Zettlr es una de las pocas herramientas de esta lista junto con Noura que trabaja directamente sobre una carpeta normal de archivos .md bajo licencia abierta OSI (GPL-3.0). Corre gratis en macOS, Windows y Linux sin cuenta ni telemetría, y suma búsqueda de citas de Zotero y BibTeX, estilos CSL, compilación de proyectos y exportación vía Pandoc a DOCX, PDF y LaTeX.',
+					'Como Zettlr está centrado de lleno en redacción y publicación académica, deja fuera la capa de espacio de trabajo diario: no tiene aplicación móvil, ni servicio integrado de sincronización, ni vistas de tareas o calendario, y sigue corriendo sobre Electron.',
+				],
+				bullets: [
+					'Puntos fuertes: código abierto GPL-3.0 totalmente gratuito, carpetas Markdown simples en disco, citas nativas de Zotero y exportación con Pandoc.',
+					'Limitaciones: sin aplicación móvil, sin sincronización integrada, sin flujos de tareas/proyectos/calendario y motor Electron.',
+					'Ideal para: estudiantes de posgrado, investigadores y autores académicos que buscan un entorno Markdown abierto conectado con Zotero.',
+				],
+				figure: {
+					src: '/blog/apps/zettlr.webp',
+					alt: 'Editor de escritorio Zettlr mostrando carpetas de espacio de trabajo, frontmatter YAML, un borrador académico en Markdown y un panel de referencias',
+					caption:
+						'Zettlr con carpetas del espacio a la izquierda, borrador académico con frontmatter YAML y citas al centro, y barra lateral de bibliografía a la derecha.',
+					width: 1419,
+					height: 906,
+				},
+			},
+			{
+				id: 'moving-your-vault',
+				heading:
+					'Cómo probar una alternativa a Obsidian sin tocar tu bóveda principal',
+				paragraphs: [
+					'Si tu bóveda de Obsidian guarda años de trabajo, nunca la conviertas directamente el primer día. Duplica primero la carpeta y abre la copia en la herramienta que quieras evaluar.',
+					'Con aplicaciones de archivos planos como Noura o Zettlr no hay asistentes de importación que rompan enlaces o dupliquen adjuntos. Copia tu carpeta, ábrela en Noura, activa Tareas, Calendario, Transcripción o IA en Ajustes > Plugins y comprueba cómo se comportan tus notas en trabajo diario real. Si decides seguir en Obsidian, tu carpeta original no sufrió ningún cambio.',
+					'Decide según tu fricción principal: elige Noura por código abierto MIT, velocidad Rust, archivos Markdown simples, tareas y transcripción sin conexión integradas y agentes Orbs aislados; elige Joplin por sincronización móvil cifrada gratuita; elige TriliumNext para un árbol web autoalojado; o elige Zettlr para citas académicas sobre Markdown plano.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Chat IA y Orbs de Noura operando directamente sobre notas Markdown simples dentro de una carpeta local',
+					caption:
+						'El chat IA y los Orbs integrados de Noura leen y escriben archivos Markdown simples en tu carpeta usando claves API BYOK, ChatGPT Plus/Pro o modelos locales Ollama.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+		],
+		takeaways: [
+			'En esta lista, solo Noura y Zettlr combinan una licencia abierta OSI con archivos .md simples en disco (junto a Logseq OG en mantenimiento); Joplin, TriliumNext, Logseq 2.0, Anytype y SiYuan guardan notas en bases de datos o bloques JSON.',
+			'Noura ataca de una vez las tres mayores quejas sobre Obsidian: cliente de escritorio y servidor de sincronización MIT abiertos, Tareas/Proyectos/Calendario/Transcripción nativos en Rust sin fatiga de plugins y agentes Orbs aislados en tu carpeta.',
+			'Si hoy tu prioridad absoluta son las apps móviles, Joplin (E2EE gratuito), Anytype (grafo local de objetos), Bear (nativo en Apple) o quedarte en Obsidian siguen siendo opciones prácticas.',
+		],
+		relatedLinks: [
+			{
+				label: 'Comparativa a fondo: Noura vs. Obsidian',
+				href: '/es/blog/noura-vs-obsidian/',
+			},
+			{ label: 'Explorar IA y Orbs', href: '/es/product/ai/' },
+			{ label: 'Cómo se protegen los Orbs', href: '/es/product/orbs/' },
+			{
+				label: 'Comparar precios de sincronización',
+				href: '/es/pricing/',
+			},
+		],
+		faqs: [
+			{
+				question:
+					'¿Qué alternativas a Obsidian son realmente de código abierto y mantienen archivos Markdown simples?',
+				answer:
+					'Noura (MIT) y Zettlr (GPL-3.0) conservan tus notas como archivos .md normales dentro de una carpeta común en disco, junto con Logseq OG en modo de mantenimiento (AGPL-3.0). Otras opciones abiertas como TriliumNext, Joplin, Logseq 2.0 Beta y SiYuan guardan las notas en bases de datos SQLite o archivos de bloques JSON.',
+			},
+			{
+				question:
+					'¿Puedo abrir mi bóveda actual de Obsidian directamente en Noura?',
+				answer:
+					'Sí. Haz una copia de tu carpeta de bóveda para probar con tranquilidad y ábrela en Noura. Noura lee notas Markdown estándar directamente, deja los archivos sin cambios idénticos byte por byte al abrir y cerrar, y guarda su índice de búsqueda SQLite fuera del espacio de trabajo como caché reconstruible.',
+			},
+			{
+				question:
+					'¿Qué alternativa a Obsidian ofrece sincronización cifrada de extremo a extremo gratuita?',
+				answer:
+					'Noura ofrece un plan alojado E2EE Gratis (100 MB, 1 espacio de trabajo, hasta 4 miembros) además de un servidor oficial MIT que puedes autoalojar por $0 en SQLite o PostgreSQL. Joplin también incluye sincronización E2EE gratis sobre Dropbox, OneDrive, WebDAV, Nextcloud o S3, y Anytype incluye un nivel cifrado gratuito de 100 MB.',
+			},
+			{
+				question:
+					'¿Qué pasó con los archivos Markdown de Logseq en 2026?',
+				answer:
+					'En julio de 2026, Logseq se dividió en Logseq 2.0 Beta, que utiliza una base de datos SQLite para superetiquetas y propiedades tipadas, y Logseq OG, que mantiene archivos Markdown simples pero pasó a modo de mantenimiento sin nuevas funciones de base de datos.',
+			},
+			{
+				question:
+					'¿Cómo gestiona Noura los agentes de IA frente a los plugins de Obsidian o OpenClaw?',
+				answer:
+					'En lugar de enlazar plugins comunitarios o mantener un demonio local separado como OpenClaw, Noura integra agentes persistentes Orbs dentro de tu carpeta de trabajo. Cada Orb guarda instrucciones y memoria en Markdown en disco, corre bajo Grants firmados y comprobaciones de la Regla de Dos, y se conecta a claves API BYOK, ChatGPT Plus/Pro o modelos locales Ollama.',
+			},
+		],
+	},
 };

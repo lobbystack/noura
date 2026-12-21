@@ -9,12 +9,13 @@
 <LegalPage
 	locale="fr"
 	title="Politique relative aux témoins"
-	description="Comment noura.app évite les témoins et le stockage du navigateur, compte les pages vues sans témoins et comment gérer les témoins dans votre navigateur."
+	description="Comment noura.app évite les témoins et le stockage du navigateur, compte les pages vues et les clics de téléchargement sans témoins et comment gérer les témoins dans votre navigateur."
 	path="fr/cookies/"
 >
 	<p class="note">
-		noura.app n’utilise aucun témoin. Il compte les pages vues sans témoins et
-		ne conserve aucun identifiant d’analyse dans votre navigateur.
+		noura.app n’utilise aucun témoin. Il compte les pages vues et les clics sur
+		les boutons de téléchargement sans témoins et ne conserve aucun identifiant
+		d’analyse dans votre navigateur.
 	</p>
 
 	<h2>Ce que sont les témoins</h2>
@@ -31,8 +32,10 @@
 		SvelteKit, l’infrastructure qui génère le site, conserve la position de
 		défilement et l’état de la page dans le stockage de session de l’onglet
 		courant, et le navigateur l’efface à sa fermeture. Nous comptons les pages
-		vues avec {legal.analyticsProvider} en mode sans témoin, qui n’enregistre aucun
-		témoin et ne conserve aucun identifiant dans votre navigateur. La
+		vues et les clics sur les boutons de téléchargement avec
+		{legal.analyticsProvider} en mode sans témoin, qui n’enregistre aucun
+		témoin, ne crée aucun profil de personne et ne conserve aucun identifiant
+		dans votre navigateur. La
 		<a href={resolve('/fr/privacy/')}>politique de confidentialité</a> décrit ce
 		que {legal.analyticsProvider} reçoit.
 	</p>
@@ -62,10 +65,10 @@
 	<h2>Vos choix</h2>
 	<p>
 		Vous pouvez bloquer ou supprimer les témoins dans les réglages de votre
-		navigateur. Le site et son comptage des visites ne dépendent pas des témoins
-		et fonctionnent si vous les bloquez. Pour désactiver le comptage des visites
-		pendant une session du navigateur, ajoutez <code>?noph</code> à l’adresse
-		d’une page de noura.app, ou bloquez <code>us.i.posthog.com</code> dans votre navigateur.
+		navigateur. Le site et son comptage ne dépendent pas des témoins et
+		fonctionnent si vous les bloquez. Pour désactiver ce comptage pendant une
+		session du navigateur, ajoutez <code>?noph</code> à l’adresse d’une page de
+		noura.app, ou bloquez <code>us.i.posthog.com</code> dans votre navigateur.
 		Les pages de compte de synchronisation ont besoin de leurs témoins pour la connexion
 		et le paiement; les bloquer les empêche de fonctionner.
 	</p>

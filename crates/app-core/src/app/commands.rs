@@ -248,6 +248,95 @@ fn kernel_commands() -> [KernelCommand; 27] {
     ]
 }
 
+fn localized_command_label(
+    id: &str,
+    platform: Platform,
+    lang: crate::i18n::Lang,
+) -> Option<String> {
+    if let Some(page) = id.strip_prefix(command_id::GO_TO_PAGE) {
+        let page_title = match page {
+            crate::FILES_PAGE => lang.pick("Files", "Fichiers", "Archivos"),
+            crate::CHAT_PAGE => "Chat",
+            crate::ORBS_PAGE => "Orbs",
+            _ => return None,
+        };
+        return Some(match lang {
+            crate::i18n::Lang::En => format!("Go to {page_title}"),
+            crate::i18n::Lang::Fr => format!("Aller à {page_title}"),
+            crate::i18n::Lang::Es => format!("Ir a {page_title}"),
+        });
+    }
+    let label = match id {
+        command_id::NEW_NOTE => lang.pick("New note", "Nouvelle note", "Nueva nota"),
+        command_id::NEW_FOLDER => lang.pick("New folder", "Nouveau dossier", "Nueva carpeta"),
+        command_id::COMMAND_PALETTE => lang.pick("Search…", "Rechercher…", "Buscar…"),
+        command_id::QUICK_OPEN => lang.pick(
+            "Search file names…",
+            "Rechercher par nom de fichier…",
+            "Buscar nombres de archivo…",
+        ),
+        command_id::SEARCH => lang.pick(
+            "Search file contents…",
+            "Rechercher dans les fichiers…",
+            "Buscar contenido…",
+        ),
+        command_id::RENAME_FILE => {
+            lang.pick("Rename file", "Renommer le fichier", "Renombrar archivo")
+        }
+        command_id::SHARE_LINK => lang.pick("Share note…", "Partager la note…", "Compartir nota…"),
+        command_id::SAVE => lang.pick("Save", "Enregistrer", "Guardar"),
+        command_id::NEW_TAB => lang.pick("New tab", "Nouvel onglet", "Nueva pestaña"),
+        command_id::CLOSE_TAB => lang.pick("Close tab", "Fermer l'onglet", "Cerrar pestaña"),
+        command_id::NEW_WINDOW => lang.pick("New window", "Nouvelle fenêtre", "Nueva ventana"),
+        command_id::CLOSE_WINDOW => {
+            lang.pick("Close window", "Fermer la fenêtre", "Cerrar ventana")
+        }
+        command_id::REOPEN_CLOSED_TAB => lang.pick(
+            "Reopen closed tab",
+            "Rouvrir l'onglet fermé",
+            "Reabrir pestaña cerrada",
+        ),
+        command_id::NEXT_TAB => lang.pick("Next tab", "Onglet suivant", "Pestaña siguiente"),
+        command_id::PREVIOUS_TAB => {
+            lang.pick("Previous tab", "Onglet précédent", "Pestaña anterior")
+        }
+        command_id::GO_BACK => lang.pick("Back", "Précédent", "Atrás"),
+        command_id::GO_FORWARD => lang.pick("Forward", "Suivant", "Adelante"),
+        command_id::TOGGLE_SIDEBAR => lang.pick(
+            "Toggle sidebar",
+            "Afficher/masquer la barre latérale",
+            "Mostrar/ocultar barra lateral",
+        ),
+        command_id::TOGGLE_SIDE_PANEL => lang.pick(
+            "Toggle side panel",
+            "Afficher/masquer le panneau latéral",
+            "Mostrar/ocultar panel lateral",
+        ),
+        command_id::ZOOM_IN => lang.pick("Zoom in", "Zoom avant", "Acercar"),
+        command_id::ZOOM_OUT => lang.pick("Zoom out", "Zoom arrière", "Alejar"),
+        command_id::ZOOM_RESET => lang.pick("Actual size", "Taille réelle", "Tamaño real"),
+        command_id::SETTINGS => lang.pick("Settings…", "Réglages…", "Ajustes…"),
+        command_id::ABOUT => lang.pick("About Noura", "À propos de Noura", "Acerca de Noura"),
+        command_id::KEYBOARD_SHORTCUTS => lang.pick(
+            "Keyboard shortcuts",
+            "Raccourcis clavier",
+            "Atajos de teclado",
+        ),
+        command_id::STOP_ALL_ORBS => lang.pick(
+            "Stop all Orbs",
+            "Arrêter tous les Orbs",
+            "Detener todos los Orbs",
+        ),
+        command_id::QUIT => match platform {
+            Platform::MacOs => lang.pick("Quit Noura", "Quitter Noura", "Salir de Noura"),
+            Platform::Windows => lang.pick("Exit", "Quitter", "Salir"),
+            Platform::Linux => lang.pick("Quit", "Quitter", "Salir"),
+        },
+        _ => return None,
+    };
+    Some(label.to_owned())
+}
+
 impl App {
     /// Register the kernel's commands, with the default keymap's keys.
     pub(super) fn register_kernel_commands(&mut self) {
@@ -263,7 +352,14 @@ impl App {
     /// then one Go to command per rail page, then the commands running
     /// plugins add, which have no shortcuts.
     pub fn commands(&self) -> Vec<Command> {
-        let mut commands = self.registry.list(&self.rail.ordered(), self.platform());
+        let lang = self.lang();
+        let platform = self.platform();
+        let mut commands = self.registry.list(&self.rail.ordered(), platform);
+        for command in &mut commands {
+            if let Some(label) = localized_command_label(&command.id, platform, lang) {
+                command.label = label;
+            }
+        }
         let frame = self.session.plugins().frame();
         commands.extend(
             frame
@@ -523,6 +619,7 @@ impl App {
     /// The menu bar on this platform, built from the registered commands.
     /// A kernel command that can't act now shows disabled.
     pub fn menu_bar(&self) -> Vec<Menu> {
+        let lang = self.lang();
         let commands = self.commands();
         let listed: Vec<Listed<'_>> = commands
             .iter()
@@ -532,7 +629,7 @@ impl App {
                 enabled: self.is_command_available(&command.id),
             })
             .collect();
-        menus::menu_bar(self.platform(), &listed)
+        menus::menu_bar_in(self.platform(), &listed, lang)
     }
 
     /// Every shortcut by area: the commands' keys, then the keys each

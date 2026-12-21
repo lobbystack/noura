@@ -13,10 +13,10 @@ use std::{
 };
 
 use plugin_host::{
-    ClockReading, DeviceClock, Navigation, Placement, ServiceError, SettingsSection,
+    ClockReading, DeviceClock, DeviceLocale, Navigation, Placement, ServiceError, SettingsSection,
 };
 
-use crate::{OpenAs, System, session::WindowKey, settings::settings_section};
+use crate::{LanguageChoice, OpenAs, System, session::WindowKey, settings::settings_section};
 
 /// Something a plugin asked a window to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -198,6 +198,24 @@ pub(crate) struct SystemClock(pub(crate) Arc<dyn System>);
 impl DeviceClock for SystemClock {
     fn now(&self) -> ClockReading {
         ClockReading::at(self.0.now(), &self.0.time_zone())
+    }
+}
+
+/// The active display locale plugins read: the explicit language choice in
+/// `preferences.json` when set, otherwise the system locale falling back to
+/// `"en-US"`.
+pub(crate) struct SystemLocale {
+    pub(crate) system: Arc<dyn System>,
+    pub(crate) language: Arc<std::sync::RwLock<LanguageChoice>>,
+}
+
+impl DeviceLocale for SystemLocale {
+    fn current(&self) -> String {
+        let choice = *self
+            .language
+            .read()
+            .unwrap_or_else(|error| error.into_inner());
+        crate::i18n::effective_locale(choice, self.system.locale().as_deref())
     }
 }
 

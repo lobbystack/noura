@@ -324,4 +324,164 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'self-host-end-to-end-encrypted-markdown-sync',
+		title: 'Autoalojar sincronización Markdown cifrada de extremo a extremo en un VPS de $5',
+		metaTitle: 'Autoalojar sincronización Markdown cifrada en VPS | Noura',
+		description:
+			'Ejecuta el servidor Rust MIT de Noura en un VPS de $5 con SQLite o escala a PostgreSQL y S3. Claves locales, copias de seguridad en línea y controles de salud.',
+		category: 'Autoalojamiento',
+		publishedAt: '2026-12-19',
+		updatedAt: '2026-12-19',
+		publishedLabel: '19 de diciembre de 2026',
+		readingTime: '6 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'La sincronización cifrada de extremo a extremo funciona en hardware modesto porque el servidor nunca analiza tus archivos, construye índices de búsqueda ni ejecuta modelos de IA. El binario oficial sync-server de Noura es código abierto bajo licencia MIT, está escrito en Rust y solo guarda texto cifrado y metadatos de enrutamiento. Un VPS de $5 con SQLite basta para uso individual y equipos pequeños, y el mismo binario pasa a PostgreSQL y almacenamiento de objetos compatible con S3 cuando necesitas varios nodos.',
+		heroVisual: {
+			src: '/blog/self-host-end-to-end-encrypted-markdown-sync.webp',
+			alt: 'Archivos Markdown locales cifrados en el dispositivo y reenviados mediante E2EE a un sync-server MIT autoalojado con SQLite o Postgres',
+			caption:
+				'Tu carpeta Markdown permanece legible en disco, mientras sync-server reenvía actualizaciones cifradas entre los dispositivos que guardan las claves.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'what-the-server-stores',
+				heading: 'Qué guarda sync-server y qué nunca ve',
+				paragraphs: [
+					'Antes de que los bytes salgan de tu computadora, la aplicación de escritorio envuelve las claves con X-Wing (ML-KEM-768 combinado con X25519) mediante HPKE y cifra el contenido del espacio de trabajo y los adjuntos con XChaCha20-Poly1305. Tus dispositivos guardan las claves de descifrado en el almacén de credenciales del sistema operativo. El servidor nunca descifra una nota, tarea, evento de calendario, transcripción ni adjunto.',
+					'En disco, sync-server almacena contenido cifrado, segmentos de blobs cifrados y los metadatos de enrutamiento necesarios para entregar actualizaciones: tamaños, pertenencia a espacios y tarjetas de dispositivos. Ni siquiera alguien con acceso root en tu VPS o una copia de la base de datos puede leer tus archivos.',
+					'Tres valores predeterminados mantienen cerrada una instancia privada desde el primer arranque:',
+				],
+				bullets: [
+					'HTTPS es obligatorio en cualquier dirección fuera de loopback mediante NOURA_PUBLIC_ORIGIN para que los dispositivos nunca envíen tráfico de inicio de sesión por HTTP sin cifrar.',
+					'El registro usa NOURA_ALLOWED_EMAILS como lista estricta de permitidos. Un valor vacío no admite a nadie; un asterisco solo abre el registro a cualquiera, mientras que un asterisco mezclado dentro de una lista no tiene efecto.',
+					'Los enlaces de inicio de sesión requieren envío de correo mediante NOURA_SMTP_URL o NOURA_RESEND_API_KEY junto con NOURA_MAIL_FROM, y cada proceso acepta por defecto 1,024 conexiones simultáneas con NOURA_MAX_CONNECTIONS.',
+				],
+			},
+			{
+				id: 'sqlite-or-postgres',
+				heading: 'SQLite en un nodo o PostgreSQL y S3 en varios nodos',
+				paragraphs: [
+					'Si ejecutas sync-server sin una URL de base de datos, guarda todo en SQLite dentro de NOURA_DATA_DIR junto a una carpeta local blobs. Eso encaja en un VPS de $5 o un servidor casero sin un demonio de base de datos adicional que mantener.',
+					'Cuando necesitas instancias horizontales o almacenamiento de objetos separado, apunta NOURA_DATABASE_URL a PostgreSQL y configura NOURA_S3_BUCKET con cualquier bucket compatible con S3, como Cloudflare R2 u OVH Object Storage. Los segmentos locales existentes se mueven con sync-server blobs migrate-to-s3, que verifica el hash de cada segmento antes de borrar la copia local.',
+				],
+				table: {
+					headers: [
+						'Aspecto',
+						'SQLite en un solo nodo',
+						'PostgreSQL y S3 en varios nodos',
+					],
+					rows: [
+						[
+							'Base de datos',
+							'Archivo SQLite integrado dentro de NOURA_DATA_DIR; sin proceso de base de datos aparte',
+							'PostgreSQL externo mediante NOURA_DATABASE_URL con sslmode=require en bases administradas',
+						],
+						[
+							'Almacenamiento de blobs',
+							'Carpeta local blobs dentro de NOURA_DATA_DIR',
+							'Bucket compatible con S3 mediante NOURA_S3_BUCKET, NOURA_S3_ENDPOINT y credenciales AWS',
+						],
+						[
+							'Secreto del servidor',
+							'Se genera automáticamente como server-secret en el primer migrate',
+							'Se genera una vez con openssl rand -hex 32 y se pasa por NOURA_SERVER_SECRET o archivo',
+						],
+						[
+							'Modelo de escalado',
+							'Una instancia por directorio de datos; adecuada para uso individual y equipos pequeños',
+							'Varias instancias de serve compartiendo una base PostgreSQL y un bucket S3',
+						],
+						[
+							'Método de respaldo',
+							'Copia en línea con sync-server backup, que escribe el archivo .secret correspondiente al lado',
+							'pg_dump o pg_basebackup más respaldo separado de NOURA_SERVER_SECRET y del bucket',
+						],
+						[
+							'Privacidad y conmutación',
+							'Solo disco local; sin marcas de tiempo de replicación que configurar',
+							'Mantener track_commit_timestamp desactivado, evitar archivado WAL y usar replicación síncrona',
+						],
+					],
+				},
+			},
+			{
+				id: 'deploy-with-docker',
+				heading: 'Despliegue con Docker, Dokploy o binario estático musl',
+				paragraphs: [
+					'La imagen de Docker compila tanto el binario estático en Rust como el módulo WebAssembly account-web que se usa para passkeys y el visor de enlaces compartidos cifrados. Iníciala con un volumen persistente montado en /data y coloca delante un proxy inverso con TLS.',
+					'Si despliegas con Dokploy, el repositorio incluye .dokploy/docker-compose.sync-v2.yml sin secretos ni nombres de host fijos. Deja el puerto 8080 sin exponer para que Traefik se conecte por la red interna, define NOURA_TRUSTED_PROXY_HEADER como x-real-ip para los límites de inicio de sesión por IP, sube ulimits nofile a 4096 por encima del tope de 1,024 conexiones y espera 40 segundos al apagar. Define tus variables de entorno en Dokploy y activa HTTPS en tu dominio.',
+					'Si prefieres un servidor sin contenedores, compila sync-server con cargo build -p sync-server --release o usa el binario estático x86_64-unknown-linux-musl que genera CI, acompañado de scripts/build-account-web.sh y NOURA_ACCOUNT_WEB_DIR. A diferencia del punto de entrada del contenedor, en ejecución directa debes correr sync-server migrate antes de sync-server serve.',
+				],
+				diagram: {
+					src: '/blog/diagrams/docker-self-host-es.webp',
+					alt: 'Comandos Docker build y run para noura-sync-server junto a los cuatro pasos automáticos de arranque: usuario sin privilegios UID 10001, migraciones, account-web y controles de salud',
+					caption:
+						'La imagen suelta privilegios root tras ajustar permisos del volumen, ejecuta las migraciones antes de serve y expone un control de salud integrado cada 10 segundos.',
+					width: 1840,
+					height: 860,
+				},
+			},
+			{
+				id: 'server-secret-and-backups',
+				heading: 'El secreto de 32 bytes, respaldos y restauraciones seguras',
+				paragraphs: [
+					'Los identificadores de cuenta se derivan de un secreto del servidor de 32 bytes. Perder ese secreto deja huérfanas todas las cuentas y obliga a todos a reactivar sus carpetas locales como espacios nuevos bajo cuentas nuevas. Respalda siempre en conjunto la base de datos, el secreto (server-secret en SQLite o NOURA_SERVER_SECRET en PostgreSQL) y el almacén de blobs. Cada comando del servidor comprueba un resumen dentro de la base de datos y se niega a arrancar si el secreto falta o no coincide.',
+					'En SQLite, ejecuta sync-server backup --to /backups/noura-2026-12-19.sqlite3 --data /var/lib/noura mientras serve sigue activo. El comando escribe una copia marcada de la base de datos (para que serve no pueda arrancar el archivo de respaldo por error) y coloca al lado el secreto correspondiente con sufijo .secret.',
+					'Para restaurar un respaldo de SQLite, detén serve y ejecuta sync-server restore --from /backups/noura-2026-12-19.sqlite3 --data /var/lib/noura. Si restauras PostgreSQL con pg_dump, promueves una réplica asíncrona o copias manualmente un archivo SQLite, detén serve y ejecuta sync-server mark-restored antes de volver a arrancar. Ambos comandos avanzan la generación de restauración para que los clientes detecten confirmaciones faltantes en lugar de escribir a ciegas sobre estado viejo. Todo objeto blob ausente de la base restaurada pasa al prefijo quarantine y espera 7 días antes de borrarse, dando margen a las referencias que regresan para recuperarlo.',
+				],
+				figure: {
+					src: '/screens/calendar.webp',
+					alt: 'Vista del plugin Calendario de Noura en escritorio vinculada a archivos Markdown locales',
+					caption:
+						'Los archivos locales siguen siendo la copia autorizada en la computadora de cada miembro. Tras una restauración que pierde commits, los dispositivos comparan el estado y reenvían el contenido faltante.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'health-checks-and-logs',
+				heading: 'Controles de salud, registros mínimos y mantenimiento diario',
+				paragraphs: [
+					'Ejecuta sync-server healthcheck o apunta una sonda HTTP a GET /v2/ready. Ese endpoint no pide sesión ni aplica límite de tasa, y hace una escritura real en el almacén (limitada a una escritura cada 2 segundos como máximo). Si el disco se llena o el escritor se bloquea, la sonda falla de inmediato. En cambio, GET /v2/limits responde desde memoria y solo indica que el proceso sigue vivo.',
+					'Ejecuta siempre sync-server bajo un supervisor con reinicio automático, como políticas de reinicio de Docker o systemd. El servidor se detiene de forma deliberada en dos casos que solo se resuelven con un arranque limpio: cuando su base de datos cambia a una nueva generación de restauración o cuando se detiene su escritor SQLite.',
+					'Los archivos de registro diarios viven en logs dentro del directorio de datos con una retención de 14 días. Cada línea guarda solo plantillas de ruta, IDs de solicitud y códigos de estado, nunca direcciones de correo, rutas de notas ni bytes de contenido. Un archivo diario deja de registrar líneas de solicitudes al llegar a 64 MiB y sigue guardando advertencias y errores hasta 128 MiB. Ajusta NOURA_RETAINED_BYTES (1 GiB por defecto) si quieres limitar cuánto historial de sincronización conserva cada dominio detrás de un punto de control.',
+				],
+			},
+		],
+		takeaways: [
+			'Un único binario Rust bajo licencia MIT corre con SQLite en un VPS de $5 o escala a varios nodos con PostgreSQL y almacenamiento de objetos compatible con S3.',
+			'Respalda en conjunto la base de datos, el secreto server-secret de 32 bytes y el almacén de blobs; perder server-secret invalida todos los IDs de cuenta.',
+			'Avanza la generación de restauración con restore o mark-restored tras un retroceso y vigila GET /v2/ready para verificar la salud real de escritura.',
+		],
+		relatedLinks: [
+			{ label: 'Explorar la sincronización cifrada', href: '/es/product/sync/' },
+			{ label: 'Arquitectura de privacidad', href: '/es/solutions/privacy/' },
+			{ label: 'Comparar planes alojados', href: '/es/pricing/' },
+		],
+		faqs: [
+			{
+				question: '¿Puedo migrar blobs locales a S3 después de empezar en disco?',
+				answer:
+					'Sí. Detén serve, configura NOURA_S3_BUCKET junto con tu endpoint y credenciales de AWS, y ejecuta sync-server blobs migrate-to-s3 --data /var/lib/noura. El comando verifica el hash de cada segmento antes de eliminar la copia local y se reanuda sin problemas si se interrumpe.',
+			},
+			{
+				question: '¿Qué ocurre si pierdo el archivo server-secret?',
+				answer:
+					'Los IDs de cuenta se derivan de ese secreto de 32 bytes, y serve, migrate, restore y mark-restored rechazan un valor faltante o distinto. Perderlo obliga a correr un migrate nuevo con otro secreto y a que los usuarios vuelvan a activar sus carpetas como espacios nuevos bajo cuentas nuevas.',
+			},
+			{
+				question: '¿Qué guardan los archivos de registro del servidor?',
+				answer:
+					'Los registros diarios en la carpeta logs dentro del directorio de datos guardan plantillas de ruta, IDs de solicitud y códigos de estado HTTP durante 14 días. El registro de solicitudes se detiene en 64 MiB por archivo, mientras advertencias y errores siguen hasta 128 MiB. No se registra contenido en texto plano, claves ni direcciones de correo.',
+			},
+			{
+				question: '¿Necesito HTTPS y envío de correo para una instancia privada?',
+				answer:
+					'Sí en ambos casos fuera de loopback. Los dispositivos exigen un NOURA_PUBLIC_ORIGIN en HTTPS y el inicio de sesión envía enlaces mediante NOURA_SMTP_URL o NOURA_RESEND_API_KEY. Configura NOURA_ALLOWED_EMAILS con tu lista de direcciones para impedir registros externos.',
+			},
+		],
+	},
 };

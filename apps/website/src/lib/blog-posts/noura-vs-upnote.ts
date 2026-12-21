@@ -480,4 +480,242 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'noura-vs-upnote',
+		title:
+			'Noura vs. UpNote: archivos Markdown planos, cifrado E2EE y Orbs fuera del HTML en Firebase',
+		metaTitle: 'Noura vs. UpNote: Markdown plano, E2EE y Orbs | Noura',
+		description:
+			'Compara Noura y UpNote: archivos Markdown planos frente a HTML en Firebase, E2EE frente a bloqueo por código, límite de 1 MB por nota, licencia MIT, Calendario y Orbs.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '9 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'UpNote conquistó a miles de antiguos usuarios de Evernote con su interfaz limpia de tres paneles, apps móviles nativas y un precio de $1.99/mes o $39.99 de por vida. La contrapartida está debajo: almacenamiento HTML de código cerrado en Google Firebase, sin cifrado de extremo a extremo, límite de 1 MB por nota y exportación a Markdown de pago. Noura guarda todo como archivos Markdown planos en una carpeta local, es código abierto MIT en Rust nativo, suma sincronización E2EE de conocimiento cero e incluye Tareas, Proyectos, Calendario, transcripción sin conexión y agentes Orbs.',
+		heroVisual: {
+			src: '/blog/noura-vs-upnote.webp',
+			alt: 'Gráfico comparativo de Noura y UpNote con los íconos de ambas aplicaciones lado a lado',
+			caption:
+				'UpNote ofrece una app rápida de libretas estilo Evernote sincronizada con Google Firebase. Noura guarda notas, tareas, proyectos, calendario, transcripciones y memoria de agentes como archivos Markdown en disco.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'upnote-strengths-and-firebase-limits',
+				heading:
+					'Por qué gusta UpNote y los límites ocultos del almacenamiento HTML en Firebase',
+				paragraphs: [
+					'UpNote se ganó su público haciendo bien una cosa familiar: una app de libretas de tres paneles ordenada y rápida que recuerda al Evernote clásico sin pesadez ni suscripciones caras. Libretas anidadas, etiquetas, plantillas, secciones plegables, tablas en línea y modo máquina de escribir funcionan sin tropiezos. También corre en macOS, Windows y Linux (sobre Electron) junto con apps móviles nativas en Swift para iOS y Kotlin para Android, y su plan gratuito sincroniza hasta 50 notas en dispositivos ilimitados.',
+					'El precio también pesa mucho. Subir a Premium cuesta $1.99/mes o un pago único de $39.99 de por vida, difícil de igualar si buscas libretas baratas en la nube para varios equipos (quienes usan Windows y Linux deben completar primero la compra desde la app de iOS, Android o macOS, y no existe versión web).',
+					'La trampa está en cómo se guardan y limitan tus notas. UpNote es de código cerrado y almacena las notas en un formato HTML propietario sincronizado por Google Firebase. No hay archivos .md en tu disco que Git, VS Code o herramientas locales puedan leer. En el plan gratuito, la importación y exportación Markdown (junto con tablas, adjuntos y bloqueo de notas) requieren Premium. Debido a los topes de documentos de Firebase, cada nota tiene un límite máximo de 1 MB (unos 300,000 caracteres contando el marcado HTML oculto) y cada archivo adjunto debe pesar menos de 20 MB.',
+				],
+				figure: {
+					src: '/blog/apps/upnote.webp',
+					alt: 'Interfaz de tres paneles de UpNote en macOS mostrando la barra lateral de Libretas y Etiquetas, la lista de notas Travel y una nota abierta con foto de montaña y tabla',
+					caption:
+						'UpNote en macOS con su diseño de tres paneles: libretas y etiquetas a la izquierda, la lista Travel al centro y una nota enriquecida con foto y tabla a la derecha.',
+					width: 1252,
+					height: 811,
+				},
+			},
+			{
+				id: 'plain-markdown-ownership',
+				heading:
+					'Archivos Markdown planos en una carpeta local frente a HTML propietario en Firebase',
+				paragraphs: [
+					'Noura coloca cada nota, tarea, ficha de proyecto, entrada de calendario, transcripción de reunión y conversación de IA dentro de una carpeta común en tu disco como archivos .md planos. Nunca pagas para exportar tus propios textos ni necesitas convertir archivos para abrirlos en otro editor.',
+					'Como tu carpeta es la fuente principal, Git, rsync, VS Code, Neovim y scripts locales leen y editan tu espacio directo en disco. Los archivos sin cambios se mantienen idénticos byte por byte al abrirse, mostrarse y cerrarse, y los identificadores estables sobreviven a movimientos y renombrados entre carpetas.',
+					'Noura usa SQLite estrictamente fuera de la carpeta de trabajo como índice de búsqueda desechable. Borra cada index.sqlite del equipo y Noura reconstruye el mismo estado exacto desde tus archivos Markdown. Tampoco existe un límite gratuito de 50 notas ni un techo de 1 MB de HTML en Firebase que corte notas largas de investigación o bitácoras de reuniones.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Espacio de trabajo de escritorio de Noura mostrando carpetas Markdown junto a una nota abierta en el editor nativo en Rust',
+					caption:
+						'Cada nota, tarea, documento de proyecto, evento de calendario y transcripción en Noura es un archivo Markdown estándar dentro de una carpeta tuya.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'encryption-and-open-source',
+				heading:
+					'Cifrado E2EE de conocimiento cero y código abierto MIT frente a Firebase y bloqueo por código',
+				paragraphs: [
+					'UpNote cifra el tráfico de sincronización por HTTPS y depende del cifrado en reposo en servidor de Google Firebase, lo que significa que los servidores y desarrolladores conservan acceso técnico al contenido guardado. UpNote aclara explícitamente que no ofrece cifrado de extremo a extremo. Su bloqueo de libretas y notas es solo un código local en el dispositivo: sirve si alguien toma tu portátil, pero no cifra lo que se guarda en Firebase.',
+					'Noura cifra los bytes sincronizados en tu dispositivo antes de subirlos para que el servidor solo maneje texto cifrado. Tanto la app nativa en Rust (construida con egui sobre eframe en vez de Electron) como el servidor oficial de sincronización tienen licencia MIT. Cualquiera puede revisar el código que toca sus archivos o verifica su cifrado.',
+					'Usar Noura sin conexión en macOS, Windows y Linux es gratis e ilimitado para siempre y sin cuenta. Si quieres sincronización alojada E2EE de conocimiento cero, Noura ofrece Free ($0, 100 MB, 1 espacio, hasta 4 miembros, 5 MB máx. por archivo), Standard ($4/mes facturado anual o $5 mensual, 1 GB, hasta 20 miembros, 5 MB máx. por archivo) y Plus ($8/mes anual o $10 mensual, 10 GB, 10 espacios, hasta 20 miembros, 200 MB máx. por archivo). Si prefieres no pagar nunca por sincronización alojada, corre el servidor oficial MIT en SQLite o PostgreSQL sin costo de licencia.',
+				],
+			},
+			{
+				id: 'calendar-tasks-transcription-and-plugins',
+				heading:
+					'Tareas, Proyectos, Calendario, transcripción sin conexión y plugins WebAssembly aislados',
+				paragraphs: [
+					'UpNote incluye un filtro Todo sencillo sobre las casillas de tus notas, pero no va más allá de tomar notas. Cuadrículas de calendario, tableros de proyecto, dictado sin conexión, transcripción de reuniones, plugins y API pública quedan fuera de su alcance.',
+					'Noura reúne archivos, búsqueda de texto completo, editor Markdown visual y motor de voz local en un núcleo compacto en Rust, y entrega cada flujo adicional como un plugin WebAssembly opcional y reemplazable en Wasmtime bajo el mismo límite de permisos disponible para desarrolladores en Rust y TypeScript. Activa solo lo que cada carpeta necesita en Configuración > Plugins:',
+				],
+				bullets: [
+					'Calendario muestra cuadrículas interactivas de mes, semana y día junto a tareas con fecha directo desde tu carpeta Markdown.',
+					'Tareas ofrece vistas de Hoy, Próximos 7 días, Todas y Mis listas con vencimientos, prioridades y enlaces directos a tus notas.',
+					'Proyectos organiza trabajo en varios pasos en vistas de Tablero, Lista y Archivos respaldadas por los mismos archivos planos.',
+					'Dictado y Transcripción de reuniones capturan el micrófono o el audio del sistema sin conexión en tu equipo y guardan transcripciones limpias en Markdown directo en disco, sin subir nada a la nube.',
+				],
+				figure: {
+					src: '/screens/calendar.webp',
+					alt: 'Aplicación de escritorio de Noura mostrando la cuadrícula nativa del plugin de Calendario vinculada a archivos locales',
+					caption:
+						'Noura Calendario corre como un plugin WebAssembly oficial, mostrando vistas de mes, semana y día directamente desde archivos comunes de tu carpeta.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'orbs-and-local-mcp',
+				heading:
+					'Agentes Markdown persistentes (Orbs) y MCP local frente a un silo de notas cerrado',
+				paragraphs: [
+					'Como UpNote guarda las notas en HTML dentro de Firebase sin API pública ni integración MCP, conectar flujos de IA o agentes de código a tu biblioteca te obliga a copiar texto a mano o lanzar exportaciones periódicas a Markdown pagando un plan Premium.',
+					'Noura lleva la IA directo a tu carpeta Markdown local mediante chat integrado, noura mcp local y Orbs. Un Orb es un agente persistente descrito en un archivo Markdown común. Guarda su memoria a largo plazo como Markdown junto a tus notas y corre bajo demanda, según horario o cuando ocurre un evento en la carpeta (por ejemplo, convertir una transcripción recién terminada en tareas asignadas y actualizar la ficha del proyecto).',
+					'Los controles de seguridad corren en el motor en Rust en lugar de depender de la redacción del prompt. Cada Orb opera bajo Grants firmados por dispositivo que restringen qué carpetas, herramientas y servidores de red puede usar. Cuando una ejecución lee datos externos no confiables de la web, una edición compartida o una herramienta, Noura aplica la Regla de dos (Rule of Two) y pausa llamadas salientes antes de que texto local salga de tu equipo. Los Orbs soportan claves API propias (BYOK), inicio de sesión de ChatGPT Plus/Pro y modelos locales de Ollama, mientras herramientas como Claude Code y Cursor trabajan sobre la misma carpeta vía noura mcp local o directo en disco.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Interfaz de chat de IA y Orbs de Noura trabajando directamente sobre archivos Markdown locales bajo permisos explícitos',
+					caption:
+						'Los Orbs de Noura guardan memoria persistente en Markdown plano y ejecutan tareas programadas o por eventos bajo Grants firmados y controles de la Regla de dos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'comparison-table',
+				heading: 'Comparativa lado a lado: Noura vs. UpNote',
+				paragraphs: [
+					'UpNote optimiza libretas enriquecidas baratas en varios dispositivos, incluidos iOS y Android hoy. Noura optimiza el control sobre archivos Markdown planos, velocidad nativa en Rust bajo licencia MIT, cifrado E2EE de conocimiento cero, plugins modulares y agentes integrados.',
+				],
+				table: {
+					headers: ['Criterio', 'Noura', 'UpNote'],
+					rows: [
+						[
+							'Licencia y código',
+							'Código abierto MIT (app de escritorio y servidor de sincronización)',
+							'Código cerrado, aplicación propietaria',
+						],
+						[
+							'Motor de escritorio',
+							'Binario nativo en Rust + egui (macOS, Windows, Linux)',
+							'Electron en macOS, Windows y Linux',
+						],
+						[
+							'Formato de almacenamiento',
+							'Archivos Markdown (.md) en una carpeta local; caché SQLite desechable',
+							'HTML propietario sincronizado en Google Firebase (sin carpeta .md viva en disco)',
+						],
+						[
+							'Límites de notas y tamaño',
+							'Sin límite de notas ni tope de 1 MB sin conexión; E2EE alojado hasta 5 MB (Free/Standard) o 200 MB (Plus) por archivo',
+							'Plan gratuito limitado a 50 notas; máximo 1 MB por nota (~300,000 caracteres con HTML); <20 MB por adjunto',
+						],
+						[
+							'Cifrado y sincronización',
+							'Sincronización E2EE de conocimiento cero alojada o servidor MIT autoalojado (SQLite/PostgreSQL)',
+							'HTTPS en tránsito + cifrado Firebase en reposo; sin E2EE (solo bloqueo por código local)',
+						],
+						[
+							'Precios en 2026',
+							'Escritorio gratuito ilimitado; E2EE alojado $0 Free (100 MB), $4/mes anual Standard (1 GB), $8/mes anual Plus (10 GB); $0 autoalojado',
+							'Free $0 (50 notas, dispositivos ilimitados, sin importación/exportación Markdown); Premium $1.99/mes o $39.99 de por vida',
+						],
+						[
+							'Tareas, Proyectos y Calendario',
+							'Plugins Wasm opcionales integrados: Tareas, Proyectos (Tablero/Lista/Archivos), Calendario',
+							'Filtro Todo básico sobre casillas en notas; sin vista de Calendario ni tableros de Proyectos',
+						],
+						[
+							'Voz y transcripción',
+							'Dictado y Transcripción de reuniones sin conexión directo a Markdown',
+							'Sin función integrada',
+						],
+						[
+							'Plugins y API pública',
+							'Plugins WebAssembly aislados (SDK en Rust o TypeScript) + noura mcp local',
+							'Sin entorno de plugins ni API pública',
+						],
+						[
+							'IA y agentes persistentes',
+							'Chat de IA integrado, noura mcp local y Orbs (memoria Markdown, horarios/eventos, Grants, Regla de dos; BYOK, ChatGPT Plus/Pro, Ollama)',
+							'Sin función integrada',
+						],
+						[
+							'Plataformas',
+							'macOS, Windows y Linux nativos (iOS y Android en la hoja de ruta)',
+							'macOS, Windows, Linux (Electron) + iOS en Swift y Android en Kotlin nativos; sin app web',
+						],
+					],
+				},
+			},
+			{
+				id: 'when-to-choose-each',
+				heading: 'Qué app encaja con tu forma de trabajar',
+				paragraphs: [
+					'Quédate en UpNote si necesitas hoy apps nativas en Swift para iOS y Kotlin para Android, prefieres el diseño clásico de tres paneles estilo Evernote, buscas una opción en la nube vitalicia de $39.99 y aceptas el cifrado en servidor de Firebase junto a los límites de 1 MB por nota y 20 MB por adjunto.',
+					'Elige Noura si quieres archivos Markdown planos en disco con acceso libre (sin exportación de pago ni tope de 50 notas), cifrado de extremo a extremo de conocimiento cero con autoalojamiento MIT, velocidad nativa en Rust en vez de Electron, Tareas, Proyectos, Calendario y transcripción de reuniones sin conexión integrados, además de agentes persistentes Orbs y MCP local sobre tu propia carpeta.',
+					'Si ya tienes UpNote Premium, exporta tus libretas a Markdown (UpNote genera archivos .md junto a una subcarpeta Files para los adjuntos), copia esa carpeta a tu disco y ábrela directamente en Noura en macOS, Windows o Linux.',
+				],
+			},
+		],
+		takeaways: [
+			'UpNote almacena las notas en HTML propietario sobre Google Firebase con límite de 1 MB por nota, <20 MB por adjunto e importación/exportación Markdown de pago; Noura guarda cada nota, tarea, proyecto, calendario y transcripción como archivos .md comunes en una carpeta local.',
+			'UpNote es de código cerrado sobre Electron sin cifrado de extremo a extremo (solo código local); Noura es código abierto MIT en Rust nativo con sincronización E2EE de conocimiento cero y autoalojamiento por $0.',
+			'UpNote ofrece apps móviles nativas para iOS y Android hoy por $1.99/mes o $39.99 de por vida, mientras Noura se enfoca ahora en macOS, Windows y Linux nativos con Tareas, Proyectos, Calendario, transcripción sin conexión, plugins Wasm aislados, MCP local y agentes Orbs.',
+		],
+		relatedLinks: [
+			{
+				label: 'Noura vs. Joplin',
+				href: '/es/blog/noura-vs-joplin/',
+			},
+			{
+				label: 'Noura vs. Craft',
+				href: '/es/blog/noura-vs-craft/',
+			},
+			{
+				label: 'Noura vs. Obsidian',
+				href: '/es/blog/noura-vs-obsidian/',
+			},
+			{
+				label: 'Transcripción gratuita de reuniones sin conexión',
+				href: '/es/blog/free-offline-meeting-transcription-macos-windows-linux/',
+			},
+		],
+		faqs: [
+			{
+				question: '¿UpNote ofrece cifrado de extremo a extremo?',
+				answer:
+					'No. UpNote protege la sincronización con HTTPS en tránsito y cifrado en reposo en servidor de Google Firebase, lo que deja a los desarrolladores acceso técnico a los datos sincronizados. El bloqueo de UpNote es solo un código local en el dispositivo. Noura cifra los bytes sincronizados en tu equipo antes de subirlos para que el servidor solo vea texto cifrado.',
+			},
+			{
+				question: '¿UpNote guarda archivos Markdown planos en el disco como Noura?',
+				answer:
+					'No. UpNote guarda las notas en un formato HTML propietario sincronizado por Google Firebase, y tanto importar como exportar Markdown exigen suscripción Premium. Noura guarda cada nota, tarea, proyecto, evento de calendario y transcripción como archivos .md planos dentro de una carpeta local tuya.',
+			},
+			{
+				question: '¿Cuáles son los límites del plan gratuito y de tamaño de archivo en UpNote?',
+				answer:
+					'El plan gratuito de UpNote sincroniza en dispositivos ilimitados, pero frena en 50 notas totales y restringe importación/exportación Markdown, tablas, adjuntos y bloqueo de notas a Premium ($1.99/mes o $39.99 de por vida). Cada nota tiene un tope de 1 MB (~300,000 caracteres incluyendo marcado HTML) y cada adjunto debe pesar menos de 20 MB.',
+			},
+			{
+				question: '¿Puedo migrar mis libretas de UpNote a Noura?',
+				answer:
+					'Sí. Desde UpNote Premium, exporta tus libretas a Markdown, lo que crea archivos .md junto a una carpeta Files para imágenes y adjuntos. Copia esa carpeta a tu equipo y ábrela directamente en Noura en macOS, Windows o Linux.',
+			},
+			{
+				question: '¿Noura tiene aplicaciones móviles como UpNote?',
+				answer:
+					'Todavía no. UpNote ya cuenta con apps nativas en Swift para iOS y Kotlin para Android (sin app web). Noura corre hoy de forma nativa en Rust sobre macOS, Windows y Linux, con clientes de iOS y Android planificados en la hoja de ruta.',
+			},
+		],
+	},
 };

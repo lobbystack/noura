@@ -344,19 +344,60 @@ impl Pause {
     }
 
     /// One sentence that says why, for the Orb's panel and its review
-    /// sheet.
+    /// sheet (English default).
     pub fn reason(self) -> &'static str {
+        self.reason_in(crate::i18n::Lang::En)
+    }
+
+    /// One sentence that says why, localized for `lang`.
+    pub fn reason_in(self, lang: crate::i18n::Lang) -> &'static str {
         match self {
-            Self::Missing => "Not approved yet.",
-            Self::Widened => "Someone changed what it can do.",
-            Self::OtherAccount => "Someone outside your account approved it.",
-            Self::RemovedDevice => "A device you removed approved it.",
-            Self::UnknownDevice => "A device this computer doesn't know yet approved it.",
-            Self::BadSignature => "Its approval doesn't check out.",
-            Self::Expired(_) => "Your approval ended.",
-            Self::NotHere => "It isn't set to run on this computer.",
-            Self::Revoked => "You stopped it.",
-            Self::Older => "An older copy replaced its approval.",
+            Self::Missing => lang.pick(
+                "Not approved yet.",
+                "Pas encore approuvé.",
+                "Aún no aprobado.",
+            ),
+            Self::Widened => lang.pick(
+                "Someone changed what it can do.",
+                "Ses autorisations ont changé.",
+                "Sus permisos cambiaron.",
+            ),
+            Self::OtherAccount => lang.pick(
+                "Someone outside your account approved it.",
+                "Une personne hors de votre compte l'a approuvé.",
+                "Alguien fuera de tu cuenta lo aprobó.",
+            ),
+            Self::RemovedDevice => lang.pick(
+                "A device you removed approved it.",
+                "Un appareil retiré l'a approuvé.",
+                "Un dispositivo que quitaste lo aprobó.",
+            ),
+            Self::UnknownDevice => lang.pick(
+                "An unrecognized device approved this.",
+                "Un appareil non reconnu a approuvé ceci.",
+                "Un dispositivo no reconocido aprobó esto.",
+            ),
+            Self::BadSignature => lang.pick(
+                "Its approval doesn't check out.",
+                "Son approbation est invalide.",
+                "Su aprobación no es válida.",
+            ),
+            Self::Expired(_) => lang.pick(
+                "Your approval ended.",
+                "Votre approbation a expiré.",
+                "Tu aprobación venció.",
+            ),
+            Self::NotHere => lang.pick(
+                "It isn't set to run on this computer.",
+                "Il n'est pas configuré pour tourner sur cet ordinateur.",
+                "No está configurado para ejecutarse en este equipo.",
+            ),
+            Self::Revoked => lang.pick("You stopped it.", "Vous l'avez arrêté.", "Lo detuviste."),
+            Self::Older => lang.pick(
+                "An older copy replaced its approval.",
+                "Une copie plus ancienne a remplacé son approbation.",
+                "Una copia anterior reemplazó su aprobación.",
+            ),
         }
     }
 

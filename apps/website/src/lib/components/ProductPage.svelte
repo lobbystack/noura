@@ -9,7 +9,7 @@
 	import * as Tabs from '$lib/components/ui/tabs';
 	import AppPart from '$lib/components/AppPart.svelte';
 	import SeoHead from '$lib/components/SeoHead.svelte';
-	import type { Locale } from '$lib/i18n';
+	import { localePrefix, type Locale } from '$lib/i18n';
 	import type { PlatformTab, ProductCopy } from '$lib/product-copy';
 	import {
 		breadcrumbSchema,
@@ -35,103 +35,163 @@
 	} = $props();
 
 	const pluginsDocsUrl = `${siteConfig.githubUrl}/blob/main/docs/plugins/README.md`;
-	const homeUrl = $derived(
-		locale === 'fr' ? `${siteConfig.marketingUrl}fr/` : siteConfig.marketingUrl,
-	);
+	const homeUrlByLocale: Record<Locale, string> = {
+		en: siteConfig.marketingUrl,
+		fr: `${siteConfig.marketingUrl}fr/`,
+		es: `${siteConfig.marketingUrl}es/`,
+	};
+	const breadcrumbLabelByLocale: Record<Locale, string> = {
+		en: 'Product',
+		fr: 'Produit',
+		es: 'Producto',
+	};
+	const learnMoreByLocale: Record<Locale, string> = {
+		en: 'Explore',
+		fr: 'Ouvrir',
+		es: 'Explorar',
+	};
+	const homeUrl = $derived(homeUrlByLocale[locale]);
 	const schemas = $derived([
 		softwareApplicationSchema(locale),
 		faqPageSchema(copy.faqs),
 		breadcrumbSchema([
 			{ name: 'Noura', url: homeUrl },
-			{ name: locale === 'fr' ? 'Produit' : 'Product', url: canonical },
+			{ name: breadcrumbLabelByLocale[locale], url: canonical },
 		]),
 	]);
 	const detailHref = (slug: string) =>
-		locale === 'fr' ? `/fr/product/${slug}/` : `/product/${slug}/`;
-	const learnMoreLabel = $derived(locale === 'fr' ? 'Ouvrir' : 'Explore');
+		`${localePrefix[locale]}/product/${slug}/`;
+	const learnMoreLabel = $derived(learnMoreByLocale[locale]);
 
-	const architectureTable = $derived(
-		locale === 'fr'
-			? {
-					heading: [
-						'L’architecture en un coup d’œil.',
-						'Trois couches claires.',
-					],
-					headers: [
-						'Couche',
-						'Capacités incluses',
-						'Format sur disque',
-						'Frontière d’accès',
-					],
-					rows: [
-						{
-							layer: 'Noyau Rust (toujours actif)',
-							included:
-								'Fichiers, éditeur Markdown WYSIWYG, recherche plein texte locale, trousseau système et moteur vocal sur l’appareil.',
-							format:
-								'Fichiers .md ordinaires avec entête YAML et fichiers standards; index.sqlite jetable.',
-							boundary:
-								'Accès validé au dossier choisi; bloque la traversée de chemins et les liens symboliques hors dossier.',
-						},
-						{
-							layer: '6 extensions Wasm intégrées (optionnelles)',
-							included:
-								'Tâches, Projets, Calendrier, IA (discussion et Orbs), Dictée et Transcription de réunions.',
-							format:
-								'Mêmes fichiers canoniques du dossier, écrits via les services partagés du noyau.',
-							boundary:
-								'Exécution dans le bac à sable Wasmtime avec autorisations approuvées par extension; remplaçables.',
-						},
-						{
-							layer: 'Outils d’IA externes (MCP)',
-							included:
-								'Serveur MCP intégré (noura-mcp) pour Claude Desktop, Cursor et vos propres agents.',
-							format:
-								'Lecture et écriture sur les mêmes fichiers du dossier sans contourner la validation.',
-							boundary:
-								'Autorisation locale explicite; aucun accès aux clés enregistrées dans le trousseau.',
-						},
-					],
-				}
-			: {
-					heading: ['Architecture at a glance.', 'Three clear boundaries.'],
-					headers: [
-						'Layer',
-						'Included capabilities',
-						'Format on disk',
-						'Permission boundary',
-					],
-					rows: [
-						{
-							layer: 'Rust core (always on)',
-							included:
-								'Files and folders, WYSIWYG Markdown editor, instant full-text search, OS keychain credentials, and on-device speech kernel.',
-							format:
-								'Plain .md files with YAML frontmatter and ordinary files; disposable index.sqlite cache.',
-							boundary:
-								'Validated workspace access only; rejects path traversal and symlink escapes.',
-						},
-						{
-							layer: '6 built-in Wasm plugins (optional)',
-							included:
-								'Tasks, Projects, Calendar, AI (chat and Orbs), Dictation, and Meeting Transcription.',
-							format:
-								'Same canonical workspace files, written through shared core APIs rather than private tables.',
-							boundary:
-								'Runs inside Wasmtime sandbox with user-approved per-plugin capabilities; toggleable or replaceable.',
-						},
-						{
-							layer: 'External AI tools (MCP)',
-							included:
-								'Built-in MCP server (noura-mcp) connecting Claude Desktop, Cursor, and custom AI agents.',
-							format:
-								'Reads and updates the same plain workspace files through shared Rust services.',
-							boundary:
-								'Explicit local authorization; never accesses OS keychain secrets or bypasses validation.',
-						},
-					],
+	const architectureTableByLocale: Record<
+		Locale,
+		{
+			heading: [string, string];
+			headers: [string, string, string, string];
+			rows: ReadonlyArray<{
+				layer: string;
+				included: string;
+				format: string;
+				boundary: string;
+			}>;
+		}
+	> = {
+		en: {
+			heading: ['Architecture at a glance.', 'Three clear boundaries.'],
+			headers: [
+				'Layer',
+				'Included capabilities',
+				'Format on disk',
+				'Permission boundary',
+			],
+			rows: [
+				{
+					layer: 'Rust core (always on)',
+					included:
+						'Files and folders, WYSIWYG Markdown editor, instant full-text search, OS keychain credentials, and on-device speech kernel.',
+					format:
+						'Plain .md files with YAML frontmatter and ordinary files; disposable index.sqlite cache.',
+					boundary:
+						'Validated workspace access only; rejects path traversal and symlink escapes.',
 				},
-	);
+				{
+					layer: '6 built-in Wasm plugins (optional)',
+					included:
+						'Tasks, Projects, Calendar, AI (chat and Orbs), Dictation, and Meeting Transcription.',
+					format:
+						'Same canonical workspace files, written through shared core APIs rather than private tables.',
+					boundary:
+						'Runs inside Wasmtime sandbox with user-approved per-plugin capabilities; toggleable or replaceable.',
+				},
+				{
+					layer: 'External AI tools (MCP)',
+					included:
+						'Built-in MCP server (noura-mcp) connecting Claude Desktop, Cursor, and custom AI agents.',
+					format:
+						'Reads and updates the same plain workspace files through shared Rust services.',
+					boundary:
+						'Explicit local authorization; never accesses OS keychain secrets or bypasses validation.',
+				},
+			],
+		},
+		fr: {
+			heading: ['L’architecture en un coup d’œil.', 'Trois couches claires.'],
+			headers: [
+				'Couche',
+				'Capacités incluses',
+				'Format sur disque',
+				'Frontière d’accès',
+			],
+			rows: [
+				{
+					layer: 'Noyau Rust (toujours actif)',
+					included:
+						'Fichiers, éditeur Markdown WYSIWYG, recherche plein texte locale, trousseau système et moteur vocal sur l’appareil.',
+					format:
+						'Fichiers .md ordinaires avec entête YAML et fichiers standards; index.sqlite jetable.',
+					boundary:
+						'Accès validé au dossier choisi; bloque la traversée de chemins et les liens symboliques hors dossier.',
+				},
+				{
+					layer: '6 extensions Wasm intégrées (optionnelles)',
+					included:
+						'Tâches, Projets, Calendrier, IA (discussion et Orbs), Dictée et Transcription de réunions.',
+					format:
+						'Mêmes fichiers canoniques du dossier, écrits via les services partagés du noyau.',
+					boundary:
+						'Exécution dans le bac à sable Wasmtime avec autorisations approuvées par extension; remplaçables.',
+				},
+				{
+					layer: 'Outils d’IA externes (MCP)',
+					included:
+						'Serveur MCP intégré (noura-mcp) pour Claude Desktop, Cursor et vos propres agents.',
+					format:
+						'Lecture et écriture sur les mêmes fichiers du dossier sans contourner la validation.',
+					boundary:
+						'Autorisation locale explicite; aucun accès aux clés enregistrées dans le trousseau.',
+				},
+			],
+		},
+		es: {
+			heading: ['La arquitectura de un vistazo.', 'Tres capas claras.'],
+			headers: [
+				'Capa',
+				'Capacidades incluidas',
+				'Formato en disco',
+				'Límite de permisos',
+			],
+			rows: [
+				{
+					layer: 'Núcleo Rust (siempre activo)',
+					included:
+						'Archivos y carpetas, editor Markdown WYSIWYG, búsqueda de texto completa, credenciales en el llavero del sistema y motor de voz en el dispositivo.',
+					format:
+						'Archivos .md planos con cabecera YAML y archivos comunes; caché index.sqlite desechable.',
+					boundary:
+						'Acceso validado solo a la carpeta elegida; rechaza rutas transversales y escapes por enlace simbólico.',
+				},
+				{
+					layer: '6 complementos Wasm integrados (opcionales)',
+					included:
+						'Tareas, Proyectos, Calendario, IA (chat y Orbs), Dictado y Transcripción de reuniones.',
+					format:
+						'Los mismos archivos canónicos de la carpeta, escritos mediante las API compartidas del núcleo.',
+					boundary:
+						'Se ejecutan en el entorno aislado de Wasmtime con permisos aprobados por complemento; activables o reemplazables.',
+				},
+				{
+					layer: 'Herramientas externas de IA (MCP)',
+					included:
+						'Servidor MCP integrado (noura-mcp) para Claude Desktop, Cursor y tus propios agentes.',
+					format:
+						'Lee y actualiza los mismos archivos planos del espacio mediante los servicios Rust compartidos.',
+					boundary:
+						'Autorización local explícita; nunca accede a secretos del llavero ni omite la validación.',
+				},
+			],
+		},
+	};
+	const architectureTable = $derived(architectureTableByLocale[locale]);
 
 	let activePlatform = $state<PlatformTab['id']>('plugins');
 	let copied = $state(false);

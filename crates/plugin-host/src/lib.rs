@@ -57,9 +57,9 @@ pub use instance::{
 };
 pub use manifest::{
     Capability, EventDeclaration, Grant, INTERFACE_VERSIONS, KERNEL_PLUGIN_ID, MANIFEST_FILE,
-    MAX_TOOL_WORD_CHARS, MODIFIERS, NAMED_KEYS, Platform, PluginManifest, ShortcutDeclaration,
-    ToolWord, keys_from_label, keys_label, keys_label_on, read_manifest, valid_command_id,
-    valid_keys, valid_plugin_id, valid_tool_name,
+    MAX_TOOL_WORD_CHARS, MODIFIERS, ManifestLocale, NAMED_KEYS, Platform, PluginManifest,
+    ShortcutDeclaration, TitleEntry, ToolLocale, ToolWord, keys_from_label, keys_label,
+    keys_label_on, read_manifest, valid_command_id, valid_keys, valid_plugin_id, valid_tool_name,
 };
 pub use memory::{process_memory, release_free_memory};
 pub use object_types::{KERNEL_TYPES, ObjectTypes, PLUGIN_TYPES, SERVICE_WRITTEN_TYPES, TypeError};
@@ -69,10 +69,10 @@ pub use running::{
 };
 pub use runtime::{Backend, Limits, StoreLimiter, wasmtime_config};
 pub use services::{
-    AiChats, ClockReading, DeviceClock, Entry, EntryKind, FileRead, Listed, MenuBarService,
-    Navigation, NewObject, NotificationService, ObjectChanges, ObjectRead, ObjectRecord,
-    PasteService, PluginConfig, PluginEvents, PropertyProblem, ServiceError, ShortcutService,
-    SpeechService, WorkspaceObjects, WorkspacePath, WorkspaceReads,
+    AiChats, ClockReading, DeviceClock, DeviceLocale, Entry, EntryKind, FileRead, Listed,
+    MenuBarService, Navigation, NewObject, NotificationService, ObjectChanges, ObjectRead,
+    ObjectRecord, PasteService, PluginConfig, PluginEvents, PropertyProblem, ServiceError,
+    ShortcutService, SpeechService, WorkspaceObjects, WorkspacePath, WorkspaceReads,
 };
 pub use view::{
     MAX_DEPTH, MAX_NODES, MAX_PICKER_OPTIONS, MAX_ROWS, View, ViewError, ViewKind, ViewNode,

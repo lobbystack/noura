@@ -14,6 +14,7 @@ use crate::theme::{Palette, SPACE_0, SPACE_8, SPACE_12, SPACE_16, margin};
 /// The Updates section: the running version, Check for updates and where
 /// updating stands, or Restart to update once a new version is ready.
 pub(crate) fn update_settings(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang();
     let updates = app.updates();
     let version = updates.current_version();
     let status = updates.status();
@@ -21,10 +22,28 @@ pub(crate) fn update_settings(ui: &mut Ui, app: &mut App) {
     let palette = Palette::of(ui.ctx());
 
     if let UpdateStatus::Unavailable { reason } = &status {
-        description(ui, &format!("Version {version}. {reason}"));
+        let reason = if reason == "This build doesn't update itself." {
+            lang.pick(
+                "This build doesn't update itself.",
+                "Cette version ne se met pas à jour automatiquement.",
+                "Esta compilación no se actualiza automáticamente.",
+            )
+        } else {
+            reason.as_str()
+        };
+        let label = match lang {
+            app_core::i18n::Lang::En => format!("Version {version}. {reason}"),
+            app_core::i18n::Lang::Fr => format!("Version {version}. {reason}"),
+            app_core::i18n::Lang::Es => format!("Versión {version}. {reason}"),
+        };
+        description(ui, &label);
         return;
     }
-    description(ui, &format!("Version {version}"));
+    let version_line = match lang {
+        app_core::i18n::Lang::En | app_core::i18n::Lang::Fr => format!("Version {version}"),
+        app_core::i18n::Lang::Es => format!("Versión {version}"),
+    };
+    description(ui, &version_line);
 
     if let UpdateStatus::Ready {
         version: ready,
@@ -36,14 +55,29 @@ pub(crate) fn update_settings(ui: &mut Ui, app: &mut App) {
             .inner_margin(margin(SPACE_12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new(format!("Version {ready} is ready")).strong());
+                let ready_line = match lang {
+                    app_core::i18n::Lang::En => format!("Version {ready} is ready"),
+                    app_core::i18n::Lang::Fr => format!("La version {ready} est prête"),
+                    app_core::i18n::Lang::Es => format!("La versión {ready} está lista"),
+                };
+                ui.label(RichText::new(ready_line).strong());
                 if let Some(notes) = notes {
                     description(ui, notes);
                 }
                 if let Some(problem) = problem {
                     alert(ui, problem, &palette);
                 }
-                if primary_button(ui, "Restart to update", !busy).clicked() {
+                if primary_button(
+                    ui,
+                    lang.pick(
+                        "Restart to update",
+                        "Redémarrer pour mettre à jour",
+                        "Reiniciar para actualizar",
+                    ),
+                    !busy,
+                )
+                .clicked()
+                {
                     app.restart_to_update();
                 }
             });
@@ -56,31 +90,61 @@ pub(crate) fn update_settings(ui: &mut Ui, app: &mut App) {
                 status,
                 UpdateStatus::Installing { .. } | UpdateStatus::Restarting { .. }
             );
-        if Btn::new("Check for updates")
-            .enabled(!working)
-            .show(ui)
-            .clicked()
+        if Btn::new(lang.pick(
+            "Check for updates",
+            "Rechercher des mises à jour",
+            "Buscar actualizaciones",
+        ))
+        .enabled(!working)
+        .show(ui)
+        .clicked()
         {
             app.check_for_updates();
         }
         if working {
-            Spinner::new().ui(ui).accessible_name("Updating");
+            Spinner::new().ui(ui).accessible_name(lang.pick(
+                "Updating",
+                "Mise à jour",
+                "Actualizando",
+            ));
         }
         let text = match &status {
-            UpdateStatus::Checking => Some("Checking for updates…".to_owned()),
+            UpdateStatus::Checking => Some(
+                lang.pick(
+                    "Checking for updates…",
+                    "Recherche de mises à jour…",
+                    "Buscando actualizaciones…",
+                )
+                .to_owned(),
+            ),
             // As the legacy app said: Up to date as of 9:15 AM.
             UpdateStatus::UpToDate => Some(match app.updates().checked_at() {
                 Some(at) => {
                     let names = crate::dates::DateNames::of(app.locale().as_deref());
-                    up_to_date_as_of(&names, at.to_zoned(app.time_zone()).time())
+                    up_to_date_as_of_in(&names, at.to_zoned(app.time_zone()).time(), lang)
                 }
-                None => "Noura is up to date.".to_owned(),
+                None => lang
+                    .pick(
+                        "Noura is up to date.",
+                        "Noura est à jour.",
+                        "Noura está al día.",
+                    )
+                    .to_owned(),
             }),
-            UpdateStatus::Downloading { version } => {
-                Some(format!("Downloading version {version}…"))
-            }
-            UpdateStatus::Installing { version } => Some(format!("Installing version {version}…")),
-            UpdateStatus::Restarting { .. } => Some("Restarting…".to_owned()),
+            UpdateStatus::Downloading { version } => Some(match lang {
+                app_core::i18n::Lang::En => format!("Downloading version {version}…"),
+                app_core::i18n::Lang::Fr => format!("Téléchargement de la version {version}…"),
+                app_core::i18n::Lang::Es => format!("Descargando la versión {version}…"),
+            }),
+            UpdateStatus::Installing { version } => Some(match lang {
+                app_core::i18n::Lang::En => format!("Installing version {version}…"),
+                app_core::i18n::Lang::Fr => format!("Installation de la version {version}…"),
+                app_core::i18n::Lang::Es => format!("Instalando la versión {version}…"),
+            }),
+            UpdateStatus::Restarting { .. } => Some(
+                lang.pick("Restarting…", "Redémarrage…", "Reiniciando…")
+                    .to_owned(),
+            ),
             _ => None,
         };
         let builder = UiBuilder::new().accessibility_role(Role::Status);
@@ -122,15 +186,31 @@ pub(crate) fn restart_offer(ui: &mut Ui, app: &mut App) {
             ui.bounded_scope(builder, |ui| {
                 toast_frame(ui.ctx()).show(ui, |ui| {
                     ui.set_width(TOAST_WIDTH - 2.0 * SPACE_16);
-                    ui.label(RichText::new(format!("Noura {version} is ready")).strong());
+                    let lang = app.lang();
+                    let ready_line = match lang {
+                        app_core::i18n::Lang::En => format!("Noura {version} is ready"),
+                        app_core::i18n::Lang::Fr => format!("Noura {version} est prêt"),
+                        app_core::i18n::Lang::Es => format!("Noura {version} está listo"),
+                    };
+                    ui.label(RichText::new(ready_line).strong());
                     if let Some(problem) = &problem {
                         alert(ui, problem, &palette);
                     }
                     ui.horizontal(|ui| {
-                        if primary_button(ui, "Restart", !busy).clicked() {
+                        if primary_button(
+                            ui,
+                            lang.pick("Restart", "Redémarrer", "Reiniciar"),
+                            !busy,
+                        )
+                        .clicked()
+                        {
                             app.restart_to_update();
                         }
-                        if Btn::new("Later").variant(Variant::Ghost).show(ui).clicked() {
+                        if Btn::new(lang.pick("Later", "Plus tard", "Más tarde"))
+                            .variant(Variant::Ghost)
+                            .show(ui)
+                            .clicked()
+                        {
                             app.hide_update_offer();
                         }
                     });
@@ -149,8 +229,22 @@ fn alert(ui: &mut Ui, text: &str, palette: &Palette) {
 /// Up to date as of the time `time`, in `names`' words, as a sentence: a
 /// time that ends with a period, as `9:05 a.m.` does in Canadian English,
 /// takes no second one.
+#[cfg(test)]
 fn up_to_date_as_of(names: &crate::dates::DateNames, time: jiff::civil::Time) -> String {
-    let line = format!("Up to date as of {}", names.time(time));
+    up_to_date_as_of_in(names, time, app_core::i18n::Lang::En)
+}
+
+fn up_to_date_as_of_in(
+    names: &crate::dates::DateNames,
+    time: jiff::civil::Time,
+    lang: app_core::i18n::Lang,
+) -> String {
+    let formatted = names.time(time);
+    let line = match lang {
+        app_core::i18n::Lang::En => format!("Up to date as of {formatted}"),
+        app_core::i18n::Lang::Fr => format!("À jour à {formatted}"),
+        app_core::i18n::Lang::Es => format!("Actualizado a las {formatted}"),
+    };
     if line.ends_with('.') {
         line
     } else {

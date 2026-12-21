@@ -20,7 +20,11 @@ mod triggers;
 
 use std::{collections::BTreeMap, sync::Mutex};
 
-use plugin_sdk::{Command, Error, Event, KernelEvent, Node, ObjectType, Page, Plugin, navigation};
+use plugin_sdk::{
+    Command, Error, Event, KernelEvent, Node, ObjectType, Page, Plugin,
+    locale::{self, Lang},
+    navigation,
+};
 
 use schemas::{ORB, ORB_RUN, ORB_RUN_SCHEMA, ORB_SCHEMA};
 
@@ -122,15 +126,17 @@ impl Plugin for OrbsPlugin {
     }
 
     fn commands() -> Vec<Command> {
+        let lang = locale::lang();
         vec![Command {
             id: "new-orb".into(),
-            title: "New orb".into(),
+            title: lang.pick("New orb", "Nouvel Orb", "Nuevo Orb").into(),
             palette: true,
             plugins: false,
         }]
     }
 
     fn run_command(id: String, _input: String) -> Result<String, String> {
+        let lang = locale::lang();
         match id.as_str() {
             "new-orb" => {
                 {
@@ -143,7 +149,11 @@ impl Plugin for OrbsPlugin {
                 navigation::open_page(PAGE).map_err(|error| reason(&error))?;
                 Ok(String::new())
             }
-            _ => Err(format!("Orbs has no command {id}.")),
+            _ => Err(match lang {
+                Lang::En => format!("Orbs has no command {id}."),
+                Lang::Fr => format!("Orbs n'a aucune commande {id}."),
+                Lang::Es => format!("Orbs no tiene el comando {id}."),
+            }),
         }
     }
 
@@ -162,25 +172,72 @@ impl Plugin for OrbsPlugin {
 
 /// Why a call to the host failed, in words for the page.
 fn reason(error: &Error) -> String {
+    let lang = locale::lang();
     match error {
-        Error::CapabilityNotDeclared(capability) => {
-            format!("The Orbs plugin isn't allowed the {capability} capability.")
-        }
-        Error::NotFound(_) => "Noura can't find it.".to_owned(),
-        Error::RevisionConflict(_) => {
-            "The Orb changed elsewhere. Showing the latest version.".to_owned()
-        }
-        Error::AlreadyExists(_) => "An Orb already has that name.".to_owned(),
-        Error::InvalidProperty(problem) => match problem.property.as_str() {
-            "triggers" => "Noura can't read that trigger.".to_owned(),
-            "model" => "Noura can't use that model name.".to_owned(),
-            _ => format!("The Orb's {} isn't valid.", problem.property),
+        Error::CapabilityNotDeclared(capability) => match lang {
+            Lang::En => format!("The Orbs plugin isn't allowed the {capability} capability."),
+            Lang::Fr => {
+                format!("Le module Orbs ne dispose pas de l'autorisation {capability}.")
+            }
+            Lang::Es => format!("El complemento Orbs no tiene el permiso {capability}."),
         },
-        Error::IdentityConflict(_) => "This Orb is in more than one file, as after a copy in \
-            another app, so it takes no messages until you remove the copy."
+        Error::NotFound(_) => lang
+            .pick(
+                "Noura can't find it.",
+                "Noura ne trouve pas cet élément.",
+                "Noura no lo encuentra.",
+            )
+            .to_owned(),
+        Error::RevisionConflict(_) => lang
+            .pick(
+                "The Orb changed elsewhere. Showing the latest version.",
+                "L'Orb a été modifié ailleurs. Affichage de la dernière version.",
+                "El Orb cambió en otro lugar. Mostrando la última versión.",
+            )
+            .to_owned(),
+        Error::AlreadyExists(_) => lang
+            .pick(
+                "An Orb already has that name.",
+                "Un Orb porte déjà ce nom.",
+                "Ya existe un Orb con ese nombre.",
+            )
+            .to_owned(),
+        Error::InvalidProperty(problem) => match problem.property.as_str() {
+            "triggers" => lang
+                .pick(
+                    "Noura can't read that trigger.",
+                    "Noura ne peut pas lire ce déclencheur.",
+                    "Noura no puede leer ese disparador.",
+                )
+                .to_owned(),
+            "model" => lang
+                .pick(
+                    "Noura can't use that model name.",
+                    "Noura ne peut pas utiliser ce nom de modèle.",
+                    "Noura no puede usar ese nombre de modelo.",
+                )
+                .to_owned(),
+            property => match lang {
+                Lang::En => format!("The Orb's {property} isn't valid."),
+                Lang::Fr => format!("La propriété {property} de l'Orb n'est pas valide."),
+                Lang::Es => format!("La propiedad {property} del Orb no es válida."),
+            },
+        },
+        Error::IdentityConflict(_) => lang
+            .pick(
+                "This Orb is in more than one file, as after a copy in another app, so it takes no messages until you remove the copy.",
+                "Cet Orb apparaît dans plusieurs fichiers, comme après une copie dans une autre application. Supprimez le doublon pour lui écrire.",
+                "Este Orb está en más de un archivo, como tras una copia en otra aplicación. Elimina el duplicado para enviarle mensajes.",
+            )
             .to_owned(),
         Error::Failed(message) => message.clone(),
-        _ => "Noura couldn't do that.".to_owned(),
+        _ => lang
+            .pick(
+                "Noura couldn't do that.",
+                "Noura n'a pas pu effectuer cette action.",
+                "Noura no pudo hacer eso.",
+            )
+            .to_owned(),
     }
 }
 

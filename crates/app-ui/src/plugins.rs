@@ -14,6 +14,7 @@ use crate::theme::{
     HAIRLINE, SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32,
     control_sm_radius, margin, margin_xy, pill,
 };
+use app_core::i18n::Lang;
 use app_core::{
     App, CapabilityLine, Grant, PluginAction, PluginPlatform, PluginRow, PluginSource, UpdateCheck,
 };
@@ -23,7 +24,13 @@ use egui::{
 };
 
 /// What the install dialog says about a plugin from GitHub.
-const UNREVIEWED: &str = "Nobody reviewed this plugin. Install it only if you trust its author.";
+fn unreviewed(lang: Lang) -> &'static str {
+    lang.pick(
+        "Nobody reviewed this plugin. Install it only if you trust its author.",
+        "Personne n'a vérifié cette extension. Installez-la seulement si vous faites confiance à son auteur.",
+        "Nadie ha revisado este complemento. Instálalo solo si confías en su autor.",
+    )
+}
 
 use crate::{
     FolderPicker,
@@ -44,29 +51,66 @@ pub(crate) struct InstallView {
 }
 
 /// What each plugin that ships with Noura does.
-fn shipped_description(id: &str) -> Option<&'static str> {
+fn shipped_description(id: &str, lang: Lang) -> Option<&'static str> {
     Some(match id {
-        "chat" => "Chats with your AI providers",
-        "orbs" => "Agents on schedules and events",
-        "tasks" => "Tasks and due dates",
-        "projects" => "Project boards, task lists, and files",
-        "calendar" => "Events and dated work",
-        "dictation" => "Push-to-talk speech to text",
-        "transcription" => "Record and transcribe meetings",
+        "chat" => lang.pick(
+            "Chats with your AI providers",
+            "Discute avec vos fournisseurs d'IA",
+            "Chatea con tus proveedores de IA",
+        ),
+        "orbs" => lang.pick(
+            "Agents on schedules and events",
+            "Agents selon des horaires et événements",
+            "Agentes por horario y eventos",
+        ),
+        "tasks" => lang.pick(
+            "Tasks and due dates",
+            "Tâches et échéances",
+            "Tareas y fechas de vencimiento",
+        ),
+        "projects" => lang.pick(
+            "Project boards, task lists, and files",
+            "Tableaux de projets, tâches et fichiers",
+            "Tableros de proyectos, tareas y archivos",
+        ),
+        "calendar" => lang.pick(
+            "Events and dated work",
+            "Événements et travail planifié",
+            "Eventos y trabajo con fecha",
+        ),
+        "dictation" => lang.pick(
+            "Push-to-talk speech to text",
+            "Dictée vocale en appuyant",
+            "Dictado de voz al mantener pulsado",
+        ),
+        "transcription" => lang.pick(
+            "Record and transcribe meetings",
+            "Enregistrer et transcrire les réunions",
+            "Grabar y transcribir reuniones",
+        ),
         _ => return None,
     })
 }
 
 /// The line under a plugin's name: what it does, or else its version.
-fn plugin_summary(row: &PluginRow) -> String {
+fn plugin_summary(row: &PluginRow, lang: Lang) -> String {
     let id = row.id.rsplit(':').next().unwrap_or(&row.id);
     match (
-        row.shipped.then(|| shipped_description(id)).flatten(),
+        row.shipped.then(|| shipped_description(id, lang)).flatten(),
         &row.version,
     ) {
         (Some(text), _) => text.to_owned(),
-        (None, Some(version)) => format!("Version {version}"),
-        (None, None) => "Not installed on this computer".to_owned(),
+        (None, Some(version)) => match lang {
+            Lang::En | Lang::Fr => format!("Version {version}"),
+            Lang::Es => format!("Versión {version}"),
+        },
+        (None, None) => lang
+            .pick(
+                "Not installed on this computer",
+                "Non installée sur cet ordinateur",
+                "No instalado en este equipo",
+            )
+            .to_owned(),
     }
 }
 
@@ -204,12 +248,27 @@ pub(crate) fn section(
         details_page(ui, app, row, workspace_open, pages);
         return;
     }
+    let lang = app.lang();
     if !workspace_open {
-        description(ui, "Open a workspace first.");
+        description(
+            ui,
+            lang.pick(
+                "Open a workspace first.",
+                "Ouvrez d'abord un espace de travail.",
+                "Abre primero un espacio de trabajo.",
+            ),
+        );
         ui.add_space(SPACE_16);
     }
     if rows.is_empty() {
-        description(ui, "No plugins installed");
+        description(
+            ui,
+            lang.pick(
+                "No plugins installed",
+                "Aucune extension installée",
+                "No hay complementos instalados",
+            ),
+        );
     }
     let palette = Palette::of(ui.ctx());
     let builder = UiBuilder::new().accessibility_role(Role::List);
@@ -278,20 +337,25 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
                         font,
                     )
                 };
+                let lang = app.lang();
                 let name = line(
                     row.name.clone(),
                     font(ui.ctx(), BODY_SIZE, Weight::Medium),
                     name_room,
                 );
                 let summary = line(
-                    plugin_summary(row),
+                    plugin_summary(row, lang),
                     egui::FontId::proportional(BODY_SIZE),
                     summary_room,
                 );
                 let summary_height = summary.size().y;
                 let (rect, response) =
                     ui.allocate_exact_size(egui::vec2(width, 60.0), egui::Sense::click());
-                let label = format!("{} settings", row.name);
+                let label = match lang {
+                    Lang::En => format!("{} settings", row.name),
+                    Lang::Fr => format!("Réglages de {}", row.name),
+                    Lang::Es => format!("Ajustes de {}", row.name),
+                };
                 response.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, &label));
                 let text_top = rect.top() + SPACE_8;
                 let badge_top =
@@ -413,16 +477,21 @@ fn details_page(
     workspace_open: bool,
     pages: &mut PluginPages<'_>,
 ) {
+    let lang = app.lang();
     let palette = Palette::of(ui.ctx());
     let mut back = false;
     ui.horizontal(|ui| {
-        let response = Btn::new("Plugins")
+        let response = Btn::new(lang.pick("Plugins", "Extensions", "Complementos"))
             .icon(icons::BACK)
             .variant(Variant::Ghost)
             .size(Size::Sm)
             .show(ui);
         ui.ctx().accesskit_node_builder(response.id, |node| {
-            node.set_label("Back to plugins");
+            node.set_label(lang.pick(
+                "Back to plugins",
+                "Retour aux extensions",
+                "Volver a complementos",
+            ));
         });
         back = response.clicked();
     });
@@ -455,14 +524,14 @@ fn details_page(
                     Weight::Semibold,
                 ));
                 if row.shipped {
-                    status_badge(ui, "Built-in", true);
+                    status_badge(ui, lang.pick("Built-in", "Intégrée", "Integrado"), true);
                 } else if row.release.is_some() {
                     status_badge(ui, "GitHub", false);
                 } else if row.folder.is_some() {
-                    status_badge(ui, "Local", false);
+                    status_badge(ui, lang.pick("Local", "Locale", "Local"), false);
                 }
             });
-            description(ui, &plugin_summary(row));
+            description(ui, &plugin_summary(row, lang));
             platform_badges(ui, &row.platforms);
         });
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
@@ -512,35 +581,84 @@ fn details_page(
 
 /// Installing from a folder and from a release on GitHub.
 fn install_groups(ui: &mut Ui, app: &mut App, picker: &mut dyn FolderPicker, address: &mut String) {
+    let lang = app.lang();
     let mut pick = false;
-    group(ui, "Install from a folder", |ui| {
-        description(
-            ui,
-            "Choose a folder with plugin.toml. Noura reloads new builds.",
-        );
-        pick = Btn::new("Install from folder\u{2026}").show(ui).clicked();
-    });
-    if pick && let Some(folder) = picker.pick_folder("Choose a plugin folder") {
+    group(
+        ui,
+        lang.pick(
+            "Install from a folder",
+            "Installer depuis un dossier",
+            "Instalar desde una carpeta",
+        ),
+        |ui| {
+            description(
+                ui,
+                lang.pick(
+                    "Choose a folder with plugin.toml. Noura reloads new builds.",
+                    "Choisissez un dossier contenant plugin.toml. Noura recharge les nouvelles versions.",
+                    "Elige una carpeta con plugin.toml. Noura recarga las compilaciones nuevas.",
+                ),
+            );
+            pick = Btn::new(lang.pick(
+                "Install from folder\u{2026}",
+                "Installer depuis un dossier\u{2026}",
+                "Instalar desde carpeta\u{2026}",
+            ))
+            .show(ui)
+            .clicked();
+        },
+    );
+    if pick
+        && let Some(folder) = picker.pick_folder(lang.pick(
+            "Choose a plugin folder",
+            "Choisir un dossier d'extension",
+            "Elegir una carpeta de complemento",
+        ))
+    {
         app.review_plugin(PluginSource::Folder(folder));
     }
     let mut download = false;
-    group(ui, "Install from GitHub", |ui| {
-        description(ui, "Review requested permissions before installing.");
-        let typed = !address.trim().is_empty();
-        ui.horizontal(|ui| {
-            let button = Btn::new("Install from GitHub\u{2026}").enabled(typed);
-            let field = ui
-                .add(
-                    TextEdit::singleline(address)
-                        .hint_text("https://github.com/owner/plugin/releases/tag/v1.0.0")
-                        .desired_width(button.room_before(ui)),
-                )
-                .accessible_name("Release address");
-            download =
-                typed && field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-            download |= button.show(ui).clicked();
-        });
-    });
+    group(
+        ui,
+        lang.pick(
+            "Install from GitHub",
+            "Installer depuis GitHub",
+            "Instalar desde GitHub",
+        ),
+        |ui| {
+            description(
+                ui,
+                lang.pick(
+                    "Review requested permissions before installing.",
+                    "Vérifiez les autorisations demandées avant l'installation.",
+                    "Revisa los permisos solicitados antes de instalar.",
+                ),
+            );
+            let typed = !address.trim().is_empty();
+            ui.horizontal(|ui| {
+                let button = Btn::new(lang.pick(
+                    "Install from GitHub\u{2026}",
+                    "Installer depuis GitHub\u{2026}",
+                    "Instalar desde GitHub\u{2026}",
+                ))
+                .enabled(typed);
+                let field = ui
+                    .add(
+                        TextEdit::singleline(address)
+                            .hint_text("https://github.com/owner/plugin/releases/tag/v1.0.0")
+                            .desired_width(button.room_before(ui)),
+                    )
+                    .accessible_name(lang.pick(
+                        "Release address",
+                        "Adresse de la version",
+                        "Dirección de la versión",
+                    ));
+                download =
+                    typed && field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+                download |= button.show(ui).clicked();
+            });
+        },
+    );
     if download {
         app.review_plugin(PluginSource::Release(address.to_owned()));
     }
@@ -549,6 +667,7 @@ fn install_groups(ui: &mut Ui, app: &mut App, picker: &mut dyn FolderPicker, add
 /// One plugin's details: its permissions in structured rows, then its
 /// version, source, waiting updates, and Uninstall.
 fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
+    let lang = app.lang();
     let mut action = None;
     let confirm_id = ui.make_persistent_id(("plugin-uninstall-confirm", &row.id));
     let was_confirming = ui.data(|data| data.get_temp::<bool>(confirm_id).unwrap_or(false));
@@ -565,89 +684,157 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                     ui.add_space(SPACE_12);
                 }
                 if row.failed {
-                    if Btn::new("Try again").show(ui).clicked() {
+                    if Btn::new(lang.pick("Try again", "Réessayer", "Reintentar"))
+                        .show(ui)
+                        .clicked()
+                    {
                         action = Some(PluginAction::Restart);
                     }
                     ui.add_space(SPACE_16);
                 }
                 if !row.approved.is_empty() {
-                    group(ui, "Permissions", |ui| {
-                        if let Some(grant) = grant_lines(ui, &row.approved, "Revoke") {
-                            action = Some(PluginAction::Revoke(grant));
-                        }
-                    });
+                    group(
+                        ui,
+                        lang.pick("Permissions", "Autorisations", "Permisos"),
+                        |ui| {
+                            if let Some(grant) = grant_lines(
+                                ui,
+                                &row.approved,
+                                lang.pick("Revoke", "Révoquer", "Revocar"),
+                            ) {
+                                action = Some(PluginAction::Revoke(grant));
+                            }
+                        },
+                    );
                 }
                 if !row.revoked.is_empty() {
-                    group(ui, "Revoked permissions", |ui| {
-                        if let Some(grant) = grant_lines(ui, &row.revoked, "Allow") {
-                            action = Some(PluginAction::Allow(grant));
-                        }
-                    });
+                    group(
+                        ui,
+                        lang.pick(
+                            "Revoked permissions",
+                            "Autorisations révoquées",
+                            "Permisos revocados",
+                        ),
+                        |ui| {
+                            if let Some(grant) = grant_lines(
+                                ui,
+                                &row.revoked,
+                                lang.pick("Allow", "Autoriser", "Permitir"),
+                            ) {
+                                action = Some(PluginAction::Allow(grant));
+                            }
+                        },
+                    );
                 }
                 if row.release.is_some() {
-                    if let Some(update) = release_update(ui, row) {
+                    if let Some(update) = release_update(ui, row, lang) {
                         action = Some(update);
                     }
                 } else if !row.update.is_empty() {
-                    group(ui, "Pending update", |ui| {
-                        capabilities(ui, &row.update);
-                        ui.horizontal(|ui| {
-                            if Btn::new("Allow and install")
+                    group(
+                        ui,
+                        lang.pick(
+                            "Pending update",
+                            "Mise à jour en attente",
+                            "Actualización pendiente",
+                        ),
+                        |ui| {
+                            capabilities(ui, &row.update, lang);
+                            ui.horizontal(|ui| {
+                                if Btn::new(lang.pick(
+                                    "Allow and install",
+                                    "Autoriser et installer",
+                                    "Permitir e instalar",
+                                ))
                                 .variant(Variant::Default)
                                 .size(Size::Sm)
                                 .show(ui)
                                 .clicked()
-                            {
-                                action = Some(PluginAction::ApproveUpdate);
-                            }
-                            if Btn::new(&keep_version_label(row))
-                                .size(Size::Sm)
-                                .show(ui)
-                                .clicked()
-                            {
-                                action = Some(PluginAction::DeclineUpdate);
-                            }
-                        });
-                    });
+                                {
+                                    action = Some(PluginAction::ApproveUpdate);
+                                }
+                                if Btn::new(&keep_version_label(row, lang))
+                                    .size(Size::Sm)
+                                    .show(ui)
+                                    .clicked()
+                                {
+                                    action = Some(PluginAction::DeclineUpdate);
+                                }
+                            });
+                        },
+                    );
                 }
-                group(ui, "Details", |ui| {
+                group(ui, lang.pick("Details", "Détails", "Detalles"), |ui| {
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y =
                                 crate::theme::spacing(ui.ctx()).gap_tight;
                             if let Some(version) = &row.version {
-                                description(ui, &format!("Version {version}"));
+                                let line = match lang {
+                                    Lang::En | Lang::Fr => format!("Version {version}"),
+                                    Lang::Es => format!("Versión {version}"),
+                                };
+                                description(ui, &line);
                             }
                             if row.shipped {
-                                muted(ui, "Ships with Noura");
+                                muted(
+                                    ui,
+                                    lang.pick(
+                                        "Ships with Noura",
+                                        "Fournie avec Noura",
+                                        "Incluido con Noura",
+                                    ),
+                                );
                             } else if let Some(release) = &row.release {
-                                muted(ui, "From GitHub, not reviewed");
+                                muted(
+                                    ui,
+                                    lang.pick(
+                                        "From GitHub, not reviewed",
+                                        "Depuis GitHub, non vérifiée",
+                                        "De GitHub, sin revisar",
+                                    ),
+                                );
                                 ui.add(egui::Label::new(release).selectable(true).wrap());
                             } else if let Some(folder) = &row.folder {
                                 ui.add(egui::Label::new(folder).selectable(true).wrap());
                             }
                             if !row.installed {
-                                muted(ui, "Enabled in this workspace, but not installed on this computer.");
+                                muted(
+                                    ui,
+                                    lang.pick(
+                                        "Enabled in this workspace, but not installed on this computer.",
+                                        "Activée dans cet espace, mais non installée sur cet ordinateur.",
+                                        "Activado en este espacio, pero no instalado en este equipo.",
+                                    ),
+                                );
                             }
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if row.installed
-                                && Btn::new("Uninstall")
-                                    .variant(Variant::Destructive)
-                                    .size(Size::Sm)
-                                    .show(ui)
-                                    .clicked()
+                                && Btn::new(lang.pick(
+                                    "Uninstall",
+                                    "Désinstaller",
+                                    "Desinstalar",
+                                ))
+                                .variant(Variant::Destructive)
+                                .size(Size::Sm)
+                                .show(ui)
+                                .clicked()
                             {
                                 confirm_uninstall = true;
                             }
                             let checking = row.update_check == Some(UpdateCheck::Checking);
                             if row.installed
                                 && row.release.is_some()
-                                && Btn::new("Check for updates")
-                                    .size(Size::Sm)
-                                    .enabled(!checking)
-                                    .show(ui)
-                                    .clicked()
+                                && Btn::new(lang.pick(
+                                    "Check for updates",
+                                    "Rechercher des mises à jour",
+                                    "Buscar actualizaciones",
+                                ))
+                                .size(Size::Sm)
+                                .enabled(!checking)
+                                .show(ui)
+                                .clicked()
                             {
                                 action = Some(PluginAction::CheckForUpdate);
                             }
@@ -660,21 +847,37 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
     if confirm_uninstall {
         let modal = crate::common::dialog(ui.ctx(), Id::unique(("plugin-uninstall", &row.id)))
             .show(ui.ctx(), |ui| {
+                let name = &row.name;
+                let a11y = match lang {
+                    Lang::En => format!("Uninstall {name}"),
+                    Lang::Fr => format!("Désinstaller {name}"),
+                    Lang::Es => format!("Desinstalar {name}"),
+                };
+                let title = match lang {
+                    Lang::En => format!("Uninstall {name}?"),
+                    Lang::Fr => format!("Désinstaller {name} ?"),
+                    Lang::Es => format!("¿Desinstalar {name}?"),
+                };
                 let builder = UiBuilder::new()
                     .accessibility_role(Role::Dialog)
-                    .accessibility_label(format!("Uninstall {}", row.name));
+                    .accessibility_label(a11y);
                 ui.bounded_scope(builder, |ui| {
                     ui.set_width(380.0);
-                    crate::common::dialog_title(ui, &format!("Uninstall {}?", row.name));
+                    crate::common::dialog_title(ui, &title);
                     description(
                         ui,
-                        "Removes the plugin and its permissions from this computer. Workspace settings stay.",
+                        lang.pick(
+                            "Removes the plugin and its permissions from this computer. Workspace settings stay.",
+                            "Supprime l'extension et ses autorisations de cet ordinateur. Les réglages de l'espace restent.",
+                            "Elimina el complemento y sus permisos de este equipo. Los ajustes del espacio se conservan.",
+                        ),
                     );
                     let pressed = crate::common::dialog_footer(
                         ui,
                         vec![
-                            Btn::new("Cancel"),
-                            Btn::new("Uninstall").variant(Variant::Destructive),
+                            Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                            Btn::new(lang.pick("Uninstall", "Désinstaller", "Desinstalar"))
+                                .variant(Variant::Destructive),
                         ],
                     );
                     if !was_confirming {
@@ -754,27 +957,38 @@ fn grant_lines(ui: &mut Ui, lines: &[CapabilityLine], verb: &str) -> Option<Gran
 
 /// The label that declines a plugin update, naming the version kept when
 /// the plugin reports it.
-fn keep_version_label(row: &PluginRow) -> String {
-    match &row.version {
-        Some(version) => format!("Keep version {version}"),
-        None => "Keep current".to_owned(),
+fn keep_version_label(row: &PluginRow, lang: Lang) -> String {
+    match (&row.version, lang) {
+        (Some(version), Lang::En) => format!("Keep version {version}"),
+        (Some(version), Lang::Fr) => format!("Garder la version {version}"),
+        (Some(version), Lang::Es) => format!("Conservar la versión {version}"),
+        (None, _) => lang
+            .pick("Keep current", "Garder l'actuelle", "Conservar actual")
+            .to_owned(),
     }
 }
 
 /// Where checking GitHub for a newer release of `row`'s plugin stands, and
 /// a newer release that waits, with only what it adds. Returns what you
 /// pressed.
-fn release_update(ui: &mut Ui, row: &PluginRow) -> Option<PluginAction> {
+fn release_update(ui: &mut Ui, row: &PluginRow, lang: Lang) -> Option<PluginAction> {
     match &row.update_check {
         Some(UpdateCheck::Checking) => {
             ui.horizontal(|ui| {
                 ui.add(Spinner::new());
-                description(ui, "Checking for updates\u{2026}");
+                description(
+                    ui,
+                    lang.pick(
+                        "Checking for updates\u{2026}",
+                        "Recherche de mises à jour\u{2026}",
+                        "Buscando actualizaciones\u{2026}",
+                    ),
+                );
             });
             ui.add_space(SPACE_8);
         }
         Some(UpdateCheck::Newest(_)) => {
-            description(ui, "Up to date");
+            description(ui, lang.pick("Up to date", "À jour", "Al día"));
             ui.add_space(SPACE_8);
         }
         Some(UpdateCheck::Failed(problem)) => {
@@ -785,38 +999,61 @@ fn release_update(ui: &mut Ui, row: &PluginRow) -> Option<PluginAction> {
     }
     let newer = row.newer.as_ref()?;
     let mut action = None;
-    group(ui, "Update available", |ui| {
-        ui.label(format!("Version {newer} is available."));
-        let install = if row.update.is_empty() {
-            format!("Install version {newer}")
-        } else {
-            capabilities(ui, &row.update);
-            "Allow and install".to_owned()
-        };
-        ui.horizontal(|ui| {
-            if Btn::new(&install)
-                .variant(Variant::Default)
-                .size(Size::Sm)
-                .show(ui)
-                .clicked()
-            {
-                action = Some(PluginAction::ApproveUpdate);
-            }
-            if Btn::new(&keep_version_label(row))
-                .size(Size::Sm)
-                .show(ui)
-                .clicked()
-            {
-                action = Some(PluginAction::DeclineUpdate);
-            }
-        });
-    });
+    group(
+        ui,
+        lang.pick(
+            "Update available",
+            "Mise à jour disponible",
+            "Actualización disponible",
+        ),
+        |ui| {
+            let line = match lang {
+                Lang::En => format!("Version {newer} is available."),
+                Lang::Fr => format!("La version {newer} est disponible."),
+                Lang::Es => format!("La versión {newer} está disponible."),
+            };
+            ui.label(line);
+            let install = if row.update.is_empty() {
+                match lang {
+                    Lang::En => format!("Install version {newer}"),
+                    Lang::Fr => format!("Installer la version {newer}"),
+                    Lang::Es => format!("Instalar la versión {newer}"),
+                }
+            } else {
+                capabilities(ui, &row.update, lang);
+                lang.pick(
+                    "Allow and install",
+                    "Autoriser et installer",
+                    "Permitir e instalar",
+                )
+                .to_owned()
+            };
+            ui.horizontal(|ui| {
+                if Btn::new(&install)
+                    .variant(Variant::Default)
+                    .size(Size::Sm)
+                    .show(ui)
+                    .clicked()
+                {
+                    action = Some(PluginAction::ApproveUpdate);
+                }
+                if Btn::new(&keep_version_label(row, lang))
+                    .size(Size::Sm)
+                    .show(ui)
+                    .clicked()
+                {
+                    action = Some(PluginAction::DeclineUpdate);
+                }
+            });
+        },
+    );
     action
 }
 
 /// The install dialog, while it is open. Escape or Cancel closes it
 /// without installing anything.
 pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView) {
+    let lang = app.lang();
     let Some(install) = app.plugin_install().cloned() else {
         view.open = false;
         view.downloading = false;
@@ -834,17 +1071,41 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
         crate::common::dialog(ui.ctx(), Id::unique("plugin-install")).show(ui.ctx(), |ui| {
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Dialog)
-                .accessibility_label("Install plugin");
+                .accessibility_label(lang.pick(
+                    "Install plugin",
+                    "Installer l'extension",
+                    "Instalar complemento",
+                ));
             ui.bounded_scope(builder, |ui| {
                 ui.set_width(420.0);
                 let title = match &install.problem {
-                    Some(_) => "Couldn\u{2019}t install plugin".to_owned(),
-                    None if install.downloading => "Downloading plugin\u{2026}".to_owned(),
-                    None => format!("Install {}?", install.name),
+                    Some(_) => lang
+                        .pick(
+                            "Couldn\u{2019}t install plugin",
+                            "Impossible d'installer l'extension",
+                            "No se pudo instalar el complemento",
+                        )
+                        .to_owned(),
+                    None if install.downloading => lang
+                        .pick(
+                            "Downloading plugin\u{2026}",
+                            "Téléchargement de l'extension\u{2026}",
+                            "Descargando complemento\u{2026}",
+                        )
+                        .to_owned(),
+                    None => match lang {
+                        Lang::En => format!("Install {}?", install.name),
+                        Lang::Fr => format!("Installer {} ?", install.name),
+                        Lang::Es => format!("¿Instalar {}?", install.name),
+                    },
                 };
                 crate::common::dialog_title(ui, &title);
                 if install.problem.is_none() && !install.downloading {
-                    description(ui, &format!("Version {}", install.version));
+                    let version_line = match lang {
+                        Lang::En | Lang::Fr => format!("Version {}", install.version),
+                        Lang::Es => format!("Versión {}", install.version),
+                    };
+                    description(ui, &version_line);
                 }
                 ui.add(egui::Label::new(&install.source).selectable(true).wrap());
                 ui.add_space(SPACE_8);
@@ -854,20 +1115,23 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
                         ui.add(Spinner::new());
                     }
                     None if install.from_github => {
-                        warning(ui, UNREVIEWED);
+                        warning(ui, unreviewed(lang));
                         ui.add_space(SPACE_8);
-                        capability_list(ui, &install.capabilities);
+                        capability_list(ui, &install.capabilities, lang);
                     }
-                    None => capability_list(ui, &install.capabilities),
+                    None => capability_list(ui, &install.capabilities, lang),
                 }
                 let label = if install.problem.is_some() {
-                    "Close"
+                    lang.pick("Close", "Fermer", "Cerrar")
                 } else {
-                    "Cancel"
+                    lang.pick("Cancel", "Annuler", "Cancelar")
                 };
                 let mut buttons = vec![Btn::new(label)];
                 if install.problem.is_none() && !install.downloading {
-                    buttons.push(Btn::new("Install").variant(Variant::Default));
+                    buttons.push(
+                        Btn::new(lang.pick("Install", "Installer", "Instalar"))
+                            .variant(Variant::Default),
+                    );
                 }
                 let pressed = crate::common::dialog_footer(ui, buttons);
                 if opened || downloaded {
@@ -885,15 +1149,26 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
 }
 
 /// What a plugin asks for, and that it gets nothing more.
-fn capability_list(ui: &mut Ui, lines: &[CapabilityLine]) {
+fn capability_list(ui: &mut Ui, lines: &[CapabilityLine], lang: Lang) {
     if lines.is_empty() {
-        ui.label("Requests no capabilities.");
+        ui.label(lang.pick(
+            "Requests no capabilities.",
+            "Ne demande aucune autorisation.",
+            "No solicita permisos.",
+        ));
         return;
     }
-    ui.label("It asks to:");
-    capabilities(ui, lines);
+    ui.label(lang.pick("It asks to:", "Elle demande à :", "Solicita:"));
+    capabilities(ui, lines, lang);
     ui.add_space(SPACE_4);
-    description(ui, "Only these capabilities are granted.");
+    description(
+        ui,
+        lang.pick(
+            "Only these capabilities are granted.",
+            "Seules ces autorisations sont accordées.",
+            "Solo se conceden estos permisos.",
+        ),
+    );
 }
 
 /// A caution in a frame of its own.
@@ -904,9 +1179,9 @@ fn warning(ui: &mut Ui, text: &str) {
 }
 
 /// Each capability's description, with its manifest name quietly underneath.
-fn capabilities(ui: &mut Ui, lines: &[CapabilityLine]) {
+fn capabilities(ui: &mut Ui, lines: &[CapabilityLine], lang: Lang) {
     let palette = Palette::of(ui.ctx());
-    for (index, (description, name)) in review_lines(lines).into_iter().enumerate() {
+    for (index, (description, name)) in review_lines(lines, lang).into_iter().enumerate() {
         if index > 0 {
             ui.add_space(SPACE_6); // half-step: between two lines of one review
         }
@@ -932,7 +1207,7 @@ fn capabilities(ui: &mut Ui, lines: &[CapabilityLine]) {
 /// What a review shows for `lines`: each line's description and name, with
 /// the tools that would run without asking named together on one line,
 /// where the first of them stands.
-fn review_lines(lines: &[CapabilityLine]) -> Vec<(String, &str)> {
+fn review_lines(lines: &[CapabilityLine], lang: Lang) -> Vec<(String, &str)> {
     let quiet: Vec<&str> = lines
         .iter()
         .filter_map(|line| match &line.grant {
@@ -948,7 +1223,12 @@ fn review_lines(lines: &[CapabilityLine]) -> Vec<(String, &str)> {
             Grant::ReadOnly(_) => {
                 named = true;
                 let tools = quiet.join(", ");
-                shown.push((format!("Run without asking: {tools}."), line.name.as_str()));
+                let text = match lang {
+                    Lang::En => format!("Run without asking: {tools}."),
+                    Lang::Fr => format!("Exécuter sans demander : {tools}."),
+                    Lang::Es => format!("Ejecutar sin preguntar: {tools}."),
+                };
+                shown.push((text, line.name.as_str()));
             }
             _ => shown.push((line.description.clone(), line.name.as_str())),
         }

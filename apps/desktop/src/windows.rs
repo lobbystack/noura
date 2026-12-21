@@ -220,9 +220,9 @@ pub struct Windows {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     native_menu: Option<crate::menu::native::NativeMenu>,
     /// The window whose menus the menu bar shows, and its app's
-    /// [`app_core::App::menu_key`] when they were built.
+    /// [`app_core::App::menu_key`] and active language when they were built.
     #[cfg(any(target_os = "macos", target_os = "windows"))]
-    menu_key: Option<(ViewportId, u64)>,
+    menu_key: Option<(ViewportId, u64, app_core::i18n::Lang)>,
     /// Asks from another thread to end the app as Quit does.
     quit_request: QuitRequest,
     /// The smoke run, until it has reported.
@@ -750,8 +750,8 @@ impl Windows {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     fn changed_menu_bar(&mut self) -> Option<Vec<app_core::Menu>> {
         let id = self.recent_window()?;
-        let menus = |ui: &NouraUi, shown: Option<(ViewportId, u64)>| {
-            let key = (id, ui.menu_key());
+        let menus = |ui: &NouraUi, shown: Option<(ViewportId, u64, app_core::i18n::Lang)>| {
+            let key = (id, ui.menu_key(), ui.lang());
             (shown != Some(key)).then(|| (key, ui.menu_bar()))
         };
         let (key, menus) = if id == ViewportId::ROOT {
@@ -824,13 +824,13 @@ impl Windows {
             }
             if due {
                 app.send_orb_notices(focused);
-                followed = Some((app.waiting_badge(), app.orbs_tray_menu()));
+                followed = Some((app.waiting_badge(), app.orbs_tray_menu(), app.lang()));
             }
         });
-        if let Some((count, menu)) = followed {
+        if let Some((count, menu, lang)) = followed {
             self.badge.follow(count);
             if let Some(speech) = &mut self.speech {
-                speech.set_orbs(menu);
+                speech.set_orbs(menu, lang);
             }
         }
         if due {

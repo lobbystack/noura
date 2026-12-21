@@ -4,6 +4,7 @@
 use plugin_sdk::{
     Event, Node, View,
     ai::{self, Chat, Retention},
+    locale,
 };
 
 use crate::{State, reason};
@@ -18,7 +19,10 @@ const KEEP: &str = "keep:";
 const EPHEMERAL: &str = "ephemeral:";
 
 pub(crate) fn sidebar(state: &State) -> Vec<Node> {
-    let mut view = View::panel("chat-list", Some("Chats"));
+    let lang = locale::lang();
+    let chats_label = lang.pick("Chats", "Chats", "Chats");
+    let new_chat_label = lang.pick("New chat", "Nouveau chat", "Nuevo chat");
+    let mut view = View::panel("chat-list", Some(chats_label));
     let chats: Vec<Chat> = ai::chats()
         .unwrap_or_default()
         .into_iter()
@@ -34,10 +38,10 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
             .or_else(|| chats.first().map(|chat| chat.id.as_str()))
     };
 
-    let list = view.list(View::ROOT, CHATS, "Chats");
+    let list = view.list(View::ROOT, CHATS, chats_label);
     view.open_on_click(list);
     if state.new_chat {
-        view.item(list, NEW_CHAT_DRAFT, "New chat", None);
+        view.item(list, NEW_CHAT_DRAFT, new_chat_label, None);
     }
     for chat in &chats {
         let item = view.item(list, &chat.id, &chat.title, None);
@@ -46,7 +50,12 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
             .as_ref()
             .is_some_and(|(renaming, _)| renaming == &chat.id)
         {
-            view.name_field(item, CHAT_NAME, "Chat name", &chat.title);
+            view.name_field(
+                item,
+                CHAT_NAME,
+                lang.pick("Chat name", "Nom du chat", "Nombre del chat"),
+                &chat.title,
+            );
         } else {
             draw_chat_menu(&mut view, item, chat);
         }
@@ -54,7 +63,7 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
     if let Some(shown) = shown_chat {
         view.select(list, shown);
     }
-    view.button(View::ROOT, NEW_CHAT, "New chat");
+    view.button(View::ROOT, NEW_CHAT, new_chat_label);
 
     if let Some(notice) = &state.sidebar_notice {
         view.text(View::ROOT, "chat-notice", notice);
@@ -63,20 +72,38 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
 }
 
 fn draw_chat_menu(view: &mut View, item: u32, chat: &Chat) {
-    let menu = view.menu(item, &format!("menu:{}", chat.id), "Chat options");
+    let lang = locale::lang();
+    let menu = view.menu(
+        item,
+        &format!("menu:{}", chat.id),
+        lang.pick("Chat options", "Options du chat", "Opciones del chat"),
+    );
     let item = |action: &str| format!("{action}{}:{}", chat.id, chat.revision);
-    view.menu_item(menu, &item(RENAME), "Rename", true);
+    view.menu_item(
+        menu,
+        &item(RENAME),
+        lang.pick("Rename", "Renommer", "Renombrar"),
+        true,
+    );
     view.separator(menu, &format!("separator:{}", chat.id));
     view.menu_item(
         menu,
         &item(KEEP),
-        "Keep until I delete it",
+        lang.pick(
+            "Keep until I delete it",
+            "Conserver jusqu'à suppression",
+            "Conservar hasta que lo elimine",
+        ),
         chat.retention != Retention::Permanent,
     );
     view.menu_item(
         menu,
         &item(EPHEMERAL),
-        "Remove after 30 days",
+        lang.pick(
+            "Remove after 30 days",
+            "Supprimer après 30 jours",
+            "Eliminar después de 30 días",
+        ),
         chat.retention != Retention::Ephemeral,
     );
 }

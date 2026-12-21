@@ -465,12 +465,17 @@ pub enum ApprovalScope {
 impl ApprovalScope {
     /// The scope's label.
     pub fn label(self) -> &'static str {
+        self.label_in(crate::i18n::Lang::En)
+    }
+
+    /// The scope's label, localized for `lang`.
+    pub fn label_in(self, lang: crate::i18n::Lang) -> &'static str {
         match self {
-            Self::Once => "Once",
-            Self::Run => "This run",
-            Self::Hour => "1 hour",
-            Self::Today => "Today",
-            Self::Always => "Always",
+            Self::Once => lang.pick("Once", "Une fois", "Una vez"),
+            Self::Run => lang.pick("This run", "Cette exécution", "Esta ejecución"),
+            Self::Hour => lang.pick("1 hour", "1 heure", "1 hora"),
+            Self::Today => lang.pick("Today", "Aujourd'hui", "Hoy"),
+            Self::Always => lang.pick("Always", "Toujours", "Siempre"),
         }
     }
 }

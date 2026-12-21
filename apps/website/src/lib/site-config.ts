@@ -1,3 +1,5 @@
+import type { DownloadFormat } from '$lib/analytics';
+
 export type Platform = 'macOS' | 'Windows' | 'Linux';
 
 export interface SiteConfig {
@@ -22,14 +24,17 @@ export interface SiteConfig {
 		contactEmail: string;
 		privacyOfficer: string;
 		privacyOfficerFr: string;
+		privacyOfficerEs: string;
 		governingLaw: string;
 		governingLawFr: string;
+		governingLawEs: string;
 		websiteHost: string;
-		/** Cookieless pageview analytics provider and where it stores events. */
+		/** Cookieless analytics provider and where it stores events. */
 		analyticsProvider: string;
 		analyticsProviderPrivacyUrl: string;
 		analyticsRegion: string;
 		analyticsRegionFr: string;
+		analyticsRegionEs: string;
 		/**
 		 * Merchant of record for sync plans: it sells the subscription, takes the
 		 * payment, charges tax and issues invoices. Named only in the policies.
@@ -43,9 +48,10 @@ export interface SiteConfig {
 		syncHost: string;
 		/** The company that contracts with us for those servers. */
 		syncHostEntity: string;
-		/** Where the sync server and its data sit, in English and French. */
+		/** Where the sync server and its data sit, in English, French, and Spanish. */
 		syncRegion: string;
 		syncRegionFr: string;
+		syncRegionEs: string;
 		syncHostDpaUrl: string;
 		syncHostPrivacyUrl: string;
 		/** ISO date (YYYY-MM-DD) the current policies took effect. Update it when they change. */
@@ -57,9 +63,10 @@ export interface SiteConfig {
 	 */
 	downloads: ReadonlyArray<{
 		platform: Platform;
+		format: DownloadFormat;
 		detail: string;
 		url: string;
-		alternate?: { label: string; url: string };
+		alternate?: { label: string; format: DownloadFormat; url: string };
 		/** One short line about a first-launch warning the platform shows. */
 		installNote?: string;
 	}>;
@@ -81,13 +88,16 @@ export const siteConfig: SiteConfig = {
 		contactEmail: 'hello@noura.app',
 		privacyOfficer: 'Raphaël Morency, President',
 		privacyOfficerFr: 'Raphaël Morency, président',
+		privacyOfficerEs: 'Raphaël Morency, presidente',
 		governingLaw: 'the Province of Québec, Canada',
 		governingLawFr: 'la province de Québec (Canada)',
+		governingLawEs: 'la provincia de Québec (Canadá)',
 		websiteHost: 'Cloudflare',
 		analyticsProvider: 'PostHog',
 		analyticsProviderPrivacyUrl: 'https://posthog.com/privacy',
 		analyticsRegion: 'United States',
 		analyticsRegionFr: 'États-Unis',
+		analyticsRegionEs: 'Estados Unidos',
 		paymentProcessor: 'Polar',
 		paymentProcessorTermsUrl: 'https://polar.sh/legal/checkout-buyer-terms',
 		paymentProcessorPrivacyUrl: 'https://polar.sh/legal/privacy-policy',
@@ -96,18 +106,21 @@ export const siteConfig: SiteConfig = {
 		syncHostEntity: 'OVH US LLC',
 		syncRegion: 'Vint Hill, Virginia',
 		syncRegionFr: 'Vint Hill, en Virginie',
+		syncRegionEs: 'Vint Hill, Virginia',
 		syncHostDpaUrl: 'https://us.ovhcloud.com/legal/data-processing-agreement/',
 		syncHostPrivacyUrl: 'https://us.ovhcloud.com/legal/privacy-policy/',
-		effectiveDate: '2026-12-15',
+		effectiveDate: '2026-12-21',
 	},
 	downloads: [
 		{
 			platform: 'macOS',
+			format: 'dmg',
 			detail: 'Apple silicon and Intel',
 			url: `${latest}/Noura-macOS.dmg`,
 		},
 		{
 			platform: 'Windows',
+			format: 'msi',
 			detail: 'Windows 10 and 11',
 			url: `${latest}/Noura-Windows.msi`,
 			installNote:
@@ -115,9 +128,14 @@ export const siteConfig: SiteConfig = {
 		},
 		{
 			platform: 'Linux',
+			format: 'appimage',
 			detail: 'AppImage for x86_64',
 			url: `${latest}/Noura-Linux.AppImage`,
-			alternate: { label: '.deb', url: `${latest}/Noura-Linux.deb` },
+			alternate: {
+				label: '.deb',
+				format: 'deb',
+				url: `${latest}/Noura-Linux.deb`,
+			},
 		},
 	],
 };

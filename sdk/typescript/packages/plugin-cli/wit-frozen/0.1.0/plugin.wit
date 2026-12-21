@@ -215,6 +215,14 @@ interface clock {
   now: func() -> reading;
 }
 
+// The display language and region active in Noura, as a BCP 47 tag such as
+// `en-US`, `fr-CA` or `es-MX`. Needs no capability.
+interface locale {
+  // The effective locale tag chosen in Settings, or this device's locale
+  // falling back to `en-US`.
+  current: func() -> string;
+}
+
 // Shows things in the window you acted in, and moves objects to the trash
 // there. Needs the `views` capability. Noura acts once the call returns,
 // and only for a call that answers something you did: an event in one of
@@ -2779,6 +2787,7 @@ world plugin {
   import network;
   import command-calls;
   import clock;
+  import locale;
   import navigation;
   import ai;
   import speech;

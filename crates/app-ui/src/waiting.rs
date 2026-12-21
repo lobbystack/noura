@@ -15,9 +15,6 @@ use crate::{
     },
 };
 
-/// The heading of the list, and its name for screen readers.
-pub(crate) const TITLE: &str = "Waiting for you";
-
 /// What the windows that drew Waiting for you this frame note, so a plain
 /// chat's call waits in the list rather than on a sheet of its own.
 #[derive(Clone, Copy, Default)]
@@ -40,18 +37,20 @@ pub(crate) fn drawn(ctx: &egui::Context) -> bool {
 /// Waiting for you: its heading with the count, then a card per item,
 /// newest first. Draws nothing while nothing waits.
 pub(crate) fn list(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang();
     let items = app.waiting();
     if items.is_empty() {
         return;
     }
     note_drawn(ui);
+    let title = lang.pick("Waiting for you", "En attente", "Esperando tu respuesta");
     let count = u32::try_from(items.len()).ok();
-    crate::plugin_view::section_header_with_icon(ui, TITLE, count, None, Some(crate::icons::AI));
+    crate::plugin_view::section_header_with_icon(ui, title, count, None, Some(crate::icons::AI));
     let details: Vec<String> = items.iter().map(|item| app.waiting_detail(item)).collect();
     let mut pressed = None;
     let builder = UiBuilder::new()
         .accessibility_role(Role::List)
-        .accessibility_label(TITLE);
+        .accessibility_label(title);
     // Every card takes the list's width, measured once, as a card's border
     // would widen the room the next one measures.
     let width = ui.available_width();
@@ -59,7 +58,7 @@ pub(crate) fn list(ui: &mut Ui, app: &mut App) {
         ui.spacing_mut().item_spacing.y = SPACE_8;
         for (item, detail) in items.iter().zip(&details) {
             ui.push_id(&item.id, |ui| {
-                if let Some(action) = card(ui, item, detail, width) {
+                if let Some(action) = card(ui, item, detail, width, lang) {
                     pressed = Some((item.clone(), action));
                 }
             });
@@ -74,9 +73,15 @@ pub(crate) fn list(ui: &mut Ui, app: &mut App) {
 
 /// One item's card, `width` wide border included. Returns the action you
 /// pressed.
-fn card(ui: &mut Ui, item: &WaitingItem, detail: &str, width: f32) -> Option<WaitingAction> {
+fn card(
+    ui: &mut Ui,
+    item: &WaitingItem,
+    detail: &str,
+    width: f32,
+    lang: app_core::i18n::Lang,
+) -> Option<WaitingAction> {
     let palette = Palette::of(ui.ctx());
-    let line = item.line();
+    let line = item.line_in(lang);
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label(format!("{line}, {}", item.orb.name));
@@ -106,7 +111,7 @@ fn card(ui: &mut Ui, item: &WaitingItem, detail: &str, width: f32) -> Option<Wai
                 let end_room = if inline {
                     actions
                         .iter()
-                        .map(|action| button(action).measure(ui) + SPACE_8)
+                        .map(|action| button(action, lang).measure(ui) + SPACE_8)
                         .sum::<f32>()
                 } else {
                     0.0
@@ -148,7 +153,12 @@ fn card(ui: &mut Ui, item: &WaitingItem, detail: &str, width: f32) -> Option<Wai
                         if let WaitingKind::PluginProposal { proposal } = &item.kind {
                             ui.add_space(SPACE_4);
                             let caps = if proposal.capabilities.is_empty() {
-                                "No extra capabilities requested.".to_owned()
+                                lang.pick(
+                                    "No extra capabilities requested.",
+                                    "Aucune autorisation supplémentaire demandée.",
+                                    "No se solicitaron permisos adicionales.",
+                                )
+                                .to_owned()
                             } else {
                                 proposal
                                     .capabilities
@@ -174,7 +184,7 @@ fn card(ui: &mut Ui, item: &WaitingItem, detail: &str, width: f32) -> Option<Wai
                         }
                         if !inline {
                             ui.add_space(SPACE_4);
-                            pressed = buttons(ui, &actions, text_width);
+                            pressed = buttons(ui, &actions, text_width, lang);
                         }
                     });
                     if inline {
@@ -188,7 +198,7 @@ fn card(ui: &mut Ui, item: &WaitingItem, detail: &str, width: f32) -> Option<Wai
                             |ui| {
                                 ui.spacing_mut().item_spacing.x = SPACE_8;
                                 for action in actions.iter().rev() {
-                                    if button(action).show(ui).clicked() {
+                                    if button(action, lang).show(ui).clicked() {
                                         pressed = Some(action.clone());
                                     }
                                 }
@@ -218,7 +228,7 @@ fn avatar(ui: &mut Ui, item: &WaitingItem) {
 
 /// An action's button: Allow stands out, Deny and a question's choices
 /// are outlined, and the others are quiet.
-fn button(action: &WaitingAction) -> Btn<'_> {
+fn button(action: &WaitingAction, lang: app_core::i18n::Lang) -> Btn<'_> {
     let variant = match action {
         WaitingAction::Allow | WaitingAction::ApproveProposal | WaitingAction::ApprovePlugin => {
             Variant::Default
@@ -234,13 +244,20 @@ fn button(action: &WaitingAction) -> Btn<'_> {
         }
         WaitingAction::SignIn | WaitingAction::Pay => Variant::Default,
     };
-    Btn::new(action.label()).variant(variant).size(Size::Sm)
+    Btn::new(action.label_in(lang))
+        .variant(variant)
+        .size(Size::Sm)
 }
 
 /// The row of buttons under an item's lines, `width` wide: its actions
 /// in order, with Details or Reply at the row's end. Returns the one you
 /// pressed.
-fn buttons(ui: &mut Ui, actions: &[WaitingAction], width: f32) -> Option<WaitingAction> {
+fn buttons(
+    ui: &mut Ui,
+    actions: &[WaitingAction],
+    width: f32,
+    lang: app_core::i18n::Lang,
+) -> Option<WaitingAction> {
     let mut pressed = None;
     let (lead, last) = match actions.split_last() {
         Some((last, lead)) if matches!(last, WaitingAction::Details | WaitingAction::Reply) => {
@@ -253,14 +270,14 @@ fn buttons(ui: &mut Ui, actions: &[WaitingAction], width: f32) -> Option<Waiting
         ui.spacing_mut().item_spacing.x = SPACE_8;
         let mut used = 0.0;
         for action in lead {
-            let shown = button(action);
+            let shown = button(action, lang);
             used += shown.measure(ui) + SPACE_8;
             if shown.show(ui).clicked() {
                 pressed = Some(action.clone());
             }
         }
         if let Some(last) = last {
-            let last_button = button(last);
+            let last_button = button(last, lang);
             // The space before the last button is followed by a gap too.
             let room = (width - used - last_button.measure(ui) - SPACE_8).max(0.0);
             ui.add_space(room);

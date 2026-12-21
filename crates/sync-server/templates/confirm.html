@@ -8,5 +8,5 @@
 {% for choice in choices %}<button type="submit" name="when" value="{{ choice.0 }}"{% if !loop.first %} class="secondary"{% endif %}>{{ choice.1 }}</button>
 {% endfor %}</form>
 <p class="aside"><a href="/account">{{ back }}</a></p>
-<p class="aside"><a href="/account/language?to={{ switch_to }}&amp;back={{ action }}" lang="{{ switch_to }}">{{ switch_label }}</a></p>
+<nav class="aside lang-switch" aria-label="{{ lang_nav_label }}"><a href="/account/language?to=en&amp;back={{ action }}" lang="en"{% if lang == "en" %} aria-current="true"{% endif %}>EN</a> <span aria-hidden="true">/</span> <a href="/account/language?to=fr&amp;back={{ action }}" lang="fr"{% if lang == "fr" %} aria-current="true"{% endif %}>FR</a> <span aria-hidden="true">/</span> <a href="/account/language?to=es&amp;back={{ action }}" lang="es"{% if lang == "es" %} aria-current="true"{% endif %}>ES</a></nav>
 {% endblock %}

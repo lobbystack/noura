@@ -206,7 +206,8 @@ fn page(
     gallery: &mut GalleryTextures,
     inbox: &Inbox,
 ) -> Option<Action> {
-    let mut action = page_header(ui).then_some(Action::NewNote);
+    let lang = app.lang();
+    let mut action = page_header(ui, lang).then_some(Action::NewNote);
     let mut has_previous = false;
     let attention_width = ui.available_width().min(MAX_ATTENTION_WIDTH);
 
@@ -225,7 +226,7 @@ fn page(
             .scope(|ui| {
                 ui.set_width(attention_width);
                 ui.set_max_width(attention_width);
-                needs_attention(ui, inbox)
+                needs_attention(ui, inbox, lang)
             })
             .inner;
         action = action.or(link);
@@ -235,8 +236,16 @@ fn page(
         crate::common::empty_state_with(
             ui,
             Some(icons::FILES),
-            "No notes yet.",
-            Some("Create a note to get started."),
+            lang.pick(
+                "No notes yet.",
+                "Aucune note pour l'instant.",
+                "Aún no hay notas.",
+            ),
+            Some(lang.pick(
+                "Create a note to get started.",
+                "Créez une note pour commencer.",
+                "Crea una nota para empezar.",
+            )),
             None::<fn(&mut Ui)>,
         );
         return action;
@@ -263,17 +272,18 @@ fn page(
 /// Uniform top page header matching Tasks and Calendar: left-aligned 22 px
 /// semibold "Files" heading vertically centered in a 36 px row, right-aligned
 /// "+ New note" primary button, and a full-width hairline divider 12 px below.
-fn page_header(ui: &mut Ui) -> bool {
+fn page_header(ui: &mut Ui, lang: app_core::i18n::Lang) -> bool {
+    let files_label = lang.pick("Files", "Fichiers", "Archivos");
     let palette = Palette::of(ui.ctx());
     let mut create = false;
     let builder = UiBuilder::new()
         .accessibility_role(Role::Heading)
-        .accessibility_label("Files");
+        .accessibility_label(files_label);
     ui.bounded_scope(builder, |ui| {
         let title_font = font(ui.ctx(), LARGE_TITLE_SIZE, Weight::Semibold);
         let block_height = ui.fonts_mut(|fonts| fonts.row_height(&title_font));
         let row_height = HEADER_HEIGHT.max(block_height);
-        let title = themed_text(ui.ctx(), "Files", LARGE_TITLE_SIZE, Weight::Semibold)
+        let title = themed_text(ui.ctx(), files_label, LARGE_TITLE_SIZE, Weight::Semibold)
             .color(palette.foreground);
         ui.horizontal(|ui| {
             ui.set_min_height(row_height);
@@ -284,7 +294,7 @@ fn page_header(ui: &mut Ui) -> bool {
                     .max_rect(row)
                     .layout(Layout::right_to_left(Align::Center)),
             );
-            create = Btn::new("New note")
+            create = Btn::new(lang.pick("New note", "Nouvelle note", "Nueva nota"))
                 .variant(Variant::Default)
                 .size(Size::Sm)
                 .icon(icons::PLUS)
@@ -349,14 +359,15 @@ fn opened_as(ui: &Ui, response: &Response) -> Option<OpenAs> {
     }
 }
 
-fn needs_attention(ui: &mut Ui, inbox: &Inbox) -> Option<Action> {
+fn needs_attention(ui: &mut Ui, inbox: &Inbox, lang: app_core::i18n::Lang) -> Option<Action> {
+    let heading = lang.pick("Needs attention", "À vérifier", "Requiere atención");
     let palette = Palette::of(ui.ctx());
     let mut action = None;
-    section_heading(ui, "Needs attention", Some(icons::WARNING));
+    section_heading(ui, heading, Some(icons::WARNING));
     ui.add_space(SPACE_4);
     let list = UiBuilder::new()
         .accessibility_role(Role::List)
-        .accessibility_label("Needs attention");
+        .accessibility_label(heading);
     ui.bounded_scope(list, |ui| {
         rows(ui, |ui| {
             for (index, item) in inbox.needs_attention.iter().enumerate() {

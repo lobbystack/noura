@@ -2,7 +2,7 @@
 //! the object the host returns.
 
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
-use plugin_sdk::objects::Object;
+use plugin_sdk::{locale::Lang, objects::Object};
 
 use crate::links::Resolver;
 use serde_json::{Map, Value};
@@ -154,10 +154,41 @@ impl Task {
 
 /// The name people see for a status or a priority value.
 pub(crate) fn label(choices: &[(&str, &'static str)], value: &str) -> String {
-    choices
-        .iter()
-        .find(|(id, _)| *id == value)
-        .map_or_else(|| value.to_owned(), |(_, label)| (*label).to_owned())
+    label_in(choices, value, plugin_sdk::locale::lang())
+}
+
+pub(crate) fn label_in(_choices: &[(&str, &'static str)], value: &str, lang: Lang) -> String {
+    match value {
+        "todo" => lang.pick("To do", "À faire", "Por hacer").to_owned(),
+        "in-progress" => lang.pick("In progress", "En cours", "En curso").to_owned(),
+        "done" => lang.pick("Done", "Terminé", "Hecho").to_owned(),
+        "cancelled" => lang.pick("Cancelled", "Annulé", "Cancelado").to_owned(),
+        "low" => lang.pick("Low", "Faible", "Baja").to_owned(),
+        "medium" => lang.pick("Medium", "Moyenne", "Media").to_owned(),
+        "high" => lang.pick("High", "Élevée", "Alta").to_owned(),
+        "urgent" => lang.pick("Urgent", "Urgente", "Urgente").to_owned(),
+        _ => value.to_owned(),
+    }
+}
+
+pub(crate) fn status_label(id: &str, lang: Lang) -> &'static str {
+    match id {
+        "todo" => lang.pick("To do", "À faire", "Por hacer"),
+        "in-progress" => lang.pick("In progress", "En cours", "En curso"),
+        "done" => lang.pick("Done", "Terminé", "Hecho"),
+        "cancelled" => lang.pick("Cancelled", "Annulé", "Cancelado"),
+        _ => "",
+    }
+}
+
+pub(crate) fn priority_label(id: &str, lang: Lang) -> &'static str {
+    match id {
+        "low" => lang.pick("Low", "Faible", "Baja"),
+        "medium" => lang.pick("Medium", "Moyenne", "Media"),
+        "high" => lang.pick("High", "Élevée", "Alta"),
+        "urgent" => lang.pick("Urgent", "Urgente", "Urgente"),
+        _ => "",
+    }
 }
 
 /// The task type's fixture, checked through `workspace-format`'s generic

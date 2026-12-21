@@ -1,6 +1,6 @@
 # Noura plugins
 
-A Noura plugin is a WebAssembly component (`wasm32-wasip2`) built against `noura:plugin@0.1.0`. It runs in Wasmtime with no filesystem, socket, or console access outside the capabilities declared in `plugin.toml` and approved by the user.
+A Noura plugin is a WebAssembly component built against `noura:plugin@0.1.0`. It runs in Wasmtime with no filesystem, socket, or console access outside the capabilities declared in `plugin.toml` and approved by the user.
 
 ## Manifest (`plugin.toml`)
 
@@ -22,24 +22,73 @@ name = "views"
 Required fields:
 - `id`: lowercase letters, digits, and hyphens (max 64 chars, starts with a letter).
 - `name`: display name.
-- `version`: semver string (e.g. `"0.1.0"`).
+- `version`: semver string (for example, `"0.1.0"`).
 - `interface-version`: `"0.1.0"`.
-- `entry`: relative path to the compiled `.wasm` component (e.g. `"dist/plugin.wasm"`).
-- `platforms`: array containing `"desktop"`, `"ios"`, `"android"`, etc.
+- `entry`: relative path to the compiled `.wasm` component (for example, `"dist/plugin.wasm"`).
+- `platforms`: array containing `"desktop"`, `"ios"`, `"android"`, and so on.
 
 Exact capability names (`[[capabilities]]` with `name = "..."`):
 `workspace-read`, `views`, `object-types`, `network`, `commands`, `inbox-sections`, `settings`, `tools`, `ai`, `speech`, `global-shortcuts`, `paste`, `menu-bar-items`, `notifications`, `events`.
 
-## Build a Rust plugin offline (recommended in Chat)
+## Build a JavaScript plugin with `componentize-qjs` (recommended)
 
-Noura bundles the complete `plugin-sdk` crate (including `wit/plugin.wit`) read-only at `$NOURA_DOCS/plugins/rust-sdk`. The sandbox exposes `rustc`, `cargo`, and the cached crates offline (`CARGO_NET_OFFLINE=true`).
+Use plain ES modules and `componentize-qjs`. It needs no Rust, Node, or C linker, and compiles a component in roughly 0.2 seconds.
 
-1. Copy or create the plugin folder inside `$NOURA_SCRATCH/<id>`:
-   - `Cargo.toml` — `crate-type = ["cdylib"]`, `[workspace]` (to stay standalone), and `plugin-sdk = { path = "<absolute $NOURA_DOCS>/plugins/rust-sdk" }`.
-   - `plugin.toml` — manifest pointing `entry = "dist/plugin.wasm"`.
-   - `src/lib.rs` — implement `plugin_sdk::Plugin` and finish with `plugin_sdk::export!(YourStruct);`.
-   Starter files live in `$NOURA_DOCS/examples/plugin-rust/`.
-2. Build and copy the component (use `debug` with stripped debug info for speed; hyphens in crate name become underscores in `.wasm`):
+Starter files live in `$NOURA_DOCS/examples/plugin-js/`. The WIT definition lives at `$NOURA_DOCS/plugins/js/wit/plugin.wit`, and the default-exports helper lives at `$NOURA_DOCS/plugins/js/defaults.js`.
+
+1. Copy the starter and `defaults.js` into `$NOURA_SCRATCH/<id>`:
+
+```sh
+mkdir -p "$NOURA_SCRATCH/bookmarks/src" "$NOURA_SCRATCH/bookmarks/dist"
+cp "$NOURA_DOCS/examples/plugin-js/plugin.toml" "$NOURA_SCRATCH/bookmarks/"
+cp "$NOURA_DOCS/examples/plugin-js/src/entry.js" "$NOURA_SCRATCH/bookmarks/src/"
+cp "$NOURA_DOCS/examples/plugin-js/src/plugin.js" "$NOURA_SCRATCH/bookmarks/src/"
+cp "$NOURA_DOCS/plugins/js/defaults.js" "$NOURA_SCRATCH/bookmarks/src/"
+```
+
+2. Edit `plugin.toml` and `src/plugin.js`. Keep `src/entry.js` and `src/defaults.js` as-is so unused plugin interfaces get safe default exports.
+3. Compile the component:
+
+```sh
+cd "$NOURA_SCRATCH/bookmarks"
+componentize-qjs \
+  --wit "$NOURA_DOCS/plugins/js/wit/plugin.wit" \
+  --world plugin \
+  --js src/entry.js \
+  --module-root src \
+  --sync \
+  --stub-wasi \
+  --opt-size \
+  --output dist/plugin.wasm
+```
+
+4. Call `propose_plugin` with `{ "folder": "$NOURA_SCRATCH/bookmarks" }`.
+   - Noura validates `plugin.toml` and checks `dist/plugin.wasm` in Wasmtime without running plugin code.
+   - If validation fails, fix the reported error, rebuild, and call `propose_plugin` again.
+   - Once valid, it waits for the user to approve capabilities and install. Never try to write into `.noura/` or app plugin folders directly.
+
+## Key JavaScript APIs
+
+Full interface definition: `$NOURA_DOCS/plugins/js/wit/plugin.wit`.
+
+Workspace imports (`import { listEntries, readFile } from 'noura:plugin/workspace@0.1.0';`, requires `workspace-read`):
+- `listEntries()` throws on an outer error and returns an array of `{ tag: 'ok', val: { path, kind, objectId, objectType, revision } }` or `{ tag: 'err', val }` items (`kind` is `'file'` or `'folder'`).
+- `readFile(path)` returns `{ path, bytes, revision }`. Decode `bytes` with `new TextDecoder().decode(file.bytes)`.
+
+View export (`export const view = { pages, sidebar, render, handleEvent }`, requires `views`):
+- `pages()` returns `[{ id, title }]`.
+- `sidebar(page)` and `render(page)` return arrays of `{ id, kind, children: new Uint32Array([...]) }`. Node IDs in `sidebar` must not repeat node IDs in `render`. The root node goes at index `0`, and `children` lists child indices in that array.
+- Common `kind` shapes:
+  - `{ tag: 'panel', val: 'Title' }` (or `val: undefined`)
+  - `{ tag: 'text', val: 'Line of text' }`
+  - `{ tag: 'button', val: 'Label' }`
+  - `{ tag: 'list', val: { label: 'Notes', reorder: false, selected: undefined, opensOnClick: false } }`
+  - `{ tag: 'item', val: { label: 'Title', detail: 'path.md', checked: undefined, warning: undefined, color: undefined, avatar: undefined, status: undefined } }`
+- `handleEvent(page, event)` receives `{ tag: 'pressed', val: nodeId }`, `{ tag: 'selected', val: { node, item } }`, and other events defined in `plugin.wit`.
+
+## Build a Rust plugin offline (optional)
+
+When `cargo` and `wasm32-wasip2` are installed, you can also build in Rust against `$NOURA_DOCS/plugins/rust-sdk` (`CARGO_NET_OFFLINE=true`). Starter files live in `$NOURA_DOCS/examples/plugin-rust/`.
 
 ```sh
 cd "$NOURA_SCRATCH/bookmarks"
@@ -49,37 +98,8 @@ mkdir -p dist
 cp target/wasm32-wasip2/debug/bookmarks.wasm dist/plugin.wasm
 ```
 
-3. Call `propose_plugin` with `{ "folder": "$NOURA_SCRATCH/bookmarks" }`.
-   - Noura validates `plugin.toml` and compiles/ABI-checks `dist/plugin.wasm` in Wasmtime without running any plugin code.
-   - If validation fails, fix the reported error, rebuild, and call `propose_plugin` again.
-   - Once valid, it waits for the user to approve capabilities and install. Never try to write into `.noura/` or app plugin folders directly.
-
-## Key `plugin_sdk` APIs (Rust)
-
-Full interface definition: `$NOURA_DOCS/plugins/rust-sdk/wit/plugin.wit` (and `$NOURA_DOCS/plugins/rust-sdk/src/lib.rs`).
-
-`Plugin` trait (`use plugin_sdk::{Event, Node, Page, Plugin, View, workspace};`):
-- `fn pages() -> Vec<Page>` — rail pages (`Page { id, title }`). Needs `views`.
-- `fn sidebar(page: String) -> Vec<Node>` — nodes shown in the sidebar while `page` is active. Node IDs must not repeat `render`'s node IDs. Needs `views`.
-- `fn render(page: String) -> Vec<Node>` — main page nodes. Needs `views`.
-- `fn handle_event(page: String, event: Event)` — handle `Event::Pressed(id)`, `Event::Selected { node, item }`, etc. Needs `views`.
-
-`workspace` module (needs `workspace-read`):
-- `workspace::list_entries() -> Result<Vec<Result<Entry, Error>>, Error>`
-  - `Entry { path: String, kind: EntryKind, object_id: Option<String>, object_type: Option<String>, revision: Option<String> }`
-  - `EntryKind::File | EntryKind::Folder`
-- `workspace::read_file(path: &str) -> Result<File, Error>`
-  - `File { path: String, bytes: Vec<u8>, revision: String }`
-
-`View` builder helpers:
-- `let mut view = View::panel("root", Some("Title"));` (root handle is `View::ROOT`).
-- `view.text(parent, id, "text")`
-- `view.button(parent, id, "Label")`
-- `let list = view.list(parent, id, "Label");`
-- `view.item(list, id, "Title", Some("detail"))`
-- `view.empty_state(...)` / `view.section_heading(parent, id, "Heading", None)`
-- Finish with `view.into_nodes()`.
+Hyphens in the crate name become underscores in the compiled `.wasm` file. Call `propose_plugin` the same way after building.
 
 ## TypeScript SDK (local repo)
 
-For authors working inside the Noura repository, `sdk/typescript` provides `@noura/create-plugin`, `@noura/plugin-cli`, `@noura/plugin-types`, and `@noura/mock-host`. See `examples/plugin-example.ts`.
+Authors working inside the Noura repository can use `@noura/create-plugin`, `@noura/plugin-cli`, `@noura/plugin-types`, and `@noura/mock-host` under `sdk/typescript`. See `$NOURA_DOCS/examples/plugin-example.ts`.

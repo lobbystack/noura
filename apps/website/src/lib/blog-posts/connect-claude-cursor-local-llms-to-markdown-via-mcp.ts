@@ -333,4 +333,169 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'connect-claude-cursor-local-llms-to-markdown-via-mcp',
+		title: 'Conecta Claude, Cursor y modelos locales a tu espacio con MCP',
+		metaTitle: 'Conecta Claude, Cursor y modelos locales con MCP | Noura',
+		description:
+			'Conecta Claude Desktop, Cursor o modelos locales de Ollama a tu espacio Markdown de Noura por stdio con MCP. Siete herramientas del núcleo, plugins y límites en disco.',
+		category: 'Guía',
+		publishedAt: '2026-12-19',
+		updatedAt: '2026-12-19',
+		publishedLabel: '19 de diciembre de 2026',
+		readingTime: '7 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Las notas locales alcanzan solo hasta cierto punto para una IA si tus tareas, tu calendario y tus transcripciones siguen detrás de API en la nube. Noura guarda todo en una sola carpeta Markdown y lo expone a Claude Desktop, Cursor o cualquier cliente MCP mediante stdio local, mientras te deja usar Ollama o tus propias claves de API dentro de Noura sin conectores en la nube de por medio.',
+		heroVisual: {
+			src: '/blog/connect-claude-cursor-local-llms-to-markdown-via-mcp.webp',
+			alt: 'Claude, Cursor y Ollama conectándose localmente por stdio mediante noura mcp a notes.md y tasks.md',
+			caption:
+				'Noura expone los mismos servicios locales en Rust a su chat de IA integrado, a sus Orbs y a clientes MCP externos a través de stdio.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'local-stdio-mcp-server',
+				heading: 'Acceso local por stdio en lugar de conectores en la nube',
+				paragraphs: [
+					'Noura incluye un servidor Model Context Protocol (MCP) integrado para una carpeta de espacio de trabajo a la vez. Ejecútalo desde el binario de escritorio con noura mcp --workspace /path/to/folder, o usa el binario independiente noura-mcp. Ambos comparten la misma implementación de crates/mcp-server y llaman exactamente a los mismos servicios de app-core que la aplicación de escritorio.',
+					'Como el cliente lanza a Noura como un subproceso local sobre stdio, no hay ningún intermediario remoto ni conector OAuth en el medio. Cada escritura llega al disco de forma duradera antes de que la herramienta MCP responda. Stdout transporta únicamente tramas del protocolo MCP, mientras que los avisos, errores y diagnósticos de RUST_LOG (por defecto en warn) salen por stderr para que los capture el registro del cliente.',
+					'Puedes pasar --app-data /path/to/app-data para cambiar el directorio de perfil del dispositivo al ejecutarlo sin interfaz gráfica o al probar aprobaciones separadas de plugins.',
+				],
+			},
+			{
+				id: 'kernel-and-plugin-tools',
+				heading: 'Siete herramientas del núcleo más las de los plugins activos',
+				paragraphs: [
+					'El servidor MCP responde a initialize y registra siete herramientas del núcleo de inmediato, antes de que terminen de cargar los procesos de los plugins. Así la búsqueda, lectura, edición y consulta de enlaces funcionan enseguida, mientras que el primer listado completo de herramientas o la primera llamada a un plugin espera a que terminen de iniciar los plugins activos.',
+					'Cada plugin activo también expone sus herramientas aprobadas bajo <plugin_id>.<tool_name>, como tasks.list o tasks.create, usando el JSON Schema del plugin y las capacidades aprobadas en ese dispositivo. Si un plugin declara un nombre que choca con una herramienta del núcleo, prevalece la del núcleo. Desactivar o desinstalar un plugin quita sus herramientas y envía notifications/tools/list_changed al cliente.',
+					'Las cuatro consultas de lectura y enlaces (workspace.read, links.backlinks, links.outgoing y links.unlinked) exigen id o path; si no pasas ninguno o pasas ambos, devuelven id_or_path_required. Las actualizaciones mediante notes.update exigen expected_revision, el hash BLAKE3 que devolvió workspace.read, para evitar que se sobrescriban en silencio cambios hechos desde otro editor.',
+				],
+				table: {
+					headers: ['Herramienta', 'Tipo', 'Qué hace'],
+					rows: [
+						[
+							'workspace.search',
+							'Herramienta del núcleo',
+							'Busca notas y archivos como texto plano con coincidencia por prefijo; filtra por tipo, carpeta o etiqueta.',
+						],
+						[
+							'workspace.read',
+							'Herramienta del núcleo',
+							'Lee una nota, tarea, proyecto o archivo Markdown por id o path, devolviendo propiedades, cuerpo y revision.',
+						],
+						[
+							'notes.create',
+							'Herramienta del núcleo',
+							'Crea una nueva nota Markdown cuyo nombre de archivo proviene de title en la carpeta elegida.',
+						],
+						[
+							'notes.update',
+							'Herramienta del núcleo',
+							'Actualiza título, cuerpo o propiedades (null elimina una clave) solo si expected_revision sigue coincidiendo.',
+						],
+						[
+							'links.backlinks',
+							'Herramienta del núcleo (solo lectura)',
+							'Lista notas que enlazan a un archivo con el contexto alrededor o el nombre de la propiedad.',
+						],
+						[
+							'links.outgoing',
+							'Herramienta del núcleo (solo lectura)',
+							'Lista los enlaces dentro de una nota en orden, incluidos los destinos sin resolver.',
+						],
+						[
+							'links.unlinked',
+							'Herramienta del núcleo (solo lectura)',
+							'Lista hasta 200 notas que mencionan un título o alias sin enlazarlo, junto con un indicador complete.',
+						],
+						[
+							'<plugin_id>.<tool_name>',
+							'Herramienta de plugin',
+							'Ejecuta acciones aprobadas de plugins como tasks.list o tasks.create según el JSON Schema de cada plugin.',
+						],
+					],
+				},
+			},
+			{
+				id: 'configure-claude-and-cursor',
+				heading: 'Configura Claude Desktop, Cursor y las rutas del binario',
+				paragraphs: [
+					'Abre Ajustes > External tools dentro de Noura para copiar una configuración prellenada con la ruta de tu ejecutable instalado. Haz clic en Probar conexión para lanzar exactamente ese comando como lo haría un cliente MCP y verificar el nombre y la versión del servidor.',
+					'En clientes como Claude Desktop o Cursor que leen un mapa JSON mcpServers, agrega la entrada noura que aparece abajo y reemplaza el argumento de carpeta por tu propia ruta. Verifica la ruta del ejecutable según tu sistema operativo para que el cliente encuentre el binario después de reiniciar.',
+				],
+				diagram: {
+					src: '/blog/diagrams/mcp-config-es.webp',
+					alt: 'Fragmento de configuración mcp.json para conectar Claude o Cursor a noura mcp junto a las rutas del binario para macOS, paquetes de Linux, AppImage y Windows',
+					caption: 'Apunta mcpServers al binario instalado de Noura y a la ruta de tu carpeta de trabajo. En Linux con AppImage, señala el archivo .AppImage en sí y no el montaje temporal.',
+					width: 1840,
+					height: 800,
+				},
+				figure: {
+					src: '/screens/tasks.webp',
+					alt: 'Plugin Tareas de Noura mostrando tareas estructuradas respaldadas por archivos Markdown simples',
+					caption:
+						'Cuando Tareas está activo, los clientes MCP conectados pueden llamar a tasks.list y tasks.create sobre los mismos archivos Markdown que ves en la app de escritorio.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'ollama-and-byok-inside-noura',
+				heading: 'Usa modelos locales de Ollama o claves BYOK dentro de Noura',
+				paragraphs: [
+					'También puedes mantener la IA dentro de la propia aplicación usando el chat de IA y los Orbs. Los espacios nuevos dejan el plugin de IA desactivado hasta que lo enciendes en Ajustes > Plugins > IA y agregas un proveedor.',
+					'Para inferencia sin conexión, despliega Local o personalizado en Ajustes > Plugins > IA, elige Ollama o compatible con OpenAI, deja Address en blanco para que Ollama use http://localhost:11434/v1/, escribe el nombre del modelo y haz clic en Guardar proveedor. Con Ollama, el contenido de tu espacio no sale de tu máquina.',
+					'Para modelos en la nube, Noura incluye 303 proveedores con soporte de texto de models.dev, entre ellos OpenAI, Anthropic, Google Gemini y OpenRouter (además del inicio de sesión con ChatGPT Plus o Pro bajo OpenAI). Pega tu clave en API key y haz clic en Guardar clave. Las claves se guardan en el gestor de credenciales de tu sistema operativo y nunca aparecen en archivos del espacio, índices SQLite, registros, instantáneas de sincronización ni plugins.',
+				],
+			},
+			{
+				id: 'safety-boundaries-and-errors',
+				heading: 'Límites de seguridad antes de conectar un cliente externo',
+				paragraphs: [
+					'Conectar un cliente MCP externo permite que esa aplicación lea y edite de inmediato el espacio seleccionado, sin pedir confirmación en cada llamada desde Noura. Conecta solo clientes en los que confíes para esa carpeta y prueba configuraciones nuevas primero sobre una copia de tu espacio.',
+					'Incluso con un cliente externo conectado, Noura mantiene límites estrictos en disco en cada llamada: bloquea el acceso a .noura, rechaza rutas de escape de directorio, impide enlaces simbólicos en destinos de escritura y protege nombres reservados como AGENTS.md.',
+					'Las llamadas fallidas devuelven JSON con campos estables code y message, incluidos id_or_path_required, plugin_disabled, plugin_not_installed y tool_stopped si un worker se detiene antes de responder. Si prefieres confirmaciones por acción o rastreo de contaminación antes de que salgan datos de la carpeta, usa los Orbs dentro de Noura en modo Ask o Auto.',
+				],
+			},
+		],
+		takeaways: [
+			'noura mcp y el binario independiente noura-mcp comparten los mismos servicios app-core que la app de escritorio y escriben en disco de forma duradera antes de responder por stdio.',
+			'Siete herramientas del núcleo se registran al instante, con verificación BLAKE3 expected_revision en notes.update, más herramientas aprobadas de plugins como tasks.list.',
+			'Los clientes MCP externos leen y editan sin avisos por llamada, pero Noura sigue bloqueando .noura, escapes de ruta, enlaces simbólicos en escrituras y AGENTS.md.',
+		],
+		relatedLinks: [
+			{ label: 'Explorar servidor MCP', href: '/es/product/mcp/' },
+			{ label: 'Guía de IA local', href: '/es/solutions/local-ai/' },
+			{
+				label: 'Ensayo sobre contexto interoperable',
+				href: '/es/blog/interoperable-context-needs-more-than-local-notes/',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Cuál es la diferencia entre noura mcp y noura-mcp?',
+				answer:
+					'Ambos ejecutan exactamente la misma implementación de servidor MCP de crates/mcp-server sobre stdio para una sola carpeta de espacio. Usa noura mcp si ya tienes instalada la app de escritorio, o noura-mcp si prefieres un binario independiente sin el ejecutable de escritorio.',
+			},
+			{
+				question:
+					'¿Puede un cliente MCP sobrescribir en silencio cambios que hice en otro editor?',
+				answer:
+					'No. notes.update exige el hash BLAKE3 expected_revision que devuelve workspace.read. Si otra app o editor de texto guardó cambios antes, la actualización falla en lugar de pisar tu archivo.',
+			},
+			{
+				question: '¿Noura me pide confirmación antes de cada llamada de herramienta MCP?',
+				answer:
+					'No. Una vez que configuras y lanzas un cliente MCP externo contra un espacio, ese cliente puede leer y modificar los archivos permitidos por el límite sin cuadros de confirmación por llamada. Conecta solo aplicaciones de confianza. Si quieres aprobaciones por acción, usa el chat de IA y los Orbs integrados en Noura en modo Ask o Auto.',
+			},
+			{
+				question:
+					'¿Dónde se guardan las claves de API cuando uso proveedores BYOK junto con Ollama local?',
+				answer:
+					'Las claves de API de proveedores como OpenAI, Anthropic, Google Gemini y OpenRouter permanecen en el gestor de credenciales de tu sistema operativo. Nunca se escriben en archivos del espacio, índices SQLite, registros, instantáneas de sincronización ni plugins. Ollama se conecta localmente en http://localhost:11434/v1/ sin necesidad de clave.',
+			},
+		],
+	},
 };

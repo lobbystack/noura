@@ -748,4 +748,395 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'best-notion-alternatives',
+		title: 'Las 10 mejores alternativas a Notion en 2026',
+		metaTitle: '10 mejores alternativas a Notion en 2026 (locales y abiertas) | Noura',
+		description:
+			'Compara las 10 mejores alternativas a Notion en 2026 según formato de archivos, velocidad sin conexión, licencia abierta, precios, tareas y agentes de IA.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '12 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Notion demostró que notas, tareas y wikis caben en un mismo espacio de trabajo, pero muchas personas y equipos chocan con los mismos muros tras un par de años: páginas lentas en la nube, mal funcionamiento sin conexión, facturas por usuario que crecen sin freno, almacenamiento propietario e IA en la nube metida en cada barra de herramientas. Aquí tienes las 10 alternativas más sólidas a Notion en 2026, comparadas con claridad sobre dónde viven tus datos, qué hace bien cada una y dónde flaquea.',
+		heroVisual: {
+			src: '/blog/best-notion-alternatives-es.webp',
+			alt: 'Resumen comparativo de las 10 mejores alternativas a Notion en 2026 según archivos locales, licencias abiertas y espacios de trabajo',
+			caption:
+				'Elegir una alternativa a Notion se resume en decidir si quieres archivos simples en disco, bloques de código abierto, tablas relacionales o una wiki autoalojada.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'quick-comparison',
+				heading: 'Las 10 mejores alternativas a Notion de un vistazo',
+				paragraphs: [
+					'Cada herramienta de esta lista reemplaza una parte distinta de Notion. Algunas guardan tus datos como archivos Markdown simples en tu disco. Otras replican el editor por bloques y las tablas con código abierto, o apuestan por documentos web programables.',
+					'Revisa primero el formato de almacenamiento y la licencia. Sacar tus notas de una base propietaria una vez ya da bastante trabajo; elegir un formato acorde al tiempo que planeas conservar tus archivos te ahorra repetir la migración.',
+				],
+				table: {
+					headers: ['Herramienta', 'Almacenamiento y licencia', 'Ideal para'],
+					rows: [
+						[
+							'1. Noura',
+							'Carpeta Markdown simple en disco; código abierto MIT (Rust + egui)',
+							'Notas locales, Tareas, Proyectos, Calendario, transcripción sin conexión y agentes Orbs integrados',
+						],
+						[
+							'2. Obsidian',
+							'Bóveda de archivos Markdown simples; cliente y Sync de código cerrado',
+							'Wikis personales en Markdown con apps móviles y personalización profunda con plugins',
+						],
+						[
+							'3. AppFlowy',
+							'SQLite interno / almacén estructurado; núcleo AGPL-3.0 (Flutter + Rust)',
+							'Quienes quieren el mismo diseño de bloques, tablas y Kanban de Notion en una app abierta',
+						],
+						[
+							'4. AFFiNE',
+							'Instantáneas CRDT locales; editor MIT, servidor de código visible',
+							'Planificadores visuales que mezclan documentos por bloques con una pizarra infinita',
+						],
+						[
+							'5. Anytype',
+							'Grafo local de objetos con E2EE; protocolo de sincronización MIT, apps de código visible',
+							'Usuarios enfocados en privacidad que buscan sincronización móvil sin conexión y objetos tipados',
+						],
+						[
+							'6. Coda',
+							'Base de datos propietaria en la nube; SaaS de código cerrado',
+							'Equipos web que necesitan fórmulas complejas, botones y cobro solo por creadores de documentos',
+						],
+						[
+							'7. Capacities',
+							'SaaS en la nube con caché local; código cerrado',
+							'Pensadores individuales que prefieren notas por objetos sin configurar bases de datos',
+						],
+						[
+							'8. TriliumNext',
+							'Archivo único SQLite document.db; código abierto AGPL-3.0',
+							'Quienes autoalojan un árbol infinito de notas con interfaz web en Docker',
+						],
+						[
+							'9. Logseq',
+							'Base SQLite (2.0 Beta) o Markdown antiguo (OG); AGPL-3.0',
+							'Quienes llevan diarios y esquemas por bloques en listas de viñetas anidadas',
+						],
+						[
+							'10. SiYuan',
+							'Archivos locales de bloques JSON; código abierto AGPL-3.0 (motor Go)',
+							'Autoalojamiento con referencias por bloques, consultas SQL y sin suscripciones mensuales',
+						],
+					],
+				},
+			},
+			{
+				id: 'why-people-leave-notion',
+				heading: 'Por qué equipos e individuos buscan salir de Notion en 2026',
+				paragraphs: [
+					'Notion todavía gana en flexibilidad visual dentro del navegador. Cualquier compañero abre un enlace compartido, filtra una base relacional y deja comentarios sin instalar nada.',
+					'Las concesiones pesan más a medida que crece el espacio de trabajo. Todo vive en una base en la nube controlada por el proveedor donde Notion guarda las claves de cifrado. Exportar genera archivos Markdown aplanados y tablas CSV llenas de sufijos UUID mientras se rompen relaciones y vistas enlazadas. El modo sin conexión sigue siendo frágil en vuelos o conexiones inestables, y el precio sube por usuario ($10 por miembro al mes anual en Plus, $20 en Business para obtener Notion AI completo y AI Meeting Notes).',
+					'El trabajo con IA también cambió en 2026. Mucha gente quiere agentes persistentes que vigilen carpetas, corran por horario, lean transcripciones de reuniones y actualicen tareas sin entregar toda la wiki de la empresa a un SaaS cerrado. Esa tensión entre comodidad web y control de archivos atraviesa toda esta lista.',
+				],
+				figure: {
+					src: '/blog/apps/notion.webp',
+					alt: 'Página de Notion mostrando una nota de reunión diaria con listas desplegables de acciones y un gráfico de barras de tareas por estado',
+					caption:
+						'Página de seguimiento diario en Notion que combina listas desplegables de pendientes con un gráfico de barras integrado para ver tareas por estado.',
+					width: 1920,
+					height: 1300,
+				},
+			},
+			{
+				id: 'noura',
+				heading:
+					'1. Noura: espacio Markdown simple con Tareas, transcripción y Orbs integrados',
+				paragraphs: [
+					'Noura es un espacio de trabajo nativo de escritorio escrito en Rust y egui bajo licencia MIT para macOS, Windows y Linux. Abres cualquier carpeta normal en tu equipo y empiezas a escribir en el editor Markdown de inmediato. Cada nota, tarea, ficha de proyecto, registro de calendario, transcripción y chat de IA se guarda como un archivo Markdown o archivo normal dentro de esa carpeta. SQLite vive fuera del espacio de trabajo únicamente como caché de búsqueda desechable: si lo borras, Noura reconstruye el mismo estado desde el disco.',
+					'En lugar de encerrar todo en un bloque monolítico, Noura ofrece sus flujos integrados como plugins WebAssembly opcionales activables por carpeta: Tareas (vistas Hoy, Próximos 7 días, Todas y Mis listas), Proyectos (Tablero, Lista y Archivos), Calendario (mes, semana y día vinculados a tareas con fecha) y Dictado y Transcripción de reuniones locales sin conexión que graban micrófono y audio del sistema gratis en tu equipo.',
+					'En 2026, los agentes de IA persistentes pasaron de barras laterales de chat a procesos en segundo plano. Quienes los necesitan suelen elegir entre demonios locales caseros como OpenClaw o agentes en máquinas virtuales en la nube como Claude Duet, Grok Bot, Meta Muse y Manus, que tuvo que borrar meses de datos de usuarios durante el cierre de su compra por Meta en 2026. Noura integra agentes persistentes llamados Orbs directamente en tu carpeta. Cada Orb guarda instrucciones y memoria persistente en Markdown en disco, corre por horario o disparadores, opera bajo Grants de capacidades firmados y aplica la Regla de Dos antes de que una ejecución expuesta a contenido externo pueda enviar texto por la red. Conectas tus propias claves API, inicias sesión con ChatGPT Plus o Pro, o corres modelos locales con Ollama, mientras otras herramientas acceden a la misma carpeta mediante noura mcp.',
+					'La sincronización es opcional y lleva cifrado de extremo a extremo. Tanto el cliente de escritorio como el servidor oficial de sincronización son código abierto MIT: puedes trabajar sin conexión para siempre, autoalojar el servidor en SQLite o PostgreSQL gratis, o usar sincronización alojada cobrada por cuenta y no por asiento: Gratis (100 MB, hasta 4 miembros), Standard ($4/mes anual o $5 mensual, hasta 20 miembros) y Plus ($8/mes anual o $10 mensual, hasta 20 miembros).',
+				],
+				bullets: [
+					'Puntos fuertes: archivos Markdown simples en disco, interfaz nativa rápida en Rust, cliente y servidor MIT, transcripción local de reuniones gratuita, Tareas/Proyectos/Calendario integrados y agentes Orbs aislados sin cobro por asiento.',
+					'Limitaciones: solo escritorio hoy en macOS, Windows y Linux (apps móviles en hoja de ruta), sin versión web en navegador y sin fórmulas relacionales tipo hoja de cálculo como las de Notion.',
+					'Ideal para: personas y equipos pequeños que quieren la claridad todo en uno de Notion sobre archivos locales reales, con tareas nativas, actas sin conexión y agentes persistentes seguros.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Espacio de trabajo de escritorio de Noura mostrando un árbol de carpetas local con archivos Markdown simples junto a una nota abierta',
+					caption:
+						'Noura guarda notas, tareas, proyectos, calendario, transcripciones y memoria de Orbs como archivos Markdown simples dentro de una carpeta en tu equipo.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'obsidian',
+				heading:
+					'2. Obsidian: bóveda Markdown local con una enorme biblioteca de plugins',
+				paragraphs: [
+					'Obsidian popularizó el modelo de carpeta Markdown local y todavía lidera en madurez móvil y cantidad de plugins. Tus notas permanecen como archivos .md simples en disco, los enlaces internos y la vista de grafo conectan ideas con agilidad, y más de 2000 plugins comunitarios te permiten moldear el editor en escritorio, iOS y Android.',
+					'El desgaste llega cuando intentas reemplazar los flujos estructurados de Notion. Tareas, tableros Kanban, calendarios y asistentes de IA dependen de plugins de terceros distintos, con bloques de consulta propios y emojis en línea para fechas de vencimiento. Además, el cliente y el servidor Sync son de código cerrado, y Obsidian Sync oficial parte de $4/mes anual sin plan gratuito.',
+				],
+				bullets: [
+					'Puntos fuertes: bóveda Markdown simple, apps pulidas de iOS y Android, catálogo enorme de plugins comunitarios y muy buenas herramientas de Canvas y enlaces inversos.',
+					'Limitaciones: aplicación y servidor de sincronización de código cerrado, Sync de pago desde el inicio, consumo de RAM de Electron y fatiga de mantener plugins para tareas y calendario.',
+					'Ideal para: escritores e investigadores individuales que necesitan editar Markdown en el móvil hoy y disfrutan armando su propia colección de plugins.',
+				],
+				figure: {
+					src: '/blog/apps/obsidian.webp',
+					alt: 'Interfaz de escritorio de Obsidian en modo oscuro con árbol de archivos, nota Markdown, vista de grafo y menciones enlazadas',
+					caption:
+						'Obsidian en modo oscuro con la barra lateral de archivos y etiquetas, una nota Markdown abierta junto a la vista de grafo y los paneles de esquema y enlaces inversos a la derecha.',
+					width: 1920,
+					height: 1018,
+				},
+			},
+			{
+				id: 'appflowy',
+				heading:
+					'3. AppFlowy: versión abierta en Flutter y Rust con el diseño de Notion',
+				paragraphs: [
+					'Si te gustan de verdad el editor por bloques, las tablas, los tableros y las propiedades de base de datos de Notion y buscas sobre todo código abierto que corra en local, AppFlowy es la opción más parecida visualmente. Construida con Flutter en la interfaz y Rust por debajo, funciona en escritorio y móvil y admite modelos de IA locales mediante Ollama además de sus planes alojados.',
+					'AppFlowy emplea licencia AGPL-3.0 en su núcleo y opción autoalojada, mientras los complementos comerciales en la nube son propietarios (Pro gestionado ronda entre $10 y $12.50 por miembro al mes anual). A diferencia de Noura u Obsidian, AppFlowy guarda los documentos en su propia base local estructurada en vez de archivos Markdown sueltos listos para abrir en cualquier editor de texto o versionar limpio en Git. Desplegar toda la pila colaborativa por tu cuenta también implica mantener Docker y PostgreSQL.',
+				],
+				bullets: [
+					'Puntos fuertes: bloques, cuadrículas y tableros Kanban muy familiares, apps de escritorio y móvil, núcleo AGPL-3.0 y soporte para Ollama.',
+					'Limitaciones: almacenamiento estructurado interno en vez de archivos Markdown simples en disco, autoalojamiento más pesado para equipos y cobro por miembro en la nube gestionada.',
+					'Ideal para: usuarios de Notion que quieren conservar las tablas relacionales y el acceso móvil pasándose a un cliente de código abierto.',
+				],
+				figure: {
+					src: '/blog/apps/appflowy.webp',
+					alt: 'Espacio de trabajo de escritorio de AppFlowy mostrando una página de revisión de lanzamiento con gráficos de bloqueos y una columna de resumen con IA',
+					caption:
+						'AppFlowy en una página de revisión de lanzamiento con navegación de equipo a la izquierda, gráficos de bloqueos al centro y un panel de resumen con IA a la derecha.',
+					width: 1920,
+					height: 1110,
+				},
+			},
+			{
+				id: 'affine',
+				heading:
+					'4. AFFiNE: documentos abiertos fusionados con una pizarra infinita',
+				paragraphs: [
+					'AFFiNE trata cada página como documento por bloques y como lienzo sin bordes al mismo tiempo. Escribes una especificación en modo página, pulsas un interruptor y acomodas diagramas, notas adhesivas y documentos incrustados en una pizarra infinita sin saltar a Miro o FigJam. El editor tiene licencia MIT, el almacenamiento local trabaja sin conexión y la sincronización alojada arranca con un plan gratuito (10 GB) antes de Pro (entre $6.75 y $7.99/mes anual).',
+					'Esa flexibilidad cambia el formato de almacenamiento. AFFiNE guarda el estado en instantáneas binarias CRDT en lugar de archivos Markdown simples, así que ni los editores externos ni los agentes locales pueden leer tu carpeta directamente sin exportar. Sus componentes de servidor usan licencia de código visible para funciones empresariales, y los espacios con pizarras grandes exigen bastante memoria.',
+				],
+				bullets: [
+					'Puntos fuertes: transición ágil entre documentos estructurados y pizarra infinita, edición local sin conexión e interfaz bajo licencia MIT.',
+					'Limitaciones: almacenamiento CRDT binario en lugar de archivos planos en disco, servidor con partes bajo licencia de código visible y mayor consumo que una app nativa.',
+					'Ideal para: diseñadores de producto, facilitadores y perfiles visuales que alternan todo el día entre especificaciones escritas y diagramas.',
+				],
+				figure: {
+					src: '/blog/apps/affine.webp',
+					alt: 'Espacio de trabajo de AFFiNE con un tema oscuro comunitario mostrando un documento por bloques, lista de verificación y tabla',
+					caption:
+						'AFFiNE (con un tema oscuro comunitario) mostrando la navegación del espacio, el selector de modo documento/pizarra, listas anidadas y una tabla de bloques.',
+					width: 1440,
+					height: 1000,
+				},
+			},
+			{
+				id: 'anytype',
+				heading:
+					'5. Anytype: espacio local de objetos con cifrado de extremo a extremo',
+				paragraphs: [
+					'Anytype reemplaza las páginas y tablas de Notion por un grafo cifrado de objetos tipados: notas, tareas, libros, personas y tipos propios conectados por relaciones y conjuntos. Todo vive primero en local y se sincroniza punto a punto en tu red local o mediante nodos de respaldo cifrados (Gratis incluye 100 MB; los planes de pago parten alrededor de $4/mes anual). Las apps de escritorio y móvil responden rápido porque las consultas se resuelven en local.',
+					'Dos detalles suelen sorprender al principio. Primero, el vocabulario de Anytype (Spaces, Types, Sets, Collections, Relations) exige tiempo hasta que el trabajo diario fluye. Segundo, aunque el protocolo any-sync tiene licencia MIT, las aplicaciones cliente usan licencia de código visible y no código abierto OSI, y tus datos viven en una base interna cifrada en lugar de archivos Markdown legibles.',
+				],
+				bullets: [
+					'Puntos fuertes: apps rápidas sin conexión en escritorio y móvil, cifrado E2EE integrado, sincronización local punto a punto y relaciones tipadas ricas.',
+					'Limitaciones: curva conceptual pronunciada, almacén interno propietario en lugar de archivos simples y licencia de código visible en los clientes.',
+					'Ideal para: personas enfocadas en la privacidad que buscan sincronización móvil cifrada y disfrutan modelando su información como objetos estructurados.',
+				],
+				figure: {
+					src: '/blog/apps/anytype.webp',
+					alt: 'Interfaz de escritorio de Anytype mostrando un conjunto en vista galería y una tarjeta de objeto abierta con propiedades tipadas y etiquetas',
+					caption:
+						'Anytype mostrando una vista de galería de un conjunto de plantas detrás de una página de objeto estructurada con relaciones tipadas y etiquetas.',
+					width: 1878,
+					height: 1048,
+				},
+			},
+			{
+				id: 'coda',
+				heading: '6. Coda: documentos y tablas programables para equipos web',
+				paragraphs: [
+					'Coda lleva mucho más lejos la idea de bases de datos de Notion. Sus tablas se comportan como datos reales de aplicación con fórmulas entre documentos, botones de acción, automatizaciones condicionales y Packs que traen datos en vivo de Jira, GitHub, Slack o Google Calendar. Su modelo de cobro Doc Maker también es distinto: editores y lectores entran gratis, y solo pagas por quienes crean documentos nuevos (alrededor de $10 a $12 al mes por Doc Maker en Pro, o $30 a $33 en Team).',
+					'Si tu queja principal con Notion es la dependencia de la nube, el acceso sin conexión o la velocidad, Coda no resuelve eso. Es un SaaS web de código cerrado con soporte mínimo sin conexión y sin almacenamiento local en archivos.',
+				],
+				bullets: [
+					'Puntos fuertes: fórmulas y automatizaciones mucho más capaces que en Notion, Packs con servicios externos y precio Doc Maker ventajoso para equipos con muchos lectores.',
+					'Limitaciones: SaaS cerrado en la nube, soporte pobre sin conexión, sin portabilidad en Markdown local y documentos densos que se vuelven lentos en el navegador.',
+					'Ideal para: equipos de operaciones y producto que viven en el navegador y montan herramientas internas ligeras dentro de documentos.',
+				],
+				figure: {
+					src: '/blog/apps/coda.webp',
+					alt: 'Documento de Coda mostrando una barra lateral de proyecto, una propuesta a dos columnas con botones de votación y una tabla de comentarios',
+					caption:
+						'Coda mostrando un centro de proyecto compartido con navegación de subpáginas a la izquierda, botones de votación lado a lado y una tabla estructurada de comentarios.',
+					width: 1920,
+					height: 1285,
+				},
+			},
+			{
+				id: 'capacities',
+				heading:
+					'7. Capacities: estudio basado en objetos sin armar bases de datos',
+				paragraphs: [
+					'Capacities atrae a quienes aprecian la estética limpia y el ritmo diario de Notion pero detestan configurar bases de datos vacías desde cero. Cada elemento pertenece a un tipo de objeto que defines una sola vez, como Reuniones, Artículos, Personas o Proyectos, enlazados por notas diarias y menciones limpias en escritorio, web y móvil.',
+					'Capacities es software en la nube de código cerrado con caché local, no una carpeta abierta de archivos Markdown. Su plan gratuito Basic cubre muy bien las notas, pero las tareas, integraciones de calendario, consultas inteligentes y funciones de IA requieren Pro ($9.99/mes anual). Si buscas código abierto, autoalojamiento o carpetas Markdown en disco, conviene mirar otras opciones.',
+				],
+				bullets: [
+					'Puntos fuertes: tipografía serena, plantillas de objetos limpias desde el inicio, buenas notas diarias y cero mantenimiento de plugins.',
+					'Limitaciones: plataforma cerrada en la nube, sin carpetas Markdown simples, sin autoalojamiento y herramientas clave de tareas y calendario solo en Pro.',
+					'Ideal para: trabajadores del conocimiento individuales que quieren notas estructuradas listas desde el primer día y no les incomoda guardar datos en la nube.',
+				],
+				figure: {
+					src: '/blog/apps/capacities.webp',
+					alt: 'Interfaz de escritorio de Capacities mostrando una nota diaria con etiquetas de tipos de objeto, tarjetas de agenda y una barra lateral de calendario',
+					caption:
+						'Vista de nota diaria en Capacities con accesos rápidos de objetos tipados arriba, bloques de rutina y agenda al centro y calendario a la derecha.',
+					width: 1920,
+					height: 1204,
+				},
+			},
+			{
+				id: 'triliumnext',
+				heading:
+					'8. TriliumNext: árbol jerárquico autoalojado e interfaz web',
+				paragraphs: [
+					'TriliumNext (TriliumNext/Trilium, AGPL-3.0) pasó a ser el sucesor comunitario oficial de Trilium Notes en junio de 2025 y mantiene desarrollo activo en 2026. Su rasgo más particular es un árbol jerárquico infinito con clonación real de notas: una misma nota puede aparecer en tres ramas a la vez y editarla en una actualiza todas. Incluye además scripts en JavaScript, diagramas Mermaid, pizarras Excalidraw y una interfaz web autoalojada en Docker accesible desde cualquier equipo.',
+					'TriliumNext guarda toda tu base de conocimiento en un único archivo SQLite (document.db) en vez de archivos Markdown sueltos. Nació como wiki personal profunda: carece de gestor oficial de tareas o calendario nativo y sigue sin aplicación oficial para iOS.',
+				],
+				bullets: [
+					'Puntos fuertes: código abierto AGPL-3.0, árbol infinito con clonación de notas, scripts integrados e interfaz web rápida autoalojada en Docker.',
+					'Limitaciones: almacén único SQLite document.db en lugar de archivos Markdown simples, sin gestor de tareas nativo y sin app oficial para iOS.',
+					'Ideal para: perfiles técnicos y entusiastas del autoalojamiento que organizan decenas de miles de notas de referencia en un árbol accesible desde el navegador.',
+				],
+				figure: {
+					src: '/blog/apps/trilium.webp',
+					alt: 'Interfaz de escritorio de TriliumNext con el árbol jerárquico de notas, editor de texto enriquecido, tabla de contenidos y vista móvil',
+					caption:
+						'Interfaz de escritorio de TriliumNext con el árbol plegable de notas, editor de texto enriquecido, tabla de contenidos a la derecha y vista web móvil.',
+					width: 1920,
+					height: 1315,
+				},
+			},
+			{
+				id: 'logseq',
+				heading:
+					'9. Logseq: editor de esquemas abierto tras su división de 2026',
+				paragraphs: [
+					'Logseq reunió una comunidad fiel como editor por bloques AGPL-3.0 centrado en diarios, referencias entre bloques, anotación de PDF y repetición espaciada. Cada viñeta es un bloque enlazable, muy cómodo para registros de reuniones, síntesis de investigación y captura rápida.',
+					'En julio de 2026, Logseq se dividió oficialmente en dos vías: Logseq 2.0 Beta, que traslada el almacenamiento a una base SQLite para habilitar superetiquetas, propiedades tipadas y consultas rápidas, y Logseq OG, la versión en Markdown plano relegada a modo de mantenimiento. Ese corte importa al elegir hoy un reemplazo a largo plazo para Notion: te obliga a optar entre un Markdown congelado o un formato de base de datos todavía en beta.',
+				],
+				bullets: [
+					'Puntos fuertes: esquema abierto AGPL-3.0, flujo natural de diarios, transclusión por bloques y subrayado integrado de PDF.',
+					'Limitaciones: la división de julio de 2026 deja el Markdown simple en mantenimiento mientras la vía SQLite 2.0 abandona los archivos planos; redactar textos largos en viñetas resulta incómodo.',
+					'Ideal para: quienes piensan en esquemas y organizan su trabajo alrededor de diarios y viñetas anidadas.',
+				],
+				figure: {
+					src: '/blog/apps/logseq.webp',
+					alt: 'Interfaz de escritorio de Logseq mostrando el diario con esquema de viñetas anidadas y enlaces entre páginas',
+					caption:
+						'Vista de diario de Logseq con accesos laterales a pizarras, tarjetas y grafo, más viñetas anidadas conectadas con dobles corchetes.',
+					width: 983,
+					height: 847,
+				},
+			},
+			{
+				id: 'siyuan',
+				heading:
+					'10. SiYuan: espacio local por bloques autoalojable',
+				paragraphs: [
+					'SiYuan es un espacio local por bloques bajo AGPL-3.0 respaldado por un motor rápido en Go. Como Notion, ofrece bloques anidados, transclusión, avisos destacados y vistas de atributos tipo tabla; a diferencia de Notion, corre sin conexión en tu equipo, admite consultas SQL directas sobre bloques, trae tarjetas de repaso y se puede autoalojar en Docker o sincronizar vía S3 y WebDAV. Sus funciones oficiales de sincronización usan un pago único en lugar de suscripción recurrente.',
+					'Por debajo, SiYuan guarda los documentos como archivos internos de bloques JSON en vez de Markdown simple editable directamente fuera de la app. La interfaz también concentra decenas de paneles y ajustes en pantalla, y parte del ecosistema de plugins sigue orientado primero al público chino.',
+				],
+				bullets: [
+					'Puntos fuertes: código abierto AGPL-3.0, referencias de bloques y consultas SQL sin conexión, sincronización por Docker o S3/WebDAV y sin cuotas mensuales obligatorias.',
+					'Limitaciones: guarda bloques JSON en lugar de Markdown plano en disco, interfaz recargada y curva inicial más dura fuera del chino.',
+					'Ideal para: usuarios técnicos que autoalojan sus herramientas y quieren incrustación de bloques al estilo Notion sin pagos mensuales SaaS.',
+				],
+				figure: {
+					src: '/blog/apps/siyuan.webp',
+					alt: 'Interfaces de escritorio y móvil de SiYuan mostrando documentos en pestañas, esquema, editor por bloques, grafo y enlaces inversos',
+					caption:
+						'SiYuan con documentos en pestañas, árbol y esquema a la izquierda, editor de bloques al centro, grafo y enlaces inversos a la derecha y vista móvil oscura.',
+					width: 1920,
+					height: 1116,
+				},
+			},
+			{
+				id: 'how-to-choose',
+				heading:
+					'Cómo elegir la alternativa adecuada a Notion según tu flujo',
+				paragraphs: [
+					'Acota la lista nombrando el motivo principal que te hizo buscar fuera de Notion. Intentar marcar todas las casillas a la vez suele devolverte a una herramienta sobrecargada.',
+					'Si quieres archivos Markdown simples en disco junto a Tareas, Proyectos, Calendario, transcripción local gratuita de reuniones y agentes Orbs aislados bajo licencia MIT, empieza por Noura. Si editar Markdown en el teléfono hoy y un catálogo enorme de plugins pesan más, elige Obsidian. Si necesitas las mismas tablas relacionales y colaboración web de Notion, mira AppFlowy (abierto) o Coda (fórmulas en la nube). Si piensas visualmente sobre pizarras, prueba AFFiNE; si prefieres un árbol wiki autoalojado en el navegador, TriliumNext es difícil de superar.',
+					'Pruebes la que pruebes, dedica una semana a un proyecto real activo antes de migrar archivos antiguos. En tres días notarás si el formato, el flujo de tareas y el trabajo sin conexión aguantan plazos reales.',
+				],
+				figure: {
+					src: '/screens/tasks.webp',
+					alt: 'Plugin de Tareas de Noura mostrando las vistas Hoy, Próximos 7 días, Todas y Mis listas respaldadas por archivos Markdown simples',
+					caption:
+						'El plugin de Tareas de Noura ofrece vistas dedicadas de Hoy, Próximos 7 días, Todas y Mis listas sin armar bases de datos en Notion ni escribir emojis de fecha.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+		],
+		takeaways: [
+			'Decide el formato de almacenamiento antes que nada: Noura y Obsidian guardan archivos Markdown simples en disco, mientras AppFlowy, AFFiNE, Anytype, TriliumNext, Logseq 2.0 y SiYuan dependen de bases de datos o instantáneas binarias.',
+			'Noura une carpetas Markdown simples y licencia MIT (app de escritorio y servidor de sincronización) con Tareas, Proyectos, Calendario, transcripción de reuniones sin conexión y agentes Orbs aislados sin cobro por asiento.',
+			'Si hoy priorizas fórmulas relacionales en el navegador o bóvedas Markdown en móvil, Coda, AppFlowy y Obsidian siguen siendo opciones firmes según tus concesiones.',
+		],
+		relatedLinks: [
+			{
+				label: 'Comparativa a fondo: Noura vs. Notion',
+				href: '/es/blog/noura-vs-notion/',
+			},
+			{ label: 'Explorar agentes Orbs', href: '/es/product/orbs/' },
+			{ label: 'Explorar Tareas', href: '/es/product/tasks/' },
+			{
+				label: 'Comparar precios de sincronización',
+				href: '/es/pricing/',
+			},
+		],
+		faqs: [
+			{
+				question:
+					'¿Qué alternativa a Notion guarda todos los datos como archivos Markdown simples?',
+				answer:
+					'En esta lista, Noura y Obsidian guardan tus notas como archivos Markdown normales dentro de una carpeta común en disco (junto con Logseq OG en modo de mantenimiento). Noura además guarda tareas, fichas de proyecto, calendario, transcripciones y memoria de Orbs en Markdown plano dentro de la misma carpeta, usando SQLite solo como caché reconstruible.',
+			},
+			{
+				question:
+					'¿Cuál es la mejor alternativa gratuita y de código abierto a Notion en 2026?',
+				answer:
+					'Si buscas un espacio de escritorio bajo licencia MIT con archivos Markdown simples, Tareas, Proyectos, Calendario, transcripción local de reuniones y servidor de sincronización MIT autoalojable, Noura es la opción más directa. Si necesitas específicamente tablas tipo Notion y apps móviles en código abierto, revisa AppFlowy (AGPL-3.0) o SiYuan (AGPL-3.0).',
+			},
+			{
+				question: '¿Puedo importar mi espacio de Notion en Noura?',
+				answer:
+					'Sí. Exporta tu espacio de Notion como Markdown & CSV, descomprímelo en una carpeta normal en tu equipo y abre esa carpeta directamente en Noura. Puedes limpiar los sufijos UUID de Notion a tu ritmo mientras lees y buscas tus notas sin conexión desde el primer minuto.',
+			},
+			{
+				question:
+					'¿En qué se diferencian los Orbs de Noura de agentes en la nube como Notion AI o Manus?',
+				answer:
+					'Los agentes en la nube guardan tus instrucciones, memoria y contexto en servidores del proveedor (Manus incluso tuvo que borrar meses de datos de usuarios durante el cierre de su compra por Meta en 2026). Los Orbs de Noura viven como archivos Markdown simples en tu carpeta, operan bajo Grants firmados y comprobaciones de la Regla de Dos, y funcionan con tus claves API, ChatGPT Plus/Pro o modelos locales Ollama.',
+			},
+			{
+				question:
+					'¿Qué alternativa a Notion resulta más económica para un equipo pequeño?',
+				answer:
+					'Noura no cobra por asiento: el uso local es gratuito, el servidor MIT se autoaloja por $0 y la sincronización E2EE alojada cubre hasta 4 miembros en Gratis ($0/mes) y hasta 20 miembros en Standard ($4/mes anual) o Plus ($8/mes anual). Entre herramientas SaaS en la nube, el modelo Doc Maker de Coda también reduce costos cuando la mayoría del equipo solo consulta o edita documentos existentes.',
+			},
+		],
+	},
 };

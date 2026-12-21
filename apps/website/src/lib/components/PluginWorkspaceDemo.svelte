@@ -28,99 +28,145 @@
 		icon: Component;
 	}
 
-	const plugins = $derived<ReadonlyArray<PluginOption>>(
-		locale === 'fr'
-			? [
-					{
-						id: 'tasks',
-						name: 'Tâches',
-						purpose: 'Boîte de réception et échéances',
-						aiAction: 'créer et modifier des tâches',
-						icon: CheckSquareIcon,
-					},
-					{
-						id: 'projects',
-						name: 'Projets',
-						purpose: 'Tableaux liés aux dossiers',
-						aiAction: 'déplacer des éléments de projet',
-						icon: KanbanIcon,
-					},
-					{
-						id: 'calendar',
-						name: 'Calendrier',
-						purpose: 'Événements et échéances',
-						aiAction: 'consulter les événements planifiés',
-						icon: CalendarIcon,
-					},
-					{
-						id: 'ai',
-						name: 'Clavardage IA',
-						purpose: 'Clavardage et Orbs planifiés',
-						aiAction: '',
-						icon: MessageSquareIcon,
-					},
-					{
-						id: 'dictation',
-						name: 'Dictée',
-						purpose: 'Saisie vocale locale',
-						aiAction: 'utiliser les notes dictées',
-						icon: MicIcon,
-					},
-					{
-						id: 'transcription',
-						name: 'Transcription',
-						purpose: 'Notes de réunion et de cours',
-						aiAction: 'résumer les transcriptions',
-						icon: RadioIcon,
-					},
-				]
-			: [
-					{
-						id: 'tasks',
-						name: 'Tasks',
-						purpose: 'Inbox and due dates',
-						aiAction: 'create & update tasks',
-						icon: CheckSquareIcon,
-					},
-					{
-						id: 'projects',
-						name: 'Projects',
-						purpose: 'Boards tied to folders',
-						aiAction: 'move project items',
-						icon: KanbanIcon,
-					},
-					{
-						id: 'calendar',
-						name: 'Calendar',
-						purpose: 'Events and deadlines',
-						aiAction: 'check scheduled events',
-						icon: CalendarIcon,
-					},
-					{
-						id: 'ai',
-						name: 'AI chat',
-						purpose: 'Chat and scheduled Orbs',
-						aiAction: '',
-						icon: MessageSquareIcon,
-					},
-					{
-						id: 'dictation',
-						name: 'Dictation',
-						purpose: 'Local voice typing',
-						aiAction: 'use dictated notes',
-						icon: MicIcon,
-					},
-					{
-						id: 'transcription',
-						name: 'Transcription',
-						purpose: 'Meeting and lecture notes',
-						aiAction: 'summarize transcripts',
-						icon: RadioIcon,
-					},
-				],
-	);
+	const pluginsByLocale: Record<Locale, ReadonlyArray<PluginOption>> = {
+		en: [
+			{
+				id: 'tasks',
+				name: 'Tasks',
+				purpose: 'Inbox and due dates',
+				aiAction: 'create & update tasks',
+				icon: CheckSquareIcon,
+			},
+			{
+				id: 'projects',
+				name: 'Projects',
+				purpose: 'Boards tied to folders',
+				aiAction: 'move project items',
+				icon: KanbanIcon,
+			},
+			{
+				id: 'calendar',
+				name: 'Calendar',
+				purpose: 'Events and deadlines',
+				aiAction: 'check scheduled events',
+				icon: CalendarIcon,
+			},
+			{
+				id: 'ai',
+				name: 'AI chat',
+				purpose: 'Chat and scheduled Orbs',
+				aiAction: '',
+				icon: MessageSquareIcon,
+			},
+			{
+				id: 'dictation',
+				name: 'Dictation',
+				purpose: 'Local voice typing',
+				aiAction: 'use dictated notes',
+				icon: MicIcon,
+			},
+			{
+				id: 'transcription',
+				name: 'Transcription',
+				purpose: 'Meeting and lecture notes',
+				aiAction: 'summarize transcripts',
+				icon: RadioIcon,
+			},
+		],
+		fr: [
+			{
+				id: 'tasks',
+				name: 'Tâches',
+				purpose: 'Boîte de réception et échéances',
+				aiAction: 'créer et modifier des tâches',
+				icon: CheckSquareIcon,
+			},
+			{
+				id: 'projects',
+				name: 'Projets',
+				purpose: 'Tableaux liés aux dossiers',
+				aiAction: 'déplacer des éléments de projet',
+				icon: KanbanIcon,
+			},
+			{
+				id: 'calendar',
+				name: 'Calendrier',
+				purpose: 'Événements et échéances',
+				aiAction: 'consulter les événements planifiés',
+				icon: CalendarIcon,
+			},
+			{
+				id: 'ai',
+				name: 'Clavardage IA',
+				purpose: 'Clavardage et Orbs planifiés',
+				aiAction: '',
+				icon: MessageSquareIcon,
+			},
+			{
+				id: 'dictation',
+				name: 'Dictée',
+				purpose: 'Saisie vocale locale',
+				aiAction: 'utiliser les notes dictées',
+				icon: MicIcon,
+			},
+			{
+				id: 'transcription',
+				name: 'Transcription',
+				purpose: 'Notes de réunion et de cours',
+				aiAction: 'résumer les transcriptions',
+				icon: RadioIcon,
+			},
+		],
+		es: [
+			{
+				id: 'tasks',
+				name: 'Tareas',
+				purpose: 'Bandeja y vencimientos',
+				aiAction: 'crear y actualizar tareas',
+				icon: CheckSquareIcon,
+			},
+			{
+				id: 'projects',
+				name: 'Proyectos',
+				purpose: 'Tableros ligados a carpetas',
+				aiAction: 'mover elementos del proyecto',
+				icon: KanbanIcon,
+			},
+			{
+				id: 'calendar',
+				name: 'Calendario',
+				purpose: 'Eventos y plazos',
+				aiAction: 'consultar eventos programados',
+				icon: CalendarIcon,
+			},
+			{
+				id: 'ai',
+				name: 'Chat de IA',
+				purpose: 'Chat y Orbs programados',
+				aiAction: '',
+				icon: MessageSquareIcon,
+			},
+			{
+				id: 'dictation',
+				name: 'Dictado',
+				purpose: 'Dictado por voz local',
+				aiAction: 'usar notas dictadas',
+				icon: MicIcon,
+			},
+			{
+				id: 'transcription',
+				name: 'Transcripción',
+				purpose: 'Notas de reuniones y clases',
+				aiAction: 'resumir transcripciones',
+				icon: RadioIcon,
+			},
+		],
+	};
 
-	const presets = $derived<
+	const plugins = $derived(pluginsByLocale[locale]);
+
+	const presetsByLocale: Record<
+		Locale,
 		Record<
 			PresetId,
 			{
@@ -130,82 +176,120 @@
 				screenAlt: string;
 			}
 		>
-	>(
-		locale === 'fr'
-			? {
-					simple: {
-						label: 'Notes simples',
-						active: [],
-						screen: 'files',
-						screenAlt:
-							'Éditeur Markdown épuré à côté de la barre latérale des fichiers',
-					},
-					student: {
-						label: 'Étudiant',
-						active: ['tasks', 'calendar', 'transcription'],
-						screen: 'calendar',
-						screenAlt:
-							'Vue calendrier affichant cours, événements et dates d’examens',
-					},
-					team: {
-						label: 'Petite équipe',
-						active: ['tasks', 'projects', 'calendar', 'ai'],
-						screen: 'tasks',
-						screenAlt:
-							'Tâches de projet regroupées par échéance avec panneau de détail',
-					},
-					full: {
-						label: 'Complet',
-						active: [
-							'tasks',
-							'projects',
-							'calendar',
-							'ai',
-							'dictation',
-							'transcription',
-						],
-						screen: 'ai',
-						screenAlt:
-							'Clavardage IA dans Noura lisant une note et créant une tâche planifiée',
-					},
-				}
-			: {
-					simple: {
-						label: 'Simple notes',
-						active: [],
-						screen: 'files',
-						screenAlt:
-							'Clean Markdown note editor beside the workspace file sidebar',
-					},
-					student: {
-						label: 'Student',
-						active: ['tasks', 'calendar', 'transcription'],
-						screen: 'calendar',
-						screenAlt:
-							'Calendar view displaying scheduled events and course deadlines',
-					},
-					team: {
-						label: 'Small team',
-						active: ['tasks', 'projects', 'calendar', 'ai'],
-						screen: 'tasks',
-						screenAlt: 'Project tasks grouped by due date with a detail pane',
-					},
-					full: {
-						label: 'Full stack',
-						active: [
-							'tasks',
-							'projects',
-							'calendar',
-							'ai',
-							'dictation',
-							'transcription',
-						],
-						screen: 'ai',
-						screenAlt:
-							'AI chat in Noura reading a note and creating a scheduled task',
-					},
-				},
-	);
+	> = {
+		en: {
+			simple: {
+				label: 'Simple notes',
+				active: [],
+				screen: 'files',
+				screenAlt:
+					'Clean Markdown note editor beside the workspace file sidebar',
+			},
+			student: {
+				label: 'Student',
+				active: ['tasks', 'calendar', 'transcription'],
+				screen: 'calendar',
+				screenAlt:
+					'Calendar view displaying scheduled events and course deadlines',
+			},
+			team: {
+				label: 'Small team',
+				active: ['tasks', 'projects', 'calendar', 'ai'],
+				screen: 'tasks',
+				screenAlt: 'Project tasks grouped by due date with a detail pane',
+			},
+			full: {
+				label: 'Full stack',
+				active: [
+					'tasks',
+					'projects',
+					'calendar',
+					'ai',
+					'dictation',
+					'transcription',
+				],
+				screen: 'ai',
+				screenAlt:
+					'AI chat in Noura reading a note and creating a scheduled task',
+			},
+		},
+		fr: {
+			simple: {
+				label: 'Notes simples',
+				active: [],
+				screen: 'files',
+				screenAlt:
+					'Éditeur Markdown épuré à côté de la barre latérale des fichiers',
+			},
+			student: {
+				label: 'Étudiant',
+				active: ['tasks', 'calendar', 'transcription'],
+				screen: 'calendar',
+				screenAlt:
+					'Vue calendrier affichant cours, événements et dates d’examens',
+			},
+			team: {
+				label: 'Petite équipe',
+				active: ['tasks', 'projects', 'calendar', 'ai'],
+				screen: 'tasks',
+				screenAlt:
+					'Tâches de projet regroupées par échéance avec panneau de détail',
+			},
+			full: {
+				label: 'Complet',
+				active: [
+					'tasks',
+					'projects',
+					'calendar',
+					'ai',
+					'dictation',
+					'transcription',
+				],
+				screen: 'ai',
+				screenAlt:
+					'Clavardage IA dans Noura lisant une note et créant une tâche planifiée',
+			},
+		},
+		es: {
+			simple: {
+				label: 'Notas simples',
+				active: [],
+				screen: 'files',
+				screenAlt:
+					'Editor de Markdown limpio junto a la barra lateral de archivos',
+			},
+			student: {
+				label: 'Estudiantes',
+				active: ['tasks', 'calendar', 'transcription'],
+				screen: 'calendar',
+				screenAlt:
+					'Vista de calendario con clases, eventos y fechas de entrega',
+			},
+			team: {
+				label: 'Equipo pequeño',
+				active: ['tasks', 'projects', 'calendar', 'ai'],
+				screen: 'tasks',
+				screenAlt:
+					'Tareas de proyecto agrupadas por vencimiento con panel de detalle',
+			},
+			full: {
+				label: 'Completo',
+				active: [
+					'tasks',
+					'projects',
+					'calendar',
+					'ai',
+					'dictation',
+					'transcription',
+				],
+				screen: 'ai',
+				screenAlt:
+					'Chat de IA en Noura leyendo una nota y creando una tarea programada',
+			},
+		},
+	};
+
+	const presets = $derived(presetsByLocale[locale]);
 
 	let activePreset = $state<PresetId>('team');
 	let enabled = $state<Record<PluginId, boolean>>({
@@ -245,40 +329,66 @@
 	const currentPreset = $derived(presets[activePreset]);
 	const enabledPlugins = $derived(plugins.filter((p) => enabled[p.id]));
 
+	const aiSummaryOff: Record<Locale, string> = {
+		en: 'AI is turned off for this folder.',
+		fr: 'L’IA est désactivée pour ce dossier.',
+		es: 'La IA está desactivada para esta carpeta.',
+	};
+	const aiSummaryNotesOnly: Record<Locale, string> = {
+		en: 'AI reads and edits Markdown notes, and Noura asks before consequential actions.',
+		fr: 'L’IA lit et modifie vos notes Markdown; Noura demande avant toute action conséquente.',
+		es: 'La IA lee y edita tus notas en Markdown; Noura pregunta antes de cualquier acción importante.',
+	};
+	const aiSummaryWithExtras: Record<Locale, (extras: string) => string> = {
+		en: (extras) =>
+			`AI reads notes and can ${extras}; Noura asks before consequential actions.`,
+		fr: (extras) =>
+			`L’IA lit vos notes et peut ${extras}; Noura demande avant toute action conséquente.`,
+		es: (extras) =>
+			`La IA lee tus notas y puede ${extras}; Noura pregunta antes de cualquier acción importante.`,
+	};
+
 	const aiSummary = $derived.by(() => {
 		if (!enabled.ai) {
-			return locale === 'fr'
-				? 'L’IA est désactivée pour ce dossier.'
-				: 'AI is turned off for this folder.';
+			return aiSummaryOff[locale];
 		}
 		const extras = enabledPlugins
 			.filter((p) => p.id !== 'ai' && p.aiAction)
 			.map((p) => p.aiAction);
-		if (locale === 'fr') {
-			return extras.length === 0
-				? 'L’IA lit et modifie vos notes Markdown; Noura demande avant toute action conséquente.'
-				: `L’IA lit vos notes et peut ${extras.join(', ')}; Noura demande avant toute action conséquente.`;
-		}
 		return extras.length === 0
-			? 'AI reads and edits Markdown notes, and Noura asks before consequential actions.'
-			: `AI reads notes and can ${extras.join(', ')}; Noura asks before consequential actions.`;
+			? aiSummaryNotesOnly[locale]
+			: aiSummaryWithExtras[locale](extras.join(', '));
 	});
 
-	const ui = $derived(
-		locale === 'fr'
-			? {
-					ariaPresets: 'Préréglages d’espace',
-					coreTitle: 'Fichiers et éditeur Markdown',
-					coreSubtitle: 'Toujours inclus dans le cœur',
-					coreTag: 'Cœur',
-				}
-			: {
-					ariaPresets: 'Workspace presets',
-					coreTitle: 'Files & Markdown editor',
-					coreSubtitle: 'Always included in the core',
-					coreTag: 'Core',
-				},
-	);
+	const uiByLocale: Record<
+		Locale,
+		{
+			ariaPresets: string;
+			coreTitle: string;
+			coreSubtitle: string;
+			coreTag: string;
+		}
+	> = {
+		en: {
+			ariaPresets: 'Workspace presets',
+			coreTitle: 'Files & Markdown editor',
+			coreSubtitle: 'Always included in the core',
+			coreTag: 'Core',
+		},
+		fr: {
+			ariaPresets: 'Préréglages d’espace',
+			coreTitle: 'Fichiers et éditeur Markdown',
+			coreSubtitle: 'Toujours inclus dans le cœur',
+			coreTag: 'Cœur',
+		},
+		es: {
+			ariaPresets: 'Configuraciones predefinidas',
+			coreTitle: 'Archivos y editor Markdown',
+			coreSubtitle: 'Siempre incluido en el núcleo',
+			coreTag: 'Núcleo',
+		},
+	};
+	const ui = $derived(uiByLocale[locale]);
 </script>
 
 <div class="flex flex-col gap-6">

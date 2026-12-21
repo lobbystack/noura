@@ -190,12 +190,13 @@ impl Plugins {
     /// A frame of what the running plugins show now. The views are shared
     /// with the service, so making one copies no view.
     pub(super) fn frame(&self) -> PluginFrame {
+        let locale = self.locale_code();
         let mut frame = PluginFrame {
             stamp: self.stamp(),
             names: self
                 .manifests
                 .iter()
-                .map(|(id, manifest)| (id.clone(), manifest.name.clone()))
+                .map(|(id, manifest)| (id.clone(), manifest.localized_name(&locale).to_owned()))
                 .collect(),
             ..PluginFrame::default()
         };
@@ -251,8 +252,7 @@ impl Plugins {
                     words: self
                         .manifests
                         .get(id)
-                        .and_then(|manifest| manifest.tool_words.get(&tool.name))
-                        .cloned(),
+                        .and_then(|manifest| manifest.localized_tool_words(&tool.name, &locale)),
                     network_hosts: hosts.clone(),
                 }
             }));

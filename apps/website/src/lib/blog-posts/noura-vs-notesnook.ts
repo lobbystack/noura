@@ -493,4 +493,248 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'noura-vs-notesnook',
+		title:
+			'Noura vs. Notesnook: archivos Markdown planos, sincronización MIT e IA autorizada en local',
+		metaTitle: 'Noura vs. Notesnook: Markdown plano, E2EE y sincronización MIT | Noura',
+		description:
+			'Compara Noura y Notesnook: Markdown plano frente a SQLite cifrado, autoalojamiento, GPL frente a MIT, precios 2026, transcripción sin conexión y Orbs.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '9 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Notesnook es una de las aplicaciones de notas centradas en privacidad más sólidas disponibles hoy, con cifrado de conocimiento cero XChaCha20-Poly1305, clientes de código abierto GPL, un plan gratuito generoso y una postura explícita sin IA. Noura comparte ese compromiso con el cifrado de extremo a extremo y el código abierto, pero toma otro camino técnico: archivos Markdown comunes en una carpeta del disco, un servidor de sincronización MIT fácil de autoalojar, Tareas, Proyectos, Calendario, transcripción sin conexión y agentes Orbs opcionales autorizados en local.',
+		heroVisual: {
+			src: '/blog/noura-vs-notesnook.webp',
+			alt: 'Gráfico comparativo de Noura y Notesnook con las marcas de ambas aplicaciones lado a lado',
+			caption:
+				'Notesnook cifra tu biblioteca dentro de una base SQLite local en escritorio, web y móvil. Noura guarda notas, tareas, proyectos, calendario, transcripciones y memoria opcional de agentes como archivos Markdown planos en una carpeta.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'what-notesnook-gets-right',
+				heading: 'Por qué quienes priorizan la privacidad confían en Notesnook',
+				paragraphs: [
+					'Notesnook se ha ganado un respeto merecido en la comunidad de privacidad. Sus clientes tienen licencia GPL-3.0 y su servidor de sincronización es código abierto bajo AGPL-3.0. Cada nota y adjunto se cifra en tu dispositivo con XChaCha20-Poly1305 y derivación de claves Argon2 antes de llegar a los servidores de Notesnook, y puedes revisar el código tú mismo.',
+					'Sus precios y plan gratuito también son inusualmente justos. El plan Free incluye notas ilimitadas, dispositivos ilimitados, sincronización automática, una bóveda cifrada (Vault) para entradas sensibles, hasta 100 versiones por nota y exportación completa a Markdown con frontmatter. Los planes de pago empiezan en $1.99/mes ($19.99/año) con Essential, seguidos por Pro a $6.99/mes ($69.99/año) con 10 GB/mes de carga de adjuntos, bloqueo de app y temas propios, y Believer a $8.99/mes ($89.99/año). Además, Notesnook ya cuenta con apps maduras en macOS, Windows, Linux, Web, iOS y Android.',
+					'Por último, Notesnook mantiene una postura estricta sin IA. Si buscas una libreta cifrada que se niegue a conectar chatbots en la nube a tus textos privados, Notesnook deja ese límite claro y lo cumple.',
+				],
+				figure: {
+					src: '/blog/apps/notesnook.webp',
+					alt: 'Interfaz de escritorio de Notesnook en modo oscuro mostrando la barra lateral de Notebooks y Tags, la lista de notas con etiquetas de colores y el editor enriquecido con lista de tareas, recuadro y tabla',
+					caption:
+						'Notesnook en modo oscuro con libretas, recordatorios y etiquetas de color a la izquierda, lista de notas con búsqueda al centro y editor enriquecido con casillas, recuadros y tablas.',
+					width: 1920,
+					height: 1204,
+				},
+			},
+			{
+				id: 'markdown-files-vs-encrypted-sqlite',
+				heading: 'Archivos Markdown planos en disco frente a una base SQLite cifrada',
+				paragraphs: [
+					'La mayor diferencia arquitectónica entre ambas apps es cómo viven tus notas en el equipo. Notesnook guarda tu biblioteca dentro de una base SQLite y WatermelonDB cifrada gestionada por la propia app. Eso mantiene los datos cifrados en reposo dentro del almacén de Notesnook, pero separa tus notas del resto del sistema de archivos. No puedes abrir una nota viva de Notesnook en VS Code o Neovim, subir tu carpeta a Git, buscar con grep desde la terminal ni correr un script local sin exportar primero.',
+					'Noura trata una carpeta común de archivos .md en tu disco como el espacio de trabajo principal. Cada nota, tarea, ficha de proyecto, evento de calendario, transcripción de reunión y conversación opcional de IA es un archivo Markdown legible en las carpetas que tú nombres. Las notas sin cambios se mantienen idénticas byte por byte al abrirse y cerrarse, y los identificadores estables sobreviven a movimientos y renombrados en Noura o Finder.',
+					'Noura sigue usando SQLite para búsquedas rápidas de texto completo, estrictamente fuera de tu carpeta como caché desechable. Borra cada index.sqlite del disco y Noura reconstruye el mismo estado exacto desde tus archivos Markdown. Para proteger los archivos en reposo en tu equipo, Noura confía en el cifrado de disco completo del sistema operativo (FileVault, BitLocker o LUKS), mientras cifra cada byte en tu dispositivo con X-Wing HPKE y XChaCha20-Poly1305 antes de que la sincronización salga de tu máquina.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Espacio de trabajo de escritorio de Noura mostrando carpetas Markdown junto a una nota abierta en el editor nativo en Rust',
+					caption:
+						'Cada nota, tarea, ficha de proyecto, entrada de calendario y transcripción en Noura vive como un archivo Markdown plano que puedes revisar con Git, VS Code o cualquier editor de texto.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'self-hosting-and-security-posture',
+				heading: 'Facilidad de autoalojamiento, licencia MIT y postura de auditoría',
+				paragraphs: [
+					'Ambos proyectos publican el código fuente de su servidor, pero correr tu propio servidor de sincronización es muy distinto en la práctica. El servidor AGPL-3.0 de Notesnook es público, aunque el equipo marca el autoalojamiento como no soportado. Desplegarlo exige levantar un replica set de MongoDB junto con almacenamiento S3 o MinIO y varios servicios auxiliares, algo pesado para un VPS personal o servidor casero.',
+					'El sync-server oficial de Noura tiene licencia MIT, está escrito en Rust y tiene soporte de primera clase. Arráncalo en un VPS de $5 sin URL de base de datos y guarda texto cifrado en un solo archivo SQLite embebido con una carpeta local de blobs. Cuando un equipo necesita varios nodos, el mismo binario cambia a PostgreSQL y cualquier bucket compatible con S3. Tanto la app de escritorio como el servidor usan licencia permisiva MIT, evitando restricciones copyleft si desarrollas plugins internos o alojas sincronización en tu empresa.',
+					'En verificación de seguridad conviene ser directos sobre ambas herramientas. Notesnook usa primitivas criptográficas sólidas y código abierto, pero todavía no ha publicado una auditoría independiente de terceros. Noura es más reciente y está abierto a inspección directa bajo MIT, manteniendo las claves de descifrado en el llavero de credenciales del sistema operativo y sin enviar jamás texto en claro a sync-server.',
+				],
+			},
+			{
+				id: 'free-workflows-and-wasm-plugins',
+				heading:
+					'Listas de tareas, Tareas, Proyectos, Calendario y transcripción sin conexión sin muros de pago',
+				paragraphs: [
+					'El plan gratuito de Notesnook es generoso en cantidad de notas y dispositivos, pero varias funciones cotidianas de escritura y organización quedan detrás de Essential ($1.99/mes) o superior. Las cuentas gratuitas tienen un tope de 50 libretas, 50 etiquetas y 50 MB/mes en adjuntos, además de cobrar por listas de tareas marcables, esquemas, recuadros (callouts) y recordatorios recurrentes. Más allá de notas y recordatorios, Notesnook omite a propósito tableros de proyecto, calendarios y transcripción de audio.',
+					'La app nativa en Rust y egui de Noura es gratuita e ilimitada sin conexión, sin topes de libretas ni etiquetas y sin cobros por casillas o recuadros. Más allá de archivos, búsqueda y editor Markdown visual, cada flujo corre como un plugin WebAssembly opcional en Wasmtime bajo el mismo límite de permisos disponible para plugins de terceros en Rust y TypeScript. Activa solo lo que necesites por carpeta en Configuración > Plugins:',
+				],
+				bullets: [
+					'Tareas ofrece vistas dedicadas de Hoy, Próximos 7 días, Todas y Mis listas con vencimientos, prioridades y enlaces directos a tus notas.',
+					'Proyectos organiza el trabajo en varios pasos en vistas de Tablero, Lista y Archivos sobre la misma carpeta Markdown.',
+					'Calendario muestra cuadrículas de mes, semana y día junto a tareas con fecha sin depender de integraciones externas.',
+					'Dictado y Transcripción de reuniones capturan el micrófono o el audio del sistema completamente sin conexión en tu equipo y guardan transcripciones en Markdown directo en tu carpeta.',
+				],
+				figure: {
+					src: '/screens/tasks.webp',
+					alt: 'Plugin nativo de Tareas de Noura mostrando las vistas Hoy, Próximos 7 días, Todas y Mis listas dentro de la app de escritorio en Rust',
+					caption:
+						'Noura Tareas funciona como un plugin WebAssembly gratuito integrado con vistas nativas respaldadas por archivos Markdown planos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'zero-ai-vs-local-authorized-ai',
+				heading: 'Cero IA frente a IA opcional y Orbs autorizados en local',
+				paragraphs: [
+					'Mucha gente elige Notesnook justamente porque rechaza pegar IA en la nube sobre notas cifradas. Ese escepticismo es sano: enviar notas privadas en silencio a un modelo remoto arruina el sentido del cifrado de extremo a extremo, y entregar tus archivos a máquinas virtuales de agentes alojados expone años de contexto personal a cierres o brechas del proveedor.',
+					'Noura resuelve el mismo requisito de privacidad desde la modularidad. Primero, el plugin de IA es opcional y se activa o desactiva carpeta por carpeta. Si quieres un espacio Markdown cifrado estrictamente sin IA, deja el plugin apagado y nada en Noura se comunicará nunca con un modelo.',
+					'Segundo, cuando sí quieres automatización, la autorización sobre el texto en claro se queda en tu equipo. Dictado y Transcripción de reuniones procesan el audio localmente sin ninguna llamada de red. Para el chat y los agentes persistentes (Orbs), puedes trabajar por completo sin conexión con modelos locales de Ollama, o conectar tus propias claves API (BYOK) o tu inicio de sesión de ChatGPT Plus/Pro.',
+					'Un Orb es un archivo Markdown común con instrucciones que guarda memoria Markdown persistente en tu carpeta y corre bajo demanda, por horario o ante un evento del espacio (como terminar una transcripción de reunión). Los controles de permisos corren en el motor en Rust de Noura: los Grants firmados por dispositivo restringen qué carpetas, herramientas y servidores puede tocar un Orb, y la Regla de dos (Rule of Two) pausa llamadas salientes cada vez que una ejecución lee entrada externa no confiable. Los agentes externos también pueden trabajar mediante noura mcp local o directo en tu carpeta.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Interfaz de chat de IA y Orbs de Noura trabajando directamente sobre archivos Markdown locales bajo permisos explícitos',
+					caption:
+						'El plugin de IA y los Orbs de Noura son opcionales por carpeta, corren en local con Ollama o BYOK y aplican Grants firmados más controles de la Regla de dos en Rust.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'pricing-and-platforms',
+				heading: 'Precios 2026 y balance de plataformas',
+				paragraphs: [
+					'Los planes de pago de Notesnook son difíciles de igualar en precio si solo sincronizas notas entre móvil y escritorio. Essential cuesta $1.99/mes ($19.99/año) para quitar límites de libretas/etiquetas y desbloquear listas de tareas, recuadros y recordatorios recurrentes. Pro cuesta $6.99/mes ($69.99/año) con 10 GB/mes de cargas, bloqueo de app y temas; Believer cuesta $8.99/mes ($89.99/año).',
+					'La app de escritorio de Noura es gratuita e ilimitada sin conexión bajo licencia MIT y sin cuenta, y autoalojar el servidor MIT cuesta $0 en licencias. La sincronización cifrada alojada empieza en Free ($0, 100 MB, 1 espacio, hasta 4 miembros), seguida de Standard ($4/mes anual o $5 mensual, 1 GB, hasta 20 miembros) y Plus ($8/mes anual o $10 mensual, 10 GB, 10 espacios, hasta 20 miembros).',
+					'La disponibilidad de plataformas es donde Notesnook mantiene una ventaja clara hoy. Notesnook ya cuenta con apps maduras en iOS, Android y Web junto a macOS, Windows y Linux. Noura ofrece apps rápidas nativas en Rust para macOS, Windows y Linux hoy, mientras los clientes de iOS y Android siguen en la hoja de ruta.',
+				],
+			},
+			{
+				id: 'comparison-table',
+				heading: 'Comparativa lado a lado: Noura vs. Notesnook',
+				paragraphs: [
+					'Ambas aplicaciones priorizan el código abierto y el cifrado de extremo a extremo de conocimiento cero. Divergen en el almacenamiento en disco, la facilidad de autoalojamiento, el alcance de sus flujos, el soporte móvil y la IA local opcional.',
+				],
+				table: {
+					headers: ['Criterio', 'Noura', 'Notesnook'],
+					rows: [
+						[
+							'Licencia',
+							'MIT (app de escritorio y servidor oficial de sincronización)',
+							'GPL-3.0 (clientes) y AGPL-3.0 (servidor)',
+						],
+						[
+							'Formato de almacenamiento local',
+							'Archivos Markdown (.md) en una carpeta; caché SQLite externa desechable',
+							'Base cifrada SQLite / WatermelonDB (Markdown + frontmatter vía exportación)',
+						],
+						[
+							'Editores externos y Git',
+							'Edición directa completa y diffs limpios en Git; preservación byte por byte',
+							'Sin edición en vivo de carpetas .md; requiere exportación manual',
+						],
+						[
+							'Cifrado y estado de auditoría',
+							'Sincronización E2EE (X-Wing HPKE + XChaCha20-Poly1305); cifrado de disco del SO en local; código MIT',
+							'E2EE de conocimiento cero (XChaCha20-Poly1305 + Argon2); Vault; sin auditoría independiente publicada aún',
+						],
+						[
+							'Sincronización autoalojada',
+							'Servidor MIT en Rust soportado en un archivo SQLite o PostgreSQL + S3',
+							'Marcado como no soportado; requiere replica set de MongoDB + S3/MinIO',
+						],
+						[
+							'Precios en 2026',
+							'Escritorio gratuito ilimitado; E2EE alojado $0 Free (100 MB), $4/mes anual Standard (1 GB), $8/mes anual Plus (10 GB); $0 autoalojado',
+							'Free $0 (50 libretas/etiquetas, 50 MB/mes); Essential $1.99/mes ($19.99/año); Pro $6.99/mes ($69.99/año); Believer $8.99/mes ($89.99/año)',
+						],
+						[
+							'Listas, Tareas y Proyectos',
+							'Casillas gratis, Tareas (Hoy, Próximos 7 días, Todas, Mis listas), Proyectos (Tablero, Lista, Archivos), Calendario',
+							'Listas de tareas marcables, esquemas, recuadros y recordatorios recurrentes requieren Essential+; sin Proyectos ni Calendario',
+						],
+						[
+							'Voz y transcripción',
+							'Dictado y Transcripción de reuniones 100 % sin conexión a Markdown',
+							'Sin función integrada',
+						],
+						[
+							'IA y MCP',
+							'Opcional por carpeta: Ollama local, BYOK, ChatGPT Plus/Pro, Orbs (Grants + Regla de dos), noura mcp local',
+							'Postura explícita sin IA (sin funciones de IA ni MCP)',
+						],
+						[
+							'Motor de escritorio',
+							'Rust nativo + egui (arranque rápido, baja RAM)',
+							'App de escritorio Electron / basada en web',
+						],
+						[
+							'Plataformas',
+							'macOS, Windows y Linux nativos (iOS y Android en la hoja de ruta)',
+							'macOS, Windows, Linux, Web, iOS y Android',
+						],
+					],
+				},
+			},
+			{
+				id: 'which-one-fits',
+				heading: 'Qué espacio cifrado encaja con tu configuración',
+				paragraphs: [
+					'Quédate en Notesnook si necesitas hoy apps maduras en iOS, Android y Web, prefieres una base local cifrada gestionada por la app con Vault y bloqueo propio, buscas un producto sin IA por política estricta o te basta la sincronización Essential de $19.99/año solo para notas.',
+					'Elige Noura si quieres archivos Markdown planos en disco compatibles con Git, VS Code y la terminal, un servidor de sincronización MIT sencillo sobre SQLite o PostgreSQL, una app nativa en Rust para macOS, Windows y Linux con Tareas, Proyectos, Calendario y transcripción sin conexión gratis, y la libertad de usar agentes Orbs autorizados en local (o dejar la IA apagada por completo).',
+					'Para probar Noura con tus notas de Notesnook, exporta tus libretas desde Notesnook como Markdown con frontmatter, coloca la carpeta en tu disco y ábrela directamente en Noura.',
+				],
+			},
+		],
+		takeaways: [
+			'Notesnook cifra tus notas dentro de un almacén local SQLite/WatermelonDB y ofrece apps móviles maduras con postura estricta sin IA; Noura guarda archivos Markdown planos en una carpeta en disco con caché SQLite desechable.',
+			'Notesnook marca su autoalojamiento como no soportado (exige replica sets de MongoDB y S3/MinIO) y cobra por listas de tareas marcables y recordatorios recurrentes desde Essential+; Noura entrega un servidor MIT soportado sobre SQLite/PostgreSQL y Tareas, Proyectos, Calendario y transcripción sin conexión gratis.',
+			'En Noura la IA es opcional por carpeta: déjala apagada para un espacio cero IA, o usa Ollama local, BYOK y Orbs bajo Grants firmados, controles de la Regla de dos y noura mcp local.',
+		],
+		relatedLinks: [
+			{
+				label: 'Noura vs. Joplin',
+				href: '/es/blog/noura-vs-joplin/',
+			},
+			{
+				label: 'Autoaloja sincronización Markdown cifrada',
+				href: '/es/blog/self-host-end-to-end-encrypted-markdown-sync/',
+			},
+			{
+				label: 'Por qué SQLite es una caché desechable en Noura',
+				href: '/es/blog/sqlite-is-a-disposable-cache-not-our-database/',
+			},
+			{
+				label: 'Aislar agentes de IA con la Regla de dos',
+				href: '/es/blog/sandboxing-ai-agents-with-the-rule-of-two/',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Notesnook guarda archivos Markdown planos en el disco?',
+				answer:
+					'No. Notesnook guarda tus notas dentro de una base local cifrada SQLite/WatermelonDB gestionada por la aplicación. Puedes exportar a Markdown con frontmatter cuando quieras, mientras que Noura lee y escribe archivos .md comunes directo en tu carpeta sin exportar.',
+			},
+			{
+				question: '¿Puedo usar Noura sin IA si tengo los mismos estándares de privacidad que con Notesnook?',
+				answer:
+					'Sí. El plugin de IA de Noura es opcional y se activa o apaga carpeta por carpeta en Configuración > Plugins. Déjalo desactivado y Noura nunca enviará datos a un proveedor de IA. Dictado y Transcripción de reuniones también corren en local sin subidas a la nube, y si algún día activas IA puedes usar Ollama completamente sin conexión.',
+			},
+			{
+				question: '¿Cómo se compara el autoalojamiento entre Noura y Notesnook?',
+				answer:
+					'El servidor AGPL-3.0 de Notesnook es código abierto, pero el equipo marca el autoalojamiento como no soportado y exige un replica set de MongoDB más S3 o MinIO. El sync-server oficial MIT de Noura es un único binario en Rust que arranca directo sobre SQLite en un VPS de $5 o escala a PostgreSQL y S3.',
+			},
+			{
+				question: '¿Qué funciones son de pago en Notesnook Free frente a Noura?',
+				answer:
+					'Notesnook Free ofrece notas y dispositivos ilimitados con sincronización, pero limita a 50 libretas, 50 etiquetas y 50 MB/mes en adjuntos, y exige Essential ($1.99/mes o $19.99/año) para listas de tareas marcables, esquemas, recuadros y recordatorios recurrentes. La app MIT de Noura no tiene límites de libretas, etiquetas ni casillas sin conexión, e incluye Tareas, Proyectos, Calendario y transcripción sin conexión gratis.',
+			},
+			{
+				question: '¿Puedo mover mis notas de Notesnook a Noura?',
+				answer:
+					'Sí. El plan gratuito de Notesnook admite exportación completa a Markdown con frontmatter YAML. Exporta tus notas a una carpeta local y ábrela directamente en Noura en macOS, Windows o Linux.',
+			},
+		],
+	},
 };

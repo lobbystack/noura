@@ -316,4 +316,162 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'sqlite-is-a-disposable-cache-not-our-database',
+		title: 'Por qué tratamos a SQLite como una caché desechable para archivos Markdown',
+		metaTitle: 'SQLite como caché desechable para archivos Markdown | Noura',
+		description:
+			'Los archivos comunes en disco guardan todo el estado duradero en Noura. Escrituras atómicas, hashes BLAKE3 y la API de respaldo mantienen desechable a index.sqlite.',
+		category: 'Arquitectura',
+		publishedAt: '2026-12-19',
+		updatedAt: '2026-12-19',
+		publishedLabel: '19 de diciembre de 2026',
+		readingTime: '6 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Noura guarda cada nota, tarea, proyecto, evento de calendario, transcripción y conversación de IA como un archivo común dentro de una carpeta en tu disco. Un archivo SQLite local llamado index.sqlite acompaña a la aplicación para acelerar búsquedas y consultas, pero Noura lo trata como caché desechable. Borra todos los archivos index.sqlite del disco y Noura reconstruye exactamente el mismo estado del espacio de trabajo desde tu carpeta Markdown.',
+		heroVisual: {
+			src: '/blog/sqlite-is-a-disposable-cache-not-our-database.webp',
+			alt: 'Archivos Markdown canónicos notes.md y projects.md junto a una tarjeta punteada de caché reconstruible index.sqlite',
+			caption:
+				'Los archivos en disco guardan cada byte del estado canónico del espacio. La búsqueda y las consultas corren sobre index.sqlite, que se reconstruye desde esos archivos cuando hace falta.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'files-win-when-indexes-disagree',
+				heading: 'Los archivos en disco son la única fuente de verdad',
+				paragraphs: [
+					'Las aplicaciones locales se vuelven frágiles cuando una base de datos SQLite pasa a ser una segunda fuente de verdad. Un cambio de rama en Git, un guardado desde otro editor o un cierre inesperado deja una fila apuntando a texto que ya no coincide con el archivo en disco. En cuanto el usuario tiene que adivinar si confiar en la base o en la carpeta, pierde la confianza en ambas.',
+					'Noura aplica una regla estricta en crates/local-core: los archivos del espacio ganan siempre que un archivo y el índice derivado discrepan. SQLite nunca se sincroniza entre dispositivos, nunca guarda datos duraderos por su cuenta y nunca sustituye la lectura de los bytes canónicos en disco.',
+					'Los plugins siguen el mismo límite. Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones e IA escriben su estado duradero como Markdown y archivos comunes dentro de la carpeta del espacio en lugar de mantener tablas privadas en una base de datos.',
+				],
+				table: {
+					headers: [
+						'Propiedad',
+						'Archivos canónicos en disco',
+						'Caché derivada index.sqlite',
+					],
+					rows: [
+						[
+							'Función',
+							'Estado duradero autorizado para notas, tareas, proyectos, calendario, transcripciones y chats de IA',
+							'Índice local de búsqueda de texto completo y proyección de consultas construida desde los archivos',
+						],
+						[
+							'Sincronizado entre dispositivos',
+							'Sí, cuando la sincronización cifrada está activada en el espacio de trabajo',
+							'Nunca. Cada dispositivo construye su propio índice local desde disco',
+						],
+						[
+							'Si se elimina',
+							'Elimina datos del usuario (los borrados van a la papelera del sistema o a .noura/trash/)',
+							'Reconstruye el mismo estado del espacio en el siguiente escaneo o inicio',
+						],
+						[
+							'Orden de escritura',
+							'Se escribe y se fuerza a disco con fsync primero, antes de mover cachés o eventos',
+							'Se actualiza solo después de que la escritura canónica del archivo tenga éxito',
+						],
+						[
+							'Procesos concurrentes',
+							'Protegidos con bloqueos de escritura del espacio y comprobaciones de revisión BLAKE3',
+							'Se reemplaza mediante la API de respaldo de SQLite dentro de una sola transacción de escritura',
+						],
+						[
+							'Cambios de editores externos',
+							'Se adoptan en disco y se reconcilian por ruta e ID estable de objeto',
+							'Se refresca desde disco cuando el observador o una lectura detectan un cambio',
+						],
+					],
+				},
+			},
+			{
+				id: 'durability-before-index-updates',
+				heading: 'Escribir bytes de forma duradera antes de tocar SQLite',
+				paragraphs: [
+					'Cada escritura en crates/local-core sigue una sola secuencia en engine/durable.rs. Noura abre un archivo temporal hermano mediante atomic_write_file, escribe los bytes nuevos, sincroniza ese archivo temporal en disco y lo renombra sobre la ruta de destino. En Unix, sync_parent llama después a sync_all en la carpeta padre para que la entrada de directorio llegue al disco antes de devolver el control. Como Rust no expone fsync de directorios en Windows, Windows se apoya en el paso de confirmación del archivo.',
+					'Las actualizaciones de SQLite, la invalidación de cachés y los eventos de interfaz ocurren estrictamente después de terminar la escritura del archivo canónico. Si un error de disco interrumpe la escritura, SQLite queda intacto y el llamador recibe un error real. Si el archivo se guarda bien pero SQLite falla después, el archivo sigue intacto y Noura devuelve repair-pending para que la siguiente pasada de reconciliación reconstruya la fila faltante.',
+					'Las operaciones que tocan dos archivos a la vez, como las escrituras del chat, preparan ambas secuencias de bytes y sus revisiones base esperadas en .noura/chat-mutations/ antes de reemplazar ningún archivo. Al iniciar, la reconciliación repite las intenciones pendientes solo si los archivos todavía coinciden con la revisión base o objetivo, dejando intactas las ediciones externas divergentes.',
+					'Al borrar una nota, tarea o proyecto gestionado, Noura lo mueve a la papelera del sistema: Trash mediante NSFileManager en macOS, la Papelera de reciclaje en Windows o la papelera freedesktop.org en Linux. Cuando un sistema no tiene papelera o el volumen rechaza el movimiento, Noura mueve el archivo a una subcarpeta con fecha y hora dentro de .noura/trash/ en lugar de desvincular los datos del usuario.',
+				],
+			},
+			{
+				id: 'atomic-rebuilds-with-backup-api',
+				heading: 'Reconstruir index.sqlite de forma segura junto a lectores activos',
+				paragraphs: [
+					'Reconstruir una base SQLite derivada parece sencillo hasta que dos procesos la mantienen abierta al mismo tiempo, como la aplicación de escritorio y noura mcp. Nuestro método anterior escribía un archivo de base nuevo y lo renombraba encima de index.sqlite. El otro proceso que tenía abierto el archivo anterior conservaba su registro WAL y su memoria compartida junto al inodo nuevo. Luego SQLite volvía a aplicar páginas viejas del WAL sobre el archivo nuevo, resucitando filas que la reconstrucción había descartado.',
+					'La ruta de reconstrucción actual en crates/local-core/src/index.rs evita reemplazar archivos. Noura recorre el espacio de trabajo y llena una base temporal en index.sqlite.next. Al terminar el escaneo, abre index.sqlite y copia las páginas desde index.sqlite.next hacia index.sqlite usando la API de respaldo de SQLite (rusqlite::backup::Backup) dentro de una única transacción de escritura.',
+					'Para SQLite, esa copia se comporta como una escritura normal sobre el archivo activo. Los procesos concurrentes ven el índice anterior completo hasta el commit y el índice reconstruido completo justo después, sin WAL desfasado ni lecturas partidas. Si el proceso se detiene antes del commit, index.sqlite.next queda en disco para señalar que la reconstrucción quedó inconclusa y la siguiente apertura la vuelve a correr.',
+					'La búsqueda de texto completo vive en una tabla virtual object_fts con SQLite FTS5 y normalización de acentos unicode61. Las búsquedas del usuario pasan por un escape antes de llegar a MATCH para que la puntuación, las comillas o palabras reservadas nunca disparen errores de sintaxis en SQLite.',
+				],
+				figure: {
+					src: '/screens/tasks.webp',
+					alt: 'Vista Tareas de Noura listando tareas en Markdown consultadas desde el índice local desechable',
+					caption:
+						'Las listas filtradas de tareas consultan index.sqlite para responder rápido, mientras cada tarea sigue siendo un archivo Markdown común en disco.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'byte-preservation-and-revision-checks',
+				heading: 'Conservar notas sin cambios y respetar ediciones externas',
+				paragraphs: [
+					'Como la carpeta va primero, Noura debe convivir sin fricciones con VS Code, Neovim, Git y scripts de línea de comandos. Abrir, mostrar y cerrar una nota Markdown que no cambiaste deja el archivo idéntico byte por byte, conservando saltos de línea, espacios del frontmatter y cualquier marca BOM.',
+					'Los IDs estables de objeto viven dentro del archivo en lugar de derivarse de su ruta. Mover o renombrar una nota entre carpetas en Noura o con git mv conserva su identidad en vez de crear un elemento nuevo y romper referencias antiguas.',
+					'Las escrituras, movimientos y borrados aceptan un argumento expected_revision con el hash BLAKE3 en flujo calculado cuando se leyó el archivo. Justo antes de confirmar un archivo temporal, atomic_write_checked_with vuelve a calcular el hash del destino en disco. Si un editor externo guardó bytes nuevos mientras tanto, Noura cancela el renombrado y devuelve un error revision_conflict con currentRevision.',
+				],
+				diagram: {
+					src: '/blog/diagrams/revision-check-race-es.webp',
+					alt: 'Diagrama de secuencia en cuatro pasos que muestra cómo las comprobaciones BLAKE3 de expected_revision detectan una edición simultánea en Neovim y devuelven revision_conflict sin sobrescribir el archivo',
+					caption:
+						'Antes de renombrar los bytes preparados en su sitio, Noura recalcula el hash del archivo en disco. Si otro editor lo cambió, cancela el guardado y devuelve revision_conflict.',
+					width: 1840,
+					height: 860,
+				},
+			},
+			{
+				id: 'tradeoffs-and-recovery',
+				heading: 'Qué cuesta esta arquitectura y cómo maneja los casos límite',
+				paragraphs: [
+					'Reconstruir una carpeta grande dentro de index.sqlite.next exige más trabajo que consultar una base interna cerrada, y las llamadas fsync en directorios añaden latencia en sistemas de archivos Unix. Al guardar, recalcular el hash del destino antes de renombrar cambia un poco más de E/S por detectar ediciones de último milisegundo de otras herramientas.',
+					'Las carpetas reales también presentan casos límite que requieren reglas explícitas. Los archivos marcador de posición sincronizados en la nube, como los archivos sin descarga local de iCloud, no pueden leerse ni hashearse sin bloquear esperando una descarga, así que Noura conserva su fila y los marca como no descargados. Si dos archivos acaban teniendo el mismo ID estable, Noura omite ambos del índice de objetos en lugar de elegir uno al azar.',
+					'Cuando una carpeta no puede leerse o Linux alcanza su límite de observadores inotify, Noura registra el diagnóstico y sigue escaneando las rutas legibles en un reescaneo periódico. Y cuando un índice local parece desactualizado, borrar index.sqlite reinicia la caché sin poner en riesgo ninguna nota, tarea o conversación.',
+				],
+			},
+		],
+		takeaways: [
+			'Los archivos Markdown y comunes del espacio guardan todo el estado duradero canónico; index.sqlite es estrictamente una caché local, desechable y nunca sincronizada.',
+			'Cada escritura pasa por un archivo temporal hermano, ejecuta fsync antes del renombrado y actualiza SQLite solo cuando los bytes canónicos ya están en disco.',
+			'Las reconstrucciones llenan index.sqlite.next y copian páginas mediante la API de respaldo de SQLite en una sola transacción para que lectores concurrentes como noura mcp nunca vean un WAL inconsistente.',
+		],
+		relatedLinks: [
+			{ label: 'Explorar Archivos y notas', href: '/es/product/files/' },
+			{ label: 'Explorar Búsqueda', href: '/es/product/search/' },
+			{ label: 'Leer sobre privacidad', href: '/es/solutions/privacy/' },
+		],
+		faqs: [
+			{
+				question: '¿Qué pasa si borro index.sqlite de forma manual?',
+				answer:
+					'Noura reconstruye index.sqlite a partir de los archivos comunes de tu carpeta la próxima vez que abre o escanea el espacio. Tus notas, tareas, proyectos, eventos de calendario, transcripciones y chats de IA viven en la carpeta y quedan intactos.',
+			},
+			{
+				question: '¿Noura sincroniza index.sqlite entre mis dispositivos?',
+				answer:
+					'No. Cuando activas la sincronización cifrada, solo se sincronizan los archivos del espacio y las carpetas de metadatos permitidas. Cada dispositivo construye y mantiene su propia caché local index.sqlite desde disco.',
+			},
+			{
+				question: '¿Qué ocurre si edito un archivo en VS Code o Neovim mientras Noura está abierto?',
+				answer:
+					'Noura verifica un hash BLAKE3 en flujo (expected_revision) justo antes de renombrar una escritura preparada sobre un archivo existente. Si otra herramienta modificó el archivo después de que Noura lo cargara, Noura cancela la sobrescritura y devuelve revision_conflict con currentRevision para que gane la edición externa.',
+			},
+			{
+				question: '¿Por qué Noura usa la API de respaldo de SQLite en lugar de renombrar index.sqlite.next?',
+				answer:
+					'Renombrar un archivo nuevo sobre index.sqlite deja a procesos concurrentes como noura mcp conectados al WAL y a la memoria compartida del archivo anterior, lo que hace que SQLite vuelva a aplicar páginas viejas sobre el archivo nuevo. Copiar páginas dentro de una transacción con la API de respaldo ofrece un cambio atómico a los lectores activos.',
+			},
+		],
+	},
 };

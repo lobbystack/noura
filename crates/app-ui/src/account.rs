@@ -11,6 +11,7 @@ use app_core::account::{
     AccountAction, AccountPhase, AccountScreen, Id, InvitationStage, InvitationView, RecoveryView,
     SIGN_IN_AGAIN, SignedInView,
 };
+use app_core::i18n::Lang;
 use app_core::sync::recovery::KIT_WARNING;
 use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
 
@@ -80,6 +81,7 @@ pub(crate) fn section(
     view: &mut AccountView,
     picker: &mut dyn FolderPicker,
 ) {
+    let lang = app.lang();
     let screen = app.account();
     let mut actions = Vec::new();
     if let Some(problem) = &screen.problem
@@ -90,145 +92,342 @@ pub(crate) fn section(
     if screen.busy {
         ui.horizontal(|ui| {
             ui.spinner();
-            description(ui, "Working…");
+            description(ui, lang.pick("Working…", "Traitement…", "Procesando…"));
         });
     }
     let mut download = None;
     let mut download_listed = None;
     if let Some(invitation) = &screen.invitation {
-        download = invitation_group(ui, &screen, invitation, &mut actions, picker);
+        download = invitation_group(ui, &screen, invitation, &mut actions, picker, lang);
     }
     match &screen.phase {
-        AccountPhase::SignedOut => signed_out(ui, &screen, view, &mut actions),
+        AccountPhase::SignedOut => signed_out(ui, &screen, view, &mut actions, lang),
         AccountPhase::SigningIn { user_code } => {
-            group(ui, "Signing in", |ui| {
-                ui.label("Confirm this code in your browser:");
-                code(ui, user_code);
-                if btn(ui, "Cancel", Variant::Ghost, true) {
-                    actions.push(AccountAction::CancelSignIn);
-                }
-            });
+            group(
+                ui,
+                lang.pick("Signing in", "Connexion", "Iniciando sesión"),
+                |ui| {
+                    ui.label(lang.pick(
+                        "Confirm this code in your browser:",
+                        "Confirmez ce code dans votre navigateur :",
+                        "Confirma este código en tu navegador:",
+                    ));
+                    code(ui, user_code);
+                    if btn(
+                        ui,
+                        lang.pick("Cancel", "Annuler", "Cancelar"),
+                        Variant::Ghost,
+                        true,
+                    ) {
+                        actions.push(AccountAction::CancelSignIn);
+                    }
+                },
+            );
         }
         AccountPhase::WaitingForApproval {
             code: shown,
             confirmed,
             ..
         } => {
-            group(ui, "Approve this computer", |ui| {
-                ui.label("Approve this computer from another device, in Settings > Account.");
-                match shown {
-                    None => {
-                        description(ui, "Waiting for your other device.");
-                    }
-                    Some(shown) => {
-                        ui.label("Compare with the code on your other device:");
-                        code(ui, shown);
-                        if *confirmed {
-                            description(ui, "Waiting for your other device to finish.");
-                        } else if btn(ui, "Codes match", Variant::Default, true) {
-                            actions.push(AccountAction::ConfirmCode);
+            group(
+                ui,
+                lang.pick(
+                    "Approve this computer",
+                    "Approuver cet ordinateur",
+                    "Aprobar este equipo",
+                ),
+                |ui| {
+                    ui.label(lang.pick(
+                        "Approve this computer from another device, in Settings > Account.",
+                        "Approuvez cet ordinateur depuis un autre appareil, dans Réglages > Compte.",
+                        "Aprueba este equipo desde otro dispositivo, en Ajustes > Cuenta.",
+                    ));
+                    match shown {
+                        None => {
+                            description(
+                                ui,
+                                lang.pick(
+                                    "Waiting for your other device.",
+                                    "En attente de votre autre appareil.",
+                                    "Esperando a tu otro dispositivo.",
+                                ),
+                            );
+                        }
+                        Some(shown) => {
+                            ui.label(lang.pick(
+                                "Compare with the code on your other device:",
+                                "Comparez avec le code sur votre autre appareil :",
+                                "Compara con el código de tu otro dispositivo:",
+                            ));
+                            code(ui, shown);
+                            if *confirmed {
+                                description(
+                                    ui,
+                                    lang.pick(
+                                        "Waiting for your other device to finish.",
+                                        "En attente de la fin sur votre autre appareil.",
+                                        "Esperando a que termine tu otro dispositivo.",
+                                    ),
+                                );
+                            } else if btn(
+                                ui,
+                                lang.pick(
+                                    "Codes match",
+                                    "Les codes correspondent",
+                                    "Los códigos coinciden",
+                                ),
+                                Variant::Default,
+                                true,
+                            ) {
+                                actions.push(AccountAction::ConfirmCode);
+                            }
                         }
                     }
-                }
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = SPACE_8;
-                    if btn(ui, "Cancel", Variant::Outline, true) {
-                        actions.push(AccountAction::CancelSignIn);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = SPACE_8;
+                        if btn(
+                            ui,
+                            lang.pick("Cancel", "Annuler", "Cancelar"),
+                            Variant::Outline,
+                            true,
+                        ) {
+                            actions.push(AccountAction::CancelSignIn);
+                        }
+                    });
+                    ui.separator();
+                    description(
+                        ui,
+                        lang.pick(
+                            "Lost every device and your recovery kit?",
+                            "Vous avez perdu tous vos appareils et votre trousse de récupération ?",
+                            "¿Perdiste todos tus dispositivos y tu kit de recuperación?",
+                        ),
+                    );
+                    if btn(
+                        ui,
+                        lang.pick(
+                            "Reset devices",
+                            "Réinitialiser les appareils",
+                            "Restablecer dispositivos",
+                        ),
+                        Variant::Destructive,
+                        true,
+                    ) {
+                        actions.push(AccountAction::StartReset);
                     }
-                });
-                ui.separator();
-                description(ui, "Lost every device and your recovery kit?");
-                if btn(ui, "Reset devices", Variant::Destructive, true) {
-                    actions.push(AccountAction::StartReset);
-                }
-            });
+                },
+            );
         }
         AccountPhase::ResetCode => {
-            group(ui, "Reset your devices", |ui| {
-                ui.label("Enter the code we emailed you. It expires in 10 minutes.");
-                let id = ui.make_persistent_id("reset-code");
-                let mut typed: String = ui.data_mut(|data| data.get_temp(id).unwrap_or_default());
-                ui.add(TextEdit::singleline(&mut typed).hint_text("Reset code"))
-                    .accessible_name("Reset code");
-                ui.data_mut(|data| data.insert_temp(id, typed.clone()));
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = SPACE_8;
-                    let ready = !typed.trim().is_empty();
-                    if btn(ui, "Reset devices", Variant::Destructive, ready) {
-                        actions.push(AccountAction::ConfirmReset(typed.clone()));
-                    }
-                    if btn(ui, "Cancel", Variant::Ghost, true) {
-                        actions.push(AccountAction::CancelSignIn);
-                    }
-                });
-            });
+            group(
+                ui,
+                lang.pick(
+                    "Reset your devices",
+                    "Réinitialiser vos appareils",
+                    "Restablecer tus dispositivos",
+                ),
+                |ui| {
+                    ui.label(lang.pick(
+                        "Enter the code we emailed you. It expires in 10 minutes.",
+                        "Saisissez le code reçu par e-mail. Il expire dans 10 minutes.",
+                        "Ingresa el código que te enviamos por correo. Caduca en 10 minutos.",
+                    ));
+                    let id = ui.make_persistent_id("reset-code");
+                    let mut typed: String =
+                        ui.data_mut(|data| data.get_temp(id).unwrap_or_default());
+                    let hint = lang.pick(
+                        "Reset code",
+                        "Code de réinitialisation",
+                        "Código de restablecimiento",
+                    );
+                    ui.add(TextEdit::singleline(&mut typed).hint_text(hint))
+                        .accessible_name(hint);
+                    ui.data_mut(|data| data.insert_temp(id, typed.clone()));
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = SPACE_8;
+                        let ready = !typed.trim().is_empty();
+                        if btn(
+                            ui,
+                            lang.pick(
+                                "Reset devices",
+                                "Réinitialiser les appareils",
+                                "Restablecer dispositivos",
+                            ),
+                            Variant::Destructive,
+                            ready,
+                        ) {
+                            actions.push(AccountAction::ConfirmReset(typed.clone()));
+                        }
+                        if btn(
+                            ui,
+                            lang.pick("Cancel", "Annuler", "Cancelar"),
+                            Variant::Ghost,
+                            true,
+                        ) {
+                            actions.push(AccountAction::CancelSignIn);
+                        }
+                    });
+                },
+            );
         }
         AccountPhase::KitLost => {
-            group(ui, "This kit can\u{2019}t recover your account", |ui| {
-                ui.label("The server backup doesn\u{2019}t include your kit\u{2019}s devices. Reset your devices to continue.");
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = SPACE_8;
-                    if btn(ui, "Reset devices", Variant::Default, !screen.busy) {
-                        actions.push(AccountAction::StartReset);
-                    }
-                    if btn(ui, "Cancel", Variant::Ghost, true) {
-                        actions.push(AccountAction::CancelSignIn);
-                    }
-                });
-            });
+            group(
+                ui,
+                lang.pick(
+                    "This kit can\u{2019}t recover your account",
+                    "Cette trousse ne peut pas récupérer votre compte",
+                    "Este kit no puede recuperar tu cuenta",
+                ),
+                |ui| {
+                    ui.label(lang.pick(
+                        "The server backup doesn\u{2019}t include your kit\u{2019}s devices. Reset your devices to continue.",
+                        "La sauvegarde du serveur n'inclut pas les appareils de votre trousse. Réinitialisez vos appareils pour continuer.",
+                        "La copia del servidor no incluye los dispositivos de tu kit. Restablece tus dispositivos para continuar.",
+                    ));
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = SPACE_8;
+                        if btn(
+                            ui,
+                            lang.pick(
+                                "Reset devices",
+                                "Réinitialiser les appareils",
+                                "Restablecer dispositivos",
+                            ),
+                            Variant::Default,
+                            !screen.busy,
+                        ) {
+                            actions.push(AccountAction::StartReset);
+                        }
+                        if btn(
+                            ui,
+                            lang.pick("Cancel", "Annuler", "Cancelar"),
+                            Variant::Ghost,
+                            true,
+                        ) {
+                            actions.push(AccountAction::CancelSignIn);
+                        }
+                    });
+                },
+            );
         }
         AccountPhase::ChainStopped => {
-            group(ui, "Sync stopped for your account", |ui| {
-                ui.label("The server\u{2019}s device list doesn\u{2019}t match this computer. Reset your devices to continue.");
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = SPACE_8;
-                    if btn(ui, "Reset devices", Variant::Default, !screen.busy) {
-                        actions.push(AccountAction::StartReset);
-                    }
-                    if btn(ui, "Try again", Variant::Outline, !screen.busy) {
-                        actions.push(AccountAction::Retry);
-                    }
-                });
-            });
+            group(
+                ui,
+                lang.pick(
+                    "Sync stopped for your account",
+                    "Synchronisation arrêtée pour votre compte",
+                    "Sincronización detenida para tu cuenta",
+                ),
+                |ui| {
+                    ui.label(lang.pick(
+                        "The server\u{2019}s device list doesn\u{2019}t match this computer. Reset your devices to continue.",
+                        "La liste d'appareils du serveur ne correspond pas à cet ordinateur. Réinitialisez vos appareils pour continuer.",
+                        "La lista de dispositivos del servidor no coincide con este equipo. Restablece tus dispositivos para continuar.",
+                    ));
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = SPACE_8;
+                        if btn(
+                            ui,
+                            lang.pick(
+                                "Reset devices",
+                                "Réinitialiser les appareils",
+                                "Restablecer dispositivos",
+                            ),
+                            Variant::Default,
+                            !screen.busy,
+                        ) {
+                            actions.push(AccountAction::StartReset);
+                        }
+                        if btn(
+                            ui,
+                            lang.pick("Try again", "Réessayer", "Reintentar"),
+                            Variant::Outline,
+                            !screen.busy,
+                        ) {
+                            actions.push(AccountAction::Retry);
+                        }
+                    });
+                },
+            );
         }
-        AccountPhase::Recovering(review) => recovering(ui, review, &mut actions),
+        AccountPhase::Recovering(review) => recovering(ui, review, &mut actions, lang),
         AccountPhase::SignedIn(signed_in) => {
-            download_listed = workspaces_group(ui, &screen, signed_in, &mut actions, picker);
-            signed_in_section(ui, &screen, signed_in, &mut actions, picker);
+            download_listed = workspaces_group(ui, &screen, signed_in, &mut actions, picker, lang);
+            signed_in_section(ui, &screen, signed_in, &mut actions, picker, lang);
         }
         AccountPhase::Retired { .. } => {
-            group(ui, "Your account\u{2019}s devices were reset", |ui| {
-                ui.label("Someone with access to your email started a new device list, so this computer stopped syncing.");
-                description(
-                    ui,
-                    "If that was you, sign in as a new device. If not, secure your email first.",
-                );
-                if btn(
-                    ui,
-                    "Sign in as a new device",
-                    Variant::Default,
-                    !screen.busy,
-                ) {
-                    actions.push(AccountAction::SignIn);
-                }
-            });
+            group(
+                ui,
+                lang.pick(
+                    "Your account\u{2019}s devices were reset",
+                    "Les appareils de votre compte ont été réinitialisés",
+                    "Los dispositivos de tu cuenta se restablecieron",
+                ),
+                |ui| {
+                    ui.label(lang.pick(
+                        "Someone with access to your email started a new device list, so this computer stopped syncing.",
+                        "Une personne ayant accès à votre e-mail a créé une nouvelle liste d'appareils ; cet ordinateur a arrêté de se synchroniser.",
+                        "Alguien con acceso a tu correo creó una nueva lista de dispositivos, así que este equipo dejó de sincronizarse.",
+                    ));
+                    description(
+                        ui,
+                        lang.pick(
+                            "If that was you, sign in as a new device. If not, secure your email first.",
+                            "Si c'était vous, connectez-vous comme nouvel appareil. Sinon, sécurisez d'abord votre e-mail.",
+                            "Si fuiste tú, inicia sesión como dispositivo nuevo. Si no, protege primero tu correo.",
+                        ),
+                    );
+                    if btn(
+                        ui,
+                        lang.pick(
+                            "Sign in as a new device",
+                            "Se connecter comme nouvel appareil",
+                            "Iniciar sesión como dispositivo nuevo",
+                        ),
+                        Variant::Default,
+                        !screen.busy,
+                    ) {
+                        actions.push(AccountAction::SignIn);
+                    }
+                },
+            );
         }
         AccountPhase::Removed { .. } => {
-            group(ui, "This computer was removed", |ui| {
-                ui.label("Another of your devices removed this computer. It stopped syncing.");
-                description(
-                    ui,
-                    "To sync again, sign in as a new device and approve it from another one.",
-                );
-                if btn(
-                    ui,
-                    "Sign in as a new device",
-                    Variant::Default,
-                    !screen.busy,
-                ) {
-                    actions.push(AccountAction::SignIn);
-                }
-            });
+            group(
+                ui,
+                lang.pick(
+                    "This computer was removed",
+                    "Cet ordinateur a été retiré",
+                    "Se quitó este equipo",
+                ),
+                |ui| {
+                    ui.label(lang.pick(
+                        "Another of your devices removed this computer. It stopped syncing.",
+                        "Un autre de vos appareils a retiré cet ordinateur. Il a arrêté de se synchroniser.",
+                        "Otro de tus dispositivos quitó este equipo. Dejó de sincronizarse.",
+                    ));
+                    description(
+                        ui,
+                        lang.pick(
+                            "To sync again, sign in as a new device and approve it from another one.",
+                            "Pour synchroniser à nouveau, connectez-vous comme nouvel appareil et approuvez-le depuis un autre.",
+                            "Para sincronizar de nuevo, inicia sesión como dispositivo nuevo y apruébalo desde otro.",
+                        ),
+                    );
+                    if btn(
+                        ui,
+                        lang.pick(
+                            "Sign in as a new device",
+                            "Se connecter comme nouvel appareil",
+                            "Iniciar sesión como dispositivo nuevo",
+                        ),
+                        Variant::Default,
+                        !screen.busy,
+                    ) {
+                        actions.push(AccountAction::SignIn);
+                    }
+                },
+            );
         }
     }
     if screen.invitation.is_none()
@@ -237,7 +436,7 @@ pub(crate) fn section(
             AccountPhase::SignedOut | AccountPhase::SignedIn(_)
         )
     {
-        paste_invitation(ui, &screen, view, &mut actions);
+        paste_invitation(ui, &screen, view, &mut actions, lang);
     }
     for action in actions {
         app.account_action(action);
@@ -258,41 +457,74 @@ fn workspaces_group(
     view: &SignedInView,
     actions: &mut Vec<AccountAction>,
     picker: &mut dyn FolderPicker,
+    lang: Lang,
 ) -> Option<(Id, PathBuf)> {
     if view.workspaces.is_empty() {
         return None;
     }
     let mut chosen = None;
-    group(ui, "Your workspaces", |ui| {
-        for (index, row) in view.workspaces.iter().enumerate() {
-            if index > 0 {
-                ui.separator();
-            }
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_8;
-                ui.label(&row.name);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    group(
+        ui,
+        lang.pick("Your workspaces", "Vos espaces", "Tus espacios"),
+        |ui| {
+            for (index, row) in view.workspaces.iter().enumerate() {
+                if index > 0 {
+                    ui.separator();
+                }
+                ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
-                    if view.downloading == Some(row.workspace) {
-                        if btn(ui, "Cancel", Variant::Ghost, true) {
-                            actions.push(AccountAction::CancelDownload);
+                    ui.label(&row.name);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = SPACE_8;
+                        if view.downloading == Some(row.workspace) {
+                            if btn(
+                                ui,
+                                lang.pick("Cancel", "Annuler", "Cancelar"),
+                                Variant::Ghost,
+                                true,
+                            ) {
+                                actions.push(AccountAction::CancelDownload);
+                            }
+                            description(
+                                ui,
+                                lang.pick(
+                                    "Downloading\u{2026}",
+                                    "Téléchargement\u{2026}",
+                                    "Descargando\u{2026}",
+                                ),
+                            );
+                        } else if let Some(folder) = &row.folder {
+                            let path = folder.display();
+                            let line = match lang {
+                                Lang::En => format!("In {path}"),
+                                Lang::Fr => format!("Dans {path}"),
+                                Lang::Es => format!("En {path}"),
+                            };
+                            description(ui, &line);
+                        } else {
+                            let dl = match lang {
+                                Lang::En => format!("Download {}", row.name),
+                                Lang::Fr => format!("Télécharger {}", row.name),
+                                Lang::Es => format!("Descargar {}", row.name),
+                            };
+                            if btn(
+                                ui,
+                                &dl,
+                                Variant::Outline,
+                                !screen.busy && view.downloading.is_none(),
+                            ) && let Some(folder) = picker.pick_folder(lang.pick(
+                                "Choose an empty folder",
+                                "Choisir un dossier vide",
+                                "Elige una carpeta vacía",
+                            )) {
+                                chosen = Some((row.workspace, folder));
+                            }
                         }
-                        description(ui, "Downloading\u{2026}");
-                    } else if let Some(folder) = &row.folder {
-                        description(ui, &format!("In {}", folder.display()));
-                    } else if btn(
-                        ui,
-                        &format!("Download {}", row.name),
-                        Variant::Outline,
-                        !screen.busy && view.downloading.is_none(),
-                    ) && let Some(folder) = picker.pick_folder("Choose an empty folder")
-                    {
-                        chosen = Some((row.workspace, folder));
-                    }
+                    });
                 });
-            });
-        }
-    });
+            }
+        },
+    );
     chosen
 }
 
@@ -301,28 +533,41 @@ fn paste_invitation(
     screen: &AccountScreen,
     view: &mut AccountView,
     actions: &mut Vec<AccountAction>,
+    lang: Lang,
 ) {
-    group(ui, "Join a workspace", |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = SPACE_8;
-            let filled = !view.invitation_link.trim().is_empty();
-            let button = Btn::new("Open link")
-                .variant(Variant::Outline)
-                .size(Size::Sm)
-                .enabled(!screen.busy && filled);
-            ui.add(
-                TextEdit::singleline(&mut view.invitation_link)
-                    .hint_text("https://sync.noura.app/invite/...")
-                    .desired_width(button.room_before(ui)),
-            )
-            .accessible_name("Invitation link");
-            if button.show(ui).clicked() {
-                actions.push(AccountAction::OpenInvitation(std::mem::take(
-                    &mut view.invitation_link,
-                )));
-            }
-        });
-    });
+    group(
+        ui,
+        lang.pick(
+            "Join a workspace",
+            "Rejoindre un espace",
+            "Unirse a un espacio",
+        ),
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_8;
+                let filled = !view.invitation_link.trim().is_empty();
+                let button = Btn::new(lang.pick("Open link", "Ouvrir le lien", "Abrir enlace"))
+                    .variant(Variant::Outline)
+                    .size(Size::Sm)
+                    .enabled(!screen.busy && filled);
+                ui.add(
+                    TextEdit::singleline(&mut view.invitation_link)
+                        .hint_text("https://sync.noura.app/invite/...")
+                        .desired_width(button.room_before(ui)),
+                )
+                .accessible_name(lang.pick(
+                    "Invitation link",
+                    "Lien d'invitation",
+                    "Enlace de invitación",
+                ));
+                if button.show(ui).clicked() {
+                    actions.push(AccountAction::OpenInvitation(std::mem::take(
+                        &mut view.invitation_link,
+                    )));
+                }
+            });
+        },
+    );
 }
 
 /// "a viewer" or "an editor".
@@ -343,81 +588,170 @@ fn invitation_group(
     invitation: &InvitationView,
     actions: &mut Vec<AccountAction>,
     picker: &mut dyn FolderPicker,
+    lang: Lang,
 ) -> Option<PathBuf> {
     let mut chosen = None;
     let inviter = &invitation.inviter;
-    group(ui, "Invitation", |ui| {
-        ui.label(format!(
-            "{inviter} invited you to {} as {}.",
-            invitation.workspace,
-            with_article(&invitation.role)
-        ));
-        match &invitation.stage {
-            InvitationStage::Opened => {
-                let signed_in = matches!(screen.phase, AccountPhase::SignedIn(_));
-                let accept = if signed_in {
-                    "Accept"
-                } else {
-                    "Sign in and accept"
-                };
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = SPACE_8;
-                    if btn(ui, accept, Variant::Default, !screen.busy) {
-                        actions.push(AccountAction::AcceptInvitation);
+    group(
+        ui,
+        lang.pick("Invitation", "Invitation", "Invitación"),
+        |ui| {
+            let line = match lang {
+                Lang::En => format!(
+                    "{inviter} invited you to {} as {}.",
+                    invitation.workspace,
+                    with_article(&invitation.role)
+                ),
+                Lang::Fr => format!(
+                    "{inviter} vous a invité à {} en tant que {}.",
+                    invitation.workspace, invitation.role
+                ),
+                Lang::Es => format!(
+                    "{inviter} te invitó a {} como {}.",
+                    invitation.workspace, invitation.role
+                ),
+            };
+            ui.label(line);
+            match &invitation.stage {
+                InvitationStage::Opened => {
+                    let signed_in = matches!(screen.phase, AccountPhase::SignedIn(_));
+                    let accept = if signed_in {
+                        lang.pick("Accept", "Accepter", "Aceptar")
+                    } else {
+                        lang.pick(
+                            "Sign in and accept",
+                            "Se connecter et accepter",
+                            "Iniciar sesión y aceptar",
+                        )
+                    };
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = SPACE_8;
+                        if btn(ui, accept, Variant::Default, !screen.busy) {
+                            actions.push(AccountAction::AcceptInvitation);
+                        }
+                        if btn(
+                            ui,
+                            lang.pick("Dismiss", "Ignorer", "Descartar"),
+                            Variant::Ghost,
+                            true,
+                        ) {
+                            actions.push(AccountAction::CancelInvitation);
+                        }
+                    });
+                }
+                InvitationStage::Waiting {
+                    code: shown,
+                    confirmed,
+                    ..
+                } => {
+                    match shown {
+                        None => {
+                            let wait = match lang {
+                                Lang::En => {
+                                    format!("Waiting for {inviter} to approve this computer.")
+                                }
+                                Lang::Fr => {
+                                    format!("En attente que {inviter} approuve cet ordinateur.")
+                                }
+                                Lang::Es => {
+                                    format!("Esperando a que {inviter} apruebe este equipo.")
+                                }
+                            };
+                            description(ui, &wait);
+                        }
+                        Some(shown) => {
+                            let compare = match lang {
+                                Lang::En => format!(
+                                    "Compare this code with {inviter} over a channel you trust:"
+                                ),
+                                Lang::Fr => {
+                                    format!("Comparez ce code avec {inviter} par un canal sûr :")
+                                }
+                                Lang::Es => format!(
+                                    "Compara este código con {inviter} por un canal seguro:"
+                                ),
+                            };
+                            ui.label(compare);
+                            code(ui, shown);
+                            if *confirmed {
+                                let wait = match lang {
+                                    Lang::En => {
+                                        format!(
+                                            "Waiting for {inviter}\u{2019}s computer to finish."
+                                        )
+                                    }
+                                    Lang::Fr => format!(
+                                        "En attente de la fin sur l'ordinateur de {inviter}."
+                                    ),
+                                    Lang::Es => {
+                                        format!("Esperando a que termine el equipo de {inviter}.")
+                                    }
+                                };
+                                description(ui, &wait);
+                            } else if btn(
+                                ui,
+                                lang.pick(
+                                    "Codes match",
+                                    "Les codes correspondent",
+                                    "Los códigos coinciden",
+                                ),
+                                Variant::Default,
+                                true,
+                            ) {
+                                actions.push(AccountAction::ConfirmInvitationCode);
+                            }
+                        }
                     }
-                    if btn(ui, "Dismiss", Variant::Ghost, true) {
+                    if btn(
+                        ui,
+                        lang.pick("Cancel", "Annuler", "Cancelar"),
+                        Variant::Ghost,
+                        true,
+                    ) {
                         actions.push(AccountAction::CancelInvitation);
                     }
-                });
-            }
-            InvitationStage::Waiting {
-                code: shown,
-                confirmed,
-                ..
-            } => {
-                match shown {
-                    None => {
+                }
+                InvitationStage::Joined { downloading } => {
+                    if *downloading {
                         description(
                             ui,
-                            &format!("Waiting for {inviter} to approve this computer."),
+                            lang.pick(
+                                "Downloading\u{2026}",
+                                "Téléchargement\u{2026}",
+                                "Descargando\u{2026}",
+                            ),
                         );
-                    }
-                    Some(shown) => {
-                        ui.label(format!(
-                            "Compare this code with {inviter} over a channel you trust:"
+                        if btn(
+                            ui,
+                            lang.pick("Cancel", "Annuler", "Cancelar"),
+                            Variant::Ghost,
+                            true,
+                        ) {
+                            actions.push(AccountAction::CancelDownload);
+                        }
+                    } else {
+                        ui.label(lang.pick(
+                            "You joined. Choose an empty folder, or the folder you synced before.",
+                            "Vous avez rejoint l'espace. Choisissez un dossier vide ou celui synchronisé auparavant.",
+                            "Te uniste. Elige una carpeta vacía o la que sincronizabas antes.",
                         ));
-                        code(ui, shown);
-                        if *confirmed {
-                            description(
-                                ui,
-                                &format!("Waiting for {inviter}\u{2019}s computer to finish."),
-                            );
-                        } else if btn(ui, "Codes match", Variant::Default, true) {
-                            actions.push(AccountAction::ConfirmInvitationCode);
+                        if btn(
+                            ui,
+                            lang.pick("Choose a folder", "Choisir un dossier", "Elegir carpeta"),
+                            Variant::Default,
+                            !screen.busy,
+                        ) {
+                            chosen = picker.pick_folder(lang.pick(
+                                "Choose a folder for the workspace",
+                                "Choisir un dossier pour l'espace",
+                                "Elige una carpeta para el espacio",
+                            ));
                         }
                     }
                 }
-                if btn(ui, "Cancel", Variant::Ghost, true) {
-                    actions.push(AccountAction::CancelInvitation);
-                }
             }
-            InvitationStage::Joined { downloading } => {
-                if *downloading {
-                    description(ui, "Downloading\u{2026}");
-                    if btn(ui, "Cancel", Variant::Ghost, true) {
-                        actions.push(AccountAction::CancelDownload);
-                    }
-                } else {
-                    ui.label(
-                        "You joined. Choose an empty folder, or the folder you synced before.",
-                    );
-                    if btn(ui, "Choose a folder", Variant::Default, !screen.busy) {
-                        chosen = picker.pick_folder("Choose a folder for the workspace");
-                    }
-                }
-            }
-        }
-    });
+        },
+    );
     chosen
 }
 
@@ -426,214 +760,472 @@ fn signed_out(
     screen: &AccountScreen,
     view: &mut AccountView,
     actions: &mut Vec<AccountAction>,
+    lang: Lang,
 ) {
-    group(ui, "Sign in", |ui| {
-        field_label(ui, "Server address");
-        let server = view.server.get_or_insert_with(|| screen.server.clone());
-        let response = ui
-            .add(
-                TextEdit::singleline(server)
-                    .hint_text("https://sync.noura.app")
+    group(
+        ui,
+        lang.pick("Sign in", "Connexion", "Iniciar sesión"),
+        |ui| {
+            let server_label = lang.pick(
+                "Server address",
+                "Adresse du serveur",
+                "Dirección del servidor",
+            );
+            field_label(ui, server_label);
+            let server = view.server.get_or_insert_with(|| screen.server.clone());
+            let response = ui
+                .add(
+                    TextEdit::singleline(server)
+                        .hint_text("https://sync.noura.app")
+                        .desired_width(320.0),
+                )
+                .accessible_name(server_label);
+            if response.changed() {
+                actions.push(AccountAction::SetServer(server.clone()));
+            }
+            if let Some(problem) = &screen.server_problem {
+                alert(ui, problem);
+            }
+            if screen.problem.as_deref() == Some(SIGN_IN_AGAIN) {
+                ui.label(lang.pick(
+                    SIGN_IN_AGAIN,
+                    "Reconnectez-vous pour synchroniser cet ordinateur.",
+                    "Vuelve a iniciar sesión para sincronizar este equipo.",
+                ));
+            }
+            let ready = screen.server_problem.is_none() && !screen.server.trim().is_empty();
+            if primary_button(
+                ui,
+                lang.pick(
+                    "Sign in with your browser",
+                    "Se connecter avec le navigateur",
+                    "Iniciar sesión con el navegador",
+                ),
+                ready && !screen.busy,
+            )
+            .clicked()
+            {
+                actions.push(AccountAction::SignIn);
+            }
+        },
+    );
+    if screen.can_retry {
+        group(
+            ui,
+            lang.pick("Connect again", "Se reconnecter", "Conectar de nuevo"),
+            |ui| {
+                description(
+                    ui,
+                    if screen.reconnecting {
+                        lang.pick(
+                            "Noura keeps trying the server.",
+                            "Noura réessaie de joindre le serveur.",
+                            "Noura sigue intentando conectar con el servidor.",
+                        )
+                    } else {
+                        lang.pick(
+                            "This computer couldn\u{2019}t connect.",
+                            "Cet ordinateur n'a pas pu se connecter.",
+                            "Este equipo no pudo conectarse.",
+                        )
+                    },
+                );
+                if btn(
+                    ui,
+                    lang.pick("Try again", "Réessayer", "Reintentar"),
+                    Variant::Outline,
+                    !screen.busy,
+                ) {
+                    actions.push(AccountAction::Retry);
+                }
+            },
+        );
+    }
+    group(
+        ui,
+        lang.pick(
+            "Recover with a kit",
+            "Récupérer avec une trousse",
+            "Recuperar con un kit",
+        ),
+        |ui| {
+            ui.add(
+                TextEdit::singleline(&mut view.kit_path)
+                    .hint_text(lang.pick(
+                        "Kit file path",
+                        "Chemin du fichier de trousse",
+                        "Ruta del archivo del kit",
+                    ))
                     .desired_width(320.0),
             )
-            .accessible_name("Server address");
-        if response.changed() {
-            actions.push(AccountAction::SetServer(server.clone()));
-        }
-        if let Some(problem) = &screen.server_problem {
-            alert(ui, problem);
-        }
-        if screen.problem.as_deref() == Some(SIGN_IN_AGAIN) {
-            ui.label(SIGN_IN_AGAIN);
-        }
-        let ready = screen.server_problem.is_none() && !screen.server.trim().is_empty();
-        if primary_button(ui, "Sign in with your browser", ready && !screen.busy).clicked() {
-            actions.push(AccountAction::SignIn);
-        }
-    });
-    if screen.can_retry {
-        group(ui, "Connect again", |ui| {
-            description(
+            .accessible_name(lang.pick(
+                "Kit file",
+                "Fichier de trousse",
+                "Archivo del kit",
+            ));
+            ui.add(
+                TextEdit::singleline(&mut view.kit_secret)
+                    .password(true)
+                    .hint_text(lang.pick("Secret", "Secret", "Secreto"))
+                    .desired_width(320.0),
+            )
+            .accessible_name(lang.pick(
+                "Kit secret",
+                "Secret de la trousse",
+                "Secreto del kit",
+            ));
+            let ready = !view.kit_path.trim().is_empty() && !view.kit_secret.trim().is_empty();
+            if btn(
                 ui,
-                if screen.reconnecting {
-                    "Noura keeps trying the server."
-                } else {
-                    "This computer couldn\u{2019}t connect."
-                },
-            );
-            if btn(ui, "Try again", Variant::Outline, !screen.busy) {
-                actions.push(AccountAction::Retry);
+                lang.pick("Recover", "Récupérer", "Recuperar"),
+                Variant::Outline,
+                ready && !screen.busy,
+            ) {
+                actions.push(AccountAction::Recover {
+                    path: PathBuf::from(view.kit_path.trim()),
+                    secret: std::mem::take(&mut view.kit_secret),
+                });
             }
-        });
-    }
-    group(ui, "Recover with a kit", |ui| {
-        ui.add(
-            TextEdit::singleline(&mut view.kit_path)
-                .hint_text("Kit file path")
-                .desired_width(320.0),
-        )
-        .accessible_name("Kit file");
-        ui.add(
-            TextEdit::singleline(&mut view.kit_secret)
-                .password(true)
-                .hint_text("Secret")
-                .desired_width(320.0),
-        )
-        .accessible_name("Kit secret");
-        let ready = !view.kit_path.trim().is_empty() && !view.kit_secret.trim().is_empty();
-        if btn(ui, "Recover", Variant::Outline, ready && !screen.busy) {
-            actions.push(AccountAction::Recover {
-                path: PathBuf::from(view.kit_path.trim()),
-                secret: std::mem::take(&mut view.kit_secret),
-            });
-        }
-    });
+        },
+    );
 }
 
-fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountAction>) {
-    group(ui, "Review your account", |ui| {
-        ui.label("These changed since you exported the kit. Recover only if you recognize them.");
-        if review.changes.is_empty() {
-            description(ui, "Nothing changed.");
-        }
-        for change in &review.changes {
-            ui.label(change);
-        }
-    });
-    if !review.members.is_empty() {
-        group(ui, "Workspaces your kit doesn\u{2019}t list", |ui| {
-            ui.label("Recover only if you know every member:");
-            for line in &review.members {
-                ui.label(line);
+fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountAction>, lang: Lang) {
+    group(
+        ui,
+        lang.pick(
+            "Review your account",
+            "Vérifier votre compte",
+            "Revisa tu cuenta",
+        ),
+        |ui| {
+            ui.label(lang.pick(
+                "These changed since you exported the kit. Recover only if you recognize them.",
+                "Ces éléments ont changé depuis l'exportation de la trousse. Récupérez uniquement si vous les reconnaissez.",
+                "Estos cambios ocurrieron desde que exportaste el kit. Recupera solo si los reconoces.",
+            ));
+            if review.changes.is_empty() {
+                description(
+                    ui,
+                    lang.pick("Nothing changed.", "Rien n'a changé.", "No hay cambios."),
+                );
             }
-        });
+            for change in &review.changes {
+                ui.label(change);
+            }
+        },
+    );
+    if !review.members.is_empty() {
+        group(
+            ui,
+            lang.pick(
+                "Workspaces your kit doesn\u{2019}t list",
+                "Espaces absents de votre trousse",
+                "Espacios que no aparecen en tu kit",
+            ),
+            |ui| {
+                ui.label(lang.pick(
+                    "Recover only if you know every member:",
+                    "Récupérez uniquement si vous connaissez chaque membre :",
+                    "Recupera solo si conoces a todos los miembros:",
+                ));
+                for line in &review.members {
+                    ui.label(line);
+                }
+            },
+        );
     }
     if !review.unverified.is_empty() {
-        group(ui, "Workspaces Noura couldn\u{2019}t check", |ui| {
-            for line in &review.unverified {
-                alert(ui, line);
-            }
-        });
+        group(
+            ui,
+            lang.pick(
+                "Workspaces Noura couldn\u{2019}t check",
+                "Espaces que Noura n'a pas pu vérifier",
+                "Espacios que Noura no pudo comprobar",
+            ),
+            |ui| {
+                for line in &review.unverified {
+                    alert(ui, line);
+                }
+            },
+        );
     }
-    group(ui, "Your other devices", |ui| {
-        ui.label("Recovering removes these devices. Keep the ones you still hold.");
-        for (device, label) in &review.devices {
-            let mut keep = review.keep.contains(device);
-            if ui.checkbox(&mut keep, format!("Keep {label}")).changed() {
-                actions.push(AccountAction::ToggleKeep(*device));
+    group(
+        ui,
+        lang.pick(
+            "Your other devices",
+            "Vos autres appareils",
+            "Tus otros dispositivos",
+        ),
+        |ui| {
+            ui.label(lang.pick(
+                "Recovering removes these devices. Keep the ones you still hold.",
+                "La récupération retire ces appareils. Gardez ceux que vous possédez encore.",
+                "La recuperación quita estos dispositivos. Conserva los que todavía tengas.",
+            ));
+            for (device, label) in &review.devices {
+                let mut keep = review.keep.contains(device);
+                let text = match lang {
+                    Lang::En => format!("Keep {label}"),
+                    Lang::Fr => format!("Garder {label}"),
+                    Lang::Es => format!("Conservar {label}"),
+                };
+                if ui.checkbox(&mut keep, text).changed() {
+                    actions.push(AccountAction::ToggleKeep(*device));
+                }
             }
-        }
-        if primary_button(ui, "Recover", true).clicked() {
-            actions.push(AccountAction::ConfirmRecovery);
-        }
-    });
+            if primary_button(ui, lang.pick("Recover", "Récupérer", "Recuperar"), true).clicked()
+            {
+                actions.push(AccountAction::ConfirmRecovery);
+            }
+        },
+    );
 }
 
 /// What a reset asks of you: each workspace that has to accept it, and the
 /// resets you can accept here (§7).
-fn reset_groups(ui: &mut Ui, view: &SignedInView, actions: &mut Vec<AccountAction>) {
+fn reset_groups(ui: &mut Ui, view: &SignedInView, actions: &mut Vec<AccountAction>, lang: Lang) {
     if view.reset_fingerprint.is_some() {
-        group(ui, "You reset your devices", |ui| {
-            ui.label("Approve your other devices again and export a new kit.");
-        });
+        group(
+            ui,
+            lang.pick(
+                "You reset your devices",
+                "Vous avez réinitialisé vos appareils",
+                "Restableciste tus dispositivos",
+            ),
+            |ui| {
+                ui.label(lang.pick(
+                    "Approve your other devices again and export a new kit.",
+                    "Approuvez de nouveau vos autres appareils et exportez une nouvelle trousse.",
+                    "Aprueba de nuevo tus otros dispositivos y exporta un kit nuevo.",
+                ));
+            },
+        );
     }
     if !view.reset_waits.is_empty() {
-        group(ui, "Workspaces that have to accept the reset", |ui| {
-            ui.label("An owner or admin of each one accepts it after comparing a code with you.");
-            for (index, wait) in view.reset_waits.iter().enumerate() {
-                ui.label(format!("Workspace {}", wait.workspace));
-                match &wait.code {
-                    None => {
-                        description(ui, "Waiting for an owner or admin.");
+        group(
+            ui,
+            lang.pick(
+                "Workspaces that have to accept the reset",
+                "Espaces devant accepter la réinitialisation",
+                "Espacios que deben aceptar el restablecimiento",
+            ),
+            |ui| {
+                ui.label(lang.pick(
+                    "An owner or admin of each one accepts it after comparing a code with you.",
+                    "Un propriétaire ou un administrateur de chacun l'accepte après avoir comparé un code avec vous.",
+                    "Un propietario o administrador de cada uno lo acepta tras comparar un código contigo.",
+                ));
+                for (index, wait) in view.reset_waits.iter().enumerate() {
+                    let ws = &wait.workspace;
+                    let ws_line = match lang {
+                        Lang::En => format!("Workspace {ws}"),
+                        Lang::Fr => format!("Espace {ws}"),
+                        Lang::Es => format!("Espacio {ws}"),
+                    };
+                    ui.label(ws_line);
+                    match &wait.code {
+                        None => {
+                            description(
+                                ui,
+                                lang.pick(
+                                    "Waiting for an owner or admin.",
+                                    "En attente d'un propriétaire ou d'un administrateur.",
+                                    "Esperando a un propietario o administrador.",
+                                ),
+                            );
+                        }
+                        Some(shown) => {
+                            code(ui, shown);
+                            if wait.confirmed {
+                                description(
+                                    ui,
+                                    lang.pick(
+                                        "Waiting for them to finish.",
+                                        "En attente de leur confirmation.",
+                                        "Esperando a que terminen.",
+                                    ),
+                                );
+                            } else if btn(
+                                ui,
+                                lang.pick(
+                                    "Codes match",
+                                    "Les codes correspondent",
+                                    "Los códigos coinciden",
+                                ),
+                                Variant::Default,
+                                true,
+                            ) {
+                                actions.push(AccountAction::ConfirmResetWait(index));
+                            }
+                        }
                     }
-                    Some(shown) => {
-                        code(ui, shown);
-                        if wait.confirmed {
-                            description(ui, "Waiting for them to finish.");
-                        } else if btn(ui, "Codes match", Variant::Default, true) {
-                            actions.push(AccountAction::ConfirmResetWait(index));
+                    if wait.set_up_again {
+                        description(
+                            ui,
+                            lang.pick(
+                                "No other owner or admin? Start the workspace over from this folder. Members keep their files, and you invite them again.",
+                                "Aucun autre propriétaire ou administrateur ? Repartez de ce dossier. Les membres gardent leurs fichiers et vous les réinvitez.",
+                                "¿No hay otro propietario ni administrador? Empieza el espacio de nuevo desde esta carpeta. Los miembros conservan sus archivos y los vuelves a invitar.",
+                            ),
+                        );
+                        if btn(
+                            ui,
+                            lang.pick(
+                                "Set up sync again",
+                                "Reconfigurer la synchronisation",
+                                "Configurar la sincronización de nuevo",
+                            ),
+                            Variant::Outline,
+                            true,
+                        ) {
+                            actions.push(AccountAction::SetUpAfterReset(index));
                         }
                     }
                 }
-                if wait.set_up_again {
-                    description(
-                        ui,
-                        "No other owner or admin? Start the workspace over from this folder. Members keep their files, and you invite them again.",
-                    );
-                    if btn(ui, "Set up sync again", Variant::Outline, true) {
-                        actions.push(AccountAction::SetUpAfterReset(index));
-                    }
-                }
-            }
-        });
+            },
+        );
     }
     if let Some(approval) = &view.reset_approval {
-        group(ui, "Accept this reset", |ui| {
-            ui.label(format!("Approving {}.", approval.label()));
-            match &approval.code {
-                None => {
-                    description(ui, "Waiting for their device.");
-                }
-                Some(shown) => {
-                    ui.label("Compare this code with theirs over a channel you trust:");
-                    code(ui, shown);
-                    if btn(ui, "Codes match", Variant::Default, true) {
-                        actions.push(AccountAction::ConfirmAcceptReset);
+        group(
+            ui,
+            lang.pick(
+                "Accept this reset",
+                "Accepter cette réinitialisation",
+                "Aceptar este restablecimiento",
+            ),
+            |ui| {
+                let label = approval.label_in(lang);
+                let line = match lang {
+                    Lang::En => format!("Approving {label}."),
+                    Lang::Fr => format!("Approbation de {label}."),
+                    Lang::Es => format!("Aprobando {label}."),
+                };
+                ui.label(line);
+                match &approval.code {
+                    None => {
+                        description(
+                            ui,
+                            lang.pick(
+                                "Waiting for their device.",
+                                "En attente de son appareil.",
+                                "Esperando a su dispositivo.",
+                            ),
+                        );
+                    }
+                    Some(shown) => {
+                        ui.label(lang.pick(
+                            "Compare this code with theirs over a channel you trust:",
+                            "Comparez ce code avec le sien par un canal sûr :",
+                            "Compara este código con el suyo por un canal seguro:",
+                        ));
+                        code(ui, shown);
+                        if btn(
+                            ui,
+                            lang.pick(
+                                "Codes match",
+                                "Les codes correspondent",
+                                "Los códigos coinciden",
+                            ),
+                            Variant::Default,
+                            true,
+                        ) {
+                            actions.push(AccountAction::ConfirmAcceptReset);
+                        }
                     }
                 }
-            }
-            if btn(ui, "Cancel", Variant::Ghost, true) {
-                actions.push(AccountAction::CancelAcceptReset);
-            }
-        });
+                if btn(
+                    ui,
+                    lang.pick("Cancel", "Annuler", "Cancelar"),
+                    Variant::Ghost,
+                    true,
+                ) {
+                    actions.push(AccountAction::CancelAcceptReset);
+                }
+            },
+        );
     } else if !view.reset_requests.is_empty() {
-        group(ui, "Resets to accept", |ui| {
-            for (index, request) in view.reset_requests.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = SPACE_8;
-                    ui.label(request.label());
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if btn(ui, "Accept", Variant::Outline, true) {
-                            actions.push(AccountAction::AcceptReset(index));
-                        }
+        group(
+            ui,
+            lang.pick(
+                "Resets to accept",
+                "Réinitialisations à accepter",
+                "Restablecimientos por aceptar",
+            ),
+            |ui| {
+                for (index, request) in view.reset_requests.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = SPACE_8;
+                        ui.label(request.label_in(lang));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if btn(
+                                ui,
+                                lang.pick("Accept", "Accepter", "Aceptar"),
+                                Variant::Outline,
+                                true,
+                            ) {
+                                actions.push(AccountAction::AcceptReset(index));
+                            }
+                        });
                     });
-                });
-            }
-        });
+                }
+            },
+        );
     }
 }
 
 /// Your plan, on a server that sells plans (§20): its name, storage, a
 /// failed payment, the workspaces over it, and the browser pages that
 /// change it.
-fn plan_group(ui: &mut Ui, plan: &app_core::account::PlanView, actions: &mut Vec<AccountAction>) {
-    group(ui, "Plan", |ui| {
+fn plan_group(
+    ui: &mut Ui,
+    plan: &app_core::account::PlanView,
+    actions: &mut Vec<AccountAction>,
+    lang: Lang,
+) {
+    group(ui, lang.pick("Plan", "Forfait", "Plan"), |ui| {
         ui.label(RichText::new(&plan.name).strong());
         ui.label(&plan.usage);
         if plan.past_due {
             alert(
                 ui,
-                "Your last payment failed. Update your payment method in Manage billing.",
+                lang.pick(
+                    "Your last payment failed. Update your payment method in Manage billing.",
+                    "Votre dernier paiement a échoué. Mettez à jour votre moyen de paiement dans Gérer la facturation.",
+                    "Tu último pago falló. Actualiza tu método de pago en Administrar facturación.",
+                ),
             );
         }
         for over in &plan.over_plan {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
-                let button = Btn::new("Keep synced")
-                    .variant(Variant::Outline)
-                    .size(Size::Sm);
+                let button = Btn::new(lang.pick(
+                    "Keep synced",
+                    "Garder synchronisé",
+                    "Mantener sincronizado",
+                ))
+                .variant(Variant::Outline)
+                .size(Size::Sm);
                 let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
                 ui.allocate_ui_with_layout(
                     egui::vec2(text_width, 0.0),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
-                        ui.add(
-                            egui::Label::new(format!(
+                        let line = match lang {
+                            Lang::En => format!(
                                 "{} is read-only. Its synced copy closes {}.",
                                 over.name, over.closes
-                            ))
-                            .wrap(),
-                        );
+                            ),
+                            Lang::Fr => format!(
+                                "{} est en lecture seule. Sa copie synchronisée se ferme le {}.",
+                                over.name, over.closes
+                            ),
+                            Lang::Es => format!(
+                                "{} es de solo lectura. Su copia sincronizada cierra el {}.",
+                                over.name, over.closes
+                            ),
+                        };
+                        ui.add(egui::Label::new(line).wrap());
                     },
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -645,10 +1237,28 @@ fn plan_group(ui: &mut Ui, plan: &app_core::account::PlanView, actions: &mut Vec
         }
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_8;
-            if !plan.paid && primary_button(ui, "Upgrade", true).clicked() {
+            if !plan.paid
+                && primary_button(
+                    ui,
+                    lang.pick("Upgrade", "Mettre à niveau", "Mejorar plan"),
+                    true,
+                )
+                .clicked()
+            {
                 actions.push(AccountAction::Upgrade);
             }
-            if plan.paid && btn(ui, "Manage billing", Variant::Outline, true) {
+            if plan.paid
+                && btn(
+                    ui,
+                    lang.pick(
+                        "Manage billing",
+                        "Gérer la facturation",
+                        "Administrar facturación",
+                    ),
+                    Variant::Outline,
+                    true,
+                )
+            {
                 actions.push(AccountAction::ManageBilling);
             }
         });
@@ -661,213 +1271,437 @@ fn signed_in_section(
     view: &SignedInView,
     actions: &mut Vec<AccountAction>,
     picker: &mut dyn FolderPicker,
+    lang: Lang,
 ) {
-    group(ui, "Server", |ui| {
+    group(ui, lang.pick("Server", "Serveur", "Servidor"), |ui| {
         ui.add(egui::Label::new(&screen.server).selectable(true));
     });
     if let Some(plan) = &view.plan {
-        plan_group(ui, plan, actions);
+        plan_group(ui, plan, actions, lang);
     }
-    reset_groups(ui, view, actions);
+    reset_groups(ui, view, actions, lang);
     for warning in &view.alerts {
         alert(ui, &warning.text);
         if let Some(device) = warning.end_sessions
-            && btn(ui, "Sign out", Variant::Destructive, true)
+            && btn(
+                ui,
+                lang.pick("Sign out", "Se déconnecter", "Cerrar sesión"),
+                Variant::Destructive,
+                true,
+            )
         {
             actions.push(AccountAction::EndSessions(device));
         }
         if let Some(account) = warning.check_again
-            && btn(ui, "Check again", Variant::Outline, true)
+            && btn(
+                ui,
+                lang.pick("Check again", "Vérifier à nouveau", "Comprobar de nuevo"),
+                Variant::Outline,
+                true,
+            )
         {
             actions.push(AccountAction::CheckChainAgain(account));
         }
     }
     if !view.requests.is_empty() || view.approval.is_some() {
-        group(ui, "New devices", |ui| match &view.approval {
-            Some(approval) => {
-                ui.label(format!("Approving {}.", approval.label()));
-                match &approval.code {
-                    None => {
-                        description(ui, "Waiting for the new device\u{2019}s code\u{2026}");
-                    }
-                    Some(shown) => {
-                        ui.label("Compare with the code on the new device:");
-                        code(ui, shown);
-                        if btn(ui, "Codes match", Variant::Default, true) {
-                            actions.push(AccountAction::ConfirmApproval);
+        group(
+            ui,
+            lang.pick("New devices", "Nouveaux appareils", "Nuevos dispositivos"),
+            |ui| match &view.approval {
+                Some(approval) => {
+                    let label = approval.label_in(lang);
+                    let line = match lang {
+                        Lang::En => format!("Approving {label}."),
+                        Lang::Fr => format!("Approbation de {label}."),
+                        Lang::Es => format!("Aprobando {label}."),
+                    };
+                    ui.label(line);
+                    match &approval.code {
+                        None => {
+                            description(
+                                ui,
+                                lang.pick(
+                                    "Waiting for the new device\u{2019}s code\u{2026}",
+                                    "En attente du code du nouvel appareil\u{2026}",
+                                    "Esperando el código del nuevo dispositivo\u{2026}",
+                                ),
+                            );
+                        }
+                        Some(shown) => {
+                            ui.label(lang.pick(
+                                "Compare with the code on the new device:",
+                                "Comparez avec le code sur le nouvel appareil :",
+                                "Compara con el código del nuevo dispositivo:",
+                            ));
+                            code(ui, shown);
+                            if btn(
+                                ui,
+                                lang.pick(
+                                    "Codes match",
+                                    "Les codes correspondent",
+                                    "Los códigos coinciden",
+                                ),
+                                Variant::Default,
+                                true,
+                            ) {
+                                actions.push(AccountAction::ConfirmApproval);
+                            }
                         }
                     }
+                    if btn(
+                        ui,
+                        lang.pick("Cancel", "Annuler", "Cancelar"),
+                        Variant::Ghost,
+                        true,
+                    ) {
+                        actions.push(AccountAction::CancelApproval);
+                    }
                 }
-                if btn(ui, "Cancel", Variant::Ghost, true) {
-                    actions.push(AccountAction::CancelApproval);
+                None => {
+                    ui.label(lang.pick(
+                        "Approve only a device you\u{2019}re signing in yourself.",
+                        "Approuvez uniquement un appareil que vous connectez vous-même.",
+                        "Aprueba solo un dispositivo en el que estés iniciando sesión tú.",
+                    ));
+                    for (index, request) in view.requests.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = SPACE_8;
+                            ui.label(request.label_in(lang));
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if btn(
+                                        ui,
+                                        lang.pick("Approve", "Approuver", "Aprobar"),
+                                        Variant::Default,
+                                        true,
+                                    ) {
+                                        actions.push(AccountAction::Approve(index));
+                                    }
+                                },
+                            );
+                        });
+                    }
                 }
-            }
-            None => {
-                ui.label("Approve only a device you\u{2019}re signing in yourself.");
-                for (index, request) in view.requests.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = SPACE_8;
-                        ui.label(request.label());
+            },
+        );
+    }
+    group(
+        ui,
+        lang.pick("Devices", "Appareils", "Dispositivos"),
+        |ui| {
+            for (index, device) in view.devices.iter().enumerate() {
+                if index > 0 {
+                    ui.separator();
+                }
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = SPACE_8;
+                    let has_action = !device.this_device && !device.removed;
+                    let label = if device.recovery {
+                        lang.pick("Revoke", "Révoquer", "Revocar")
+                    } else {
+                        lang.pick("Remove", "Retirer", "Quitar")
+                    };
+                    let button = Btn::new(label).variant(Variant::Destructive).size(Size::Sm);
+                    let action_room = if has_action {
+                        button.measure(ui) + SPACE_8
+                    } else {
+                        0.0
+                    };
+                    let text_width = (ui.available_width() - action_room).max(0.0);
+                    ui.vertical(|ui| {
+                        ui.set_width(text_width);
+                        ui.label(RichText::new(device.title_in(lang)).strong());
+                        description(ui, &device.how);
+                    });
+                    if has_action {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if btn(ui, "Approve", Variant::Default, true) {
-                                actions.push(AccountAction::Approve(index));
+                            if button.show(ui).clicked() {
+                                actions.push(AccountAction::Remove(device.device));
                             }
                         });
-                    });
-                }
-            }
-        });
-    }
-    group(ui, "Devices", |ui| {
-        for (index, device) in view.devices.iter().enumerate() {
-            if index > 0 {
-                ui.separator();
-            }
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_8;
-                let has_action = !device.this_device && !device.removed;
-                let label = if device.recovery { "Revoke" } else { "Remove" };
-                let button = Btn::new(label).variant(Variant::Destructive).size(Size::Sm);
-                let action_room = if has_action {
-                    button.measure(ui) + SPACE_8
-                } else {
-                    0.0
-                };
-                let text_width = (ui.available_width() - action_room).max(0.0);
-                ui.vertical(|ui| {
-                    ui.set_width(text_width);
-                    ui.label(RichText::new(device.title()).strong());
-                    description(ui, &device.how);
+                    }
                 });
-                if has_action {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if button.show(ui).clicked() {
-                            actions.push(AccountAction::Remove(device.device));
-                        }
-                    });
-                }
-            });
-        }
-    });
+            }
+        },
+    );
     if let Some(removal) = &view.removal {
-        group(ui, "Remove a device", |ui| {
-            ui.label("Once removed, it can\u{2019}t read anything written after.");
-            ui.label(RichText::new(&removal.label).strong());
-            if !removal.with_it.is_empty() {
-                ui.label("Devices it approved go too. Keep any you recognize:");
-                for (device, label, keepable) in &removal.with_it {
-                    let mut keep = removal.keep.contains(device);
-                    if ui
-                        .add_enabled(
-                            *keepable,
-                            egui::Checkbox::new(&mut keep, format!("Keep {label}")),
-                        )
-                        .changed()
-                    {
+        group(
+            ui,
+            lang.pick(
+                "Remove a device",
+                "Retirer un appareil",
+                "Quitar un dispositivo",
+            ),
+            |ui| {
+                ui.label(lang.pick(
+                    "Once removed, it can\u{2019}t read anything written after.",
+                    "Une fois retiré, il ne pourra plus lire ce qui sera écrit ensuite.",
+                    "Una vez quitado, no podrá leer nada escrito después.",
+                ));
+                ui.label(RichText::new(&removal.label).strong());
+                if !removal.with_it.is_empty() {
+                    ui.label(lang.pick(
+                        "Devices it approved go too. Keep any you recognize:",
+                        "Les appareils qu'il a approuvés seront aussi retirés. Gardez ceux que vous reconnaissez :",
+                        "Los dispositivos que aprobó también se quitarán. Conserva los que reconozcas:",
+                    ));
+                    for (device, label, keepable) in &removal.with_it {
+                        let mut keep = removal.keep.contains(device);
+                        let text = match lang {
+                            Lang::En => format!("Keep {label}"),
+                            Lang::Fr => format!("Garder {label}"),
+                            Lang::Es => format!("Conservar {label}"),
+                        };
+                        if ui
+                            .add_enabled(*keepable, egui::Checkbox::new(&mut keep, text))
+                            .changed()
+                        {
+                            actions.push(AccountAction::ToggleKeep(*device));
+                        }
+                    }
+                }
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = SPACE_8;
+                    if btn(
+                        ui,
+                        lang.pick("Remove", "Retirer", "Quitar"),
+                        Variant::Destructive,
+                        true,
+                    ) {
+                        actions.push(AccountAction::ConfirmRemove);
+                    }
+                    if btn(
+                        ui,
+                        lang.pick("Cancel", "Annuler", "Cancelar"),
+                        Variant::Ghost,
+                        true,
+                    ) {
+                        actions.push(AccountAction::CancelRemove);
+                    }
+                });
+            },
+        );
+    }
+    if !view.removed_changes.is_empty() {
+        group(
+            ui,
+            lang.pick(
+                "Changes your removed devices made",
+                "Modifications de vos appareils retirés",
+                "Cambios hechos por dispositivos quitados",
+            ),
+            |ui| {
+                ui.label(lang.pick(
+                    "Their workspace changes stay. Check each one:",
+                    "Leurs modifications restent dans l'espace. Vérifiez chacune :",
+                    "Sus cambios en el espacio se conservan. Revisa cada uno:",
+                ));
+                for change in &view.removed_changes {
+                    ui.label(change);
+                }
+            },
+        );
+    }
+    if !view.added_members.is_empty() {
+        group(
+            ui,
+            lang.pick(
+                "Members added since your kit",
+                "Membres ajoutés depuis votre trousse",
+                "Miembros agregados desde tu kit",
+            ),
+            |ui| {
+                ui.label(lang.pick(
+                    "These joined after you exported the kit. Check that you know each one:",
+                    "Ces personnes ont rejoint l'espace après l'exportation de la trousse. Vérifiez que vous les connaissez :",
+                    "Se unieron después de exportar el kit. Comprueba que conoces a cada uno:",
+                ));
+                for line in &view.added_members {
+                    ui.label(line);
+                }
+            },
+        );
+    }
+    if let Some(replacement) = &view.kit_replacement {
+        group(
+            ui,
+            lang.pick(
+                "Replace your recovery kit",
+                "Remplacer votre trousse de récupération",
+                "Reemplazar tu kit de recuperación",
+            ),
+            |ui| {
+                ui.label(lang.pick(
+                    "Your kit recovered these devices. A new kit removes them unless you keep them:",
+                    "Votre trousse a récupéré ces appareils. Une nouvelle trousse les retirera sauf si vous les gardez :",
+                    "Tu kit recuperó estos dispositivos. Un kit nuevo los quitará a menos que los conserves:",
+                ));
+                for (device, label) in &replacement.devices {
+                    let mut keep = replacement.keep.contains(device);
+                    let text = match lang {
+                        Lang::En => format!("Keep {label}"),
+                        Lang::Fr => format!("Garder {label}"),
+                        Lang::Es => format!("Conservar {label}"),
+                    };
+                    if ui.checkbox(&mut keep, text).changed() {
                         actions.push(AccountAction::ToggleKeep(*device));
                     }
                 }
-            }
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_8;
-                if btn(ui, "Remove", Variant::Destructive, true) {
-                    actions.push(AccountAction::ConfirmRemove);
-                }
-                if btn(ui, "Cancel", Variant::Ghost, true) {
-                    actions.push(AccountAction::CancelRemove);
-                }
-            });
-        });
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = SPACE_8;
+                    if btn(
+                        ui,
+                        lang.pick(
+                            "Export new kit",
+                            "Exporter une nouvelle trousse",
+                            "Exportar kit nuevo",
+                        ),
+                        Variant::Default,
+                        !screen.busy,
+                    ) {
+                        actions.push(AccountAction::ConfirmExportKit);
+                    }
+                    if btn(
+                        ui,
+                        lang.pick(
+                            "Keep current kit",
+                            "Garder la trousse actuelle",
+                            "Conservar kit actual",
+                        ),
+                        Variant::Ghost,
+                        true,
+                    ) {
+                        actions.push(AccountAction::CancelExportKit);
+                    }
+                });
+            },
+        );
     }
-    if !view.removed_changes.is_empty() {
-        group(ui, "Changes your removed devices made", |ui| {
-            ui.label("Their workspace changes stay. Check each one:");
-            for change in &view.removed_changes {
-                ui.label(change);
-            }
-        });
-    }
-    if !view.added_members.is_empty() {
-        group(ui, "Members added since your kit", |ui| {
-            ui.label("These joined after you exported the kit. Check that you know each one:");
-            for line in &view.added_members {
+    group(
+        ui,
+        lang.pick(
+            "Recovery kit",
+            "Trousse de récupération",
+            "Kit de recuperación",
+        ),
+        |ui| match &view.kit {
+            Some(kit) => {
+                let path = kit.path.display();
+                let line = match lang {
+                    Lang::En => format!("Saved your kit to {path}."),
+                    Lang::Fr => format!("Trousse enregistrée dans {path}."),
+                    Lang::Es => format!("Kit guardado en {path}."),
+                };
                 ui.label(line);
-            }
-        });
-    }
-    if let Some(replacement) = &view.kit_replacement {
-        group(ui, "Replace your recovery kit", |ui| {
-            ui.label(
-                "Your kit recovered these devices. A new kit removes them unless you keep them:",
-            );
-            for (device, label) in &replacement.devices {
-                let mut keep = replacement.keep.contains(device);
-                if ui.checkbox(&mut keep, format!("Keep {label}")).changed() {
-                    actions.push(AccountAction::ToggleKeep(*device));
-                }
-            }
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_8;
-                if btn(ui, "Export new kit", Variant::Default, !screen.busy) {
-                    actions.push(AccountAction::ConfirmExportKit);
-                }
-                if btn(ui, "Keep current kit", Variant::Ghost, true) {
-                    actions.push(AccountAction::CancelExportKit);
-                }
-            });
-        });
-    }
-    group(ui, "Recovery kit", |ui| match &view.kit {
-        Some(kit) => {
-            ui.label(format!("Saved your kit to {}.", kit.path.display()));
-            ui.label("Write this secret down now. Noura won\u{2019}t show it again:");
-            code(ui, kit.secret.as_str());
-            if btn(ui, "I wrote it down", Variant::Default, true) {
-                actions.push(AccountAction::DismissKit);
-            }
-        }
-        None => {
-            ui.label(KIT_WARNING);
-            if view.offer_kit {
-                description(ui, "Your devices changed. Export a new kit.");
-            }
-            if btn(ui, "Export recovery kit", Variant::Outline, true)
-                && let Some(folder) = picker.pick_folder("Choose where to save the recovery kit")
-            {
-                actions.push(AccountAction::ExportKit(kit_file(&folder)));
-            }
-        }
-    });
-    group(ui, "Sign out", |ui| match &view.sign_out {
-        Some(confirm) => {
-            if confirm.last_device {
-                alert(
+                ui.label(lang.pick(
+                    "Write this secret down now. Noura won\u{2019}t show it again:",
+                    "Notez ce secret maintenant. Noura ne l'affichera plus :",
+                    "Anota este secreto ahora. Noura no volverá a mostrarlo:",
+                ));
+                code(ui, kit.secret.as_str());
+                if btn(
                     ui,
-                    "This is your last device. After you sign out, you need your recovery kit or a device reset to read synced data.",
+                    lang.pick("I wrote it down", "Je l'ai noté", "Lo anoté"),
+                    Variant::Default,
+                    true,
+                ) {
+                    actions.push(AccountAction::DismissKit);
+                }
+            }
+            None => {
+                ui.label(lang.pick(
+                    KIT_WARNING,
+                    "Gardez cette trousse en lieu sûr. Elle peut déchiffrer vos espaces si vous perdez tous vos appareils.",
+                    "Guarda este kit en un lugar seguro. Puede descifrar tus espacios si pierdes todos tus dispositivos.",
+                ));
+                if view.offer_kit {
+                    description(
+                        ui,
+                        lang.pick(
+                            "Your devices changed. Export a new kit.",
+                            "Vos appareils ont changé. Exportez une nouvelle trousse.",
+                            "Tus dispositivos cambiaron. Exporta un kit nuevo.",
+                        ),
+                    );
+                }
+                if btn(
+                    ui,
+                    lang.pick(
+                        "Export recovery kit",
+                        "Exporter la trousse de récupération",
+                        "Exportar kit de recuperación",
+                    ),
+                    Variant::Outline,
+                    true,
+                ) && let Some(folder) = picker.pick_folder(lang.pick(
+                    "Choose where to save the recovery kit",
+                    "Choisir où enregistrer la trousse de récupération",
+                    "Elige dónde guardar el kit de recuperación",
+                )) {
+                    actions.push(AccountAction::ExportKit(kit_file(&folder)));
+                }
+            }
+        },
+    );
+    group(
+        ui,
+        lang.pick("Sign out", "Déconnexion", "Cerrar sesión"),
+        |ui| match &view.sign_out {
+            Some(confirm) => {
+                if confirm.last_device {
+                    alert(
+                    ui,
+                    lang.pick(
+                        "This is your last device. After you sign out, you need your recovery kit or a device reset to read synced data.",
+                        "C'est votre dernier appareil. Après la déconnexion, il vous faudra votre trousse de récupération ou une réinitialisation pour lire les données synchronisées.",
+                        "Este es tu último dispositivo. Después de cerrar sesión, necesitarás tu kit de recuperación o restablecer el dispositivo para leer los datos sincronizados.",
+                    ),
                 );
-            }
-            ui.label("Sync stops on this computer. Your files stay as they are.");
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_8;
-                if btn(ui, "Sign out", Variant::Destructive, true) {
-                    actions.push(AccountAction::ConfirmSignOut);
                 }
-                if btn(ui, "Cancel", Variant::Ghost, true) {
-                    actions.push(AccountAction::CancelSignOut);
-                }
-            });
-        }
-        None => {
-            if btn(ui, "Sign out", Variant::Destructive, true) {
-                actions.push(AccountAction::SignOut);
+                ui.label(lang.pick(
+                "Sync stops on this computer. Your files stay as they are.",
+                "La synchronisation s'arrête sur cet ordinateur. Vos fichiers restent inchangés.",
+                "La sincronización se detiene en este equipo. Tus archivos permanecen intactos.",
+            ));
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = SPACE_8;
+                    if btn(
+                        ui,
+                        lang.pick("Sign out", "Se déconnecter", "Cerrar sesión"),
+                        Variant::Destructive,
+                        true,
+                    ) {
+                        actions.push(AccountAction::ConfirmSignOut);
+                    }
+                    if btn(
+                        ui,
+                        lang.pick("Cancel", "Annuler", "Cancelar"),
+                        Variant::Ghost,
+                        true,
+                    ) {
+                        actions.push(AccountAction::CancelSignOut);
+                    }
+                });
             }
-        }
-    });
+            None => {
+                if btn(
+                    ui,
+                    lang.pick("Sign out", "Se déconnecter", "Cerrar sesión"),
+                    Variant::Destructive,
+                    true,
+                ) {
+                    actions.push(AccountAction::SignOut);
+                }
+            }
+        },
+    );
     let delete_confirm_id = ui.make_persistent_id("account-delete-account-confirm");
     let was_confirming = ui.data(|data| data.get_temp::<bool>(delete_confirm_id).unwrap_or(false));
     let mut delete_confirm = was_confirming;
-    group(ui, "Delete account", |ui| {
-        if btn(ui, "Delete account", Variant::Destructive, !screen.busy) {
+    let delete_label = lang.pick("Delete account", "Supprimer le compte", "Eliminar cuenta");
+    group(ui, delete_label, |ui| {
+        if btn(ui, delete_label, Variant::Destructive, !screen.busy) {
             delete_confirm = true;
         }
     });
@@ -876,19 +1710,30 @@ fn signed_in_section(
             .show(ui.ctx(), |ui| {
                 let builder = UiBuilder::new()
                     .accessibility_role(Role::Dialog)
-                    .accessibility_label("Delete account");
+                    .accessibility_label(delete_label);
                 ui.bounded_scope(builder, |ui| {
                     ui.set_width(380.0);
-                    crate::common::dialog_title(ui, "Delete account?");
+                    crate::common::dialog_title(
+                        ui,
+                        lang.pick(
+                            "Delete account?",
+                            "Supprimer le compte ?",
+                            "¿Eliminar cuenta?",
+                        ),
+                    );
                     description(
                         ui,
-                        "This permanently deletes your cloud account and synced copies, while files on this computer stay intact.",
+                        lang.pick(
+                            "This permanently deletes your cloud account and synced copies, while files on this computer stay intact.",
+                            "Cela supprime définitivement votre compte infonuagique et les copies synchronisées. Les fichiers sur cet ordinateur restent intacts.",
+                            "Esto elimina permanentemente tu cuenta en la nube y las copias sincronizadas. Los archivos en este equipo permanecen intactos.",
+                        ),
                     );
                     let pressed = crate::common::dialog_footer(
                         ui,
                         vec![
-                            Btn::new("Cancel"),
-                            Btn::new("Delete account")
+                            Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                            Btn::new(delete_label)
                                 .variant(Variant::Destructive)
                                 .enabled(!screen.busy),
                         ],

@@ -6,6 +6,7 @@
 
 use plugin_sdk::{
     Event, Node, Value, View,
+    locale::{self, Lang},
     menu_bar::Entry,
     speech::{Channel, Recording, RecordingState},
 };
@@ -102,13 +103,21 @@ impl Dictation {
                     self.recording = Some(id);
                 }
                 Err(why) => {
+                    let lang = locale::lang();
                     // Handy shows its overlay; Noura says why in a
                     // notification, which opens Settings > Speech.
                     host.notify(
                         START_FAILED,
-                        "Dictation didn't start",
+                        lang.pick(
+                            "Dictation didn't start",
+                            "La dictée n'a pas démarré",
+                            "Dictado no pudo iniciar",
+                        ),
                         &why,
-                        &[(OPEN_SETTINGS, "Open Settings")],
+                        &[(
+                            OPEN_SETTINGS,
+                            lang.pick("Open Settings", "Ouvrir les réglages", "Abrir ajustes"),
+                        )],
                     );
                     self.notified = true;
                     self.activation.start_failed();
@@ -155,12 +164,18 @@ impl Dictation {
                     // when the paste fails.
                     host.remember(&text);
                     if let Err(why) = host.paste(&text, settings.paste.method()) {
-                        self.finish_failed(host, "Dictation didn't paste", &why);
+                        let title = locale::lang().pick(
+                            "Dictation didn't paste",
+                            "La dictée n'a pas pu coller",
+                            "Dictado no pudo pegar",
+                        );
+                        self.finish_failed(host, title, &why);
                     }
                 }
                 self.end(host);
             }
             RecordingState::Failed => {
+                let lang = locale::lang();
                 // What it heard before failing stays for Copy Last
                 // Dictation, but goes into no app.
                 let settings = Self::settings(host);
@@ -172,8 +187,22 @@ impl Dictation {
                     .failure
                     .as_deref()
                     .filter(|why| !why.trim().is_empty())
-                    .unwrap_or("Noura couldn't turn your speech into text. Try again.");
-                self.finish_failed(host, "Dictation didn't finish", why);
+                    .unwrap_or_else(|| {
+                        lang.pick(
+                            "Noura couldn't turn your speech into text. Try again.",
+                            "Noura n'a pas pu transcrire votre voix. Réessayez.",
+                            "Noura no pudo convertir tu voz en texto. Inténtalo de nuevo.",
+                        )
+                    });
+                self.finish_failed(
+                    host,
+                    lang.pick(
+                        "Dictation didn't finish",
+                        "La dictée n'a pas pu se terminer",
+                        "Dictado no pudo terminar",
+                    ),
+                    why,
+                );
                 self.end(host);
             }
             RecordingState::Cancelled => self.end(host),
@@ -243,47 +272,89 @@ impl Dictation {
 
     /// The settings page.
     pub(crate) fn render_settings(&mut self, host: &impl Host) -> Vec<Node> {
+        let lang = locale::lang();
         let settings = Self::settings(host);
-        let mut view = View::panel("root", Some("Dictation"));
+        let mut view = View::panel("root", Some(lang.pick("Dictation", "Dictée", "Dictado")));
         let modes: Vec<(&str, &str)> = Mode::ALL
             .iter()
-            .map(|(_, value, label)| (*value, *label))
+            .map(|(mode, value, _)| (*value, mode.label(lang)))
             .collect();
         view.choice_input(
             View::ROOT,
             ACTIVATION,
-            "Shortcut",
+            lang.pick("Shortcut", "Raccourci", "Atajo"),
             &modes,
             Some(settings.activation.value()),
         );
-        view.button(View::ROOT, CHANGE_KEYS, "Change keys");
+        view.button(
+            View::ROOT,
+            CHANGE_KEYS,
+            lang.pick("Change keys", "Modifier les touches", "Cambiar teclas"),
+        );
         let methods: Vec<(&str, &str)> = PasteMethod::ALL
             .iter()
-            .map(|(_, value, label)| (*value, *label))
+            .map(|(method, value, _)| (*value, method.label(lang)))
             .collect();
         view.choice_input(
             View::ROOT,
             PASTE,
-            "Paste with",
+            lang.pick("Paste with", "Coller avec", "Pegar con"),
             &methods,
             Some(settings.paste.value()),
         );
 
-        view.section_heading(View::ROOT, "words-heading", "Custom Words", None);
+        view.section_heading(
+            View::ROOT,
+            "words-heading",
+            lang.pick(
+                "Custom Words",
+                "Mots personnalisés",
+                "Palabras personalizadas",
+            ),
+            None,
+        );
         if !settings.words.is_empty() {
-            let list = view.list(View::ROOT, "words", "Custom words");
+            let list = view.list(
+                View::ROOT,
+                "words",
+                lang.pick(
+                    "Custom words",
+                    "Mots personnalisés",
+                    "Palabras personalizadas",
+                ),
+            );
             for (index, word) in settings.words.iter().enumerate() {
                 let row = view.item(list, &format!("word-{index}"), word, None);
-                let menu = view.menu(
-                    row,
-                    &format!("word-{index}-menu"),
-                    &format!("Actions for {word}"),
+                let actions = match lang {
+                    Lang::En => format!("Actions for {word}"),
+                    Lang::Fr => format!("Actions pour {word}"),
+                    Lang::Es => format!("Acciones para {word}"),
+                };
+                let menu = view.menu(row, &format!("word-{index}-menu"), &actions);
+                view.menu_item(
+                    menu,
+                    &format!("{REMOVE_PREFIX}{index}"),
+                    lang.pick("Remove", "Retirer", "Quitar"),
+                    true,
                 );
-                view.menu_item(menu, &format!("{REMOVE_PREFIX}{index}"), "Remove", true);
             }
         }
-        let form = view.form(View::ROOT, ADD_WORD, "New custom word", "Add");
-        view.input(form, WORD, "Word", Value::Text(self.typed.clone()));
+        let form = view.form(
+            View::ROOT,
+            ADD_WORD,
+            lang.pick(
+                "New custom word",
+                "Nouveau mot personnalisé",
+                "Nueva palabra personalizada",
+            ),
+            lang.pick("Add", "Ajouter", "Agregar"),
+        );
+        view.input(
+            form,
+            WORD,
+            lang.pick("Word", "Mot", "Palabra"),
+            Value::Text(self.typed.clone()),
+        );
         view.require(form, WORD);
         if let Some(problem) = &self.problem {
             view.text(View::ROOT, "problem", problem);
@@ -353,11 +424,20 @@ impl Dictation {
 /// meanwhile, as in another app, are read again and the change made to
 /// what they hold now. Settings Noura can't read stay as they are.
 fn save(host: &impl Host, change: &Change) -> Result<(), String> {
-    const FAILED: &str = "Dictation couldn't save the change. Try again.";
+    let lang = locale::lang();
+    let failed = lang.pick(
+        "Dictation couldn't save the change. Try again.",
+        "La dictée n'a pas pu enregistrer la modification. Réessayez.",
+        "Dictado no pudo guardar el cambio. Inténtalo de nuevo.",
+    );
     for _ in 0..3 {
         let stored = host.read_settings().map_err(|error| match error {
-            ReadError::Invalid(problem) => format!("Dictation can't read its settings: {problem}"),
-            ReadError::Failed => FAILED.to_owned(),
+            ReadError::Invalid(problem) => match lang {
+                Lang::En => format!("Dictation can't read its settings: {problem}"),
+                Lang::Fr => format!("La dictée ne peut pas lire ses réglages : {problem}"),
+                Lang::Es => format!("Dictado no puede leer sus ajustes: {problem}"),
+            },
+            ReadError::Failed => failed.to_owned(),
         })?;
         let current = stored
             .as_ref()
@@ -370,10 +450,10 @@ fn save(host: &impl Host, change: &Change) -> Result<(), String> {
         match host.write_settings(stored.as_ref(), &changed) {
             Ok(()) => return Ok(()),
             Err(WriteError::Changed) => {}
-            Err(WriteError::Failed) => return Err(FAILED.to_owned()),
+            Err(WriteError::Failed) => return Err(failed.to_owned()),
         }
     }
-    Err(FAILED.to_owned())
+    Err(failed.to_owned())
 }
 
 fn ended(recording: &Recording) -> bool {

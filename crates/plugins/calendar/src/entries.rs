@@ -215,7 +215,9 @@ impl Object {
             // A grid entry and a list item need a label with more than
             // spaces.
             title: if title.trim().is_empty() {
-                "Untitled".to_owned()
+                plugin_sdk::locale::lang()
+                    .pick("Untitled", "Sans titre", "Sin título")
+                    .to_owned()
             } else {
                 title.clone()
             },

@@ -2,7 +2,9 @@
 //! for this device in the app data folder.
 
 use crate::support;
-use app_core::{App, Appearance, LineWidth, Preferences, TextSize};
+use app_core::{
+    App, Appearance, LanguageChoice, LineWidth, NoSystem, Preferences, System, TextSize, i18n::Lang,
+};
 use support::{Fixture, settle};
 
 /// Quit by dropping `app`, then launch again on the same app data.
@@ -37,6 +39,7 @@ fn a_new_device_matches_the_system_theme_at_default_text_size_and_full_zoom() {
             spell_check: true,
             files_in_every_sidebar: false,
             show_file_extensions: false,
+            language: LanguageChoice::System,
         }
     );
     assert_eq!(app.preferences().zoom_factor(), 1.0);
@@ -189,8 +192,108 @@ fn one_unreadable_choice_falls_back_alone() {
             spell_check: true,
             files_in_every_sidebar: false,
             show_file_extensions: false,
+            language: LanguageChoice::System,
         }
     );
+}
+
+struct LocaleSystem(&'static str);
+
+impl System for LocaleSystem {
+    fn has_trash(&self) -> bool {
+        NoSystem.has_trash()
+    }
+    fn trash(&self, path: &std::path::Path) -> std::io::Result<()> {
+        NoSystem.trash(path)
+    }
+    fn reveal(&self, path: &std::path::Path) -> std::io::Result<()> {
+        NoSystem.reveal(path)
+    }
+    fn open_folder(&self, folder: &std::path::Path) -> std::io::Result<()> {
+        NoSystem.open_folder(folder)
+    }
+    fn open_terminal(&self, folder: &std::path::Path) -> std::io::Result<()> {
+        NoSystem.open_terminal(folder)
+    }
+    fn copy_text(&self, text: &str) {
+        NoSystem.copy_text(text)
+    }
+    fn open_url(&self, url: &str) -> std::io::Result<()> {
+        NoSystem.open_url(url)
+    }
+    fn open_file(&self, path: &std::path::Path) -> std::io::Result<()> {
+        NoSystem.open_file(path)
+    }
+    fn locale(&self) -> Option<String> {
+        Some(self.0.to_owned())
+    }
+    fn credential_vault(&self) -> std::sync::Arc<dyn app_core::CredentialVault> {
+        NoSystem.credential_vault()
+    }
+    fn credential_migration_lock_dir(&self) -> Option<std::path::PathBuf> {
+        NoSystem.credential_migration_lock_dir()
+    }
+    fn commands(&self) -> app_core::CommandHost {
+        NoSystem.commands()
+    }
+}
+
+#[test]
+fn no_system_uses_en_us_locale() {
+    assert_eq!(NoSystem.locale().as_deref(), Some("en-US"));
+}
+
+#[test]
+fn language_choice_switches_live_and_survives_a_relaunch() {
+    let fixture = Fixture::new(&[("Plan.md", b"plan")]);
+    let before = workspace_bytes(&fixture);
+    let system = std::sync::Arc::new(LocaleSystem("fr-CA"));
+    let mut app = App::launch_with(fixture.app_data.path(), system.clone());
+    settle(&mut app);
+
+    assert_eq!(app.language_choice(), LanguageChoice::System);
+    assert_eq!(app.effective_locale(), "fr-CA");
+    assert_eq!(app.lang(), Lang::Fr);
+    assert_eq!(app.locale().as_deref(), Some("fr-CA"));
+
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = seen.clone();
+    app.subscribe(move |change| record.lock().unwrap().push(change));
+
+    app.set_language(LanguageChoice::En);
+    assert_eq!(app.language_choice(), LanguageChoice::En);
+    assert_eq!(app.effective_locale(), "en");
+    assert_eq!(app.lang(), Lang::En);
+    assert_eq!(app.locale().as_deref(), Some("en"));
+    assert!(
+        seen.lock()
+            .unwrap()
+            .contains(&app_core::Change::Preferences)
+    );
+
+    app.set_language(LanguageChoice::Es);
+    assert_eq!(app.language_choice(), LanguageChoice::Es);
+    assert_eq!(app.effective_locale(), "es");
+    assert_eq!(app.lang(), Lang::Es);
+    assert_eq!(app.locale().as_deref(), Some("es"));
+
+    drop(app);
+    let mut app = App::launch_with(fixture.app_data.path(), system.clone());
+    settle(&mut app);
+    assert_eq!(app.language_choice(), LanguageChoice::Es);
+    assert_eq!(app.effective_locale(), "es");
+    assert_eq!(app.lang(), Lang::Es);
+    let saved = std::fs::read_to_string(fixture.app_data.path().join("preferences.json")).unwrap();
+    assert!(saved.contains("\"language\": \"es\""), "{saved}");
+
+    app.set_language(LanguageChoice::Fr);
+    assert_eq!(app.effective_locale(), "fr");
+    assert_eq!(app.lang(), Lang::Fr);
+
+    app.set_language(LanguageChoice::System);
+    assert_eq!(app.effective_locale(), "fr-CA");
+    assert_eq!(app.lang(), Lang::Fr);
+    assert_eq!(workspace_bytes(&fixture), before);
 }
 
 #[test]

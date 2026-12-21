@@ -209,10 +209,13 @@ impl App {
     }
 
     /// The language and region, as a BCP 47 tag such as `fr-CA`, that a
-    /// calendar grid names months, weekdays and times in, when this
-    /// computer says.
+    /// calendar grid names months, weekdays and times in, when chosen or
+    /// when this computer says.
     pub fn locale(&self) -> Option<String> {
-        self.system.locale()
+        match self.preferences.language {
+            crate::LanguageChoice::System => self.system.locale(),
+            _ => Some(self.effective_locale()),
+        }
     }
 
     /// Tell the plugin that draws the view at `place` about `event` there,

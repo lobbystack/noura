@@ -452,4 +452,198 @@ const fr: PricingCopy = {
 	],
 };
 
-export const pricingCopy = { en, fr } satisfies Record<Locale, PricingCopy>;
+const es: PricingCopy = {
+	title: 'Precios: app gratuita y sincronización cifrada · Noura',
+	description:
+		'La aplicación de Noura es gratis. La sincronización es opcional y cifrada de extremo a extremo: Gratis con 100 MB, Estándar desde $4 USD al mes y Plus desde $8 USD al mes.',
+	kicker: 'Precios',
+	heading: ['La aplicación es gratis.', 'La sincronización es opcional.'],
+	intro:
+		'La aplicación funciona sin conexión y no cuesta nada. Añade sincronización cifrada de extremo a extremo para mantener tus espacios de trabajo en todos tus equipos y compartirlos con quienes invites.',
+	periodLegend: 'Periodo de facturación',
+	periods: { year: 'Anual', month: 'Mensual' },
+	save: 'Ahorra 20%',
+	plans: {
+		free: {
+			name: 'Gratis',
+			summary: 'Sincroniza un espacio de trabajo en todos tus dispositivos.',
+		},
+		standard: {
+			name: 'Estándar',
+			summary: 'Para un espacio de trabajo que ya superó los 100 MB.',
+		},
+		plus: {
+			name: 'Plus',
+			summary: 'Para varios espacios de trabajo o archivos de hasta 200 MB.',
+		},
+	},
+	freePrice: 'con una cuenta gratuita',
+	perMonth: (period, yearlyTotal) =>
+		period === 'year'
+			? `al mes, facturado al año en ${yearlyTotal}`
+			: 'al mes, facturado mensualmente',
+	getPlan: (name) => `Elegir ${name}`,
+	freeButton: 'Descargar y activar sincronización',
+	freeNote: 'No se requieren datos de pago.',
+	renewal: (period, amount) =>
+		period === 'year'
+			? `Se renueva cada año por ${amount} más impuestos hasta que canceles.`
+			: `Se renueva cada mes por ${amount} más impuestos hasta que canceles.`,
+	limits: (plan, size) => [
+		plan.workspaces === 1
+			? '1 espacio de trabajo sincronizado'
+			: `${plan.workspaces} espacios de trabajo sincronizados`,
+		plan.storageUpgradeMb
+			? `${size(plan.storageMb)} de almacenamiento, o ${size(plan.storageUpgradeMb)}`
+			: `${size(plan.storageMb)} de almacenamiento`,
+		`Archivos de hasta ${size(plan.fileMb)}`,
+		`Hasta ${plan.members} miembros por espacio de trabajo`,
+	],
+	addon: (period, monthly, yearlyTotal) =>
+		period === 'year'
+			? `Plus con 100 GB: ${monthly} al mes, facturado al año en ${yearlyTotal}.`
+			: `Plus con 100 GB: ${monthly} al mes, facturado mensualmente.`,
+	addonLink: 'Elegir 100 GB',
+	includedHeading: 'Todos los planes incluyen',
+	included: [
+		'Cifrado de extremo a extremo',
+		'Dispositivos ilimitados',
+		'Historial de versiones dentro de tu almacenamiento',
+		'Unirte gratis a espacios de otras personas',
+	],
+	finePrint: [
+		'Precios en dólares estadounidenses, por persona. Nuestro socio de pagos añade impuestos de venta o IVA al finalizar la compra cuando corresponde. Consulta los ',
+		'términos de suscripción',
+		' y la ',
+		'política de reembolso',
+		'.',
+	],
+	compareHeading: 'Comparar planes',
+	compareRows: {
+		billedYearly: 'Facturación anual',
+		billedMonthly: 'Facturación mensual',
+		perYear: (amount) => `${amount} al año`,
+		perMonth: (amount) => `${amount} al mes`,
+		workspaces: 'Espacios sincronizados propios',
+		storage: 'Almacenamiento',
+		storageOr: (small, large) => `${small} o ${large}`,
+		largestFile: 'Archivo máximo',
+		members: 'Miembros por espacio',
+		devices: 'Dispositivos',
+		unlimited: 'Ilimitados',
+		encryption: 'Cifrado de extremo a extremo',
+		includedValue: 'Incluido',
+	},
+	compareNote: (period, amount) =>
+		period === 'year'
+			? `Plus con 100 GB cuesta ${amount} al año. Tu almacenamiento cuenta los espacios de trabajo que te pertenecen.`
+			: `Plus con 100 GB cuesta ${amount} al mes. Tu almacenamiento cuenta los espacios de trabajo que te pertenecen.`,
+	saleHeading: 'Antes de comprar',
+	saleIntro: 'Al pagar un plan aceptas estas condiciones.',
+	saleSeller: 'Vendedor',
+	sale: [
+		{
+			term: 'Servicio',
+			detail:
+				'Sincronización cifrada de extremo a extremo de tus espacios de Noura mediante nuestros servidores, según los límites del plan elegido. Empieza en cuanto completas el pago.',
+		},
+		{
+			term: 'Precio',
+			detail:
+				'En dólares estadounidenses, por persona, tal como se muestra arriba. Nuestro socio de pagos añade impuestos de venta o IVA cuando corresponde y muestra el total antes de pagar. No hay cargos adicionales.',
+		},
+		{
+			term: 'Facturación y renovación',
+			detail:
+				'Pagas por adelantado un mes o un año. Tu plan se renueva por el mismo periodo hasta que lo canceles. Antes de cada renovación anual enviamos un recordatorio por correo electrónico.',
+		},
+		{
+			term: 'Cancelación',
+			detail:
+				'Cancela en cualquier momento con el botón "Cancel plan" en tu cuenta o por correo electrónico. Tu plan sigue activo hasta el final del periodo pagado y luego pasa a Gratis. Si vives en Quebec, puedes elegir "End today" y recibir el reembolso de la parte no usada.',
+		},
+		{
+			term: 'Reembolsos',
+			detail:
+				'Recibes el reembolso completo de cualquier cargo si lo pides dentro de los 14 días. Los consumidores en la Unión Europea y el Reino Unido tienen 14 días desde la compra para desistir. Cualquier reembolso termina la suscripción y pasa tu cuenta a Gratis.',
+		},
+		{
+			term: 'Pago',
+			detail:
+				'Nuestro socio de pagos procesa el cobro, calcula los impuestos y te envía el recibo al completar la compra.',
+		},
+	],
+	saleLink: 'Leer los términos completos',
+	startKicker: 'Empieza a sincronizar',
+	startHeading: 'Tres pasos en la aplicación.',
+	steps: [
+		{
+			title: 'Instala Noura',
+			body: 'Descarga la aplicación y abre una carpeta como espacio de trabajo.',
+		},
+		{
+			title: 'Inicia sesión',
+			body: 'La aplicación está en inglés por ahora. En Settings > Account, elige "Sign in with your browser". Cada cuenta nueva empieza en el plan Gratis.',
+		},
+		{
+			title: 'Activa la sincronización',
+			body: 'En Settings > Sync and devices, elige "Turn on sync".',
+		},
+	],
+	faqKicker: 'FAQ',
+	faqHeading: 'Preguntas sobre la sincronización.',
+	faqMore: '¿Tienes otra duda? Escribe a',
+	faqs: [
+		{
+			question: '¿Necesito una cuenta?',
+			answer:
+				'No para la aplicación. Noura funciona sin conexión y sin cuenta. La sincronización requiere una cuenta gratuita: un correo electrónico, más una llave de acceso o enlaces de inicio de sesión por correo.',
+		},
+		{
+			question: '¿Qué cuenta dentro de mi almacenamiento?',
+			answer:
+				'Los archivos cifrados de los espacios de trabajo que te pertenecen, incluido su historial de versiones. Un espacio al que te unes cuenta en el almacenamiento de su propietario, no en el tuyo.',
+		},
+		{
+			question: '¿Puedo compartir un espacio de trabajo?',
+			answer:
+				'Sí. Invita a otras personas desde la aplicación. Unirse al espacio de alguien más es gratis en los tres planes y no consume tu almacenamiento. Un espacio Gratis admite hasta 4 miembros, y uno Estándar o Plus hasta 20.',
+		},
+		{
+			question: '¿Qué pasa si supero mi límite?',
+			answer:
+				'Si usas más almacenamiento del que incluye tu plan, la sincronización pausa los cambios nuevos hasta que liberes espacio o subas de plan. Tus archivos siguen en tu equipo y puedes continuar trabajando en ellos. Si tienes más espacios propios de los que permite un plan menor, los adicionales pasan a solo lectura y se cierran tras 90 días salvo que cambies de plan. Los miembros conservan sus carpetas locales.',
+		},
+		{
+			question: '¿Cómo cancelo y puedo pedir un reembolso?',
+			answer:
+				'Cancela en cualquier momento con el botón "Cancel plan" en tu cuenta en sync.noura.app. Tu plan sigue activo hasta el final del periodo pagado y luego pasa a Gratis. Si vives en Quebec, puedes elegir "End today" y recibir el reembolso de la parte no usada. Si pides un reembolso dentro de los 14 días posteriores a un cobro, devolvemos el monto completo y tu cuenta pasa a Gratis.',
+			link: { label: 'Política de reembolso', target: { route: 'refunds' } },
+		},
+		{
+			question: '¿Los precios incluyen impuestos?',
+			answer:
+				'No. Los precios están en dólares estadounidenses, por persona, y nuestro socio de pagos añade impuestos de venta o IVA al finalizar la compra cuando corresponde.',
+		},
+		{
+			question: '¿Puedo alojar la sincronización por mi cuenta?',
+			answer:
+				'Sí. El servidor de sincronización es de código abierto bajo licencia MIT, igual que la aplicación. Ejecútalo en tu propio servidor y estos planes no se aplican.',
+			link: {
+				label: 'Guía de autoalojamiento',
+				target: { href: 'selfHosting' },
+			},
+		},
+		{
+			question: '¿Pueden leer mi espacio de trabajo?',
+			answer:
+				'No. Tus dispositivos cifran cada archivo antes de enviarlo, y las claves permanecen en tus dispositivos y en los de tus miembros. El servidor guarda datos cifrados y la información necesaria para sincronizarlos, como tamaños y miembros del espacio.',
+			link: {
+				label: 'Política de privacidad',
+				target: { route: 'privacy' },
+			},
+		},
+	],
+};
+
+export const pricingCopy = { en, fr, es } satisfies Record<Locale, PricingCopy>;

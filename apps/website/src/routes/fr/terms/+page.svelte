@@ -222,11 +222,14 @@
 		sauf dans le cadre d’une reprise après sinistre.
 	</p>
 	<p>
-		Nous n’avons pas encore de bouton en libre-service pour fermer votre compte
-		de synchronisation au complet. Écrivez à
-		<a href={`mailto:${email}`}>{email}</a> pour nous demander de le fermer. Les pages
-		de compte à sync.noura.app utilisent un témoin de session essentiel; déconnectez-vous
-		quand vous avez terminé sur un ordinateur partagé.
+		Vous pouvez supprimer tout votre compte de synchronisation dans Paramètres >
+		Compte (Settings > Account) avec <strong>Delete account</strong>, ou écrire
+		à <a href={`mailto:${email}`}>{email}</a> si vous ne pouvez pas ouvrir
+		l’application. La suppression de votre compte annule tout abonnement payant
+		actif avant d’effacer de nos serveurs les données de votre compte et les
+		espaces que vous possédez, sans toucher à vos fichiers locaux. Les pages de
+		compte à sync.noura.app utilisent un témoin de session essentiel;
+		déconnectez-vous quand vous avez terminé sur un ordinateur partagé.
 	</p>
 
 	<h2 id="subscriptions">9. Forfaits de synchronisation et abonnements</h2>
@@ -569,11 +572,10 @@
 		Vous pouvez cesser d’utiliser Noura en tout temps. Vous pouvez supprimer une
 		copie synchronisée d’un espace de travail dans Paramètres > Synchronisation
 		(Settings > Sync), désactiver la synchronisation d’un dossier, quitter un
-		espace de travail et retirer des appareils dans l’application. Pour nous
-		demander de supprimer votre compte de synchronisation, écrivez à
-		<a href={`mailto:${email}`}>{email}</a>&nbsp;; nous n’avons pas encore de
-		bouton en libre-service pour fermer votre compte au complet. Vos fichiers
-		restent sur vos appareils et vous appartiennent.
+		espace de travail, retirer des appareils ou supprimer tout votre compte de
+		synchronisation dans Paramètres > Compte (Settings > Account), ou écrire à
+		<a href={`mailto:${email}`}>{email}</a> pour nous demander de le fermer. Vos
+		fichiers restent sur vos appareils et vous appartiennent.
 	</p>
 	<p>
 		Si vous commettez un manquement grave à l’article&nbsp;16, ou y manquez plus

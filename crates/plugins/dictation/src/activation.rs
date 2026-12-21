@@ -37,6 +37,16 @@ impl Mode {
         (Self::Toggle, "toggle", "Toggle"),
     ];
 
+    pub(crate) fn label(self, lang: plugin_sdk::locale::Lang) -> &'static str {
+        match self {
+            Self::HoldOrToggle => {
+                lang.pick("Hold or tap", "Maintenir ou appuyer", "Mantener o tocar")
+            }
+            Self::PushToTalk => lang.pick("Hold", "Maintenir", "Mantener"),
+            Self::Toggle => lang.pick("Toggle", "Basculer", "Alternar"),
+        }
+    }
+
     pub(crate) fn value(self) -> &'static str {
         Self::ALL
             .iter()

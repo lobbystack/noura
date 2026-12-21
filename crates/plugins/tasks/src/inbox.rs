@@ -7,6 +7,7 @@
 
 use plugin_sdk::{
     Event, Icon, InboxSection, Node, Value, View,
+    locale::{self, Lang},
     navigation::{self, Placement},
     objects::{self, NewObject},
 };
@@ -35,25 +36,32 @@ const ALL_TASKS: &str = "all-tasks";
 const ADD: &str = "add-today";
 
 pub(crate) fn sections() -> Vec<InboxSection> {
+    let lang = locale::lang();
     vec![InboxSection {
         id: SECTION.into(),
-        title: "Due today".into(),
+        title: lang
+            .pick("Due today", "Pour aujourd'hui", "Para hoy")
+            .into(),
     }]
 }
 
 /// The section: the count and the tasks due by tonight, or a line that
 /// says nothing is due.
 pub(crate) fn render() -> Vec<Node> {
+    let lang = locale::lang();
+    let title = lang.pick("Due today", "Pour aujourd'hui", "Para hoy");
     let now = Now::read();
-    let mut view = View::panel("due-today", Some("Due today"));
+    let mut view = View::panel("due-today", Some(title));
     let all = match tasks() {
         Ok(tasks) => tasks,
         Err(error) => {
-            view.text(
-                View::ROOT,
-                "problem",
-                &format!("Noura couldn't list the tasks: {}", reason(&error)),
-            );
+            let why = reason(&error);
+            let msg = match lang {
+                Lang::En => format!("Noura couldn't list the tasks: {why}"),
+                Lang::Fr => format!("Noura n'a pas pu lister les tâches : {why}"),
+                Lang::Es => format!("Noura no pudo listar las tareas: {why}"),
+            };
+            view.text(View::ROOT, "problem", &msg);
             return view.into_nodes();
         }
     };
@@ -73,14 +81,27 @@ pub(crate) fn render() -> Vec<Node> {
     }
     drop(state);
     let state = self::state();
-    let form = view.form(View::ROOT, ADD, "Add a task for today", "Add");
+    let form = view.form(
+        View::ROOT,
+        ADD,
+        lang.pick(
+            "Add a task for today",
+            "Ajouter une tâche pour aujourd'hui",
+            "Agregar una tarea para hoy",
+        ),
+        lang.pick("Add", "Ajouter", "Agregar"),
+    );
     // Each task added starts a new field, so the field you typed in
     // clears; one that failed keeps what you typed.
     let input = format!("today-name-{}", state.added);
     view.input(
         form,
         &input,
-        "Add a task for today\u{2026}",
+        lang.pick(
+            "Add a task for today\u{2026}",
+            "Ajouter une tâche pour aujourd'hui\u{2026}",
+            "Agregar una tarea para hoy\u{2026}",
+        ),
         Value::Text(String::new()),
     );
     view.require(form, &input);
@@ -88,20 +109,32 @@ pub(crate) fn render() -> Vec<Node> {
         view.text(View::ROOT, "add-problem", problem);
     }
     drop(state);
-    let heading = view.section_heading(View::ROOT, "due-heading", "Due today", Some(Icon::Done));
-    view.button(heading, ALL_TASKS, "All tasks");
+    let heading = view.section_heading(View::ROOT, "due-heading", title, Some(Icon::Done));
+    view.button(
+        heading,
+        ALL_TASKS,
+        lang.pick("All tasks", "Toutes les tâches", "Todas las tareas"),
+    );
     let card = view.add_panel(View::ROOT, "due-card", None);
     if due.is_empty() {
-        view.text(card, "nothing-due", "Nothing due today.");
+        view.text(
+            card,
+            "nothing-due",
+            lang.pick(
+                "Nothing due today.",
+                "Rien pour aujourd'hui.",
+                "Nada para hoy.",
+            ),
+        );
     } else {
         view.text(card, "due-count", &count(due.len()));
-        let list = view.list(card, LIST, "Due today");
+        let list = view.list(card, LIST, title);
         view.open_on_click(list);
         for task in shown {
             let due = task.due.map(|due| views::due_label(due, &now));
             let item = view.checkbox_item(list, &task.id, &task.title, due.as_deref(), false);
             if views::overdue(task, &now) {
-                view.warn(item, "Overdue");
+                view.warn(item, lang.pick("Overdue", "En retard", "Atrasada"));
             }
         }
     }
@@ -110,15 +143,26 @@ pub(crate) fn render() -> Vec<Node> {
 
 /// Something you did in the section.
 pub(crate) fn handle(event: Event) {
+    let lang = locale::lang();
     match event {
         Event::Activated(target) if target.node == LIST => {
             if let Err(error) = navigation::open_object(&target.item, Placement::Preview) {
-                state().due_notice = Some(format!("Couldn't open the task: {}", reason(&error)));
+                let why = reason(&error);
+                state().due_notice = Some(match lang {
+                    Lang::En => format!("Couldn't open the task: {why}"),
+                    Lang::Fr => format!("Impossible d'ouvrir la tâche : {why}"),
+                    Lang::Es => format!("No se pudo abrir la tarea: {why}"),
+                });
             }
         }
         Event::Pressed(node) if node == ALL_TASKS => {
             if let Err(error) = navigation::open_page(PAGE) {
-                state().due_notice = Some(format!("Couldn't open Tasks: {}", reason(&error)));
+                let why = reason(&error);
+                state().due_notice = Some(match lang {
+                    Lang::En => format!("Couldn't open Tasks: {why}"),
+                    Lang::Fr => format!("Impossible d'ouvrir Tâches : {why}"),
+                    Lang::Es => format!("No se pudo abrir Tareas: {why}"),
+                });
             }
         }
         Event::Submitted(submission) if submission.node == ADD => {
@@ -161,19 +205,26 @@ fn add(name: &str) {
             state.add_problem = None;
         }
         Err(error) => {
-            state.add_problem = Some(format!(
-                "Couldn't add \u{201c}{name}\u{201d}. {}",
-                reason(&error)
-            ));
+            let why = reason(&error);
+            state.add_problem = Some(match locale::lang() {
+                Lang::En => format!("Couldn't add \u{201c}{name}\u{201d}. {why}"),
+                Lang::Fr => format!("Impossible d'ajouter «\u{a0}{name}\u{a0}». {why}"),
+                Lang::Es => format!("No se pudo agregar «{name}». {why}"),
+            });
         }
     }
 }
 
 /// "1 task" or "7 tasks".
 fn count(tasks: usize) -> String {
+    let lang = locale::lang();
     if tasks == 1 {
-        "1 task".to_owned()
+        lang.pick("1 task", "1 tâche", "1 tarea").to_owned()
     } else {
-        format!("{tasks} tasks")
+        match lang {
+            Lang::En => format!("{tasks} tasks"),
+            Lang::Fr => format!("{tasks} tâches"),
+            Lang::Es => format!("{tasks} tareas"),
+        }
     }
 }

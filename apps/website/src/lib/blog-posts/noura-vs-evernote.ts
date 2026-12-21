@@ -477,4 +477,248 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'noura-vs-evernote',
+		title:
+			'Noura vs. Evernote: archivos Markdown, cifrado E2EE y Orbs sin pagar $250/año',
+		metaTitle: 'Noura vs. Evernote: Markdown, E2EE y Orbs | Noura',
+		description:
+			'Compara Noura y Evernote v11: Markdown simple frente a archivos .enex, precios 2026 Starter y Advanced, cifrado E2EE, soporte en Linux, transcripción local y Orbs.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '9 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Bajo Bending Spoons, Evernote v11 corrigió buena parte de sus antiguos fallos de sincronización y mantiene un excelente recortador web junto con OCR en PDF, fotos y escritura a mano. Esas mejoras llegaron con un tope gratuito de 50 notas, un plan Starter de $99/año limitado a 1000 notas y un plan Advanced de $249.99/año. Noura toma otro camino: archivos Markdown simples en una carpeta en disco, una app de escritorio nativa en Rust bajo licencia MIT, sincronización cifrada de extremo a extremo, transcripción sin conexión y agentes locales Orbs.',
+		heroVisual: {
+			src: '/blog/noura-vs-evernote.webp',
+			alt: 'Gráfico comparativo de Noura y Evernote mostrando los iconos de ambas aplicaciones lado a lado',
+			caption:
+				'Evernote guarda tus libretas en una base de datos propietaria en la nube sujeta a planes escalonados. Noura guarda notas, tareas, proyectos, calendario, transcripciones y memoria de agentes como archivos Markdown simples en una carpeta.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'evernote-v11-strengths-and-lock-in',
+				heading:
+					'Qué hace bien Evernote v11 y dónde están sus límites',
+				paragraphs: [
+					'Evernote merece una evaluación justa en 2026. Con Bending Spoons, la arquitectura v11 estabilizó la sincronización en tiempo real y redujo los errores de notas duplicadas que frustraron a usuarios veteranos hace unos años. Su Web Clipper sigue siendo una de las formas más rápidas de guardar páginas web limpias en una libreta, y su OCR indexa con fiabilidad el texto dentro de recibos escaneados, PDF, fotos y páginas escritas a mano. Evernote también incluye Tareas, integración bidireccional con Google Calendar y Outlook, AI Search y transcripción en la nube con AI Transcribe.',
+					'Los problemas aparecen en la propiedad de los archivos y en el precio. Cada nota vive en la base en la nube propietaria de Evernote y sigue sin existir exportación nativa a Markdown. Salir de Evernote implica exportar archivos XML .enex, HTML o PDF y pasar por un conversor de terceros para recuperar archivos Markdown útiles. En escritorio, Linux sigue sin aplicación nativa oficial, dejando a sus usuarios en el cliente web o una PWA.',
+					'Las tarifas también cambiaron con fuerza. Evernote retiró el antiguo plan Personal de $129.99/año y lo reemplazó por niveles más estrictos: Free se detiene en 50 notas, 1 libreta y 1 dispositivo; Starter cuesta $99/año ($14.99/mes) y te limita a 1000 notas, 20 libretas, 3 dispositivos y 5 GB; quitar esos topes para tener notas ilimitadas, libretas sin conexión, anotación de PDF y toda la IA exige ahora Advanced a $249.99/año ($24.99/mes). Si sumas los avisos frecuentes de suscripción dentro de la app y una gestión enfocada en elevar el ingreso por usuario, muchos se plantean si una década de notas debería quedar tras un muro de $250/año.',
+				],
+				figure: {
+					src: '/blog/apps/evernote.webp',
+					alt: 'Interfaz de escritorio de Evernote mostrando la barra lateral con Notes, Tasks, Files y Calendar, la lista de la libreta Travel al centro y una nota de itinerario de Barcelona con AI Edit',
+					caption:
+						'Evernote v11 en escritorio con la barra lateral de Notes, Tasks y Calendar, la libreta Travel y su editor enriquecido con AI Edit.',
+					width: 1764,
+					height: 884,
+				},
+			},
+			{
+				id: 'plain-markdown-ownership',
+				heading:
+					'Archivos Markdown simples en una carpeta en lugar de archivos .enex',
+				paragraphs: [
+					'Noura guarda notas, tareas, fichas de proyecto, registros de calendario, transcripciones de reuniones y conversaciones de IA como archivos .md normales dentro de una sola carpeta en tu disco. Nunca necesitas lanzar una exportación ni desempaquetar XML para leer tus textos fuera de la app.',
+					'Como la carpeta en disco es la fuente oficial, VS Code, Neovim, Git, rsync y tus agentes de código locales leen y editan los archivos directamente sin esperar a la API de ningún proveedor. Las notas sin cambios quedan idénticas byte por byte al abrirse y cerrarse, y los identificadores estables sobreviven a movimientos y renombrados en Noura o en tu gestor de archivos.',
+					'Noura mantiene un índice de búsqueda SQLite estrictamente fuera de tu carpeta de trabajo como caché desechable. Borra cada archivo index.sqlite del disco y Noura reconstruye exactamente el mismo estado desde tus archivos Markdown.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Espacio de trabajo de escritorio de Noura mostrando carpetas Markdown simples junto a una nota abierta en el editor nativo en Rust',
+					caption:
+						'Cada nota, tarea, ficha de proyecto, evento de calendario y transcripción en Noura vive como un archivo Markdown normal en tu disco.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'tasks-projects-and-offline-transcription',
+				heading:
+					'Tareas, Proyectos, Calendario y transcripción sin conexión integrados',
+				paragraphs: [
+					'Evernote incluye Tareas, integración con calendario y AI Transcribe en la nube, aunque los tres viven dentro de una aplicación cerrada que no puedes extender con plugins locales. Además, la transcripción de audio de Evernote envía las grabaciones a servidores en la nube y reserva el acceso completo a la IA para el plan Advanced.',
+					'Noura parte de un núcleo nativo ligero en Rust (construido con egui sobre eframe) que gestiona archivos locales, búsqueda, el editor Markdown WYSIWYG y el motor de voz local. Cada flujo adicional corre como un plugin WebAssembly opcional y reemplazable dentro de Wasmtime, en la misma frontera de capacidades abierta a plugins de terceros en Rust y TypeScript. Activa solo lo que cada carpeta necesite en Ajustes > Plugins:',
+				],
+				bullets: [
+					'Tareas incluye vistas de Hoy, Próximos 7 días, Todas y Mis listas con fechas límite, prioridades y enlaces directos a las notas del espacio.',
+					'Proyectos organiza el trabajo en varias etapas mediante vistas de Tablero, Lista y Archivos sobre la misma carpeta Markdown.',
+					'Calendario muestra vistas de mes, semana y día junto a tus tareas con fecha, sin conectores externos.',
+					'Dictado y Transcripción de reuniones graban el micrófono o el audio del sistema localmente sin conexión y guardan transcripciones Markdown limpias directo en tu carpeta, sin subir audio a la nube.',
+				],
+				figure: {
+					src: '/screens/tasks.webp',
+					alt: 'Plugin nativo de Tareas en Noura mostrando las vistas Hoy, Próximos 7 días, Todas y Mis listas dentro de la app de escritorio en Rust',
+					caption:
+						'Tareas de Noura corre como plugin WebAssembly oficial con vistas nativas de escritorio respaldadas por archivos Markdown simples.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'orbs-vs-evernote-ai',
+				heading:
+					'Agentes persistentes Orbs frente a AI Search y AI Edit en la nube',
+				paragraphs: [
+					'Las herramientas de IA de Evernote se centran en búsqueda en la nube, reescrituras dentro del editor y transcripción alojada. Solo funcionan con conexión a internet, pasan tus notas por servidores del proveedor y esperan a que pulses un botón dentro de una nota.',
+					'En 2026, el trabajo diario con IA ha superado las reescrituras puntuales para apoyarse en agentes persistentes que conservan memoria y se ejecutan según horarios o eventos. Hoy la gente suele elegir entre dos caminos incómodos: vigilar un demonio local casero como OpenClaw en su equipo, o entregar archivos y credenciales a máquinas virtuales alojadas como Claude Duet, Grok Bot, Meta Muse y Manus. Cuando Manus tuvo que borrar meses de datos de usuarios durante el cierre de su compra por Meta en 2026, quedó claro qué pasa cuando la memoria y los archivos de un agente viven en la máquina virtual de un tercero.',
+					'Noura integra agentes persistentes directamente en tu carpeta Markdown mediante los Orbs. Cada Orb es un archivo Markdown simple con instrucciones, escribe su memoria a largo plazo en Markdown junto a tus notas y corre bajo demanda, por horario o ante un evento del espacio de trabajo (por ejemplo, apenas termina una transcripción de reunión).',
+					'Las barreras de seguridad viven en el entorno en Rust en vez de esperar que el prompt obedezca. Cada Orb corre bajo Grants firmados por dispositivo que limitan carpetas, herramientas y servidores de red permitidos. Cuando un Orb lee datos externos no confiables de la web, una edición compartida o la respuesta de una herramienta, Noura aplica la Regla de Dos y pausa las llamadas salientes antes de que el texto local salga de tu equipo. Los Orbs funcionan con claves API BYOK, inicio de sesión de ChatGPT Plus/Pro o modelos locales con Ollama, y los agentes externos pueden conectarse vía noura mcp local o editar la carpeta directamente.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Interfaz de chat IA y Orbs de Noura trabajando directamente sobre archivos Markdown locales bajo permisos explícitos',
+					caption:
+						'Los Orbs de Noura ejecutan rutinas programadas y por eventos directamente sobre tu carpeta Markdown, conservando memoria persistente en archivos simples bajo Grants firmados y comprobaciones de la Regla de Dos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'encryption-pricing-and-platforms',
+				heading: 'Cifrado, precios de 2026 y soporte en Linux',
+				paragraphs: [
+					'Evernote protege los datos en tránsito y en reposo en sus servidores en la nube, pero su cifrado del lado del cliente se limita a seleccionar un bloque de texto plano dentro de una nota y bloquearlo con una frase de contraseña. Ni las libretas completas, ni los títulos, etiquetas, imágenes o adjuntos PDF llevan cifrado de extremo a extremo. Noura cifra todos los bytes sincronizados en tu dispositivo antes de subirlos para que el servidor solo vea texto cifrado. Tanto la app de escritorio como el servidor oficial de sincronización de Noura son de código abierto MIT, así que puedes autoalojar la sincronización cifrada en SQLite o PostgreSQL sin costo de licencia.',
+					'La diferencia de precio a tres años es difícil de ignorar. Evernote Free te limita a 50 notas, 1 libreta y 1 dispositivo. Evernote Starter cuesta $99/año ($14.99/mes) y sigue poniéndote tope en 1000 notas, 20 libretas, 3 dispositivos y 5 GB. Quien tenga un archivo real o use varios dispositivos termina empujado a Evernote Advanced por $249.99/año ($24.99/mes) para obtener notas ilimitadas, 20 GB+, libretas sin conexión, anotación de PDF y toda la IA.',
+					'La app de escritorio nativa en Rust de Noura es gratuita, MIT de código abierto e ilimitada sin conexión, sin tope de notas, sin tope de libretas y sin cuenta obligatoria. La sincronización alojada con cifrado E2EE arranca en un plan Gratis ($0, 100 MB, 1 espacio, hasta 4 miembros), seguido de Standard ($4/mes anual o $5 mensual, 1 GB, hasta 20 miembros) y Plus ($8/mes anual o $10 mensual, 10 GB, 10 espacios, hasta 20 miembros), junto al autoalojamiento gratuito bajo licencia MIT.',
+					'La cobertura de plataformas tiene matices en ambos sentidos. Evernote corre en macOS, Windows, iOS, Android y Web, sin aplicación de escritorio oficial para Linux. Noura corre hoy de forma nativa en macOS, Windows y Linux, mientras que las apps de iOS y Android siguen en la hoja de ruta.',
+				],
+			},
+			{
+				id: 'comparison-table',
+				heading: 'Comparativa lado a lado: Noura vs. Evernote',
+				paragraphs: [
+					'Evernote está pensado para recortar páginas web, escanear archivos y consultar en el teléfono dentro de una suscripción en la nube. Noura pone tus notas, tareas y agentes en archivos Markdown simples con sincronización de conocimiento cero y versiones nativas para macOS, Windows y Linux.',
+				],
+				table: {
+					headers: ['Capacidad', 'Noura', 'Evernote'],
+					rows: [
+						[
+							'Licencia y código',
+							'Código abierto MIT (app de escritorio y servidor de sincronización)',
+							'Código cerrado, SaaS propietario (propiedad de Bending Spoons)',
+						],
+						[
+							'Almacenamiento y exportación',
+							'Archivos Markdown (.md) simples en una carpeta; caché SQLite externa desechable',
+							'Base en la nube propietaria; sin exportación Markdown nativa (solo XML .enex, HTML y PDF)',
+						],
+						[
+							'Editores externos y Git',
+							'Edición directa en vivo y diffs limpios en Git; las notas sin cambios quedan idénticas byte por byte',
+							'Sin acceso directo a archivos; migrar a Markdown requiere conversores .enex de terceros',
+						],
+						[
+							'Cifrado y sincronización',
+							'E2EE completo de conocimiento cero alojado o servidor autoalojado MIT (SQLite/PostgreSQL)',
+							'E2EE parcial (solo bloques de texto seleccionados con contraseña); libretas y adjuntos sin E2EE',
+						],
+						[
+							'Precios en 2026',
+							'Escritorio gratis ilimitado; E2EE alojado $0 Gratis (100 MB), $4/mes anual Standard, $8/mes anual Plus; $0 autoalojado',
+							'Free $0 (50 notas, 1 libreta, 1 dispositivo); Starter $99/año ($14.99/mes, 1000 notas, 20 libretas, 3 dispositivos, 5 GB); Advanced $249.99/año ($24.99/mes)',
+						],
+						[
+							'Recortador web y OCR',
+							'Sin recortador oficial de navegador ni OCR de escritura a mano todavía',
+							'Potente Web Clipper más OCR sobre imágenes, PDF y escritura a mano',
+						],
+						[
+							'Tareas, Proyectos y Calendario',
+							'Plugins Wasm integrados: Tareas (Hoy, Próximos 7 días, Todas, Mis listas), Proyectos (Tablero, Lista, Archivos), Calendario',
+							'Tareas integradas e integración con Google Calendar y Outlook; sin tableros Kanban de proyectos',
+						],
+						[
+							'Voz y transcripción',
+							'Dictado y Transcripción de reuniones sin conexión a Markdown (sin subir a la nube)',
+							'AI Transcribe en la nube (requiere internet; IA completa bloqueada en plan Advanced)',
+						],
+						[
+							'Extensibilidad',
+							'Plugins WebAssembly aislados (SDK de Rust o TypeScript) activables por carpeta',
+							'Sin SDK local de plugins; limitado a integraciones en la nube y API',
+						],
+						[
+							'IA y agentes persistentes',
+							'Chat IA, noura mcp local y Orbs (memoria Markdown, horarios/eventos, Grants, Regla de Dos; BYOK, ChatGPT Plus/Pro, Ollama)',
+							'AI Search, AI Edit y AI Transcribe en la nube dentro de la infraestructura del proveedor',
+						],
+						[
+							'Plataformas',
+							'macOS, Windows y Linux nativos (iOS y Android en hoja de ruta)',
+							'macOS, Windows, iOS, Android, Web; sin app de escritorio oficial para Linux',
+						],
+					],
+				},
+			},
+			{
+				id: 'when-to-choose-each',
+				heading: 'Qué espacio encaja con tu forma de trabajar',
+				paragraphs: [
+					'Quédate con Evernote si dependes todos los días de su Web Clipper, de la búsqueda OCR en PDF escaneados y apuntes a mano, de sus apps para iOS y Android desde hoy, y te resulta razonable pagar $249.99/año por notas ilimitadas en un servicio cerrado en la nube.',
+					'Elige Noura si prefieres archivos Markdown simples en disco sin tope de notas, cifrado de extremo a extremo completo con autoalojamiento MIT opcional, una app nativa para macOS, Windows y Linux libre de banners de suscripción, dictado y transcripción de reuniones sin conexión, plugins WebAssembly aislados y agentes Orbs persistentes trabajando sobre tu propia carpeta.',
+					'Para probar Noura con tu archivo de Evernote, exporta una libreta de Evernote como archivo .enex, conviértela a Markdown con una herramienta abierta como Yarle, abre la carpeta resultante directo en Noura y activa Tareas, Proyectos, Calendario, Transcripción o IA en Ajustes > Plugins.',
+				],
+			},
+		],
+		takeaways: [
+			'Evernote v11 mejoró la estabilidad de la sincronización y conserva buenas herramientas de Web Clipper y OCR, pero encierra las notas en una base propietaria sin exportación nativa a Markdown y cobra $249.99/año por notas ilimitadas.',
+			'Noura es código abierto MIT en macOS, Windows y Linux con archivos Markdown locales ilimitados, sincronización E2EE de conocimiento cero desde $0 (o autoalojamiento gratuito), transcripción sin conexión y plugins WebAssembly aislados.',
+			'En lugar de reescrituras de IA en la nube o agentes en máquinas virtuales ajenas, los Orbs de Noura corren por horario y eventos directamente sobre tu carpeta Markdown bajo Grants firmados y comprobaciones de la Regla de Dos.',
+		],
+		relatedLinks: [
+			{
+				label: 'Noura vs. Joplin',
+				href: '/es/blog/noura-vs-joplin/',
+			},
+			{
+				label: 'Noura vs. Obsidian',
+				href: '/es/blog/noura-vs-obsidian/',
+			},
+			{
+				label: 'Noura vs. Notion',
+				href: '/es/blog/noura-vs-notion/',
+			},
+			{
+				label: 'Mejores alternativas a Joplin',
+				href: '/es/blog/best-joplin-alternatives/',
+			},
+		],
+		faqs: [
+			{
+				question:
+					'¿Puede Evernote exportar directamente a archivos Markdown?',
+				answer:
+					'No. Evernote exporta notas en archivos XML .enex, HTML o PDF, sin exportación nativa a Markdown. Para llevar tus notas de Evernote a Noura, exporta tus libretas como .enex, conviértelas a archivos .md con un conversor abierto como Yarle y abre esa carpeta directamente en Noura.',
+			},
+			{
+				question:
+					'¿Cuánto cuesta Evernote en 2026 comparado con Noura?',
+				answer:
+					'Evernote Free te limita a 50 notas, 1 libreta y 1 dispositivo. Evernote Starter cuesta $99/año ($14.99/mes) con un tope de 1000 notas, y Evernote Advanced cuesta $249.99/año ($24.99/mes) por notas ilimitadas, libretas sin conexión e IA completa. La app de escritorio MIT de Noura es gratuita e ilimitada sin conexión, la sincronización E2EE alojada va desde $0 (100 MB) hasta $4/mes anual en Standard y $8/mes anual en Plus, y el autoalojamiento cuesta $0.',
+			},
+			{
+				question:
+					'¿Ofrece Evernote cifrado de extremo a extremo completo como Noura?',
+				answer:
+					'No. Evernote solo permite cifrar con contraseña bloques seleccionados de texto plano dentro de una nota, dejando libretas completas, metadatos, imágenes y adjuntos PDF sin cifrado de extremo a extremo. Noura cifra todos los bytes sincronizados en tu dispositivo antes de subirlos tanto en planes alojados como en el servidor autoalojado MIT.',
+			},
+			{
+				question:
+					'¿Tiene Evernote una aplicación oficial de escritorio para Linux en 2026?',
+				answer:
+					'No. Evernote funciona en macOS, Windows, iOS, Android y Web, sin cliente nativo oficial para Linux. Noura ofrece hoy una aplicación de escritorio nativa en Rust para Linux junto a macOS y Windows, mientras las apps para iOS y Android siguen en la hoja de ruta.',
+			},
+			{
+				question:
+					'¿En qué se diferencian los Orbs de Noura de AI Search y AI Edit en Evernote?',
+				answer:
+					'Las funciones de IA de Evernote corren en servidores en la nube del proveedor cuando las invocas dentro de una nota y exigen el plan Advanced de $249.99/año para el acceso completo. Los Orbs de Noura son agentes persistentes definidos en Markdown que corren por horario o eventos del espacio, guardan memoria en Markdown dentro de tu carpeta, funcionan con claves BYOK, ChatGPT Plus/Pro o modelos locales Ollama y aplican Grants firmados y comprobaciones de salida de la Regla de Dos en Rust.',
+			},
+		],
+	},
 };

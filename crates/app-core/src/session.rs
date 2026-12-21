@@ -19,12 +19,13 @@ use std::{
 use local_core::{ChangeCounts, WorkspaceEngine};
 
 use crate::{
-    AppError, FileTree, PendingWrites, PluginTool, Preferences, Problem, System, Updates,
-    Workspace, WorkspaceService,
+    AppError, FileTree, LanguageChoice, PendingWrites, PluginTool, Preferences, Problem, System,
+    Updates, Workspace, WorkspaceService,
     ai::{Ai, ToolBox},
     app::{Change, Listeners},
     links::LinkFiles,
-    plugins::{PluginService, Plugins, SystemClock},
+    plugins::{PluginService, Plugins, SystemClock, SystemLocale},
+    preferences::PreferencesStore,
     problems,
     remote_images::RemoteImages,
     speech_kernel::SpeechKernel,
@@ -79,6 +80,7 @@ struct Services {
     speech: Arc<SpeechKernel>,
     ai: Arc<Ai>,
     profile_keys: Arc<local_core::ProfileKeys>,
+    language: Arc<std::sync::RwLock<LanguageChoice>>,
 }
 
 /// A window's identity for this session.
@@ -132,8 +134,10 @@ pub(crate) struct Session {
     members: Mutex<Arc<dyn crate::members::MembersBackend>>,
     /// The AI providers, consents and runs every window shares.
     pub(crate) ai: Arc<Ai>,
-    /// This app data folder's profile and its credential service names.
+    /// This device's profile and its credential service names.
     profile_keys: Arc<local_core::ProfileKeys>,
+    /// The display language chosen on this device, shared with plugin locale reads.
+    language: Arc<std::sync::RwLock<LanguageChoice>>,
 }
 
 struct State {
@@ -277,9 +281,16 @@ impl Session {
                     session.wake_all();
                 }
             }));
-            // Plugins read the time and time zone from the system, which
-            // tests fix.
+            let language = Arc::new(std::sync::RwLock::new(
+                PreferencesStore::new(app_data).load().language,
+            ));
+            // Plugins read the time, time zone, and display locale from the
+            // system and preferences, which tests fix.
             plugins.set_clock(Arc::new(SystemClock(system.clone())));
+            plugins.set_locale(Arc::new(SystemLocale {
+                system: system.clone(),
+                language: language.clone(),
+            }));
             let vault = system.credential_vault();
             let opened = match system.credential_migration_lock_dir() {
                 Some(dir) => {
@@ -350,6 +361,7 @@ impl Session {
                 speech,
                 ai,
                 profile_keys,
+                language,
             };
             let gallery_previews = Arc::new(crate::gallery_previews::GalleryPreviews::new());
             let woken = session.clone();
@@ -376,6 +388,7 @@ impl Session {
             speech,
             ai,
             profile_keys,
+            language,
         } = services;
         Self {
             app_data: app_data.to_owned(),
@@ -421,6 +434,7 @@ impl Session {
             members: Mutex::new(Arc::new(crate::members::NoMembers::default())),
             ai,
             profile_keys,
+            language,
         }
     }
 
@@ -972,12 +986,24 @@ impl Session {
     /// The window `key` changed this device's preferences, which every
     /// window draws with. Returns their version.
     pub(crate) fn set_preferences(&self, key: WindowKey, preferences: Preferences) -> u64 {
+        let language_changed = {
+            let mut language = self
+                .language
+                .write()
+                .unwrap_or_else(|error| error.into_inner());
+            let changed = *language != preferences.language;
+            *language = preferences.language;
+            changed
+        };
         let mut state = self.lock();
         state.preferences = Some(preferences);
         state.preferences_version += 1;
         let version = state.preferences_version;
         let others = state.others(key);
         drop(state);
+        if language_changed {
+            self.plugins.locale_changed();
+        }
         wake(others);
         version
     }

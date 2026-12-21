@@ -4,7 +4,9 @@
 	import DocsHeader from '$lib/components/docs/DocsHeader.svelte';
 	import DocsSearchModal from '$lib/components/docs/DocsSearchModal.svelte';
 	import DocsSidebar from '$lib/components/docs/DocsSidebar.svelte';
+	import LanguageSwitcher from '$lib/components/LanguageSwitcher.svelte';
 	import { DOC_THEME_STORAGE_KEY } from '$lib/docs-types';
+	import { langTag, localeLabel } from '$lib/i18n';
 
 	let { data, children } = $props();
 
@@ -17,6 +19,31 @@
 			? page.url.pathname
 			: `${page.url.pathname}/`,
 	);
+
+	const baseSlugPath = $derived(
+		normalizedPath.startsWith('/docs/') ? normalizedPath : '/docs/',
+	);
+
+	const languageOptions = $derived([
+		{
+			code: 'en' as const,
+			label: localeLabel.en,
+			lang: langTag.en,
+			href: baseSlugPath,
+		},
+		{
+			code: 'fr' as const,
+			label: localeLabel.fr,
+			lang: langTag.fr,
+			href: `/fr${baseSlugPath}`,
+		},
+		{
+			code: 'es' as const,
+			label: localeLabel.es,
+			lang: langTag.es,
+			href: `/es${baseSlugPath}`,
+		},
+	]);
 
 	function applyTheme(dark: boolean) {
 		isDark = dark;
@@ -114,6 +141,18 @@
 			{@render children()}
 		</div>
 	</div>
+
+	<footer
+		class="mx-auto max-w-[1380px] border-t border-border/70 px-4 py-6 md:px-6"
+	>
+		<div class="flex items-center justify-end">
+			<LanguageSwitcher
+				currentLocale="en"
+				options={languageOptions}
+				ariaLabel="Language"
+			/>
+		</div>
+	</footer>
 </div>
 
 <DocsSearchModal bind:open={searchOpen} />

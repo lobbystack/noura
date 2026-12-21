@@ -30,7 +30,8 @@
 //! Each capability interface the plugin calls sits in its own module, such
 //! as [`workspace`], [`objects`] and [`network`], and works only when the
 //! plugin holds its capability. [`clock`] needs none: it gives the instant
-//! now and this device's time zone, the plugin's only clock. Nor does
+//! now and this device's time zone, the plugin's only clock. [`locale`]
+//! needs none either: it returns the active BCP 47 locale tag. Nor does
 //! [`config`], which keeps the plugin's own settings.
 
 // The generated bindings and their `export!` macro name this crate as
@@ -108,6 +109,285 @@ pub mod command_calls {
 /// is the plugin's only clock: WASI's clocks aren't linked.
 pub mod clock {
     pub use crate::noura::plugin::clock::{Reading, now};
+}
+
+/// The active display language and region in Noura. Needs no capability.
+pub mod locale {
+    pub use crate::noura::plugin::locale::current;
+
+    /// A display language supported by Noura's built-in plugins.
+    #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+    pub enum Lang {
+        #[default]
+        En,
+        Fr,
+        Es,
+    }
+
+    impl Lang {
+        /// The lowercase two-letter code (`"en"`, `"fr"`, `"es"`).
+        pub fn code(self) -> &'static str {
+            match self {
+                Self::En => "en",
+                Self::Fr => "fr",
+                Self::Es => "es",
+            }
+        }
+
+        /// The language a BCP 47 or POSIX locale tag starts with (such as
+        /// `"fr-CA"`, `"fr_FR"`, `"es-MX"`, or `"es-419"`), defaulting to
+        /// [`Lang::En`].
+        pub fn from_tag(tag: &str) -> Self {
+            let tag = tag.trim().to_ascii_lowercase();
+            if tag == "fr" || tag.starts_with("fr-") || tag.starts_with("fr_") {
+                Self::Fr
+            } else if tag == "es" || tag.starts_with("es-") || tag.starts_with("es_") {
+                Self::Es
+            } else {
+                Self::En
+            }
+        }
+
+        /// Picks `en`, `fr`, or `es` for this language.
+        pub fn pick<'a>(self, en: &'a str, fr: &'a str, es: &'a str) -> &'a str {
+            match self {
+                Self::En => en,
+                Self::Fr => fr,
+                Self::Es => es,
+            }
+        }
+
+        /// Full month name for `month` in `1..=12`.
+        pub fn month_name(self, month: i8) -> &'static str {
+            const EN: [&str; 12] = [
+                "January",
+                "February",
+                "March",
+                "April",
+                "May",
+                "June",
+                "July",
+                "August",
+                "September",
+                "October",
+                "November",
+                "December",
+            ];
+            const FR: [&str; 12] = [
+                "janvier",
+                "février",
+                "mars",
+                "avril",
+                "mai",
+                "juin",
+                "juillet",
+                "août",
+                "septembre",
+                "octobre",
+                "novembre",
+                "décembre",
+            ];
+            const ES: [&str; 12] = [
+                "enero",
+                "febrero",
+                "marzo",
+                "abril",
+                "mayo",
+                "junio",
+                "julio",
+                "agosto",
+                "septiembre",
+                "octubre",
+                "noviembre",
+                "diciembre",
+            ];
+            let index = usize::try_from(month.saturating_sub(1))
+                .unwrap_or(0)
+                .min(11);
+            match self {
+                Self::En => EN[index],
+                Self::Fr => FR[index],
+                Self::Es => ES[index],
+            }
+        }
+
+        /// Capitalized month name for headings (`"January"`, `"Janvier"`, `"Enero"`).
+        pub fn month_heading(self, month: i8) -> String {
+            capitalize(self.month_name(month))
+        }
+
+        /// Abbreviated month name for `month` in `1..=12`.
+        pub fn short_month_name(self, month: i8) -> &'static str {
+            const EN: [&str; 12] = [
+                "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+            ];
+            const FR: [&str; 12] = [
+                "janv.", "févr.", "mars", "avr.", "mai", "juin", "juill.", "août", "sept.", "oct.",
+                "nov.", "déc.",
+            ];
+            const ES: [&str; 12] = [
+                "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
+            ];
+            let index = usize::try_from(month.saturating_sub(1))
+                .unwrap_or(0)
+                .min(11);
+            match self {
+                Self::En => EN[index],
+                Self::Fr => FR[index],
+                Self::Es => ES[index],
+            }
+        }
+
+        /// Weekday name with `0 = Monday ..= 6 = Sunday`.
+        pub fn weekday_name(self, monday_zero: usize) -> &'static str {
+            const EN: [&str; 7] = [
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday",
+                "Saturday",
+                "Sunday",
+            ];
+            const FR: [&str; 7] = [
+                "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
+            ];
+            const ES: [&str; 7] = [
+                "lunes",
+                "martes",
+                "miércoles",
+                "jueves",
+                "viernes",
+                "sábado",
+                "domingo",
+            ];
+            let index = monday_zero.min(6);
+            match self {
+                Self::En => EN[index],
+                Self::Fr => FR[index],
+                Self::Es => ES[index],
+            }
+        }
+
+        /// Capitalized weekday name with `0 = Monday ..= 6 = Sunday`.
+        pub fn weekday_heading(self, monday_zero: usize) -> String {
+            capitalize(self.weekday_name(monday_zero))
+        }
+
+        /// Weekday name with `0 = Sunday ..= 6 = Saturday`.
+        pub fn sunday_weekday_name(self, sunday_zero: usize) -> &'static str {
+            self.weekday_name((sunday_zero + 6) % 7)
+        }
+
+        /// Abbreviated weekday name with `0 = Sunday ..= 6 = Saturday`.
+        pub fn short_sunday_weekday_name(self, sunday_zero: usize) -> &'static str {
+            const EN: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+            const FR: [&str; 7] = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
+            const ES: [&str; 7] = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+            let index = sunday_zero.min(6);
+            match self {
+                Self::En => EN[index],
+                Self::Fr => FR[index],
+                Self::Es => ES[index],
+            }
+        }
+
+        /// Formats a day and month (`"3 December"`, `"3 décembre"`, `"3 de diciembre"`).
+        pub fn format_day_month(self, day: i8, month: i8) -> String {
+            let month = self.month_name(month);
+            match self {
+                Self::En => format!("{day} {month}"),
+                Self::Fr => {
+                    if day == 1 {
+                        format!("1er {month}")
+                    } else {
+                        format!("{day} {month}")
+                    }
+                }
+                Self::Es => format!("{day} de {month}"),
+            }
+        }
+
+        /// Formats a short date without year (`"Feb 26"`, `"26 févr."`, `"26 feb"`).
+        pub fn format_short_date(self, month: i8, day: i8) -> String {
+            let short = self.short_month_name(month);
+            match self {
+                Self::En => format!("{short} {day}"),
+                Self::Fr | Self::Es => format!("{day} {short}"),
+            }
+        }
+
+        /// Formats a short date with year (`"Feb 26, 2027"`, `"26 févr. 2027"`, `"26 feb 2027"`).
+        pub fn format_short_date_year(self, year: i16, month: i8, day: i8) -> String {
+            let short = self.short_month_name(month);
+            match self {
+                Self::En => format!("{short} {day}, {year}"),
+                Self::Fr | Self::Es => format!("{day} {short} {year}"),
+            }
+        }
+
+        /// Formats a relative date for task and calendar lists.
+        ///
+        /// Uses `"Today"`, `"Tomorrow"`, and `"Yesterday"` for offsets `-1..=1`,
+        /// a capitalized weekday name for `2..7`, or a short date (with year
+        /// when `same_year` is false).
+        pub fn format_relative_day(
+            self,
+            offset_days: i32,
+            monday_zero: usize,
+            year: i16,
+            month: i8,
+            day: i8,
+            same_year: bool,
+        ) -> String {
+            match offset_days {
+                0 => self.pick("Today", "Aujourd'hui", "Hoy").to_owned(),
+                1 => self.pick("Tomorrow", "Demain", "Mañana").to_owned(),
+                -1 => self.pick("Yesterday", "Hier", "Ayer").to_owned(),
+                2..7 => self.weekday_heading(monday_zero),
+                _ if same_year => self.format_short_date(month, day),
+                _ => self.format_short_date_year(year, month, day),
+            }
+        }
+
+        /// Localized palette color label matching Tasks and Calendar menus.
+        pub fn color_name(self, id: &str) -> &'static str {
+            match id {
+                "red" => self.pick("Red", "Rouge", "Rojo"),
+                "orange" => self.pick("Orange", "Orange", "Naranja"),
+                "yellow" => self.pick("Yellow", "Jaune", "Amarillo"),
+                "green" => self.pick("Green", "Vert", "Verde"),
+                "blue" => self.pick("Blue", "Bleu", "Azul"),
+                "purple" => self.pick("Purple", "Violet", "Morado"),
+                "brown" => self.pick("Brown", "Marron", "Marrón"),
+                "gray" => self.pick("Gray", "Gris", "Gris"),
+                _ => self.pick("Blue", "Bleu", "Azul"),
+            }
+        }
+    }
+
+    fn capitalize(text: &str) -> String {
+        let mut chars = text.chars();
+        chars
+            .next()
+            .map(|first| first.to_uppercase().chain(chars).collect())
+            .unwrap_or_default()
+    }
+
+    /// The active display language derived from [`current`].
+    ///
+    /// Returns [`Lang::En`] on non-WebAssembly targets so native unit tests
+    /// can run without a host.
+    pub fn lang() -> Lang {
+        #[cfg(target_family = "wasm")]
+        {
+            Lang::from_tag(&current())
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
+            Lang::En
+        }
+    }
 }
 
 /// Opening an object in the note editor, one of the plugin's own pages or

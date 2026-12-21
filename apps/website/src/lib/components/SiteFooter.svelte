@@ -1,9 +1,17 @@
 <script lang="ts">
 	import { asset, resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import LanguageSwitcher from '$lib/components/LanguageSwitcher.svelte';
 	import { Separator } from '$lib/components/ui/separator';
 	import { siteConfig } from '$lib/site-config';
-	import { alternates, langTag, localeFromPath } from '$lib/i18n';
+	import {
+		alternates,
+		langTag,
+		localeFromPath,
+		localeLabel,
+		locales,
+		type Locale,
+	} from '$lib/i18n';
 
 	const legal = siteConfig.legal;
 
@@ -58,52 +66,93 @@
 			language: 'Langue',
 			free: 'L’application Noura est gratuite et libre.',
 		},
-	};
+		es: {
+			tagline: 'El espacio de trabajo abierto para personas e IA.',
+			product: 'Producto',
+			overview: 'Funciones',
+			solutions: 'Soluciones',
+			download: 'Descargar',
+			pricing: 'Precios',
+			blog: 'Blog',
+			about: 'Acerca de',
+			docs: 'Documentación',
+			releases: 'Versiones',
+			security: 'Seguridad',
+			support: 'Soporte',
+			account: 'Cuenta',
+			issue: 'Reportar un problema',
+			selfHosting: 'Autoalojamiento',
+			legal: 'Legal',
+			terms: 'Términos y condiciones',
+			refunds: 'Política de reembolsos',
+			privacy: 'Política de privacidad',
+			cookies: 'Política de cookies',
+			license: 'Licencia MIT',
+			language: 'Idioma',
+			free: 'La aplicación Noura es gratuita y de código abierto.',
+		},
+	} satisfies Record<Locale, Record<string, string>>;
 
 	const locale = $derived(localeFromPath(page.url.pathname));
 	const t = $derived(words[locale]);
 	const versions = $derived(alternates(page.url.pathname));
-	const links = $derived(
-		locale === 'fr'
-			? {
-					product: resolve('/fr/product/'),
-					solutions: resolve('/fr/solutions/'),
-					pricing: resolve('/fr/pricing/'),
-					blog: resolve('/fr/blog/'),
-					about: resolve('/fr/about/'),
-					docs: resolve('/docs/'),
-					selfHosting: page.data.docsLinks?.selfHosting ?? resolve('/docs/'),
-					terms: resolve('/fr/terms/'),
-					refunds: resolve('/fr/terms/#refunds'),
-					privacy: resolve('/fr/privacy/'),
-					cookies: resolve('/fr/cookies/'),
-				}
-			: {
-					product: resolve('/product/'),
-					solutions: resolve('/solutions/'),
-					pricing: resolve('/pricing/'),
-					blog: resolve('/blog/'),
-					about: resolve('/about/'),
-					docs: resolve('/docs/'),
-					selfHosting: page.data.docsLinks?.selfHosting ?? resolve('/docs/'),
-					terms: resolve('/terms/'),
-					refunds: resolve('/terms/#refunds'),
-					privacy: resolve('/privacy/'),
-					cookies: resolve('/cookies/'),
-				},
-	);
-	const otherLanguage = $derived(
-		locale === 'fr'
-			? {
-					href: versions?.en ?? resolve('/'),
-					label: 'English',
-					lang: langTag.en,
-				}
-			: {
-					href: versions?.fr ?? resolve('/fr/'),
-					label: 'Français',
-					lang: langTag.fr,
-				},
+	const homeByLocale: Record<Locale, string> = {
+		en: resolve('/'),
+		fr: resolve('/fr/'),
+		es: resolve('/es/'),
+	};
+	const linksByLocale = $derived<Record<Locale, Record<string, string>>>({
+		en: {
+			product: resolve('/product/'),
+			solutions: resolve('/solutions/'),
+			pricing: resolve('/pricing/'),
+			blog: resolve('/blog/'),
+			about: resolve('/about/'),
+			docs: resolve('/docs/'),
+			download: resolve('/#download'),
+			selfHosting: page.data.docsLinks?.selfHosting ?? resolve('/docs/'),
+			terms: resolve('/terms/'),
+			refunds: resolve('/terms/#refunds'),
+			privacy: resolve('/privacy/'),
+			cookies: resolve('/cookies/'),
+		},
+		fr: {
+			product: resolve('/fr/product/'),
+			solutions: resolve('/fr/solutions/'),
+			pricing: resolve('/fr/pricing/'),
+			blog: resolve('/fr/blog/'),
+			about: resolve('/fr/about/'),
+			docs: resolve('/fr/docs/'),
+			download: resolve('/fr/#download'),
+			selfHosting: page.data.docsLinks?.selfHosting ?? resolve('/fr/docs/'),
+			terms: resolve('/fr/terms/'),
+			refunds: resolve('/fr/terms/#refunds'),
+			privacy: resolve('/fr/privacy/'),
+			cookies: resolve('/fr/cookies/'),
+		},
+		es: {
+			product: resolve('/es/product/'),
+			solutions: resolve('/es/solutions/'),
+			pricing: resolve('/es/pricing/'),
+			blog: resolve('/es/blog/'),
+			about: resolve('/es/about/'),
+			docs: resolve('/es/docs/'),
+			download: resolve('/es/#download'),
+			selfHosting: page.data.docsLinks?.selfHosting ?? resolve('/es/docs/'),
+			terms: resolve('/es/terms/'),
+			refunds: resolve('/es/terms/#refunds'),
+			privacy: resolve('/es/privacy/'),
+			cookies: resolve('/es/cookies/'),
+		},
+	});
+	const links = $derived(linksByLocale[locale]);
+	const languageLinks = $derived(
+		locales.map((code) => ({
+			code,
+			href: versions?.[code] ?? homeByLocale[code],
+			label: localeLabel[code],
+			lang: langTag[code],
+		})),
 	);
 </script>
 
@@ -158,9 +207,7 @@
 					>
 					<a
 						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
-						href={locale === 'fr'
-							? resolve('/fr/#download')
-							: resolve('/#download')}>{t.download}</a
+						href={links.download}>{t.download}</a
 					>
 					<a
 						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
@@ -230,26 +277,24 @@
 						href={`${siteConfig.githubUrl}/blob/main/LICENSE`}>{t.license}</a
 					>
 				</nav>
-
-				<nav class="flex flex-col items-start gap-2.5" aria-label={t.language}>
-					<p class="m-0 mb-1 text-xs font-semibold text-muted-foreground">
-						{t.language}
-					</p>
-					<a
-						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
-						href={otherLanguage.href}
-						hreflang={otherLanguage.lang}
-						lang={otherLanguage.lang}>{otherLanguage.label}</a
-					>
-				</nav>
 			</div>
 		</div>
 
 		<Separator class="my-8" />
 
-		<p class="m-0 text-xs text-muted-foreground">
-			© {new Date().getFullYear()}
-			{legal.entity}, {legal.region}. {t.free}
-		</p>
+		<div
+			class="flex flex-col-reverse items-start justify-between gap-4 sm:flex-row sm:items-center"
+		>
+			<p class="m-0 text-xs text-muted-foreground">
+				© {new Date().getFullYear()}
+				{legal.entity}, {legal.region}. {t.free}
+			</p>
+
+			<LanguageSwitcher
+				currentLocale={locale}
+				options={languageLinks}
+				ariaLabel={t.language}
+			/>
+		</div>
 	</div>
 </footer>

@@ -301,11 +301,17 @@ fn trash_dialog(state: &mut NouraUi, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = SPACE_6; // half-step: a dialog's title over its text
         common::dialog_title(ui, &question.title);
         common::description(ui, &question.message);
+        let lang = state.app.lang();
         let pressed = common::dialog_footer(
             ui,
             vec![
-                Btn::new("Cancel"),
-                Btn::new("Move to Trash").variant(Variant::Destructive),
+                Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                Btn::new(lang.pick(
+                    "Move to Trash",
+                    "Mettre à la corbeille",
+                    "Mover a la papelera",
+                ))
+                .variant(Variant::Destructive),
             ],
         );
         cancel = pressed[0].clicked();
@@ -509,10 +515,12 @@ pub(crate) fn create_action_icon(icon: CreateIcon) -> crate::icons::Icon {
 /// The universal New button in `rect`, opening a menu of workspace creation
 /// actions (Note plus every enabled plugin's `new-*` command).
 fn new_button(ui: &mut Ui, app: &mut app_core::App, rect: Rect) {
+    let lang = app.lang();
+    let new_label = lang.pick("New", "Nouveau", "Nuevo");
     let palette = Palette::of(ui.ctx());
     // A drag that starts on the button doesn't move the window.
     let response = ui.interact(rect, Id::unique("sidebar-new"), Sense::click_and_drag());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "New"));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, new_label));
     let menu_id = egui::Popup::default_response_id(&response);
     let menu_open = egui::Popup::is_id_open(ui.ctx(), menu_id);
     ui.ctx().accesskit_node_builder(response.id, |node| {
@@ -546,7 +554,7 @@ fn new_button(ui: &mut Ui, app: &mut app_core::App, rect: Rect) {
         color,
         false,
     );
-    let trigger = response.on_hover_text("New");
+    let trigger = response.on_hover_text(new_label);
     let actions = app.create_actions();
     let mut chosen: Option<String> = None;
     egui::Popup::menu(&trigger)
@@ -561,7 +569,7 @@ fn new_button(ui: &mut Ui, app: &mut app_core::App, rect: Rect) {
             ui.spacing_mut().item_spacing.y = SPACE_0;
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Menu)
-                .accessibility_label("New");
+                .accessibility_label(new_label);
             ui.bounded_scope(builder, |ui| {
                 for action in &actions {
                     if common::menu_item(

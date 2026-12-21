@@ -12,6 +12,7 @@
 	import ProductShowcase from '$lib/components/ProductShowcase.svelte';
 	import SeoHead from '$lib/components/SeoHead.svelte';
 	import WorkspaceConvergence from '$lib/components/WorkspaceConvergence.svelte';
+	import { trackDownload, type DownloadPlatform } from '$lib/analytics';
 	import { homeCopy } from '$lib/home-copy';
 	import type { Locale } from '$lib/i18n';
 	import {
@@ -39,23 +40,34 @@
 		release?: DisplayRelease | null;
 	} = $props();
 
+	const canonicalByLocale: Record<Locale, string> = {
+		en: siteConfig.marketingUrl,
+		fr: `${siteConfig.marketingUrl}fr/`,
+		es: `${siteConfig.marketingUrl}es/`,
+	};
+	const linksByLocale: Record<
+		Locale,
+		{ product: string; solutions: string; pricing: string }
+	> = {
+		en: {
+			product: resolve('/product/'),
+			solutions: resolve('/solutions/'),
+			pricing: resolve('/pricing/'),
+		},
+		fr: {
+			product: resolve('/fr/product/'),
+			solutions: resolve('/fr/solutions/'),
+			pricing: resolve('/fr/pricing/'),
+		},
+		es: {
+			product: resolve('/es/product/'),
+			solutions: resolve('/es/solutions/'),
+			pricing: resolve('/es/pricing/'),
+		},
+	};
 	const copy = $derived(homeCopy[locale]);
-	const canonical = $derived(
-		locale === 'fr' ? `${siteConfig.marketingUrl}fr/` : siteConfig.marketingUrl,
-	);
-	const links = $derived(
-		locale === 'fr'
-			? {
-					product: resolve('/fr/product/'),
-					solutions: resolve('/fr/solutions/'),
-					pricing: resolve('/fr/pricing/'),
-				}
-			: {
-					product: resolve('/product/'),
-					solutions: resolve('/solutions/'),
-					pricing: resolve('/pricing/'),
-				},
-	);
+	const canonical = $derived(canonicalByLocale[locale]);
+	const links = $derived(linksByLocale[locale]);
 
 	const schemas = $derived([
 		organizationSchema(),
@@ -71,6 +83,17 @@ scripts/build-shipped-plugins.sh
 cargo run -p desktop`;
 
 	const installAnchor = (name: Platform) => `download-${name.toLowerCase()}`;
+
+	function toDownloadPlatform(name: Platform): DownloadPlatform {
+		switch (name) {
+			case 'macOS':
+				return 'macos';
+			case 'Windows':
+				return 'windows';
+			case 'Linux':
+				return 'linux';
+		}
+	}
 
 	let platform = $state<Platform | null>(null);
 	const primaryDownload = $derived(
@@ -131,6 +154,12 @@ cargo run -p desktop`;
 						<Button
 							size="lg"
 							href={primaryDownload.url}
+							onclick={() =>
+								trackDownload({
+									platform: toDownloadPlatform(primaryDownload.platform),
+									format: primaryDownload.format,
+									placement: 'hero',
+								})}
 							class="h-12 rounded-full px-6 text-base font-bold"
 						>
 							{copy.downloadFor(primaryDownload.platform)}
@@ -286,7 +315,7 @@ cargo run -p desktop`;
 		id="ai"
 		aria-labelledby="ai-heading"
 	>
-		<div class="grid gap-6 md:grid-cols-[1.15fr_0.85fr] md:items-end">
+		<div class="grid gap-6 md:grid-cols-[1.15fr_0.85fr] md:items-center">
 			<h2
 				id="ai-heading"
 				class="m-0 text-[clamp(32px,4vw,46px)] leading-[1.08] font-[550] tracking-[-0.045em] text-balance"
@@ -451,6 +480,12 @@ cargo run -p desktop`;
 											<a
 												class="font-semibold text-brand underline underline-offset-4"
 												href={download.alternate.url}
+												onclick={() =>
+													trackDownload({
+														platform: toDownloadPlatform(download.platform),
+														format: download.alternate!.format,
+														placement: 'download_section',
+													})}
 												>{download.alternate.label}</a
 											>
 										{/if}
@@ -465,6 +500,12 @@ cargo run -p desktop`;
 								</div>
 								<Button
 									href={download.url}
+									onclick={() =>
+										trackDownload({
+											platform: toDownloadPlatform(download.platform),
+											format: download.format,
+											placement: 'download_section',
+										})}
 									size="lg"
 									class="shrink-0 rounded-full px-5 font-bold"
 								>

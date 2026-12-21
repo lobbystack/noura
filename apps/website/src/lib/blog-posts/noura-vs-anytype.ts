@@ -495,4 +495,250 @@ export const post: Record<Locale, BlogPost> = {
 			},
 		],
 	},
+	es: {
+		slug: 'noura-vs-anytype',
+		title:
+			'Noura vs. Anytype: archivos Markdown planos, código abierto MIT y Orbs fuera de Protobuf',
+		metaTitle: 'Noura vs. Anytype: Markdown plano, MIT y Orbs | Noura',
+		description:
+			'Compara Noura y Anytype: Markdown plano frente a Protobuf y CRDT, licencia MIT frente a ASAL 1.0, sincronización E2EE, MCP, transcripción sin conexión, precios 2026 y Orbs.',
+		category: 'Comparativa',
+		publishedAt: '2026-12-20',
+		updatedAt: '2026-12-20',
+		publishedLabel: '20 de diciembre de 2026',
+		readingTime: '9 min de lectura',
+		author: 'Equipo de Noura',
+		lead: 'Anytype construyó uno de los espacios de trabajo locales por objetos con cifrado de extremo a extremo más sólidos del mercado, con sincronización punto a punto y un servidor MCP oficial. Noura comparte esa apuesta por la privacidad local y el cifrado, pero toma un camino más directo y completamente bajo licencia MIT: archivos Markdown comunes en una carpeta del disco, velocidad nativa en Rust, transcripción sin conexión integrada y agentes persistentes Orbs.',
+		heroVisual: {
+			src: '/blog/noura-vs-anytype.webp',
+			alt: 'Gráfico comparativo de Noura y Anytype con los íconos de ambas aplicaciones lado a lado',
+			caption:
+				'Anytype organiza espacios locales cifrados alrededor de objetos Protobuf, tipos y relaciones. Noura guarda notas, tareas, proyectos, calendario, transcripciones y memoria de agentes como archivos Markdown en una sola carpeta.',
+			width: 1200,
+			height: 630,
+		},
+		sections: [
+			{
+				id: 'anytype-strengths-and-tradeoffs',
+				heading:
+					'Lo que Anytype hace bien y dónde el almacenamiento Protobuf genera fricción',
+				paragraphs: [
+					'Anytype merece reconocimiento por tomarse en serio la privacidad y el trabajo sin conexión desde el inicio. Su motor any-sync, auditado por Cure53, cifra los espacios de extremo a extremo, soporta sincronización punto a punto en red local y se puede autoalojar. La app principal no bloquea funciones tras muros de pago, funciona en macOS, Windows, Linux, iOS y Android, incluye chats directos y de espacio (Multi-Chats) para colaborar y ofrece un servidor MCP oficial (@anyproto/anytype-mcp) para que herramientas de IA consulten tu instancia local.',
+					'El principal compromiso está bajo la superficie. Anytype almacena tu espacio como registros binarios Protobuf y registros CRDT dentro de un almacén interno. No puedes apuntar Git, VS Code, Neovim, grep ni un script a tus notas en disco para editarlas en vivo. Exportar a Markdown produce copias estáticas que pierden las relaciones tipadas, los Sets y las vistas dinámicas de Anytype.',
+					'Modelar el trabajo diario en Anytype también implica una curva de aprendizaje mayor que escribir en carpetas. Antes de que el espacio se sienta ordenado tienes que dominar Objetos, Tipos de objeto, Relaciones, Sets, Colecciones y widgets de diseño. En espacios grandes, su interfaz de escritorio en Electron y TypeScript (anytype-ts) conectada al middleware en Go (anytype-heart) puede sentirse bastante más pesada que una app nativa.',
+				],
+				figure: {
+					src: '/blog/apps/anytype.webp',
+					alt: 'Interfaz de escritorio de Anytype mostrando la barra lateral Private Space, una galería Plant Database y un objeto Golden pothos con propiedades tipadas',
+					caption:
+						'Anytype en escritorio con su barra lateral de espacios, un Set de galería en segundo plano y la ficha de un objeto Plant con propiedades estructuradas.',
+					width: 1878,
+					height: 1048,
+				},
+			},
+			{
+				id: 'plain-markdown-ownership',
+				heading: 'Archivos Markdown comunes en una sola carpeta del disco',
+				paragraphs: [
+					'Noura evita por completo los almacenes binarios de objetos. Cada nota, tarea, ficha de proyecto, entrada de calendario, transcripción de reunión y conversación de IA vive como un archivo .md común dentro de una sola carpeta en tu unidad.',
+					'Como esa carpeta es la fuente de verdad, cualquier herramienta externa puede leer o editar tu espacio en vivo al instante. Haz commit de un proyecto en Git, busca entre carpetas con ripgrep, edita una especificación larga en Neovim o VS Code, o respalda el directorio con rsync. Las notas sin cambios quedan idénticas byte por byte al abrirse y cerrarse, y los identificadores estables sobreviven a movimientos y cambios de nombre en Noura o en tu gestor de archivos.',
+					'Noura mantiene una base SQLite local para búsquedas rápidas de texto completo, estrictamente fuera de la carpeta de trabajo como caché desechable. Borra cada archivo index.sqlite del disco y Noura reconstruye el mismo estado exacto desde tus archivos Markdown.',
+				],
+				figure: {
+					src: '/screens/files.webp',
+					alt: 'Espacio de trabajo de escritorio de Noura mostrando carpetas Markdown junto a una nota abierta en el editor nativo en Rust',
+					caption:
+						'Cada nota, tarea, ficha de proyecto, entrada de calendario y transcripción en Noura vive como un archivo Markdown común en una carpeta bajo tu control.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'license-and-native-rust',
+				heading: 'Código abierto MIT sin divisiones y velocidad nativa en Rust',
+				paragraphs: [
+					'Suele describirse a Anytype como código abierto, aunque en realidad su licencia está dividida. El protocolo any-sync se publica bajo licencia MIT, pero los clientes oficiales y el middleware (anytype-ts y anytype-heart) usan la licencia Any Source Available License 1.0 (ASAL 1.0). ASAL 1.0 restringe el uso comercial y la redistribución, por lo que las apps oficiales son de código disponible (source-available) y no código abierto aprobado por la OSI.',
+					'Noura publica tanto su aplicación de escritorio nativa en Rust como su servidor oficial de sincronización cifrada bajo licencia MIT, sin términos divididos. Personas, equipos y empresas pueden auditar, bifurcar, autoalojar o construir flujos comerciales sobre el código sin chocar con restricciones source-available.',
+					'El cliente de escritorio está compilado en Rust con egui sobre eframe en lugar de empaquetar Chromium en Electron. El arranque en frío es rápido, desplazarse por carpetas grandes responde sin tirones y el consumo de memoria se mantiene bajo incluso con varias vistas abiertas.',
+				],
+			},
+			{
+				id: 'plugins-tasks-and-transcription',
+				heading:
+					'Tareas, Proyectos, Calendario y transcripción sin conexión como plugins Wasm',
+				paragraphs: [
+					'Anytype permite armar gestores de tareas o agendas a partir de Tipos de objeto y Sets personalizados, pero no incluye dictado por voz sin conexión ni transcripción de reuniones, ni un entorno de plugins aislados de terceros para añadir vistas nativas.',
+					'Noura mantiene un núcleo compacto en Rust para archivos, búsqueda, el editor Markdown visual y el motor de voz local. Cada flujo más allá de las notas corre como un plugin WebAssembly opcional y reemplazable en Wasmtime, bajo el mismo límite de permisos expuesto a plugins de terceros en Rust y TypeScript. Activa lo que necesite cada carpeta en Configuración > Plugins:',
+				],
+				bullets: [
+					'Tareas ofrece vistas de Hoy, Próximos 7 días, Todas y Mis listas con vencimientos, prioridades y enlaces directos a tus notas.',
+					'Proyectos organiza el trabajo en varios pasos con vistas de Tablero, Lista y Archivos sobre la misma carpeta Markdown.',
+					'Calendario muestra cuadrículas de mes, semana y día junto a tus tareas con fecha sin armar filtros de Sets a mano.',
+					'Dictado y Transcripción de reuniones capturan el micrófono o el audio del sistema sin conexión en tu equipo y guardan transcripciones limpias en Markdown directo en tu carpeta, sin subir audio a la nube.',
+				],
+				figure: {
+					src: '/screens/tasks.webp',
+					alt: 'Plugin nativo de Tareas de Noura mostrando las vistas Hoy, Próximos 7 días, Todas y Mis listas dentro de la app de escritorio en Rust',
+					caption:
+						'Noura Tareas corre como un plugin WebAssembly oficial con vistas de escritorio nativas guardadas como archivos Markdown comunes.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'orbs-vs-anytype-mcp',
+				heading: 'Agentes Orbs en archivos planos frente a @anyproto/anytype-mcp',
+				paragraphs: [
+					'Anytype incluye un servidor MCP oficial (@anyproto/anytype-mcp) que conecta clientes como Claude Desktop o Cursor con tu app local mediante su API. Es una buena opción para que una sesión interactiva consulte espacios o lea objetos sin subir tu bóveda a un servidor externo. Aun así, los agentes externos dependen de que la app de Anytype esté abierta como puente, y Anytype no trae agentes autónomos integrados.',
+					'Noura trabaja con herramientas externas de dos formas: conecta Claude, Cursor u otro cliente mediante noura mcp en local sobre los mismos servicios en Rust que usa la app, o deja que los agentes lean y editen directamente la carpeta Markdown en disco incluso cuando Noura está cerrado.',
+					'Además, Noura incluye Orbs: agentes persistentes definidos en archivos Markdown comunes que guardan su memoria persistente en Markdown dentro de tu carpeta de trabajo. Un Orb puede ejecutarse bajo demanda, según un horario recurrente o cuando ocurre un evento en la carpeta (por ejemplo, resumir una transcripción de reunión y proponer tareas de seguimiento en cuanto termina la grabación).',
+					'El control de permisos reside en el entorno de ejecución en Rust en vez de confiar en el prompt. Los Grants firmados por dispositivo limitan qué carpetas, herramientas y servidores de red puede tocar cada Orb. Cuando una ejecución lee datos externos no confiables desde la web, una edición compartida o una herramienta, Noura aplica la Regla de dos (Rule of Two) y pausa las llamadas de red salientes antes de que texto local salga del equipo. Los Orbs funcionan con claves API propias (BYOK), inicio de sesión de ChatGPT o modelos locales de Ollama.',
+				],
+				figure: {
+					src: '/screens/ai.webp',
+					alt: 'Interfaz de chat de IA y Orbs de Noura trabajando directamente sobre archivos Markdown locales bajo permisos explícitos',
+					caption:
+						'Los Orbs de Noura ejecutan rutinas programadas y por eventos directo en tu carpeta Markdown, con memoria en archivos planos bajo Grants firmados y protección de la Regla de dos.',
+					width: 2400,
+					height: 1560,
+				},
+			},
+			{
+				id: 'sync-pricing-and-platforms',
+				heading: 'Precios 2026, sincronización cifrada y cobertura de plataformas',
+				paragraphs: [
+					'Ambos productos te dejan usar la app de escritorio sin conexión por $0 y cobran principalmente por el espacio de sincronización cifrada alojada. El plan Free de Anytype incluye 100 MB de respaldo remoto y hasta 10 canales compartidos. Los planes de pago escalan con Plus (unos $4/mes facturado anual o $5/mes mensual por 1 GB), Pro (unos $8/mes anual o $10/mes mensual por 10 GB), Ultra (unos $16/mes anual o $20/mes mensual por 100 GB) y Business (alrededor de 20 €/editor/mes). Autoalojar un nodo any-sync elimina los costos de almacenamiento en la nube.',
+					'La sincronización cifrada alojada de Noura se alinea de cerca en los primeros niveles: Free ($0, 100 MB, 1 espacio de trabajo, hasta 4 miembros), Standard ($4/mes facturado anual o $5/mes mensual, 1 GB, hasta 20 miembros) y Plus ($8/mes anual o $10/mes mensual, 10 GB, 10 espacios, hasta 20 miembros). También puedes autoalojar el servidor MIT de Noura en SQLite o PostgreSQL por $0.',
+					'El soporte de plataformas es la diferencia principal a ponderar hoy. Anytype ya ofrece apps maduras para iOS y Android junto a macOS, Windows y Linux, además de sincronización P2P en red local y Multi-Chats integrados. Noura corre hoy de forma nativa en macOS, Windows y Linux, con las apps de iOS y Android en la hoja de ruta.',
+				],
+			},
+			{
+				id: 'comparison-table',
+				heading: 'Comparativa lado a lado: Noura vs. Anytype',
+				paragraphs: [
+					'Ambas aplicaciones cifran la sincronización de extremo a extremo y funcionan sin conexión ni cuenta. Se diferencian en el formato de archivos, la licencia, el motor de escritorio, la transcripción de voz y los agentes autónomos.',
+				],
+				table: {
+					headers: ['Criterio', 'Noura', 'Anytype'],
+					rows: [
+						[
+							'Licencia y código',
+							'Código abierto MIT sin divisiones (app de escritorio y servidor de sincronización)',
+							'Dividida: protocolo any-sync es MIT; clientes oficiales y middleware (anytype-ts, anytype-heart) son source-available (ASAL 1.0)',
+						],
+						[
+							'Formato de almacenamiento',
+							'Archivos Markdown (.md) en una carpeta; caché SQLite externa desechable',
+							'Almacén local binario Protobuf + CRDT; exportar a Markdown pierde relaciones y vistas dinámicas',
+						],
+						[
+							'Editores externos y Git',
+							'Edición en vivo en VS Code, Neovim, Git y herramientas CLI; notas sin cambios idénticas byte por byte',
+							'Sin edición en vivo de carpetas .md en disco; requiere exportación manual a texto plano',
+						],
+						[
+							'Motor de escritorio',
+							'Binario nativo en Rust + egui (eframe)',
+							'Interfaz Electron / TypeScript (anytype-ts) + middleware en Go (anytype-heart)',
+						],
+						[
+							'Cifrado y sincronización',
+							'Sincronización E2EE de conocimiento cero alojada o servidor MIT autoalojado (SQLite/PostgreSQL)',
+							'any-sync E2EE auditado por Cure53, sincronización P2P en red local y nodos autoalojables',
+						],
+						[
+							'Precios en 2026',
+							'Escritorio gratuito ilimitado; E2EE alojado $0 Free (100 MB), $4/mes anual Standard (1 GB), $8/mes anual Plus (10 GB); $0 autoalojado MIT',
+							'Free $0 (100 MB respaldo, 10 canales compartidos); Plus ~$4/mes anual (1 GB); Pro ~$8/mes anual (10 GB); Ultra ~$16/mes anual (100 GB); Business ~20 €/editor/mes',
+						],
+						[
+							'Tareas, Proyectos y Calendario',
+							'Plugins Wasm integrados: Tareas, Proyectos (Tablero, Lista, Archivos) y Calendario listos por carpeta',
+							'Configurables mediante Tipos de objeto, Relaciones, Sets y Colecciones; Multi-Chats directos y por espacio incluidos',
+						],
+						[
+							'Voz y transcripción',
+							'Dictado y Transcripción de reuniones sin conexión directo a Markdown',
+							'Sin función integrada',
+						],
+						[
+							'Extensibilidad',
+							'Plugins WebAssembly aislados (SDK en Rust o TypeScript) bajo un mismo límite de permisos',
+							'Sin motor de plugins de terceros; API local para integraciones externas',
+						],
+						[
+							'IA, MCP y agentes',
+							'noura mcp local + acceso directo a carpeta + Orbs integrados (memoria Markdown, horarios/eventos, Grants, Regla de dos; BYOK, ChatGPT, Ollama)',
+							'Servidor MCP local oficial @anyproto/anytype-mcp para clientes de IA externos; sin agentes autónomos integrados',
+						],
+						[
+							'Plataformas',
+							'macOS, Windows y Linux nativos (iOS y Android en la hoja de ruta)',
+							'macOS, Windows, Linux, iOS y Android',
+						],
+					],
+				},
+			},
+			{
+				id: 'when-to-choose-each',
+				heading: 'Qué espacio de trabajo encaja contigo',
+				paragraphs: [
+					'Quédate con Anytype si necesitas apps para iOS y Android hoy, sincronización punto a punto en red local, bases de objetos tipados con Sets y galerías, Multi-Chats directos o de espacio, o planes alojados de 100 GB.',
+					'Elige Noura si quieres archivos Markdown comunes en disco compatibles con Git y editores externos, una licencia MIT completa para la app de escritorio y el servidor, velocidad nativa en Rust sin la carga de Electron, dictado y transcripción de reuniones sin conexión integrados, plugins WebAssembly aislados y agentes persistentes Orbs regulados por Grants firmados y la Regla de dos.',
+					'Para probar Noura con tus notas actuales, exporta un espacio desde Anytype como Markdown, abre esa carpeta directamente en Noura en macOS, Windows o Linux y activa solo los plugins que necesites en Configuración > Plugins.',
+				],
+			},
+		],
+		takeaways: [
+			'Anytype guarda espacios locales cifrados en binario Protobuf + CRDT y divide su licencia entre MIT (any-sync) y source-available ASAL 1.0 (anytype-ts, anytype-heart); Noura es MIT en cliente y servidor y guarda todo como archivos .md comunes en disco.',
+			'Anytype destaca si necesitas apps móviles hoy, sincronización P2P local, bases de objetos tipados y Multi-Chats, mientras Noura aporta velocidad nativa en Rust, menos complejidad conceptual, plugins WebAssembly aislados y dictado y transcripción sin conexión.',
+			'Ambos soportan MCP (@anyproto/anytype-mcp frente a noura mcp local), y Noura suma acceso directo a archivos planos y agentes persistentes Orbs con memoria Markdown, Grants firmados y controles de la Regla de dos.',
+		],
+		relatedLinks: [
+			{
+				label: 'Noura vs. Obsidian',
+				href: '/es/blog/noura-vs-obsidian/',
+			},
+			{
+				label: 'Noura vs. Logseq',
+				href: '/es/blog/noura-vs-logseq/',
+			},
+			{
+				label: 'Autoaloja sincronización Markdown cifrada de extremo a extremo',
+				href: '/es/blog/self-host-end-to-end-encrypted-markdown-sync/',
+			},
+			{
+				label: 'Aislar agentes de IA con la Regla de dos',
+				href: '/es/blog/sandboxing-ai-agents-with-the-rule-of-two/',
+			},
+		],
+		faqs: [
+			{
+				question: '¿Anytype es completamente de código abierto como Noura?',
+				answer:
+					'No. Anytype tiene licencia dividida: el protocolo any-sync es MIT, mientras que sus clientes oficiales y middleware (anytype-ts y anytype-heart) usan la licencia source-available ASAL 1.0, que restringe el uso comercial y la redistribución y no es código abierto aprobado por la OSI. Noura licencia bajo MIT tanto su app de escritorio en Rust como su servidor de sincronización oficial.',
+			},
+			{
+				question: '¿Anytype guarda archivos Markdown planos en el disco?',
+				answer:
+					'No. Anytype guarda tu espacio en disco como registros binarios Protobuf y CRDT. Puedes exportar a Markdown, aunque al exportar se pierden las relaciones tipadas, los Sets y las vistas dinámicas. Noura guarda notas, tareas, proyectos, calendario, transcripciones y memoria de IA directamente como archivos .md en una sola carpeta.',
+			},
+			{
+				question:
+					'¿Anytype soporta MCP y cómo se compara con Noura en flujos de IA?',
+				answer:
+					'Sí. Anytype ofrece un servidor MCP oficial (@anyproto/anytype-mcp) para que clientes como Claude Desktop o Cursor busquen y lean objetos mediante la API local de Anytype. Noura ofrece noura mcp local más acceso directo a los archivos en disco, y añade Orbs integrados que corren por horario o eventos con memoria Markdown persistente, Grants y controles de la Regla de dos con BYOK, ChatGPT o Ollama.',
+			},
+			{
+				question: '¿Cómo se comparan Anytype y Noura en cifrado y autoalojamiento?',
+				answer:
+					'Ambos cifran los datos sincronizados de extremo a extremo antes de subirlos y permiten autoalojamiento sin costo de licencia. Anytype usa su protocolo MIT any-sync auditado por Cure53 con sincronización P2P y en red local. Noura ofrece un servidor de conocimiento cero bajo licencia MIT para SQLite o PostgreSQL, además de planes alojados desde $0 por 100 MB.',
+			},
+			{
+				question: '¿Puedo mover mis notas de Anytype a Noura?',
+				answer:
+					'Sí. Exporta tu espacio de Anytype a Markdown, descomprime los archivos en una carpeta de tu disco y ábrela directamente en Noura. El texto, los encabezados y los enlaces pasan como archivos .md comunes; los Sets, Relaciones y galerías propios de Anytype se aplanan a Markdown estándar al exportar.',
+			},
+		],
+	},
 };

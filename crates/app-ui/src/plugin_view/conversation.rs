@@ -497,14 +497,42 @@ fn coming(ui: &mut Ui) {
 }
 
 /// What a step's state reads as, and the icon and color it shows in.
-fn state_look(state: ActivityState, palette: &Palette) -> (&'static str, icons::Icon, Color32) {
+fn state_look(
+    state: ActivityState,
+    palette: &Palette,
+    lang: app_core::i18n::Lang,
+) -> (&'static str, icons::Icon, Color32) {
     match state {
-        ActivityState::Waiting => ("Waiting", icons::CIRCLE, palette.muted_foreground),
-        ActivityState::Running => ("Running", icons::SPINNER, palette.muted_foreground),
-        ActivityState::Done => ("Done", icons::DONE, palette.muted_foreground),
-        ActivityState::Failed => ("Failed", icons::FAILED, palette.destructive),
-        ActivityState::Denied => ("Denied", icons::CLOSE, palette.muted_foreground),
-        ActivityState::Stopped => ("Stopped", icons::STOP, palette.muted_foreground),
+        ActivityState::Waiting => (
+            lang.pick("Waiting", "En attente", "Esperando"),
+            icons::CIRCLE,
+            palette.muted_foreground,
+        ),
+        ActivityState::Running => (
+            lang.pick("Running", "En cours", "En ejecución"),
+            icons::SPINNER,
+            palette.muted_foreground,
+        ),
+        ActivityState::Done => (
+            lang.pick("Done", "Terminé", "Listo"),
+            icons::DONE,
+            palette.muted_foreground,
+        ),
+        ActivityState::Failed => (
+            lang.pick("Failed", "Échec", "Error"),
+            icons::FAILED,
+            palette.destructive,
+        ),
+        ActivityState::Denied => (
+            lang.pick("Denied", "Refusé", "Denegado"),
+            icons::CLOSE,
+            palette.muted_foreground,
+        ),
+        ActivityState::Stopped => (
+            lang.pick("Stopped", "Arrêté", "Detenido"),
+            icons::STOP,
+            palette.muted_foreground,
+        ),
     }
 }
 
@@ -519,7 +547,7 @@ pub(super) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     let id = kit.id(&node.id);
     let opens = !node.children.is_empty();
     let mut open: bool = opens && ui.data(|data| data.get_temp(id)).unwrap_or(false);
-    let (said, icon, color) = state_look(*state, &palette);
+    let (said, icon, color) = state_look(*state, &palette, kit.app.lang());
     let height = 28.0;
     let width = ui.available_width();
     let text_font = font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular);
