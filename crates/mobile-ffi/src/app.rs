@@ -1367,6 +1367,91 @@ impl MobileApp {
         Ok(id)
     }
 
+    /// Stop the running run `run_id`.
+    pub fn stop_ai_run(&self, run_id: String) -> Result<(), MobileError> {
+        let mut inner = self.lock();
+        inner.app.stop_ai_run(&run_id).map_err(core_error)?;
+        inner.app.poll();
+        Ok(())
+    }
+
+    /// Tool calls waiting for the user's approval, newest first.
+    pub fn waiting_tool_approvals(&self) -> Vec<ToolApprovalSnapshot> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        inner
+            .app
+            .ai_waiting_approvals()
+            .into_iter()
+            .map(|prompt| ToolApprovalSnapshot {
+                run_id: prompt.run,
+                chat_id: prompt.chat,
+                call_id: prompt.call,
+                title: prompt.title,
+                heading: prompt.heading,
+                orb: prompt.orb,
+                run_title: prompt.run_title,
+                plugin_name: prompt.plugin_name,
+                detail_lines: prompt
+                    .details
+                    .into_iter()
+                    .filter_map(|detail| match detail {
+                        app_core::AiToolDetail::Link(url)
+                        | app_core::AiToolDetail::MarkedLink { url, .. } => {
+                            (!url.is_empty()).then_some(url)
+                        }
+                        app_core::AiToolDetail::Command(line)
+                        | app_core::AiToolDetail::MarkedCommand { line, .. } => {
+                            (!line.is_empty()).then_some(line)
+                        }
+                        app_core::AiToolDetail::Text(text)
+                        | app_core::AiToolDetail::MarkedText { text, .. }
+                        | app_core::AiToolDetail::Sentence(text) => {
+                            (!text.is_empty()).then_some(text)
+                        }
+                        app_core::AiToolDetail::Field { label, value }
+                        | app_core::AiToolDetail::MarkedField { label, value, .. } => {
+                            if value.is_empty() {
+                                None
+                            } else if label.is_empty() {
+                                Some(value)
+                            } else {
+                                Some(format!("{label}: {value}"))
+                            }
+                        }
+                    })
+                    .collect(),
+            })
+            .collect()
+    }
+
+    /// Allow once or deny a pending tool call approval.
+    pub fn answer_tool_approval(
+        &self,
+        run_id: String,
+        call_id: String,
+        allow: bool,
+    ) -> Result<(), MobileError> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        if let Some(prompt) = inner
+            .app
+            .ai_waiting_approvals()
+            .into_iter()
+            .find(|prompt| prompt.run == run_id && prompt.call == call_id)
+        {
+            inner
+                .app
+                .answer_ai_approval(
+                    &prompt,
+                    allow.then_some(app_core::approvals::ApprovalScope::Once),
+                )
+                .map_err(core_error)?;
+            inner.app.poll();
+        }
+        Ok(())
+    }
+
     /// Let the waiting run `run_id` continue with another budget.
     pub fn continue_ai_run(&self, run_id: String) -> Result<(), MobileError> {
         let mut inner = self.lock();

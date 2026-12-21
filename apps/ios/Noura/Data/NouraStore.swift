@@ -94,6 +94,9 @@ protocol NouraStore: AnyObject {
     func orbReview() async -> OrbReviewView?
     func answerOrbReview(orbID: String, approve: Bool) async throws
     func continueRun(runID: String) async throws
+    func stopRun(runID: String) async throws
+    func waitingToolApprovals() async -> [ToolApprovalView]
+    func answerToolApproval(runID: String, callID: String, allow: Bool) async throws
     func orbCapabilities(orbID: String) async -> OrbCapabilitiesView?
     func aiProviderChoices() async -> [AiProviderChoiceView]
     func connectAiProvider(id: String, key: String) async throws
@@ -155,6 +158,13 @@ extension NouraStore {
         throw NouraStoreError.notSupported("Orbs are not available in this store.")
     }
     func continueRun(runID: String) async throws {
+        throw NouraStoreError.notSupported("Orbs are not available in this store.")
+    }
+    func stopRun(runID: String) async throws {
+        throw NouraStoreError.notSupported("Orbs are not available in this store.")
+    }
+    func waitingToolApprovals() async -> [ToolApprovalView] { [] }
+    func answerToolApproval(runID: String, callID: String, allow: Bool) async throws {
         throw NouraStoreError.notSupported("Orbs are not available in this store.")
     }
     func orbCapabilities(orbID: String) async -> OrbCapabilitiesView? { nil }

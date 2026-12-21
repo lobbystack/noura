@@ -880,6 +880,7 @@ impl Ai {
                 &registry,
             )
             .map_err(service_error)?;
+        let desktop_tools = !cfg!(any(target_os = "ios", target_os = "android"));
         let created = engine
             .create_object_checked(
                 CreateObjectInput {
@@ -889,8 +890,9 @@ impl Ai {
                     relative_path: Some(path),
                     // The identity fields go in as null, so the file shows
                     // what you can set.
-                    // A new Orb may use Noura's tools, the web, code and a
-                    // browser across the whole workspace, sandboxed.
+                    // A new Orb may use Noura's tools and the web across the
+                    // whole workspace; code and browser default on only where
+                    // the device can run them.
                     properties: record_properties(&[
                         ("avatar", Value::Null),
                         ("color", Value::Null),
@@ -901,8 +903,8 @@ impl Ai {
                         ("reads", json!([])),
                         ("writes", json!([orb::EVERYTHING])),
                         ("memory", Value::String("[[Memory]]".to_owned())),
-                        ("code", Value::Bool(true)),
-                        ("browser", Value::Bool(true)),
+                        ("code", Value::Bool(desktop_tools)),
+                        ("browser", Value::Bool(desktop_tools)),
                         ("full_access", Value::Bool(false)),
                     ]),
                 },
@@ -1059,6 +1061,21 @@ impl Ai {
     /// Start a run for `start`: write its record, then its message to the
     /// Orb's thread, and ask the Orb's provider. One run at a time works in
     /// an Orb's thread.
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    pub(super) fn start_orb_run(
+        self: &Arc<Self>,
+        _engine: &Arc<WorkspaceEngine>,
+        _start: Start,
+    ) -> Result<AiRun, ServiceError> {
+        Err(ServiceError::Failed(
+            "Orbs run on a computer, not on this phone.".to_owned(),
+        ))
+    }
+
+    /// Start a run for `start`: write its record, then its message to the
+    /// Orb's thread, and ask the Orb's provider. One run at a time works in
+    /// an Orb's thread.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     pub(super) fn start_orb_run(
         self: &Arc<Self>,
         engine: &Arc<WorkspaceEngine>,

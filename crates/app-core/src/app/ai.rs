@@ -237,6 +237,21 @@ impl App {
         self.session.ai.waiting_runs()
     }
 
+    /// Stop the running AI run `run`. Its stream ends and queued calls
+    /// count as denied.
+    pub fn stop_ai_run(&mut self, run: &str) -> Result<(), AppError> {
+        let stopped = self.session.ai.stop_run(run).map_err(|error| {
+            let message = match error {
+                plugin_host::ServiceError::Failed(message) => message,
+                plugin_host::ServiceError::NotFound(_) => "Run not found.".to_owned(),
+                _ => "Noura couldn't stop that run.".to_owned(),
+            };
+            AppError::new("ai_run_not_stopped", message)
+        });
+        self.ai_changed();
+        stopped
+    }
+
     /// Let the waiting run `run` continue with one more budget of each
     /// kind. It goes on in its chat, from where it stopped.
     pub fn continue_ai_run(&mut self, run: &str) -> Result<(), AppError> {

@@ -1674,6 +1674,20 @@ pub struct OrbCapabilitiesSnapshot {
     pub full_access: bool,
 }
 
+/// A tool call waiting for the user's approval.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ToolApprovalSnapshot {
+    pub run_id: String,
+    pub chat_id: String,
+    pub call_id: String,
+    pub title: String,
+    pub heading: String,
+    pub orb: String,
+    pub run_title: String,
+    pub plugin_name: String,
+    pub detail_lines: Vec<String>,
+}
+
 // MARK: - Members
 
 #[derive(Debug, Clone, uniffi::Record)]

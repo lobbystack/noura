@@ -905,6 +905,11 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func answerOrbReview(orbId: String, approve: Bool) throws 
     
     /**
+     * Allow once or deny a pending tool call approval.
+     */
+    func answerToolApproval(runId: String, callId: String, allow: Bool) throws 
+    
+    /**
      * Foreground rescan and sync wakeup for returning to the app and
      * `BGAppRefreshTask`: flush finished writes, reconcile external file
      * changes, and let the sync thread run a round now.
@@ -1289,6 +1294,11 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func snapshot()  -> AppSnapshot
     
     /**
+     * Stop the running run `run_id`.
+     */
+    func stopAiRun(runId: String) throws 
+    
+    /**
      * Register a listener for coalesced change wakeups. Returns the
      * listener's handle for [`MobileApp::unsubscribe`].
      */
@@ -1353,6 +1363,11 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      * (30 seconds by default), and return the initial state.
      */
     func waitForReady(timeoutMs: UInt32?) throws  -> InitialState
+    
+    /**
+     * Tool calls waiting for the user's approval, newest first.
+     */
+    func waitingToolApprovals()  -> [ToolApprovalSnapshot]
     
     func zoomIn()  -> PreferencesSnapshot
     
@@ -1527,6 +1542,20 @@ open func answerOrbReview(orbId: String, approve: Bool)throws   {try rustCallWit
             self.uniffiCloneHandle(),
         FfiConverterString.lower(orbId),
         FfiConverterBool.lower(approve),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Allow once or deny a pending tool call approval.
+     */
+open func answerToolApproval(runId: String, callId: String, allow: Bool)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_answer_tool_approval(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(runId),
+        FfiConverterString.lower(callId),
+        FfiConverterBool.lower(allow),uniffiCallStatus
     )
 }
 }
@@ -2477,6 +2506,18 @@ open func snapshot() -> AppSnapshot  {
 }
     
     /**
+     * Stop the running run `run_id`.
+     */
+open func stopAiRun(runId: String)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_stop_ai_run(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(runId),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Register a listener for coalesced change wakeups. Returns the
      * listener's handle for [`MobileApp::unsubscribe`].
      */
@@ -2633,6 +2674,18 @@ open func waitForReady(timeoutMs: UInt32?)throws  -> InitialState  {
     uniffi_mobile_ffi_fn_method_mobileapp_wait_for_ready(
             self.uniffiCloneHandle(),
         FfiConverterOptionUInt32.lower(timeoutMs),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Tool calls waiting for the user's approval, newest first.
+     */
+open func waitingToolApprovals() -> [ToolApprovalSnapshot]  {
+    return try!  FfiConverterSequenceTypeToolApprovalSnapshot.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_waiting_tool_approvals(
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -12504,6 +12557,91 @@ public func FfiConverterTypeTextSpliceSnapshot_lift(_ buf: RustBuffer) throws ->
 
 
 /**
+ * A tool call waiting for the user's approval.
+ */
+public struct ToolApprovalSnapshot: Equatable, Hashable {
+    public var runId: String
+    public var chatId: String
+    public var callId: String
+    public var title: String
+    public var heading: String
+    public var orb: String
+    public var runTitle: String
+    public var pluginName: String
+    public var detailLines: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(runId: String, chatId: String, callId: String, title: String, heading: String, orb: String, runTitle: String, pluginName: String, detailLines: [String]) {
+        self.runId = runId
+        self.chatId = chatId
+        self.callId = callId
+        self.title = title
+        self.heading = heading
+        self.orb = orb
+        self.runTitle = runTitle
+        self.pluginName = pluginName
+        self.detailLines = detailLines
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ToolApprovalSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeToolApprovalSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ToolApprovalSnapshot {
+        return
+            try ToolApprovalSnapshot(
+                runId: FfiConverterString.read(from: &buf), 
+                chatId: FfiConverterString.read(from: &buf), 
+                callId: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                heading: FfiConverterString.read(from: &buf), 
+                orb: FfiConverterString.read(from: &buf), 
+                runTitle: FfiConverterString.read(from: &buf), 
+                pluginName: FfiConverterString.read(from: &buf), 
+                detailLines: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ToolApprovalSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.runId, into: &buf)
+        FfiConverterString.write(value.chatId, into: &buf)
+        FfiConverterString.write(value.callId, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.heading, into: &buf)
+        FfiConverterString.write(value.orb, into: &buf)
+        FfiConverterString.write(value.runTitle, into: &buf)
+        FfiConverterString.write(value.pluginName, into: &buf)
+        FfiConverterSequenceString.write(value.detailLines, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeToolApprovalSnapshot_lift(_ buf: RustBuffer) throws -> ToolApprovalSnapshot {
+    return try FfiConverterTypeToolApprovalSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeToolApprovalSnapshot_lower(_ value: ToolApprovalSnapshot) -> RustBuffer {
+    return FfiConverterTypeToolApprovalSnapshot.lower(value)
+}
+
+
+/**
  * Something in the Orbs' Waiting for you list.
  */
 public struct WaitingItemSnapshot: Equatable, Hashable {
@@ -19039,6 +19177,31 @@ fileprivate struct FfiConverterSequenceTypeTextSpliceSnapshot: FfiConverterRustB
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeToolApprovalSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [ToolApprovalSnapshot]
+
+    public static func write(_ value: [ToolApprovalSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeToolApprovalSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ToolApprovalSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ToolApprovalSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeToolApprovalSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeWaitingItemSnapshot: FfiConverterRustBuffer {
     typealias SwiftType = [WaitingItemSnapshot]
 
@@ -19198,6 +19361,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_answer_orb_review() != 13115) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_answer_tool_approval() != 26771) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_background_refresh() != 18474) {
@@ -19413,6 +19579,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_snapshot() != 54711) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_stop_ai_run() != 43838) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_subscribe() != 18384) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -19447,6 +19616,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_wait_for_ready() != 24363) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_waiting_tool_approvals() != 25364) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_zoom_in() != 56783) {

@@ -120,6 +120,7 @@ final class AppModel {
     var pluginInboxSections: [PluginInboxSectionView] = []
     var orbsHome: OrbsHomeView?
     var orbs: [OrbSummaryView] = []
+    var waitingToolApprovals: [ToolApprovalView] = []
     var members: MembersView?
     var refreshGeneration = 0
     var isLoaded = false
@@ -919,6 +920,7 @@ final class AppModel {
     func refreshOrbs() async {
         orbsHome = await store.orbsHome()
         orbs = await store.orbsList()
+        waitingToolApprovals = await store.waitingToolApprovals()
     }
 
     func refreshMembers() async {
@@ -976,6 +978,16 @@ final class AppModel {
 
     func continueRun(runID: String) async throws {
         try await store.continueRun(runID: runID)
+    }
+
+    func stopRun(runID: String) async throws {
+        try await store.stopRun(runID: runID)
+        await refreshOrbs()
+    }
+
+    func answerToolApproval(runID: String, callID: String, allow: Bool) async throws {
+        try await store.answerToolApproval(runID: runID, callID: callID, allow: allow)
+        await refreshOrbs()
     }
 
     func orbCapabilities(orbID: String) async -> OrbCapabilitiesView? {

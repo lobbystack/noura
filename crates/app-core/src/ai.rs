@@ -2115,6 +2115,10 @@ impl Ai {
 
     /// Stop the run `id`: its stream ends, and the calls that haven't run
     /// count as denied.
+    pub(crate) fn stop_run(&self, id: &str) -> Result<(), ServiceError> {
+        self.stop(id)
+    }
+
     fn stop(&self, id: &str) -> Result<(), ServiceError> {
         let operation = {
             let mut state = lock(&self.state);

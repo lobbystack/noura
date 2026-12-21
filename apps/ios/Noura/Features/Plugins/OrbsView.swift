@@ -55,6 +55,16 @@ struct OrbsHomeScreen: View {
                     composerSection(home)
                 }
 
+                if !app.waitingToolApprovals.isEmpty {
+                    Section("Waiting for approval") {
+                        ForEach(app.waitingToolApprovals) { approval in
+                            OrbToolApprovalCard(approval: approval) { allow in
+                                answerApproval(approval, allow: allow)
+                            }
+                        }
+                    }
+                }
+
                 if !home.running.isEmpty {
                     Section("Running") {
                         ForEach(home.running) { row in
@@ -229,7 +239,7 @@ struct OrbsHomeScreen: View {
     }
 
     private var orbsSection: some View {
-        Section("Your Orbs") {
+        Section {
             ForEach(app.orbs) { orb in
                 Button {
                     if orb.state == "review" {
@@ -262,10 +272,18 @@ struct OrbsHomeScreen: View {
                 }
                 .buttonStyle(.plain)
             }
-            Button {
-                showingNewOrb = true
-            } label: {
-                Label("New Orb", systemImage: "plus")
+        } header: {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Your Orbs")
+                Spacer()
+                Button {
+                    showingNewOrb = true
+                } label: {
+                    Label("New Orb", systemImage: "plus")
+                        .font(.subheadline.weight(.medium))
+                }
+                .textCase(nil)
+                .accessibilityIdentifier("orbs-new-button")
             }
         }
     }
@@ -314,6 +332,79 @@ struct OrbsHomeScreen: View {
                 errorMessage = error.localizedDescription
             }
         }
+    }
+
+    private func answerApproval(_ approval: ToolApprovalView, allow: Bool) {
+        Task { @MainActor in
+            do {
+                try await app.answerToolApproval(
+                    runID: approval.runID,
+                    callID: approval.callID,
+                    allow: allow
+                )
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct OrbToolApprovalCard: View {
+    let approval: ToolApprovalView
+    let answer: (Bool) -> Void
+
+    private var heading: String {
+        approval.heading.isEmpty ? approval.title : approval.heading
+    }
+
+    private var subtitle: String {
+        var parts: [String] = []
+        if let orb = approval.orb, !orb.isEmpty { parts.append(orb) }
+        if !approval.runTitle.isEmpty { parts.append(approval.runTitle) }
+        if parts.isEmpty, !approval.pluginName.isEmpty { parts.append(approval.pluginName) }
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(heading)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if !approval.detailLines.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(approval.detailLines.enumerated()), id: \.offset) { _, line in
+                        Text(line)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                }
+            }
+            HStack(spacing: 10) {
+                Button("Allow") {
+                    answer(true)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .accessibilityIdentifier("orb-approval-allow-\(approval.callID)")
+
+                Button("Deny", role: .destructive) {
+                    answer(false)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityIdentifier("orb-approval-deny-\(approval.callID)")
+            }
+            .padding(.top, 2)
+        }
+        .padding(.vertical, 4)
     }
 }
 
@@ -405,21 +496,50 @@ struct OrbRunScreen: View {
                         }
                     }
                     .padding(.vertical, 2)
-                    HStack {
-                        if view.canUndo && !view.undone {
-                            Button {
-                                runAction { try await app.undoRun(runID: runID) }
-                            } label: {
-                                Label("Undo run", systemImage: "arrow.uturn.backward")
+                    if view.canStop || (view.canUndo && !view.undone) || view.canContinue {
+                        HStack(spacing: 12) {
+                            if view.canStop {
+                                Button(role: .destructive) {
+                                    runAction { try await app.stopRun(runID: runID) }
+                                } label: {
+                                    Label("Stop", systemImage: "stop.circle")
+                                }
+                                .disabled(busy)
+                                .accessibilityIdentifier("orb-run-stop")
                             }
-                            .disabled(busy)
+                            if view.canUndo && !view.undone {
+                                Button {
+                                    runAction { try await app.undoRun(runID: runID) }
+                                } label: {
+                                    Label("Undo run", systemImage: "arrow.uturn.backward")
+                                }
+                                .disabled(busy)
+                            }
+                            Spacer()
+                            if view.canContinue {
+                                Button {
+                                    runAction { try await app.continueRun(runID: runID) }
+                                } label: {
+                                    Label("Continue", systemImage: "play.circle")
+                                }
+                                .disabled(busy)
+                            }
                         }
-                        Spacer()
-                        if view.canContinue {
-                            Button {
-                                runAction { try await app.continueRun(runID: runID) }
-                            } label: {
-                                Label("Continue", systemImage: "play.circle")
+                    }
+                }
+
+                let runApprovals = app.waitingToolApprovals.filter { $0.runID == runID }
+                if !runApprovals.isEmpty {
+                    Section("Waiting for approval") {
+                        ForEach(runApprovals) { approval in
+                            OrbToolApprovalCard(approval: approval) { allow in
+                                runAction {
+                                    try await app.answerToolApproval(
+                                        runID: approval.runID,
+                                        callID: approval.callID,
+                                        allow: allow
+                                    )
+                                }
                             }
                             .disabled(busy)
                         }
@@ -551,6 +671,9 @@ struct OrbRunScreen: View {
                     )
                 }
                 try? await Task.sleep(nanoseconds: view?.canStop == true ? 600_000_000 : 1_500_000_000)
+                if view?.canStop == true {
+                    await app.refreshOrbs()
+                }
             }
         }
         .errorAlert($errorMessage)

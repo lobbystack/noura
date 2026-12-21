@@ -1493,6 +1493,45 @@ final class FFINouraStore: NouraStore {
         }
     }
 
+    func stopRun(runID: String) async throws {
+        do {
+            try await FFIKernelQueue.run { [box] in
+                try box.app.stopAiRun(runId: runID)
+            }
+        } catch {
+            throw mapError(error)
+        }
+    }
+
+    func waitingToolApprovals() async -> [ToolApprovalView] {
+        let items: [ToolApprovalSnapshot] = (try? await FFIKernelQueue.run { [box] in
+            box.app.waitingToolApprovals()
+        }) ?? []
+        return items.map {
+            ToolApprovalView(
+                runID: $0.runId,
+                chatID: $0.chatId,
+                callID: $0.callId,
+                title: $0.title,
+                heading: $0.heading,
+                orb: $0.orb,
+                runTitle: $0.runTitle,
+                pluginName: $0.pluginName,
+                detailLines: $0.detailLines
+            )
+        }
+    }
+
+    func answerToolApproval(runID: String, callID: String, allow: Bool) async throws {
+        do {
+            try await FFIKernelQueue.run { [box] in
+                try box.app.answerToolApproval(runId: runID, callId: callID, allow: allow)
+            }
+        } catch {
+            throw mapError(error)
+        }
+    }
+
     func orbCapabilities(orbID: String) async -> OrbCapabilitiesView? {
         guard let caps: OrbCapabilitiesSnapshot = try? await FFIKernelQueue.run({ [box] in
             try box.app.orbCapabilities(orbId: orbID)

@@ -993,6 +993,19 @@ struct OrbCapabilitiesView: Hashable, Sendable {
     let fullAccess: Bool
 }
 
+struct ToolApprovalView: Identifiable, Hashable, Sendable {
+    let runID: String
+    let chatID: String
+    let callID: String
+    let title: String
+    let heading: String
+    let orb: String?
+    let runTitle: String
+    let pluginName: String
+    let detailLines: [String]
+    var id: String { "\(runID):\(callID)" }
+}
+
 // MARK: - Members
 
 struct MemberSummaryView: Identifiable, Hashable, Sendable {
