@@ -2,12 +2,16 @@ import { Marked, type Token, type Tokens } from 'marked';
 import { createHighlighter, type Highlighter } from 'shiki';
 import { parse as parseYaml } from 'yaml';
 import {
+	DOC_ROOT_LABELS,
 	DOC_TABS,
+	DOC_TABS_BY_LOCALE,
 	POPULAR_DOC_SLUGS,
+	docsBasePath,
 	type BreadcrumbItem,
 	type ContentType,
 	type DocHeading,
 	type DocLink,
+	type DocLocale,
 	type DocMeta,
 	type DocTab,
 	type PopularGuide,
@@ -19,11 +23,22 @@ import {
 } from '$lib/docs-types';
 import { siteConfig } from '$lib/site-config';
 
-const RAW_DOCS = import.meta.glob('/src/content/docs/**/*.md', {
+const RAW_DOCS_EN = import.meta.glob('/src/content/docs/**/*.md', {
 	query: '?raw',
 	import: 'default',
 	eager: true,
 }) as Record<string, string>;
+
+const RAW_DOCS_ES = import.meta.glob('/src/content/docs-es/**/*.md', {
+	query: '?raw',
+	import: 'default',
+	eager: true,
+}) as Record<string, string>;
+
+const RAW_DOCS_BY_LOCALE: Record<DocLocale, Record<string, string>> = {
+	en: RAW_DOCS_EN,
+	es: RAW_DOCS_ES,
+};
 
 const VALID_TABS = new Set<DocTab>(DOC_TABS.map((t) => t.id));
 const VALID_CONTENT_TYPES = new Set<ContentType>([
@@ -35,9 +50,14 @@ const VALID_CONTENT_TYPES = new Set<ContentType>([
 	'Troubleshooting',
 ]);
 
-const TAB_LABELS = new Map<DocTab, string>(
-	DOC_TABS.map((tab) => [tab.id, tab.label]),
-);
+const TAB_LABELS_BY_LOCALE: Record<DocLocale, Map<DocTab, string>> = {
+	en: new Map<DocTab, string>(
+		DOC_TABS_BY_LOCALE.en.map((tab) => [tab.id, tab.label]),
+	),
+	es: new Map<DocTab, string>(
+		DOC_TABS_BY_LOCALE.es.map((tab) => [tab.id, tab.label]),
+	),
+};
 
 const SHIKI_LANGS = [
 	'bash',
@@ -140,9 +160,61 @@ interface ParsedSource {
 	rawMarkdown: string;
 }
 
+const CALLOUT_LABELS_BY_LOCALE: Record<DocLocale, Record<string, string>> = {
+	en: {
+		NOTE: 'Note',
+		TIP: 'Tip',
+		IMPORTANT: 'Important',
+		WARNING: 'Warning',
+		CAUTION: 'Caution',
+	},
+	es: {
+		NOTE: 'Nota',
+		TIP: 'Consejo',
+		IMPORTANT: 'Importante',
+		WARNING: 'Advertencia',
+		CAUTION: 'Precaución',
+	},
+};
+
+const RENDER_STRINGS: Record<
+	DocLocale,
+	{
+		linkToHeading: (text: string) => string;
+		copyCodeAria: string;
+		copyLabel: string;
+		defaultDocTitle: string;
+		defaultGroup: string;
+	}
+> = {
+	en: {
+		linkToHeading: (text) => `Link to ${text}`,
+		copyCodeAria: 'Copy code',
+		copyLabel: 'Copy',
+		defaultDocTitle: 'Documentation',
+		defaultGroup: 'Overview',
+	},
+	es: {
+		linkToHeading: (text) => `Enlace a ${text}`,
+		copyCodeAria: 'Copiar código',
+		copyLabel: 'Copiar',
+		defaultDocTitle: 'Documentación',
+		defaultGroup: 'Resumen',
+	},
+};
+
 let highlighterPromise: Promise<Highlighter> | null = null;
-let parsedSourcesCache: Map<string, ParsedSource> | null = null;
-let renderedCache: Map<string, RenderedDoc> | null = null;
+const parsedSourcesCache: Record<
+	DocLocale,
+	Map<string, ParsedSource> | null
+> = {
+	en: null,
+	es: null,
+};
+const renderedCache: Record<DocLocale, Map<string, RenderedDoc> | null> = {
+	en: null,
+	es: null,
+};
 
 function getHighlighter(): Promise<Highlighter> {
 	if (!highlighterPromise) {
@@ -197,25 +269,27 @@ function normalizeLanguage(raw?: string): { display: string; shiki: string } {
 	return { display: token, shiki };
 }
 
-function filePathToSlug(filePath: string): string {
-	const relative = filePath
-		.replace(/^\/src\/content\/docs\//, '')
-		.replace(/\.md$/, '');
+function filePathToSlug(filePath: string, locale: DocLocale): string {
+	const prefix =
+		locale === 'es' ? /^\/src\/content\/docs-es\// : /^\/src\/content\/docs\//;
+	const relative = filePath.replace(prefix, '').replace(/\.md$/, '');
 	if (relative === 'index') return '';
 	if (relative.endsWith('/index')) return relative.slice(0, -'/index'.length);
 	return relative;
 }
 
-export function docHref(slug: string): string {
-	return slug === '' ? '/docs/' : `/docs/${slug}/`;
+export function docHref(slug: string, locale: DocLocale = 'en'): string {
+	const base = docsBasePath(locale);
+	return slug === '' ? base : `${base}${slug}/`;
 }
 
-export function docRawHref(slug: string): string {
-	return slug === '' ? '/docs/raw/index.txt' : `/docs/raw/${slug}.txt`;
+export function docRawHref(slug: string, locale: DocLocale = 'en'): string {
+	const base = docsBasePath(locale);
+	return slug === '' ? `${base}raw/index.txt` : `${base}raw/${slug}.txt`;
 }
 
-function titleFromSlug(slug: string): string {
-	if (!slug) return 'Documentation';
+function titleFromSlug(slug: string, locale: DocLocale): string {
+	if (!slug) return RENDER_STRINGS[locale].defaultDocTitle;
 	const leaf = slug.split('/').pop() ?? slug;
 	return leaf
 		.split('-')
@@ -271,18 +345,21 @@ function inferContentType(slug: string, rawType: unknown): ContentType {
 	return slug === '' ? 'Landing' : 'Reference';
 }
 
-function readSources(): Map<string, ParsedSource> {
-	if (parsedSourcesCache) return parsedSourcesCache;
+function readSources(locale: DocLocale = 'en'): Map<string, ParsedSource> {
+	const cached = parsedSourcesCache[locale];
+	if (cached) return cached;
 
 	const sources = new Map<string, ParsedSource>();
-	for (const [filePath, rawMarkdown] of Object.entries(RAW_DOCS)) {
-		const slug = filePathToSlug(filePath);
+	for (const [filePath, rawMarkdown] of Object.entries(
+		RAW_DOCS_BY_LOCALE[locale],
+	)) {
+		const slug = filePathToSlug(filePath, locale);
 		const { data, body } = parseFrontmatter(rawMarkdown);
 		const h1 = stripLeadingH1(body);
 		const title =
 			typeof data.title === 'string' && data.title.trim()
 				? data.title.trim()
-				: h1.extractedTitle || titleFromSlug(slug);
+				: h1.extractedTitle || titleFromSlug(slug, locale);
 		const navLabel =
 			typeof data.navLabel === 'string' && data.navLabel.trim()
 				? data.navLabel.trim()
@@ -295,7 +372,7 @@ function readSources(): Map<string, ParsedSource> {
 		const group =
 			typeof data.group === 'string' && data.group.trim()
 				? data.group.trim()
-				: 'Overview';
+				: RENDER_STRINGS[locale].defaultGroup;
 		const order =
 			typeof data.order === 'number' && Number.isFinite(data.order)
 				? data.order
@@ -309,8 +386,8 @@ function readSources(): Map<string, ParsedSource> {
 		sources.set(slug, {
 			meta: {
 				slug,
-				href: docHref(slug),
-				rawHref: docRawHref(slug),
+				href: docHref(slug, locale),
+				rawHref: docRawHref(slug, locale),
 				title,
 				navLabel,
 				description,
@@ -326,7 +403,7 @@ function readSources(): Map<string, ParsedSource> {
 		});
 	}
 
-	parsedSourcesCache = sources;
+	parsedSourcesCache[locale] = sources;
 	return sources;
 }
 
@@ -382,9 +459,12 @@ function stripCalloutMarker(tokens: Token[]): {
 function renderMarkdown(
 	body: string,
 	highlighter: Highlighter,
+	locale: DocLocale,
 ): { html: string; headings: DocHeading[] } {
 	const headings: DocHeading[] = [];
 	const usedIds = new Map<string, number>();
+	const strings = RENDER_STRINGS[locale];
+	const calloutLabels = CALLOUT_LABELS_BY_LOCALE[locale];
 
 	const nextId = (text: string): string => {
 		const base = slugifyHeading(text);
@@ -402,7 +482,7 @@ function renderMarkdown(
 				if (depth === 2 || depth === 3) {
 					const id = nextId(plain);
 					headings.push({ depth, id, text: plain });
-					return `<h${depth} id="${escapeHtml(id)}"><span>${inner}</span><a class="docs-heading-anchor" href="#${escapeHtml(id)}" aria-label="Link to ${escapeHtml(plain)}">#</a></h${depth}>\n`;
+					return `<h${depth} id="${escapeHtml(id)}"><span>${inner}</span><a class="docs-heading-anchor" href="#${escapeHtml(id)}" aria-label="${escapeHtml(strings.linkToHeading(plain))}">#</a></h${depth}>\n`;
 				}
 				return `<h${depth}>${inner}</h${depth}>\n`;
 			},
@@ -420,10 +500,10 @@ function renderMarkdown(
 					`<div class="docs-code-block" data-lang="${escapeHtml(display)}" data-code="${escapeHtml(text)}">`,
 					`<div class="docs-code-header">`,
 					`<span class="docs-code-lang">${escapeHtml(display)}</span>`,
-					`<button type="button" class="docs-copy-btn" data-copy-code aria-label="Copy code">`,
+					`<button type="button" class="docs-copy-btn" data-copy-code aria-label="${escapeHtml(strings.copyCodeAria)}">`,
 					`<span class="docs-copy-icon docs-copy-icon-default">${COPY_ICON}</span>`,
 					`<span class="docs-copy-icon docs-copy-icon-done">${CHECK_ICON}</span>`,
-					`<span class="docs-copy-label">Copy</span>`,
+					`<span class="docs-copy-label">${escapeHtml(strings.copyLabel)}</span>`,
 					`</button>`,
 					`</div>`,
 					`<div class="docs-code-body">${highlighted}</div>`,
@@ -434,12 +514,13 @@ function renderMarkdown(
 				const callout = stripCalloutMarker(tokens);
 				if (callout) {
 					const meta = CALLOUT_META[callout.type];
+					const label = calloutLabels[callout.type] ?? meta.label;
 					const inner = this.parser.parse(callout.bodyTokens);
 					return [
 						`<aside class="docs-callout ${meta.className}" role="note">`,
 						`<div class="docs-callout-title">`,
 						`<span class="docs-callout-icon" aria-hidden="true">${meta.icon}</span>`,
-						`<span>${meta.label}</span>`,
+						`<span>${label}</span>`,
 						`</div>`,
 						`<div class="docs-callout-body">${inner}</div>`,
 						`</aside>\n`,
@@ -525,37 +606,41 @@ function buildGroupsForTab(docs: DocMeta[]): SidebarGroup[] {
 		}));
 }
 
-export function getAllDocs(): DocMeta[] {
-	return [...readSources().values()]
+export function getAllDocs(locale: DocLocale = 'en'): DocMeta[] {
+	return [...readSources(locale).values()]
 		.map((entry) => entry.meta)
 		.sort(compareMeta);
 }
 
-export function getNonIndexDocSlugs(): string[] {
-	return getAllDocs()
+export function getNonIndexDocSlugs(locale: DocLocale = 'en'): string[] {
+	return getAllDocs(locale)
 		.filter((doc) => doc.slug !== '')
 		.map((doc) => doc.slug);
 }
 
-export function getRawDocSlugs(): string[] {
-	return getAllDocs().map((doc) =>
+export function getRawDocSlugs(locale: DocLocale = 'en'): string[] {
+	return getAllDocs(locale).map((doc) =>
 		doc.slug === '' ? 'index.txt' : `${doc.slug}.txt`,
 	);
 }
 
-export function getRawMarkdownBySlug(slug: string): string | null {
-	return readSources().get(slug)?.rawMarkdown ?? null;
+export function getRawMarkdownBySlug(
+	slug: string,
+	locale: DocLocale = 'en',
+): string | null {
+	return readSources(locale).get(slug)?.rawMarkdown ?? null;
 }
 
-export function getDocsNav(): TabNav[] {
-	const sources = readSources();
+export function getDocsNav(locale: DocLocale = 'en'): TabNav[] {
+	const sources = readSources(locale);
 	const nonIndexDocs = [...sources.values()]
 		.map((s) => s.meta)
 		.filter((doc) => doc.slug !== '');
 
 	const hrefSet = new Set(nonIndexDocs.map((doc) => doc.href));
+	const base = docsBasePath(locale);
 
-	return DOC_TABS.map((tab) => {
+	return DOC_TABS_BY_LOCALE[locale].map((tab) => {
 		const tabDocs = nonIndexDocs
 			.filter((doc) => doc.tab === tab.id)
 			.sort(compareMeta);
@@ -563,7 +648,7 @@ export function getDocsNav(): TabNav[] {
 		const firstDoc = groups[0]?.items[0];
 		const href = hrefSet.has(tab.basePath)
 			? tab.basePath
-			: (firstDoc?.href ?? '/docs/');
+			: (firstDoc?.href ?? base);
 
 		return {
 			id: tab.id,
@@ -576,12 +661,16 @@ export function getDocsNav(): TabNav[] {
 	});
 }
 
-export function getTabHref(tabId: DocTab): string {
-	return getDocsNav().find((tab) => tab.id === tabId)?.href ?? '/docs/';
+export function getTabHref(tabId: DocTab, locale: DocLocale = 'en'): string {
+	return (
+		getDocsNav(locale).find((tab) => tab.id === tabId)?.href ??
+		docsBasePath(locale)
+	);
 }
 
-export function getPopularGuides(): PopularGuide[] {
-	const sources = readSources();
+export function getPopularGuides(locale: DocLocale = 'en'): PopularGuide[] {
+	const sources = readSources(locale);
+	const tabLabels = TAB_LABELS_BY_LOCALE[locale];
 	const selected: PopularGuide[] = [];
 	const seen = new Set<string>();
 
@@ -592,7 +681,7 @@ export function getPopularGuides(): PopularGuide[] {
 			title: meta.title,
 			description: meta.description,
 			href: meta.href,
-			tabLabel: TAB_LABELS.get(meta.tab) ?? meta.tab,
+			tabLabel: tabLabels.get(meta.tab) ?? meta.tab,
 			contentType: meta.contentType,
 		});
 	};
@@ -603,7 +692,7 @@ export function getPopularGuides(): PopularGuide[] {
 	}
 
 	if (selected.length < 6) {
-		for (const doc of getAllDocs()) {
+		for (const doc of getAllDocs(locale)) {
 			if (selected.length >= 6) break;
 			pushDoc(doc);
 		}
@@ -612,12 +701,15 @@ export function getPopularGuides(): PopularGuide[] {
 	return selected;
 }
 
-function neighborsForDoc(meta: DocMeta): {
+function neighborsForDoc(
+	meta: DocMeta,
+	locale: DocLocale,
+): {
 	prev: DocLink | null;
 	next: DocLink | null;
 } {
 	if (meta.slug === '') return { prev: null, next: null };
-	const nav = getDocsNav().find((tab) => tab.id === meta.tab);
+	const nav = getDocsNav(locale).find((tab) => tab.id === meta.tab);
 	if (!nav) return { prev: null, next: null };
 
 	const flat = nav.groups.flatMap((group) =>
@@ -637,11 +729,13 @@ function neighborsForDoc(meta: DocMeta): {
 	};
 }
 
-function breadcrumbsForDoc(meta: DocMeta): BreadcrumbItem[] {
-	const items: BreadcrumbItem[] = [{ label: 'Docs', href: '/docs/' }];
+function breadcrumbsForDoc(meta: DocMeta, locale: DocLocale): BreadcrumbItem[] {
+	const items: BreadcrumbItem[] = [
+		{ label: DOC_ROOT_LABELS[locale], href: docsBasePath(locale) },
+	];
 	if (meta.slug === '') return items;
-	const tabLabel = TAB_LABELS.get(meta.tab) ?? meta.tab;
-	items.push({ label: tabLabel, href: getTabHref(meta.tab) });
+	const tabLabel = TAB_LABELS_BY_LOCALE[locale].get(meta.tab) ?? meta.tab;
+	items.push({ label: tabLabel, href: getTabHref(meta.tab, locale) });
 	if (meta.group && meta.group !== tabLabel) {
 		items.push({ label: meta.group, href: meta.href });
 	}
@@ -650,17 +744,22 @@ function breadcrumbsForDoc(meta: DocMeta): BreadcrumbItem[] {
 
 export async function getRenderedDoc(
 	slug: string,
+	locale: DocLocale = 'en',
 ): Promise<RenderedDoc | null> {
-	if (!renderedCache) renderedCache = new Map();
-	const cached = renderedCache.get(slug);
+	let cache = renderedCache[locale];
+	if (!cache) {
+		cache = new Map();
+		renderedCache[locale] = cache;
+	}
+	const cached = cache.get(slug);
 	if (cached) return cached;
 
-	const source = readSources().get(slug);
+	const source = readSources(locale).get(slug);
 	if (!source) return null;
 
 	const highlighter = await getHighlighter();
-	const { html, headings } = renderMarkdown(source.body, highlighter);
-	const { prev, next } = neighborsForDoc(source.meta);
+	const { html, headings } = renderMarkdown(source.body, highlighter, locale);
+	const { prev, next } = neighborsForDoc(source.meta, locale);
 
 	const rendered: RenderedDoc = {
 		...source.meta,
@@ -669,19 +768,23 @@ export async function getRenderedDoc(
 		rawBody: source.body,
 		rawMarkdown: source.rawMarkdown,
 		readingMinutes: estimateReadingMinutes(source.body),
-		breadcrumbs: breadcrumbsForDoc(source.meta),
+		breadcrumbs: breadcrumbsForDoc(source.meta, locale),
 		prev,
 		next,
 	};
-	renderedCache.set(slug, rendered);
+	cache.set(slug, rendered);
 	return rendered;
 }
 
-export async function getSearchIndex(): Promise<SearchEntry[]> {
-	const docs = getAllDocs();
+export async function getSearchIndex(
+	locale: DocLocale = 'en',
+): Promise<SearchEntry[]> {
+	const docs = getAllDocs(locale);
+	const tabLabels = TAB_LABELS_BY_LOCALE[locale];
+	const rootLabel = DOC_ROOT_LABELS[locale];
 	const entries: SearchEntry[] = [];
 	for (const meta of docs) {
-		const rendered = await getRenderedDoc(meta.slug);
+		const rendered = await getRenderedDoc(meta.slug, locale);
 		if (!rendered) continue;
 		const plain = toPlainText(rendered.rawBody);
 		entries.push({
@@ -691,7 +794,7 @@ export async function getSearchIndex(): Promise<SearchEntry[]> {
 			navLabel: meta.navLabel,
 			tab: meta.tab,
 			tabLabel:
-				meta.slug === '' ? 'Docs' : (TAB_LABELS.get(meta.tab) ?? meta.tab),
+				meta.slug === '' ? rootLabel : (tabLabels.get(meta.tab) ?? meta.tab),
 			group: meta.group,
 			contentType: meta.contentType,
 			description: meta.description,

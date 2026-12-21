@@ -16,6 +16,7 @@
 			'Guides for using Noura, self-hosting encrypted sync, and building WebAssembly plugins.',
 	);
 	const canonical = `${siteConfig.marketingUrl}docs/`;
+	const esCanonical = `${siteConfig.marketingUrl}es/docs/`;
 	const schemas = $derived([
 		organizationSchema(),
 		breadcrumbSchema([
@@ -26,6 +27,12 @@
 </script>
 
 <SeoHead {title} {description} {canonical} {schemas} />
+
+<svelte:head>
+	<link rel="alternate" hreflang="en" href={canonical} />
+	<link rel="alternate" hreflang="es" href={esCanonical} />
+	<link rel="alternate" hreflang="x-default" href={canonical} />
+</svelte:head>
 
 <main id="main" class="min-w-0 flex-1">
 	<DocsLanding />

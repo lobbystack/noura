@@ -1,0 +1,77 @@
+---
+title: Instala Noura y crea tu primer espacio de trabajo
+navLabel: Instalar y empezar
+description: Descarga Noura para macOS, Windows o Linux, abre una carpeta como espacio de trabajo y escribe tu primera nota.
+tab: getting-started
+group: Empieza aquí
+order: 3
+contentType: Tutorial
+---
+
+Instala Noura, elige cualquier carpeta en tu ordenador y empieza a escribir en Markdown de inmediato. No necesitas cuenta ni conexión a internet para trabajar en local.
+
+> [!NOTE] Noura está en una versión alfa temprana. Haz copias de seguridad periódicas de tus carpetas de trabajo importantes.
+
+## Descargar e instalar
+
+Descarga el instalador para tu sistema operativo. Cada enlace apunta a la versión más reciente y las compilaciones anteriores están en la [página de lanzamientos](https://github.com/lobbystack/noura/releases).
+
+| Plataforma | Detalles | Instalador |
+| --- | --- | --- |
+| macOS | Apple silicon e Intel | [Noura-macOS.dmg](https://github.com/lobbystack/noura/releases/latest/download/Noura-macOS.dmg) |
+| Windows | Windows 10 y 11 | [Noura-Windows.msi](https://github.com/lobbystack/noura/releases/latest/download/Noura-Windows.msi) |
+| Linux | AppImage `x86_64` | [Noura-Linux.AppImage](https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.AppImage) |
+| Linux | `.deb` para Debian/Ubuntu | [Noura-Linux.deb](https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.deb) |
+
+Ejecuta el instalador correspondiente a tu plataforma:
+
+1. En macOS, abre `Noura-macOS.dmg` y arrastra Noura a **Applications**. Si pruebas una compilación sin firmar o ad hoc y macOS bloquea el primer arranque, abre **Ajustes del Sistema** > **Privacidad y seguridad** y pulsa **Abrir de todos modos**.
+2. En Windows, ejecuta `Noura-Windows.msi`. Si Windows SmartScreen muestra un aviso, pulsa **Más información** y luego **Ejecutar de todas formas**.
+3. En Linux, instala `Noura-Linux.deb`, o dale permisos de ejecución a `Noura-Linux.AppImage` y ábrelo.
+
+## Abrir o crear un espacio de trabajo
+
+La primera vez que abres Noura te pide elegir una carpeta de tu ordenador. Tus archivos se quedan donde están y Noura añade una carpeta `.noura/` para los metadatos del espacio de trabajo.
+
+1. Elige **Open folder…** para convertir una carpeta existente con archivos Markdown en un espacio de trabajo o volver a abrir una carpeta que ya tenga `.noura/workspace.yaml`.
+2. Elige **New workspace…** para seleccionar una carpeta para un espacio nuevo. Noura usa el nombre de la carpeta, así que renombrar la carpeta renombra el espacio de trabajo.
+3. Más adelante, haz clic en el nombre del espacio de trabajo en la barra superior izquierda para cambiar entre los recientes (hasta 20), abrir o crear otro, o elegir **Remove from recents** en el menú de un elemento. Quitar un espacio de trabajo de recientes no toca su carpeta en el disco.
+
+Cuando Noura abre un espacio de trabajo sin pestañas abiertas, la página de inicio de Files muestra **Recent**, además de **Waiting for you** y **Needs attention** cuando hay elementos pendientes.
+
+## Comprobar los plugins activados
+
+Los espacios de trabajo nuevos activan `calendar`, `dictation`, `projects`, `tasks` y `transcription` de forma predeterminada. El plugin `ai` empieza desactivado para que no se envíe nada a un proveedor de IA hasta que elijas uno.
+
+Abre **Settings** (<kbd>⌘,</kbd> en macOS, <kbd>Ctrl+,</kbd> en Windows y Linux) y entra en **Plugins** para activar o desactivar plugins en la carpeta actual. Desactivar un plugin oculta sus vistas y deja sus archivos Markdown en disco. Consulta [Descripción general de plugins](/es/docs/plugins/overview/) para más detalles.
+
+## Escribir tu primera nota
+
+Crea una nota para comprobar que el guardado y la búsqueda funcionan en tu carpeta.
+
+1. Pulsa <kbd>⌘N</kbd> en macOS o <kbd>Ctrl+N</kbd> en Windows y Linux. También puedes hacer clic derecho en el árbol de archivos y elegir **New note**.
+2. Escribe un nombre en el campo de título sobre el editor, o empieza con un encabezado `#` que coincida con el nombre del archivo.
+3. Escribe unas líneas en Markdown, como una casilla de verificación (`- [ ] Try search`) o un enlace (`[[Second note]]`).
+4. Haz una breve pausa. Noura guarda tras `300 ms` de inactividad o cada 2 segundos mientras escribes. Pulsa <kbd>⌘S</kbd> o <kbd>Ctrl+S</kbd> para guardar al instante.
+5. Abre la búsqueda con <kbd>⌘K</kbd> o <kbd>Ctrl+K</kbd> y escribe una palabra de tu nota para volver a ella.
+
+## Compilar desde el código fuente (opcional)
+
+Para ejecutar Noura desde un repositorio Git, instala primero `rustup`. En ordenadores Intel o AMD, instala también NASM 2.14 o superior en tu `PATH` para que el decodificador de imágenes AVIF pueda compilarse. En Windows, instala Git Bash para ejecutar los scripts del repositorio.
+
+```sh
+git clone https://github.com/lobbystack/noura.git
+cd noura
+rustup toolchain install
+rustup target add wasm32-wasip2
+scripts/build-shipped-plugins.sh
+cargo run -p desktop
+```
+
+`scripts/build-shipped-plugins.sh` compila los plugins WebAssembly incluidos en `apps/desktop/packaging/plugins`, y `cargo run -p desktop` los carga desde ahí.
+
+## Siguientes pasos
+
+- [Cómo funcionan los espacios de trabajo](/es/docs/getting-started/how-workspaces-work/): qué vive en `.noura/`, dónde se guardan los índices locales y cómo se gestionan los conflictos.
+- [Notas y Markdown](/es/docs/guide/notes-and-markdown/): enlaces, incrustaciones, bloques destacados, tablas y preferencias del editor.
+- [Atajos de teclado](/es/docs/guide/keyboard-shortcuts/): atajos predeterminados en macOS, Windows y Linux.

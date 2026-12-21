@@ -1,3 +1,5 @@
+export type DocLocale = 'en' | 'es';
+
 export type DocTab =
 	'getting-started' | 'guide' | 'plugins' | 'self-hosting' | 'reference';
 
@@ -51,6 +53,79 @@ export const DOC_TABS: ReadonlyArray<DocTabInfo> = [
 			'Workspace format specification, architecture, security, and troubleshooting.',
 	},
 ];
+
+export const DOC_TABS_ES: ReadonlyArray<DocTabInfo> = [
+	{
+		id: 'getting-started',
+		label: 'Primeros pasos',
+		basePath: '/es/docs/getting-started/what-is-noura/',
+		description:
+			'Instala Noura, abre tu primera carpeta y conoce cómo funciona el espacio de trabajo.',
+	},
+	{
+		id: 'guide',
+		label: 'Uso de Noura',
+		basePath: '/es/docs/guide/notes-and-markdown/',
+		description:
+			'Notas, archivos, tareas, proyectos, calendario, voz, IA, Orbs, sincronización y permisos.',
+	},
+	{
+		id: 'plugins',
+		label: 'Plugins',
+		basePath: '/es/docs/plugins/overview/',
+		description: 'Entiende, gestiona y crea plugins WebAssembly aislados.',
+	},
+	{
+		id: 'self-hosting',
+		label: 'Autoalojamiento',
+		basePath: '/es/docs/self-hosting/overview/',
+		description:
+			'Ejecuta tu propio servidor de sincronización cifrada con SQLite o PostgreSQL.',
+	},
+	{
+		id: 'reference',
+		label: 'Referencia y ayuda',
+		basePath: '/es/docs/reference/workspace-format/',
+		description:
+			'Formato del espacio de trabajo, arquitectura, seguridad y solución de problemas.',
+	},
+];
+
+export const DOC_TABS_BY_LOCALE: Record<DocLocale, ReadonlyArray<DocTabInfo>> = {
+	en: DOC_TABS,
+	es: DOC_TABS_ES,
+};
+
+export const DOC_CONTENT_TYPE_LABELS: Record<
+	DocLocale,
+	Record<ContentType, string>
+> = {
+	en: {
+		Landing: 'Landing',
+		Tutorial: 'Tutorial',
+		'How-to': 'How-to',
+		Reference: 'Reference',
+		Conceptual: 'Conceptual',
+		Troubleshooting: 'Troubleshooting',
+	},
+	es: {
+		Landing: 'Inicio',
+		Tutorial: 'Tutorial',
+		'How-to': 'Guía práctica',
+		Reference: 'Referencia',
+		Conceptual: 'Conceptos',
+		Troubleshooting: 'Solución de problemas',
+	},
+};
+
+export const DOC_ROOT_LABELS: Record<DocLocale, string> = {
+	en: 'Docs',
+	es: 'Documentación',
+};
+
+export function docsBasePath(locale: DocLocale = 'en'): string {
+	return locale === 'es' ? '/es/docs/' : '/docs/';
+}
 
 export const DOC_THEME_STORAGE_KEY = 'noura-docs-theme';
 
@@ -153,5 +228,10 @@ export interface PopularGuide {
 }
 
 export function isDocsPath(pathname: string): boolean {
-	return pathname === '/docs' || pathname.startsWith('/docs/');
+	return (
+		pathname === '/docs' ||
+		pathname.startsWith('/docs/') ||
+		pathname === '/es/docs' ||
+		pathname.startsWith('/es/docs/')
+	);
 }
