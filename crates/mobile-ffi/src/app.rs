@@ -1377,16 +1377,19 @@ impl MobileApp {
         snapshot::orbs_home(&inner.app, platform).map_err(core_error)
     }
 
-    /// The workspace's custom Orbs (excludes the legacy Default Orb).
+    /// The workspace's custom Orbs (excludes the legacy Default Orb),
+    /// enriched with each Orb's latest message preview, activity timestamp,
+    /// active run status, and pending approval flag.
     pub fn orbs_list(&self) -> Result<Vec<OrbSummarySnapshot>, MobileError> {
         let mut inner = self.lock();
         inner.app.poll();
         let orbs = inner.app.orbs().map_err(core_error)?;
+        let waiting = inner.app.ai_waiting_approvals();
         Ok(orbs
             .iter()
             // Exclude the legacy Default Orb (`workspace_format::orb::DEFAULT_ORB_ID`).
             .filter(|orb| orb.id != "orb_00000000000000000000000000")
-            .map(snapshot::orb_snapshot)
+            .map(|orb| enrich_orb_snapshot(&inner.app, orb, &waiting))
             .collect())
     }
 
@@ -1808,6 +1811,78 @@ fn tab(inner: &Inner, tab_id: u64) -> Result<app_core::TabId, MobileError> {
 
 fn open_as(kept: bool) -> OpenAs {
     if kept { OpenAs::Kept } else { OpenAs::Preview }
+}
+
+fn collapse_preview(text: &str) -> Option<String> {
+    let single = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if single.is_empty() {
+        return None;
+    }
+    let mut chars = single.chars();
+    let truncated: String = chars.by_ref().take(140).collect();
+    if chars.next().is_some() {
+        Some(format!("{truncated}…"))
+    } else {
+        Some(truncated)
+    }
+}
+
+fn enrich_orb_snapshot(
+    app: &App,
+    orb: &plugin_host::AiOrb,
+    waiting: &[app_core::AiToolPrompt],
+) -> OrbSummarySnapshot {
+    let mut snap = snapshot::orb_snapshot(orb);
+    let runs = app.orb_runs(&orb.id, 1).unwrap_or_default();
+    let latest_run = runs.first();
+    if let Some(run) = latest_run {
+        let status = match run.status {
+            plugin_host::AiOrbRunStatus::Running => {
+                if run.status_label == "Queued for your computer" {
+                    Some("queued")
+                } else {
+                    Some("running")
+                }
+            }
+            _ => None,
+        };
+        snap.active_run_status = status.map(str::to_owned);
+        snap.last_activity_at = run
+            .finished
+            .clone()
+            .filter(|value| !value.is_empty())
+            .or_else(|| (!run.started.is_empty()).then(|| run.started.clone()));
+        if snap.last_message_preview.is_none()
+            && let Some(title) = run.title.as_deref()
+        {
+            snap.last_message_preview = collapse_preview(title);
+        }
+    }
+    if let Some(thread) = orb.thread.as_deref() {
+        if let Ok((_, messages)) = app.read_ai_chat(thread)
+            && let Some(last) = messages.iter().rev().find(|message| {
+                matches!(
+                    message.kind,
+                    plugin_host::AiMessageKind::User | plugin_host::AiMessageKind::Assistant
+                ) && !message.content.trim().is_empty()
+            })
+        {
+            if let Some(preview) = collapse_preview(&last.content) {
+                snap.last_message_preview = Some(preview);
+            }
+            if !last.created.is_empty() {
+                snap.last_activity_at = Some(last.created.clone());
+            }
+        }
+        snap.has_pending_approval = waiting
+            .iter()
+            .any(|prompt| prompt.chat == thread || prompt.orb == orb.title || prompt.orb == orb.id);
+    } else {
+        snap.has_pending_approval = waiting
+            .iter()
+            .any(|prompt| prompt.orb == orb.title || prompt.orb == orb.id);
+    }
+    snap
 }
 
 fn open_result(
@@ -2321,6 +2396,19 @@ mod tests {
             .expect("queued run should appear in home.running");
         assert_eq!(queued.status, "queued");
         assert_eq!(queued.status_label, "Queued for your computer");
+
+        let queued_orb = mobile
+            .orbs_list()
+            .unwrap()
+            .into_iter()
+            .find(|item| item.id == orb.id)
+            .expect("custom orb should be listed");
+        assert_eq!(queued_orb.active_run_status.as_deref(), Some("queued"));
+        assert_eq!(
+            queued_orb.last_message_preview.as_deref(),
+            Some("Queued check")
+        );
+        assert!(queued_orb.last_activity_at.is_some());
 
         let view = mobile.read_run_view(run_id.to_owned()).unwrap();
         assert_eq!(view.row.status, "queued");

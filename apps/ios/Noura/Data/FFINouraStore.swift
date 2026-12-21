@@ -1349,7 +1349,11 @@ final class FFINouraStore: NouraStore {
                 thread: orb.thread,
                 tools: orb.tools,
                 triggers: orb.triggers,
-                problem: orb.problem
+                problem: orb.problem,
+                lastMessagePreview: orb.lastMessagePreview,
+                lastActivityAt: orb.lastActivityAt,
+                activeRunStatus: orb.activeRunStatus,
+                hasPendingApproval: orb.hasPendingApproval
             )
         }
     }
@@ -1455,7 +1459,11 @@ final class FFINouraStore: NouraStore {
                 thread: orb.thread,
                 tools: orb.tools,
                 triggers: orb.triggers,
-                problem: orb.problem
+                problem: orb.problem,
+                lastMessagePreview: orb.lastMessagePreview,
+                lastActivityAt: orb.lastActivityAt,
+                activeRunStatus: orb.activeRunStatus,
+                hasPendingApproval: orb.hasPendingApproval
             )
         } catch {
             throw mapError(error)

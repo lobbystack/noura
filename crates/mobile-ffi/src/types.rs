@@ -1584,6 +1584,10 @@ pub struct OrbSummarySnapshot {
     pub tools: Vec<String>,
     pub triggers: Vec<String>,
     pub problem: Option<String>,
+    pub last_message_preview: Option<String>,
+    pub last_activity_at: Option<String>,
+    pub active_run_status: Option<String>,
+    pub has_pending_approval: bool,
 }
 
 /// One message of a run's thread.

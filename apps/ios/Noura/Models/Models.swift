@@ -886,6 +886,10 @@ struct OrbSummaryView: Identifiable, Hashable, Sendable {
     let tools: [String]
     let triggers: [String]
     let problem: String?
+    var lastMessagePreview: String? = nil
+    var lastActivityAt: String? = nil
+    var activeRunStatus: String? = nil
+    var hasPendingApproval: Bool = false
 }
 
 struct OrbRunSummaryView: Identifiable, Hashable, Sendable {

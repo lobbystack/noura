@@ -1542,6 +1542,10 @@ pub(crate) fn orb_snapshot(orb: &plugin_host::AiOrb) -> OrbSummarySnapshot {
         tools: orb.tools.clone(),
         triggers: orb.triggers.clone(),
         problem: orb.problem.clone(),
+        last_message_preview: None,
+        last_activity_at: None,
+        active_run_status: None,
+        has_pending_approval: false,
     }
 }
 

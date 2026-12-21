@@ -1124,7 +1124,9 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func orbsHome() throws  -> OrbsHomeSnapshot
     
     /**
-     * The workspace's custom Orbs (excludes the legacy Default Orb).
+     * The workspace's custom Orbs (excludes the legacy Default Orb),
+     * enriched with each Orb's latest message preview, activity timestamp,
+     * active run status, and pending approval flag.
      */
     func orbsList() throws  -> [OrbSummarySnapshot]
     
@@ -2094,7 +2096,9 @@ open func orbsHome()throws  -> OrbsHomeSnapshot  {
 }
     
     /**
-     * The workspace's custom Orbs (excludes the legacy Default Orb).
+     * The workspace's custom Orbs (excludes the legacy Default Orb),
+     * enriched with each Orb's latest message preview, activity timestamp,
+     * active run status, and pending approval flag.
      */
 open func orbsList()throws  -> [OrbSummarySnapshot]  {
     return try  FfiConverterSequenceTypeOrbSummarySnapshot.lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
@@ -9134,10 +9138,14 @@ public struct OrbSummarySnapshot: Equatable, Hashable {
     public var tools: [String]
     public var triggers: [String]
     public var problem: String?
+    public var lastMessagePreview: String?
+    public var lastActivityAt: String?
+    public var activeRunStatus: String?
+    public var hasPendingApproval: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, title: String, revision: String, avatar: String?, color: String?, provider: String?, model: String?, effort: String?, state: String, thread: String?, tools: [String], triggers: [String], problem: String?) {
+    public init(id: String, title: String, revision: String, avatar: String?, color: String?, provider: String?, model: String?, effort: String?, state: String, thread: String?, tools: [String], triggers: [String], problem: String?, lastMessagePreview: String?, lastActivityAt: String?, activeRunStatus: String?, hasPendingApproval: Bool) {
         self.id = id
         self.title = title
         self.revision = revision
@@ -9151,6 +9159,10 @@ public struct OrbSummarySnapshot: Equatable, Hashable {
         self.tools = tools
         self.triggers = triggers
         self.problem = problem
+        self.lastMessagePreview = lastMessagePreview
+        self.lastActivityAt = lastActivityAt
+        self.activeRunStatus = activeRunStatus
+        self.hasPendingApproval = hasPendingApproval
     }
 
     
@@ -9181,7 +9193,11 @@ public struct FfiConverterTypeOrbSummarySnapshot: FfiConverterRustBuffer {
                 thread: FfiConverterOptionString.read(from: &buf), 
                 tools: FfiConverterSequenceString.read(from: &buf), 
                 triggers: FfiConverterSequenceString.read(from: &buf), 
-                problem: FfiConverterOptionString.read(from: &buf)
+                problem: FfiConverterOptionString.read(from: &buf), 
+                lastMessagePreview: FfiConverterOptionString.read(from: &buf), 
+                lastActivityAt: FfiConverterOptionString.read(from: &buf), 
+                activeRunStatus: FfiConverterOptionString.read(from: &buf), 
+                hasPendingApproval: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -9199,6 +9215,10 @@ public struct FfiConverterTypeOrbSummarySnapshot: FfiConverterRustBuffer {
         FfiConverterSequenceString.write(value.tools, into: &buf)
         FfiConverterSequenceString.write(value.triggers, into: &buf)
         FfiConverterOptionString.write(value.problem, into: &buf)
+        FfiConverterOptionString.write(value.lastMessagePreview, into: &buf)
+        FfiConverterOptionString.write(value.lastActivityAt, into: &buf)
+        FfiConverterOptionString.write(value.activeRunStatus, into: &buf)
+        FfiConverterBool.write(value.hasPendingApproval, into: &buf)
     }
 }
 
@@ -19836,7 +19856,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_orbs_home() != 55784) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mobile_ffi_checksum_method_mobileapp_orbs_list() != 44124) {
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_orbs_list() != 50601) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_plugin_inbox_section_view() != 43906) {

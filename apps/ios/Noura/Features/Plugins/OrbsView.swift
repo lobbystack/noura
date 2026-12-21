@@ -1,78 +1,48 @@
 import SwiftUI
 
-/// Orbs Home: where a run starts, the runs under way, schedules, suggestions
-/// and the week's finished runs. It projects `orbsHome()` and refreshes from
-/// the kernel.
+/// Orbs Home: a clean, messaging-style list of Orbs inspired by Grok Bot.
+/// Tapping any Orb opens its dedicated conversation screen.
 struct OrbsHomeScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(\.showsRootChrome) private var showsRootChrome
-    @State private var draft = ""
-    @State private var selectedOrbID: String?
+    @State private var selectedOrb: OrbSummaryView?
     @State private var selectedRunID: String?
     @State private var showingNewOrb = false
-    @State private var showingCapabilitiesFor: OrbSummaryView?
-    @State private var review: OrbReviewView?
-    @State private var showingReview = false
+    @State private var showingPaused = false
     @State private var errorMessage: String?
-    @State private var isSending = false
-    @State private var showingProviders = false
-    @FocusState private var isComposerFocused: Bool
 
     private static let defaultOrbID = "orb_00000000000000000000000000"
 
-    private var home: OrbsHomeView? { app.orbsHome }
-
     private var customOrbs: [OrbSummaryView] {
-        app.orbs.filter { $0.id != Self.defaultOrbID }
+        app.orbs
+            .filter { $0.id != Self.defaultOrbID }
+            .sorted { lhs, rhs in
+                if lhs.hasPendingApproval != rhs.hasPendingApproval {
+                    return lhs.hasPendingApproval && !rhs.hasPendingApproval
+                }
+                let lhsDate = Self.parseISO(lhs.lastActivityAt) ?? .distantPast
+                let rhsDate = Self.parseISO(rhs.lastActivityAt) ?? .distantPast
+                if lhsDate != rhsDate {
+                    return lhsDate > rhsDate
+                }
+                return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+            }
     }
 
-    private var isEmpty: Bool {
-        guard let home else { return customOrbs.isEmpty }
-        return customOrbs.isEmpty
-            && app.waitingToolApprovals.isEmpty
-            && home.running.isEmpty
-            && home.scheduled.isEmpty
-            && home.suggested.isEmpty
-            && home.done.isEmpty
+    private var activeOrbs: [OrbSummaryView] {
+        customOrbs.filter { $0.state != "paused" && $0.state != "held" }
     }
 
-    private var remotePlaces: [OrbPlaceView] {
-        (home?.places ?? []).filter { $0.id != "this-device" }
-    }
-
-    private var isSynced: Bool {
-        switch app.sync.phase {
-        case .on, .paused, .unreachable:
-            return true
-        case .unavailable, .off, .notConnected, .accountLost:
-            return false
-        }
-    }
-
-    private var runnerStatusText: String {
-        if !remotePlaces.isEmpty {
-            return remotePlaces.map(\.name).joined(separator: ", ")
-        }
-        return isSynced ? "No computer online" : "Not synced"
-    }
-
-    private var runnerStatusColor: Color {
-        remotePlaces.isEmpty ? Color.secondary.opacity(0.6) : Theme.tint(named: "green")
-    }
-
-    private var selectedOrb: OrbSummaryView? {
-        if let selectedOrbID, let orb = customOrbs.first(where: { $0.id == selectedOrbID }) {
-            return orb
-        }
-        return customOrbs.first
+    private var pausedOrbs: [OrbSummaryView] {
+        customOrbs.filter { $0.state == "paused" || $0.state == "held" }
     }
 
     var body: some View {
         Group {
-            if isEmpty {
+            if customOrbs.isEmpty {
                 ContentUnavailableView {
                     Label {
-                        Text("Create your first Orb")
+                        Text("No Orbs")
                     } icon: {
                         Image("OrbIcon")
                             .renderingMode(.template)
@@ -82,124 +52,84 @@ struct OrbsHomeScreen: View {
                             .foregroundStyle(.secondary)
                     }
                 } description: {
-                    Text("Orbs run on a paired computer or runner.")
+                    Text("Create an Orb to run tasks on your computer.")
                 } actions: {
                     Button {
                         showingNewOrb = true
                     } label: {
-                        Label("New Orb", systemImage: "plus")
+                        Text("New Orb")
                     }
                     .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("orbs-new-button")
+                    .accessibilityIdentifier("orbs-empty-new-button")
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Theme.groupedBackground)
+                .background(Color(uiColor: .systemBackground))
             } else {
                 List {
-                    if let home {
-                        if !customOrbs.isEmpty {
-                            composerSection(home)
-                        } else {
-                            Section {
-                                HStack(spacing: 8) {
-                                    Circle()
-                                        .fill(runnerStatusColor)
-                                        .frame(width: 8, height: 8)
-                                        .accessibilityHidden(true)
-                                    Text(runnerStatusText)
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                }
-                                .accessibilityIdentifier("orb-runner-status")
-                            }
+                    ForEach(activeOrbs) { orb in
+                        Button {
+                            selectedOrb = orb
+                        } label: {
+                            OrbListRow(orb: orb, dateLabel: Self.shortDate(orb.lastActivityAt))
                         }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color(uiColor: .systemBackground))
+                        .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
+                        .listRowSeparatorTint(Color(uiColor: .separator).opacity(0.35))
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in 76 }
+                        .accessibilityIdentifier("orb-row-\(orb.id)")
+                    }
 
-                        if !app.waitingToolApprovals.isEmpty {
-                            Section("Waiting for approval") {
-                                ForEach(app.waitingToolApprovals) { approval in
-                                    OrbToolApprovalCard(approval: approval) { decision in
-                                        answerApproval(approval, decision: decision)
-                                    }
-                                }
+                    if !pausedOrbs.isEmpty {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                showingPaused.toggle()
                             }
-                        }
-
-                        if !home.running.isEmpty {
-                            Section("Running") {
-                                ForEach(home.running) { row in
-                                    Button {
-                                        selectedRunID = row.id
-                                    } label: {
-                                        OrbRunRowLabel(row: row)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text("Paused Orbs")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Image(systemName: showingPaused ? "chevron.down" : "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                                Text("\(pausedOrbs.count)")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.tertiary)
+                                Spacer()
                             }
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color(uiColor: .systemBackground))
+                        .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 20))
+                        .listRowSeparator(.hidden)
+                        .accessibilityIdentifier("orbs-paused-toggle")
 
-                        if let problem = home.suggestionProblem {
-                            Section {
-                                Text(problem)
-                                    .font(.footnote)
-                                    .foregroundStyle(Theme.tint(named: "orange"))
-                            }
-                        }
-
-                        if !home.scheduled.isEmpty {
-                            Section("Scheduled") {
-                                ForEach(home.scheduled) { row in
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        HStack {
-                                            Text(row.words)
-                                                .font(.subheadline.weight(.medium))
-                                            if row.paused {
-                                                Text("Paused")
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                        }
-                                        Text("Next \(row.nextDay) \(row.next)")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
+                        if showingPaused {
+                            ForEach(pausedOrbs) { orb in
+                                Button {
+                                    selectedOrb = orb
+                                } label: {
+                                    OrbListRow(orb: orb, dateLabel: Self.shortDate(orb.lastActivityAt))
+                                        .opacity(0.75)
                                 }
-                            }
-                        }
-
-                        if !home.suggested.isEmpty {
-                            Section("Suggested") {
-                                ForEach(home.suggested) { suggestion in
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(suggestion.title).font(.subheadline.weight(.medium))
-                                        if !suggestion.reason.isEmpty {
-                                            Text(suggestion.reason)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if !home.done.isEmpty {
-                            Section("Done") {
-                                ForEach(home.done) { row in
-                                    Button {
-                                        selectedRunID = row.id
-                                    } label: {
-                                        OrbRunRowLabel(row: row)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
+                                .buttonStyle(.plain)
+                                .listRowBackground(Color(uiColor: .systemBackground))
+                                .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
+                                .listRowSeparatorTint(Color(uiColor: .separator).opacity(0.35))
+                                .alignmentGuide(.listRowSeparatorLeading) { _ in 76 }
                             }
                         }
                     }
-
-                    orbsSection
                 }
-                .listStyle(.insetGrouped)
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .background(Color(uiColor: .systemBackground))
             }
         }
+        .background(Color(uiColor: .systemBackground))
         .navigationTitle("Orbs")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
@@ -207,10 +137,23 @@ struct OrbsHomeScreen: View {
                 ToolbarItem(placement: .topBarLeading) {
                     WorkspaceMenuButton()
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    showingNewOrb = true
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("New Orb")
+                .accessibilityIdentifier("orbs-new-button")
+
+                if showsRootChrome {
                     SearchToolbarButton()
                 }
             }
+        }
+        .navigationDestination(item: $selectedOrb) { orb in
+            OrbThreadScreen(orbID: orb.id, initialOrb: orb)
         }
         .navigationDestination(item: $selectedRunID) { runID in
             OrbRunScreen(runID: runID)
@@ -224,16 +167,6 @@ struct OrbsHomeScreen: View {
                 app.pendingRunID = nil
                 selectedRunID = pending
             }
-            if app.pendingFocusOrbComposer {
-                app.pendingFocusOrbComposer = false
-                isComposerFocused = true
-            }
-        }
-        .onChange(of: app.pendingFocusOrbComposer) { _, shouldFocus in
-            if shouldFocus {
-                app.pendingFocusOrbComposer = false
-                isComposerFocused = true
-            }
         }
         .sheet(isPresented: $showingNewOrb) {
             NameEntrySheet(
@@ -242,10 +175,293 @@ struct OrbsHomeScreen: View {
                 confirmLabel: "Create",
                 initialValue: ""
             ) { name in
-                _ = try await app.createOrb(title: name)
+                let created = try await app.createOrb(title: name)
+                selectedOrb = created
             }
         }
-        .sheet(item: $showingCapabilitiesFor) { orb in
+        .errorAlert($errorMessage)
+    }
+
+    static func parseISO(_ value: String?) -> Date? {
+        guard let value, !value.isEmpty else { return nil }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: value) { return date }
+        return ISO8601DateFormatter().date(from: value)
+    }
+
+    static func shortDate(_ value: String?) -> String {
+        guard let date = parseISO(value) else { return "" }
+        let calendar = Calendar.current
+        let now = Date()
+        let seconds = now.timeIntervalSince(date)
+        if seconds >= 0 && seconds < 60 { return "Now" }
+        if seconds >= 0 && seconds < 3600 { return "\(max(1, Int(seconds / 60)))m" }
+        if calendar.isDateInToday(date) {
+            let fmt = DateFormatter()
+            fmt.timeStyle = .short
+            fmt.dateStyle = .none
+            return fmt.string(from: date)
+        }
+        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        if seconds >= 0 && seconds < 7 * 86_400 {
+            let fmt = DateFormatter()
+            fmt.dateFormat = "EEEE"
+            return fmt.string(from: date)
+        }
+        let fmt = DateFormatter()
+        fmt.dateFormat = "MMM d"
+        return fmt.string(from: date)
+    }
+}
+
+private struct OrbListRow: View {
+    let orb: OrbSummaryView
+    let dateLabel: String
+
+    private var previewText: String {
+        if orb.hasPendingApproval { return "Waiting for approval" }
+        if orb.activeRunStatus == "queued" { return "Queued for your computer" }
+        if orb.activeRunStatus == "running" { return "Running…" }
+        if let preview = orb.lastMessagePreview, !preview.isEmpty { return preview }
+        if orb.state == "review" { return "Needs review" }
+        if orb.state == "paused" { return "Paused" }
+        if orb.state == "held" { return "Held" }
+        return "No messages yet"
+    }
+
+    private var attentionColor: Color? {
+        if orb.hasPendingApproval || orb.state == "review" {
+            return Theme.tint(named: "orange")
+        }
+        if orb.activeRunStatus == "queued" || orb.activeRunStatus == "running" {
+            return Theme.brand
+        }
+        return nil
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            OrbAvatarView(id: orb.id, color: orb.color, size: 44)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(orb.title)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    if !dateLabel.isEmpty {
+                        Text(dateLabel)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                HStack(alignment: .center, spacing: 8) {
+                    Text(previewText)
+                        .font(.system(size: 15))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if let attentionColor {
+                        Circle()
+                            .fill(attentionColor)
+                            .frame(width: 8, height: 8)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// Dedicated conversation screen pushed when tapping an Orb row.
+struct OrbThreadScreen: View {
+    @Environment(AppModel.self) private var app
+    let orbID: String
+    let initialOrb: OrbSummaryView
+
+    @State private var draft = ""
+    @State private var messages: [ChatMessage] = []
+    @State private var runs: [OrbRunSummaryView] = []
+    @State private var isSending = false
+    @State private var showingCapabilities = false
+    @State private var review: OrbReviewView?
+    @State private var showingReview = false
+    @State private var selectedRunID: String?
+    @State private var errorMessage: String?
+    @FocusState private var isComposerFocused: Bool
+
+    private var orb: OrbSummaryView {
+        app.orbs.first(where: { $0.id == orbID }) ?? initialOrb
+    }
+
+    private var remotePlaces: [OrbPlaceView] {
+        (app.orbsHome?.places ?? []).filter { $0.id != "this-device" }
+    }
+
+    private var isSynced: Bool {
+        switch app.sync.phase {
+        case .on, .paused, .unreachable:
+            return true
+        case .unavailable, .off, .notConnected, .accountLost:
+            return false
+        }
+    }
+
+    private var statusText: String {
+        if let first = remotePlaces.first {
+            return remotePlaces.count > 1 ? "\(first.name) +\(remotePlaces.count - 1)" : first.name
+        }
+        return isSynced ? "Offline" : "Not synced"
+    }
+
+    private var statusColor: Color {
+        remotePlaces.isEmpty ? Color.secondary.opacity(0.65) : Theme.tint(named: "green")
+    }
+
+    private var activeRun: OrbRunSummaryView? {
+        runs.first(where: { $0.status == "queued" || $0.status == "running" || $0.status == "waiting" })
+    }
+
+    private var pendingApprovals: [ToolApprovalView] {
+        app.waitingToolApprovals.filter { approval in
+            if let thread = orb.thread, approval.chatID == thread { return true }
+            return approval.orb == orb.title || approval.orb == orb.id
+        }
+    }
+
+    private var canSend: Bool {
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isSending && isSynced
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    if !pendingApprovals.isEmpty {
+                        ForEach(pendingApprovals) { approval in
+                            OrbToolApprovalCard(approval: approval) { decision in
+                                answerApproval(approval, decision: decision)
+                            }
+                            .padding(14)
+                            .background(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .fill(Theme.cardBackground)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .stroke(Theme.cardStroke, lineWidth: 1)
+                            )
+                        }
+                    }
+
+                    if let activeRun {
+                        activeRunStrip(activeRun)
+                    }
+
+                    if messages.isEmpty && runs.isEmpty && pendingApprovals.isEmpty {
+                        VStack(spacing: 12) {
+                            OrbAvatarView(id: orb.id, color: orb.color, size: 56)
+                            Text(orb.title)
+                                .font(.title3.weight(.semibold))
+                            if !isSynced {
+                                Text("Sign in to Sync to run this Orb on a computer.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 72)
+                    } else if !messages.isEmpty {
+                        ForEach(messages) { message in
+                            OrbConversationBubble(message: message)
+                        }
+                    } else {
+                        ForEach(runs) { run in
+                            Button {
+                                selectedRunID = run.id
+                            } label: {
+                                OrbThreadRunCard(run: run)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    Color.clear
+                        .frame(height: 1)
+                        .id("bottom")
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: messages.count) { _, _ in
+                withAnimation(.easeOut(duration: 0.2)) {
+                    proxy.scrollTo("bottom", anchor: .bottom)
+                }
+            }
+        }
+        .background(Color(uiColor: .systemBackground))
+        .navigationTitle(orb.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 1) {
+                    Text(orb.title)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(statusColor)
+                            .frame(width: 6, height: 6)
+                            .accessibilityHidden(true)
+                        Text(statusText)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .accessibilityIdentifier("orb-thread-status")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if orb.state == "review" {
+                        Button {
+                            openReview()
+                        } label: {
+                            Label("Review changes", systemImage: "checkmark.shield")
+                        }
+                    }
+                    Button {
+                        showingCapabilities = true
+                    } label: {
+                        Label("Orb details", systemImage: "slider.horizontal.3")
+                    }
+                    if let latest = runs.first {
+                        Button {
+                            selectedRunID = latest.id
+                        } label: {
+                            Label("Latest run", systemImage: "clock.arrow.circlepath")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .accessibilityLabel("Orb menu")
+                .accessibilityIdentifier("orb-thread-menu")
+            }
+        }
+        .toolbar(.hidden, for: .tabBar)
+        .hidesUniversalNewButton()
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            composerBar
+        }
+        .navigationDestination(item: $selectedRunID) { runID in
+            OrbRunScreen(runID: runID)
+        }
+        .sheet(isPresented: $showingCapabilities) {
             OrbCapabilitiesSheet(orb: orb)
         }
         .sheet(isPresented: $showingReview) {
@@ -253,154 +469,123 @@ struct OrbsHomeScreen: View {
                 OrbReviewSheet(review: review)
             }
         }
-        .sheet(isPresented: $showingProviders) {
-            AiProviderSheet()
+        .task(id: orbID) {
+            while !Task.isCancelled {
+                await reload()
+                try? await Task.sleep(nanoseconds: activeRun != nil ? 900_000_000 : 2_000_000_000)
+            }
         }
         .errorAlert($errorMessage)
     }
 
-    private func composerSection(_ home: OrbsHomeView) -> some View {
-        let canSend = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isSending && isSynced
-        return Section {
-            if customOrbs.count > 1 {
-                Picker(
-                    "Orb",
-                    selection: Binding(
-                        get: { selectedOrb?.id ?? customOrbs.first?.id ?? "" },
-                        set: { selectedOrbID = $0 }
-                    )
-                ) {
-                    ForEach(customOrbs) { orb in
-                        Text(orb.title).tag(orb.id)
-                    }
+    private func activeRunStrip(_ run: OrbRunSummaryView) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: orbRunSymbol(run.status))
+                .foregroundStyle(orbRunTint(run.status))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(run.statusLabel.isEmpty ? run.status.capitalized : run.statusLabel)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                if let place = run.place {
+                    Text(place.name)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .pickerStyle(.menu)
             }
-            TextField("Ask an Orb", text: $draft, axis: .vertical)
-                .lineLimit(2...5)
-                .focused($isComposerFocused)
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(runnerStatusColor)
-                    .frame(width: 8, height: 8)
-                    .accessibilityHidden(true)
-                Text(runnerStatusText)
-                    .font(.caption)
+            Spacer()
+            Button("Stop", role: .destructive) {
+                stopRun(run.id)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .accessibilityIdentifier("orb-thread-stop")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Theme.cardBackground)
+        )
+    }
+
+    private var composerBar: some View {
+        VStack(spacing: 4) {
+            if !isSynced {
+                Text("Sign in to Sync to send messages.")
+                    .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .accessibilityIdentifier("orb-runner-status")
-                Spacer()
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField("Message \(orb.title)", text: $draft, axis: .vertical)
+                    .lineLimit(1...5)
+                    .focused($isComposerFocused)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .fill(Color(uiColor: .secondarySystemBackground))
+                    )
+                    .accessibilityIdentifier("orb-thread-composer")
+
                 Button {
-                    send(home)
+                    send()
                 } label: {
                     if isSending {
-                        ProgressView().controlSize(.small)
+                        ProgressView()
+                            .frame(width: 34, height: 34)
                     } else {
                         Image(systemName: "arrow.up.circle.fill")
-                            .font(.system(size: 28, weight: .regular))
-                            .foregroundStyle(canSend ? Theme.brand : Color.secondary.opacity(0.4))
+                            .font(.system(size: 34, weight: .regular))
+                            .foregroundStyle(canSend ? Theme.brand : Color.secondary.opacity(0.35))
                     }
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Send")
                 .disabled(!canSend)
-                .accessibilityIdentifier("orb-composer-send")
+                .accessibilityIdentifier("orb-thread-send")
             }
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+            .padding(.bottom, 8)
+        }
+        .background(Color(uiColor: .systemBackground).opacity(0.96))
+        .overlay(alignment: .top) {
+            Divider().opacity(0.5)
         }
     }
 
-    private var orbsSection: some View {
-        Section {
-            ForEach(customOrbs) { orb in
-                Button {
-                    if orb.state == "review" {
-                        openReview(orb)
-                    } else {
-                        showingCapabilitiesFor = orb
-                    }
-                } label: {
-                    HStack(spacing: 10) {
-                        OrbAvatarView(text: orb.avatar ?? orb.title, color: orb.color)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(orb.title)
-                                .font(.body)
-                                .foregroundStyle(.primary)
-                            Text(orbSubtitle(orb))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 8)
-                        if orb.state == "review" {
-                            Text("Review")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(Theme.brand)
-                        } else {
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-        } header: {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Your Orbs")
-                Spacer()
-                Button {
-                    showingNewOrb = true
-                } label: {
-                    Label("New Orb", systemImage: "plus")
-                        .font(.subheadline.weight(.medium))
-                }
-                .textCase(nil)
-                .accessibilityIdentifier("orbs-new-button")
-            }
-        } footer: {
-            Text("Orbs run on a paired computer or runner.")
+    private func reload() async {
+        await app.refreshOrbs()
+        runs = await app.orbRuns(orbID: orbID, limit: 20)
+        if let threadID = orb.thread {
+            messages = await app.store.messages(threadID: threadID)
+        } else {
+            messages = []
         }
     }
 
-    private func orbSubtitle(_ orb: OrbSummaryView) -> String {
-        if let problem = orb.problem { return problem }
-        switch orb.state {
-        case "working": return "Working"
-        case "paused": return "Paused"
-        case "held": return "Held until you return"
-        case "problem": return "Needs attention"
-        case "review": return "Waits for your review"
-        default:
-            if let model = orb.model, !model.isEmpty { return model }
-            return "Ready"
-        }
-    }
-
-    private func send(_ home: OrbsHomeView) {
+    private func send() {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let orb = selectedOrb ?? customOrbs.first else { return }
+        guard !trimmed.isEmpty, isSynced else { return }
+        draft = ""
         isSending = true
         Task { @MainActor in
             do {
-                try await app.sendOrbMessage(orbID: orb.id, message: trimmed)
-                draft = ""
-                if let next = app.orbsHome?.running.first(where: { $0.orb == orb.id }) ?? app.orbsHome?.running.first {
-                    selectedRunID = next.id
-                }
+                try await app.sendOrbMessage(orbID: orbID, message: trimmed)
+                await reload()
             } catch {
+                draft = trimmed
                 errorMessage = error.localizedDescription
             }
             isSending = false
         }
     }
 
-    private func openReview(_ orb: OrbSummaryView) {
+    private func stopRun(_ runID: String) {
         Task { @MainActor in
             do {
-                try await app.reviewOrb(orbID: orb.id)
-                if let sheet = await app.orbReview() {
-                    review = sheet
-                    showingReview = true
-                }
+                try await app.stopRun(runID: runID)
+                await reload()
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -415,10 +600,79 @@ struct OrbsHomeScreen: View {
                     callID: approval.callID,
                     decision: decision
                 )
+                await reload()
             } catch {
                 errorMessage = error.localizedDescription
             }
         }
+    }
+
+    private func openReview() {
+        Task { @MainActor in
+            do {
+                try await app.reviewOrb(orbID: orbID)
+                if let sheet = await app.orbReview() {
+                    review = sheet
+                    showingReview = true
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct OrbConversationBubble: View {
+    let message: ChatMessage
+
+    private var isUser: Bool { message.role == .user }
+
+    var body: some View {
+        HStack {
+            if isUser { Spacer(minLength: 48) }
+            Text(message.text)
+                .font(.body)
+                .foregroundStyle(isUser ? Color.white : Color.primary)
+                .textSelection(.enabled)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(isUser ? Theme.brand : Color(uiColor: .secondarySystemBackground))
+                )
+            if !isUser { Spacer(minLength: 48) }
+        }
+    }
+}
+
+private struct OrbThreadRunCard: View {
+    let run: OrbRunSummaryView
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: orbRunSymbol(run.status))
+                .foregroundStyle(orbRunTint(run.status))
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(run.title ?? "Run")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                Text(run.statusLabel.isEmpty ? run.status.capitalized : run.statusLabel)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color(uiColor: .secondarySystemBackground))
+        )
     }
 }
 
@@ -520,28 +774,62 @@ private struct OrbRunRowLabel: View {
     }
 }
 
+/// Deterministic soft-shaded Orb emblem inspired by Noura's Orb mark.
 private struct OrbAvatarView: View {
-    let text: String?
+    let id: String
     let color: String?
+    var size: CGFloat = 44
+
+    private static let palette: [Color] = [
+        Color(red: 0.42, green: 0.41, blue: 0.86),
+        Color(red: 0.23, green: 0.62, blue: 0.56),
+        Color(red: 0.86, green: 0.37, blue: 0.39),
+        Color(red: 0.85, green: 0.56, blue: 0.24),
+        Color(red: 0.36, green: 0.54, blue: 0.84),
+        Color(red: 0.62, green: 0.44, blue: 0.78),
+        Color(red: 0.46, green: 0.52, blue: 0.58)
+    ]
+
+    private var baseTint: Color {
+        if let color, !color.isEmpty {
+            return Theme.tint(named: color)
+        }
+        let hash = id.unicodeScalars.reduce(0) { ($0 &* 31) &+ Int($1.value) }
+        return Self.palette[abs(hash) % Self.palette.count]
+    }
 
     var body: some View {
-        let tint = color.map { Theme.tint(named: $0) } ?? Theme.brand
         ZStack {
-            Circle().fill(tint.opacity(0.18))
-            if let text, let first = text.first {
-                Text(String(first).uppercased())
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(tint)
-            } else {
-                Image("OrbIcon")
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 17, height: 17)
-                    .foregroundStyle(tint)
-            }
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [
+                            baseTint.opacity(0.68),
+                            baseTint
+                        ],
+                        center: .topLeading,
+                        startRadius: size * 0.08,
+                        endRadius: size * 0.9
+                    )
+                )
+            Circle()
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(0.38),
+                            Color.white.opacity(0.0)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .center
+                    )
+                )
+                .padding(size * 0.06)
         }
-        .frame(width: 32, height: 32)
+        .frame(width: size, height: size)
+        .overlay(
+            Circle()
+                .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
+        )
         .accessibilityHidden(true)
     }
 }
@@ -857,7 +1145,7 @@ private struct OrbCapabilitiesSheet: View {
             List {
                 Section {
                     HStack(spacing: 10) {
-                        OrbAvatarView(text: orb.avatar ?? orb.title, color: orb.color)
+                        OrbAvatarView(id: orb.id, color: orb.color, size: 36)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(orb.title).font(.headline)
                             if let model = orb.model, !model.isEmpty {
