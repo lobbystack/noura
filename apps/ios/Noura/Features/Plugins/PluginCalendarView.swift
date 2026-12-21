@@ -208,7 +208,7 @@ enum CalendarMonthHelper {
 
     static func dayBannerText(for date: Date, calendar: Calendar = .current) -> String {
         let formatter = DateFormatter()
-        formatter.locale = .current
+        formatter.locale = L10n.locale
         formatter.dateFormat = "EEEE · MMM d, yyyy"
         return formatter.string(from: date)
     }
@@ -216,7 +216,7 @@ enum CalendarMonthHelper {
     static func monthTitle(for monthStart: Date, referenceDate: Date = Date(), calendar: Calendar = .current) -> String {
         let sameYear = calendar.component(.year, from: monthStart) == calendar.component(.year, from: referenceDate)
         let formatter = DateFormatter()
-        formatter.locale = .current
+        formatter.locale = L10n.locale
         formatter.dateFormat = sameYear ? "MMMM" : "MMMM yyyy"
         return formatter.string(from: monthStart)
     }
@@ -365,7 +365,7 @@ struct CalendarPluginView: View {
         case "day":
             let sameYear = calendar.component(.year, from: focusDate) == calendar.component(.year, from: Date())
             let formatter = DateFormatter()
-            formatter.locale = .current
+            formatter.locale = L10n.locale
             formatter.dateFormat = sameYear ? "MMMM d" : "MMM d, yyyy"
             return formatter.string(from: focusDate)
         case "week":
@@ -508,7 +508,7 @@ struct CalendarPluginView: View {
                 }
             } else if case .failed(let message) = pageState {
                 ContentUnavailableView(
-                    "Can't show Calendar",
+                    L10n.tr("Can't show Calendar"),
                     systemImage: "calendar",
                     description: Text(message)
                 )
@@ -670,14 +670,14 @@ struct CalendarPluginView: View {
             todayButtonSurface
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Today")
+        .accessibilityLabel(L10n.tr("Today"))
         .accessibilityIdentifier("calendar-today-button")
     }
 
     @ViewBuilder
     private var todayButtonSurface: some View {
         if #available(iOS 26.0, *) {
-            Text("Today")
+            Text(L10n.tr("Today"))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 18)
@@ -685,7 +685,7 @@ struct CalendarPluginView: View {
                 .contentShape(Capsule())
                 .glassEffect(.regular.interactive(), in: .capsule)
         } else {
-            Text("Today")
+            Text(L10n.tr("Today"))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 18)
@@ -699,7 +699,7 @@ struct CalendarPluginView: View {
     private var viewAndFiltersMenu: some View {
         Menu {
             if let mode = modeChoiceNode {
-                Section("View") {
+                Section(L10n.tr("View")) {
                     ForEach(mode.options) { option in
                         Button {
                             switchMode(option.id, nodeID: mode.id)
@@ -715,7 +715,7 @@ struct CalendarPluginView: View {
             }
 
             if !calendarFilters.isEmpty {
-                Section("Calendars") {
+                Section(L10n.tr("Calendars")) {
                     ForEach(calendarFilters) { filter in
                         Button {
                             sendSidebarEvent(.checked(
@@ -736,7 +736,7 @@ struct CalendarPluginView: View {
         } label: {
             Image(systemName: "rectangle.grid.1x2")
         }
-        .accessibilityLabel("View and filters")
+        .accessibilityLabel(L10n.tr("View and filters"))
         .accessibilityIdentifier("calendar-view-menu")
     }
 
@@ -1333,7 +1333,7 @@ private struct CalendarDayInWeekScreen: View {
                 .buttonStyle(.plain)
                 .padding(.leading, 20)
                 .padding(.bottom, todayButtonBottomPadding)
-                .accessibilityLabel("Today")
+                .accessibilityLabel(L10n.tr("Today"))
                 .accessibilityIdentifier("calendar-today-button")
                 .transition(.scale(scale: 0.88).combined(with: .opacity))
             }
@@ -1371,7 +1371,7 @@ private struct CalendarDayInWeekScreen: View {
     @ViewBuilder
     private var todayPillSurface: some View {
         if #available(iOS 26.0, *) {
-            Text("Today")
+            Text(L10n.tr("Today"))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 18)
@@ -1379,7 +1379,7 @@ private struct CalendarDayInWeekScreen: View {
                 .contentShape(Capsule())
                 .glassEffect(.regular.interactive(), in: .capsule)
         } else {
-            Text("Today")
+            Text(L10n.tr("Today"))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 18)
@@ -1783,7 +1783,7 @@ private struct DayInWeekTimelineView: View {
 
     private var allDaySection: some View {
         HStack(alignment: .top, spacing: 10) {
-            Text("All day")
+            Text(L10n.tr("All day"))
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
                 .frame(width: 52, alignment: .trailing)

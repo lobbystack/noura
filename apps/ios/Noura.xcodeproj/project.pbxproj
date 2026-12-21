@@ -44,7 +44,10 @@
 		84D8B4EEBA18CF756A33DAD0 /* TasksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6014E4F0D7A440FFAC366A79 /* TasksView.swift */; };
 		859C87C305A06995756226AB /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5163B9CC8438E8A7BE6D16D1 /* AppModel.swift */; };
 		8606B5057B2527B18C3044C3 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6766BD4E0E18E184BC8E1F0E /* RootView.swift */; };
+		862F9FA3B4A5F317747A4CB1 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3666B73199EDFF1AE1A71B08 /* L10n.swift */; };
+		8739919958C6AFE37AA05C3D /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3666B73199EDFF1AE1A71B08 /* L10n.swift */; };
 		900C10BE298C3D06699A9569 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E547C36A8360206C79F75B9 /* WidgetSnapshot.swift */; };
+		90E6C309D9F42FC8EE224A9A /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D2814D7F237A345E20A48655 /* Localizable.xcstrings */; };
 		920AC9E5A26D6A6CEE92E6B6 /* ProjectsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28657F92A5B43C745196C370 /* ProjectsView.swift */; };
 		98D8E77C434DBC8D5D574348 /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F134F59B543A888401A87B6 /* CalendarView.swift */; };
 		A13EB90403E1BB552A4C8EEA /* NouraWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 39FA396186E64D12F02E1D93 /* NouraWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -55,8 +58,11 @@
 		BAF5CE0C99A2E484A8D704BB /* PluginViewHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7F962FC7EC5B132FC3897C2 /* PluginViewHost.swift */; };
 		BEA3E67AC179B9A1F775B1E2 /* MarkdownEditorController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55B10F60E32C730A482F7818 /* MarkdownEditorController.swift */; };
 		C4D16385BA799A85B604D39E /* MarkdownTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EFE7C563C9ACBE57BC75ACD /* MarkdownTextView.swift */; };
+		C6CF76F36DB567309DEE1825 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D2814D7F237A345E20A48655 /* Localizable.xcstrings */; };
 		C7319D674D40321C47E9283D /* DemoNouraStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7359C0A95F26267A1C7694EF /* DemoNouraStore.swift */; };
+		C80E9B519FFE44A0BD6F8FE9 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3666B73199EDFF1AE1A71B08 /* L10n.swift */; };
 		CA723E333B0C04679F2C5C1B /* FilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33EE244AC63D947A294246E2 /* FilesView.swift */; };
+		CCFC4AA31E5E78D35A70689D /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D2814D7F237A345E20A48655 /* Localizable.xcstrings */; };
 		CEF6709D5898D17258657241 /* RootChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 405697B9C865B8FB8BF86CD0 /* RootChrome.swift */; };
 		CF5FB3695B9211CBBE5A8687 /* NouraApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F558290D41E15C46715E3254 /* NouraApp.swift */; };
 		D0518CD638ABD5BB27FE47EE /* MobileFFI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E4BB1FDBFE32769EA38CB71 /* MobileFFI.swift */; };
@@ -127,6 +133,7 @@
 		317C6F7DDEB431282040D34F /* PluginsHubView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginsHubView.swift; sourceTree = "<group>"; };
 		33EE244AC63D947A294246E2 /* FilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilesView.swift; sourceTree = "<group>"; };
 		35D3687FA2BA3417BB501795 /* NouraWidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NouraWidgetsBundle.swift; sourceTree = "<group>"; };
+		3666B73199EDFF1AE1A71B08 /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = L10n.swift; sourceTree = "<group>"; };
 		39FA396186E64D12F02E1D93 /* NouraWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = NouraWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		3D4B5A278F0D896338ED9D83 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		3EFE7C563C9ACBE57BC75ACD /* MarkdownTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownTextView.swift; sourceTree = "<group>"; };
@@ -166,6 +173,7 @@
 		CE5BCD92E5ADA0F119ABF7D9 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		CF023908497BA850DF0DFC85 /* KernelFlowUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KernelFlowUITests.swift; sourceTree = "<group>"; };
 		D147E8918A8E9306B0AF980D /* WorkspaceFilePresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceFilePresenter.swift; sourceTree = "<group>"; };
+		D2814D7F237A345E20A48655 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		D2B024B117E6BF3BE8FD3930 /* NouraTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = NouraTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D4E687D908551DFBB5FF414B /* MetalEditorHostTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalEditorHostTests.swift; sourceTree = "<group>"; };
 		D93DC3F781E12BEF1C404FC4 /* DemoSeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoSeed.swift; sourceTree = "<group>"; };
@@ -410,6 +418,8 @@
 			isa = PBXGroup;
 			children = (
 				7BBA5DAADE200DF933B44F5B /* AppGroup.swift */,
+				3666B73199EDFF1AE1A71B08 /* L10n.swift */,
+				D2814D7F237A345E20A48655 /* Localizable.xcstrings */,
 				5F888C3A7AF9F04BF30DD841 /* QuickCaptureWriter.swift */,
 				4E547C36A8360206C79F75B9 /* WidgetSnapshot.swift */,
 			);
@@ -564,6 +574,8 @@
 			knownRegions = (
 				Base,
 				en,
+				es,
+				fr,
 			);
 			mainGroup = D32D0737E47FAC3A4EE3C41D;
 			minimizedProjectReferenceProxies = 1;
@@ -588,6 +600,7 @@
 			files = (
 				A51D253A7C47E21C82226BBD /* Assets.xcassets in Resources */,
 				2856E41427FE0569171CA9DD /* KernelPlugins in Resources */,
+				C6CF76F36DB567309DEE1825 /* Localizable.xcstrings in Resources */,
 				231BFD8275500A897896DC62 /* PrivacyInfo.xcprivacy in Resources */,
 				1D4C3F658F64D4F1CFC35F5E /* THIRD_PARTY_NOTICES.md in Resources */,
 			);
@@ -597,6 +610,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				CCFC4AA31E5E78D35A70689D /* Localizable.xcstrings in Resources */,
 				71C43417D2B7A8E6B82D6BEE /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -605,6 +619,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				90E6C309D9F42FC8EE224A9A /* Localizable.xcstrings in Resources */,
 				825C4B55845BA8718C6E3D6C /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -639,6 +654,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AB76FBE8A108AB4A9033E865 /* AppGroup.swift in Sources */,
+				8739919958C6AFE37AA05C3D /* L10n.swift in Sources */,
 				297EEF608F51C6EB3CD9017A /* NouraWidgetsBundle.swift in Sources */,
 				F8AF01D1845BB6C5EBCC6963 /* QuickCaptureWidget.swift in Sources */,
 				5CC175298EFD775D6AF53880 /* WidgetSnapshot.swift in Sources */,
@@ -650,6 +666,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				011EDBD05387BF3BA0B73BA3 /* AppGroup.swift in Sources */,
+				862F9FA3B4A5F317747A4CB1 /* L10n.swift in Sources */,
 				389C3E0EE9F783B732F6413F /* QuickCaptureWriter.swift in Sources */,
 				F5DC0360562F24AE24DE5613 /* ShareViewController.swift in Sources */,
 			);
@@ -672,6 +689,7 @@
 				345C902BA0DD9411907D91C7 /* EditorHostView.swift in Sources */,
 				29D9865B0726F454505CB00D /* FFINouraStore.swift in Sources */,
 				CA723E333B0C04679F2C5C1B /* FilesView.swift in Sources */,
+				C80E9B519FFE44A0BD6F8FE9 /* L10n.swift in Sources */,
 				BEA3E67AC179B9A1F775B1E2 /* MarkdownEditorController.swift in Sources */,
 				C4D16385BA799A85B604D39E /* MarkdownTextView.swift in Sources */,
 				5B4871466A60BDB2715D5A95 /* MembersView.swift in Sources */,

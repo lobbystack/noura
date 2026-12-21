@@ -6,6 +6,10 @@ options:
   createIntermediateGroups: true
   groupSortPosition: top
   developmentLanguage: en
+  knownRegions:
+    - en
+    - fr
+    - es
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -117,6 +121,9 @@ targets:
           - "Info.plist"
       - path: Shared/AppGroup.swift
       - path: Shared/QuickCaptureWriter.swift
+      - path: Shared/L10n.swift
+      - path: Shared/Localizable.xcstrings
+        buildPhase: resources
       - path: Config/PrivacyInfo.xcprivacy
         buildPhase: resources
     entitlements:
@@ -156,6 +163,9 @@ targets:
           - "Info.plist"
       - path: Shared/AppGroup.swift
       - path: Shared/WidgetSnapshot.swift
+      - path: Shared/L10n.swift
+      - path: Shared/Localizable.xcstrings
+        buildPhase: resources
       - path: Config/PrivacyInfo.xcprivacy
         buildPhase: resources
     entitlements:

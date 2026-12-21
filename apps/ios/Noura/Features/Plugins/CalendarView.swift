@@ -21,7 +21,7 @@ struct CalendarScreen: View {
             agenda
         }
         .background(Theme.groupedBackground)
-        .navigationTitle("Calendar")
+        .navigationTitle(L10n.tr("Calendar"))
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if showsRootChrome {
@@ -35,7 +35,7 @@ struct CalendarScreen: View {
                 } label: {
                     Image(systemName: "plus")
                 }
-                .accessibilityLabel("New event")
+                .accessibilityLabel(L10n.tr("New event"))
 
                 if showsRootChrome {
                     SearchToolbarButton()
@@ -56,10 +56,10 @@ struct CalendarScreen: View {
             titleVisibility: .visible,
             presenting: deleteTarget
         ) { event in
-            Button("Delete", role: .destructive) { delete(event) }
-            Button("Cancel", role: .cancel) {}
+            Button(L10n.tr("Delete"), role: .destructive) { delete(event) }
+            Button(L10n.tr("Cancel"), role: .cancel) {}
         } message: { _ in
-            Text("It will be removed from this calendar.")
+            Text(L10n.tr("It will be removed from this calendar."))
         }
         .errorAlert($errorMessage)
     }
@@ -70,7 +70,7 @@ struct CalendarScreen: View {
                 .font(.title3.bold())
             Spacer()
             if !calendar.isDateInToday(selectedDay) {
-                Button("Today") {
+                Button(L10n.tr("Today")) {
                     selectedDay = calendar.startOfDay(for: Date())
                 }
                 .font(.subheadline.weight(.medium))
@@ -84,14 +84,14 @@ struct CalendarScreen: View {
                     Image(systemName: "chevron.left")
                         .frame(width: 32, height: 32)
                 }
-                .accessibilityLabel("Previous week")
+                .accessibilityLabel(L10n.tr("Previous week"))
                 Button {
                     shiftWeek(by: 1)
                 } label: {
                     Image(systemName: "chevron.right")
                         .frame(width: 32, height: 32)
                 }
-                .accessibilityLabel("Next week")
+                .accessibilityLabel(L10n.tr("Next week"))
             }
             .font(.footnote.weight(.semibold))
             .foregroundStyle(.secondary)
@@ -159,11 +159,11 @@ struct CalendarScreen: View {
         let events = dayEvents
         if events.isEmpty {
             ContentUnavailableView {
-                Label("No events", systemImage: "calendar")
+                Label(L10n.tr("No events"), systemImage: "calendar")
             } description: {
-                Text("Add an event for this day.")
+                Text(L10n.tr("Add an event for this day."))
             } actions: {
-                Button("New event") { showingNewEvent = true }
+                Button(L10n.tr("New event")) { showingNewEvent = true }
                     .buttonStyle(.borderedProminent)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -198,14 +198,14 @@ struct CalendarScreen: View {
             Button(role: .destructive) {
                 deleteTarget = event
             } label: {
-                Label("Delete", systemImage: "trash")
+                Label(L10n.tr("Delete"), systemImage: "trash")
             }
         }
         .contextMenu {
             Button(role: .destructive) {
                 deleteTarget = event
             } label: {
-                Label("Delete", systemImage: "trash")
+                Label(L10n.tr("Delete"), systemImage: "trash")
             }
         }
     }
@@ -310,7 +310,7 @@ struct NewEventSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Event", text: $title)
+                    TextField(L10n.tr("Event"), text: $title)
                         .focused($isFocused)
                         .submitLabel(.done)
                         .onSubmit(save)
@@ -324,14 +324,14 @@ struct NewEventSheet: View {
                     }
                 }
             }
-            .navigationTitle("New Event")
+            .navigationTitle(L10n.tr("New Event"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button(L10n.tr("Cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") { save() }
+                    Button(L10n.tr("Add")) { save() }
                         .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSaving)
                 }
             }

@@ -57,7 +57,7 @@ struct WorkspaceMenuButton: View {
             Button {
                 app.showingWorkspaceSwitcher = true
             } label: {
-                Label("Switch workspace", systemImage: "arrow.left.arrow.right")
+                Label(L10n.tr("Switch workspace"), systemImage: "arrow.left.arrow.right")
             }
 
             Divider()
@@ -65,12 +65,12 @@ struct WorkspaceMenuButton: View {
             Button {
                 app.showingSettings = true
             } label: {
-                Label("Settings", systemImage: "gearshape")
+                Label(L10n.tr("Settings"), systemImage: "gearshape")
             }
         } label: {
             if #available(iOS 26.0, *) {
                 Image(uiImage: badgeImage)
-                    .accessibilityLabel("\(workspaceName), workspace menu")
+                    .accessibilityLabel(L10n.format("%@, workspace menu", workspaceName))
             } else {
                 Text(initial)
                     .font(.system(size: 15, weight: .semibold, design: .rounded))
@@ -81,11 +81,11 @@ struct WorkspaceMenuButton: View {
                             .fill(Color(uiColor: .secondarySystemFill))
                             .overlay(Circle().stroke(Theme.cardStroke, lineWidth: 1))
                     )
-                    .accessibilityLabel("\(workspaceName), workspace menu")
+                    .accessibilityLabel(L10n.format("%@, workspace menu", workspaceName))
             }
         }
         .tint(.primary)
-        .accessibilityLabel("\(workspaceName), workspace menu")
+        .accessibilityLabel(L10n.format("%@, workspace menu", workspaceName))
         .accessibilityIdentifier("workspace-menu-button")
     }
 }
@@ -100,7 +100,7 @@ struct SearchToolbarButton: View {
         } label: {
             Image(systemName: "magnifyingglass")
         }
-        .accessibilityLabel("Search")
+        .accessibilityLabel(L10n.tr("Search"))
         .accessibilityIdentifier("search-button")
     }
 }
@@ -114,14 +114,14 @@ struct NewMenuContent: View {
         Button {
             app.createNoteFromNewMenu()
         } label: {
-            Label("Note", systemImage: "doc.text")
+            Label(L10n.tr("Note"), systemImage: "doc.text")
         }
 
         if app.isPluginEnabled("tasks") {
             Button {
                 app.showingQuickNewTask = true
             } label: {
-                Label("Task", systemImage: "checklist")
+                Label(L10n.tr("Task"), systemImage: "checklist")
             }
         }
 
@@ -129,7 +129,7 @@ struct NewMenuContent: View {
             Button {
                 app.createEventFromNewMenu()
             } label: {
-                Label("Event", systemImage: "calendar")
+                Label(L10n.tr("Event"), systemImage: "calendar")
             }
         }
 
@@ -137,7 +137,7 @@ struct NewMenuContent: View {
             Button {
                 app.openNewChatFromNewMenu()
             } label: {
-                Label("Chat", systemImage: "bubble.left")
+                Label(L10n.tr("Chat"), systemImage: "bubble.left")
             }
         }
 
@@ -146,7 +146,7 @@ struct NewMenuContent: View {
             Button {
                 app.showingQuickNewFolder = true
             } label: {
-                Label("Folder", systemImage: "folder.badge.plus")
+                Label(L10n.tr("Folder"), systemImage: "folder.badge.plus")
             }
         }
     }
@@ -163,7 +163,7 @@ struct NewToolbarMenuButton: View {
             Image(systemName: "square.and.pencil")
         }
         .menuOrder(.fixed)
-        .accessibilityLabel("New")
+        .accessibilityLabel(L10n.tr("New"))
         .accessibilityIdentifier("toolbar-new-button")
     }
 }
@@ -180,7 +180,7 @@ struct UniversalNewButton: View {
         }
         .menuOrder(.fixed)
         .tint(.primary)
-        .accessibilityLabel("New")
+        .accessibilityLabel(L10n.tr("New"))
         .accessibilityIdentifier("universal-new-button")
     }
 
@@ -246,7 +246,7 @@ struct PluginTabRootView: View {
             ContentUnavailableView(
                 "\(plugin.name) isn't running",
                 systemImage: plugin.symbol,
-                description: Text("Turn it on in Settings > Plugins.")
+                description: Text(L10n.tr("Turn it on in Settings > Plugins."))
             )
             .navigationTitle(plugin.name)
             .navigationBarTitleDisplayMode(.inline)
@@ -287,7 +287,7 @@ struct PluginModalView: View {
                 .appDestinations()
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") { dismiss() }
+                        Button(L10n.tr("Done")) { dismiss() }
                     }
                 }
         }
@@ -319,7 +319,7 @@ struct WorkspaceSwitcherSheet: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(workspace.name)
                                         .foregroundStyle(.primary)
-                                    Text(workspace.detail)
+                                    Text(L10n.tr(workspace.detail))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -342,16 +342,16 @@ struct WorkspaceSwitcherSheet: View {
                     Button {
                         showingNewWorkspace = true
                     } label: {
-                        Label("New workspace", systemImage: "plus")
+                        Label(L10n.tr("New workspace"), systemImage: "plus")
                     }
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("Workspaces")
+            .navigationTitle(L10n.tr("Workspaces"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button(L10n.tr("Done")) { dismiss() }
                 }
             }
             .sheet(isPresented: $showingNewWorkspace) {

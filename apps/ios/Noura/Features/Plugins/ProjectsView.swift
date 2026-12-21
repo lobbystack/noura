@@ -13,11 +13,11 @@ struct ProjectsScreen: View {
         Group {
             if app.projects.isEmpty {
                 ContentUnavailableView {
-                    Label("No projects yet", systemImage: "square.stack.3d.up")
+                    Label(L10n.tr("No projects yet"), systemImage: "square.stack.3d.up")
                 } description: {
-                    Text("Create a project to group tasks and notes.")
+                    Text(L10n.tr("Create a project to group tasks and notes."))
                 } actions: {
-                    Button("New project") { showingNewProject = true }
+                    Button(L10n.tr("New project")) { showingNewProject = true }
                         .buttonStyle(.borderedProminent)
                 }
             } else {
@@ -31,14 +31,14 @@ struct ProjectsScreen: View {
                                 Button(role: .destructive) {
                                     deleteTarget = project
                                 } label: {
-                                    Label("Delete", systemImage: "trash")
+                                    Label(L10n.tr("Delete"), systemImage: "trash")
                                 }
                             }
                             .contextMenu {
                                 Button(role: .destructive) {
                                     deleteTarget = project
                                 } label: {
-                                    Label("Delete", systemImage: "trash")
+                                    Label(L10n.tr("Delete"), systemImage: "trash")
                                 }
                             }
                         }
@@ -49,7 +49,7 @@ struct ProjectsScreen: View {
             }
         }
         .background(Theme.groupedBackground)
-        .navigationTitle("Projects")
+        .navigationTitle(L10n.tr("Projects"))
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if showsRootChrome {
@@ -63,7 +63,7 @@ struct ProjectsScreen: View {
                 } label: {
                     Image(systemName: "plus")
                 }
-                .accessibilityLabel("New project")
+                .accessibilityLabel(L10n.tr("New project"))
 
                 if showsRootChrome {
                     SearchToolbarButton()
@@ -87,10 +87,10 @@ struct ProjectsScreen: View {
             titleVisibility: .visible,
             presenting: deleteTarget
         ) { project in
-            Button("Delete", role: .destructive) { delete(project) }
-            Button("Cancel", role: .cancel) {}
+            Button(L10n.tr("Delete"), role: .destructive) { delete(project) }
+            Button(L10n.tr("Cancel"), role: .cancel) {}
         } message: { _ in
-            Text("Its tasks stay in the workspace without a project.")
+            Text(L10n.tr("Its tasks stay in the workspace without a project."))
         }
         .errorAlert($errorMessage)
     }
@@ -199,9 +199,9 @@ struct ProjectDetailView: View {
                 content(project)
             } else {
                 ContentUnavailableView(
-                    "Project not found",
+                    L10n.tr("Project not found"),
                     systemImage: "square.stack.3d.up",
-                    description: Text("It may have been deleted.")
+                    description: Text(L10n.tr("It may have been deleted."))
                 )
             }
         }
@@ -217,7 +217,7 @@ struct ProjectDetailView: View {
                     } label: {
                         Image(systemName: "plus")
                     }
-                    .accessibilityLabel("New task")
+                    .accessibilityLabel(L10n.tr("New task"))
                 }
             }
         }
@@ -229,10 +229,10 @@ struct ProjectDetailView: View {
             isPresented: $showingDelete,
             titleVisibility: .visible
         ) {
-            Button("Delete", role: .destructive) { deleteProject() }
-            Button("Cancel", role: .cancel) {}
+            Button(L10n.tr("Delete"), role: .destructive) { deleteProject() }
+            Button(L10n.tr("Cancel"), role: .cancel) {}
         } message: {
-            Text("Its tasks stay in the workspace without a project.")
+            Text(L10n.tr("Its tasks stay in the workspace without a project."))
         }
         .errorAlert($errorMessage)
     }
@@ -272,7 +272,7 @@ struct ProjectDetailView: View {
                 .padding(.vertical, 4)
             }
 
-            Section("Tasks") {
+            Section(L10n.tr("Tasks")) {
                 if linkedTasks.isEmpty {
                     QuietEmptyRow(text: "No tasks in this project yet.")
                         .listRowBackground(Color.clear)
@@ -311,7 +311,7 @@ struct ProjectDetailView: View {
                 }
             }
 
-            Section("Notes") {
+            Section(L10n.tr("Notes")) {
                 if noteNodes.isEmpty {
                     QuietEmptyRow(text: "No notes linked yet.")
                         .listRowBackground(Color.clear)
@@ -328,7 +328,7 @@ struct ProjectDetailView: View {
                 Button(role: .destructive) {
                     showingDelete = true
                 } label: {
-                    Text("Delete Project")
+                    Text(L10n.tr("Delete Project"))
                 }
             }
         }
@@ -383,12 +383,12 @@ struct NewProjectSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $name)
+                    TextField(L10n.tr("Name"), text: $name)
                         .focused($isFocused)
                         .submitLabel(.next)
                 }
                 Section {
-                    TextField("Summary", text: $summary, axis: .vertical)
+                    TextField(L10n.tr("Summary"), text: $summary, axis: .vertical)
                         .lineLimit(2...4)
                 }
                 Section {
@@ -398,14 +398,14 @@ struct NewProjectSheet: View {
                     }
                 }
             }
-            .navigationTitle("New Project")
+            .navigationTitle(L10n.tr("New Project"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button(L10n.tr("Cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") { save() }
+                    Button(L10n.tr("Create")) { save() }
                         .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSaving)
                 }
             }

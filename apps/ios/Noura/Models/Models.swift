@@ -100,25 +100,25 @@ enum SearchResultKind: String, Codable, Hashable, Sendable {
 
     var label: String {
         switch self {
-        case .note: return "Note"
-        case .folder: return "Folder"
-        case .attachment: return "File"
-        case .task: return "Task"
-        case .event: return "Event"
-        case .project: return "Project"
-        case .chat: return "Chat"
-        case .orb: return "Orb"
+        case .note: return L10n.tr("Note")
+        case .folder: return L10n.tr("Folder")
+        case .attachment: return L10n.tr("File")
+        case .task: return L10n.tr("Task")
+        case .event: return L10n.tr("Event")
+        case .project: return L10n.tr("Project")
+        case .chat: return L10n.tr("Chat")
+        case .orb: return L10n.tr("Orb")
         }
     }
 
     var locationName: String {
         switch self {
-        case .note, .folder, .attachment: return "Workspace"
-        case .task: return "Tasks"
-        case .event: return "Calendar"
-        case .project: return "Projects"
-        case .chat: return "Chats"
-        case .orb: return "Orbs"
+        case .note, .folder, .attachment: return L10n.tr("Workspace")
+        case .task: return L10n.tr("Tasks")
+        case .event: return L10n.tr("Calendar")
+        case .project: return L10n.tr("Projects")
+        case .chat: return L10n.tr("Chats")
+        case .orb: return L10n.tr("Orbs")
         }
     }
 }
@@ -136,13 +136,13 @@ enum SearchFilter: String, CaseIterable, Identifiable, Sendable {
 
     var label: String {
         switch self {
-        case .all: return "All"
-        case .notes: return "Notes"
-        case .tasks: return "Tasks"
-        case .events: return "Events"
-        case .projects: return "Projects"
-        case .chats: return "Chats"
-        case .orbs: return "Orbs"
+        case .all: return L10n.tr("All")
+        case .notes: return L10n.tr("Notes")
+        case .tasks: return L10n.tr("Tasks")
+        case .events: return L10n.tr("Events")
+        case .projects: return L10n.tr("Projects")
+        case .chats: return L10n.tr("Chats")
+        case .orbs: return L10n.tr("Orbs")
         }
     }
 
@@ -1021,8 +1021,8 @@ enum OrbTemplateKindView: String, CaseIterable, Identifiable, Sendable {
 
     var label: String {
         switch self {
-        case .blank: return "Blank"
-        case .dailyBriefing: return "Daily briefing"
+        case .blank: return L10n.tr("Blank")
+        case .dailyBriefing: return L10n.tr("Daily briefing")
         }
     }
 }

@@ -330,7 +330,9 @@ fn localized_command_label(
         command_id::QUIT => match platform {
             Platform::MacOs => lang.pick("Quit Noura", "Quitter Noura", "Salir de Noura"),
             Platform::Windows => lang.pick("Exit", "Quitter", "Salir"),
-            Platform::Linux => lang.pick("Quit", "Quitter", "Salir"),
+            Platform::Linux | Platform::Ios | Platform::Android => {
+                lang.pick("Quit", "Quitter", "Salir")
+            }
         },
         _ => return None,
     };

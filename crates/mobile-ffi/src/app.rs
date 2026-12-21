@@ -17,8 +17,9 @@ use std::{
 
 use app_core::account::live::{LiveAccount, OpenBrowser};
 use app_core::{
-    App, AppError, Appearance as CoreAppearance, LineWidth as CoreLineWidth, NoteChanges, OpenAs,
-    SearchQuery, TextSize as CoreTextSize, Workspace, account::Id as CoreId,
+    App, AppError, Appearance as CoreAppearance, LanguageChoice as CoreLanguageChoice,
+    LineWidth as CoreLineWidth, NoteChanges, OpenAs, SearchQuery, TextSize as CoreTextSize,
+    Workspace, account::Id as CoreId, i18n::Lang,
 };
 use serde_json::Value;
 
@@ -50,8 +51,15 @@ impl Inner {
     }
 
     fn workspace(&self) -> Result<&Workspace, MobileError> {
+        let lang = self.app.lang();
         self.app.workspace().ok_or_else(|| MobileError::NotReady {
-            message: "Open a workspace first.".to_owned(),
+            message: lang
+                .pick(
+                    "Open a workspace first.",
+                    "Ouvrez d’abord un espace de travail.",
+                    "Abre primero un espacio de trabajo.",
+                )
+                .to_owned(),
         })
     }
 }
@@ -866,6 +874,7 @@ impl MobileApp {
             .unwrap_or(60)
             .clamp(1, 200);
         let filter_kind = normalize_search_kind(kind.as_deref());
+        let lang = inner.app.lang();
         let enabled = enabled_plugin_ids(&inner.app);
         let mut items: Vec<UnifiedSearchItemSnapshot> = Vec::new();
 
@@ -886,7 +895,7 @@ impl MobileApp {
                     id: format!("{item_kind}:{}", file.relative_path),
                     kind: item_kind.to_owned(),
                     title: file_title(&file.relative_path),
-                    detail: parent_folder(&file.relative_path),
+                    detail: parent_folder(&file.relative_path, lang),
                     snippet: None,
                     relative_path: file.relative_path,
                     object_id: None,
@@ -905,7 +914,7 @@ impl MobileApp {
                     id: format!("task:{}", summary.id),
                     kind: "task".to_owned(),
                     title: summary_title(&summary),
-                    detail: task_search_detail(&summary),
+                    detail: task_search_detail(&summary, lang),
                     snippet: None,
                     relative_path: summary.relative_path,
                     object_id: Some(summary.id),
@@ -924,7 +933,7 @@ impl MobileApp {
                     id: format!("event:{}", summary.id),
                     kind: "event".to_owned(),
                     title: summary_title(&summary),
-                    detail: event_search_detail(&summary),
+                    detail: event_search_detail(&summary, lang),
                     snippet: None,
                     relative_path: summary.relative_path,
                     object_id: Some(summary.id),
@@ -971,7 +980,8 @@ impl MobileApp {
                                     .and_then(|s| s.updated.clone().or_else(|| s.created.clone()))
                             });
                     let title = if chat.title.trim().is_empty() {
-                        "New chat".to_owned()
+                        lang.pick("New chat", "Nouvelle discussion", "Nuevo chat")
+                            .to_owned()
                     } else {
                         chat.title
                     };
@@ -1009,7 +1019,7 @@ impl MobileApp {
                         id: format!("orb:{}", orb.id),
                         kind: "orb".to_owned(),
                         title: orb.title.clone(),
-                        detail: orb_search_detail(&enriched),
+                        detail: orb_search_detail(&enriched, lang),
                         snippet: None,
                         relative_path: summary.map(|s| s.relative_path.clone()).unwrap_or_default(),
                         object_id: Some(orb.id.clone()),
@@ -1048,6 +1058,7 @@ impl MobileApp {
             .unwrap_or(60)
             .clamp(1, 200);
         let filter_kind = normalize_search_kind(kind.as_deref());
+        let lang = inner.app.lang();
         let enabled = enabled_plugin_ids(&inner.app);
         let query_lower = trimmed.to_lowercase();
 
@@ -1159,7 +1170,7 @@ impl MobileApp {
                         id: format!("orb:{orb_id}"),
                         kind: "orb".to_owned(),
                         title: orb.title.clone(),
-                        detail: orb_search_detail(enriched),
+                        detail: orb_search_detail(enriched, lang),
                         snippet,
                         relative_path: summary.map(|s| s.relative_path.clone()).unwrap_or_default(),
                         object_id: Some(orb_id.clone()),
@@ -1197,7 +1208,7 @@ impl MobileApp {
                         id: format!("task:{object_id}"),
                         kind: "task".to_owned(),
                         title: summary_title(summary),
-                        detail: task_search_detail(summary),
+                        detail: task_search_detail(summary, lang),
                         snippet,
                         relative_path: summary.relative_path.clone(),
                         object_id: Some(object_id.to_owned()),
@@ -1211,7 +1222,7 @@ impl MobileApp {
                         id: format!("event:{object_id}"),
                         kind: "event".to_owned(),
                         title: summary_title(summary),
-                        detail: event_search_detail(summary),
+                        detail: event_search_detail(summary, lang),
                         snippet,
                         relative_path: summary.relative_path.clone(),
                         object_id: Some(object_id.to_owned()),
@@ -1241,7 +1252,7 @@ impl MobileApp {
                         id: format!("orb:{object_id}"),
                         kind: "orb".to_owned(),
                         title: orb.title.clone(),
-                        detail: orb_search_detail(enriched),
+                        detail: orb_search_detail(enriched, lang),
                         snippet,
                         relative_path: summary.map(|s| s.relative_path.clone()).unwrap_or_default(),
                         object_id: Some(object_id.to_owned()),
@@ -1274,7 +1285,8 @@ impl MobileApp {
                 kind: item_kind.to_owned(),
                 title: hit.name,
                 detail: if hit.folder.is_empty() {
-                    "Workspace".to_owned()
+                    lang.pick("Workspace", "Espace de travail", "Espacio de trabajo")
+                        .to_owned()
                 } else {
                     hit.folder
                 },
@@ -1318,7 +1330,8 @@ impl MobileApp {
                             kind: "folder".to_owned(),
                             title: hit.title,
                             detail: if hit.folder.is_empty() {
-                                "Workspace".to_owned()
+                                lang.pick("Workspace", "Espace de travail", "Espacio de trabajo")
+                                    .to_owned()
                             } else {
                                 hit.folder
                             },
@@ -1354,7 +1367,8 @@ impl MobileApp {
                             kind: item_kind.to_owned(),
                             title: hit.title,
                             detail: if hit.folder.is_empty() {
-                                "Workspace".to_owned()
+                                lang.pick("Workspace", "Espace de travail", "Espacio de trabajo")
+                                    .to_owned()
                             } else {
                                 hit.folder
                             },
@@ -1383,7 +1397,7 @@ impl MobileApp {
                         id: format!("orb:{}", orb.id),
                         kind: "orb".to_owned(),
                         title: orb.title.clone(),
-                        detail: orb_search_detail(enriched),
+                        detail: orb_search_detail(enriched, lang),
                         snippet: None,
                         relative_path: summary.map(|s| s.relative_path.clone()).unwrap_or_default(),
                         object_id: Some(orb.id.clone()),
@@ -1505,6 +1519,33 @@ impl MobileApp {
             Appearance::MatchSystem => CoreAppearance::MatchSystem,
         });
         snapshot::preferences(&inner.app)
+    }
+
+    pub fn language_choice(&self) -> LanguageChoice {
+        let inner = self.lock();
+        match inner.app.language_choice() {
+            CoreLanguageChoice::System => LanguageChoice::System,
+            CoreLanguageChoice::En => LanguageChoice::En,
+            CoreLanguageChoice::Fr => LanguageChoice::Fr,
+            CoreLanguageChoice::Es => LanguageChoice::Es,
+        }
+    }
+
+    pub fn set_language(&self, choice: LanguageChoice) -> String {
+        let mut inner = self.lock();
+        inner.app.set_language(match choice {
+            LanguageChoice::System => CoreLanguageChoice::System,
+            LanguageChoice::En => CoreLanguageChoice::En,
+            LanguageChoice::Fr => CoreLanguageChoice::Fr,
+            LanguageChoice::Es => CoreLanguageChoice::Es,
+        });
+        inner.app.poll();
+        inner.app.effective_locale()
+    }
+
+    pub fn effective_locale(&self) -> String {
+        let inner = self.lock();
+        inner.app.effective_locale()
     }
 
     pub fn set_text_size(&self, text_size: TextSize) -> PreferencesSnapshot {
@@ -2459,10 +2500,12 @@ fn file_title(relative_path: &str) -> String {
     }
 }
 
-fn parent_folder(relative_path: &str) -> String {
+fn parent_folder(relative_path: &str, lang: Lang) -> String {
     match relative_path.rsplit_once('/') {
         Some((folder, _)) if !folder.is_empty() => folder.to_owned(),
-        _ => "Workspace".to_owned(),
+        _ => lang
+            .pick("Workspace", "Espace de travail", "Espacio de trabajo")
+            .to_owned(),
     }
 }
 
@@ -2474,7 +2517,7 @@ fn summary_title(summary: &local_core::ObjectSummary) -> String {
     }
 }
 
-fn short_date_label(raw: &str) -> Option<String> {
+fn short_date_label(raw: &str, lang: Lang) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.len() >= 10
         && let Ok(date) = trimmed[..10].parse::<jiff::civil::Date>()
@@ -2484,24 +2527,29 @@ fn short_date_label(raw: &str) -> Option<String> {
             && let Ok(ts) = trimmed.parse::<jiff::Timestamp>()
         {
             let dt = ts.to_zoned(jiff::tz::TimeZone::UTC);
-            return Some(dt.strftime("%b %-d, %H:%M").to_string());
+            let day_label = lang.format_short_date(dt.month(), dt.day());
+            return Some(format!("{day_label}, {:02}:{:02}", dt.hour(), dt.minute()));
         }
-        return Some(date.strftime("%b %-d").to_string());
+        return Some(lang.format_short_date(date.month(), date.day()));
     }
     None
 }
 
-fn task_search_detail(summary: &local_core::ObjectSummary) -> String {
+fn task_search_detail(summary: &local_core::ObjectSummary, lang: Lang) -> String {
     let mut parts: Vec<String> = Vec::new();
     if let Some(due) = summary.properties.get("due").and_then(Value::as_str)
-        && let Some(formatted) = short_date_label(due)
+        && let Some(formatted) = short_date_label(due, lang)
     {
-        parts.push(format!("Due {formatted}"));
+        parts.push(match lang {
+            Lang::En => format!("Due {formatted}"),
+            Lang::Fr => format!("Éch. {formatted}"),
+            Lang::Es => format!("Vence {formatted}"),
+        });
     }
     if let Some(status) = summary.properties.get("status").and_then(Value::as_str) {
         let lower = status.trim().to_lowercase();
         if lower == "done" || lower == "completed" {
-            parts.push("Done".to_owned());
+            parts.push(lang.pick("Done", "Terminée", "Hecha").to_owned());
         } else if !lower.is_empty() && lower != "todo" && lower != "to do" && lower != "open" {
             let mut chars = status.trim().chars();
             if let Some(first) = chars.next() {
@@ -2512,12 +2560,12 @@ fn task_search_detail(summary: &local_core::ObjectSummary) -> String {
     parts.join(" · ")
 }
 
-fn event_search_detail(summary: &local_core::ObjectSummary) -> String {
+fn event_search_detail(summary: &local_core::ObjectSummary, lang: Lang) -> String {
     summary
         .properties
         .get("start")
         .and_then(Value::as_str)
-        .and_then(short_date_label)
+        .and_then(|raw| short_date_label(raw, lang))
         .unwrap_or_default()
 }
 
@@ -2536,15 +2584,21 @@ fn project_search_detail(summary: &local_core::ObjectSummary) -> String {
     }
 }
 
-fn orb_search_detail(orb: &OrbSummarySnapshot) -> String {
+fn orb_search_detail(orb: &OrbSummarySnapshot, lang: Lang) -> String {
     if orb.has_pending_approval {
-        return "Waiting for approval".to_owned();
+        return lang
+            .pick(
+                "Waiting for approval",
+                "En attente d’approbation",
+                "Esperando aprobación",
+            )
+            .to_owned();
     }
     if orb.active_run_status.as_deref() == Some("queued") {
-        return "Queued for your computer".to_owned();
+        return snapshot::queued_label(lang).to_owned();
     }
     if orb.active_run_status.as_deref() == Some("running") {
-        return "Running…".to_owned();
+        return lang.pick("Running…", "En cours…", "En curso…").to_owned();
     }
     if let Some(preview) = orb.last_message_preview.as_deref()
         && !preview.is_empty()
@@ -2552,9 +2606,11 @@ fn orb_search_detail(orb: &OrbSummarySnapshot) -> String {
         return preview.to_owned();
     }
     match orb.state.as_str() {
-        "review" => "Needs review".to_owned(),
-        "paused" => "Paused".to_owned(),
-        "held" => "Held".to_owned(),
+        "review" => lang
+            .pick("Needs review", "À vérifier", "Por revisar")
+            .to_owned(),
+        "paused" => lang.pick("Paused", "En pause", "En pausa").to_owned(),
+        "held" => lang.pick("Held", "Suspendu", "En espera").to_owned(),
         _ => String::new(),
     }
 }
@@ -3395,5 +3451,65 @@ mod tests {
         assert!(mobile.proposals().is_empty());
         assert!(mobile.discard_proposal("missing".to_owned()).is_err());
         assert!(mobile.approve_proposal("missing".to_owned()).is_err());
+    }
+
+    #[test]
+    fn language_switch_localizes_mobile_ffi_and_plugins() {
+        let (dir, mobile) = launch_temp();
+        let ws = dir.path().join("docs/Workspace");
+        let plugins_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../apps/ios/Noura/Resources/KernelPlugins");
+        mobile.set_shipped_plugins(plugins_dir.to_string_lossy().into_owned());
+        let _ = mobile.act_on_plugin(
+            "tasks".to_owned(),
+            PluginAction::SetEnabled { enabled: true },
+        );
+        let task_id = local_core::new_object_id("task");
+        let task_dir = ws.join("Tasks");
+        std::fs::create_dir_all(&task_dir).unwrap();
+        std::fs::write(
+            task_dir.join("Plan trip.md"),
+            format!(
+                "---\nid: {task_id}\ntype: task\ncreated: 2026-12-20T08:00:00Z\nupdated: 2026-12-20T12:00:00Z\ntitle: Plan trip\ndue: 2026-12-24\nstatus: open\n---\n"
+            ),
+        )
+        .unwrap();
+        mobile.lock().app.rescan();
+
+        assert_eq!(mobile.set_language(LanguageChoice::Fr), "fr");
+        assert_eq!(mobile.language_choice(), LanguageChoice::Fr);
+        assert_eq!(mobile.effective_locale(), "fr");
+        let fr_task = mobile
+            .search_recents(Some(20), Some("task".to_owned()))
+            .unwrap()
+            .into_iter()
+            .find(|item| item.object_id.as_deref() == Some(&task_id))
+            .unwrap();
+        assert_eq!(fr_task.detail, "Éch. 24 déc.");
+
+        assert_eq!(mobile.set_language(LanguageChoice::Es), "es");
+        assert_eq!(mobile.language_choice(), LanguageChoice::Es);
+        let es_task = mobile
+            .search_recents(Some(20), Some("task".to_owned()))
+            .unwrap()
+            .into_iter()
+            .find(|item| item.object_id.as_deref() == Some(&task_id))
+            .unwrap();
+        assert_eq!(es_task.detail, "Vence 24 dic");
+
+        // Wait briefly for the Tasks plugin to reload its localized page title if needed.
+        let mut saw_es_title = false;
+        for _ in 0..20 {
+            if mobile
+                .plugin_pages()
+                .iter()
+                .any(|page| page.plugin_id == "tasks" && page.title == "Tareas")
+            {
+                saw_es_title = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(saw_es_title, "tasks plugin page should localize to Tareas");
     }
 }

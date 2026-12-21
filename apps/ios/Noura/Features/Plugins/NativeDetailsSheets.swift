@@ -18,7 +18,7 @@ private enum DetailsSheetMetrics {
 
     static func formattedFullDate(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.locale = .current
+        formatter.locale = L10n.locale
         formatter.dateFormat = "EEEE, MMMM d, yyyy"
         return formatter.string(from: date)
     }
@@ -29,7 +29,7 @@ private enum DetailsSheetMetrics {
             let last = calendar.startOfDay(for: end)
             if last > first {
                 let short = DateFormatter()
-                short.locale = .current
+                short.locale = L10n.locale
                 short.dateFormat = "EEE, MMM d"
                 return "\(short.string(from: first)) – \(short.string(from: last)), \(calendar.component(.year, from: last))"
             }
@@ -356,7 +356,7 @@ struct CalendarEntryDetailsSheet: View {
                             .foregroundStyle(.primary)
                     }
                     .tint(.primary)
-                    .accessibilityLabel("Close")
+                    .accessibilityLabel(L10n.tr("Close"))
                     .accessibilityIdentifier("details-close-button")
                 }
 
@@ -375,7 +375,7 @@ struct CalendarEntryDetailsSheet: View {
                         .fontWeight(.semibold)
                         .accessibilityIdentifier("details-edit-button")
                     } else if findNode("open", in: popover) != nil {
-                        Button("Open") {
+                        Button(L10n.tr("Open")) {
                             onOpenEntry()
                         }
                         .fontWeight(.semibold)
@@ -405,7 +405,7 @@ struct CalendarEntryDetailsSheet: View {
                 )
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Options")
+                    Text(L10n.tr("Options"))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .padding(.leading, 8)
@@ -566,7 +566,7 @@ struct CalendarEntryDetailsSheet: View {
 
         return Form {
             Section {
-                TextField("Title", text: $draftTitle)
+                TextField(L10n.tr("Title"), text: $draftTitle)
                     .font(.body.weight(.medium))
                     .onSubmit {
                         onEvent(.changed(node: "event-title", value: .text(draftTitle)))
@@ -574,7 +574,7 @@ struct CalendarEntryDetailsSheet: View {
             }
 
             Section {
-                Toggle("All day", isOn: Binding(
+                Toggle(L10n.tr("All day"), isOn: Binding(
                     get: { isAllDay },
                     set: { onEvent(.changed(node: "event-all-day", value: .checkbox($0))) }
                 ))
@@ -600,7 +600,7 @@ struct CalendarEntryDetailsSheet: View {
                     )
                 } else {
                     if let startChoice = choiceField("event-start", in: popover) {
-                        Picker("Starts", selection: Binding(
+                        Picker(L10n.tr("Starts"), selection: Binding(
                             get: { startChoice.selected ?? startChoice.options.first?.id ?? "" },
                             set: { onEvent(.changed(node: "event-start", value: .choice($0))) }
                         )) {
@@ -610,7 +610,7 @@ struct CalendarEntryDetailsSheet: View {
                         }
                     }
                     if let endChoice = choiceField("event-end", in: popover) {
-                        Picker("Ends", selection: Binding(
+                        Picker(L10n.tr("Ends"), selection: Binding(
                             get: { endChoice.selected ?? endChoice.options.first?.id ?? "" },
                             set: { onEvent(.changed(node: "event-end", value: .choice($0))) }
                         )) {
@@ -624,7 +624,7 @@ struct CalendarEntryDetailsSheet: View {
 
             if let cal = calendarChoice, !cal.options.isEmpty {
                 Section {
-                    Picker("Calendar", selection: Binding(
+                    Picker(L10n.tr("Calendar"), selection: Binding(
                         get: { cal.selected ?? cal.options.first?.id ?? "" },
                         set: { onEvent(.changed(node: "event-calendar", value: .choice($0))) }
                     )) {
@@ -635,8 +635,8 @@ struct CalendarEntryDetailsSheet: View {
                 }
             }
 
-            Section("Notes") {
-                TextField("Notes", text: $draftNotes, axis: .vertical)
+            Section(L10n.tr("Notes")) {
+                TextField(L10n.tr("Notes"), text: $draftNotes, axis: .vertical)
                     .lineLimit(3...8)
                     .onSubmit {
                         onEvent(.changed(node: "event-notes", value: .multiline(draftNotes)))
@@ -648,7 +648,7 @@ struct CalendarEntryDetailsSheet: View {
                     onEvent(.pressed(node: "delete-event"))
                     onClose()
                 } label: {
-                    Text("Delete event")
+                    Text(L10n.tr("Delete event"))
                         .frame(maxWidth: .infinity, alignment: .center)
                 }
             }
@@ -767,11 +767,11 @@ struct TaskDetailsSheet: View {
                     if isEditing {
                         DetailsCard {
                             VStack(alignment: .leading, spacing: 8) {
-                                TextField("Title", text: $draftTitle)
+                                TextField(L10n.tr("Title"), text: $draftTitle)
                                     .font(.system(size: 22, weight: .bold))
                                     .onSubmit { commitDrafts() }
                                 Divider()
-                                TextField("Notes", text: $draftDescription, axis: .vertical)
+                                TextField(L10n.tr("Notes"), text: $draftDescription, axis: .vertical)
                                     .font(.body)
                                     .lineLimit(3...8)
                                     .onSubmit { commitDrafts() }
@@ -788,7 +788,7 @@ struct TaskDetailsSheet: View {
                     }
 
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Options")
+                        Text(L10n.tr("Options"))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .padding(.leading, 8)
@@ -839,7 +839,7 @@ struct TaskDetailsSheet: View {
                                                 .foregroundStyle(.tertiary)
                                         }
                                         .buttonStyle(.plain)
-                                        .accessibilityLabel("Clear due date")
+                                        .accessibilityLabel(L10n.tr("Clear due date"))
                                     } else {
                                         Button {
                                             onEvent(.changed(
@@ -927,7 +927,7 @@ struct TaskDetailsSheet: View {
 
                             DetailsRow(icon: "person", title: "Assignee") {
                                 if isEditing {
-                                    TextField("None", text: $draftAssignee)
+                                    TextField(L10n.tr("None"), text: $draftAssignee)
                                         .multilineTextAlignment(.trailing)
                                         .foregroundStyle(.secondary)
                                         .onSubmit { commitDrafts() }
@@ -995,10 +995,10 @@ struct TaskDetailsSheet: View {
                                             .font(.system(size: 18))
                                             .foregroundStyle(Theme.brand)
                                             .frame(width: 24, alignment: .center)
-                                        TextField("Add subtask", text: $newSubtask)
+                                        TextField(L10n.tr("Add subtask"), text: $newSubtask)
                                             .onSubmit { addSubtask() }
                                         if !newSubtask.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                            Button("Add") { addSubtask() }
+                                            Button(L10n.tr("Add")) { addSubtask() }
                                                 .font(.subheadline.weight(.semibold))
                                         }
                                     }
@@ -1052,7 +1052,7 @@ struct TaskDetailsSheet: View {
                             .foregroundStyle(.primary)
                     }
                     .tint(.primary)
-                    .accessibilityLabel("Close")
+                    .accessibilityLabel(L10n.tr("Close"))
                     .accessibilityIdentifier("details-close-button")
                 }
 

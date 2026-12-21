@@ -21,6 +21,7 @@ struct NouraApp: App {
             }
             .tint(Theme.brand)
             .preferredColorScheme(preferredScheme)
+            .environment(\.locale, model?.language.locale ?? L10n.locale)
             .task { await bootstrap() }
             .onOpenURL { url in
                 if let model, model.isLoaded {
@@ -98,7 +99,7 @@ private struct LaunchView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.groupedBackground)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Opening your workspace")
+        .accessibilityLabel(L10n.tr("Opening your workspace"))
     }
 }
 

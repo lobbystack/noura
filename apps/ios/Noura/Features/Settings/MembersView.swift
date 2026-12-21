@@ -16,15 +16,15 @@ struct RecoverKitSheet: View {
                 Section {
                     Text((path as NSString).lastPathComponent)
                         .font(.subheadline.weight(.medium))
-                    TextField("Kit secret", text: $secret)
+                    TextField(L10n.tr("Kit secret"), text: $secret)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .focused($focused)
                         .accessibilityIdentifier("kit-secret-field")
                 } header: {
-                    Text("Recovery kit")
+                    Text(L10n.tr("Recovery kit"))
                 } footer: {
-                    Text("Type the secret that was shown when you exported the kit.")
+                    Text(L10n.tr("Type the secret that was shown when you exported the kit."))
                 }
                 Section {
                     Button {
@@ -40,18 +40,18 @@ struct RecoverKitSheet: View {
                         if busy {
                             ProgressView().frame(maxWidth: .infinity)
                         } else {
-                            Text("Recover account")
+                            Text(L10n.tr("Recover account"))
                         }
                     }
                     .disabled(secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
                     .accessibilityIdentifier("kit-recover-button")
                 }
             }
-            .navigationTitle("Recover Account")
+            .navigationTitle(L10n.tr("Recover Account"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button(L10n.tr("Cancel")) { dismiss() }
                 }
             }
             .onAppear {
@@ -93,7 +93,7 @@ struct MembersScreen: View {
                 if let unavailable = members.unavailable {
                     Section {
                         ContentUnavailableView(
-                            "Members aren't available",
+                            L10n.tr("Members aren't available"),
                             systemImage: "person.2",
                             description: Text(unavailable)
                         )
@@ -101,7 +101,7 @@ struct MembersScreen: View {
                     }
                 } else {
                     if let link = members.copyLink {
-                        Section("Invitation link") {
+                        Section(L10n.tr("Invitation link")) {
                             Text(link)
                                 .font(.caption.monospaced())
                                 .textSelection(.enabled)
@@ -110,10 +110,10 @@ struct MembersScreen: View {
                                     UIPasteboard.general.string = link
                                     Task { await app.performMembers(.copied) }
                                 } label: {
-                                    Label("Copy link", systemImage: "doc.on.doc")
+                                    Label(L10n.tr("Copy link"), systemImage: "doc.on.doc")
                                 }
                                 ShareLink(item: link) {
-                                    Label("Share", systemImage: "square.and.arrow.up")
+                                    Label(L10n.tr("Share"), systemImage: "square.and.arrow.up")
                                 }
                             }
                         }
@@ -125,7 +125,7 @@ struct MembersScreen: View {
                         }
                     }
 
-                    Section("Members") {
+                    Section(L10n.tr("Members")) {
                         ForEach(members.members) { member in
                             MemberRow(
                                 member: member,
@@ -140,13 +140,13 @@ struct MembersScreen: View {
                             Button(role: .destructive) {
                                 confirmingLeave = true
                             } label: {
-                                Label("Leave workspace", systemImage: "rectangle.portrait.and.arrow.right")
+                                Label(L10n.tr("Leave workspace"), systemImage: "rectangle.portrait.and.arrow.right")
                             }
                         }
                     }
 
                     if !members.invitations.isEmpty {
-                        Section("Invitations") {
+                        Section(L10n.tr("Invitations")) {
                             ForEach(members.invitations) { invitation in
                                 VStack(alignment: .leading, spacing: 6) {
                                     HStack {
@@ -164,7 +164,7 @@ struct MembersScreen: View {
                                         }
                                         Spacer()
                                         if invitation.status == "pending" {
-                                            Button("Revoke", role: .destructive) {
+                                            Button(L10n.tr("Revoke"), role: .destructive) {
                                                 Task { await app.performMembers(.revoke(invitation: invitation.invitation)) }
                                             }
                                             .buttonStyle(.bordered)
@@ -174,7 +174,7 @@ struct MembersScreen: View {
                                         Button {
                                             Task { await app.performMembers(.copyLink(invitation: invitation.invitation)) }
                                         } label: {
-                                            Label("Copy invite link", systemImage: "link")
+                                            Label(L10n.tr("Copy invite link"), systemImage: "link")
                                         }
                                         .font(.footnote)
                                     }
@@ -184,7 +184,7 @@ struct MembersScreen: View {
                     }
 
                     if !members.requests.isEmpty || members.approval != nil {
-                        Section("Requests") {
+                        Section(L10n.tr("Requests")) {
                             ForEach(members.requests) { request in
                                 VStack(alignment: .leading, spacing: 6) {
                                     HStack {
@@ -198,7 +198,7 @@ struct MembersScreen: View {
                                             }
                                         }
                                         Spacer()
-                                        Button("Approve") {
+                                        Button(L10n.tr("Approve")) {
                                             Task { await app.performMembers(.approve(commit: request.commit)) }
                                         }
                                         .buttonStyle(.bordered)
@@ -208,22 +208,22 @@ struct MembersScreen: View {
                             }
                             if let approval = members.approval {
                                 VStack(alignment: .leading, spacing: 6) {
-                                    Text("Confirm the matching code on both devices.")
+                                    Text(L10n.tr("Confirm the matching code on both devices."))
                                         .font(.footnote)
                                         .foregroundStyle(.secondary)
                                     if let code = approval.code {
                                         Text(code)
                                             .font(.system(.title3, design: .monospaced).weight(.semibold))
-                                        Button("Codes match") {
+                                        Button(L10n.tr("Codes match")) {
                                             Task { await app.performMembers(.confirmApproval) }
                                         }
                                         .buttonStyle(.borderedProminent)
                                     } else {
-                                        Text("Waiting for the other device to show its code…")
+                                        Text(L10n.tr("Waiting for the other device to show its code…"))
                                             .font(.footnote)
                                             .foregroundStyle(.secondary)
                                     }
-                                    Button("Cancel") {
+                                    Button(L10n.tr("Cancel")) {
                                         Task { await app.performMembers(.cancelApproval) }
                                     }
                                     .buttonStyle(.bordered)
@@ -233,9 +233,9 @@ struct MembersScreen: View {
                     }
 
                     if !members.folders.isEmpty || members.mayRestrict {
-                        Section("Folder access") {
+                        Section(L10n.tr("Folder access")) {
                             if members.mayRestrict {
-                                Text("Restrict new folders by choosing who can open them.")
+                                Text(L10n.tr("Restrict new folders by choosing who can open them."))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -248,11 +248,11 @@ struct MembersScreen: View {
                     }
 
                     if !members.moves.isEmpty || !members.held.isEmpty || members.movedIn != nil {
-                        Section("Syncing folders") {
+                        Section(L10n.tr("Syncing folders")) {
                             if let movedIn = members.movedIn {
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text(movedIn).font(.footnote)
-                                    Button("OK") {
+                                    Button(L10n.tr("OK")) {
                                         Task { await app.performMembers(.dismissMovedIn) }
                                     }
                                 }
@@ -261,7 +261,7 @@ struct MembersScreen: View {
                                 HStack {
                                     Text(move.label)
                                     Spacer()
-                                    Button("Confirm move") {
+                                    Button(L10n.tr("Confirm move")) {
                                         Task { await app.performMembers(.confirmMove(rid: move.rid)) }
                                     }
                                     .buttonStyle(.bordered)
@@ -271,7 +271,7 @@ struct MembersScreen: View {
                                 HStack {
                                     Text(held.label)
                                     Spacer()
-                                    Button("Confirm") {
+                                    Button(L10n.tr("Confirm")) {
                                         Task { await app.performMembers(.confirmHeld(folder: held.folder)) }
                                     }
                                     .buttonStyle(.bordered)
@@ -287,7 +287,7 @@ struct MembersScreen: View {
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("Members")
+        .navigationTitle(L10n.tr("Members"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -298,7 +298,7 @@ struct MembersScreen: View {
                 } label: {
                     Image(systemName: "person.badge.plus")
                 }
-                .accessibilityLabel("Invite member")
+                .accessibilityLabel(L10n.tr("Invite member"))
                 .disabled(members?.unavailable != nil || members == nil)
             }
         }
@@ -316,8 +316,8 @@ struct MembersScreen: View {
             NavigationStack {
                 Form {
                     if let roles = members?.inviteRoles, !roles.isEmpty {
-                        Section("Role") {
-                            Picker("Role", selection: $inviteRole) {
+                        Section(L10n.tr("Role")) {
+                            Picker(L10n.tr("Role"), selection: $inviteRole) {
                                 ForEach(roles, id: \.self) { role in
                                     Text(role.capitalized).tag(role)
                                 }
@@ -325,18 +325,18 @@ struct MembersScreen: View {
                             .pickerStyle(.segmented)
                         }
                     }
-                    Section("Your name") {
-                        TextField("Name", text: $inviteName)
+                    Section(L10n.tr("Your name")) {
+                        TextField(L10n.tr("Name"), text: $inviteName)
                     }
                 }
-                .navigationTitle("Invite Member")
+                .navigationTitle(L10n.tr("Invite Member"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { showingInvite = false }
+                        Button(L10n.tr("Cancel")) { showingInvite = false }
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Create link") {
+                        Button(L10n.tr("Create link")) {
                             showingInvite = false
                             Task {
                                 await app.performMembers(.invite(
@@ -363,7 +363,7 @@ struct MembersScreen: View {
                 confirmingRemove = nil
                 Task { await app.performMembers(.remove(account: account)) }
             }
-            Button("Cancel", role: .cancel) { confirmingRemove = nil }
+            Button(L10n.tr("Cancel"), role: .cancel) { confirmingRemove = nil }
         } message: { member in
             Text("\(member.label) loses access to this workspace.")
         }
@@ -380,20 +380,20 @@ struct MembersScreen: View {
                 confirmingTransfer = nil
                 Task { await app.performMembers(.transferOwner(account: account)) }
             }
-            Button("Cancel", role: .cancel) { confirmingTransfer = nil }
+            Button(L10n.tr("Cancel"), role: .cancel) { confirmingTransfer = nil }
         } message: { member in
-            Text("You become an admin after the transfer.")
+            Text(L10n.tr("You become an admin after the transfer."))
         }
         .confirmationDialog(
             "Leave this workspace?",
             isPresented: $confirmingLeave
         ) {
-            Button("Leave workspace", role: .destructive) {
+            Button(L10n.tr("Leave workspace"), role: .destructive) {
                 Task { await app.performMembers(.leave) }
             }
-            Button("Cancel", role: .cancel) {}
+            Button(L10n.tr("Cancel"), role: .cancel) {}
         } message: {
-            Text("You lose access to its synced files on this device.")
+            Text(L10n.tr("You lose access to its synced files on this device."))
         }
     }
 
@@ -420,7 +420,7 @@ private struct MemberRow: View {
                 HStack(spacing: 5) {
                     Text(member.label).font(.body)
                     if member.you {
-                        Text("You")
+                        Text(L10n.tr("You"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -446,10 +446,10 @@ private struct MemberRow: View {
             }
             Menu {
                 if member.transferable {
-                    Button("Transfer ownership", action: onTransfer)
+                    Button(L10n.tr("Transfer ownership"), action: onTransfer)
                 }
                 if member.removable {
-                    Button("Remove member", role: .destructive, action: onRemove)
+                    Button(L10n.tr("Remove member"), role: .destructive, action: onRemove)
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -486,13 +486,13 @@ private struct FolderAccessRow: View {
                     Text(grant.label).font(.caption)
                     Spacer()
                     if grant.mayHandOff {
-                        Button("Hand off") {
+                        Button(L10n.tr("Hand off")) {
                             onCommand(.handOff(domain: folder.domain, account: grant.account))
                         }
                         .font(.caption)
                     }
                     if grant.removable {
-                        Button("Take off", role: .destructive) {
+                        Button(L10n.tr("Take off"), role: .destructive) {
                             onCommand(.takeOff(domain: folder.domain, account: grant.account))
                         }
                         .font(.caption)

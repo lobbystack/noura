@@ -58,7 +58,7 @@ struct FolderScreen: View {
             FileBrowserScreen(parentID: folderID, isRoot: false)
                 .hidesUniversalNewButton()
         } else {
-            ContentUnavailableView("Folder not found", systemImage: "folder", description: Text("It may have been deleted or moved."))
+            ContentUnavailableView(L10n.tr("Folder not found"), systemImage: "folder", description: Text(L10n.tr("It may have been deleted or moved.")))
                 .hidesUniversalNewButton()
         }
     }
@@ -115,8 +115,8 @@ struct FileBrowserScreen: View {
             titleVisibility: .visible,
             presenting: deleteTarget
         ) { node in
-            Button("Delete", role: .destructive) { delete(node) }
-            Button("Cancel", role: .cancel) {}
+            Button(L10n.tr("Delete"), role: .destructive) { delete(node) }
+            Button(L10n.tr("Cancel"), role: .cancel) {}
         } message: { node in
             Text(deleteMessage(for: node))
         }
@@ -126,7 +126,7 @@ struct FileBrowserScreen: View {
     private var fileList: some View {
         List {
             if isRoot, !app.needsAttention.isEmpty {
-                Section("Needs attention") {
+                Section(L10n.tr("Needs attention")) {
                     ForEach(app.needsAttention) { item in
                         attentionRow(item)
                     }
@@ -134,7 +134,7 @@ struct FileBrowserScreen: View {
             }
 
             if isRoot, !app.recentNotes.isEmpty {
-                Section("Recent") {
+                Section(L10n.tr("Recent")) {
                     ForEach(app.recentNotes) { node in
                         NavigationLink(value: FileRoute.note(node.id)) {
                             FileRowContent(node: node, detail: recentDetail(node))
@@ -153,21 +153,21 @@ struct FileBrowserScreen: View {
                             Button(role: .destructive) {
                                 deleteTarget = node
                             } label: {
-                                Label("Delete", systemImage: "trash")
+                                Label(L10n.tr("Delete"), systemImage: "trash")
                             }
                         }
                         .swipeActions(edge: .leading, allowsFullSwipe: false) {
                             Button {
                                 sheet = .rename(node)
                             } label: {
-                                Label("Rename", systemImage: "pencil")
+                                Label(L10n.tr("Rename"), systemImage: "pencil")
                             }
                             .tint(Theme.brand)
 
                             Button {
                                 sheet = .move(node)
                             } label: {
-                                Label("Move", systemImage: "folder")
+                                Label(L10n.tr("Move"), systemImage: "folder")
                             }
                             .tint(Theme.tint(named: "orange"))
                         }
@@ -175,18 +175,18 @@ struct FileBrowserScreen: View {
                             Button {
                                 sheet = .rename(node)
                             } label: {
-                                Label("Rename", systemImage: "pencil")
+                                Label(L10n.tr("Rename"), systemImage: "pencil")
                             }
                             Button {
                                 sheet = .move(node)
                             } label: {
-                                Label("Move…", systemImage: "folder")
+                                Label(L10n.tr("Move…"), systemImage: "folder")
                             }
                             Divider()
                             Button(role: .destructive) {
                                 deleteTarget = node
                             } label: {
-                                Label("Delete", systemImage: "trash")
+                                Label(L10n.tr("Delete"), systemImage: "trash")
                             }
                         }
                     }
@@ -293,9 +293,9 @@ struct FileBrowserScreen: View {
         ContentUnavailableView {
             Label(isRoot ? "This workspace is empty" : "This folder is empty", systemImage: "folder")
         } description: {
-            Text("Tap + to add a note or folder.")
+            Text(L10n.tr("Tap + to add a note or folder."))
         } actions: {
-            Button("New note") { createNote() }
+            Button(L10n.tr("New note")) { createNote() }
                 .buttonStyle(.borderedProminent)
                 .disabled(isCreatingNote)
         }
@@ -316,17 +316,17 @@ struct FileBrowserScreen: View {
                     Button {
                         createNote()
                     } label: {
-                        Label("New Note", systemImage: "square.and.pencil")
+                        Label(L10n.tr("New Note"), systemImage: "square.and.pencil")
                     }
                     Button {
                         sheet = .newFolder
                     } label: {
-                        Label("New Folder", systemImage: "folder.badge.plus")
+                        Label(L10n.tr("New Folder"), systemImage: "folder.badge.plus")
                     }
                 } label: {
                     Image(systemName: "plus")
                 }
-                .accessibilityLabel("Add")
+                .accessibilityLabel(L10n.tr("Add"))
                 .disabled(isCreatingNote)
             }
         }
@@ -439,11 +439,11 @@ struct MoveSheet: View {
                     }
                 }
             }
-            .navigationTitle("Move")
+            .navigationTitle(L10n.tr("Move"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button(L10n.tr("Cancel")) { dismiss() }
                 }
             }
         }

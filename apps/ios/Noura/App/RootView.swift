@@ -68,9 +68,9 @@ struct TabRootView: View {
     @State private var isKeyboardVisible = false
 
     private var tabItems: [TabBarEntry] {
-        [TabBarEntry(id: "files", label: "Files", symbol: "folder", isOrb: false)]
+        [TabBarEntry(id: "files", label: L10n.tr("Files"), symbol: "folder", isOrb: false)]
             + app.tabBarPlugins.map {
-                TabBarEntry(id: $0.id, label: $0.name, symbol: $0.symbol, isOrb: $0.id == "orbs")
+                TabBarEntry(id: $0.id, label: L10n.tr($0.name), symbol: $0.symbol, isOrb: $0.id == "orbs")
             }
     }
 
@@ -85,7 +85,7 @@ struct TabRootView: View {
                 .environment(\.showsRootChrome, true)
                 .tabItem {
                     Image(systemName: "folder")
-                        .accessibilityLabel("Files")
+                        .accessibilityLabel(L10n.tr("Files"))
                 }
                 .tag(AppTab.files)
 
@@ -96,10 +96,10 @@ struct TabRootView: View {
                         if plugin.id == "orbs" {
                             Image(app.selectedTab == .plugin(plugin.id) ? "OrbIconFilled" : "OrbIcon")
                                 .renderingMode(.template)
-                                .accessibilityLabel(plugin.name)
+                                .accessibilityLabel(L10n.tr(plugin.name))
                         } else {
                             Image(systemName: plugin.symbol)
-                                .accessibilityLabel(plugin.name)
+                                .accessibilityLabel(L10n.tr(plugin.name))
                         }
                     }
                     .tag(AppTab.plugin(plugin.id))
@@ -228,13 +228,13 @@ struct SplitRootView: View {
         NavigationSplitView {
             List(selection: $app.sidebarSelection) {
                 Section {
-                    Label("Files", systemImage: "folder")
+                    Label(L10n.tr("Files"), systemImage: "folder")
                         .tag(SidebarDestination.files)
                 }
 
                 let enabledPlugins = app.enabledMobilePlugins.compactMap { PluginRoute(rawValue: $0.id) }
                 if !enabledPlugins.isEmpty {
-                    Section("Plugins") {
+                    Section(L10n.tr("Plugins")) {
                         ForEach(enabledPlugins) { route in
                             HStack(spacing: 10) {
                                 PluginIconTile(

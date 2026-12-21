@@ -24,11 +24,11 @@ struct AIThreadsScreen: View {
                     }
                     Section {
                         ContentUnavailableView {
-                            Label("No chats yet", systemImage: "bubble.left")
+                            Label(L10n.tr("No chats yet"), systemImage: "bubble.left")
                         } description: {
-                            Text("Ask about your notes, tasks, or schedule.")
+                            Text(L10n.tr("Ask about your notes, tasks, or schedule."))
                         } actions: {
-                            Button("New chat") { createThread() }
+                            Button(L10n.tr("New chat")) { createThread() }
                                 .buttonStyle(.borderedProminent)
                                 .disabled(isCreating || needsProvider)
                         }
@@ -56,7 +56,7 @@ struct AIThreadsScreen: View {
             }
         }
         .background(Theme.groupedBackground)
-        .navigationTitle("Chat")
+        .navigationTitle(L10n.tr("Chat"))
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if showsRootChrome {
@@ -70,7 +70,7 @@ struct AIThreadsScreen: View {
                 } label: {
                     Image(systemName: "plus")
                 }
-                .accessibilityLabel("New chat")
+                .accessibilityLabel(L10n.tr("New chat"))
                 .accessibilityIdentifier("chat-new-button")
                 .disabled(isCreating || needsProvider)
 
@@ -104,9 +104,9 @@ struct AIThreadsScreen: View {
 
     private var providerCard: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Choose a model")
+            Text(L10n.tr("Choose a model"))
                 .font(.headline)
-            Text("Connect an AI provider to start chatting.")
+            Text(L10n.tr("Connect an AI provider to start chatting."))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             Button {
@@ -114,7 +114,7 @@ struct AIThreadsScreen: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "key")
-                    Text("Choose a provider")
+                    Text(L10n.tr("Choose a provider"))
                 }
             }
             .buttonStyle(.borderedProminent)
@@ -179,7 +179,7 @@ private struct ThreadRow: View {
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                 } else {
-                    Text("No messages yet")
+                    Text(L10n.tr("No messages yet"))
                         .font(.subheadline)
                         .foregroundStyle(.tertiary)
                 }
@@ -300,9 +300,9 @@ struct ChatThreadView: View {
     private var chatHint: some View {
         VStack(spacing: 8) {
             PluginIconTile(symbol: "bubble.left", tint: Theme.tint(named: "lavender"), size: 44)
-            Text("Ask about your day")
+            Text(L10n.tr("Ask about your day"))
                 .font(.headline)
-            Text("Tasks, events, and notes are in reach.")
+            Text(L10n.tr("Tasks, events, and notes are in reach."))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -314,7 +314,7 @@ struct ChatThreadView: View {
     private var composerBar: some View {
         VStack(spacing: 4) {
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("Message", text: $draft, axis: .vertical)
+                TextField(L10n.tr("Message"), text: $draft, axis: .vertical)
                     .lineLimit(1...5)
                     .focused($isComposerFocused)
                     .padding(.horizontal, 14)
@@ -334,13 +334,13 @@ struct ChatThreadView: View {
                         .font(.system(size: 32, weight: .regular))
                         .foregroundStyle(canSend ? Theme.brand : Color.secondary.opacity(0.4))
                 }
-                .accessibilityLabel("Send message")
+                .accessibilityLabel(L10n.tr("Send message"))
                 .disabled(!canSend)
             }
             .padding(.horizontal, 12)
             .padding(.top, 8)
             if app.store.isDemo {
-                Text("Demo replies stay on this device.")
+                Text(L10n.tr("Demo replies stay on this device."))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .padding(.bottom, 4)
@@ -393,11 +393,11 @@ private struct ProposalCard: View {
                 .frame(maxHeight: 140)
             }
             HStack(spacing: 8) {
-                Button("Approve", action: onApprove)
+                Button(L10n.tr("Approve"), action: onApprove)
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
                     .accessibilityIdentifier("proposal-approve-\(proposal.id)")
-                Button("Discard", role: .destructive, action: onDiscard)
+                Button(L10n.tr("Discard"), role: .destructive, action: onDiscard)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .accessibilityIdentifier("proposal-discard-\(proposal.id)")
@@ -461,7 +461,7 @@ private struct ReplyPendingBubble: View {
         HStack(spacing: 8) {
             ProgressView()
                 .controlSize(.small)
-            Text("Replying…")
+            Text(L10n.tr("Replying…"))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
@@ -472,6 +472,6 @@ private struct ReplyPendingBubble: View {
                 .fill(Theme.cardBackground)
         )
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Noura is replying")
+        .accessibilityLabel(L10n.tr("Noura is replying"))
     }
 }

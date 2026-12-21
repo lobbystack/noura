@@ -33,9 +33,9 @@ struct NoteEditorView: View {
         Group {
             if notFound {
                 ContentUnavailableView(
-                    "Note not found",
+                    L10n.tr("Note not found"),
                     systemImage: "doc.text",
-                    description: Text("It may have been deleted or moved.")
+                    description: Text(L10n.tr("It may have been deleted or moved."))
                 )
             } else if !isLoaded {
                 ProgressView()
@@ -45,7 +45,7 @@ struct NoteEditorView: View {
                 ZStack(alignment: .topLeading) {
                     EditorHostView(text: $text, noteID: noteID, controller: controller)
                     if text.isEmpty {
-                        Text("Start writing…")
+                        Text(L10n.tr("Start writing…"))
                             .font(.system(size: 17.5))
                             .foregroundStyle(.tertiary)
                             .padding(.leading, 16)
@@ -97,13 +97,13 @@ struct NoteEditorView: View {
             }
         }
         .confirmationDialog("Attach", isPresented: $showingAttachMenu, titleVisibility: .visible) {
-            Button("Photo Library") {
+            Button(L10n.tr("Photo Library")) {
                 showingPhotoPicker = true
             }
-            Button("Choose File") {
+            Button(L10n.tr("Choose File")) {
                 showingFileImporter = true
             }
-            Button("Cancel", role: .cancel) {}
+            Button(L10n.tr("Cancel"), role: .cancel) {}
         }
         .photosPicker(
             isPresented: $showingPhotoPicker,
@@ -129,7 +129,7 @@ struct NoteEditorView: View {
             get: { attachError != nil },
             set: { if !$0 { attachError = nil } }
         )) {
-            Button("OK", role: .cancel) { attachError = nil }
+            Button(L10n.tr("OK"), role: .cancel) { attachError = nil }
         } message: {
             Text(attachError ?? "")
         }
@@ -160,13 +160,13 @@ struct NoteEditorView: View {
             } label: {
                 Image(systemName: "info.circle")
             }
-            .accessibilityLabel("Properties")
+            .accessibilityLabel(L10n.tr("Properties"))
             .disabled(!isLoaded)
 
             ShareLink(item: shareText) {
                 Image(systemName: "square.and.arrow.up")
             }
-            .accessibilityLabel("Share note")
+            .accessibilityLabel(L10n.tr("Share note"))
             .disabled(!isLoaded)
         }
     }
@@ -443,12 +443,12 @@ struct LinkPickerSheet: View {
                     }
                 }
             }
-            .navigationTitle("Link to Note")
+            .navigationTitle(L10n.tr("Link to Note"))
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter notes")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button(L10n.tr("Cancel")) { dismiss() }
                 }
             }
         }
@@ -486,16 +486,16 @@ struct NotePropertiesSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Title") {
-                    TextField("Title", text: $draftTitle)
+                Section(L10n.tr("Title")) {
+                    TextField(L10n.tr("Title"), text: $draftTitle)
                         .textInputAutocapitalization(.words)
                         .autocorrectionDisabled()
                         .submitLabel(.done)
                         .onSubmit(saveTitle)
                 }
 
-                Section("Details") {
-                    LabeledContent("Folder", value: folderLabel)
+                Section(L10n.tr("Details")) {
+                    LabeledContent(L10n.tr("Folder"), value: folderLabel)
                     if let createdAt {
                         LabeledContent("Created", value: createdAt.formatted(.dateTime.day().month(.abbreviated).year()))
                     }
@@ -506,7 +506,7 @@ struct NotePropertiesSheet: View {
                 }
 
                 if !tags.isEmpty {
-                    Section("Tags") {
+                    Section(L10n.tr("Tags")) {
                         HStack(spacing: 6) {
                             ForEach(tags, id: \.self) { tag in
                                 TagPill(title: "#\(tag)")
@@ -516,7 +516,7 @@ struct NotePropertiesSheet: View {
                     }
                 }
 
-                Section("Backlinks") {
+                Section(L10n.tr("Backlinks")) {
                     if backlinks.isEmpty {
                         QuietEmptyRow(text: "No notes link here yet.")
                             .listRowBackground(Color.clear)
@@ -540,14 +540,14 @@ struct NotePropertiesSheet: View {
                     }
                 }
             }
-            .navigationTitle("Properties")
+            .navigationTitle(L10n.tr("Properties"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button(L10n.tr("Cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { saveTitle() }
+                    Button(L10n.tr("Done")) { saveTitle() }
                         .disabled(isSaving || draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }

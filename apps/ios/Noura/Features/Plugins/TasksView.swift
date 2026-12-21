@@ -29,7 +29,7 @@ struct TasksScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("View", selection: $layout) {
+            Picker(L10n.tr("View"), selection: $layout) {
                 ForEach(TaskLayout.allCases, id: \.self) { option in
                     Text(option.title).tag(option)
                 }
@@ -45,7 +45,7 @@ struct TasksScreen: View {
             }
         }
         .background(Theme.groupedBackground)
-        .navigationTitle("Tasks")
+        .navigationTitle(L10n.tr("Tasks"))
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if showsRootChrome {
@@ -59,7 +59,7 @@ struct TasksScreen: View {
                 } label: {
                     Image(systemName: "plus")
                 }
-                .accessibilityLabel("New task")
+                .accessibilityLabel(L10n.tr("New task"))
 
                 if showsRootChrome {
                     SearchToolbarButton()
@@ -78,10 +78,10 @@ struct TasksScreen: View {
             titleVisibility: .visible,
             presenting: deleteTarget
         ) { task in
-            Button("Delete", role: .destructive) { delete(task) }
-            Button("Cancel", role: .cancel) {}
+            Button(L10n.tr("Delete"), role: .destructive) { delete(task) }
+            Button(L10n.tr("Cancel"), role: .cancel) {}
         } message: { _ in
-            Text("The task will be removed from this workspace.")
+            Text(L10n.tr("The task will be removed from this workspace."))
         }
         .errorAlert($errorMessage)
     }
@@ -161,11 +161,11 @@ struct TasksScreen: View {
         Group {
             if app.tasks.isEmpty {
                 ContentUnavailableView {
-                    Label("No tasks yet", systemImage: "checklist")
+                    Label(L10n.tr("No tasks yet"), systemImage: "checklist")
                 } description: {
-                    Text("Add a task to plan your day.")
+                    Text(L10n.tr("Add a task to plan your day."))
                 } actions: {
-                    Button("New task") { showingNewTask = true }
+                    Button(L10n.tr("New task")) { showingNewTask = true }
                         .buttonStyle(.borderedProminent)
                 }
             } else {
@@ -178,7 +178,7 @@ struct TasksScreen: View {
                         }
                     }
                     if !completedTasks.isEmpty {
-                        Section("Completed") {
+                        Section(L10n.tr("Completed")) {
                             ForEach(completedTasks) { task in
                                 taskRow(task)
                             }
@@ -220,7 +220,7 @@ struct TasksScreen: View {
             Button(role: .destructive) {
                 deleteTarget = task
             } label: {
-                Label("Delete", systemImage: "trash")
+                Label(L10n.tr("Delete"), systemImage: "trash")
             }
         }
         .contextMenu {
@@ -241,7 +241,7 @@ struct TasksScreen: View {
             Button(role: .destructive) {
                 deleteTarget = task
             } label: {
-                Label("Delete", systemImage: "trash")
+                Label(L10n.tr("Delete"), systemImage: "trash")
             }
         }
     }
@@ -276,7 +276,7 @@ struct TasksScreen: View {
                 Spacer()
             }
             if column.tasks.isEmpty {
-                Text("Nothing here.")
+                Text(L10n.tr("Nothing here."))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 8)
@@ -326,7 +326,7 @@ struct TasksScreen: View {
             }
             if let noteID = task.noteID {
                 NavigationLink(value: FileRoute.note(noteID)) {
-                    Label("Open note", systemImage: "doc.text")
+                    Label(L10n.tr("Open note"), systemImage: "doc.text")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(Theme.brand)
                 }
@@ -347,7 +347,7 @@ struct TasksScreen: View {
             Button(role: .destructive) {
                 deleteTarget = task
             } label: {
-                Label("Delete", systemImage: "trash")
+                Label(L10n.tr("Delete"), systemImage: "trash")
             }
         }
     }
@@ -442,7 +442,7 @@ struct NewTaskSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Task", text: $title)
+                    TextField(L10n.tr("Task"), text: $title)
                         .focused($isFocused)
                         .submitLabel(.done)
                         .onSubmit(save)
@@ -453,21 +453,21 @@ struct NewTaskSheet: View {
                         DatePicker("Due", selection: $dueDate, displayedComponents: [.date, .hourAndMinute])
                     }
                     Picker("Project", selection: $projectID) {
-                        Text("None").tag(String?.none)
+                        Text(L10n.tr("None")).tag(String?.none)
                         ForEach(app.projects) { project in
                             Text(project.name).tag(String?.some(project.id))
                         }
                     }
                 }
             }
-            .navigationTitle("New Task")
+            .navigationTitle(L10n.tr("New Task"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button(L10n.tr("Cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") { save() }
+                    Button(L10n.tr("Add")) { save() }
                         .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSaving)
                 }
             }

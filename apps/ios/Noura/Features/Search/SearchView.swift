@@ -78,8 +78,8 @@ struct SearchView: View {
             if trimmedQuery.isEmpty {
                 if items.isEmpty && !isLoading {
                     emptyState(
-                        title: filter == .all ? "No recent items" : "No recent \(filter.label.lowercased())",
-                        description: "Notes, tasks, and more appear here as you work."
+                        title: filter == .all ? L10n.tr("No recent items") : L10n.format("No recent %@", filter.label.lowercased()),
+                        description: L10n.tr("Notes, tasks, and more appear here as you work.")
                     )
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
@@ -181,7 +181,7 @@ struct SearchView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
 
-            TextField("Search", text: $query)
+            TextField(L10n.tr("Search"), text: $query)
                 .font(.body)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -199,7 +199,7 @@ struct SearchView: View {
                         .foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
+                .accessibilityLabel(L10n.tr("Clear search"))
             }
 
             Menu {
@@ -221,7 +221,7 @@ struct SearchView: View {
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel(filter == .all ? "Filter" : "Filter, \(filter.label)")
+            .accessibilityLabel(filter == .all ? L10n.tr("Filter") : L10n.format("Filter, %@", filter.label))
             .accessibilityIdentifier("search-filter-menu")
         }
         .padding(.leading, 14)
@@ -265,7 +265,7 @@ struct SearchView: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Close")
+        .accessibilityLabel(L10n.tr("Close"))
         .accessibilityIdentifier("search-dismiss-button")
     }
 
@@ -313,27 +313,27 @@ struct SearchView: View {
             if let date {
                 if calendar.isDateInToday(date) {
                     key = "0-today"
-                    title = "Today"
+                    title = L10n.tr("Today")
                     sortDate = .distantFuture
                 } else if calendar.isDateInYesterday(date) {
                     key = "1-yesterday"
-                    title = "Yesterday"
+                    title = L10n.tr("Yesterday")
                     sortDate = calendar.startOfDay(for: date)
                 } else if let weekAgo = calendar.date(byAdding: .day, value: -7, to: calendar.startOfDay(for: now)),
                           date >= weekAgo {
                     key = "2-past7"
-                    title = "Past 7 days"
+                    title = L10n.tr("Past 7 days")
                     sortDate = weekAgo
                 } else {
                     let comps = calendar.dateComponents([.year, .month], from: date)
                     let startOfMonth = calendar.date(from: comps) ?? date
                     key = String(format: "3-%04d-%02d", comps.year ?? 0, comps.month ?? 0)
-                    title = monthFormatter.string(from: startOfMonth)
+                    title = DateText.monthAndYear(startOfMonth)
                     sortDate = startOfMonth
                 }
             } else {
                 key = "4-older"
-                title = "Earlier"
+                title = L10n.tr("Earlier")
                 sortDate = .distantPast
             }
 
@@ -373,17 +373,17 @@ private struct SearchRowContent: View {
     private var subtitle: String {
         switch item.kind {
         case .note, .folder, .attachment:
-            return "in \(item.detail.isEmpty ? "Workspace" : item.detail)"
+            return L10n.format("in %@", item.detail.isEmpty ? L10n.tr("Workspace") : item.detail)
         case .task:
-            return item.detail.isEmpty ? "in Tasks" : "in Tasks · \(item.detail)"
+            return item.detail.isEmpty ? L10n.tr("in Tasks") : L10n.format("in %@ · %@", L10n.tr("Tasks"), item.detail)
         case .event:
-            return item.detail.isEmpty ? "in Calendar" : "in Calendar · \(item.detail)"
+            return item.detail.isEmpty ? L10n.tr("in Calendar") : L10n.format("in %@ · %@", L10n.tr("Calendar"), item.detail)
         case .project:
-            return item.detail.isEmpty ? "in Projects" : "in Projects · \(item.detail)"
+            return item.detail.isEmpty ? L10n.tr("in Projects") : L10n.format("in %@ · %@", L10n.tr("Projects"), item.detail)
         case .chat:
-            return "in Chats"
+            return L10n.tr("in Chats")
         case .orb:
-            return item.detail.isEmpty ? "in Orbs" : "in Orbs · \(item.detail)"
+            return item.detail.isEmpty ? L10n.tr("in Orbs") : L10n.format("in %@ · %@", L10n.tr("Orbs"), item.detail)
         }
     }
 

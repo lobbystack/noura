@@ -42,7 +42,7 @@ struct OrbsHomeScreen: View {
             if customOrbs.isEmpty {
                 ContentUnavailableView {
                     Label {
-                        Text("No Orbs")
+                        Text(L10n.tr("No Orbs"))
                     } icon: {
                         Image("OrbIcon")
                             .renderingMode(.template)
@@ -52,12 +52,12 @@ struct OrbsHomeScreen: View {
                             .foregroundStyle(.secondary)
                     }
                 } description: {
-                    Text("Create an Orb to run tasks on your computer.")
+                    Text(L10n.tr("Create an Orb to run tasks on your computer."))
                 } actions: {
                     Button {
                         showingNewOrb = true
                     } label: {
-                        Text("New Orb")
+                        Text(L10n.tr("New Orb"))
                     }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("orbs-empty-new-button")
@@ -87,7 +87,7 @@ struct OrbsHomeScreen: View {
                             }
                         } label: {
                             HStack(spacing: 6) {
-                                Text("Paused Orbs")
+                                Text(L10n.tr("Paused Orbs"))
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                                 Image(systemName: showingPaused ? "chevron.down" : "chevron.right")
@@ -130,7 +130,7 @@ struct OrbsHomeScreen: View {
             }
         }
         .background(Color(uiColor: .systemBackground))
-        .navigationTitle("Orbs")
+        .navigationTitle(L10n.tr("Orbs"))
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if showsRootChrome {
@@ -144,7 +144,7 @@ struct OrbsHomeScreen: View {
                 } label: {
                     Image(systemName: "plus")
                 }
-                .accessibilityLabel("New Orb")
+                .accessibilityLabel(L10n.tr("New Orb"))
                 .accessibilityIdentifier("orbs-new-button")
 
                 if showsRootChrome {
@@ -210,23 +210,16 @@ struct OrbsHomeScreen: View {
         let calendar = Calendar.current
         let now = Date()
         let seconds = now.timeIntervalSince(date)
-        if seconds >= 0 && seconds < 60 { return "Now" }
+        if seconds >= 0 && seconds < 60 { return L10n.tr("Now") }
         if seconds >= 0 && seconds < 3600 { return "\(max(1, Int(seconds / 60)))m" }
         if calendar.isDateInToday(date) {
-            let fmt = DateFormatter()
-            fmt.timeStyle = .short
-            fmt.dateStyle = .none
-            return fmt.string(from: date)
+            return DateText.time(date)
         }
-        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        if calendar.isDateInYesterday(date) { return L10n.tr("Yesterday") }
         if seconds >= 0 && seconds < 7 * 86_400 {
-            let fmt = DateFormatter()
-            fmt.dateFormat = "EEEE"
-            return fmt.string(from: date)
+            return date.formatted(Date.FormatStyle().weekday(.wide).locale(L10n.locale))
         }
-        let fmt = DateFormatter()
-        fmt.dateFormat = "MMM d"
-        return fmt.string(from: date)
+        return date.formatted(Date.FormatStyle().month(.abbreviated).day().locale(L10n.locale))
     }
 }
 
@@ -235,14 +228,14 @@ private struct OrbListRow: View {
     let dateLabel: String
 
     private var previewText: String {
-        if orb.hasPendingApproval { return "Waiting for approval" }
-        if orb.activeRunStatus == "queued" { return "Queued for your computer" }
-        if orb.activeRunStatus == "running" { return "Running…" }
+        if orb.hasPendingApproval { return L10n.tr("Waiting for approval") }
+        if orb.activeRunStatus == "queued" { return L10n.tr("Queued for your computer") }
+        if orb.activeRunStatus == "running" { return L10n.tr("Running…") }
         if let preview = orb.lastMessagePreview, !preview.isEmpty { return preview }
-        if orb.state == "review" { return "Needs review" }
-        if orb.state == "paused" { return "Paused" }
-        if orb.state == "held" { return "Held" }
-        return "No messages yet"
+        if orb.state == "review" { return L10n.tr("Needs review") }
+        if orb.state == "paused" { return L10n.tr("Paused") }
+        if orb.state == "held" { return L10n.tr("Held") }
+        return L10n.tr("No messages yet")
     }
 
     private var attentionColor: Color? {
@@ -328,7 +321,7 @@ struct OrbThreadScreen: View {
         if let first = remotePlaces.first {
             return remotePlaces.count > 1 ? "\(first.name) +\(remotePlaces.count - 1)" : first.name
         }
-        return isSynced ? "Offline" : "Not synced"
+        return isSynced ? L10n.tr("Offline") : L10n.tr("Not synced")
     }
 
     private var statusColor: Color {
@@ -444,25 +437,25 @@ struct OrbThreadScreen: View {
                         Button {
                             openReview()
                         } label: {
-                            Label("Review changes", systemImage: "checkmark.shield")
+                            Label(L10n.tr("Review changes"), systemImage: "checkmark.shield")
                         }
                     }
                     Button {
                         showingCapabilities = true
                     } label: {
-                        Label("Orb details", systemImage: "slider.horizontal.3")
+                        Label(L10n.tr("Orb details"), systemImage: "slider.horizontal.3")
                     }
                     if let latest = runs.first {
                         Button {
                             selectedRunID = latest.id
                         } label: {
-                            Label("Latest run", systemImage: "clock.arrow.circlepath")
+                            Label(L10n.tr("Latest run"), systemImage: "clock.arrow.circlepath")
                         }
                     }
                 } label: {
                     Image(systemName: "ellipsis")
                 }
-                .accessibilityLabel("Orb menu")
+                .accessibilityLabel(L10n.tr("Orb menu"))
                 .accessibilityIdentifier("orb-thread-menu")
             }
         }
@@ -506,7 +499,7 @@ struct OrbThreadScreen: View {
                 }
             }
             Spacer()
-            Button("Stop", role: .destructive) {
+            Button(L10n.tr("Stop"), role: .destructive) {
                 stopRun(run.id)
             }
             .buttonStyle(.bordered)
@@ -524,12 +517,12 @@ struct OrbThreadScreen: View {
     private var composerBar: some View {
         VStack(spacing: 4) {
             if !isSynced {
-                Text("Sign in to Sync to send messages.")
+                Text(L10n.tr("Sign in to Sync to send messages."))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("Message \(orb.title)", text: $draft, axis: .vertical)
+                TextField(L10n.format("Message %@", orb.title), text: $draft, axis: .vertical)
                     .lineLimit(1...5)
                     .focused($isComposerFocused)
                     .padding(.horizontal, 16)
@@ -553,7 +546,7 @@ struct OrbThreadScreen: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Send")
+                .accessibilityLabel(L10n.tr("Send"))
                 .disabled(!canSend)
                 .accessibilityIdentifier("orb-thread-send")
             }
@@ -728,21 +721,21 @@ private struct OrbToolApprovalCard: View {
                 }
             }
             HStack(spacing: 8) {
-                Button("Allow once") {
+                Button(L10n.tr("Allow once")) {
                     answer(.once)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .accessibilityIdentifier("orb-approval-allow-once-\(approval.callID)")
 
-                Button("Allow for run") {
+                Button(L10n.tr("Allow for run")) {
                     answer(.run)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .accessibilityIdentifier("orb-approval-allow-run-\(approval.callID)")
 
-                Button("Deny", role: .destructive) {
+                Button(L10n.tr("Deny"), role: .destructive) {
                     answer(.deny)
                 }
                 .buttonStyle(.bordered)
@@ -806,14 +799,14 @@ private struct NewOrbSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Orb name", text: $name)
+                    TextField(L10n.tr("Orb name"), text: $name)
                         .focused($focused)
                         .submitLabel(.done)
                         .onSubmit { create() }
                         .accessibilityIdentifier("new-orb-name-field")
                 }
-                Section("Starter") {
-                    Picker("Starter", selection: $template) {
+                Section(L10n.tr("Starter")) {
+                    Picker(L10n.tr("Starter"), selection: $template) {
                         ForEach(OrbTemplateKindView.allCases) { option in
                             Text(option.label).tag(option)
                         }
@@ -830,14 +823,14 @@ private struct NewOrbSheet: View {
                     }
                 }
             }
-            .navigationTitle("New Orb")
+            .navigationTitle(L10n.tr("New Orb"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button(L10n.tr("Cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") { create() }
+                    Button(L10n.tr("Create")) { create() }
                         .disabled(trimmedName.isEmpty || saving)
                         .accessibilityIdentifier("new-orb-create-button")
                 }
@@ -941,7 +934,7 @@ struct OrbRunScreen: View {
                                 Button(role: .destructive) {
                                     runAction { try await app.stopRun(runID: runID) }
                                 } label: {
-                                    Label("Stop", systemImage: "stop.circle")
+                                    Label(L10n.tr("Stop"), systemImage: "stop.circle")
                                 }
                                 .disabled(busy)
                                 .accessibilityIdentifier("orb-run-stop")
@@ -950,7 +943,7 @@ struct OrbRunScreen: View {
                                 Button {
                                     runAction { try await app.undoRun(runID: runID) }
                                 } label: {
-                                    Label("Undo run", systemImage: "arrow.uturn.backward")
+                                    Label(L10n.tr("Undo run"), systemImage: "arrow.uturn.backward")
                                 }
                                 .disabled(busy)
                             }
@@ -959,7 +952,7 @@ struct OrbRunScreen: View {
                                 Button {
                                     runAction { try await app.continueRun(runID: runID) }
                                 } label: {
-                                    Label("Continue", systemImage: "play.circle")
+                                    Label(L10n.tr("Continue"), systemImage: "play.circle")
                                 }
                                 .disabled(busy)
                             }
@@ -969,7 +962,7 @@ struct OrbRunScreen: View {
 
                 let runApprovals = app.waitingToolApprovals.filter { $0.runID == runID }
                 if !runApprovals.isEmpty {
-                    Section("Waiting for approval") {
+                    Section(L10n.tr("Waiting for approval")) {
                         ForEach(runApprovals) { approval in
                             OrbToolApprovalCard(approval: approval) { decision in
                                 runAction {
@@ -986,7 +979,7 @@ struct OrbRunScreen: View {
                 }
 
                 if !view.plan.isEmpty {
-                    Section("Plan") {
+                    Section(L10n.tr("Plan")) {
                         ForEach(Array(view.plan.enumerated()), id: \.offset) { _, item in
                             HStack(alignment: .top, spacing: 8) {
                                 Image(systemName: planSymbol(item.state))
@@ -1000,7 +993,7 @@ struct OrbRunScreen: View {
                 }
 
                 if !view.thread.isEmpty {
-                    Section("Thread") {
+                    Section(L10n.tr("Thread")) {
                         ForEach(Array(view.thread.enumerated()), id: \.offset) { _, item in
                             switch item {
                             case .message(let message):
@@ -1026,7 +1019,7 @@ struct OrbRunScreen: View {
                 }
 
                 if !view.files.isEmpty {
-                    Section("Files") {
+                    Section(L10n.tr("Files")) {
                         ForEach(Array(view.files.enumerated()), id: \.offset) { _, file in
                             Label(file.path, systemImage: fileSymbol(file.kind))
                                 .foregroundStyle(.primary)
@@ -1035,7 +1028,7 @@ struct OrbRunScreen: View {
                 }
 
                 if !view.sources.isEmpty {
-                    Section("Sources") {
+                    Section(L10n.tr("Sources")) {
                         ForEach(Array(view.sources.enumerated()), id: \.offset) { _, source in
                             if let url = URL(string: source.url) {
                                 Link(destination: url) {
@@ -1052,7 +1045,7 @@ struct OrbRunScreen: View {
                 }
 
                 if !view.kept.isEmpty {
-                    Section("Kept") {
+                    Section(L10n.tr("Kept")) {
                         ForEach(view.kept, id: \.self) { entry in
                             Text(entry).font(.subheadline)
                         }
@@ -1067,7 +1060,7 @@ struct OrbRunScreen: View {
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("Run")
+        .navigationTitle(L10n.tr("Run"))
         .navigationBarTitleDisplayMode(.inline)
         .hidesUniversalNewButton()
         .refreshable {
@@ -1222,18 +1215,18 @@ private struct OrbCapabilitiesSheet: View {
                     }
                 }
                 if let capabilities {
-                    Section("Runs on") {
+                    Section(L10n.tr("Runs on")) {
                         ForEach(capabilities.runsOn) { place in
                             HStack {
                                 Text(place.name)
                                 Spacer()
                                 if place.current {
-                                    Text("Current").font(.caption).foregroundStyle(.secondary)
+                                    Text(L10n.tr("Current")).font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                         }
                     }
-                    Section("Changes") {
+                    Section(L10n.tr("Changes")) {
                         LabeledContent(
                             "Ask before changes",
                             value: capabilities.askBeforeChanges ? "On" : "Off"
@@ -1254,25 +1247,25 @@ private struct OrbCapabilitiesSheet: View {
                     }
                 }
                 if !orb.tools.isEmpty {
-                    Section("Tools") {
+                    Section(L10n.tr("Tools")) {
                         ForEach(orb.tools, id: \.self) { tool in
                             Text(tool).font(.subheadline)
                         }
                     }
                 }
                 if !orb.triggers.isEmpty {
-                    Section("Triggers") {
+                    Section(L10n.tr("Triggers")) {
                         ForEach(orb.triggers, id: \.self) { trigger in
                             Text(trigger).font(.subheadline)
                         }
                     }
                 }
             }
-            .navigationTitle("Orb")
+            .navigationTitle(L10n.tr("Orb"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button(L10n.tr("Done")) { dismiss() }
                 }
             }
             .task {
@@ -1300,7 +1293,7 @@ private struct OrbReviewSheet: View {
                     }
                 }
                 if !review.changes.isEmpty {
-                    Section("What it asks for") {
+                    Section(L10n.tr("What it asks for")) {
                         ForEach(Array(review.changes.enumerated()), id: \.offset) { _, change in
                             HStack(alignment: .top, spacing: 8) {
                                 Image(systemName: change.added ? "plus.circle.fill" : "minus.circle")
@@ -1311,17 +1304,17 @@ private struct OrbReviewSheet: View {
                     }
                 }
             }
-            .navigationTitle("Review Orb")
+            .navigationTitle(L10n.tr("Review Orb"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Keep paused") {
+                    Button(L10n.tr("Keep paused")) {
                         answer(approve: false)
                     }
                     .disabled(busy)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Approve") {
+                    Button(L10n.tr("Approve")) {
                         answer(approve: true)
                     }
                     .disabled(busy)
@@ -1422,7 +1415,7 @@ struct AiProviderSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Providers") {
+                Section(L10n.tr("Providers")) {
                     ForEach(choices) { choice in
                         Button {
                             selectedID = choice.id
@@ -1436,7 +1429,7 @@ struct AiProviderSheet: View {
                                 }
                                 Spacer(minLength: 8)
                                 if choice.connected {
-                                    Text("Connected")
+                                    Text(L10n.tr("Connected"))
                                         .font(.caption)
                                         .foregroundStyle(Theme.tint(named: "green"))
                                 }
@@ -1469,15 +1462,15 @@ struct AiProviderSheet: View {
                     } header: {
                         Text(selected.name)
                     } footer: {
-                        Text("The key is kept in this device's keychain and never written to your workspace.")
+                        Text(L10n.tr("The key is kept in this device's keychain and never written to your workspace."))
                     }
                 }
             }
-            .navigationTitle("Choose a Provider")
+            .navigationTitle(L10n.tr("Choose a Provider"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    Button(L10n.tr("Done")) { dismiss() }
                 }
             }
             .task {
@@ -1492,7 +1485,7 @@ struct AiProviderSheet: View {
                 get: { errorMessage != nil },
                 set: { if !$0 { errorMessage = nil } }
             )) {
-                Button("OK", role: .cancel) { errorMessage = nil }
+                Button(L10n.tr("OK"), role: .cancel) { errorMessage = nil }
             } message: {
                 Text(errorMessage ?? "")
             }

@@ -519,6 +519,14 @@ pub enum Appearance {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LanguageChoice {
+    System,
+    En,
+    Fr,
+    Es,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum TextSize {
     Small,
     Default,

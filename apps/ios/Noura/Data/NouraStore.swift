@@ -86,6 +86,8 @@ protocol NouraStore: AnyObject {
     func setPluginEnabled(id: String, enabled: Bool) async -> Bool
 
     // Orbs home and runs
+    func languageChoice() async -> AppLanguage
+    func setLanguage(_ choice: AppLanguage) async -> String
     func orbsHome() async -> OrbsHomeView?
     func orbsList() async -> [OrbSummaryView]
     func orbRuns(orbID: String, limit: Int?) async -> [OrbRunSummaryView]
@@ -146,6 +148,8 @@ extension NouraStore {
     func setPluginEnabled(id: String, enabled: Bool) async -> Bool { false }
 
     func orbsHome() async -> OrbsHomeView? { nil }
+    func languageChoice() async -> AppLanguage { L10n.current }
+    func setLanguage(_ choice: AppLanguage) async -> String { choice.resolvedCode }
     func orbsList() async -> [OrbSummaryView] { [] }
     func searchRecents(kind: SearchFilter, limit: Int) async -> [SearchResult] { [] }
     func searchUnified(query: String, kind: SearchFilter, limit: Int) async -> [SearchResult] {

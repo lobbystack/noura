@@ -244,4 +244,26 @@ final class DemoNouraStoreTests: XCTestCase {
         XCTAssertFalse(queryHits.isEmpty)
         XCTAssertTrue(queryHits.allSatisfy { $0.kind == .project })
     }
+
+    func testLocalizationCatalogAndLanguageResolution() {
+        XCTAssertEqual(AppLanguage.resolveSystemCode(from: ["fr-CA", "en-CA"]), "fr")
+        XCTAssertEqual(AppLanguage.resolveSystemCode(from: ["es-MX"]), "es")
+        XCTAssertEqual(AppLanguage.resolveSystemCode(from: ["de-DE", "ja-JP"]), "en")
+
+        XCTAssertEqual(L10n.tr("Settings", lang: .en), "Settings")
+        XCTAssertEqual(L10n.tr("Settings", lang: .fr), "Réglages")
+        XCTAssertEqual(L10n.tr("Settings", lang: .es), "Ajustes")
+
+        XCTAssertEqual(L10n.tr("Search", lang: .fr), "Rechercher")
+        XCTAssertEqual(L10n.tr("Search", lang: .es), "Buscar")
+
+        XCTAssertEqual(L10n.tr("Daily briefing", lang: .fr), "Bref du matin")
+        XCTAssertEqual(L10n.tr("Daily briefing", lang: .es), "Resumen diario")
+
+        XCTAssertEqual(L10n.tr("Delete account", lang: .fr), "Supprimer le compte")
+        XCTAssertEqual(L10n.tr("Delete account", lang: .es), "Eliminar cuenta")
+
+        XCTAssertEqual(L10n.tr("Save to Noura", lang: .fr), "Enregistrer dans Noura")
+        XCTAssertEqual(L10n.tr("Save to Noura", lang: .es), "Guardar en Noura")
+    }
 }

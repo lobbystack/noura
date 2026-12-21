@@ -45,8 +45,8 @@ struct QuickCaptureWidget: Widget {
             QuickCaptureWidgetView(entry: entry)
                 .containerBackground(.fill.tertiary, for: .widget)
         }
-        .configurationDisplayName("Quick Capture")
-        .description("Create a note or jump to Files, Tasks, or Search.")
+        .configurationDisplayName(L10n.tr("Quick Capture"))
+        .description(L10n.tr("Create a note or jump to Files, Tasks, or Search."))
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
     }
 }
@@ -59,8 +59,8 @@ struct TodayTasksWidget: Widget {
             TodayTasksWidgetView(entry: entry)
                 .containerBackground(.fill.tertiary, for: .widget)
         }
-        .configurationDisplayName("Today Tasks")
-        .description("See today's tasks and capture a new note.")
+        .configurationDisplayName(L10n.tr("Today Tasks"))
+        .description(L10n.tr("See today's tasks and capture a new note."))
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
@@ -96,14 +96,14 @@ private struct QuickCaptureWidgetView: View {
                     .font(.system(size: 18, weight: .semibold))
             }
             .widgetURL(NouraDeepLink.capture)
-            .accessibilityLabel("New note")
+            .accessibilityLabel(L10n.tr("New note"))
 
         case .accessoryRectangular:
             HStack(spacing: 8) {
                 Image(systemName: "square.and.pencil")
                     .font(.headline)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("New note")
+                    Text(L10n.tr("New note"))
                         .font(.headline)
                     Text(entry.snapshot.workspaceName)
                         .font(.caption)
@@ -151,17 +151,17 @@ private struct QuickCaptureWidgetView: View {
                     }
                     Spacer()
                     if entry.snapshot.openTaskCount > 0 {
-                        Text("\(entry.snapshot.openTaskCount) due")
+                        Text(L10n.format("%d due", entry.snapshot.openTaskCount))
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
                     }
                 }
 
                 HStack(spacing: 8) {
-                    actionTile(title: "New note", symbol: "square.and.pencil", destination: NouraDeepLink.capture, tint: brandColor)
-                    actionTile(title: "Tasks", symbol: "checklist", destination: NouraDeepLink.captureTask, tint: .green)
-                    actionTile(title: "Files", symbol: "folder", destination: NouraDeepLink.files, tint: .orange)
-                    actionTile(title: "Search", symbol: "magnifyingglass", destination: NouraDeepLink.search, tint: .indigo)
+                    actionTile(title: L10n.tr("New note"), symbol: "square.and.pencil", destination: NouraDeepLink.capture, tint: brandColor)
+                    actionTile(title: L10n.tr("Tasks"), symbol: "checklist", destination: NouraDeepLink.captureTask, tint: .green)
+                    actionTile(title: L10n.tr("Files"), symbol: "folder", destination: NouraDeepLink.files, tint: .orange)
+                    actionTile(title: L10n.tr("Search"), symbol: "magnifyingglass", destination: NouraDeepLink.search, tint: .indigo)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -209,7 +209,7 @@ private struct TodayTasksWidgetView: View {
                         Image(systemName: "checklist")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.green)
-                        Text("Today")
+                        Text(L10n.tr("Today"))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                     }
@@ -228,16 +228,16 @@ private struct TodayTasksWidgetView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(brandColor)
                 }
-                .accessibilityLabel("New note")
+                .accessibilityLabel(L10n.tr("New note"))
             }
 
             if entry.snapshot.todayTasks.isEmpty {
                 Spacer(minLength: 0)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("No tasks today")
+                    Text(L10n.tr("No tasks today"))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.primary)
-                    Text("Tap to open Tasks")
+                    Text(L10n.tr("Tap to open Tasks"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

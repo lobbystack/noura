@@ -1027,6 +1027,8 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      */
     func editNote(tabId: UInt64, text: String) throws  -> NoteSnapshot
     
+    func effectiveLocale()  -> String
+    
     /**
      * The visible file tree, open folders and inline rename.
      */
@@ -1049,6 +1051,8 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      * info and preferences.
      */
     func initialState()  -> InitialState
+    
+    func languageChoice()  -> LanguageChoice
     
     /**
      * Carry out an action in the Members section.
@@ -1303,6 +1307,8 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func sendToOrb(orbId: String, message: String) throws 
     
     func setAppearance(appearance: Appearance)  -> PreferencesSnapshot
+    
+    func setLanguage(choice: LanguageChoice)  -> String
     
     func setLineWidth(lineWidth: LineWidth)  -> PreferencesSnapshot
     
@@ -1901,6 +1907,15 @@ open func editNote(tabId: UInt64, text: String)throws  -> NoteSnapshot  {
 })
 }
     
+open func effectiveLocale() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_effective_locale(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
     /**
      * The visible file tree, open folders and inline rename.
      */
@@ -1946,6 +1961,15 @@ open func initialState() -> InitialState  {
     return try!  FfiConverterTypeInitialState_lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_mobile_ffi_fn_method_mobileapp_initial_state(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func languageChoice() -> LanguageChoice  {
+    return try!  FfiConverterTypeLanguageChoice_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_language_choice(
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
@@ -2577,6 +2601,16 @@ open func setAppearance(appearance: Appearance) -> PreferencesSnapshot  {
     uniffi_mobile_ffi_fn_method_mobileapp_set_appearance(
             self.uniffiCloneHandle(),
         FfiConverterTypeAppearance_lower(appearance),uniffiCallStatus
+    )
+})
+}
+    
+open func setLanguage(choice: LanguageChoice) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_set_language(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeLanguageChoice_lower(choice),uniffiCallStatus
     )
 })
 }
@@ -14657,6 +14691,86 @@ public func FfiConverterTypeHeldChoiceKind_lift(_ buf: RustBuffer) throws -> Hel
 
 
 
+public enum LanguageChoice: Equatable, Hashable {
+    
+    case system
+    case en
+    case fr
+    case es
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension LanguageChoice: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLanguageChoice: FfiConverterRustBuffer {
+    typealias SwiftType = LanguageChoice
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LanguageChoice {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .system
+        
+        case 2: return .en
+        
+        case 3: return .fr
+        
+        case 4: return .es
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: LanguageChoice, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .system:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .en:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .fr:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .es:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLanguageChoice_lift(_ buf: RustBuffer) throws -> LanguageChoice {
+    return try FfiConverterTypeLanguageChoice.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLanguageChoice_lower(_ value: LanguageChoice) -> RustBuffer {
+    return FfiConverterTypeLanguageChoice.lower(value)
+}
+
+
+
+
 public enum LineWidth: Equatable, Hashable {
     
     case narrow
@@ -20216,6 +20330,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_edit_note() != 9180) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_effective_locale() != 145) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_file_tree() != 11071) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -20226,6 +20343,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_initial_state() != 23200) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_language_choice() != 4044) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_members_action() != 47046) {
@@ -20367,6 +20487,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_set_appearance() != 29584) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_set_language() != 8921) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_set_line_width() != 62064) {

@@ -31,11 +31,11 @@ enum PluginRoute: String, Hashable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .tasks: return "Tasks"
-        case .projects: return "Projects"
-        case .calendar: return "Calendar"
-        case .chat: return "Chat"
-        case .orbs: return "Orbs"
+        case .tasks: return L10n.tr("Tasks")
+        case .projects: return L10n.tr("Projects")
+        case .calendar: return L10n.tr("Calendar")
+        case .chat: return L10n.tr("Chat")
+        case .orbs: return L10n.tr("Orbs")
         }
     }
 
@@ -130,12 +130,14 @@ final class AppModel {
     var refreshGeneration = 0
     var isLoaded = false
 
+    static let languageKey = "noura.language"
     static let tabBarPluginsKey = "noura.tabBarPlugins"
     static let defaultTabBarPluginIDs: [String] = ["tasks", "calendar", "orbs"]
     static let maxTabBarPlugins = 3
     private static let canonicalPluginOrder: [String] = ["tasks", "calendar", "chat", "orbs", "projects"]
 
-    // Navigation
+    // Navigation & locale
+    var language: AppLanguage
     var selectedTab: AppTab = .files
     var sidebarSelection: SidebarDestination? = .files
     var pluginPath: [PluginDestination] = []
@@ -172,11 +174,34 @@ final class AppModel {
     init(store: any NouraStore, defaults: UserDefaults = .standard) {
         self.store = store
         self.defaults = defaults
+        let initialLanguage = Self.launchLanguageOverride()
+            ?? defaults.string(forKey: Self.languageKey).flatMap(AppLanguage.init(rawValue:))
+            ?? .system
+        self.language = initialLanguage
+        L10n.setCurrent(initialLanguage)
         if let saved = defaults.stringArray(forKey: Self.tabBarPluginsKey) {
             let migrated = saved.map { $0 == "ai" ? "orbs" : $0 }
             self.pinnedTabPluginIDs = Self.deduplicated(migrated)
         } else {
             self.pinnedTabPluginIDs = Self.defaultTabBarPluginIDs
+        }
+    }
+
+    private static func launchLanguageOverride() -> AppLanguage? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let idx = args.firstIndex(of: "-nouraLanguage"), idx + 1 < args.count else {
+            return nil
+        }
+        return AppLanguage(rawValue: args[idx + 1].lowercased())
+    }
+
+    func setLanguage(_ next: AppLanguage) {
+        language = next
+        defaults.set(next.rawValue, forKey: Self.languageKey)
+        L10n.setCurrent(next)
+        Task { @MainActor in
+            _ = await store.setLanguage(next)
+            await refreshAll()
         }
     }
 
@@ -188,6 +213,15 @@ final class AppModel {
             self?.handleExternalChange()
         }
         await ingestSharedInboxAndReconcile(triggerRefresh: false)
+        if Self.launchLanguageOverride() != nil {
+            _ = await store.setLanguage(language)
+        } else if defaults.string(forKey: Self.languageKey) != nil {
+            _ = await store.setLanguage(language)
+        } else {
+            let kernelLang = await store.languageChoice()
+            language = kernelLang
+            L10n.setCurrent(kernelLang)
+        }
         await refreshAll()
         updatePresentedDirectories()
         filePresenterCoordinator.resume()

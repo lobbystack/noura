@@ -169,7 +169,7 @@ struct NameEntrySheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField(placeholder, text: $value)
+                    TextField(L10n.tr(placeholder), text: $value)
                         .focused($isFocused)
                         .textInputAutocapitalization(.words)
                         .autocorrectionDisabled()
@@ -182,14 +182,14 @@ struct NameEntrySheet: View {
                     }
                 }
             }
-            .navigationTitle(title)
+            .navigationTitle(L10n.tr(title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button(L10n.tr("Cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(confirmLabel) { submit() }
+                    Button(L10n.tr(confirmLabel)) { submit() }
                         .disabled(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSubmitting)
                 }
             }
@@ -226,13 +226,13 @@ extension View {
     /// says what failed and what to do next.
     func errorAlert(_ message: Binding<String?>) -> some View {
         alert(
-            "That didn't work",
+            L10n.tr("That didn't work"),
             isPresented: Binding(
                 get: { message.wrappedValue != nil },
                 set: { if !$0 { message.wrappedValue = nil } }
             )
         ) {
-            Button("OK", role: .cancel) {}
+            Button(L10n.tr("OK"), role: .cancel) {}
         } message: {
             Text(message.wrappedValue ?? "")
         }

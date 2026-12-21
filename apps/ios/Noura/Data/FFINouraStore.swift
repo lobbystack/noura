@@ -1010,6 +1010,33 @@ final class FFINouraStore: NouraStore {
         throw NouraStoreError.notSupported("Calendar connects with the plugin view bridge.")
     }
 
+    // MARK: - Language
+
+    func languageChoice() async -> AppLanguage {
+        let choice: LanguageChoice = (try? await FFIKernelQueue.run { [box] in
+            box.app.languageChoice()
+        }) ?? .system
+        switch choice {
+        case .system: return .system
+        case .en: return .en
+        case .fr: return .fr
+        case .es: return .es
+        }
+    }
+
+    func setLanguage(_ choice: AppLanguage) async -> String {
+        let ffi: LanguageChoice
+        switch choice {
+        case .system: ffi = .system
+        case .en: ffi = .en
+        case .fr: ffi = .fr
+        case .es: ffi = .es
+        }
+        return (try? await FFIKernelQueue.run { [box] in
+            box.app.setLanguage(choice: ffi)
+        }) ?? choice.resolvedCode
+    }
+
     // MARK: - AI threads (Orbs)
 
     private func orbsSnapshot() async -> OrbsSnapshot? {

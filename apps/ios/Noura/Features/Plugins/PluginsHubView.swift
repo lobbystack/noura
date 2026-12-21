@@ -12,7 +12,7 @@ struct PluginsHubView: View {
         NavigationStack(path: $app.pluginPath) {
             List {
                 if app.store.isDemo {
-                    Section("On this device") {
+                    Section(L10n.tr("On this device")) {
                         ForEach(PluginRoute.allCases) { route in
                             NavigationLink(value: PluginDestination.builtin(route)) {
                                 HStack(spacing: 12) {
@@ -30,12 +30,12 @@ struct PluginsHubView: View {
                         }
                     }
                 } else {
-                    Section("AI") {
+                    Section(L10n.tr("AI")) {
                         NavigationLink(value: PluginDestination.builtin(.chat)) {
                             HStack(spacing: 12) {
                                 PluginIconTile(symbol: "bubble.left", tint: Theme.tint(named: "lavender"), size: 32)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Chat")
+                                    Text(L10n.tr("Chat"))
                                         .font(.body)
                                         .foregroundStyle(.primary)
                                     Text(chatDetail)
@@ -50,7 +50,7 @@ struct PluginsHubView: View {
                             HStack(spacing: 12) {
                                 PluginIconTile(symbol: "circle", tint: Theme.tint(named: "lavender"), size: 32, assetName: "OrbIcon")
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Orbs")
+                                    Text(L10n.tr("Orbs"))
                                         .font(.body)
                                         .foregroundStyle(.primary)
                                     Text(orbsDetail)
@@ -64,7 +64,7 @@ struct PluginsHubView: View {
 
                     let pages = app.pluginPages.filter { $0.pluginID != "chat" && $0.pluginID != "orbs" }
                     if !pages.isEmpty {
-                        Section("Plugins") {
+                        Section(L10n.tr("Plugins")) {
                             ForEach(pages) { page in
                                 NavigationLink(value: PluginDestination.page(pageID: page.pageID)) {
                                     HStack(spacing: 12) {
@@ -92,23 +92,23 @@ struct PluginsHubView: View {
 
                 let desktopOnly = app.plugins.filter { $0.availability == .desktopOnly }
                 if !desktopOnly.isEmpty {
-                    Section("Desktop only") {
+                    Section(L10n.tr("Desktop only")) {
                         ForEach(desktopOnly) { plugin in
                             HStack(spacing: 12) {
                                 PluginIconTile(symbol: plugin.symbol, tint: Theme.tint(named: plugin.tint), size: 32)
                                     .opacity(0.8)
-                                Text(plugin.name)
+                                Text(L10n.tr(plugin.name))
                                     .foregroundStyle(.secondary)
                                 Spacer(minLength: 0)
                             }
                             .accessibilityElement(children: .combine)
-                            .accessibilityLabel("\(plugin.name), desktop only")
+                            .accessibilityLabel(L10n.format("%@, desktop only", L10n.tr(plugin.name)))
                         }
                     }
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("Plugins")
+            .navigationTitle(L10n.tr("Plugins"))
             .appDestinations()
         }
     }
@@ -192,7 +192,7 @@ struct PluginHostView: View {
                     ContentUnavailableView(
                         "\(route.title) isn't running",
                         systemImage: route.symbol,
-                        description: Text("Turn it on in Settings > Plugins.")
+                        description: Text(L10n.tr("Turn it on in Settings > Plugins."))
                     )
                     .navigationTitle(route.title)
                     .navigationBarTitleDisplayMode(.inline)

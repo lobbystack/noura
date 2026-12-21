@@ -180,7 +180,7 @@ private final class ShareItemLoader: ObservableObject {
         if let collectedTitle {
             title = collectedTitle
         } else if let host = collectedURL?.host, !host.isEmpty {
-            title = "Link from \(host)"
+            title = L10n.format("Link from %@", host)
         } else if let firstAttachment = collectedAttachments.first {
             title = (firstAttachment.filename as NSString).deletingPathExtension
         }
@@ -338,13 +338,13 @@ private struct ShareCaptureView: View {
                     Section {
                         HStack(spacing: 12) {
                             ProgressView()
-                            Text("Loading")
+                            Text(L10n.tr("Loading"))
                                 .foregroundStyle(.secondary)
                         }
                     }
                 } else {
                     Section {
-                        TextField("Title", text: $loader.title)
+                        TextField(L10n.tr("Title"), text: $loader.title)
                         if let url = loader.sharedURL {
                             Label(url.absoluteString, systemImage: "link")
                                 .font(.footnote)
@@ -359,7 +359,7 @@ private struct ShareCaptureView: View {
                     }
 
                     if !loader.attachments.isEmpty {
-                        Section("Attachments") {
+                        Section(L10n.tr("Attachments")) {
                             ForEach(Array(loader.attachments.enumerated()), id: \.offset) { _, attachment in
                                 Label(
                                     attachment.filename,
@@ -371,24 +371,24 @@ private struct ShareCaptureView: View {
                     }
                 }
             }
-            .navigationTitle("Save to Noura")
+            .navigationTitle(L10n.tr("Save to Noura"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onCancel)
+                    Button(L10n.tr("Cancel"), action: onCancel)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    Button(L10n.tr("Save")) {
                         save()
                     }
                     .disabled(!canSave)
                 }
             }
-            .alert("Couldn't save", isPresented: Binding(
+            .alert(L10n.tr("Couldn't save"), isPresented: Binding(
                 get: { errorMessage != nil },
                 set: { if !$0 { errorMessage = nil } }
             )) {
-                Button("OK", role: .cancel) {}
+                Button(L10n.tr("OK"), role: .cancel) {}
             } message: {
                 Text(errorMessage ?? "")
             }

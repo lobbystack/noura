@@ -35,9 +35,9 @@ struct AttachmentViewerScreen: View {
                 }
             } else if isLoaded {
                 ContentUnavailableView(
-                    "File not available",
+                    L10n.tr("File not available"),
                     systemImage: "doc",
-                    description: Text("It may have been removed from this workspace.")
+                    description: Text(L10n.tr("It may have been removed from this workspace."))
                 )
             } else {
                 ProgressView()
@@ -56,9 +56,9 @@ struct AttachmentViewerScreen: View {
 
     private var unavailable: some View {
         ContentUnavailableView(
-            "Can't open this file",
+            L10n.tr("Can't open this file"),
             systemImage: "doc",
-            description: Text("This format isn't supported here.")
+            description: Text(L10n.tr("This format isn't supported here."))
         )
     }
 }

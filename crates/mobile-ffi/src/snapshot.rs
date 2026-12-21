@@ -1392,7 +1392,26 @@ fn run_status_name(text: &str) -> String {
     text.to_owned()
 }
 
-fn run_row_snapshot(row: &app_core::RunRow, platform: app_core::Platform) -> OrbRunRowSnapshot {
+pub(crate) fn is_queued_label(label: &str) -> bool {
+    matches!(
+        label,
+        "Queued for your computer" | "En attente de votre ordinateur" | "En espera de tu equipo"
+    )
+}
+
+pub(crate) fn queued_label(lang: app_core::i18n::Lang) -> &'static str {
+    lang.pick(
+        "Queued for your computer",
+        "En attente de votre ordinateur",
+        "En espera de tu equipo",
+    )
+}
+
+fn run_row_snapshot(
+    row: &app_core::RunRow,
+    platform: app_core::Platform,
+    lang: app_core::i18n::Lang,
+) -> OrbRunRowSnapshot {
     OrbRunRowSnapshot {
         id: row.id.clone(),
         orb: row.orb.clone(),
@@ -1400,7 +1419,7 @@ fn run_row_snapshot(row: &app_core::RunRow, platform: app_core::Platform) -> Orb
         title: row.title.clone(),
         status: run_status_name(row.status.as_str()),
         status_label: if row.status.as_str() == "queued" {
-            "Queued for your computer".to_owned()
+            queued_label(lang).to_owned()
         } else {
             String::new()
         },
@@ -1430,7 +1449,7 @@ fn ai_orb_status_name(status: &plugin_host::AiOrbRunStatus) -> String {
 }
 
 fn ai_run_row_snapshot(row: &plugin_host::AiRunRow) -> OrbRunRowSnapshot {
-    let status = if row.status_label == "Queued for your computer" {
+    let status = if is_queued_label(&row.status_label) {
         "queued".to_owned()
     } else {
         ai_orb_status_name(&row.status)
@@ -1461,6 +1480,7 @@ pub(crate) fn orbs_home(
     platform: app_core::Platform,
 ) -> Result<OrbsHomeSnapshot, app_core::AppError> {
     let home = app.orbs_home()?;
+    let lang = app.lang();
     Ok(OrbsHomeSnapshot {
         first_run: home.first_run,
         needs_provider: home.needs_provider,
@@ -1473,12 +1493,12 @@ pub(crate) fn orbs_home(
         running: home
             .running
             .iter()
-            .map(|row| run_row_snapshot(row, platform))
+            .map(|row| run_row_snapshot(row, platform, lang))
             .collect(),
         done: home
             .done
             .iter()
-            .map(|row| run_row_snapshot(row, platform))
+            .map(|row| run_row_snapshot(row, platform, lang))
             .collect(),
         scheduled: home
             .scheduled

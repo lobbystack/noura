@@ -3,8 +3,7 @@ import XCTest
 final class KernelFlowUITests: XCTestCase {
     @MainActor
     func testCreateEditRenameSearchAndPluginsSettings() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = launchEnglishApp()
 
         // Wait for the shell and its store to load.
         let filesTab = tab(app, named: "Files")
@@ -98,8 +97,7 @@ final class KernelFlowUITests: XCTestCase {
 
     @MainActor
     func testSyncAndAccountScreenOpens() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = launchEnglishApp()
 
         let filesTab = tab(app, named: "Files")
         XCTAssertTrue(filesTab.waitForExistence(timeout: 25))
@@ -122,8 +120,7 @@ final class KernelFlowUITests: XCTestCase {
 
     @MainActor
     func testPluginPagesAndOrbs() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = launchEnglishApp()
 
         let filesTab = tab(app, named: "Files")
         XCTAssertTrue(filesTab.waitForExistence(timeout: 25))
@@ -242,8 +239,7 @@ final class KernelFlowUITests: XCTestCase {
 
     @MainActor
     func testBackgroundAndForegroundRefreshKeepsWorkspace() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = launchEnglishApp()
         let filesTab = tab(app, named: "Files")
         XCTAssertTrue(filesTab.waitForExistence(timeout: 25))
         filesTab.tap()
@@ -256,6 +252,14 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertTrue(filesTab.waitForExistence(timeout: 12), "The workspace remains open after returning to the foreground")
         filesTab.tap()
         XCTAssertTrue(app.buttons["universal-new-button"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    private func launchEnglishApp() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-nouraLanguage", "en", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        return app
     }
 
     @MainActor

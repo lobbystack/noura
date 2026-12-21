@@ -64,7 +64,7 @@ struct PluginViewHost: View {
                     .padding(.vertical, 4)
                 } else {
                     ContentUnavailableView(
-                        "Can't show this plugin view",
+                        L10n.tr("Can't show this plugin view"),
                         systemImage: "puzzlepiece.extension",
                         description: Text(message)
                     )
@@ -213,7 +213,7 @@ struct PluginPageScreen: View {
                     } label: {
                         Image(systemName: "plus")
                     }
-                    .accessibilityLabel("New project")
+                    .accessibilityLabel(L10n.tr("New project"))
                     .accessibilityIdentifier("projects-new-button")
                 }
                 SearchToolbarButton()
@@ -330,7 +330,7 @@ private struct TasksPluginHubView: View {
                     }
 
                     if !projectItems.isEmpty {
-                        groupedSection(title: "Projects", items: projectItems, fallbackTint: "indigo", symbol: "square.stack.3d.up")
+                        groupedSection(title: L10n.tr("Projects"), items: projectItems, fallbackTint: "indigo", symbol: "square.stack.3d.up")
                     }
 
                     myListsSection
@@ -381,7 +381,7 @@ private struct TasksPluginHubView: View {
         selectedRoute = TasksListRoute(
             listNodeID: "views",
             itemID: "view:all",
-            title: "All",
+            title: L10n.tr("All"),
             initialTaskID: taskID
         )
     }
@@ -434,13 +434,13 @@ private struct TasksPluginHubView: View {
     private var myListsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text("My lists")
+                Text(L10n.tr("My lists"))
                     .font(.title3.bold())
                 Spacer()
                 Button {
                     showingNewList = true
                 } label: {
-                    Label("New list", systemImage: "plus")
+                    Label(L10n.tr("New list"), systemImage: "plus")
                         .font(.subheadline.weight(.medium))
                 }
                 .accessibilityIdentifier("tasks-new-list-button")
@@ -456,7 +456,7 @@ private struct TasksPluginHubView: View {
 
             if customLists.isEmpty {
                 HStack {
-                    Text("No lists yet")
+                    Text(L10n.tr("No lists yet"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -662,7 +662,7 @@ private struct TasksListDetailScreen: View {
                 )
             case .failed(let message):
                 ContentUnavailableView(
-                    "Can't show Tasks",
+                    L10n.tr("Can't show Tasks"),
                     systemImage: "checklist",
                     description: Text(message)
                 )
@@ -684,7 +684,7 @@ private struct TasksListDetailScreen: View {
                 } label: {
                     Image(systemName: "line.3.horizontal.decrease")
                 }
-                .accessibilityLabel("Filters")
+                .accessibilityLabel(L10n.tr("Filters"))
                 .accessibilityIdentifier("tasks-filters-button")
 
                 Button {
@@ -692,7 +692,7 @@ private struct TasksListDetailScreen: View {
                 } label: {
                     Image(systemName: "plus")
                 }
-                .accessibilityLabel("New task")
+                .accessibilityLabel(L10n.tr("New task"))
             }
         }
         .sheet(isPresented: $showingTaskDetails) {
@@ -724,7 +724,7 @@ private struct TasksListDetailScreen: View {
                     }
                 }
                 .background(Color(uiColor: .systemGroupedBackground))
-                .navigationTitle("Filters")
+                .navigationTitle(L10n.tr("Filters"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
@@ -735,7 +735,7 @@ private struct TasksListDetailScreen: View {
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(.primary)
                         }
-                        .accessibilityLabel("Close")
+                        .accessibilityLabel(L10n.tr("Close"))
                     }
                 }
             }
