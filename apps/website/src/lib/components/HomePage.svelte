@@ -39,23 +39,34 @@
 		release?: DisplayRelease | null;
 	} = $props();
 
+	const canonicalByLocale: Record<Locale, string> = {
+		en: siteConfig.marketingUrl,
+		fr: `${siteConfig.marketingUrl}fr/`,
+		es: `${siteConfig.marketingUrl}es/`,
+	};
+	const linksByLocale: Record<
+		Locale,
+		{ product: string; solutions: string; pricing: string }
+	> = {
+		en: {
+			product: resolve('/product/'),
+			solutions: resolve('/solutions/'),
+			pricing: resolve('/pricing/'),
+		},
+		fr: {
+			product: resolve('/fr/product/'),
+			solutions: resolve('/fr/solutions/'),
+			pricing: resolve('/fr/pricing/'),
+		},
+		es: {
+			product: resolve('/es/product/'),
+			solutions: resolve('/es/solutions/'),
+			pricing: resolve('/es/pricing/'),
+		},
+	};
 	const copy = $derived(homeCopy[locale]);
-	const canonical = $derived(
-		locale === 'fr' ? `${siteConfig.marketingUrl}fr/` : siteConfig.marketingUrl,
-	);
-	const links = $derived(
-		locale === 'fr'
-			? {
-					product: resolve('/fr/product/'),
-					solutions: resolve('/fr/solutions/'),
-					pricing: resolve('/fr/pricing/'),
-				}
-			: {
-					product: resolve('/product/'),
-					solutions: resolve('/solutions/'),
-					pricing: resolve('/pricing/'),
-				},
-	);
+	const canonical = $derived(canonicalByLocale[locale]);
+	const links = $derived(linksByLocale[locale]);
 
 	const schemas = $derived([
 		organizationSchema(),

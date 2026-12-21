@@ -67,7 +67,7 @@ interface ComparisonCover {
 interface TitleCover {
 	id: string;
 	type: 'title';
-	lang: 'en' | 'fr';
+	lang: 'en' | 'fr' | 'es';
 	variant: number;
 	lines: ReadonlyArray<string>;
 }

@@ -31,44 +31,75 @@
 		links: Record<'blog' | 'download' | 'pricing' | 'product', string>;
 	} = $props();
 
-	const ui = $derived(
-		locale === 'fr'
-			? {
-					blogLabel: 'Blogue',
-					backToBlog: 'Retour au blogue',
-					takeawaysHeading: 'Points essentiels à retenir',
-					relatedHeading: 'Ressources liées',
-					faqHeading: 'Questions fréquentes',
-					ctaHeading: ['Essayez Noura avec', 'vos propres fichiers.'],
-					ctaBody:
-						'Téléchargez l’application gratuite sous licence MIT sur macOS, Windows ou Linux. Ouvrez n’importe quel dossier Markdown sans compte.',
-					ctaDownload: 'Télécharger Noura',
-					ctaPricing: 'Voir les tarifs',
-					ctaProduct: 'Explorer les fonctionnalités',
-				}
-			: {
-					blogLabel: 'Blog',
-					backToBlog: 'All articles',
-					takeawaysHeading: 'Key takeaways',
-					relatedHeading: 'Related resources',
-					faqHeading: 'Frequently asked questions',
-					ctaHeading: ['Try Noura on', 'your own Markdown folder.'],
-					ctaBody:
-						'Download the free MIT desktop app for macOS, Windows, or Linux. Open any folder of plain Markdown files with no account required.',
-					ctaDownload: 'Download Noura',
-					ctaPricing: 'See sync plans',
-					ctaProduct: 'Explore features',
-				},
-	);
+	const uiByLocale: Record<
+		Locale,
+		{
+			blogLabel: string;
+			backToBlog: string;
+			takeawaysHeading: string;
+			relatedHeading: string;
+			faqHeading: string;
+			ctaHeading: [string, string];
+			ctaBody: string;
+			ctaDownload: string;
+			ctaPricing: string;
+			ctaProduct: string;
+		}
+	> = {
+		en: {
+			blogLabel: 'Blog',
+			backToBlog: 'All articles',
+			takeawaysHeading: 'Key takeaways',
+			relatedHeading: 'Related resources',
+			faqHeading: 'Frequently asked questions',
+			ctaHeading: ['Try Noura on', 'your own Markdown folder.'],
+			ctaBody:
+				'Download the free MIT desktop app for macOS, Windows, or Linux. Open any folder of plain Markdown files with no account required.',
+			ctaDownload: 'Download Noura',
+			ctaPricing: 'See sync plans',
+			ctaProduct: 'Explore features',
+		},
+		fr: {
+			blogLabel: 'Blogue',
+			backToBlog: 'Retour au blogue',
+			takeawaysHeading: 'Points essentiels à retenir',
+			relatedHeading: 'Ressources liées',
+			faqHeading: 'Questions fréquentes',
+			ctaHeading: ['Essayez Noura avec', 'vos propres fichiers.'],
+			ctaBody:
+				'Téléchargez l’application gratuite sous licence MIT sur macOS, Windows ou Linux. Ouvrez n’importe quel dossier Markdown sans compte.',
+			ctaDownload: 'Télécharger Noura',
+			ctaPricing: 'Voir les tarifs',
+			ctaProduct: 'Explorer les fonctionnalités',
+		},
+		es: {
+			blogLabel: 'Blog',
+			backToBlog: 'Todos los artículos',
+			takeawaysHeading: 'Puntos clave',
+			relatedHeading: 'Recursos relacionados',
+			faqHeading: 'Preguntas frecuentes',
+			ctaHeading: ['Prueba Noura con', 'tu propia carpeta Markdown.'],
+			ctaBody:
+				'Descarga la aplicación de escritorio gratuita bajo licencia MIT para macOS, Windows o Linux. Abre cualquier carpeta de archivos Markdown sin crear una cuenta.',
+			ctaDownload: 'Descargar Noura',
+			ctaPricing: 'Ver planes de sincronización',
+			ctaProduct: 'Explorar funciones',
+		},
+	};
+	const homeUrlByLocale: Record<Locale, string> = {
+		en: siteConfig.marketingUrl,
+		fr: `${siteConfig.marketingUrl}fr/`,
+		es: `${siteConfig.marketingUrl}es/`,
+	};
+	const blogIndexUrlByLocale: Record<Locale, string> = {
+		en: `${siteConfig.marketingUrl}blog/`,
+		fr: `${siteConfig.marketingUrl}fr/blog/`,
+		es: `${siteConfig.marketingUrl}es/blog/`,
+	};
 
-	const homeUrl = $derived(
-		locale === 'fr' ? `${siteConfig.marketingUrl}fr/` : siteConfig.marketingUrl,
-	);
-	const blogIndexUrl = $derived(
-		locale === 'fr'
-			? `${siteConfig.marketingUrl}fr/blog/`
-			: `${siteConfig.marketingUrl}blog/`,
-	);
+	const ui = $derived(uiByLocale[locale]);
+	const homeUrl = $derived(homeUrlByLocale[locale]);
+	const blogIndexUrl = $derived(blogIndexUrlByLocale[locale]);
 	const ogImage = $derived(
 		`${siteConfig.marketingUrl}${post.heroVisual.src.replace(/^\//, '')}`,
 	);

@@ -25,7 +25,7 @@
 		type Period,
 	} from '$lib/plans';
 	import type { LinkTarget, PricingCopy } from '$lib/pricing-copy';
-	import { address, addressFr } from '$lib/legal-address';
+	import { address, addressEs, addressFr } from '$lib/legal-address';
 	import { siteConfig } from '$lib/site-config';
 	import { cn } from '$lib/utils';
 
@@ -104,15 +104,38 @@
 			{ label: rows.encryption, values: plans.map(() => rows.includedValue) },
 		];
 	});
-	const homeUrl = $derived(
-		locale === 'fr' ? `${siteConfig.marketingUrl}fr/` : siteConfig.marketingUrl,
-	);
+	const homeUrlByLocale: Record<Locale, string> = {
+		en: siteConfig.marketingUrl,
+		fr: `${siteConfig.marketingUrl}fr/`,
+		es: `${siteConfig.marketingUrl}es/`,
+	};
+	const breadcrumbLabelByLocale: Record<Locale, string> = {
+		en: 'Pricing',
+		fr: 'Tarifs',
+		es: 'Precios',
+	};
+	const markdownLabelByLocale: Record<Locale, string> = {
+		en: 'Machine-readable pricing.md',
+		fr: 'Tarifs en Markdown',
+		es: 'Precios en Markdown',
+	};
+	const updatedLabelByLocale: Record<Locale, string> = {
+		en: 'Updated Dec 2026',
+		fr: 'Décembre 2026',
+		es: 'Actualizado en dic. de 2026',
+	};
+	const addressByLocale: Record<Locale, string> = {
+		en: address,
+		fr: addressFr,
+		es: addressEs,
+	};
+	const homeUrl = $derived(homeUrlByLocale[locale]);
 	const schemas = $derived([
 		softwareApplicationSchema(locale),
 		faqPageSchema(copy.faqs),
 		breadcrumbSchema([
 			{ name: 'Noura', url: homeUrl },
-			{ name: locale === 'fr' ? 'Tarifs' : 'Pricing', url: canonical },
+			{ name: breadcrumbLabelByLocale[locale], url: canonical },
 		]),
 	]);
 </script>
@@ -368,15 +391,10 @@
 			{' · '}
 			<a
 				class="font-medium text-brand underline underline-offset-4"
-				href="/pricing.md"
-				>{locale === 'fr'
-					? 'Tarifs en Markdown'
-					: 'Machine-readable pricing.md'}</a
+				href="/pricing.md">{markdownLabelByLocale[locale]}</a
 			>
 			{' · '}
-			<time datetime={SITE_UPDATED_ISO}
-				>{locale === 'fr' ? 'Décembre 2026' : 'Updated Dec 2026'}</time
-			>
+			<time datetime={SITE_UPDATED_ISO}>{updatedLabelByLocale[locale]}</time>
 		</p>
 	</section>
 
@@ -406,7 +424,7 @@
 							{copy.saleSeller}
 						</dt>
 						<dd class="m-0 text-sm leading-relaxed text-muted-foreground">
-							{legal.entity}, {locale === 'fr' ? addressFr : address}.
+							{legal.entity}, {addressByLocale[locale]}.
 							{#if legal.phone}{legal.phone} ·{/if}
 							<a
 								class="font-semibold text-brand underline underline-offset-4"

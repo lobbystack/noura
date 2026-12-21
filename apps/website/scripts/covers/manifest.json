@@ -52,6 +52,13 @@
 			"lines": ["10 meilleures alternatives", "à Notion en 2026"]
 		},
 		{
+			"id": "best-notion-alternatives-es",
+			"type": "title",
+			"lang": "es",
+			"variant": 1,
+			"lines": ["10 mejores alternativas", "a Notion en 2026"]
+		},
+		{
 			"id": "best-obsidian-alternatives-en",
 			"type": "title",
 			"lang": "en",
@@ -64,6 +71,13 @@
 			"lang": "fr",
 			"variant": 2,
 			"lines": ["10 meilleures alternatives", "à Obsidian en 2026"]
+		},
+		{
+			"id": "best-obsidian-alternatives-es",
+			"type": "title",
+			"lang": "es",
+			"variant": 2,
+			"lines": ["10 mejores alternativas", "a Obsidian en 2026"]
 		},
 		{
 			"id": "best-joplin-alternatives-en",
@@ -80,6 +94,13 @@
 			"lines": ["7 meilleures alternatives", "à Joplin en 2026"]
 		},
 		{
+			"id": "best-joplin-alternatives-es",
+			"type": "title",
+			"lang": "es",
+			"variant": 3,
+			"lines": ["7 mejores alternativas", "a Joplin en 2026"]
+		},
+		{
 			"id": "best-logseq-alternatives-en",
 			"type": "title",
 			"lang": "en",
@@ -94,6 +115,13 @@
 			"lines": ["7 meilleures alternatives", "à Logseq en 2026"]
 		},
 		{
+			"id": "best-logseq-alternatives-es",
+			"type": "title",
+			"lang": "es",
+			"variant": 0,
+			"lines": ["7 mejores alternativas", "a Logseq en 2026"]
+		},
+		{
 			"id": "best-trilium-notes-alternatives-en",
 			"type": "title",
 			"lang": "en",
@@ -106,6 +134,13 @@
 			"lang": "fr",
 			"variant": 2,
 			"lines": ["7 meilleures alternatives", "à Trilium Notes en 2026"]
+		},
+		{
+			"id": "best-trilium-notes-alternatives-es",
+			"type": "title",
+			"lang": "es",
+			"variant": 2,
+			"lines": ["7 mejores alternativas", "a Trilium Notes en 2026"]
 		},
 		{
 			"id": "noura-vs-obsidian",

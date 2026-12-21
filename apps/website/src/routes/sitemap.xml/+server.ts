@@ -16,6 +16,7 @@ function urlEntry(
 	lastmod: string,
 	enUrl: string,
 	frUrl: string,
+	esUrl: string,
 ): string {
 	return [
 		'\t<url>',
@@ -23,6 +24,24 @@ function urlEntry(
 		`\t\t<lastmod>${lastmod}</lastmod>`,
 		`\t\t<xhtml:link rel="alternate" hreflang="${langTag.en}" href="${enUrl}" />`,
 		`\t\t<xhtml:link rel="alternate" hreflang="${langTag.fr}" href="${frUrl}" />`,
+		`\t\t<xhtml:link rel="alternate" hreflang="${langTag.es}" href="${esUrl}" />`,
+		`\t\t<xhtml:link rel="alternate" hreflang="x-default" href="${enUrl}" />`,
+		'\t</url>',
+	].join('\n');
+}
+
+function docUrlEntry(
+	loc: string,
+	lastmod: string,
+	enUrl: string,
+	esUrl: string,
+): string {
+	return [
+		'\t<url>',
+		`\t\t<loc>${loc}</loc>`,
+		`\t\t<lastmod>${lastmod}</lastmod>`,
+		`\t\t<xhtml:link rel="alternate" hreflang="${langTag.en}" href="${enUrl}" />`,
+		`\t\t<xhtml:link rel="alternate" hreflang="${langTag.es}" href="${esUrl}" />`,
 		`\t\t<xhtml:link rel="alternate" hreflang="x-default" href="${enUrl}" />`,
 		'\t</url>',
 	].join('\n');
@@ -47,6 +66,7 @@ export const GET: RequestHandler = async () => {
 	const entries = translatedPaths.flatMap((enPath) => {
 		const enUrl = abs(enPath);
 		const frUrl = abs(`/fr${enPath}`);
+		const esUrl = abs(`/es${enPath}`);
 		const lastmod =
 			enPath === '/'
 				? homeDate
@@ -54,18 +74,33 @@ export const GET: RequestHandler = async () => {
 					? siteConfig.legal.effectiveDate
 					: SITE_UPDATED_ISO;
 		return [
-			urlEntry(enUrl, lastmod, enUrl, frUrl),
-			urlEntry(frUrl, lastmod, enUrl, frUrl),
+			urlEntry(enUrl, lastmod, enUrl, frUrl, esUrl),
+			urlEntry(frUrl, lastmod, enUrl, frUrl, esUrl),
+			urlEntry(esUrl, lastmod, enUrl, frUrl, esUrl),
 		];
 	});
 
-	const docPaths = new Set<string>(['/docs/']);
-	for (const doc of getAllDocs()) {
-		docPaths.add(doc.href);
-	}
-	const docEntries = [...docPaths].map((path) =>
-		singleUrlEntry(abs(path), SITE_UPDATED_ISO),
+	const enDocs = new Map<string, string>(
+		getAllDocs('en').map((doc) => [doc.slug, doc.href]),
 	);
+	const esDocs = new Map<string, string>(
+		getAllDocs('es').map((doc) => [doc.slug, doc.href]),
+	);
+	const allDocSlugs = new Set<string>([...enDocs.keys(), ...esDocs.keys()]);
+	const docEntries = [...allDocSlugs].flatMap((slug) => {
+		const enHref = enDocs.get(slug);
+		const esHref = esDocs.get(slug);
+		if (enHref && esHref) {
+			const enUrl = abs(enHref);
+			const esUrl = abs(esHref);
+			return [
+				docUrlEntry(enUrl, SITE_UPDATED_ISO, enUrl, esUrl),
+				docUrlEntry(esUrl, SITE_UPDATED_ISO, enUrl, esUrl),
+			];
+		}
+		const onlyHref = enHref ?? esHref;
+		return onlyHref ? [singleUrlEntry(abs(onlyHref), SITE_UPDATED_ISO)] : [];
+	});
 
 	const xml = [
 		'<?xml version="1.0" encoding="UTF-8"?>',

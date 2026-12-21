@@ -146,55 +146,91 @@ function renderCodeLines(lines: ReadonlyArray<CodeLine>, lineNumbers = false): s
 		.join('\n');
 }
 
-function renderNodeSubtitle(node: TreeNode, fallbackLang: 'en' | 'fr'): string {
+type DiagramLang = 'en' | 'fr' | 'es';
+
+const NODE_SUBTITLES: Record<
+	DiagramLang,
+	{
+		opaque: string;
+		roadmap: string;
+		daily: string;
+		task: string;
+		plainMd: string;
+		indexSqlite: string;
+		singleDb: string;
+		backups: string;
+		syncMeta: string;
+		folder: string;
+	}
+> = {
+	en: {
+		opaque: 'Opaque ID filename in sync target',
+		roadmap: 'Plain Markdown project note',
+		daily: 'Daily journal note',
+		task: 'Plain Markdown task record',
+		plainMd: 'Plain Markdown document',
+		indexSqlite: 'Outside folder · rebuildable',
+		singleDb: 'All notes stored in one file',
+		backups: 'Scheduled database backups',
+		syncMeta: 'Internal sync metadata',
+		folder: 'Folder',
+	},
+	fr: {
+		opaque: 'Note Markdown au nom opaque',
+		roadmap: 'Note de projet en Markdown brut',
+		daily: 'Note de journal quotidien',
+		task: 'Fiche de tâche en Markdown',
+		plainMd: 'Document Markdown brut',
+		indexSqlite: 'Hors du dossier · reconstructible',
+		singleDb: 'Toutes les notes dans un seul fichier',
+		backups: 'Instantanés planifiés de la base',
+		syncMeta: 'Métadonnées internes de synchro',
+		folder: 'Dossier',
+	},
+	es: {
+		opaque: 'Nota Markdown con nombre opaco',
+		roadmap: 'Nota de proyecto en Markdown plano',
+		daily: 'Nota de diario cotidiano',
+		task: 'Ficha de tarea en Markdown',
+		plainMd: 'Documento Markdown plano',
+		indexSqlite: 'Fuera de la carpeta · reconstruible',
+		singleDb: 'Todas las notas en un solo archivo',
+		backups: 'Copias programadas de la base',
+		syncMeta: 'Metadatos internos de sincronización',
+		folder: 'Carpeta',
+	},
+};
+
+function renderNodeSubtitle(node: TreeNode, fallbackLang: DiagramLang): string {
 	const name = node.name.toLowerCase();
+	const t = NODE_SUBTITLES[fallbackLang];
 	if (name.endsWith('.md')) {
-		if (name.includes('...')) {
-			return fallbackLang === 'fr'
-				? 'Note Markdown au nom opaque'
-				: 'Opaque ID filename in sync target';
+		if (name.includes('...')) return t.opaque;
+		if (
+			name.includes('roadmap') ||
+			name.includes('feuille-de-route') ||
+			name.includes('hoja-de-ruta')
+		) {
+			return t.roadmap;
 		}
-		if (name.includes('roadmap') || name.includes('feuille-de-route')) {
-			return fallbackLang === 'fr'
-				? 'Note de projet en Markdown brut'
-				: 'Plain Markdown project note';
+		if (name.includes('2026-')) return t.daily;
+		if (
+			name.includes('review-api') ||
+			name.includes('relire-pr') ||
+			name.includes('revisar-pr')
+		) {
+			return t.task;
 		}
-		if (name.includes('2026-')) {
-			return fallbackLang === 'fr'
-				? 'Note de journal quotidien'
-				: 'Daily journal note';
-		}
-		if (name.includes('review-api') || name.includes('relire-pr')) {
-			return fallbackLang === 'fr'
-				? 'Fiche de tâche en Markdown'
-				: 'Plain Markdown task record';
-		}
-		return fallbackLang === 'fr' ? 'Document Markdown brut' : 'Plain Markdown document';
+		return t.plainMd;
 	}
-	if (name === 'index.sqlite') {
-		return fallbackLang === 'fr'
-			? 'Hors du dossier · reconstructible'
-			: 'Outside folder · rebuildable';
-	}
-	if (name.endsWith('.db') || name.endsWith('.sqlite')) {
-		return fallbackLang === 'fr'
-			? 'Toutes les notes dans un seul fichier'
-			: 'All notes stored in one file';
-	}
-	if (name.includes('backup')) {
-		return fallbackLang === 'fr'
-			? 'Instantanés planifiés de la base'
-			: 'Scheduled database backups';
-	}
-	if (name === 'locks/' || name === '.resource/') {
-		return fallbackLang === 'fr'
-			? 'Métadonnées internes de synchro'
-			: 'Internal sync metadata';
-	}
-	return fallbackLang === 'fr' ? 'Dossier' : 'Folder';
+	if (name === 'index.sqlite') return t.indexSqlite;
+	if (name.endsWith('.db') || name.endsWith('.sqlite')) return t.singleDb;
+	if (name.includes('backup')) return t.backups;
+	if (name === 'locks/' || name === '.resource/') return t.syncMeta;
+	return t.folder;
 }
 
-function renderTreeCard(card: TreeCard, lang: 'en' | 'fr'): string {
+function renderTreeCard(card: TreeCard, lang: DiagramLang): string {
 	// Tactile DeepSeek-Harness-style elevated file cards!
 	const rows = card.nodes
 		.map((node) => {

@@ -22,19 +22,30 @@
 		links: Record<'download' | 'product', string>;
 	} = $props();
 
-	const homeUrl = $derived(
-		locale === 'fr' ? `${siteConfig.marketingUrl}fr/` : siteConfig.marketingUrl,
-	);
+	const homeUrlByLocale: Record<Locale, string> = {
+		en: siteConfig.marketingUrl,
+		fr: `${siteConfig.marketingUrl}fr/`,
+		es: `${siteConfig.marketingUrl}es/`,
+	};
+	const breadcrumbLabelByLocale: Record<Locale, string> = {
+		en: 'About',
+		fr: 'À propos',
+		es: 'Acerca de',
+	};
+	const updatedLabelByLocale: Record<Locale, string> = {
+		en: 'Updated December 2026',
+		fr: 'Mis à jour en décembre 2026',
+		es: 'Actualizado en diciembre de 2026',
+	};
+	const homeUrl = $derived(homeUrlByLocale[locale]);
 	const schemas = $derived([
 		organizationSchema(),
 		breadcrumbSchema([
 			{ name: 'Noura', url: homeUrl },
-			{ name: locale === 'fr' ? 'À propos' : 'About', url: canonical },
+			{ name: breadcrumbLabelByLocale[locale], url: canonical },
 		]),
 	]);
-	const updatedLabel = $derived(
-		locale === 'fr' ? 'Mis à jour en décembre 2026' : 'Updated December 2026',
-	);
+	const updatedLabel = $derived(updatedLabelByLocale[locale]);
 </script>
 
 <SeoHead

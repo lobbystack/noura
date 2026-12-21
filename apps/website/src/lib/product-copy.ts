@@ -878,4 +878,380 @@ cargo run -p sync-server -- --help`,
 	ctaPricing: 'Voir les tarifs',
 };
 
-export const productCopy: Record<Locale, ProductCopy> = { en, fr };
+const es: ProductCopy = {
+	title: 'Espacio local de código abierto y plugins · Noura',
+	description:
+		'El espacio de trabajo Markdown abierto para tu vida o tu empresa. Empieza con notas y seis plugins integrados, y crece con plugins WebAssembly, IA, Orbs y sincronización cifrada.',
+	eyebrow: 'Noura de escritorio',
+	heading: ['Un pequeño núcleo en Rust.', 'Todo lo demás es un plugin.'],
+	intro:
+		'Guarda tu segundo cerebro o el conocimiento de tu empresa en una carpeta abierta de archivos Markdown bajo licencia MIT. Todo más allá de los archivos y el editor Markdown es un plugin. Tareas, Proyectos, Calendario, IA, Dictado y Transcripción vienen integrados como punto de partida, y nuevos plugins pueden sumar lo que necesites.',
+	primaryCta: 'Descargar Noura',
+	secondaryCta: 'Ver planes de sincronización',
+	heroAlt:
+		'Noura de escritorio mostrando una nota Markdown abierta junto al árbol de carpetas del espacio',
+	anchorsLabel: 'Ir a una sección',
+	anchors: [
+		{ id: 'notes', label: 'Notas y archivos', icon: StickyNoteIcon },
+		{ id: 'tasks', label: 'Tareas y proyectos', icon: CheckSquareIcon },
+		{ id: 'calendar', label: 'Calendario', icon: CalendarIcon },
+		{ id: 'search', label: 'Búsqueda', icon: SearchIcon },
+		{ id: 'ai', label: 'IA y Orbs', icon: MessageSquareIcon },
+		{ id: 'speech', label: 'Voz', icon: MicIcon },
+		{ id: 'plugins', label: 'Plugins y MCP', icon: PlugIcon },
+		{ id: 'sync', label: 'Sincronización', icon: RefreshCwIcon },
+	],
+	bentoLead: [
+		'Archivos y editor en el núcleo.',
+		'Seis plugins integrados para empezar.',
+	],
+	bentoCards: [
+		{
+			id: 'notes',
+			kicker: 'Núcleo · Editor y archivos',
+			title: 'Notas Markdown junto a tus PDF e imágenes',
+			body: 'Abre PDF e imágenes de referencia en pestañas junto a tu editor Markdown. Los enlaces siguen intactos cuando mueves o renombras archivos, y las ediciones externas se recargan sin riesgo.',
+			part: 'file-tree',
+			chips: ['Markdown plano', 'PDF e imágenes'],
+		},
+		{
+			id: 'tasks',
+			kicker: 'Plugin integrado · Tareas y proyectos',
+			title: 'Pendientes enlazados a la nota donde nacieron',
+			body: 'Registra tareas con prioridades y fechas límite, y sigue el avance en tableros de proyecto. Cada tarea y proyecto se guarda como su propio archivo Markdown legible.',
+			part: 'task-rows',
+			chips: ['Tareas', 'Tableros de proyecto'],
+		},
+		{
+			id: 'calendar',
+			kicker: 'Plugin integrado · Calendario',
+			title: 'Eventos y fechas límite en la misma vista',
+			body: 'Cambia entre vistas de mes, semana y día para organizar reuniones y vencimientos de tareas sin conexión en macOS, Windows y Linux.',
+			part: 'calendar-day',
+			chips: ['Mes / Semana / Día', 'Sin conexión'],
+		},
+		{
+			id: 'search',
+			kicker: 'Núcleo · Búsqueda',
+			title: 'Búsqueda instantánea en tu espacio',
+			body: 'Encuentra cualquier nota, tarea o proyecto por nombre de archivo o por una frase dentro del texto, sin conexión y directo desde el teclado.',
+			part: 'palette',
+			chips: ['Texto completo', 'Sin conexión'],
+		},
+	],
+	flowKicker: 'Cómo funciona',
+	flowHeading: ['Una carpeta Markdown abierta', 'para tu vida o tu empresa.'],
+	flowIntro:
+		'Empieza con notas junto a los seis plugins integrados para tareas, proyectos, calendario, IA, dictado y transcripción. Todo vive en Markdown plano dentro de una carpeta que te pertenece, y cualquier plugin que sumes trabaja sobre esos mismos archivos.',
+	flowSteps: [
+		{
+			id: 'flow-files',
+			kicker: '01 · Capturar',
+			title: 'Empieza con una carpeta normal en tu disco',
+			body: 'Elige cualquier carpeta en tu equipo. Edita archivos dentro de Noura o ábrelos en Git, Finder o cualquier otro editor; cada cambio llega al disco antes de marcarse como guardado.',
+			screen: 'files',
+			alt: 'Nota abierta en Noura junto al árbol de carpetas en la barra lateral',
+		},
+		{
+			id: 'flow-tasks',
+			kicker: '02 · Planificar',
+			title: 'Convierte preguntas abiertas en tareas con seguimiento',
+			body: 'Agrupa tareas por fecha límite o etapa del proyecto y revisa los detalles en un panel lateral sin perder de vista la lista del proyecto.',
+			screen: 'tasks',
+			alt: 'Tareas de un proyecto agrupadas por fecha límite con panel de detalles al lado',
+		},
+		{
+			id: 'flow-calendar',
+			kicker: '03 · Programar',
+			title: 'Ve las entregas junto a tus reuniones',
+			body: 'Las tareas con fecha límite aparecen en las vistas de mes, semana y día junto a tus eventos para detectar días cargados a tiempo.',
+			screen: 'calendar',
+			alt: 'Vista mensual del calendario de Noura mostrando eventos programados y tareas por vencer',
+		},
+		{
+			id: 'flow-ai',
+			kicker: '04 · Delegar',
+			title: 'Pide a tu IA leer notas y crear tareas',
+			body: 'Chatea dentro del espacio usando tu propia clave API, modelos locales de Ollama o ChatGPT Plus o Pro. La búsqueda web no necesita clave y cita sus fuentes en cada respuesta.',
+			screen: 'ai',
+			alt: 'Chat de IA en Noura convirtiendo preguntas abiertas de una nota en una tarea programada',
+		},
+	],
+	aiKicker: 'IA, Orbs y voz',
+	aiHeading: ['Todo es Markdown.', 'La IA gestiona toda la carpeta.'],
+	aiIntro:
+		'Los modelos de IA leen y escriben Markdown de forma nativa. Como todo tu segundo cerebro o el espacio de tu empresa vive en Markdown plano en una carpeta, la IA puede crear y asignar tareas, escribir documentación, actualizar proyectos y guardar lo que quieras que recuerde. Los Orbs automatizan rutinas o crean nuevos plugins, mientras la voz permanece local en tu equipo.',
+	aiCards: [
+		{
+			id: 'ai',
+			icon: MessageSquareIcon,
+			label: 'Chat de IA',
+			title: 'Gestiona tu carpeta Markdown con cualquier IA',
+			body: 'Como cada nota, tarea y proyecto es Markdown plano, la IA puede crear y asignar tareas, redactar documentación y guardar recordatorios directo en tu carpeta. Conecta claves de más de 300 proveedores, como OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI y Mistral, usa Ollama en local o Continue with ChatGPT (plan Plus o Pro).',
+			facts: [
+				'El historial de chat se guarda en Markdown; las claves API quedan en el gestor de credenciales del sistema.',
+				'Los chats nuevos inician en Auto; activa Ask para confirmar cada cambio.',
+				'La búsqueda web no necesita clave y muestra sus fuentes.',
+			],
+		},
+		{
+			id: 'orbs',
+			icon: CpuIcon,
+			label: 'Orbs',
+			title: 'Rutinas y plugins nuevos guardados como archivos',
+			body: 'Describe un Orb en un archivo del espacio para ejecutar rutinas desde el Inicio de Orbs, en un horario como días laborables a las 8:30, o al terminar una reunión. Los Orbs también te ayudan a personalizar Noura creando plugins nuevos para tu carpeta. Cada archivo lista las herramientas exactas que ese Orb puede usar.',
+			facts: [
+				'Revisa, edita o versiona cada Orb junto a tus notas.',
+				'El texto del espacio se envía solo al proveedor de IA que elijas.',
+				'Undo run revierte los archivos modificados por una ejecución.',
+			],
+		},
+		{
+			id: 'speech',
+			icon: MicIcon,
+			label: 'Dictado y transcripción',
+			title: 'Voz en tu dispositivo para notas y llamadas',
+			body: 'Descarga modelos de voz a texto en tu equipo para dictar en Noura, pegar texto dictado en otras aplicaciones y transcribir micrófono y audio del sistema.',
+			facts: [
+				'La captura de audio se queda en tu equipo con modelos locales.',
+				'Activa Dictado y Transcripción por espacio en Plugins.',
+			],
+		},
+	],
+	platformKicker: 'Plataforma abierta',
+	platformHeading: [
+		'Amplía con WebAssembly.',
+		'Sincroniza con conocimiento cero.',
+	],
+	platformIntro:
+		'La aplicación de escritorio y el servidor de sincronización se publican bajo licencia MIT. Elige una capa abajo para ver cómo encajan los plugins, MCP y la sincronización cifrada.',
+	platformTabs: [
+		{
+			id: 'plugins',
+			label: 'Plugins WebAssembly',
+			icon: PlugIcon,
+			kicker: 'Entorno aislado Wasmtime',
+			title: 'Activa plugins oficiales y propios por espacio',
+			body: 'Tareas, Proyectos, Calendario, IA, Dictado y Transcripción son los seis plugins integrados que incluye Noura hoy. Cada plugin corre en Wasmtime con permisos que apruebas y guarda sus datos en Markdown plano. Añade temporizadores Pomodoro, chat de equipo, llamadas o herramientas internas en la misma carpeta.',
+			steps: [
+				{
+					title: 'Activar por espacio',
+					detail:
+						'Abre Settings > Plugins para activar módulos en una carpeta y dejarlos apagados en otra.',
+				},
+				{
+					title: 'Desactivar sin perder datos',
+					detail:
+						'Ocultar un plugin deja intactos todos sus archivos Markdown en tu carpeta.',
+				},
+				{
+					title: 'Construir los tuyos',
+					detail:
+						'Escribe plugins en TypeScript o Rust contra la interfaz WIT, instala plugins de la comunidad desde una carpeta o GitHub, o pide a un Orb que te ayude a crear uno para tu espacio.',
+				},
+			],
+			part: 'plugins',
+			link: { label: 'Leer la guía de plugins', target: 'pluginsDocs' },
+		},
+		{
+			id: 'mcp',
+			label: 'Servidor MCP',
+			icon: CodeIcon,
+			kicker: 'Model Context Protocol',
+			title: 'Conecta asistentes externos de IA a tu carpeta local',
+			body: 'Copia la configuración MCP desde los ajustes de Noura para que herramientas externas lean y actualicen notas y tareas. El servidor MCP llama a los mismos servicios en Rust que la aplicación de escritorio.',
+			steps: [
+				{
+					title: 'Un solo núcleo en Rust',
+					detail:
+						'La validación de rutas, el análisis de metadatos y las escrituras atómicas comparten una única implementación.',
+				},
+				{
+					title: 'Sin base de datos en la nube',
+					detail:
+						'Los agentes externos leen tu carpeta en el disco y Noura recarga los cambios al instante.',
+				},
+				{
+					title: 'Límite de confianza explícito',
+					detail:
+						'Las herramientas MCP corren sin confirmación por llamada, así que conecta solo herramientas de confianza.',
+				},
+			],
+			part: 'mcp',
+		},
+		{
+			id: 'sync',
+			label: 'Sincronización cifrada',
+			icon: RefreshCwIcon,
+			kicker: 'Cifrado de extremo a extremo',
+			title: 'Sincroniza entre dispositivos o aloja el servidor MIT',
+			body: 'Los espacios locales no requieren cuenta. Activa la sincronización cifrada para mantener tus espacios al día en macOS, Windows y Linux e invitar hasta a 20 miembros.',
+			steps: [
+				{
+					title: 'Cifrado antes de subir',
+					detail:
+						'Tus dispositivos cifran cada archivo en el disco; las claves permanecen en los dispositivos de los miembros.',
+				},
+				{
+					title: 'Empieza gratis, amplía cuando haga falta',
+					detail:
+						'La sincronización Gratis incluye 1 espacio, 100 MB, dispositivos ilimitados y 4 miembros. Estándar ($4 USD/mes anual) y Plus ($8 USD/mes anual) llegan hasta 100 GB y 20 miembros.',
+				},
+				{
+					title: 'Autoalojamiento en SQLite o PostgreSQL',
+					detail:
+						'Ejecuta el servidor de sincronización de código abierto en tu propio equipo bajo licencia MIT.',
+				},
+			],
+			codeTitle: 'Servidor de sincronización autoalojado',
+			code: `git clone https://github.com/lobbystack/noura.git
+cd noura
+cargo run -p sync-server -- --help`,
+			link: { label: 'Comparar planes de sincronización', target: 'pricing' },
+		},
+	],
+	copyLabel: 'Copiar',
+	copiedLabel: 'Copiado',
+	matrixKicker: 'Directorio de funciones',
+	matrixHeading: ['Disponible hoy en Noura.', 'Sin listas de espera.'],
+	matrixGroups: [
+		{
+			heading: 'Conocimiento',
+			items: [
+				{
+					name: 'Editor Markdown',
+					detail: 'Notas en Markdown plano legibles en cualquier editor.',
+					slug: 'notes',
+				},
+				{
+					name: 'Pestañas de PDF e imágenes',
+					detail: 'Lee archivos PDF e imágenes junto a tus notas.',
+					slug: 'files',
+				},
+				{
+					name: 'Vigilancia de archivos externos',
+					detail: 'Edita archivos en otras apps y revisa cambios simultáneos.',
+					slug: 'files',
+				},
+				{
+					name: 'Búsqueda de texto completo',
+					detail: 'Paleta instantánea para nombres de archivo, notas y tareas.',
+					slug: 'search',
+				},
+			],
+		},
+		{
+			heading: 'Planificación',
+			items: [
+				{
+					name: 'Tareas',
+					detail: 'Prioridades, fechas límite y enlaces a la nota de origen.',
+					slug: 'tasks',
+				},
+				{
+					name: 'Tableros de proyecto',
+					detail: 'Sigue etapas y entregables sobre archivos enlazados.',
+					slug: 'projects',
+				},
+				{
+					name: 'Vistas de calendario',
+					detail: 'Vistas de mes, semana y día con eventos y tareas.',
+					slug: 'calendar',
+				},
+				{
+					name: 'Plugins por espacio',
+					detail: 'Activa solo los módulos que cada carpeta necesita.',
+					slug: 'plugins',
+				},
+			],
+		},
+		{
+			heading: 'IA y voz',
+			items: [
+				{
+					name: 'Chat multiproveedor',
+					detail: 'Más de 300 proveedores, Ollama o ChatGPT Plus y Pro.',
+					slug: 'ai',
+				},
+				{
+					name: 'Orbs',
+					detail:
+						'Agentes en archivo para rutinas, seguimientos y plugins nuevos.',
+					slug: 'orbs',
+				},
+				{
+					name: 'Dictado en el dispositivo',
+					detail: 'Voz a texto local dentro de Noura u otras apps.',
+					slug: 'dictation',
+				},
+				{
+					name: 'Transcripción de reuniones',
+					detail: 'Captura de micrófono y audio del sistema con modelos locales.',
+					slug: 'transcription',
+				},
+			],
+		},
+		{
+			heading: 'Plataforma y sincronización',
+			items: [
+				{
+					name: 'Entorno Wasmtime',
+					detail: 'Plugins con permisos verificados en TypeScript o Rust.',
+					slug: 'plugins',
+				},
+				{
+					name: 'Servidor MCP',
+					detail: 'Expone notas y tareas a asistentes externos de IA.',
+					slug: 'mcp',
+				},
+				{
+					name: 'Sincronización cifrada',
+					detail: 'Conocimiento cero para hasta 20 miembros por espacio.',
+					slug: 'sync',
+				},
+				{
+					name: 'Licencia MIT',
+					detail: 'Inspecciona el código o aloja el servidor por tu cuenta.',
+					slug: 'sync',
+				},
+			],
+		},
+	],
+	faqKicker: 'Preguntas',
+	faqHeading: 'Detalles antes de instalar.',
+	faqs: [
+		{
+			question: '¿Noura funciona sin cuenta ni conexión a internet?',
+			answer:
+				'Sí. Instala la aplicación de escritorio en macOS, Windows o Linux y elige una carpeta local. Solo necesitas cuenta si activas la sincronización alojada.',
+		},
+		{
+			question: '¿Qué pasa con mis archivos si dejo de usar Noura?',
+			answer:
+				'Tus notas, tareas, proyectos e historiales de chat siguen siendo archivos Markdown normales en la carpeta que elegiste. Ábrelos en cualquier editor de texto o gestiónalos con Git.',
+		},
+		{
+			question: '¿Puedo desactivar la IA, la voz o los tableros de proyecto?',
+			answer:
+				'Sí. Abre Settings > Plugins y apaga cualquier plugin integrado por espacio. Al desactivarlo desaparece su interfaz y sus archivos siguen intactos en el disco.',
+		},
+		{
+			question: '¿Noura puede hacer más que los seis plugins integrados?',
+			answer:
+				'Sí. Tareas, Proyectos, Calendario, IA, Dictado y Transcripción vienen integrados como punto de partida. Todo más allá de los archivos y el editor Markdown usa la misma interfaz de plugins WebAssembly, así que puedes sumar temporizadores Pomodoro, chat de equipo, llamadas o herramientas internas guardadas en Markdown. Instala plugins de la comunidad, escribe los tuyos en TypeScript o Rust o pide a un Orb que te ayude a construir uno.',
+		},
+		{
+			question: '¿Dónde se guardan mis claves API de IA?',
+			answer:
+				'Noura guarda las claves de tus proveedores en el gestor de credenciales de tu sistema operativo. Nunca se escriben en archivos del espacio, cachés locales ni copias de sincronización.',
+		},
+	],
+	ctaHeading: ['Empieza con una carpeta.', 'Añade plugins cuando los necesites.'],
+	ctaBody:
+		'Descarga Noura gratis para macOS, Windows o Linux. Los espacios locales no necesitan cuenta.',
+	ctaDownload: 'Descargar Noura',
+	ctaSolutions: 'Explorar soluciones',
+	ctaPricing: 'Ver precios',
+};
+
+export const productCopy: Record<Locale, ProductCopy> = { en, fr, es };

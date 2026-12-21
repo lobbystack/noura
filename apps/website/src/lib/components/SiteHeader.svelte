@@ -8,7 +8,16 @@
 	import * as Sheet from '$lib/components/ui/sheet';
 	import { Button } from '$lib/components/ui/button';
 	import { Separator } from '$lib/components/ui/separator';
-	import { localeFromPath } from '$lib/i18n';
+	import {
+		alternates,
+		langTag,
+		localeFromPath,
+		localeLabel,
+		localePrefix,
+		locales,
+		localeShortLabel,
+		type Locale,
+	} from '$lib/i18n';
 	import { siteConfig } from '$lib/site-config';
 	import { cn } from '$lib/utils';
 	import Icon from '$lib/components/Icon.svelte';
@@ -57,32 +66,55 @@
 
 	const locale = $derived(localeFromPath(page.url.pathname));
 
-	const paths = $derived(
-		locale === 'fr'
-			? {
-					home: resolve('/fr/'),
-					product: resolve('/fr/product/'),
-					solutions: resolve('/fr/solutions/'),
-					pricing: resolve('/fr/pricing/'),
-					blog: resolve('/fr/blog/'),
-					about: resolve('/fr/about/'),
-					download: resolve('/fr/#download'),
-				}
-			: {
-					home: resolve('/'),
-					product: resolve('/product/'),
-					solutions: resolve('/solutions/'),
-					pricing: resolve('/pricing/'),
-					blog: resolve('/blog/'),
-					about: resolve('/about/'),
-					download: resolve('/#download'),
-				},
+	const pathsByLocale = {
+		en: {
+			home: resolve('/'),
+			product: resolve('/product/'),
+			solutions: resolve('/solutions/'),
+			pricing: resolve('/pricing/'),
+			docs: resolve('/docs/'),
+			blog: resolve('/blog/'),
+			about: resolve('/about/'),
+			download: resolve('/#download'),
+		},
+		fr: {
+			home: resolve('/fr/'),
+			product: resolve('/fr/product/'),
+			solutions: resolve('/fr/solutions/'),
+			pricing: resolve('/fr/pricing/'),
+			docs: resolve('/docs/'),
+			blog: resolve('/fr/blog/'),
+			about: resolve('/fr/about/'),
+			download: resolve('/fr/#download'),
+		},
+		es: {
+			home: resolve('/es/'),
+			product: resolve('/es/product/'),
+			solutions: resolve('/es/solutions/'),
+			pricing: resolve('/es/pricing/'),
+			docs: resolve('/es/docs/'),
+			blog: resolve('/es/blog/'),
+			about: resolve('/es/about/'),
+			download: resolve('/es/#download'),
+		},
+	} satisfies Record<Locale, Record<string, string>>;
+
+	const paths = $derived(pathsByLocale[locale]);
+	const versions = $derived(alternates(page.url.pathname));
+	const languageLinks = $derived(
+		locales.map((code) => ({
+			code,
+			label: localeShortLabel[code],
+			fullLabel: localeLabel[code],
+			lang: langTag[code],
+			href: versions?.[code] ?? pathsByLocale[code].home,
+		})),
 	);
 
 	const productHref = (slug: string) =>
-		locale === 'fr' ? `/fr/product/${slug}/` : `/product/${slug}/`;
+		`${localePrefix[locale]}/product/${slug}/`;
 	const solutionHref = (slug: string) =>
-		locale === 'fr' ? `/fr/solutions/${slug}/` : `/solutions/${slug}/`;
+		`${localePrefix[locale]}/solutions/${slug}/`;
 
 	const words = {
 		en: {
@@ -105,6 +137,7 @@
 			menuDesc:
 				'Browse Noura product features, solutions, resources, and pricing.',
 			featuredHeading: 'Featured',
+			language: 'Language',
 		},
 		fr: {
 			skip: 'Aller au contenu',
@@ -126,381 +159,586 @@
 			menuDesc:
 				'Parcourez les fonctionnalités, solutions, ressources et tarifs de Noura.',
 			featuredHeading: 'En vedette',
+			language: 'Langue',
 		},
-	};
+		es: {
+			skip: 'Ir al contenido',
+			home: 'Inicio de Noura',
+			nav: 'Navegación principal',
+			product: 'Producto',
+			solutions: 'Soluciones',
+			pricing: 'Precios',
+			resources: 'Recursos',
+			docs: 'Documentación',
+			docsDesc: 'Guías, autoalojamiento, complementos y formato de archivos.',
+			blog: 'Blog',
+			blogDesc:
+				'Comparativas, notas de arquitectura y guías de flujo de trabajo.',
+			about: 'Acerca de',
+			aboutDesc: 'Misión, principios locales e información de la empresa.',
+			account: 'Cuenta',
+			download: 'Descargar',
+			openMenu: 'Abrir menú',
+			menuDesc:
+				'Explora las funciones, soluciones, recursos y precios de Noura.',
+			featuredHeading: 'Destacados',
+			language: 'Idioma',
+		},
+	} satisfies Record<Locale, Record<string, string>>;
 
 	const t = $derived(words[locale]);
 
-	const productColumns = $derived<ReadonlyArray<MenuColumn>>(
-		locale === 'fr'
-			? [
+	const productColumnsByLocale = $derived<Record<Locale, ReadonlyArray<MenuColumn>>>({
+		en: [
+			{
+				heading: 'Workspace',
+				items: [
 					{
-						heading: 'Espace',
-						items: [
-							{
-								label: 'Notes Markdown',
-								href: productHref('notes'),
-								icon: StickyNoteIcon,
-							},
-							{
-								label: 'Fichiers et PDF',
-								href: productHref('files'),
-								icon: FileTextIcon,
-							},
-							{
-								label: 'Recherche plein texte',
-								href: productHref('search'),
-								icon: SearchIcon,
-							},
-						],
+						label: 'Markdown notes',
+						href: productHref('notes'),
+						icon: StickyNoteIcon,
 					},
 					{
-						heading: 'Planification',
-						items: [
-							{
-								label: 'Tâches et boîte',
-								href: productHref('tasks'),
-								icon: CheckSquareIcon,
-							},
-							{
-								label: 'Tableaux de projet',
-								href: productHref('projects'),
-								icon: KanbanIcon,
-							},
-							{
-								label: 'Calendrier',
-								href: productHref('calendar'),
-								icon: CalendarIcon,
-							},
-						],
+						label: 'Files & PDFs',
+						href: productHref('files'),
+						icon: FileTextIcon,
 					},
 					{
-						heading: 'IA et voix',
-						items: [
-							{
-								label: 'Clavardage IA',
-								href: productHref('ai'),
-								icon: MessageSquareIcon,
-							},
-							{
-								label: 'Orbs',
-								href: productHref('orbs'),
-								icon: CpuIcon,
-							},
-							{
-								label: 'Dictée locale',
-								href: productHref('dictation'),
-								icon: MicIcon,
-							},
-							{
-								label: 'Transcription',
-								href: productHref('transcription'),
-								icon: RadioIcon,
-							},
-						],
-					},
-					{
-						heading: 'Plateforme',
-						items: [
-							{
-								label: 'Toutes les fonctions',
-								href: paths.product,
-								icon: LayoutGridIcon,
-							},
-							{
-								label: 'Extensions Wasm',
-								href: productHref('plugins'),
-								icon: PlugIcon,
-							},
-							{
-								label: 'Serveur MCP',
-								href: productHref('mcp'),
-								icon: CodeIcon,
-							},
-							{
-								label: 'Synchro chiffrée',
-								href: productHref('sync'),
-								icon: RefreshCwIcon,
-							},
-							{
-								label: 'Auto-hébergement',
-								href: siteConfig.selfHostingUrl,
-								icon: ShieldCheckIcon,
-								external: true,
-							},
-						],
-					},
-				]
-			: [
-					{
-						heading: 'Workspace',
-						items: [
-							{
-								label: 'Markdown notes',
-								href: productHref('notes'),
-								icon: StickyNoteIcon,
-							},
-							{
-								label: 'Files & PDFs',
-								href: productHref('files'),
-								icon: FileTextIcon,
-							},
-							{
-								label: 'Full-text search',
-								href: productHref('search'),
-								icon: SearchIcon,
-							},
-						],
-					},
-					{
-						heading: 'Planning',
-						items: [
-							{
-								label: 'Tasks & inbox',
-								href: productHref('tasks'),
-								icon: CheckSquareIcon,
-							},
-							{
-								label: 'Project boards',
-								href: productHref('projects'),
-								icon: KanbanIcon,
-							},
-							{
-								label: 'Calendar',
-								href: productHref('calendar'),
-								icon: CalendarIcon,
-							},
-						],
-					},
-					{
-						heading: 'AI & voice',
-						items: [
-							{
-								label: 'AI chat',
-								href: productHref('ai'),
-								icon: MessageSquareIcon,
-							},
-							{
-								label: 'Orbs',
-								href: productHref('orbs'),
-								icon: CpuIcon,
-							},
-							{
-								label: 'Local dictation',
-								href: productHref('dictation'),
-								icon: MicIcon,
-							},
-							{
-								label: 'Transcription',
-								href: productHref('transcription'),
-								icon: RadioIcon,
-							},
-						],
-					},
-					{
-						heading: 'Platform',
-						items: [
-							{
-								label: 'All features',
-								href: paths.product,
-								icon: LayoutGridIcon,
-							},
-							{
-								label: 'Wasm plugins',
-								href: productHref('plugins'),
-								icon: PlugIcon,
-							},
-							{
-								label: 'MCP server',
-								href: productHref('mcp'),
-								icon: CodeIcon,
-							},
-							{
-								label: 'Encrypted sync',
-								href: productHref('sync'),
-								icon: RefreshCwIcon,
-							},
-							{
-								label: 'Self-hosting',
-								href: siteConfig.selfHostingUrl,
-								icon: ShieldCheckIcon,
-								external: true,
-							},
-						],
+						label: 'Full-text search',
+						href: productHref('search'),
+						icon: SearchIcon,
 					},
 				],
-	);
+			},
+			{
+				heading: 'Planning',
+				items: [
+					{
+						label: 'Tasks & inbox',
+						href: productHref('tasks'),
+						icon: CheckSquareIcon,
+					},
+					{
+						label: 'Project boards',
+						href: productHref('projects'),
+						icon: KanbanIcon,
+					},
+					{
+						label: 'Calendar',
+						href: productHref('calendar'),
+						icon: CalendarIcon,
+					},
+				],
+			},
+			{
+				heading: 'AI & voice',
+				items: [
+					{
+						label: 'AI chat',
+						href: productHref('ai'),
+						icon: MessageSquareIcon,
+					},
+					{
+						label: 'Orbs',
+						href: productHref('orbs'),
+						icon: CpuIcon,
+					},
+					{
+						label: 'Local dictation',
+						href: productHref('dictation'),
+						icon: MicIcon,
+					},
+					{
+						label: 'Transcription',
+						href: productHref('transcription'),
+						icon: RadioIcon,
+					},
+				],
+			},
+			{
+				heading: 'Platform',
+				items: [
+					{
+						label: 'All features',
+						href: paths.product,
+						icon: LayoutGridIcon,
+					},
+					{
+						label: 'Wasm plugins',
+						href: productHref('plugins'),
+						icon: PlugIcon,
+					},
+					{
+						label: 'MCP server',
+						href: productHref('mcp'),
+						icon: CodeIcon,
+					},
+					{
+						label: 'Encrypted sync',
+						href: productHref('sync'),
+						icon: RefreshCwIcon,
+					},
+					{
+						label: 'Self-hosting',
+						href: siteConfig.selfHostingUrl,
+						icon: ShieldCheckIcon,
+						external: true,
+					},
+				],
+			},
+		],
+		fr: [
+			{
+				heading: 'Espace',
+				items: [
+					{
+						label: 'Notes Markdown',
+						href: productHref('notes'),
+						icon: StickyNoteIcon,
+					},
+					{
+						label: 'Fichiers et PDF',
+						href: productHref('files'),
+						icon: FileTextIcon,
+					},
+					{
+						label: 'Recherche plein texte',
+						href: productHref('search'),
+						icon: SearchIcon,
+					},
+				],
+			},
+			{
+				heading: 'Planification',
+				items: [
+					{
+						label: 'Tâches et boîte',
+						href: productHref('tasks'),
+						icon: CheckSquareIcon,
+					},
+					{
+						label: 'Tableaux de projet',
+						href: productHref('projects'),
+						icon: KanbanIcon,
+					},
+					{
+						label: 'Calendrier',
+						href: productHref('calendar'),
+						icon: CalendarIcon,
+					},
+				],
+			},
+			{
+				heading: 'IA et voix',
+				items: [
+					{
+						label: 'Clavardage IA',
+						href: productHref('ai'),
+						icon: MessageSquareIcon,
+					},
+					{
+						label: 'Orbs',
+						href: productHref('orbs'),
+						icon: CpuIcon,
+					},
+					{
+						label: 'Dictée locale',
+						href: productHref('dictation'),
+						icon: MicIcon,
+					},
+					{
+						label: 'Transcription',
+						href: productHref('transcription'),
+						icon: RadioIcon,
+					},
+				],
+			},
+			{
+				heading: 'Plateforme',
+				items: [
+					{
+						label: 'Toutes les fonctions',
+						href: paths.product,
+						icon: LayoutGridIcon,
+					},
+					{
+						label: 'Extensions Wasm',
+						href: productHref('plugins'),
+						icon: PlugIcon,
+					},
+					{
+						label: 'Serveur MCP',
+						href: productHref('mcp'),
+						icon: CodeIcon,
+					},
+					{
+						label: 'Synchro chiffrée',
+						href: productHref('sync'),
+						icon: RefreshCwIcon,
+					},
+					{
+						label: 'Auto-hébergement',
+						href: siteConfig.selfHostingUrl,
+						icon: ShieldCheckIcon,
+						external: true,
+					},
+				],
+			},
+		],
+		es: [
+			{
+				heading: 'Espacio',
+				items: [
+					{
+						label: 'Notas en Markdown',
+						href: productHref('notes'),
+						icon: StickyNoteIcon,
+					},
+					{
+						label: 'Archivos y PDF',
+						href: productHref('files'),
+						icon: FileTextIcon,
+					},
+					{
+						label: 'Búsqueda de texto',
+						href: productHref('search'),
+						icon: SearchIcon,
+					},
+				],
+			},
+			{
+				heading: 'Planificación',
+				items: [
+					{
+						label: 'Tareas y bandeja',
+						href: productHref('tasks'),
+						icon: CheckSquareIcon,
+					},
+					{
+						label: 'Tableros de proyecto',
+						href: productHref('projects'),
+						icon: KanbanIcon,
+					},
+					{
+						label: 'Calendario',
+						href: productHref('calendar'),
+						icon: CalendarIcon,
+					},
+				],
+			},
+			{
+				heading: 'IA y voz',
+				items: [
+					{
+						label: 'Chat de IA',
+						href: productHref('ai'),
+						icon: MessageSquareIcon,
+					},
+					{
+						label: 'Orbs',
+						href: productHref('orbs'),
+						icon: CpuIcon,
+					},
+					{
+						label: 'Dictado local',
+						href: productHref('dictation'),
+						icon: MicIcon,
+					},
+					{
+						label: 'Transcripción',
+						href: productHref('transcription'),
+						icon: RadioIcon,
+					},
+				],
+			},
+			{
+				heading: 'Plataforma',
+				items: [
+					{
+						label: 'Todas las funciones',
+						href: paths.product,
+						icon: LayoutGridIcon,
+					},
+					{
+						label: 'Complementos Wasm',
+						href: productHref('plugins'),
+						icon: PlugIcon,
+					},
+					{
+						label: 'Servidor MCP',
+						href: productHref('mcp'),
+						icon: CodeIcon,
+					},
+					{
+						label: 'Sincronización cifrada',
+						href: productHref('sync'),
+						icon: RefreshCwIcon,
+					},
+					{
+						label: 'Autoalojamiento',
+						href: siteConfig.selfHostingUrl,
+						icon: ShieldCheckIcon,
+						external: true,
+					},
+				],
+			},
+		],
+	});
 
-	const solutionsColumns = $derived<ReadonlyArray<MenuColumn>>(
-		locale === 'fr'
-			? [
-					{
-						heading: 'Profils',
-						items: [
-							{ label: 'Étudiants', href: solutionHref('students') },
-							{
-								label: 'Petites entreprises',
-								href: solutionHref('small-business'),
-							},
-							{
-								label: 'Autonomes et recherche',
-								href: solutionHref('solo'),
-							},
-							{
-								label: 'Développeurs et IA',
-								href: solutionHref('developers'),
-							},
-							{
-								label: 'Utilisateurs Linux',
-								href: solutionHref('linux'),
-							},
-						],
-						more: { label: 'Voir toutes les solutions', href: paths.solutions },
-					},
-					{
-						heading: 'Usages',
-						items: [
-							{
-								label: 'Notes de cours et examens',
-								href: solutionHref('course-notes'),
-							},
-							{
-								label: 'Projets d’équipe',
-								href: solutionHref('team-projects'),
-							},
-							{
-								label: 'Dictée et réunions locales',
-								href: solutionHref('voice-workflows'),
-							},
-							{
-								label: 'IA locale et MCP',
-								href: solutionHref('local-ai'),
-							},
-						],
-					},
-					{
-						heading: 'Confiance',
-						items: [
-							{
-								label: 'Propriété et confidentialité',
-								href: solutionHref('privacy'),
-							},
-							{
-								label: 'Serveur auto-hébergé',
-								href: siteConfig.selfHostingUrl,
-								external: true,
-							},
-							{
-								label: 'Forfaits de synchronisation',
-								href: paths.pricing,
-							},
-						],
-					},
-				]
-			: [
-					{
-						heading: 'Audiences',
-						items: [
-							{ label: 'Students', href: solutionHref('students') },
-							{
-								label: 'Small businesses',
-								href: solutionHref('small-business'),
-							},
-							{
-								label: 'Solo & researchers',
-								href: solutionHref('solo'),
-							},
-							{
-								label: 'Developers & AI builders',
-								href: solutionHref('developers'),
-							},
-							{
-								label: 'Linux users',
-								href: solutionHref('linux'),
-							},
-						],
-						more: { label: 'See all solutions', href: paths.solutions },
-					},
-					{
-						heading: 'Workflows',
-						items: [
-							{
-								label: 'Course notes & deadlines',
-								href: solutionHref('course-notes'),
-							},
-							{
-								label: 'Team projects & boards',
-								href: solutionHref('team-projects'),
-							},
-							{
-								label: 'Voice & meeting notes',
-								href: solutionHref('voice-workflows'),
-							},
-							{
-								label: 'Local AI & MCP',
-								href: solutionHref('local-ai'),
-							},
-						],
-					},
-					{
-						heading: 'Ownership',
-						items: [
-							{
-								label: 'Privacy & file ownership',
-								href: solutionHref('privacy'),
-							},
-							{
-								label: 'Self-hosted server',
-								href: siteConfig.selfHostingUrl,
-								external: true,
-							},
-							{ label: 'Sync pricing', href: paths.pricing },
-						],
-					},
-				],
-	);
+	const productColumns = $derived(productColumnsByLocale[locale]);
 
-	const featuredSolutions = $derived<ReadonlyArray<FeaturedCard>>(
-		locale === 'fr'
-			? [
+	const solutionsColumnsByLocale = $derived<Record<Locale, ReadonlyArray<MenuColumn>>>({
+		en: [
+			{
+				heading: 'Audiences',
+				items: [
+					{ label: 'Students', href: solutionHref('students') },
 					{
-						title: 'Petites entreprises',
-						meta: 'Jusqu’à 20 membres',
-						body: 'Notes, projets et synchro chiffrée dès 4\u00a0$ US/mois.',
+						label: 'Small businesses',
 						href: solutionHref('small-business'),
-						icon: BriefcaseIcon,
 					},
 					{
-						title: 'Étudiants',
-						meta: 'Gratuit',
-						body: 'Notes hors ligne, PDF, calendrier et travaux jusqu’à 4.',
-						href: solutionHref('students'),
-						icon: BookOpenIcon,
-					},
-				]
-			: [
-					{
-						title: 'Small businesses',
-						meta: 'Up to 20 members',
-						body: 'Notes, project boards, and encrypted sync from $4/mo yearly.',
-						href: solutionHref('small-business'),
-						icon: BriefcaseIcon,
+						label: 'Solo & researchers',
+						href: solutionHref('solo'),
 					},
 					{
-						title: 'Students',
-						meta: 'Free',
-						body: 'Offline Markdown notes, PDFs, calendar, and shared groups.',
-						href: solutionHref('students'),
-						icon: BookOpenIcon,
+						label: 'Developers & AI builders',
+						href: solutionHref('developers'),
+					},
+					{
+						label: 'Linux users',
+						href: solutionHref('linux'),
 					},
 				],
-	);
+				more: { label: 'See all solutions', href: paths.solutions },
+			},
+			{
+				heading: 'Workflows',
+				items: [
+					{
+						label: 'Course notes & deadlines',
+						href: solutionHref('course-notes'),
+					},
+					{
+						label: 'Team projects & boards',
+						href: solutionHref('team-projects'),
+					},
+					{
+						label: 'Voice & meeting notes',
+						href: solutionHref('voice-workflows'),
+					},
+					{
+						label: 'Local AI & MCP',
+						href: solutionHref('local-ai'),
+					},
+				],
+			},
+			{
+				heading: 'Ownership',
+				items: [
+					{
+						label: 'Privacy & file ownership',
+						href: solutionHref('privacy'),
+					},
+					{
+						label: 'Self-hosted server',
+						href: siteConfig.selfHostingUrl,
+						external: true,
+					},
+					{ label: 'Sync pricing', href: paths.pricing },
+				],
+			},
+		],
+		fr: [
+			{
+				heading: 'Profils',
+				items: [
+					{ label: 'Étudiants', href: solutionHref('students') },
+					{
+						label: 'Petites entreprises',
+						href: solutionHref('small-business'),
+					},
+					{
+						label: 'Autonomes et recherche',
+						href: solutionHref('solo'),
+					},
+					{
+						label: 'Développeurs et IA',
+						href: solutionHref('developers'),
+					},
+					{
+						label: 'Utilisateurs Linux',
+						href: solutionHref('linux'),
+					},
+				],
+				more: { label: 'Voir toutes les solutions', href: paths.solutions },
+			},
+			{
+				heading: 'Usages',
+				items: [
+					{
+						label: 'Notes de cours et examens',
+						href: solutionHref('course-notes'),
+					},
+					{
+						label: 'Projets d’équipe',
+						href: solutionHref('team-projects'),
+					},
+					{
+						label: 'Dictée et réunions locales',
+						href: solutionHref('voice-workflows'),
+					},
+					{
+						label: 'IA locale et MCP',
+						href: solutionHref('local-ai'),
+					},
+				],
+			},
+			{
+				heading: 'Confiance',
+				items: [
+					{
+						label: 'Propriété et confidentialité',
+						href: solutionHref('privacy'),
+					},
+					{
+						label: 'Serveur auto-hébergé',
+						href: siteConfig.selfHostingUrl,
+						external: true,
+					},
+					{
+						label: 'Forfaits de synchronisation',
+						href: paths.pricing,
+					},
+				],
+			},
+		],
+		es: [
+			{
+				heading: 'Perfiles',
+				items: [
+					{ label: 'Estudiantes', href: solutionHref('students') },
+					{
+						label: 'Pequeñas empresas',
+						href: solutionHref('small-business'),
+					},
+					{
+						label: 'Autónomos e investigación',
+						href: solutionHref('solo'),
+					},
+					{
+						label: 'Desarrolladores e IA',
+						href: solutionHref('developers'),
+					},
+					{
+						label: 'Usuarios de Linux',
+						href: solutionHref('linux'),
+					},
+				],
+				more: { label: 'Ver todas las soluciones', href: paths.solutions },
+			},
+			{
+				heading: 'Flujos de trabajo',
+				items: [
+					{
+						label: 'Apuntes y entregas',
+						href: solutionHref('course-notes'),
+					},
+					{
+						label: 'Proyectos en equipo',
+						href: solutionHref('team-projects'),
+					},
+					{
+						label: 'Dictado y reuniones',
+						href: solutionHref('voice-workflows'),
+					},
+					{
+						label: 'IA local y MCP',
+						href: solutionHref('local-ai'),
+					},
+				],
+			},
+			{
+				heading: 'Control',
+				items: [
+					{
+						label: 'Privacidad y propiedad',
+						href: solutionHref('privacy'),
+					},
+					{
+						label: 'Servidor autoalojado',
+						href: siteConfig.selfHostingUrl,
+						external: true,
+					},
+					{
+						label: 'Precios de sincronización',
+						href: paths.pricing,
+					},
+				],
+			},
+		],
+	});
+
+	const solutionsColumns = $derived(solutionsColumnsByLocale[locale]);
+
+	const featuredSolutionsByLocale = $derived<Record<Locale, ReadonlyArray<FeaturedCard>>>({
+		en: [
+			{
+				title: 'Small businesses',
+				meta: 'Up to 20 members',
+				body: 'Notes, project boards, and encrypted sync from $4/mo yearly.',
+				href: solutionHref('small-business'),
+				icon: BriefcaseIcon,
+			},
+			{
+				title: 'Students',
+				meta: 'Free',
+				body: 'Offline Markdown notes, PDFs, calendar, and shared groups.',
+				href: solutionHref('students'),
+				icon: BookOpenIcon,
+			},
+		],
+		fr: [
+			{
+				title: 'Petites entreprises',
+				meta: 'Jusqu’à 20 membres',
+				body: 'Notes, projets et synchro chiffrée dès 4\u00a0$ US/mois.',
+				href: solutionHref('small-business'),
+				icon: BriefcaseIcon,
+			},
+			{
+				title: 'Étudiants',
+				meta: 'Gratuit',
+				body: 'Notes hors ligne, PDF, calendrier et travaux jusqu’à 4.',
+				href: solutionHref('students'),
+				icon: BookOpenIcon,
+			},
+		],
+		es: [
+			{
+				title: 'Pequeñas empresas',
+				meta: 'Hasta 20 miembros',
+				body: 'Notas, tableros y sincronización cifrada desde 4\u00a0US$/mes.',
+				href: solutionHref('small-business'),
+				icon: BriefcaseIcon,
+			},
+			{
+				title: 'Estudiantes',
+				meta: 'Gratis',
+				body: 'Notas en Markdown sin conexión, PDF, calendario y grupos.',
+				href: solutionHref('students'),
+				icon: BookOpenIcon,
+			},
+		],
+	});
+
+	const featuredSolutions = $derived(featuredSolutionsByLocale[locale]);
 
 	const resourceItems = $derived([
 		{
 			label: t.docs,
 			description: t.docsDesc,
-			href: resolve('/docs/'),
+			href: paths.docs,
 			icon: FileTextIcon,
 		},
 		{
@@ -752,6 +990,33 @@
 		</div>
 
 		<div class="flex items-center gap-1.5 lg:gap-2">
+			<nav
+				class="hidden items-center gap-1 px-1.5 text-xs font-semibold sm:inline-flex"
+				aria-label={t.language}
+			>
+				{#each languageLinks as item, index (item.code)}
+					{#if index > 0}
+						<span aria-hidden="true" class="text-border">/</span>
+					{/if}
+					<a
+						href={item.href}
+						hreflang={item.lang}
+						lang={item.lang}
+						aria-label={item.fullLabel}
+						title={item.fullLabel}
+						aria-current={item.code === locale ? 'page' : undefined}
+						class={cn(
+							'rounded px-1 py-0.5 no-underline transition-colors',
+							item.code === locale
+								? 'text-foreground'
+								: 'text-muted-foreground hover:text-foreground',
+						)}
+					>
+						{item.label}
+					</a>
+				{/each}
+			</nav>
+
 			<Button
 				variant="ghost"
 				size="icon"
@@ -892,6 +1157,36 @@
 							>
 								{t.account}
 							</a>
+						</div>
+
+						<Separator />
+
+						<div
+							class="flex items-center gap-2 text-sm font-semibold"
+							aria-label={t.language}
+						>
+							{#each languageLinks as item, index (item.code)}
+								{#if index > 0}
+									<span aria-hidden="true" class="text-border">/</span>
+								{/if}
+								<a
+									href={item.href}
+									hreflang={item.lang}
+									lang={item.lang}
+									aria-label={item.fullLabel}
+									title={item.fullLabel}
+									aria-current={item.code === locale ? 'page' : undefined}
+									onclick={() => (mobileOpen = false)}
+									class={cn(
+										'no-underline transition-colors',
+										item.code === locale
+											? 'text-foreground'
+											: 'text-muted-foreground hover:text-foreground',
+									)}
+								>
+									{item.label}
+								</a>
+							{/each}
 						</div>
 					</nav>
 				</Sheet.Content>

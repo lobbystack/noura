@@ -65,22 +65,48 @@
 <script lang="ts">
 	import { asset } from '$app/paths';
 	import { page } from '$app/state';
-	import { localeFromPath } from '$lib/i18n';
+	import { localeFromPath, type Locale } from '$lib/i18n';
 
-	const frAlt: Record<PartName, string> = {
-		'ai-chat':
-			'Un clavardage IA dans Noura transformant des questions d’une note en tâches planifiées',
-		plugins:
-			'Paramètres des extensions dans Noura : IA, Calendrier, Projets et Tâches activés, Dictée et Transcription désactivés',
-		'task-rows':
-			'Trois tâches à venir avec leurs dates d’échéance et une tâche terminée',
-		'file-tree':
-			'La liste des dossiers et notes dans la barre latérale de Noura',
-		mcp: 'La configuration MCP dans les paramètres de Noura, avec un bouton Copier et un avertissement',
-		palette:
-			'La palette de recherche de Noura affichant les fichiers, tâches et notes correspondants',
-		'calendar-day':
-			'Vue journalière du calendrier Noura avec une tâche due ce jour-là et trois événements',
+	const localizedAlt: Record<Locale, Record<PartName, string>> = {
+		en: {
+			'ai-chat': parts['ai-chat'].alt,
+			plugins: parts.plugins.alt,
+			'task-rows': parts['task-rows'].alt,
+			'file-tree': parts['file-tree'].alt,
+			mcp: parts.mcp.alt,
+			palette: parts.palette.alt,
+			'calendar-day': parts['calendar-day'].alt,
+		},
+		fr: {
+			'ai-chat':
+				'Un clavardage IA dans Noura transformant des questions d’une note en tâches planifiées',
+			plugins:
+				'Paramètres des extensions dans Noura\u00a0: IA, Calendrier, Projets et Tâches activés, Dictée et Transcription désactivés',
+			'task-rows':
+				'Trois tâches à venir avec leurs dates d’échéance et une tâche terminée',
+			'file-tree':
+				'La liste des dossiers et notes dans la barre latérale de Noura',
+			mcp: 'La configuration MCP dans les paramètres de Noura, avec un bouton Copier et un avertissement',
+			palette:
+				'La palette de recherche de Noura affichant les fichiers, tâches et notes correspondants',
+			'calendar-day':
+				'Vue journalière du calendrier Noura avec une tâche due ce jour-là et trois événements',
+		},
+		es: {
+			'ai-chat':
+				'Un chat de IA en Noura convirtiendo preguntas abiertas de una nota en tareas programadas',
+			plugins:
+				'Ajustes de complementos en Noura: IA, Calendario, Proyectos y Tareas activados; Dictado y Transcripción desactivados',
+			'task-rows':
+				'Tres tareas próximas con sus fechas de vencimiento y una tarea completada',
+			'file-tree':
+				'La lista de carpetas y notas en la barra lateral de Noura',
+			mcp: 'La configuración de MCP en los ajustes de Noura, con un botón Copiar y una advertencia',
+			palette:
+				'La búsqueda de Noura mostrando archivos, tareas y notas que coinciden',
+			'calendar-day':
+				'Vista diaria del calendario de Noura con una tarea que vence ese día y tres eventos',
+		},
 	};
 
 	let {
@@ -96,7 +122,7 @@
 
 	const locale = $derived(localeFromPath(page.url.pathname));
 	const part: Part = $derived(parts[name]);
-	const altText = $derived(locale === 'fr' ? frAlt[name] : part.alt);
+	const altText = $derived(localizedAlt[locale][name]);
 	const src = (file: string) => asset(`/parts/${file}-${theme}.webp`);
 </script>
 

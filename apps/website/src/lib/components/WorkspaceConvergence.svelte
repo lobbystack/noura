@@ -19,162 +19,252 @@
 
 	let { locale = 'en' }: { locale?: Locale } = $props();
 
-	const copy = $derived(
-		locale === 'fr'
-			? {
-					heading: [
-						'Remplacez vos outils épars',
-						'par un dossier Markdown ouvert.',
-					],
-					intro:
-						'Notes, tâches, projets, calendriers, dictée et transcriptions vivent souvent dans des bases fermées et séparées. Noura réunit d’abord ces six outils dans un seul dossier Markdown. Ajoutez ensuite des extensions pour un minuteur Pomodoro, un clavardage d’équipe, des appels ou des outils internes.',
-					beforeLabel: 'Avant · Outils séparés',
-					beforeFooter:
-						'Bases fermées, onglets éparpillés et une IA qui ne voit qu’une fraction de votre vie ou de votre entreprise.',
-					afterLabel: 'Après · Un dossier Markdown, ouvert aux extensions',
-					aiBar:
-						'Comme chaque fichier est en Markdown, l’IA agit dans tout le dossier pour créer des tâches, rédiger des documents et retenir ce qui compte.',
-					beforeItems: [
-						{
-							label: 'App de notes',
-							meta: 'Base propriétaire',
-							icon: StickyNoteIcon,
-						},
-						{
-							label: 'App de tâches',
-							meta: 'Compte séparé',
-							icon: CheckSquareIcon,
-						},
-						{
-							label: 'Outil projet',
-							meta: 'Silo infonuagique',
-							icon: KanbanIcon,
-						},
-						{
-							label: 'Calendrier',
-							meta: 'Contexte isolé',
-							icon: CalendarIcon,
-						},
-						{
-							label: 'Dictée vocale',
-							meta: 'Abonnement en plus',
-							icon: MicIcon,
-						},
-						{
-							label: 'Transcriptions',
-							meta: 'Appels verrouillés',
-							icon: RadioIcon,
-						},
-					] satisfies ReadonlyArray<ConvergenceItem>,
-					afterItems: [
-						{
-							label: 'Notes',
-							meta: 'Cœur',
-							icon: StickyNoteIcon,
-						},
-						{
-							label: 'Tâches',
-							meta: 'Extension',
-							icon: CheckSquareIcon,
-						},
-						{
-							label: 'Projets',
-							meta: 'Extension',
-							icon: KanbanIcon,
-						},
-						{
-							label: 'Calendrier',
-							meta: 'Extension',
-							icon: CalendarIcon,
-						},
-						{
-							label: 'Dictée',
-							meta: 'Extension',
-							icon: MicIcon,
-						},
-						{
-							label: 'Transcription',
-							meta: 'Extension',
-							icon: RadioIcon,
-						},
-					] satisfies ReadonlyArray<ConvergenceItem>,
-				}
-			: {
-					heading: ['Replace scattered apps', 'with one open Markdown folder.'],
-					intro:
-						'Notes, tasks, projects, calendars, dictation, and transcripts usually live in separate closed databases. Noura starts by bringing all six into one plain Markdown folder. Add more plugins over time for Pomodoro timers, team chat, calls, or custom company tools.',
-					beforeLabel: 'Before · Separate apps',
-					beforeFooter:
-						'Closed databases, split tabs, and an AI that can only see a fraction of your life or company.',
-					afterLabel: 'After · One Markdown folder, open to any plugin',
-					aiBar:
-						'Because every file is Markdown, AI works across the whole folder to create tasks, write docs, and save what you want it to remember.',
-					beforeItems: [
-						{
-							label: 'Notes app',
-							meta: 'Locked database',
-							icon: StickyNoteIcon,
-						},
-						{
-							label: 'To-do app',
-							meta: 'Separate account',
-							icon: CheckSquareIcon,
-						},
-						{
-							label: 'Project tool',
-							meta: 'Cloud silo',
-							icon: KanbanIcon,
-						},
-						{
-							label: 'Calendar app',
-							meta: 'Split context',
-							icon: CalendarIcon,
-						},
-						{
-							label: 'Dictation tool',
-							meta: 'Extra subscription',
-							icon: MicIcon,
-						},
-						{
-							label: 'Meeting recorder',
-							meta: 'Locked transcripts',
-							icon: RadioIcon,
-						},
-					] satisfies ReadonlyArray<ConvergenceItem>,
-					afterItems: [
-						{
-							label: 'Notes',
-							meta: 'Core',
-							icon: StickyNoteIcon,
-						},
-						{
-							label: 'Tasks',
-							meta: 'Plugin',
-							icon: CheckSquareIcon,
-						},
-						{
-							label: 'Projects',
-							meta: 'Plugin',
-							icon: KanbanIcon,
-						},
-						{
-							label: 'Calendar',
-							meta: 'Plugin',
-							icon: CalendarIcon,
-						},
-						{
-							label: 'Dictation',
-							meta: 'Plugin',
-							icon: MicIcon,
-						},
-						{
-							label: 'Transcription',
-							meta: 'Plugin',
-							icon: RadioIcon,
-						},
-					] satisfies ReadonlyArray<ConvergenceItem>,
+	const copyByLocale: Record<
+		Locale,
+		{
+			heading: [string, string];
+			intro: string;
+			beforeLabel: string;
+			beforeFooter: string;
+			afterLabel: string;
+			aiBar: string;
+			beforeItems: ReadonlyArray<ConvergenceItem>;
+			afterItems: ReadonlyArray<ConvergenceItem>;
+		}
+	> = {
+		en: {
+			heading: ['Replace scattered apps', 'with one open Markdown folder.'],
+			intro:
+				'Notes, tasks, projects, calendars, dictation, and transcripts usually live in separate closed databases. Noura starts by bringing all six into one plain Markdown folder. Add more plugins over time for Pomodoro timers, team chat, calls, or custom company tools.',
+			beforeLabel: 'Before · Separate apps',
+			beforeFooter:
+				'Closed databases, split tabs, and an AI that can only see a fraction of your life or company.',
+			afterLabel: 'After · One Markdown folder, open to any plugin',
+			aiBar:
+				'Because every file is Markdown, AI works across the whole folder to create tasks, write docs, and save what you want it to remember.',
+			beforeItems: [
+				{
+					label: 'Notes app',
+					meta: 'Locked database',
+					icon: StickyNoteIcon,
 				},
-	);
+				{
+					label: 'To-do app',
+					meta: 'Separate account',
+					icon: CheckSquareIcon,
+				},
+				{
+					label: 'Project tool',
+					meta: 'Cloud silo',
+					icon: KanbanIcon,
+				},
+				{
+					label: 'Calendar app',
+					meta: 'Split context',
+					icon: CalendarIcon,
+				},
+				{
+					label: 'Dictation tool',
+					meta: 'Extra subscription',
+					icon: MicIcon,
+				},
+				{
+					label: 'Meeting recorder',
+					meta: 'Locked transcripts',
+					icon: RadioIcon,
+				},
+			],
+			afterItems: [
+				{
+					label: 'Notes',
+					meta: 'Core',
+					icon: StickyNoteIcon,
+				},
+				{
+					label: 'Tasks',
+					meta: 'Plugin',
+					icon: CheckSquareIcon,
+				},
+				{
+					label: 'Projects',
+					meta: 'Plugin',
+					icon: KanbanIcon,
+				},
+				{
+					label: 'Calendar',
+					meta: 'Plugin',
+					icon: CalendarIcon,
+				},
+				{
+					label: 'Dictation',
+					meta: 'Plugin',
+					icon: MicIcon,
+				},
+				{
+					label: 'Transcription',
+					meta: 'Plugin',
+					icon: RadioIcon,
+				},
+			],
+		},
+		fr: {
+			heading: [
+				'Remplacez vos outils épars',
+				'par un dossier Markdown ouvert.',
+			],
+			intro:
+				'Notes, tâches, projets, calendriers, dictée et transcriptions vivent souvent dans des bases fermées et séparées. Noura réunit d’abord ces six outils dans un seul dossier Markdown. Ajoutez ensuite des extensions pour un minuteur Pomodoro, un clavardage d’équipe, des appels ou des outils internes.',
+			beforeLabel: 'Avant · Outils séparés',
+			beforeFooter:
+				'Bases fermées, onglets éparpillés et une IA qui ne voit qu’une fraction de votre vie ou de votre entreprise.',
+			afterLabel: 'Après · Un dossier Markdown, ouvert aux extensions',
+			aiBar:
+				'Comme chaque fichier est en Markdown, l’IA agit dans tout le dossier pour créer des tâches, rédiger des documents et retenir ce qui compte.',
+			beforeItems: [
+				{
+					label: 'App de notes',
+					meta: 'Base propriétaire',
+					icon: StickyNoteIcon,
+				},
+				{
+					label: 'App de tâches',
+					meta: 'Compte séparé',
+					icon: CheckSquareIcon,
+				},
+				{
+					label: 'Outil projet',
+					meta: 'Silo infonuagique',
+					icon: KanbanIcon,
+				},
+				{
+					label: 'Calendrier',
+					meta: 'Contexte isolé',
+					icon: CalendarIcon,
+				},
+				{
+					label: 'Dictée vocale',
+					meta: 'Abonnement en plus',
+					icon: MicIcon,
+				},
+				{
+					label: 'Transcriptions',
+					meta: 'Appels verrouillés',
+					icon: RadioIcon,
+				},
+			],
+			afterItems: [
+				{
+					label: 'Notes',
+					meta: 'Cœur',
+					icon: StickyNoteIcon,
+				},
+				{
+					label: 'Tâches',
+					meta: 'Extension',
+					icon: CheckSquareIcon,
+				},
+				{
+					label: 'Projets',
+					meta: 'Extension',
+					icon: KanbanIcon,
+				},
+				{
+					label: 'Calendrier',
+					meta: 'Extension',
+					icon: CalendarIcon,
+				},
+				{
+					label: 'Dictée',
+					meta: 'Extension',
+					icon: MicIcon,
+				},
+				{
+					label: 'Transcription',
+					meta: 'Extension',
+					icon: RadioIcon,
+				},
+			],
+		},
+		es: {
+			heading: [
+				'Reemplaza las apps dispersas',
+				'por una carpeta Markdown abierta.',
+			],
+			intro:
+				'Las notas, tareas, proyectos, calendarios, dictado y transcripciones suelen vivir en bases cerradas y separadas. Noura empieza reuniendo las seis en una sola carpeta de Markdown plano. Luego puedes añadir complementos para temporizadores Pomodoro, chat de equipo, llamadas o herramientas internas.',
+			beforeLabel: 'Antes · Apps separadas',
+			beforeFooter:
+				'Bases cerradas, pestañas repartidas y una IA que solo ve una parte de tu vida o tu empresa.',
+			afterLabel: 'Después · Una carpeta Markdown abierta a complementos',
+			aiBar:
+				'Como cada archivo está en Markdown, la IA trabaja en toda la carpeta para crear tareas, redactar documentos y guardar lo que quieres recordar.',
+			beforeItems: [
+				{
+					label: 'App de notas',
+					meta: 'Base cerrada',
+					icon: StickyNoteIcon,
+				},
+				{
+					label: 'App de tareas',
+					meta: 'Cuenta separada',
+					icon: CheckSquareIcon,
+				},
+				{
+					label: 'Gestor de proyectos',
+					meta: 'Silo en la nube',
+					icon: KanbanIcon,
+				},
+				{
+					label: 'Calendario',
+					meta: 'Contexto aislado',
+					icon: CalendarIcon,
+				},
+				{
+					label: 'Dictado por voz',
+					meta: 'Suscripción extra',
+					icon: MicIcon,
+				},
+				{
+					label: 'Grabadora de reuniones',
+					meta: 'Transcripciones cerradas',
+					icon: RadioIcon,
+				},
+			],
+			afterItems: [
+				{
+					label: 'Notas',
+					meta: 'Núcleo',
+					icon: StickyNoteIcon,
+				},
+				{
+					label: 'Tareas',
+					meta: 'Complemento',
+					icon: CheckSquareIcon,
+				},
+				{
+					label: 'Proyectos',
+					meta: 'Complemento',
+					icon: KanbanIcon,
+				},
+				{
+					label: 'Calendario',
+					meta: 'Complemento',
+					icon: CalendarIcon,
+				},
+				{
+					label: 'Dictado',
+					meta: 'Complemento',
+					icon: MicIcon,
+				},
+				{
+					label: 'Transcripción',
+					meta: 'Complemento',
+					icon: RadioIcon,
+				},
+			],
+		},
+	};
+	const copy = $derived(copyByLocale[locale]);
 </script>
 
 <section

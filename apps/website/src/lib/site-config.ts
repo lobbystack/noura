@@ -22,14 +22,17 @@ export interface SiteConfig {
 		contactEmail: string;
 		privacyOfficer: string;
 		privacyOfficerFr: string;
+		privacyOfficerEs: string;
 		governingLaw: string;
 		governingLawFr: string;
+		governingLawEs: string;
 		websiteHost: string;
 		/** Cookieless pageview analytics provider and where it stores events. */
 		analyticsProvider: string;
 		analyticsProviderPrivacyUrl: string;
 		analyticsRegion: string;
 		analyticsRegionFr: string;
+		analyticsRegionEs: string;
 		/**
 		 * Merchant of record for sync plans: it sells the subscription, takes the
 		 * payment, charges tax and issues invoices. Named only in the policies.
@@ -43,9 +46,10 @@ export interface SiteConfig {
 		syncHost: string;
 		/** The company that contracts with us for those servers. */
 		syncHostEntity: string;
-		/** Where the sync server and its data sit, in English and French. */
+		/** Where the sync server and its data sit, in English, French, and Spanish. */
 		syncRegion: string;
 		syncRegionFr: string;
+		syncRegionEs: string;
 		syncHostDpaUrl: string;
 		syncHostPrivacyUrl: string;
 		/** ISO date (YYYY-MM-DD) the current policies took effect. Update it when they change. */
@@ -81,13 +85,16 @@ export const siteConfig: SiteConfig = {
 		contactEmail: 'hello@noura.app',
 		privacyOfficer: 'Raphaël Morency, President',
 		privacyOfficerFr: 'Raphaël Morency, président',
+		privacyOfficerEs: 'Raphaël Morency, presidente',
 		governingLaw: 'the Province of Québec, Canada',
 		governingLawFr: 'la province de Québec (Canada)',
+		governingLawEs: 'la provincia de Québec (Canadá)',
 		websiteHost: 'Cloudflare',
 		analyticsProvider: 'PostHog',
 		analyticsProviderPrivacyUrl: 'https://posthog.com/privacy',
 		analyticsRegion: 'United States',
 		analyticsRegionFr: 'États-Unis',
+		analyticsRegionEs: 'Estados Unidos',
 		paymentProcessor: 'Polar',
 		paymentProcessorTermsUrl: 'https://polar.sh/legal/checkout-buyer-terms',
 		paymentProcessorPrivacyUrl: 'https://polar.sh/legal/privacy-policy',
@@ -96,6 +103,7 @@ export const siteConfig: SiteConfig = {
 		syncHostEntity: 'OVH US LLC',
 		syncRegion: 'Vint Hill, Virginia',
 		syncRegionFr: 'Vint Hill, en Virginie',
+		syncRegionEs: 'Vint Hill, Virginia',
 		syncHostDpaUrl: 'https://us.ovhcloud.com/legal/data-processing-agreement/',
 		syncHostPrivacyUrl: 'https://us.ovhcloud.com/legal/privacy-policy/',
 		effectiveDate: '2026-12-15',

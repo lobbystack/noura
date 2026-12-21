@@ -2071,9 +2071,1018 @@ cargo run -p sync-server -- --help`,
 	},
 };
 
+const es: Record<ProductSlug, ProductDetailData> = {
+	notes: {
+		slug: 'notes',
+		name: 'Notas Markdown',
+		shortSummary:
+			'Archivos .md planos que conservan sus enlaces al moverse o renombrarse.',
+		title: 'Editor local de notas Markdown · Noura',
+		description:
+			'Escribe notas Markdown en una carpeta que te pertenece. Edita en Noura o en cualquier editor de texto con enlaces estables ante movimientos y renombrados.',
+		category: 'Espacio de trabajo',
+		heading: ['Notas Markdown', 'que conservas para siempre.'],
+		intro:
+			'Escribe borradores, minutas e investigación en un editor limpio y rápido. Cada nota se guarda como un archivo Markdown estándar directamente en tu disco.',
+		visual: {
+			kind: 'screen',
+			file: 'files',
+			alt: 'Noura mostrando una nota Markdown abierta junto al árbol de carpetas del espacio',
+		},
+		pillars: [
+			{
+				title: 'Archivos Markdown planos',
+				body: 'Las notas se guardan como archivos .md legibles en tu carpeta. Ábrelas o respáldalas con cualquier editor de texto, Git, iCloud o Dropbox.',
+			},
+			{
+				title: 'Enlaces que sobreviven a movimientos',
+				body: 'Mueve o renombra una nota desde Noura o desde Finder. Los enlaces desde tus tareas y tableros de proyecto siguen conectados.',
+			},
+			{
+				title: 'Guardado primero en disco',
+				body: 'Noura escribe cada edición directamente en tu carpeta antes de marcarla como guardada, manteniendo tus archivos al día fuera de la aplicación.',
+			},
+		],
+		howHeading: ['Hecho para leer,', 'escribir y durar.'],
+		howIntro:
+			'El formato se aparta mientras escribes y puedes revisar el archivo exacto en tu disco cuando quieras.',
+		steps: [
+			{
+				title: 'Crea o abre cualquier nota',
+				body: 'Elige una carpeta en tu equipo o empieza un espacio nuevo. Cada nota se abre en su propia pestaña.',
+			},
+			{
+				title: 'Conecta el trabajo con tus notas',
+				body: 'Convierte preguntas abiertas de una reunión en tareas o vincúlalas a un proyecto sin salir del documento.',
+			},
+			{
+				title: 'Edita también fuera de Noura',
+				body: 'Modifica archivos con scripts, Git u otra aplicación. Noura recarga los cambios del disco y te pide revisar ediciones que se solapen.',
+			},
+		],
+		darkHeading: ['Tus notas siguen siendo legibles', 'sin Noura.'],
+		darkBody:
+			'Tu espacio es una carpeta normal de archivos Markdown. Respáldala con Time Machine, rsync o Git y abre cualquier nota dentro de diez años.',
+		darkFacts: [
+			'Funciona sin conexión en macOS, Windows y Linux sin cuenta.',
+			'Una nota sin cambios queda idéntica byte a byte al abrirla y cerrarla.',
+			'Compatible con sincronización cifrada de extremo a extremo o almacenamiento solo local.',
+		],
+		darkPart: 'file-tree',
+		faqs: [
+			{
+				question: '¿Noura encierra las notas en una base de datos propietaria?',
+				answer:
+					'No. Cada nota vive como un archivo Markdown normal dentro de la carpeta que elijas.',
+			},
+			{
+				question: '¿Qué pasa si renombro una nota fuera de Noura?',
+				answer:
+					'Noura detecta el cambio de nombre en el disco y mantiene intactos los enlaces en tus tareas y proyectos.',
+			},
+			{
+				question: '¿Puedo ver PDF o imágenes junto a una nota?',
+				answer:
+					'Sí. Abre PDF e imágenes en pestañas junto a tu editor Markdown dentro de la misma ventana.',
+			},
+		],
+		related: ['files', 'search', 'tasks'],
+	},
+	files: {
+		slug: 'files',
+		name: 'Archivos y PDF',
+		shortSummary: 'Abre PDF e imágenes junto a tus notas Markdown en una carpeta.',
+		title: 'Archivos locales, carpetas y visor PDF · Noura',
+		description:
+			'Guarda notas, PDF e imágenes en una carpeta normal en tu equipo con lectura por pestañas y edición externa segura.',
+		category: 'Espacio de trabajo',
+		heading: ['Una carpeta en tu disco.', 'PDF y notas lado a lado.'],
+		intro:
+			'Un espacio de Noura es una carpeta normal en tu equipo. Lee PDF e imágenes en pestañas junto a tus notas mientras otras herramientas trabajan en el mismo directorio.',
+		visual: { kind: 'part', name: 'file-tree' },
+		pillars: [
+			{
+				title: 'Pestañas de PDF e imágenes lado a lado',
+				body: 'Abre artículos, programas de estudio, facturas y capturas en la misma barra de pestañas que tus archivos Markdown.',
+			},
+			{
+				title: 'Funciona con cualquier app externa',
+				body: 'Edita, mueve o añade archivos desde Finder, el Explorador o Git. Noura vigila la carpeta, actualiza la vista y señala ediciones simultáneas.',
+			},
+			{
+				title: 'Todo queda dentro de tu carpeta',
+				body: 'Todas las acciones del espacio permanecen acotadas de forma segura dentro de la carpeta que elegiste.',
+			},
+		],
+		howHeading: ['Estructura transparente', 'desde el primer archivo.'],
+		howIntro:
+			'Explora tu carpeta en cualquier gestor de archivos. Todo vive en subcarpetas normales, sin archivos ocultos ni contenedores propietarios.',
+		steps: [
+			{
+				title: 'Elige cualquier carpeta',
+				body: 'Apunta Noura a una carpeta nueva o existente en tu disco y empieza a organizarte al instante.',
+			},
+			{
+				title: 'Abre referencias junto a borradores',
+				body: 'Mantén un PDF abierto en una pestaña y escribe tu resumen en la siguiente sin cambiar de ventana.',
+			},
+			{
+				title: 'Revisa cambios simultáneos con seguridad',
+				body: 'Si otro programa modifica un archivo abierto en el disco, Noura compara versiones para evitar sobrescrituras silenciosas.',
+			},
+		],
+		codeTitle: 'Ejemplo de estructura en disco',
+		code: `mi-espacio/
+├── notas/
+│   └── relanzamiento-web.md
+├── docs/
+│   └── temario.pdf
+└── tareas/`,
+		darkHeading: ['Archivos normales.', 'Sin ataduras.'],
+		darkBody:
+			'Tu carpeta guarda la fuente real de tus datos: notas Markdown planas junto a archivos PDF e imágenes estándar que puedes llevar a cualquier parte.',
+		darkFacts: [
+			'Legibles en cualquier editor de texto o gestor de archivos en cualquier sistema.',
+			'Mover o renombrar archivos conserva los enlaces entre notas y tareas.',
+			'Compatible con copias de seguridad mediante Time Machine, rsync o Git.',
+		],
+		faqs: [
+			{
+				question: '¿Noura convierte mis PDF o saca archivos de mi carpeta?',
+				answer:
+					'No. Tus PDF, imágenes y notas permanecen exactamente donde los pusiste dentro de tu carpeta.',
+			},
+			{
+				question: '¿Puedo guardar PDF grandes en un espacio sincronizado?',
+				answer:
+					'Los planes Gratis y Estándar admiten archivos de hasta 5 MB, y Plus admite archivos individuales de hasta 200 MB.',
+			},
+			{
+				question: '¿Qué pasa si edito un archivo en otra app mientras Noura está abierto?',
+				answer:
+					'Noura vigila los cambios en el disco y recarga de inmediato las pestañas sin cambios locales, o te pide revisar cuando ambos editores modificaron el archivo.',
+			},
+		],
+		related: ['notes', 'search', 'sync'],
+	},
+	search: {
+		slug: 'search',
+		name: 'Búsqueda de texto completo',
+		shortSummary:
+			'Paleta instantánea para nombres de archivo, notas y tareas.',
+		title: 'Búsqueda local de texto completo · Noura',
+		description:
+			'Busca nombres de archivo, notas Markdown, tareas, tableros de proyecto y transcripciones en milisegundos sin conexión desde la paleta de comandos.',
+		category: 'Espacio de trabajo',
+		heading: ['Encuentra cualquier archivo o línea', 'en milisegundos.'],
+		intro:
+			'Escribe una palabra en la paleta de comandos para ver los archivos que coinciden junto a cada nota, tarea y proyecto donde aparece, al instante y sin conexión.',
+		visual: { kind: 'part', name: 'palette' },
+		pillars: [
+			{
+				title: 'Nombres y texto completo',
+				body: 'Encuentra títulos de archivo, rutas de carpeta, párrafos de notas, descripciones de tareas y resúmenes de proyectos en una sola lista.',
+			},
+			{
+				title: 'Corre sin conexión en tu equipo',
+				body: 'La búsqueda se ejecuta en tu propio equipo sin peticiones a internet ni esperas de indexación en la nube.',
+			},
+			{
+				title: 'Al día con ediciones externas',
+				body: 'Añade o edita archivos fuera de Noura y la búsqueda recoge los cambios automáticamente.',
+			},
+		],
+		howHeading: ['Resultados inmediatos,', 'sin ataduras.'],
+		howIntro:
+			'Buscar rápido no exige encerrar tu trabajo en una base de datos remota.',
+		steps: [
+			{
+				title: 'Abre la paleta',
+				body: 'Lanza la búsqueda desde cualquier parte de la aplicación para saltar entre notas, tareas y proyectos.',
+			},
+			{
+				title: 'Filtra por nombre o contenido',
+				body: 'Los resultados muestran primero los archivos que coinciden y luego cada nota o tarea con tus términos.',
+			},
+			{
+				title: 'Detecta ediciones externas',
+				body: 'Los archivos añadidos o editados fuera de Noura aparecen en la búsqueda al instante.',
+			},
+		],
+		darkHeading: ['La búsqueda se queda', 'en tu equipo.'],
+		darkBody:
+			'La sincronización alojada nunca indexa tus archivos en nuestros servidores. Cada búsqueda permanece privada en tu propio equipo.',
+		darkFacts: [
+			'Cero llamadas a servidores para buscar texto completo.',
+			'Maneja signos de puntuación y palabras parciales con precisión.',
+			'Se actualiza de inmediato tras mover archivos o cambiar de rama en Git.',
+		],
+		faqs: [
+			{
+				question: '¿Noura envía mis archivos a un servidor de búsqueda?',
+				answer:
+					'No. Toda la indexación y las consultas se quedan de forma privada en tu equipo.',
+			},
+			{
+				question: '¿La búsqueda funciona sin conexión?',
+				answer:
+					'Sí. La búsqueda de texto completo funciona completamente sin internet en macOS, Windows y Linux.',
+			},
+			{
+				question: '¿También puedo buscar dentro de tareas y proyectos?',
+				answer:
+					'Sí. Una sola búsqueda recorre el texto de notas, nombres de archivo, tareas y proyectos en todo el espacio.',
+			},
+		],
+		related: ['notes', 'files', 'tasks'],
+	},
+	tasks: {
+		slug: 'tasks',
+		name: 'Tareas y bandeja',
+		shortSummary:
+			'Prioridades, fechas límite y enlaces a la nota de origen en Markdown.',
+		title: 'Plugin de tareas y bandeja en Markdown · Noura',
+		description:
+			'Captura tareas en una bandeja de entrada, define prioridades y fechas límite, y enlaza entregables a tus notas. Cada tarea es un archivo Markdown legible.',
+		category: 'Planificación',
+		heading: ['Tareas ligadas a tus notas.', 'Guardadas en Markdown.'],
+		intro:
+			'Captura pendientes en una bandeja de entrada, asigna prioridades y fechas límite, y vincula cada tarea con la minuta o el documento de proyecto donde nació. Cada tarea es su propio archivo en el disco.',
+		visual: {
+			kind: 'screen',
+			file: 'tasks',
+			alt: 'Vista de Tareas en Noura agrupando tareas por fecha límite junto al panel de detalles',
+		},
+		pillars: [
+			{
+				title: 'De la bandeja al trabajo programado',
+				body: 'Anota pendientes rápidos en la bandeja y luego asigna fechas límite, prioridades y proyecto cuando planifiques tu semana.',
+			},
+			{
+				title: 'Enlaces a la nota de origen',
+				body: 'Salta directo desde una tarea a la nota Markdown donde se tomó la decisión.',
+			},
+			{
+				title: 'Detalles en panel lateral',
+				body: 'Revisa y edita descripciones, fechas y responsables en un panel dividido sin perder de vista la lista.',
+			},
+		],
+		howHeading: ['Convierte tus notas en', 'pasos concretos.'],
+		howIntro:
+			'Tareas viene como plugin integrado. Actívalo en los espacios que requieran seguimiento y mantenlo apagado en carpetas solo de archivo.',
+		steps: [
+			{
+				title: 'Activa Tareas en Settings > Plugins',
+				body: 'Enciende Tareas para un espacio. Si lo desactivas después, oculta la interfaz y deja intactos todos los archivos de tareas.',
+			},
+			{
+				title: 'Captura a mano o con IA',
+				body: 'Añade tareas tú mismo, pide al chat de IA extraer pendientes de una nota o deja que un Orb cree seguimientos.',
+			},
+			{
+				title: 'Sigue el avance por fecha o proyecto',
+				body: 'Agrupa tareas por vencimiento en la vista de Tareas o revísalas directo en el Calendario.',
+			},
+		],
+		darkHeading: ['Cada tarea es un archivo', 'que puedes leer.'],
+		darkBody:
+			'Sin tablas ocultas. Cada tarea guarda su estado, prioridad y fecha límite dentro de un archivo Markdown legible.',
+		darkFacts: [
+			'Activa o desactiva Tareas por espacio sin perder datos.',
+			'Las tareas con fecha aparecen automáticamente en el plugin Calendario.',
+			'Accesible para asistentes de IA de confianza por MCP o chat de IA.',
+		],
+		darkPart: 'task-rows',
+		faqs: [
+			{
+				question: '¿Las tareas funcionan si desactivo el plugin Proyectos?',
+				answer:
+					'Sí. Tareas, Proyectos y Calendario son plugins independientes que se integran cuando los activas juntos.',
+			},
+			{
+				question: '¿Dónde se guardan las tareas?',
+				answer:
+					'Cada tarea se guarda como un archivo Markdown legible dentro de la carpeta de tu espacio.',
+			},
+			{
+				question: '¿Puedo desactivar Tareas en mi diario personal?',
+				answer:
+					'Sí. Abre Settings > Plugins en ese espacio y apaga Tareas.',
+			},
+		],
+		related: ['projects', 'calendar', 'ai'],
+	},
+	projects: {
+		slug: 'projects',
+		name: 'Tableros de proyecto',
+		shortSummary: 'Agrupa entregables y sigue el avance sobre tus archivos.',
+		title: 'Plugin local de tableros de proyecto · Noura',
+		description:
+			'Organiza tareas, notas e hitos en tableros de proyecto dentro de tu espacio Markdown local, con control de plugins por carpeta.',
+		category: 'Planificación',
+		heading: ['Tableros de proyecto', 'sobre archivos planos.'],
+		intro:
+			'Agrupa tareas relacionadas, sigue cada etapa desde el arranque hasta el lanzamiento y mantén los documentos junto a los entregables. Activa el plugin Proyectos en espacios donde equipos o semestres llevan trabajo por etapas.',
+		visual: {
+			kind: 'screen',
+			file: 'tasks',
+			alt: 'Tablero de proyecto y lista de tareas agrupadas en Noura',
+		},
+		pillars: [
+			{
+				title: 'Tableros sin duplicación',
+				body: 'Proyectos organiza tus archivos de tareas existentes en lugar de copiarlos a una base de datos aparte.',
+			},
+			{
+				title: 'Notas junto a los entregables',
+				body: 'Mantén especificaciones, minutas y tareas activas dentro de una misma carpeta.',
+			},
+			{
+				title: 'Vistas divididas ágiles',
+				body: 'Revisa columnas del tablero, listas agrupadas y detalles de tareas en una sola ventana de escritorio.',
+			},
+		],
+		howHeading: ['Del documento inicial', 'al entregable listo.'],
+		howIntro:
+			'Proyectos conecta tus notas Markdown y tareas individuales en una sola vista ordenada.',
+		steps: [
+			{
+				title: 'Activa Proyectos por espacio',
+				body: 'Enciende Proyectos junto a Tareas en Settings > Plugins para carpetas de equipo o estudio.',
+			},
+			{
+				title: 'Crea un archivo de proyecto',
+				body: 'Define alcance, fechas objetivo y estado en el archivo Markdown del proyecto.',
+			},
+			{
+				title: 'Sigue y actualiza tareas',
+				body: 'Mueve tareas entre etapas o abre una tarea en el panel lateral para cambiar fechas límite y notas.',
+			},
+		],
+		darkHeading: ['Avance compartido,', 'velocidad local.'],
+		darkBody:
+			'Cada cambio en un tablero se guarda primero en tu disco. Comparte la carpeta hasta con 20 personas mediante sincronización cifrada de extremo a extremo.',
+		darkFacts: [
+			'Los planes Estándar y Plus admiten hasta 20 miembros por espacio.',
+			'El plan Gratis admite 1 espacio y hasta 4 miembros.',
+			'Plus ofrece hasta 10 espacios sincronizados para separar clientes o áreas.',
+		],
+		faqs: [
+			{
+				question: '¿Desactivar Proyectos borra mis tareas?',
+				answer:
+					'No. Ocultar el plugin Proyectos deja intactos todos los archivos Markdown de proyectos y tareas en tu disco.',
+			},
+			{
+				question: '¿El chat de IA o MCP pueden actualizar tareas de proyecto?',
+				answer:
+					'Sí. Tanto el chat de IA integrado (con controles de aprobación) como herramientas MCP externas pueden crear y actualizar tareas.',
+			},
+			{
+				question: '¿Una empresa pequeña puede separar proyectos por espacio?',
+				answer:
+					'Sí. Los espacios locales no tienen límite y la sincronización Plus incluye hasta 10 espacios sincronizados.',
+			},
+		],
+		related: ['tasks', 'calendar', 'sync'],
+	},
+	calendar: {
+		slug: 'calendar',
+		name: 'Calendario',
+		shortSummary:
+			'Vistas de mes, semana y día que reúnen eventos y tareas con vencimiento.',
+		title: 'Plugin de calendario y fechas límite sin conexión · Noura',
+		description:
+			'Consulta eventos programados y vencimientos de tareas juntos en vistas de mes, semana y día dentro de un espacio de escritorio sin conexión.',
+		category: 'Planificación',
+		heading: ['Eventos y vencimientos', 'en un mismo calendario.'],
+		intro:
+			'Cambia entre vistas de mes, semana y día para organizar tu agenda en torno a reuniones y entregas próximas. Todo funciona sin conexión en macOS, Windows y Linux.',
+		visual: {
+			kind: 'screen',
+			file: 'calendar',
+			alt: 'Vista mensual del calendario de Noura mostrando eventos y tareas en su fecha límite',
+		},
+		pillars: [
+			{
+				title: 'Vistas de mes, semana y día',
+				body: 'Aleja la vista para ver semanas de exámenes o lanzamientos en el mes, o acércate a un solo día.',
+			},
+			{
+				title: 'Tareas en su fecha límite',
+				body: 'Cuando Tareas y Calendario están activos, las tareas con fecha aparecen automáticamente el día que vencen.',
+			},
+			{
+				title: 'Activación por espacio',
+				body: 'Enciende Calendario para planificar trabajo o estudios y déjalo apagado en carpetas de archivo.',
+			},
+		],
+		howHeading: ['Planifica tu semana', 'junto a tu trabajo.'],
+		howIntro:
+			'Ten las fechas límite a la vista sin cambiar a otra pestaña del navegador.',
+		steps: [
+			{
+				title: 'Activa Calendario',
+				body: 'Enciende el plugin Calendario en Settings > Plugins para el espacio que estás planificando.',
+			},
+			{
+				title: 'Asigna fechas a tus tareas',
+				body: 'Pon fechas límite en Tareas o desde el chat de IA para verlas al instante en la cuadrícula del calendario.',
+			},
+			{
+				title: 'Revisa día a día',
+				body: 'Abre la vista de Día cada mañana para ver las reuniones y entregas de hoy juntas.',
+			},
+		],
+		darkHeading: ['Agenda sin conexión,', 'siempre rápida.'],
+		darkBody:
+			'Calendario lee directamente tus archivos locales, así que cambiar de mes o abrir un día responde al instante sin internet.',
+		darkFacts: [
+			'Funciona sin conexión en portátiles, vuelos y aulas.',
+			'Se sincroniza entre dispositivos al activar la sincronización cifrada.',
+			'Corre como plugin WebAssembly aislado en Wasmtime.',
+		],
+		darkPart: 'calendar-day',
+		faqs: [
+			{
+				question: '¿Tengo que copiar las tareas a mano para verlas en el calendario?',
+				answer:
+					'No. Cualquier tarea con fecha límite en el espacio aparece en el día correspondiente del Calendario.',
+			},
+			{
+				question: '¿El calendario funciona sin conexión?',
+				answer:
+					'Sí. Todas las vistas leen y guardan datos en los archivos locales del espacio.',
+			},
+			{
+				question: '¿Puedo desactivar Calendario en un espacio y mantenerlo en otro?',
+				answer: 'Sí. La selección de plugins se guarda por cada espacio.',
+			},
+		],
+		related: ['tasks', 'projects', 'orbs'],
+	},
+	ai: {
+		slug: 'ai',
+		name: 'Chat de IA',
+		shortSummary:
+			'Gestiona tu carpeta Markdown con más de 300 proveedores, Ollama o ChatGPT.',
+		title: 'Chat de IA local para tu espacio de trabajo · Noura',
+		description:
+			'Como cada nota, tarea y proyecto es Markdown plano, la IA gestiona tu segundo cerebro o carpeta de empresa con más de 300 proveedores, Ollama o ChatGPT.',
+		category: 'IA y voz',
+		heading: ['Todo es Markdown.', 'La IA gestiona toda tu carpeta.'],
+		intro:
+			'Los modelos de IA leen y escriben Markdown de forma nativa. Como todo tu segundo cerebro o espacio de empresa vive en Markdown plano dentro de una carpeta, la IA puede crear y asignar tareas, redactar documentación, actualizar proyectos y guardar lo que quieras que recuerde. Conecta claves de más de 300 proveedores, usa Ollama en local o inicia sesión con ChatGPT Plus o Pro.',
+		visual: {
+			kind: 'screen',
+			file: 'ai',
+			alt: 'Chat de IA en Noura listando tareas pendientes y creando una tarea nueva desde notas',
+		},
+		pillars: [
+			{
+				title: 'Más de 300 proveedores, Ollama y ChatGPT',
+				body: 'Elige entre más de 300 proveedores como OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI y Mistral, usa Ollama en local o elige Continue with ChatGPT (plan Plus o Pro). Cada proveedor muestra sus modelos con un interruptor individual.',
+			},
+			{
+				title: 'Seguridad con el gestor de credenciales del sistema',
+				body: 'Las claves API permanecen en el llavero o gestor de credenciales de tu sistema operativo, nunca en archivos del espacio, SQLite ni copias de sincronización.',
+			},
+			{
+				title: 'Aprobaciones en Auto o Ask',
+				body: 'Los chats nuevos inician en Auto: Noura pregunta antes de borrar un archivo, salir del alcance de la tarea o actuar en un sitio nuevo. Activa Ask before the AI changes your workspace en la página del plugin de IA para confirmar cada cambio.',
+			},
+		],
+		howHeading: ['Markdown plano en una carpeta,', 'control en tus manos.'],
+		howIntro:
+			'Cada nota, tarea, proyecto y chat vive como Markdown en la misma carpeta, así que la IA lee contexto real y devuelve archivos limpios que puedes editar tú mismo.',
+		steps: [
+			{
+				title: 'Conecta un proveedor',
+				body: 'Abre Settings > Plugins > AI, elige tu proveedor, Ollama o Continue with ChatGPT, y guarda tu clave en el gestor de credenciales del sistema.',
+			},
+			{
+				title: 'Gestiona notas, tareas y documentación',
+				body: 'Pide a la IA crear y asignar tareas tras una reunión, redactar o actualizar documentación de proyecto, resumir pendientes o guardar detalles que debe recordar después.',
+			},
+			{
+				title: 'Decide qué pide aprobación',
+				body: 'Quédate en Auto y aprueba solo las acciones que pidan confirmación, o activa Ask para aprobar cada cambio. Una aprobación puede durar una llamada, esa ejecución, una hora o el día. El historial se guarda en Markdown.',
+			},
+		],
+		darkHeading: ['Archivos Markdown planos.', 'Límites de permiso claros.'],
+		darkBody:
+			'Notas, tareas, contexto guardado e historial de chats viven como archivos Markdown planos dentro de tu carpeta. Los servidores de sincronización nunca leen texto sin cifrar.',
+		darkFacts: [
+			'En el chat, la IA envía solo lo que lee al proveedor que elegiste.',
+			'Puedes desactivar por completo el plugin de IA en cualquier espacio.',
+			'Los modelos locales con Ollama mantienen la inferencia en tu equipo.',
+			'La búsqueda web no necesita clave y muestra las fuentes de cada respuesta.',
+		],
+		darkPart: 'ai-chat',
+		faqs: [
+			{
+				question: '¿Qué proveedores de IA son compatibles?',
+				answer:
+					'Claves de más de 300 proveedores mediante models.dev, incluidos OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI, Mistral, Cohere y OpenRouter, además de modelos locales con Ollama, un servidor en la dirección que indiques y Continue with ChatGPT (plan Plus o Pro).',
+			},
+			{
+				question: '¿Qué puede gestionar la IA dentro de mi carpeta?',
+				answer:
+					'Como notas, tareas, proyectos y archivos de plugins son Markdown plano, la IA puede leer tu carpeta, crear y asignar tareas, redactar o actualizar documentación y guardar datos que quieres que recuerde. También puedes pedir a un Orb que cree un plugin nuevo para tu espacio.',
+			},
+			{
+				question: '¿La búsqueda web necesita una clave API?',
+				answer:
+					'No. Noura busca a través de tu proveedor si incluye búsqueda, o usa un grupo sin clave en caso contrario. Cada respuesta muestra sus fuentes y puedes apagar Web search en la página del plugin de IA en Settings > Plugins.',
+			},
+			{
+				question: '¿Dónde se guardan las claves API?',
+				answer:
+					'En el gestor de credenciales de tu sistema operativo. Noura nunca escribe claves en archivos Markdown, SQLite ni registros.',
+			},
+			{
+				question: '¿La IA puede editar archivos sin preguntar?',
+				answer:
+					'Los chats nuevos inician en Auto: las ediciones dentro del alcance de la tarea se ejecutan y Noura pregunta antes de borrar archivos, salir de ese alcance o actuar en un sitio nuevo. Activa Ask before the AI changes your workspace en la página del plugin de IA en Settings > Plugins para confirmar cada cambio.',
+			},
+		],
+		related: ['orbs', 'mcp', 'dictation'],
+	},
+	orbs: {
+		slug: 'orbs',
+		name: 'Orbs',
+		shortSummary:
+			'Agentes en archivos para rutinas, seguimientos de reuniones y nuevos plugins.',
+		title: 'Orbs: agentes de IA definidos en archivos · Noura',
+		description:
+			'Define agentes de espacio en archivos simples. Ejecuta Orbs desde Inicio, con horario o tras una reunión, o úsalos para personalizar Noura creando plugins nuevos.',
+		category: 'IA y voz',
+		heading: ['Agentes definidos', 'en archivos simples.'],
+		intro:
+			'Un Orb es un agente de IA descrito en un archivo plano del espacio. Inícialo desde el Inicio de Orbs con una pregunta, prográmalo de lunes a viernes a las 8:30 o dispáralo al terminar una reunión. Además de rutinas recurrentes, los Orbs te ayudan a adaptar Noura creando nuevos plugins para tu espacio. Cada Orb solo puede usar las herramientas listadas en su archivo.',
+		visual: { kind: 'part', name: 'ai-chat' },
+		pillars: [
+			{
+				title: 'Guardados como archivos legibles',
+				body: 'Cada Orb vive en la carpeta de tu espacio, listo para leerlo, editarlo o llevar su historial en Git.',
+			},
+			{
+				title: 'Rutinas, disparadores y plugins nuevos',
+				body: 'Lanza cualquier Orb desde Inicio con una pregunta, revisa tareas vencidas cada mañana laboral o genera seguimientos al terminar una reunión. También puedes pedir a un Orb que te ayude a crear un plugin nuevo para tu carpeta.',
+			},
+			{
+				title: 'Lista exacta de herramientas permitidas',
+				body: 'Cada archivo Orb declara las herramientas exactas que puede llamar, como leer notas, escribir archivos o crear tareas. El modo Auto pregunta antes de cualquier acción fuera de su alcance.',
+			},
+		],
+		howHeading: ['Agentes que puedes', 'auditar en segundos.'],
+		howIntro:
+			'Noura guarda cada Orb dentro de tu carpeta en lugar de un panel oculto en la nube, ya sea para una revisión matutina o para crear un nuevo plugin.',
+		steps: [
+			{
+				title: 'Escribe las instrucciones del Orb',
+				body: 'Define el objetivo, el horario o disparador y las herramientas permitidas dentro de un archivo Orb.',
+			},
+			{
+				title: 'Ejecuta desde Inicio, por horario o por evento',
+				body: 'Lanza el Orb desde el Inicio de Orbs para responder una consulta o crear un plugin propio, ejecútalo a una hora fija o al terminar una transcripción.',
+			},
+			{
+				title: 'Revisa los resultados en tu espacio',
+				body: 'Inspecciona resúmenes generados, tareas actualizadas, archivos de plugins nuevos y registros en tu carpeta Markdown. Undo run revierte los archivos cambiados por una ejecución.',
+			},
+		],
+		codeTitle: 'Ejemplo de archivo Orb',
+		code: `---
+id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t
+type: orb
+tools:
+- tasks__list
+- tasks__create
+approval: auto
+triggers:
+- schedule 30 8 * * 1-5
+- event transcription.finished
+---
+Turn meetings into follow-ups. When a transcription ends,
+create a task for each commitment.`,
+		darkHeading: ['Trabajo automatizado', 'con límites claros.'],
+		darkBody:
+			'Un Orb usa solo las herramientas listadas en su archivo y envía contexto únicamente al proveedor de IA configurado en tu equipo.',
+		darkFacts: [
+			'Desactiva Orbs o edita sus herramientas permitidas cuando quieras.',
+			'Funciona con tu proveedor elegido o con modelos locales en Ollama.',
+			'Sirve tanto para rutinas periódicas como para adaptar Noura con nuevos plugins.',
+		],
+		faqs: [
+			{
+				question: '¿Los Orbs piden confirmación antes de llamar herramientas?',
+				answer:
+					'Solo ante acciones sensibles. En Auto, las lecturas y ediciones dentro del alcance del Orb se ejecutan, y Noura pregunta antes de borrar archivos, salir del alcance o actuar por primera vez en un sitio. Pon el Orb en modo Ask para confirmar cada cambio.',
+			},
+			{
+				question: '¿Los Orbs pueden ayudarme a personalizar Noura?',
+				answer:
+					'Sí. Como todo más allá de los archivos y el editor Markdown es un plugin, puedes trabajar con un Orb para crear un plugin nuevo para tu espacio, como un temporizador Pomodoro, un registro o una herramienta interna.',
+			},
+			{
+				question: '¿Puedo ejecutar Orbs con un modelo local de Ollama?',
+				answer:
+					'Sí. Los Orbs usan el proveedor de IA que tengas configurado, incluidos modelos locales mediante Ollama.',
+			},
+			{
+				question: '¿Dónde se guardan las definiciones de Orbs?',
+				answer:
+					'Viven como archivos dentro de tu carpeta de trabajo junto a tus notas y tareas.',
+			},
+		],
+		related: ['ai', 'transcription', 'tasks'],
+	},
+	dictation: {
+		slug: 'dictation',
+		name: 'Dictado local',
+		shortSummary: 'Voz a texto en tu equipo dentro de Noura u otras aplicaciones.',
+		title: 'Plugin de dictado por voz en tu equipo · Noura',
+		description:
+			'Dicta notas y mensajes en macOS, Windows y Linux con modelos de voz a texto que corren directamente en tu equipo.',
+		category: 'IA y voz',
+		heading: ['Dicta rápido.', 'Mantén tu voz en tu equipo.'],
+		intro:
+			'Activa el plugin Dictado para descargar modelos de voz a texto directamente en tu equipo. Dicta dentro de tus notas en Noura o pega el texto transcrito en otras aplicaciones.',
+		visual: { kind: 'part', name: 'plugins' },
+		pillars: [
+			{
+				title: 'Modelos de voz locales',
+				body: 'El reconocimiento de voz corre dentro del motor nativo de Noura usando modelos guardados en tu propio equipo.',
+			},
+			{
+				title: 'Pega en cualquier aplicación',
+				body: 'Usa el dictado dentro de tus notas en Noura o envía el texto reconocido directo al correo, chat o editores de código.',
+			},
+			{
+				title: 'Ajustes por dispositivo',
+				body: 'La selección de micrófono y modelos de voz se guarda en la carpeta de datos de la app de tu dispositivo sin llenar tu espacio de archivos.',
+			},
+		],
+		howHeading: ['Habla con naturalidad,', 'captura texto limpio.'],
+		howIntro:
+			'La voz corre en el núcleo nativo de escritorio para que la captura responda rápido y permanezca privada.',
+		steps: [
+			{
+				title: 'Activa Dictado en Plugins',
+				body: 'Abre Settings > Plugins y activa Dictado.',
+			},
+			{
+				title: 'Descarga un modelo del catálogo',
+				body: 'Elige un modelo de voz a texto acorde a tu equipo; Noura lo guarda en local.',
+			},
+			{
+				title: 'Dicta en Noura o en otra app',
+				body: 'Activa el dictado con tu atajo, habla y ve el texto aparecer en tu nota o aplicación activa.',
+			},
+		],
+		darkHeading: ['Tu audio nunca pasa', 'por servidores de Noura.'],
+		darkBody:
+			'El audio del micrófono se queda en tu equipo. Dictado no sube grabaciones a nuestra nube ni requiere cuenta.',
+		darkFacts: [
+			'Funciona sin conexión en cuanto descargas un modelo de voz.',
+			'Las preferencias de audio quedan fuera de las carpetas sincronizadas.',
+			'Corre como plugin WebAssembly sobre el motor de voz nativo.',
+		],
+		faqs: [
+			{
+				question: '¿Dictado requiere conexión a internet?',
+				answer:
+					'Solo para descargar un modelo la primera vez. Después funciona localmente sin conexión.',
+			},
+			{
+				question: '¿Puedo pegar texto dictado fuera de Noura?',
+				answer:
+					'Sí. El motor de voz permite pegar el texto reconocido en otras aplicaciones de tu equipo.',
+			},
+			{
+				question: '¿Los modelos de voz se sincronizan entre mis espacios?',
+				answer:
+					'No. Los modelos y ajustes de audio viven en el directorio local de datos de la app, no en tus carpetas de trabajo.',
+			},
+		],
+		related: ['transcription', 'notes', 'ai'],
+	},
+	transcription: {
+		slug: 'transcription',
+		name: 'Transcripción de reuniones',
+		shortSummary:
+			'Captura micrófono y audio del sistema con modelos locales.',
+		title: 'Plugin local de transcripción de reuniones · Noura',
+		description:
+			'Graba micrófono y audio del sistema en tu equipo y transcribe reuniones o clases localmente a notas Markdown.',
+		category: 'IA y voz',
+		heading: ['Transcribe llamadas y clases', 'en tu propio hardware.'],
+		intro:
+			'Activa Transcripción para capturar tanto tu micrófono como el audio del sistema durante llamadas, entrevistas o clases. Los modelos locales convierten el audio en transcripciones Markdown dentro de tu espacio.',
+		visual: { kind: 'part', name: 'plugins' },
+		pillars: [
+			{
+				title: 'Micrófono y audio del sistema',
+				body: 'Captura ambos lados de una llamada o clase directo desde el audio de tu equipo sin invitar bots externos a la reunión.',
+			},
+			{
+				title: 'Procesamiento en tu dispositivo',
+				body: 'El audio pasa por los modelos locales descargados en el motor de voz nativo de Noura.',
+			},
+			{
+				title: 'Listo para Orbs y tareas',
+				body: 'Dispara un Orb al terminar la transcripción para resumir acuerdos y crear tareas de seguimiento en tu espacio.',
+			},
+		],
+		howHeading: ['Sin bots en tus llamadas.', 'Solo notas Markdown limpias.'],
+		howIntro:
+			'Graba clases o llamadas de equipo en segundo plano en tu portátil y convierte las transcripciones en pendientes.',
+		steps: [
+			{
+				title: 'Activa Transcripción en Plugins',
+				body: 'Enciende Transcripción en Settings > Plugins y elige un modelo local.',
+			},
+			{
+				title: 'Captura micrófono y audio del sistema',
+				body: 'Inicia una sesión desde el panel de Transcripción durante tu llamada o clase.',
+			},
+			{
+				title: 'Revisa o resume con un Orb',
+				body: 'Lee la transcripción en Markdown, enlaza tareas o deja que un Orb extraiga los siguientes pasos.',
+			},
+		],
+		darkHeading: ['Tus grabaciones se quedan', 'dentro de tu equipo.'],
+		darkBody:
+			'Transcripción captura el audio localmente y escribe texto Markdown directo en tu carpeta sin enviar audio a bots de terceros.',
+		darkFacts: [
+			'Sirve para clases presenciales, videollamadas y grabaciones.',
+			'Cero bots uniéndose a tus llamadas con clientes o equipo.',
+			'Se combina con tu proveedor de IA elegido o Ollama local para resúmenes.',
+		],
+		faqs: [
+			{
+				question: '¿Se une algún bot a mis llamadas de Zoom o Meet?',
+				answer:
+					'No. Noura captura el micrófono y el audio del sistema localmente en tu equipo.',
+			},
+			{
+				question: '¿La transcripción funciona sin conexión?',
+				answer:
+					'Sí. Una vez descargado un modelo de voz, la transcripción corre localmente sin acceso a internet.',
+			},
+			{
+				question:
+					'¿Un Orb puede resumir una reunión automáticamente al detener la grabación?',
+				answer:
+					'Sí. Configura un Orb para dispararse al terminar la transcripción y define qué herramientas puede usar.',
+			},
+		],
+		related: ['dictation', 'orbs', 'notes'],
+	},
+	plugins: {
+		slug: 'plugins',
+		name: 'Plugins WebAssembly',
+		shortSummary:
+			'Plugins Wasm en Markdown creados con TypeScript, Rust o con Orbs.',
+		title: 'Plugins WebAssembly aislados (TS y Rust) · Noura',
+		description:
+			'Todo más allá de los archivos y el editor Markdown es un plugin. Empieza con seis plugins integrados y suma Pomodoro, chat de equipo, llamadas o herramientas propias en Markdown.',
+		category: 'Plataforma',
+		heading: ['Todo es un plugin.', 'Empieza con seis, añade lo que quieras.'],
+		intro:
+			'Tus archivos y el editor Markdown forman un pequeño núcleo en Rust. Todo lo demás es un plugin WebAssembly que guarda datos en Markdown plano en la misma carpeta. Tareas, Proyectos, Calendario, IA, Dictado y Transcripción vienen integrados para empezar. Añade temporizadores Pomodoro, chat de equipo, llamadas o herramientas internas mediante plugins de la comunidad, tu código en TypeScript o Rust, o un Orb.',
+		visual: { kind: 'part', name: 'plugins' },
+		pillars: [
+			{
+				title: 'Seis plugins integrados para empezar',
+				body: 'Tareas, Proyectos, Calendario, IA, Dictado y Transcripción se activan carpeta por carpeta. Desactivar un plugin oculta su vista y deja intactos sus archivos Markdown.',
+			},
+			{
+				title: 'Una app que crece con tu carpeta',
+				body: 'Cada plugin lee y escribe Markdown en tu espacio y expone sus herramientas a tu IA con permisos explícitos. Añade temporizadores Pomodoro, chat de equipo, llamadas o herramientas internas sin repartir tus datos entre distintas apps.',
+			},
+			{
+				title: 'Creados por ti, la comunidad o un Orb',
+				body: 'Los plugins integrados y los propios comparten exactamente la misma interfaz WIT dentro de Wasmtime. Escribe plugins en TypeScript o Rust, instálalos desde una carpeta o GitHub, o pide a un Orb que te ayude a crear uno.',
+			},
+		],
+		howHeading: ['Un solo kit de widgets,', 'integrado en la interfaz nativa.'],
+		howIntro:
+			'Los plugins dibujan pantallas nativas en egui mediante un kit tipado en lugar de cargar navegadores aparte, y cada plugin guarda su estado durable en Markdown.',
+		steps: [
+			{
+				title: 'Activa o apaga los seis plugins integrados',
+				body: 'Enciende o apaga Tareas, Proyectos, Calendario, IA, Dictado y Transcripción por espacio en Settings > Plugins.',
+			},
+			{
+				title: 'Instala plugins de la comunidad o de tu empresa',
+				body: 'Instala plugins WebAssembly desde una carpeta o GitHub para sumar temporizadores Pomodoro, chat de equipo o llamadas, revisando cada permiso solicitado.',
+			},
+			{
+				title: 'Crea los tuyos o pídelo a un Orb',
+				body: 'Desarrolla vistas y herramientas de IA en TypeScript o Rust (probados contra kit-host), o trabaja con un Orb para crear un plugin nuevo para tu carpeta.',
+			},
+		],
+		codeTitle: 'Instala la plantilla de plugin en TypeScript',
+		code: `npx @noura/create-plugin mi-plugin
+cd mi-plugin
+npm run build`,
+		darkHeading: ['Los plugins guardan datos', 'en archivos Markdown.'],
+		darkBody:
+			'Por arquitectura, cada plugin guarda su estado durable como Markdown dentro de tu carpeta a través de APIs verificadas del anfitrión. Los plugins no tienen tablas privadas ni acceden a secretos, así que tus datos siguen legibles en cualquier editor y listos para tu IA.',
+		darkFacts: [
+			'Los secretos permanecen en el gestor de credenciales del sistema y nunca pasan a plugins.',
+			'Cada ruta que cruza el límite del plugin se valida.',
+			'El código fuente y las especificaciones WIT son abiertos bajo licencia MIT.',
+		],
+		faqs: [
+			{
+				question: '¿Qué tipos de plugins se pueden añadir a Noura?',
+				answer:
+					'Todo lo que encaje en una carpeta de trabajo. Noura incluye Tareas, Proyectos, Calendario, IA, Dictado y Transcripción, y la misma arquitectura admite temporizadores Pomodoro, chat de equipo, llamadas o herramientas internas guardadas en Markdown. Puedes instalar plugins de la comunidad, programar los tuyos o pedir a un Orb que te ayude a construir uno.',
+			},
+			{
+				question: '¿En qué lenguajes puedo escribir un plugin de Noura?',
+				answer:
+					'Rust (mediante plugin-sdk) y TypeScript (mediante sdk/typescript con la cadena jco).',
+			},
+			{
+				question: '¿Un plugin puede leer mis claves API de IA?',
+				answer:
+					'No. Las credenciales permanecen en el gestor de credenciales del sistema operativo y nunca se entregan a plugins.',
+			},
+			{
+				question: '¿Qué pasa si desactivo un plugin?',
+				answer:
+					'Noura oculta su interfaz en ese espacio y deja todos sus archivos Markdown intactos en el disco.',
+			},
+		],
+		related: ['mcp', 'orbs', 'sync'],
+	},
+	mcp: {
+		slug: 'mcp',
+		name: 'Servidor MCP',
+		shortSummary: 'Expone notas y tareas a herramientas externas de IA.',
+		title: 'Servidor MCP integrado para herramientas de IA · Noura',
+		description:
+			'Conecta Claude Desktop, Cursor u otras herramientas de Model Context Protocol directo a tu espacio local de Noura usando los mismos servicios en Rust.',
+		category: 'Plataforma',
+		heading: ['Conecta herramientas de IA', 'mediante MCP.'],
+		intro:
+			'Copia tu configuración MCP desde los ajustes de Noura para que asistentes de escritorio y agentes de código externos lean y actualicen notas y tareas a través de los mismos servicios centrales en Rust que usa la app.',
+		visual: { kind: 'part', name: 'mcp' },
+		pillars: [
+			{
+				title: 'Servicios centrales compartidos en Rust',
+				body: 'mcp-server llama directamente a local-core sin duplicar lógica de negocio, manteniendo intactas las validaciones y escrituras atómicas.',
+			},
+			{
+				title: 'Actualizaciones en vivo',
+				body: 'Los cambios realizados por un cliente MCP externo se escriben directo en tus archivos Markdown y se recargan en la aplicación.',
+			},
+			{
+				title: 'Aviso de confianza explícito',
+				body: 'Noura no muestra diálogos de aprobación por cada llamada MCP, así que conecta únicamente asistentes y agentes en los que confíes.',
+			},
+		],
+		howHeading: ['Copia una vez.', 'Lee y edita en local.'],
+		howIntro:
+			'Da a tus herramientas de código acceso estructurado a tareas y notas sin exportar tu espacio a una API en la nube.',
+		steps: [
+			{
+				title: 'Abre los ajustes de MCP en Noura',
+				body: 'Copia desde Settings el comando del servidor y los argumentos de tu espacio listos para pegar.',
+			},
+			{
+				title: 'Agrégalo a tu cliente MCP',
+				body: 'Pega la configuración en Claude Desktop, Cursor o cualquier otro cliente compatible con MCP.',
+			},
+			{
+				title: 'Trabaja sobre archivos y tareas',
+				body: 'Deja que tu asistente lea especificaciones, liste tareas y guarde avances directamente en tus archivos Markdown locales.',
+			},
+		],
+		codeTitle: 'Copia desde Settings en Noura',
+		code: `{
+  "mcpServers": {
+    "noura": {
+      "command": "/ruta/a/noura-mcp",
+      "args": ["--workspace", "/ruta/a/tu-carpeta"]
+    }
+  }
+}`,
+		darkHeading: ['Un solo núcleo valida', 'cada ruta y escritura.'],
+		darkBody:
+			'Ya venga una edición del editor de escritorio, de un Orb o de un cliente MCP externo, local-core valida las rutas y escribe bytes durables al disco.',
+		darkFacts: [
+			'No requiere base de datos en la nube para exponer el contexto del espacio a agentes.',
+			'Comprueba recorridos de ruta, enlaces simbólicos y metadatos mal formados.',
+			'Escapa las consultas de texto completo antes de consultar el SQLite local.',
+		],
+		faqs: [
+			{
+				question: '¿Noura pide aprobación en cada llamada de herramienta MCP?',
+				answer:
+					'No. Las herramientas externas conectadas por MCP corren sin confirmación por llamada, así que conecta solo herramientas de confianza.',
+			},
+			{
+				question: '¿MCP requiere sincronización alojada?',
+				answer:
+					'No. El servidor MCP opera directamente sobre tu carpeta local en el disco.',
+			},
+			{
+				question: '¿Cómo se mantiene al día Noura cuando una herramienta MCP escribe una nota?',
+				answer:
+					'Las escrituras pasan por los servicios compartidos y la vigilancia del sistema de archivos para refrescar la aplicación de inmediato.',
+			},
+		],
+		related: ['plugins', 'ai', 'files'],
+	},
+	sync: {
+		slug: 'sync',
+		name: 'Sincronización cifrada',
+		shortSummary:
+			'Sincronización de conocimiento cero entre dispositivos o autoalojamiento MIT.',
+		title: 'Sincronización cifrada de extremo a extremo y autoalojamiento · Noura',
+		description:
+			'Sincroniza espacios entre macOS, Windows y Linux con cifrado de extremo a extremo hasta para 20 miembros, o aloja el servidor MIT por tu cuenta.',
+		category: 'Plataforma',
+		heading: ['Cifrada de extremo a extremo.', 'Alojada o en tu servidor.'],
+		intro:
+			'Los espacios locales de Noura no necesitan cuenta. Cuando quieras mantener tus espacios al día en todos tus equipos o compartirlos con hasta 20 personas, activa la sincronización cifrada o ejecuta tú mismo el servidor de código abierto.',
+		visual: {
+			kind: 'screen',
+			file: 'files',
+			alt: 'Espacio de trabajo de Noura sincronizado entre dispositivos con cifrado de extremo a extremo',
+		},
+		pillars: [
+			{
+				title: 'Cifrada antes de subir',
+				body: 'Tus dispositivos cifran cada archivo antes de enviarlo. Las claves de cifrado permanecen en tus dispositivos y en los de tus miembros.',
+			},
+			{
+				title: 'Gratis, Estándar y Plus',
+				body: 'Empieza gratis con 1 espacio, 100 MB, dispositivos ilimitados y 4 miembros. Sube a Estándar ($4 USD/mes anual) o Plus ($8 USD/mes anual) cuando crezcas.',
+			},
+			{
+				title: 'Autoalojamiento MIT',
+				body: 'Ejecuta sync-server en tu propia infraestructura con SQLite o PostgreSQL bajo licencia MIT.',
+			},
+		],
+		howHeading: ['Elige sincronización alojada', 'o tu propio servidor.'],
+		howIntro:
+			'Las funciones locales nunca dependen de nuestra nube. La sincronización es completamente opcional.',
+		steps: [
+			{
+				title: 'Empieza con un espacio local',
+				body: 'Usa Noura sin conexión todo el tiempo que quieras sin crear cuenta.',
+			},
+			{
+				title: 'Activa la sincronización en una carpeta',
+				body: 'Inicia sesión con llave de acceso o correo para sincronizar un espacio gratis (100 MB, 4 miembros), o amplía hasta 100 GB y 20 miembros.',
+			},
+			{
+				title: 'O despliega sync-server por tu cuenta',
+				body: 'Autoaloja el servidor bajo licencia MIT en tu propia máquina sin límites de suscripción.',
+			},
+		],
+		codeTitle: 'Autoaloja el servidor MIT',
+		code: `git clone https://github.com/lobbystack/noura.git
+cd noura
+cargo run -p sync-server -- --help`,
+		darkHeading: ['El texto sin cifrar nunca', 'toca nuestros servidores.'],
+		darkBody:
+			'El servidor de sincronización guarda solo texto cifrado y los metadatos mínimos para sincronizar dispositivos, como tamaños de archivo y miembros del espacio.',
+		darkFacts: [
+			'Estándar: $4 USD/mes anual ($5 mensual), 1 espacio, 1 GB, 20 miembros.',
+			'Plus: $8 USD/mes anual ($10 mensual), 10 espacios, 10 GB (o 100 GB por $16 USD/mes anual), archivos hasta 200 MB, 20 miembros.',
+			'Reembolso completo en 14 días y cancelación inmediata prorrateada en Quebec.',
+		],
+		faqs: [
+			{
+				question: '¿Su equipo puede leer mi espacio sincronizado?',
+				answer:
+					'No. Los archivos se cifran en tus dispositivos antes de subirlos y las claves nunca salen de los dispositivos de los miembros.',
+			},
+			{
+				question: '¿Se sincronizan los índices locales de SQLite?',
+				answer:
+					'No. Los índices de búsqueda locales en SQLite nunca se sincronizan; cada equipo reconstruye su propio índice desde los archivos sincronizados.',
+			},
+			{
+				question: '¿Puedo pasar de la sincronización alojada al autoalojamiento?',
+				answer:
+					'Sí. Tu espacio sigue siendo una carpeta de archivos Markdown normales en tu equipo.',
+			},
+		],
+		related: ['files', 'notes', 'plugins'],
+	},
+};
+
 export const productPages: Record<
 	ProductSlug,
 	Record<Locale, ProductDetailData>
 > = Object.fromEntries(
-	productSlugs.map((slug) => [slug, { en: en[slug], fr: fr[slug] }]),
+	productSlugs.map((slug) => [slug, { en: en[slug], fr: fr[slug], es: es[slug] }]),
 ) as Record<ProductSlug, Record<Locale, ProductDetailData>>;

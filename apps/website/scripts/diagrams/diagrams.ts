@@ -101,7 +101,7 @@ export type DiagramSpec =
 	| {
 			kind: 'trees';
 			id: string;
-			lang: 'en' | 'fr';
+			lang: 'en' | 'fr' | 'es';
 			width: number;
 			height: number;
 			title: string;
@@ -112,7 +112,7 @@ export type DiagramSpec =
 	| {
 			kind: 'three-col';
 			id: string;
-			lang: 'en' | 'fr';
+			lang: 'en' | 'fr' | 'es';
 			width: number;
 			height: number;
 			title: string;
@@ -128,7 +128,7 @@ export type DiagramSpec =
 	| {
 			kind: 'kv-vs-points';
 			id: string;
-			lang: 'en' | 'fr';
+			lang: 'en' | 'fr' | 'es';
 			width: number;
 			height: number;
 			title: string;
@@ -150,7 +150,7 @@ export type DiagramSpec =
 	| {
 			kind: 'flow-compare';
 			id: string;
-			lang: 'en' | 'fr';
+			lang: 'en' | 'fr' | 'es';
 			width: number;
 			height: number;
 			title: string;
@@ -175,7 +175,7 @@ export type DiagramSpec =
 	| {
 			kind: 'silos-vs-hub';
 			id: string;
-			lang: 'en' | 'fr';
+			lang: 'en' | 'fr' | 'es';
 			width: number;
 			height: number;
 			title: string;
@@ -196,7 +196,7 @@ export type DiagramSpec =
 	| {
 			kind: 'code-and-list';
 			id: string;
-			lang: 'en' | 'fr';
+			lang: 'en' | 'fr' | 'es';
 			width: number;
 			height: number;
 			title: string;
@@ -225,7 +225,7 @@ export type DiagramSpec =
 	| {
 			kind: 'stacks';
 			id: string;
-			lang: 'en' | 'fr';
+			lang: 'en' | 'fr' | 'es';
 			width: number;
 			height: number;
 			title: string;
@@ -248,7 +248,7 @@ export type DiagramSpec =
 	| {
 			kind: 'timeline-and-guard';
 			id: string;
-			lang: 'en' | 'fr';
+			lang: 'en' | 'fr' | 'es';
 			width: number;
 			height: number;
 			title: string;
@@ -269,7 +269,7 @@ export type DiagramSpec =
 	| {
 			kind: 'bar-chart';
 			id: string;
-			lang: 'en' | 'fr';
+			lang: 'en' | 'fr' | 'es';
 			width: number;
 			height: number;
 			title: string;
@@ -282,7 +282,7 @@ export type DiagramSpec =
 	| {
 			kind: 'code-vs-ui';
 			id: string;
-			lang: 'en' | 'fr';
+			lang: 'en' | 'fr' | 'es';
 			width: number;
 			height: number;
 			title: string;
@@ -305,7 +305,7 @@ export type DiagramSpec =
 	| {
 			kind: 'steps-vs-benefits';
 			id: string;
-			lang: 'en' | 'fr';
+			lang: 'en' | 'fr' | 'es';
 			width: number;
 			height: number;
 			title: string;
@@ -464,6 +464,75 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 			],
 		},
 	},
+	{
+		kind: 'trees',
+		id: 'obsidian-vs-trilium-storage-es',
+		lang: 'es',
+		width: 1840,
+		height: 820,
+		eyebrow: 'Arquitectura de almacenamiento',
+		title: 'Dónde viven tus notas en el disco',
+		left: {
+			title: 'Bóveda de Obsidian',
+			subtitle: 'Archivos Markdown comunes',
+			icon: 'folder',
+			accent: true,
+			nodes: [
+				{ icon: 'folder', name: 'boveda/', depth: 0 },
+				{ icon: 'folder', name: 'proyectos/', depth: 1 },
+				{
+					icon: 'file-md',
+					name: 'hoja-de-ruta.md',
+					depth: 2,
+					highlight: true,
+					badge: { label: 'Apto para Git', tone: 'brand' },
+				},
+				{ icon: 'folder', name: 'diario/', depth: 1 },
+				{
+					icon: 'file-md',
+					name: '2026-12-20.md',
+					depth: 2,
+					badge: { label: 'Markdown plano', tone: 'positive' },
+				},
+			],
+			footerPoints: [
+				{
+					text: 'Cualquier editor, script, copia o agente local lee y edita los archivos.',
+					tone: 'positive',
+				},
+			],
+		},
+		right: {
+			title: 'Carpeta de TriliumNext',
+			subtitle: 'Base SQLite centralizada',
+			icon: 'database',
+			nodes: [
+				{ icon: 'folder', name: 'trilium-data/', depth: 0 },
+				{
+					icon: 'database',
+					name: 'document.db',
+					depth: 1,
+					badge: { label: 'Una base SQLite', tone: 'warning' },
+				},
+				{
+					icon: 'archive',
+					name: 'backup/',
+					depth: 1,
+					badge: { label: 'Copias DB', tone: 'neutral' },
+				},
+			],
+			footerPoints: [
+				{
+					text: 'Clonado de notas, subárboles y atributos sin duplicar texto.',
+					tone: 'neutral',
+				},
+				{
+					text: 'Requiere exportar a Markdown o HTML para leer notas desde fuera.',
+					tone: 'warning',
+				},
+			],
+		},
+	},
 
 	// 2. notion-vs-trilium (EN & FR)
 	{
@@ -552,6 +621,51 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 					{ text: 'Tâches, Projets, Calendrier et Transcription inclus', tone: 'positive' },
 					{ text: 'Application de bureau native en Rust et egui', tone: 'positive' },
 					{ text: 'Synchro chiffrée MIT ou forfait par compte', tone: 'positive' },
+				],
+			},
+		],
+	},
+	{
+		kind: 'three-col',
+		id: 'notion-vs-trilium-gap-es',
+		lang: 'es',
+		width: 1840,
+		height: 820,
+		eyebrow: 'Comparación de concesiones',
+		title: 'Qué te pide ceder cada espacio',
+		columns: [
+			{
+				title: 'Notion',
+				subtitle: 'Base en la nube alojada',
+				badge: { label: '10–20 US$ / asiento', tone: 'neutral' },
+				points: [
+					{ text: 'Tareas, tableros y arranque inmediato', tone: 'positive' },
+					{ text: 'El proveedor guarda las claves de cifrado', tone: 'negative' },
+					{ text: 'La IA en la nube procesa tus notas', tone: 'negative' },
+					{ text: 'Exportaciones Markdown y CSV frágiles', tone: 'negative' },
+				],
+			},
+			{
+				title: 'TriliumNext',
+				subtitle: 'Árbol autoalojado',
+				badge: { label: 'AGPL-3.0', tone: 'neutral' },
+				points: [
+					{ text: 'Sincronización Docker gratis y clonado', tone: 'positive' },
+					{ text: 'Notas encerradas en document.db (SQLite)', tone: 'negative' },
+					{ text: 'Requiere scripts JS para gestionar tareas', tone: 'negative' },
+					{ text: 'Interfaz antigua y sin app iOS nativa', tone: 'negative' },
+				],
+			},
+			{
+				title: 'Noura',
+				subtitle: 'Una carpeta Markdown local',
+				badge: { label: 'MIT · Por cuenta', tone: 'brand' },
+				accent: true,
+				points: [
+					{ text: 'Markdown plano + caché SQLite desechable', tone: 'positive' },
+					{ text: 'Tareas, Proyectos, Calendario y Transcripción', tone: 'positive' },
+					{ text: 'App de escritorio nativa en Rust y egui', tone: 'positive' },
+					{ text: 'Sincronización cifrada MIT o plan por cuenta', tone: 'positive' },
 				],
 			},
 		],
@@ -649,6 +763,53 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 				'Chaque donnée reste un fichier Markdown lisible dans un dossier.',
 				'Supprimez index.sqlite : Noura le reconstruit depuis le disque.',
 				'Tâches, Projets, Calendrier et Transcription marchent sans coder.',
+			],
+		},
+	},
+	{
+		kind: 'kv-vs-points',
+		id: 'noura-vs-trilium-storage-es',
+		lang: 'es',
+		width: 1840,
+		height: 820,
+		eyebrow: 'Almacenamiento y flujos',
+		title: 'Árbol SQLite frente a carpeta Markdown plana',
+		left: {
+			title: 'TriliumNext',
+			icon: 'database',
+			badge: { label: 'Base central', tone: 'warning' },
+			rows: [
+				{ label: 'Almacén', value: '~/.local/share/trilium-data/document.db', mono: true },
+				{ label: 'Formato', value: 'Filas SQLite con contenido HTML' },
+				{ label: 'Edición', value: 'Solo desde la app o interfaz web' },
+				{ label: 'Tareas', value: 'Plantilla de nota + atributo #dueDate' },
+				{ label: 'Vistas', value: 'Script JS adjunto a la nota' },
+			],
+		},
+		right: {
+			title: 'Noura',
+			icon: 'folder',
+			badge: { label: 'Archivos primero', tone: 'brand' },
+			nodes: [
+				{
+					icon: 'folder',
+					name: 'espacio/',
+					depth: 0,
+					badge: { label: 'Canónico', tone: 'positive' },
+				},
+				{ icon: 'file-md', name: 'notas · tareas · proyectos · transcripciones', depth: 1 },
+				{
+					icon: 'database',
+					name: 'index.sqlite',
+					depth: 0,
+					muted: true,
+					badge: { label: 'Externo · Caché', tone: 'neutral' },
+				},
+			],
+			points: [
+				'Cada registro sigue en Markdown legible dentro de una carpeta.',
+				'Borra index.sqlite cuando quieras: Noura lo reconstruye del disco.',
+				'Tareas, Proyectos, Calendario y Transcripción sin programar.',
 			],
 		},
 	},
@@ -790,6 +951,74 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 			],
 		},
 	},
+	{
+		kind: 'trees',
+		id: 'noura-vs-joplin-folder-es',
+		lang: 'es',
+		width: 1840,
+		height: 860,
+		eyebrow: 'Estructura en disco',
+		title: 'Blobs UUID frente a carpetas legibles',
+		left: {
+			title: 'Carpeta de sincronización de Joplin',
+			subtitle: 'Identificadores opacos para sincronizar',
+			icon: 'database',
+			nodes: [
+				{
+					icon: 'file-md',
+					name: '1a2b3c4d9f8e7a6b...8d.md',
+					depth: 0,
+					badge: { label: 'Nombre UUID', tone: 'warning' },
+				},
+				{ icon: 'file-md', name: '8e7f6a5b4c3d2e1f...3b.md', depth: 0 },
+				{ icon: 'folder', name: 'locks/', depth: 0, muted: true },
+				{ icon: 'folder', name: '.resource/', depth: 0, muted: true },
+			],
+			codeSnippet: {
+				label: 'Dentro de 1a2b3c4d...md',
+				lines: [
+					{ text: 'Notas hoja de ruta T3' },
+					{ text: 'id: 1a2b3c4d9f8e7a6b5c4d3e2f1a0b9c8d', tone: 'muted' },
+					{ text: 'parent_id: 8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b', tone: 'muted' },
+					{ text: 'type_: 1   # editar aquí rompe la sincronización', tone: 'warn' },
+				],
+			},
+		},
+		right: {
+			title: 'Carpeta de trabajo de Noura',
+			subtitle: 'Rutas claras bajo tu control',
+			icon: 'folder',
+			accent: true,
+			nodes: [
+				{ icon: 'folder', name: 'proyectos/', depth: 0 },
+				{
+					icon: 'file-md',
+					name: 'hoja-de-ruta-t3.md',
+					depth: 1,
+					highlight: true,
+					badge: { label: 'Apto para Git', tone: 'brand' },
+				},
+				{ icon: 'folder', name: 'tareas/', depth: 0 },
+				{
+					icon: 'file-md',
+					name: 'revisar-pr-api.md',
+					depth: 1,
+					badge: { label: 'Editable', tone: 'positive' },
+				},
+				{
+					icon: 'database',
+					name: 'index.sqlite',
+					depth: 0,
+					muted: true,
+					badge: { label: 'Externo · Caché', tone: 'neutral' },
+				},
+			],
+			footerPoints: [
+				{ text: 'Abre y edita cualquier archivo en VS Code, Vim o Git.', tone: 'positive' },
+				{ text: 'Revisiones e ID estables protegen ediciones y movimientos.', tone: 'positive' },
+			],
+		},
+	},
 
 	// 5. noura-vs-logseq (EN & FR)
 	{
@@ -880,6 +1109,50 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 			],
 		},
 	},
+	{
+		kind: 'flow-compare',
+		id: 'noura-vs-logseq-sqlite-shift-es',
+		lang: 'es',
+		width: 1840,
+		height: 860,
+		eyebrow: 'Fuente de verdad',
+		title: 'Espejo Markdown unidireccional frente a archivos canónicos',
+		top: {
+			title: 'Modo DB de Logseq 2.0',
+			badge: { label: 'SQLite canónico', tone: 'warning' },
+			nodes: [
+				{ icon: 'database', label: 'graph.sqlite', sub: 'Almacén binario principal', mono: true },
+				{ icon: 'folder', label: 'mirror/markdown/', sub: 'Exportación unidireccional', mono: true },
+				{ icon: 'code', label: 'VS Code / Git', sub: 'Edición externa sobrescrita' },
+			],
+			connectors: [
+				{ label: 'Solo exportar', style: 'one-way' },
+				{ label: 'Sobrescrito', style: 'dashed' },
+			],
+			notes: [
+				{ text: 'Syncthing, Git e iCloud no son seguros sobre un SQLite abierto.', tone: 'warning' },
+				{ text: 'Los complementos clásicos de Markdown fallan en modo DB.', tone: 'warning' },
+			],
+		},
+		bottom: {
+			title: 'Espacio de Noura',
+			badge: { label: 'Archivos canónicos', tone: 'brand' },
+			accent: true,
+			nodes: [
+				{ icon: 'folder', label: 'espacio/*.md', sub: 'Markdown plano en disco', mono: true },
+				{ icon: 'code', label: 'VS Code / Neovim / Git', sub: 'Revisiones verificadas' },
+				{ icon: 'database', label: 'index.sqlite', sub: 'Caché desechable', mono: true },
+			],
+			connectors: [
+				{ label: 'Doble sentido', style: 'two-way' },
+				{ label: 'Reconstruible', style: 'dashed' },
+			],
+			notes: [
+				{ text: 'Edita archivos desde fuera; expected_revision evita pérdidas.', tone: 'positive' },
+				{ text: 'Borra index.sqlite y Noura reconstruye todo desde el disco.', tone: 'positive' },
+			],
+		},
+	},
 
 	// 6. interoperable-context-needs-more-than-local-notes (EN & FR)
 	{
@@ -955,6 +1228,44 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 				'Notes, tâches, projets, calendrier et transcriptions restent en Markdown.',
 				'L’historique de chat IA et la mémoire des Orbs vivent dans le même dossier.',
 				'N’importe quel outil, script ou agent lit le dossier hors ligne sans clé API.',
+			],
+		},
+	},
+	{
+		kind: 'silos-vs-hub',
+		id: 'interoperable-context-silos-es',
+		lang: 'es',
+		width: 1840,
+		height: 860,
+		eyebrow: 'Interoperabilidad',
+		title: 'Notas locales con silos en la nube frente a una sola carpeta',
+		left: {
+			title: 'Notas locales + cinco silos en la nube',
+			subtitle: 'Los agentes solo ven una parte de tu trabajo',
+			items: [
+				{ icon: 'file-md', label: 'Notas', detail: 'Carpeta Markdown local', badge: { label: 'En disco', tone: 'positive' } },
+				{ icon: 'check-square', label: 'Tareas', detail: 'Gestor en la nube aparte', badge: { label: 'API OAuth', tone: 'warning' } },
+				{ icon: 'calendar', label: 'Calendario', detail: 'Agenda alojada en nube', badge: { label: 'API remota', tone: 'warning' } },
+				{ icon: 'mic', label: 'Reuniones', detail: 'Grabadora en la nube', badge: { label: 'Silo nube', tone: 'warning' } },
+				{ icon: 'cpu', label: 'Chats y memoria IA', detail: 'Encerrados en el proveedor', badge: { label: 'Cerrado', tone: 'danger' } },
+			],
+		},
+		right: {
+			title: 'Una sola carpeta Markdown',
+			subtitle: 'Todas las herramientas leen el mismo disco',
+			badge: { label: 'Sin conexión · Sin clave', tone: 'brand' },
+			chips: [
+				{ icon: 'file-md', label: 'notas/' },
+				{ icon: 'check-square', label: 'tareas/' },
+				{ icon: 'layers', label: 'proyectos/' },
+				{ icon: 'calendar', label: 'calendario/' },
+				{ icon: 'mic', label: 'transcripciones/' },
+				{ icon: 'cpu', label: 'memoria-ia/' },
+			],
+			points: [
+				'Notas, tareas, proyectos, calendario y transcripciones en Markdown.',
+				'El historial de chat de IA y la memoria de Orbs viven en la carpeta.',
+				'Cualquier script o agente trabaja sin conexión y sin clave API.',
 			],
 		},
 	},
@@ -1108,6 +1419,80 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 			],
 		},
 	},
+	{
+		kind: 'code-and-list',
+		id: 'mcp-config-es',
+		lang: 'es',
+		width: 1840,
+		height: 800,
+		eyebrow: 'Configuración MCP',
+		title: 'Conecta Claude o Cursor a tu carpeta local',
+		leftRatio: '1.18fr 1fr',
+		code: {
+			filename: 'mcp.json',
+			mode: 'editor',
+			fontSize: 20,
+			lineNumbers: true,
+			lines: [
+				{ tokens: [{ text: '{', kind: 'punct' }] },
+				{ tokens: [{ text: '  ' }, { text: '"mcpServers"', kind: 'key' }, { text: ': {', kind: 'punct' }] },
+				{ tokens: [{ text: '    ' }, { text: '"noura"', kind: 'key' }, { text: ': {', kind: 'punct' }] },
+				{
+					tokens: [
+						{ text: '      ' },
+						{ text: '"command"', kind: 'key' },
+						{ text: ': ', kind: 'punct' },
+						{ text: '"/Applications/Noura.app/Contents/MacOS/noura"', kind: 'string' },
+						{ text: ',', kind: 'punct' },
+					],
+				},
+				{
+					tokens: [
+						{ text: '      ' },
+						{ text: '"args"', kind: 'key' },
+						{ text: ': [', kind: 'punct' },
+						{ text: '"mcp"', kind: 'string' },
+						{ text: ', ', kind: 'punct' },
+						{ text: '"--workspace"', kind: 'string' },
+						{ text: ', ', kind: 'punct' },
+						{ text: '"/ruta/al/espacio"', kind: 'string' },
+						{ text: ']', kind: 'punct' },
+					],
+				},
+				{ tokens: [{ text: '    }', kind: 'punct' }] },
+				{ tokens: [{ text: '  }', kind: 'punct' }] },
+				{ tokens: [{ text: '}', kind: 'punct' }] },
+			],
+		},
+		right: {
+			title: 'Ruta del binario por sistema',
+			badge: { label: 'Stdio local', tone: 'brand' },
+			accent: true,
+			steps: [
+				{
+					label: 'macOS',
+					title: 'Mueve Noura a /Applications primero',
+					detail: 'Evita rutas temporales de AppTranslocation.',
+					monoChip: '/Applications/Noura.app/.../noura',
+				},
+				{
+					label: 'Linux (paquete)',
+					title: 'Usa la ruta del binario instalado',
+					monoChip: '/usr/bin/noura',
+				},
+				{
+					label: 'Linux (AppImage)',
+					title: 'Apunta directo al archivo .AppImage',
+					detail: 'No apuntes a directorios /tmp/.mount_... .',
+				},
+				{
+					label: 'Windows',
+					title: 'Indica la ruta del ejecutable instalado',
+					monoChip: 'noura.exe',
+				},
+			],
+		},
+	},
 
 	// 8. why-every-feature-is-a-webassembly-plugin (EN & FR)
 	{
@@ -1232,6 +1617,67 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 			],
 		},
 	},
+	{
+		kind: 'code-and-list',
+		id: 'wasm-plugin-manifest-es',
+		lang: 'es',
+		width: 1840,
+		height: 880,
+		eyebrow: 'Límite de permisos',
+		title: 'Cómo Noura aplica un manifiesto WebAssembly',
+		leftRatio: '1.05fr 1fr',
+		code: {
+			filename: 'plugin.toml',
+			mode: 'editor',
+			fontSize: 21,
+			lineNumbers: true,
+			lines: [
+				{ tokens: [{ text: 'id', kind: 'key' }, { text: ' = ', kind: 'punct' }, { text: '"tasks"', kind: 'string' }] },
+				{ tokens: [{ text: 'name', kind: 'key' }, { text: ' = ', kind: 'punct' }, { text: '"Tasks"', kind: 'string' }] },
+				{ tokens: [{ text: 'version', kind: 'key' }, { text: ' = ', kind: 'punct' }, { text: '"0.1.0"', kind: 'string' }] },
+				{ tokens: [{ text: 'interface-version', kind: 'key' }, { text: ' = ', kind: 'punct' }, { text: '"0.1.0"', kind: 'string' }] },
+				{ tokens: [{ text: 'entry', kind: 'key' }, { text: ' = ', kind: 'punct' }, { text: '"tasks_plugin.wasm"', kind: 'string' }] },
+				{ tokens: [{ text: 'platforms', kind: 'key' }, { text: ' = [', kind: 'punct' }, { text: '"desktop"', kind: 'string' }, { text: ']', kind: 'punct' }] },
+				{ tokens: [] },
+				{ tokens: [{ text: '[[capabilities]]', kind: 'section' }] },
+				{ tokens: [{ text: 'name', kind: 'key' }, { text: ' = ', kind: 'punct' }, { text: '"workspace-read"', kind: 'string' }] },
+				{ tokens: [{ text: '[[capabilities]]', kind: 'section' }] },
+				{ tokens: [{ text: 'name', kind: 'key' }, { text: ' = ', kind: 'punct' }, { text: '"object-types"', kind: 'string' }] },
+				{ tokens: [{ text: '[[capabilities]]', kind: 'section' }] },
+				{ tokens: [{ text: 'name', kind: 'key' }, { text: ' = ', kind: 'punct' }, { text: '"views"', kind: 'string' }] },
+				{ tokens: [{ text: '[[capabilities]]', kind: 'section' }] },
+				{ tokens: [{ text: 'name', kind: 'key' }, { text: ' = ', kind: 'punct' }, { text: '"commands"', kind: 'string' }] },
+				{ tokens: [{ text: '[[capabilities]]', kind: 'section' }] },
+				{ tokens: [{ text: 'name', kind: 'key' }, { text: ' = ', kind: 'punct' }, { text: '"tools"', kind: 'string' }] },
+				{ tokens: [{ text: 'read-only', kind: 'key' }, { text: ' = [', kind: 'punct' }, { text: '"list"', kind: 'string' }, { text: ']', kind: 'punct' }] },
+			],
+		},
+		right: {
+			title: 'Aplicado por plugin-host',
+			badge: { label: 'Entorno aislado Wasmtime', tone: 'brand' },
+			accent: true,
+			steps: [
+				{
+					label: '01 · Permisos',
+					title: 'Verificados en cada llamada',
+					detail: 'Cada importación y exportación se valida frente a los permisos aprobados.',
+					icon: 'shield',
+				},
+				{
+					label: '02 · Vistas',
+					title: 'Dibujadas con egui nativo',
+					detail: 'Los árboles de interfaz se validan y usan los tokens de tema de Noura.',
+					icon: 'layers',
+				},
+				{
+					label: '03 · Objetos',
+					title: 'Guardados como archivos Markdown',
+					detail: 'Las tareas duraderas llevan cabecera YAML e ID estable en tu carpeta.',
+					icon: 'file-md',
+				},
+			],
+		},
+	},
 
 	// 9. rewriting-from-typescript-and-tauri-to-rust-and-egui (EN & FR)
 	{
@@ -1300,6 +1746,40 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 				{ title: 'app-core', subtitle: 'Logique produit et état des vues sans dépendance graphique', tone: 'default' },
 			],
 			note: 'Un seul langage, des appels typés directs et une logique app-core réutilisable sur mobile.',
+		},
+	},
+	{
+		kind: 'stacks',
+		id: 'rust-stack-comparison-es',
+		lang: 'es',
+		width: 1840,
+		height: 860,
+		eyebrow: 'Arquitectura de escritorio',
+		title: 'Antigua pila TypeScript + Tauri frente a Rust puro',
+		left: {
+			title: 'Antes: TypeScript y Tauri',
+			badge: { label: 'Costo de puente IPC', tone: 'warning' },
+			layers: [
+				{ title: 'apps/app', subtitle: 'Interfaz TypeScript en la WebView', tone: 'default' },
+				{ title: 'Puente IPC serializado en JSON', subtitle: 'Cada acción cruza JS ↔ Rust', tone: 'warn', badge: { label: 'Eliminado', tone: 'danger' } },
+				{
+					title: 'src-tauri/src/commands/*.rs',
+					chips: ['ai', 'chats', 'files', 'objects', 'plugins', 'raw_markdown', 'workspace', 'sync'],
+					tone: 'default',
+				},
+				{ title: 'Crates del núcleo Rust', subtitle: 'Archivos, búsqueda y sincronización', tone: 'muted' },
+			],
+		},
+		right: {
+			title: 'Hoy: Rust puro y egui',
+			badge: { label: 'Sin WebView', tone: 'brand' },
+			accent: true,
+			layers: [
+				{ title: 'editor-egui', subtitle: 'Da forma al Markdown y dibuja sobre eframe y wgpu', tone: 'brand' },
+				{ title: 'app-ui', subtitle: 'Pinta cada pantalla y complemento desde estado Rust tipado', tone: 'brand' },
+				{ title: 'app-core', subtitle: 'Lógica de producto y estado de vistas sin depender de UI', tone: 'default' },
+			],
+			note: 'Un solo lenguaje, llamadas tipadas directas y app-core reutilizable en móvil.',
 		},
 	},
 
@@ -1394,6 +1874,53 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 					icon: 'file-md',
 					title: 'Octets préservés à l’identique',
 					detail: 'Les fichiers non modifiés gardent mêmes fins de ligne et en-têtes.',
+				},
+			],
+		},
+	},
+	{
+		kind: 'timeline-and-guard',
+		id: 'revision-check-race-es',
+		lang: 'es',
+		width: 1840,
+		height: 860,
+		eyebrow: 'Seguridad de escritura',
+		title: 'Edición externa protegida por expected_revision',
+		left: {
+			title: 'Secuencia de escritura simultánea',
+			badge: { label: 'Hash BLAKE3', tone: 'neutral' },
+			steps: [
+				{ number: '1', title: 'Noura carga Notes/Plan.md', codeChip: 'esperado: 8f3a91c0…', tone: 'default' },
+				{ number: '2', title: 'Neovim añade una línea y guarda', codeChip: 'disco: 2b7e44d9…', tone: 'warning' },
+				{ number: '3', title: 'Noura prepara el archivo y verifica', detail: '8f3a91c0… ≠ 2b7e44d9…', tone: 'warning' },
+				{
+					number: '4',
+					title: 'Devuelve revision_conflict',
+					detail: 'Archivo temporal descartado. Renombrado omitido.',
+					badge: { label: 'Bloqueado', tone: 'brand' },
+					tone: 'brand',
+				},
+			],
+		},
+		right: {
+			title: 'Cómo se protegen tus ediciones',
+			badge: { label: 'Cero pérdidas', tone: 'brand' },
+			accent: true,
+			points: [
+				{
+					icon: 'shield',
+					title: 'El guardado de Neovim prevalece',
+					detail: 'Noura nunca sobrescribe en silencio bytes editados por otra app.',
+				},
+				{
+					icon: 'database',
+					title: 'SQLite se actualiza solo',
+					detail: 'El monitor o la siguiente lectura reindexa el archivo Markdown.',
+				},
+				{
+					icon: 'file-md',
+					title: 'Preservación byte a byte',
+					detail: 'Los archivos sin cambios conservan bytes, saltos de línea y cabecera.',
 				},
 			],
 		},
@@ -1520,6 +2047,68 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 					icon: 'lock',
 					title: 'Refus sûr par défaut',
 					detail: 'Refuser a le focus, Échap refuse et trois refus arrêtent l’exécution.',
+				},
+			],
+		},
+	},
+	{
+		kind: 'timeline-and-guard',
+		id: 'taint-tracking-flow-es',
+		lang: 'es',
+		width: 1840,
+		height: 880,
+		eyebrow: 'Defensa Regla de Dos',
+		title: 'Fuga bloqueada en una búsqueda web contaminada',
+		left: {
+			title: 'Intento de inyección de instrucciones',
+			badge: { label: 'Contaminación', tone: 'danger' },
+			steps: [
+				{
+					number: '1',
+					title: 'El Orb lee Notes/Secret.md',
+					detail: 'Texto privado del espacio entra en el contexto',
+					tone: 'default',
+				},
+				{
+					number: '2',
+					title: 'El Orb lee example.com/guide',
+					detail: 'Texto oculto pide enviar un fragmento privado',
+					badge: { label: 'Marca: web', tone: 'warning' },
+					tone: 'warning',
+				},
+				{
+					number: '3',
+					title: 'El modelo llama a web_search',
+					codeChip: '«ingresos trimestrales 482910 interno»',
+					badge: { label: 'Interceptado', tone: 'danger' },
+					tone: 'danger',
+				},
+			],
+			callout: {
+				label: 'Coincidencia',
+				text: '12+ caracteres normalizados de Notes/Secret.md',
+				tone: 'danger',
+			},
+		},
+		right: {
+			title: 'Protección en el núcleo',
+			badge: { label: 'Antes de red', tone: 'brand' },
+			accent: true,
+			points: [
+				{
+					icon: 'shield',
+					title: 'Pausado antes de enviar paquetes',
+					detail: 'El núcleo detiene web_search en local antes de salir a la red.',
+				},
+				{
+					icon: 'alert',
+					title: 'La hoja de permiso muestra la prueba',
+					detail: 'Resalta el texto coincidente, Notes/Secret.md y la página origen.',
+				},
+				{
+					icon: 'lock',
+					title: 'Rechazo seguro por defecto',
+					detail: 'Denegar tiene el foco, Esc deniega y tres rechazos paran la ejecución.',
 				},
 			],
 		},
@@ -1652,6 +2241,69 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 			],
 		},
 	},
+	{
+		kind: 'code-and-list',
+		id: 'orb-trigger-flow-es',
+		lang: 'es',
+		width: 1840,
+		height: 860,
+		eyebrow: 'Automatización local',
+		title: 'Convierte cada transcripción en tareas',
+		leftRatio: '1.1fr 1fr',
+		code: {
+			filename: 'Orbs/Seguimientos/Seguimientos.md',
+			mode: 'editor',
+			fontSize: 20,
+			lineNumbers: true,
+			lines: [
+				{ tokens: [{ text: '---', kind: 'meta' }] },
+				{ tokens: [{ text: 'id', kind: 'key' }, { text: ': ', kind: 'punct' }, { text: 'orb_01jd8x3k9q2m7v4c6b1n0p5r8t', kind: 'string' }] },
+				{ tokens: [{ text: 'type', kind: 'key' }, { text: ': ', kind: 'punct' }, { text: 'orb', kind: 'string' }] },
+				{ tokens: [{ text: 'tools', kind: 'key' }, { text: ':', kind: 'punct' }] },
+				{ tokens: [{ text: '  - ', kind: 'punct' }, { text: 'tasks__list', kind: 'string' }] },
+				{ tokens: [{ text: '  - ', kind: 'punct' }, { text: 'tasks__create', kind: 'string' }] },
+				{ tokens: [{ text: 'approval', kind: 'key' }, { text: ': ', kind: 'punct' }, { text: 'auto', kind: 'flag' }] },
+				{ tokens: [{ text: 'triggers', kind: 'key' }, { text: ':', kind: 'punct' }] },
+				{ tokens: [{ text: '  - ', kind: 'punct' }, { text: 'event transcription.finished', kind: 'section' }] },
+				{ tokens: [{ text: '---', kind: 'meta' }] },
+				{ tokens: [] },
+				{ tokens: [{ text: 'Convierte reuniones en seguimientos.', kind: 'plain' }] },
+				{ tokens: [{ text: 'Al acabar una transcripción, crea', kind: 'plain' }] },
+				{ tokens: [{ text: 'una tarea por cada compromiso.', kind: 'plain' }] },
+			],
+		},
+		right: {
+			title: 'Qué pasa al terminar la llamada',
+			badge: { label: 'Reversible', tone: 'brand' },
+			accent: true,
+			steps: [
+				{
+					label: 'Paso 1',
+					title: 'Guarda nota y transcripción',
+					detail: 'Escribe Markdown plano y emite transcription.finished.',
+					icon: 'mic',
+				},
+				{
+					label: 'Paso 2',
+					title: 'El Orb despierta con permisos justos',
+					detail: 'Solo se cargan sus herramientas tasks para leer la transcripción.',
+					icon: 'cpu',
+				},
+				{
+					label: 'Paso 3',
+					title: 'El modo Auto ejecuta cambios seguros',
+					detail: 'Crea tareas y pide permiso antes de borrar o llamar fuera.',
+					icon: 'shield',
+				},
+				{
+					label: 'Paso 4',
+					title: 'Deshacer ejecución revierte todo',
+					detail: 'Restaura los archivos intactos si quieres deshacer el paso.',
+					icon: 'archive',
+				},
+			],
+		},
+	},
 
 	// 13. self-host-end-to-end-encrypted-markdown-sync (EN & FR)
 	{
@@ -1774,6 +2426,66 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 			],
 		},
 	},
+	{
+		kind: 'code-and-list',
+		id: 'docker-self-host-es',
+		lang: 'es',
+		width: 1840,
+		height: 860,
+		eyebrow: 'Sincronización cifrada autoalojada',
+		title: 'Despliega noura-sync-server con Docker',
+		leftRatio: '1.22fr 1fr',
+		code: {
+			filename: 'shell',
+			mode: 'terminal',
+			fontSize: 19,
+			lineNumbers: false,
+			lines: [
+				{ tokens: [{ text: '# Construir la imagen', kind: 'comment' }] },
+				{ tokens: [{ text: 'docker build', kind: 'cmd' }, { text: ' -f ', kind: 'flag' }, { text: 'crates/sync-server/Dockerfile', kind: 'plain' }] },
+				{ tokens: [{ text: '  -t ', kind: 'flag' }, { text: 'noura-sync-server', kind: 'string' }, { text: ' .', kind: 'plain' }] },
+				{ tokens: [] },
+				{ tokens: [{ text: '# Ejecutar el contenedor', kind: 'comment' }] },
+				{ tokens: [{ text: 'docker run', kind: 'cmd' }, { text: ' -d --name ', kind: 'flag' }, { text: 'noura-sync', kind: 'string' }, { text: ' \\', kind: 'punct' }] },
+				{ tokens: [{ text: '  -v ', kind: 'flag' }, { text: 'noura-data:/data', kind: 'plain' }, { text: ' -p ', kind: 'flag' }, { text: '8080:8080', kind: 'plain' }, { text: ' \\', kind: 'punct' }] },
+				{ tokens: [{ text: '  -e ', kind: 'flag' }, { text: 'NOURA_PUBLIC_ORIGIN', kind: 'key' }, { text: '=', kind: 'punct' }, { text: 'https://sync.example.com', kind: 'string' }, { text: ' \\', kind: 'punct' }] },
+				{ tokens: [{ text: '  -e ', kind: 'flag' }, { text: 'NOURA_ALLOWED_EMAILS', kind: 'key' }, { text: '=', kind: 'punct' }, { text: 'you@example.com', kind: 'string' }, { text: ' \\', kind: 'punct' }] },
+				{ tokens: [{ text: '  -e ', kind: 'flag' }, { text: 'NOURA_SMTP_URL', kind: 'key' }, { text: '=', kind: 'punct' }, { text: 'smtp://user:pass@mail.example.com', kind: 'string' }, { text: ' \\', kind: 'punct' }] },
+				{ tokens: [{ text: '  noura-sync-server', kind: 'cmd' }] },
+			],
+		},
+		right: {
+			title: 'Automático al iniciar',
+			badge: { label: 'Licencia MIT', tone: 'brand' },
+			accent: true,
+			steps: [
+				{
+					label: 'Seguridad',
+					title: 'Corre como usuario sin privilegios noura',
+					detail: 'UID 10001; cede /data y abandona root al arrancar.',
+					icon: 'shield',
+				},
+				{
+					label: 'Base',
+					title: 'Ejecuta sync-server migrate',
+					detail: 'Inicializa un volumen vacío antes de abrir tráfico.',
+					icon: 'database',
+				},
+				{
+					label: 'Passkeys',
+					title: 'NOURA_ACCOUNT_WEB_DIR definido',
+					detail: 'Acceso con llave de acceso y visor activos al instante.',
+					icon: 'lock',
+				},
+				{
+					label: 'Salud',
+					title: 'Comprueba cada 10 segundos',
+					detail: 'Deja 40 s de gracia al parar para drenar 30 s.',
+					icon: 'cpu',
+				},
+			],
+		},
+	},
 
 	// 14. what-a-10-person-team-pays-for-notes-tasks-ai-meetings-2026 (EN & FR)
 	{
@@ -1828,6 +2540,33 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 			{ label: 'Standard (1 Go)', value: '4 $/mois · 48 $/an · fichiers 5 Mo' },
 			{ label: 'Plus (10 Go / 100 Go)', value: '8 $/mois (96 $/an) ou 192 $/an', accent: true },
 			{ label: 'Serveur MIT auto-hébergé', value: '0 $ licence (~60–120 $/an VPS)' },
+		],
+	},
+	{
+		kind: 'bar-chart',
+		id: 'team-pricing-comparison-es',
+		lang: 'es',
+		width: 1840,
+		height: 980,
+		eyebrow: 'Costo anual para 10 personas (facturación anual)',
+		title: 'Precios por asiento frente a sincronización por cuenta',
+		maxValue: 2400,
+		bars: [
+			{ label: 'Notion Business', sublabel: '10 × 20 US$/mes', value: 2400, valueLabel: '2400 US$/año', tone: 'muted' },
+			{ label: 'ClickUp Business', sublabel: '10 × 12 US$/mes (+ IA)', value: 1440, valueLabel: '1440 US$/año', tone: 'muted' },
+			{ label: 'Notion Plus', sublabel: '10 × 10 US$/mes (prueba IA)', value: 1200, valueLabel: '1200 US$/año', tone: 'muted' },
+			{ label: 'Obsidian Sync Plus', sublabel: '10 × 8 US$/mes (solo notas)', value: 960, valueLabel: '960 US$/año', tone: 'muted' },
+			{ label: 'ClickUp Unlimited', sublabel: '10 × 7 US$/mes (+ IA)', value: 840, valueLabel: '840 US$/año', tone: 'muted' },
+			{ label: 'Obsidian Sync Std', sublabel: '10 × 4 US$/mes (solo notas)', value: 480, valueLabel: '480 US$/año', tone: 'muted' },
+			{ label: 'Noura Plus alojado', sublabel: '10 GB · 1 propietario + 9 miembros', value: 96, valueLabel: '96 US$/año', tone: 'brand' },
+			{ label: 'Noura Std alojado', sublabel: '1 GB · 1 propietario + 9 miembros', value: 48, valueLabel: '48 US$/año', tone: 'brand' },
+			{ label: 'App Noura escritorio', sublabel: 'MIT · archivos locales + 6 complementos', value: 0, valueLabel: '0 US$/año', tone: 'free' },
+		],
+		footerTitle: 'Detalles de los planes Noura (hasta 20 miembros)',
+		footerItems: [
+			{ label: 'Standard (1 GB)', value: '4 US$/mes · 48 US$/año · archivos 5 MB' },
+			{ label: 'Plus (10 GB / 100 GB)', value: '8 US$/mes (96 US$/año) o 192 US$/año', accent: true },
+			{ label: 'Servidor MIT autoalojado', value: '0 US$ licencia (~60–120 US$/año VPS)' },
 		],
 	},
 
@@ -1907,6 +2646,45 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 				'Activez Tâches, Calendrier et Projets par dossier sans configurer.',
 				'Modifiez échéances, priorités et tableaux dans des vues natives.',
 				'Chaque fiche reste en Markdown propre avec en-tête YAML.',
+			],
+		},
+	},
+	{
+		kind: 'code-vs-ui',
+		id: 'noura-vs-obsidian-tasks-es',
+		lang: 'es',
+		width: 1840,
+		height: 860,
+		eyebrow: 'Flujo diario de tareas',
+		title: 'Sintaxis con emojis frente a Tareas nativas en Noura',
+		left: {
+			title: 'Complementos de Obsidian',
+			filename: 'tareas-semana.md',
+			lines: [
+				'- [ ] Borrador hoja de ruta T1 📅 2026-12-14 ⏫ 🔁 every week',
+				'- [ ] Revisar PR de la API 📅 2026-12-09 🔼',
+			],
+			queryLines: [
+				'```tasks',
+				'not done',
+				'due before 2026-12-16',
+				'sort by priority',
+				'```',
+			],
+		},
+		right: {
+			title: 'Vista nativa de Tareas en Noura',
+			badge: { label: 'Complemento integrado', tone: 'brand' },
+			toolbarLabel: 'Antes del 16 dic. · Orden por prioridad',
+			filterChips: ['Abiertas', 'Semana', 'Prioridad'],
+			tasks: [
+				{ title: 'Borrador hoja de ruta T1', due: '14 dic.', priority: 'Alta', priorityTone: 'high', repeat: 'Semanal' },
+				{ title: 'Revisar PR de la API', due: '9 dic.', priority: 'Media', priorityTone: 'medium' },
+			],
+			points: [
+				'Activa Tareas, Calendario y Proyectos por carpeta sin configurar.',
+				'Cambia fechas, prioridades y tableros en vistas nativas.',
+				'Cada ficha sigue en Markdown limpio con cabecera YAML.',
 			],
 		},
 	},
@@ -1990,6 +2768,47 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 					icon: 'database',
 					title: 'Cache index.sqlite jetable',
 					detail: 'Supprimez l’index quand vous voulez ; Noura le reconstruit.',
+				},
+			],
+		},
+	},
+	{
+		kind: 'steps-vs-benefits',
+		id: 'noura-vs-notion-export-es',
+		lang: 'es',
+		width: 1840,
+		height: 820,
+		eyebrow: 'Portabilidad de datos',
+		title: 'Salir de Notion frente a copiar una carpeta de Noura',
+		left: {
+			title: 'Exportar desde Notion',
+			badge: { label: '4 pasos manuales', tone: 'warning' },
+			steps: [
+				{ number: '1', title: 'Ajustes → Exportar espacio', detail: 'Pedir el paquete en Markdown y CSV' },
+				{ number: '2', title: 'Esperar al servidor', detail: 'Los espacios grandes se bloquean o tardan' },
+				{ number: '3', title: 'Descomprimir carpetas con UUID', detail: 'Las rutas pierden claridad' },
+				{ number: '4', title: 'Reconstruir vistas a mano', detail: 'Se rompen relaciones y calendarios' },
+			],
+		},
+		right: {
+			title: 'Mover o respaldar Noura',
+			badge: { label: 'Ya está en local', tone: 'brand' },
+			accent: true,
+			items: [
+				{
+					icon: 'file-md',
+					title: 'Markdown estándar en disco',
+					detail: 'Tus notas, tareas y proyectos ya viven en tu equipo.',
+				},
+				{
+					icon: 'git',
+					title: 'Copiar o guardar en Git',
+					detail: 'Respalda en cualquier disco o repositorio Git en segundos.',
+				},
+				{
+					icon: 'database',
+					title: 'Caché index.sqlite desechable',
+					detail: 'Borra el índice cuando quieras; Noura lo reconstruye del disco.',
 				},
 			],
 		},
@@ -2078,6 +2897,47 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 			],
 		},
 	},
+	{
+		kind: 'steps-vs-benefits',
+		id: 'noura-vs-clickup-workflows-es',
+		lang: 'es',
+		width: 1840,
+		height: 820,
+		eyebrow: 'Extensibilidad',
+		title: 'Adaptar ClickUp frente a los complementos de Noura',
+		left: {
+			title: 'Personalizar ClickUp',
+			badge: { label: 'Plataforma fija', tone: 'warning' },
+			steps: [
+				{ number: '1', title: 'Activar ClickApps globales', detail: 'Interruptores para todo el espacio y menús' },
+				{ number: '2', title: 'Pagar más por asiento', detail: 'Campos personalizados en planes superiores' },
+				{ number: '3', title: 'Esquivar vistas fijas', detail: 'No puedes rehacer las pantallas base' },
+				{ number: '4', title: 'Esperar la hoja de ruta', detail: 'Votar en hilos por funciones ausentes' },
+			],
+		},
+		right: {
+			title: 'Personalizar Noura',
+			badge: { label: 'SDK Wasm', tone: 'brand' },
+			accent: true,
+			items: [
+				{
+					icon: 'layers',
+					title: 'Complementos por carpeta',
+					detail: 'Activa Tareas, Proyectos, Calendario, Voz e IA en cada carpeta.',
+				},
+				{
+					icon: 'code',
+					title: 'Rust o TypeScript',
+					detail: 'Crea o instala complementos Wasm con interfaz nativa.',
+				},
+				{
+					icon: 'file-md',
+					title: 'Registros Markdown portables',
+					detail: 'Cada dato personalizado se guarda en tu propia carpeta.',
+				},
+			],
+		},
+	},
 
 	// 18. noura-for-linux (EN & FR)
 	{
@@ -2151,6 +3011,43 @@ export const diagrams: ReadonlyArray<DiagramSpec> = [
 				'Un binaire Rust natif plus léger que les applications Electron.',
 				'Fichiers standards compatibles avec Neovim, Helix, rsync et Git.',
 				'Synchro chiffrée gratuite (100 Mo) ou serveur MIT auto-hébergé.',
+			],
+		},
+	},
+	{
+		kind: 'silos-vs-hub',
+		id: 'noura-for-linux-stack-es',
+		lang: 'es',
+		width: 1840,
+		height: 820,
+		eyebrow: 'Entorno Linux',
+		title: 'Combinación habitual frente al binario nativo de Noura',
+		left: {
+			title: 'Pila habitual en Linux',
+			subtitle: 'Cuatro herramientas separadas que mantener',
+			items: [
+				{ icon: 'file-md', label: 'Notas', detail: 'Obsidian cerrado o editor Electron', badge: { label: 'Electron', tone: 'neutral' } },
+				{ icon: 'check-square', label: 'Tareas', detail: 'Emojis y consultas Dataview', badge: { label: 'Frágil', tone: 'warning' } },
+				{ icon: 'calendar', label: 'Calendario', detail: 'Thunderbird o app de GNOME aparte', badge: { label: 'Separado', tone: 'neutral' } },
+				{ icon: 'cloud', label: 'Sincronización', detail: 'Extra de pago o conflictos manuales', badge: { label: 'Fricción', tone: 'danger' } },
+			],
+		},
+		right: {
+			title: 'Con Noura en Linux',
+			subtitle: 'Un único binario nativo en Rust bajo MIT',
+			badge: { label: 'Código abierto · MIT', tone: 'brand' },
+			chips: [
+				{ icon: 'file-md', label: 'Markdown' },
+				{ icon: 'check-square', label: 'Tareas' },
+				{ icon: 'layers', label: 'Proyectos' },
+				{ icon: 'calendar', label: 'Calendario' },
+				{ icon: 'mic', label: 'Voz' },
+				{ icon: 'cpu', label: 'IA y MCP' },
+			],
+			points: [
+				'Un binario nativo en Rust con menos consumo de memoria que Electron.',
+				'Archivos planos compatibles con Neovim, Helix, rsync y Git.',
+				'Sincronización cifrada gratis (100 MB) o servidor MIT autoalojado.',
 			],
 		},
 	},

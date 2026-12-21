@@ -467,4 +467,202 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 		sourcePrereq: 'Requiert rustup, ainsi que NASM sur Intel et AMD.',
 		setupGuide: 'Lire le guide d’installation',
 	},
+	es: {
+		title: 'Noura: espacio de trabajo Markdown abierto para personas e IA',
+		description:
+			'Una carpeta Markdown de código abierto (MIT) para tu segundo cerebro o tu empresa. Amplía Noura con plugins y deja que la IA lea, escriba y organice tus archivos.',
+		ogImageAlt:
+			'La aplicación Noura con una nota abierta en el editor Markdown',
+		heroHeading: ['El espacio de trabajo abierto', 'para personas e IA.'],
+		heroIntro:
+			'Empieza a escribir en un editor Markdown limpio y activa Tareas, Proyectos, Calendario, Voz e IA como plugins por carpeta. Todo queda en archivos normales en tu equipo, con código abierto bajo licencia MIT.',
+		downloadFor: (p) => `Descargar para ${p}`,
+		downloadGeneric: 'Descargar Noura',
+		starGithub: 'Ver en GitHub',
+		firstOpenWarn: (p) =>
+			`${p} puede mostrar un aviso la primera vez que abras Noura.`,
+		whatToDo: 'Qué hacer',
+		featuresHeading: 'Empieza con notas. Añade las herramientas que necesites.',
+		featuresIntro:
+			'Abre una carpeta y escribe al instante en un editor Markdown limpio. Los plugins integrados cubren tareas, proyectos, calendario, voz e IA de fábrica, y nuevos plugins pueden sumar todo lo demás que tú o tu empresa necesiten.',
+		exploreProduct: 'Explorar el producto',
+		solutionsLabel: 'Soluciones',
+		features: [
+			{
+				id: 'organize',
+				label: 'Organizar',
+				title: 'Plugins integrados para empezar',
+				body: 'Tareas, Proyectos, Calendario, Voz e IA vienen listos desde el primer día. Actívalos por carpeta para empezar, y cámbialos o añade más a medida que crece tu trabajo.',
+				part: 'calendar-day',
+			},
+			{
+				id: 'own',
+				label: 'Controlar',
+				title: 'Todo guardado en Markdown plano',
+				body: 'Cada nota, tarea, proyecto y archivo de plugin vive en Markdown plano dentro de la carpeta que elijas. Ábrelo, edítalo o haz copias de seguridad con cualquier herramienta que ya uses.',
+				part: 'file-tree',
+			},
+			{
+				id: 'find',
+				label: 'Encontrar',
+				title: 'Encuentra cualquier cosa en tu carpeta',
+				body: 'Escribe una palabra para ir directo a las notas, tareas, proyectos y archivos de plugins que coincidan en tu espacio personal o en la carpeta de tu empresa.',
+				part: 'palette',
+			},
+			{
+				id: 'extend',
+				label: 'Ampliar',
+				title: 'Amplía una sola app para cubrir todo',
+				body: 'Los plugins pueden añadir temporizadores Pomodoro, chat de equipo, llamadas o herramientas internas de empresa en la misma carpeta Markdown. También puedes conectar herramientas externas por MCP.',
+				part: 'mcp',
+			},
+		],
+		pluginsHeading: 'Todo es un plugin.',
+		pluginsIntro:
+			'Tu carpeta y el editor Markdown son el núcleo. Tareas, Proyectos, Calendario, Voz e IA vienen incluidos hoy. Los plugins de la comunidad, propios o creados con Orbs pueden añadir temporizadores Pomodoro, chat de equipo, llamadas o herramientas internas que guardan sus datos como Markdown en la misma carpeta.',
+		pluginPillars: [
+			{
+				title: 'Las herramientas integradas son el punto de partida',
+				body: 'Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones e IA usan exactamente el mismo sistema que los plugins de terceros. Desactívalos o cámbialos por carpeta.',
+			},
+			{
+				title: 'Haz crecer Noura por tu cuenta o con Orbs',
+				body: 'Instala plugins de la comunidad, escribe los tuyos o pídele a un Orb que construya un plugin nuevo para tu espacio. Al activarlo, tu barra lateral y tu IA comparten sus herramientas al instante.',
+			},
+			{
+				title: 'Cada plugin guarda Markdown plano',
+				body: 'Un temporizador Pomodoro, un chat de equipo, llamadas o una herramienta interna guardan sus datos como Markdown en tu carpeta. Si apagas un plugin, sus archivos siguen intactos.',
+			},
+		],
+		aiHeading: 'Todo es Markdown. La IA domina el Markdown.',
+		aiIntro:
+			'Tu segundo cerebro o tu empresa viven en Markdown plano, así que la IA puede crear y asignar tareas, redactar documentación, actualizar proyectos y guardar lo que quieras que recuerde. En modo Auto, Noura pregunta antes de borrar un archivo, salir del alcance de la tarea o actuar en un sitio nuevo.',
+		aiCards: [
+			{
+				id: 'providers',
+				title: 'Trae tu propia IA',
+				body: 'Conecta claves de más de 300 proveedores, ejecuta modelos locales con Ollama o inicia sesión con ChatGPT Plus o Pro. Cualquier modelo trabaja directo sobre tus archivos Markdown. La búsqueda web no requiere clave, cita sus fuentes y las claves quedan en el gestor de credenciales del sistema.',
+				href: '/es/product/ai/',
+				linkLabel: 'Explorar IA',
+			},
+			{
+				id: 'orbs',
+				title: 'Los Orbs ejecutan rutinas y crean plugins',
+				body: 'Define un Orb en un archivo Markdown para que corra según un horario, al terminar una reunión o desde el Inicio de Orbs, limitado a las herramientas que listes. Los Orbs también te ayudan a personalizar Noura creando plugins nuevos para tu espacio.',
+				href: '/es/product/orbs/',
+				linkLabel: 'Explorar Orbs',
+			},
+			{
+				id: 'mcp',
+				title: 'Conecta herramientas externas por MCP',
+				body: 'Apunta Claude Desktop, Cursor o cualquier cliente MCP a tu espacio Markdown para que agentes externos lean notas, creen tareas y actualicen proyectos. MCP actúa sin confirmaciones, así que conecta solo herramientas de confianza.',
+				href: '/es/product/mcp/',
+				linkLabel: 'Explorar MCP',
+			},
+		],
+		privacyHeading: 'El cerebro abierto para tu vida o tu empresa.',
+		privacyIntro:
+			'Las nubes propietarias y las bases de datos cerradas atrapan tus notas personales y el conocimiento de tu empresa en sistemas ajenos. Noura guarda tu trabajo en archivos Markdown normales en tu equipo, funciona sin cuenta y publica cada línea de código bajo licencia MIT.',
+		proofs: [
+			{
+				title: 'Archivos normales',
+				body: 'Abre tu espacio de trabajo en cualquier editor de texto, hoy o dentro de diez años.',
+				icon: FileTextIcon,
+			},
+			{
+				title: 'Funciona sin conexión',
+				body: 'Lee y edita todo tu trabajo sin conexión a internet.',
+				icon: WifiOffIcon,
+			},
+			{
+				title: 'Sin cuenta obligatoria',
+				body: 'Instala la aplicación y empieza a escribir. Solo la sincronización pide una cuenta.',
+				icon: LaptopIcon,
+			},
+			{
+				title: 'Código abierto',
+				body: 'Licencia MIT desde la aplicación de escritorio hasta el servidor de sincronización. Lee el código, cámbialo o compila tu propia versión.',
+				icon: Code2Icon,
+			},
+			{
+				title: 'Sincronización cifrada',
+				body: 'La sincronización opcional cifra cada archivo en tu equipo antes de subirlo, así que nuestros servidores nunca leen tu espacio.',
+				icon: LockIcon,
+			},
+			{
+				title: 'Sin rastreo en la aplicación',
+				body: 'La aplicación no envía analíticas ni reportes de fallos. El sitio web cuenta visitas sin cookies.',
+				icon: EyeOffIcon,
+			},
+		],
+		faqHeading: 'Preguntas frecuentes.',
+		faqMore: '¿Tienes otra duda?',
+		faqLink: 'Pregunta en GitHub',
+		faqs: [
+			{
+				question: '¿Qué es Noura?',
+				answer:
+					'Noura es un espacio de trabajo local y de código abierto (MIT) para tu segundo cerebro o tu empresa. Todo vive en archivos Markdown normales dentro de la carpeta que elijas, para que la IA trabaje directamente en todo tu espacio. Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones e IA vienen integrados como plugins, y los plugins de la comunidad, propios o creados con Orbs pueden sumar temporizadores Pomodoro, chat de equipo, llamadas o herramientas internas en la misma carpeta.',
+			},
+			{
+				question: '¿Noura es gratis?',
+				answer:
+					'Sí. La aplicación es gratuita y el código fuente es abierto bajo licencia MIT. La sincronización ofrece un plan gratuito y dos de pago.',
+			},
+			{
+				question: '¿Dónde viven mis datos?',
+				answer:
+					'En una carpeta en tu equipo. Cada nota, tarea y proyecto es un archivo Markdown normal que puedes respaldar, mover o abrir en cualquier otro editor.',
+			},
+			{
+				question: '¿Cómo funcionan las actualizaciones?',
+				answer:
+					'Noura busca nuevas versiones en segundo plano y las descarga automáticamente. Cuando está lista, tú eliges cuándo reiniciar. Noura guarda tus borradores abiertos primero y cada actualización va firmada para que tu equipo solo instale versiones oficiales. La excepción es el paquete .deb de Linux, que se actualiza descargando la nueva versión desde esta página.',
+			},
+			{
+				question: '¿Puedo editar mis archivos fuera de Noura?',
+				answer:
+					'Sí. Edita, mueve o renombra archivos con cualquier aplicación. Noura detecta los cambios y te pide revisar si dos ediciones se solapan.',
+			},
+			{
+				question: '¿La IA puede leer mi espacio de trabajo?',
+				answer:
+					'Sí. Como todo tu espacio vive en Markdown plano en una carpeta, la IA del chat puede leer tus notas, tareas y proyectos, crear y asignar tareas, escribir documentación y guardar lo que quieras que recuerde. Envía lo que lee al proveedor que elegiste. Los chats nuevos arrancan en modo Auto, donde las ediciones dentro del alcance de la tarea se ejecutan y Noura pregunta antes de borrar un archivo, salir de ese alcance o actuar en un sitio nuevo. Activa Ask before the AI changes your workspace en la página del plugin de IA (Settings > Plugins) para confirmar cada cambio. Un Orb solo puede llamar las herramientas listadas en su archivo, tanto en rutinas como al crear un plugin nuevo. Las herramientas externas conectadas por MCP actúan sin confirmaciones sobre tu carpeta, así que conecta solo herramientas de confianza.',
+			},
+			{
+				question: '¿Necesito una cuenta?',
+				answer:
+					'No para la aplicación, que funciona sin conexión. La sincronización requiere una cuenta gratuita.',
+			},
+			{
+				question: '¿Puedo sincronizar mi espacio entre dispositivos?',
+				answer:
+					'Sí. Activa la sincronización cifrada de extremo a extremo para mantener un espacio al día en todos tus equipos y compartirlo con otras personas. El plan Gratis sincroniza un espacio con 100 MB. Estándar suma almacenamiento y miembros, y Plus añade más espacios y archivos más grandes. También puedes alojar el servidor de sincronización por tu cuenta.',
+				link: { href: '/es/pricing/', label: 'Ver planes de sincronización' },
+			},
+			{
+				question: '¿Qué sistemas operativos son compatibles?',
+				answer:
+					'Noura funciona en macOS, Windows y Linux. Descarga el instalador para tu equipo desde esta página.',
+			},
+		],
+		downloadHeading: 'Empieza con una carpeta. Consérvala para siempre.',
+		downloadIntro:
+			'Noura es gratuito y de código abierto. Instálalo una vez y se actualiza solo cuando sale una nueva versión.',
+		downloadSyncLead: '¿Quieres tu espacio en tus otros equipos?',
+		downloadSyncLink: 'Añade sincronización cifrada de extremo a extremo',
+		alphaNote:
+			'Versión alfa temprana. Conserva copias de seguridad de tus archivos importantes.',
+		yourComputer: 'Tu equipo',
+		downloadBtn: 'Descargar',
+		signedUpdates:
+			'Las actualizaciones firmadas se descargan en segundo plano, salvo con el paquete .deb.',
+		allReleases: 'Ver todas las versiones',
+		buildFromSource: 'Compilar desde el código fuente',
+		copy: 'Copiar',
+		copied: 'Copiado',
+		copiedSr: 'Comandos copiados al portapapeles',
+		sourcePrereq: 'Requiere rustup, además de NASM en Intel y AMD.',
+		setupGuide: 'Leer la guía de instalación',
+	},
 };
