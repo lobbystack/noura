@@ -100,11 +100,13 @@
 		modelos de voz provienen de
 		<a href="https://huggingface.co/privacy">Hugging Face</a>, Chrome for
 		Testing proviene del almacenamiento de Chrome for Testing de Google, y
-		Python, uv y Node provienen de sus editores en GitHub y nodejs.org. Esos
-		servidores reciben tu dirección IP y los datos básicos de la solicitud. La
-		aplicación descarga su manifiesto firmado de herramientas desde GitHub al
-		iniciarse y aproximadamente una vez al día, y verifica cada descarga contra
-		ese manifiesto o el hash fijado en la aplicación.
+		Python, uv, Node y el compilador de plugins <code>componentize-qjs</code>
+		(descargado solo cuando la IA compila un plugin) provienen de sus editores
+		en GitHub Releases y nodejs.org. Esos servidores reciben tu dirección IP y
+		los datos básicos de la solicitud. La aplicación descarga su manifiesto
+		firmado de herramientas desde GitHub al iniciarse y aproximadamente una vez
+		al día, y verifica cada descarga contra ese manifiesto o el hash fijado en
+		la aplicación.
 	</p>
 
 	<h3>Cuando usas la aplicación de escritorio</h3>
@@ -200,11 +202,14 @@
 			ChatGPT, OpenAI gestiona ese inicio de sesión.
 		</li>
 		<li>
-			<strong>Herramientas externas de IA.</strong> Si conectas un asistente de
-			IA a Noura mediante el Model Context Protocol (MCP), ese asistente puede
-			leer y editar tu espacio de trabajo en tu dispositivo. Noura no te pide
-			confirmación por cada acción de ese asistente. La política de privacidad
-			del asistente cubre lo que envía a su proveedor.
+			<strong>Herramientas externas de IA y servidores MCP.</strong> Si conectas
+			un asistente de IA externo a Noura mediante el Model Context Protocol (MCP),
+			ese asistente puede leer y editar tu espacio de trabajo en tu dispositivo sin
+			confirmaciones, bajo su propia política de privacidad. Si configuras servidores
+			MCP salientes para Chat u Orbs, Noura guarda sus credenciales en el almacén
+			de credenciales de tu sistema operativo y se comunica directamente desde tu
+			dispositivo con los servidores que configuras; nosotros nunca recibimos ese
+			tráfico.
 		</li>
 	</ul>
 
@@ -533,8 +538,8 @@
 				<td>GitHub</td>
 				<td>
 					Código, versiones publicadas, manifiesto de herramientas, descargas de
-					Python y uv y actualizaciones. Recibe tu dirección IP desde tu
-					dispositivo.
+					Python, uv y <code>componentize-qjs</code>, y actualizaciones. Recibe
+					tu dirección IP desde tu dispositivo.
 				</td>
 				<td>Estados Unidos</td>
 			</tr>
