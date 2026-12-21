@@ -108,12 +108,13 @@ pub use ai::waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind};
 pub use ai::{
     AiCatalogModel, AiCatalogProvider, AiProviderChoice, AiProviderInput, AiProviderModel,
     AiProviderRow, AiQuestion, AiToolDetail, AiToolPrompt, ChangeKindView, DEFAULT_CONTEXT_WINDOW,
-    FileChange, MoveFacts, MoveMenu, NEW_CHAT_TITLE, OrbsHome, PlaceUnavailable, PlanItemView,
-    PlanState, RunAuthor, RunLocation, RunMessage, RunPlace, RunRow, RunSource, RunStep,
-    RunStepState, RunView, ScheduleRow, StuckReason, Suggestion, ThreadItem, WebSearchRow,
-    ai_provider_catalog,
+    ExecutorKind, ExecutorPresence, FileChange, MoveFacts, MoveMenu, NEW_CHAT_TITLE, OrbsHome,
+    PlaceUnavailable, PlanItemView, PlanState, RunAuthor, RunLocation, RunMessage, RunPlace,
+    RunRow, RunSource, RunStep, RunStepState, RunView, ScheduleRow, StuckReason, Suggestion,
+    ThreadItem, WebSearchRow, ai_provider_catalog,
     chatgpt::{CHATGPT_PLANS_NEEDED, CHATGPT_USAGE_URL, ChatGptStatus},
     copy::{PluginWords, StepIcon, short_title, shorten},
+    executor_presence_rid,
     run::budgets::AiWaitingRun,
 };
 #[cfg(feature = "test-hooks")]

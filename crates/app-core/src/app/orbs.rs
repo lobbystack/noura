@@ -59,6 +59,12 @@ impl App {
         self.session.ai.set_executor_role(role);
     }
 
+    /// Update the list of online desktop and runner executors heard over
+    /// realtime presence for the open workspace.
+    pub fn set_executor_presence(&mut self, entries: Vec<crate::ExecutorPresence>) {
+        self.session.ai.set_executor_presence(entries);
+    }
+
     /// Send `message` to the Orb `id` in its thread. Its tool calls run
     /// without asking.
     pub fn send_to_orb(&mut self, id: &str, message: &str) -> Result<AiRun, AppError> {

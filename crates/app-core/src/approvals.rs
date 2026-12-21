@@ -605,8 +605,31 @@ pub fn approves(record: &Record, asked: &Asked, now: Timestamp) -> bool {
         Scope::Once => *run == asked.run && *call == asked.call && *arguments == asked.arguments,
         Scope::Run => *run == asked.run && *target == asked.target,
         Scope::Until(end) => now < end && *target == asked.target,
-        Scope::Always | Scope::Revoked => false,
+        Scope::Always | Scope::Revoked | Scope::Denied => false,
     }
+}
+
+/// Whether the call approval `record` durably denies `asked`: `scope: denied`
+/// for the same Orb, run, call, tool, target and arguments hash.
+pub fn denies(record: &Record, asked: &Asked) -> bool {
+    let Subject::Call {
+        orb,
+        run,
+        call,
+        tool,
+        target,
+        arguments,
+    } = &record.subject
+    else {
+        return false;
+    };
+    record.scope == Scope::Denied
+        && *orb == asked.orb
+        && *run == asked.run
+        && *call == asked.call
+        && *tool == asked.tool
+        && *target == asked.target
+        && *arguments == asked.arguments
 }
 
 /// The fewest normalized characters a stretch shared with workspace text

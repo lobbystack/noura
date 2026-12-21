@@ -116,6 +116,10 @@ pub fn verify_signature(public: &[u8], message: &[u8], signature: &Signature) ->
             )
             .is_ok()
         }
+        // P-256 signatures from Secure Enclave / StrongBox are parsed and
+        // carried in consent records, and rejected here until ADR 0012's
+        // `approval_key` account link certifies the key.
+        SignatureScheme::P256 => false,
     }
 }
 
@@ -840,6 +844,11 @@ impl Grants {
         result
     }
 
+    /// Whether the folder `engine` opens is registered for sync.
+    pub(crate) fn is_synced(&self, engine: &WorkspaceEngine) -> bool {
+        self.workspaces(engine).len() > 1
+    }
+
     /// The names the workspace `engine` opens goes by in records: its sync
     /// workspace ID first, when the folder syncs, then its local ID. A
     /// device signs with the first; grants that name either count.
@@ -1034,8 +1043,83 @@ impl Grants {
         )
     }
 
-    /// Remove the approvals of the run `run` that end with it, and every
-    /// timed approval whose time passed by `now`.
+    /// Write a sanitized pending approval prompt to
+    /// `.noura/approvals/<run-id>/<call-id>-ask.yaml` so remote devices can
+    /// discover and answer it.
+    pub(crate) fn write_pending_ask(
+        &self,
+        engine: &WorkspaceEngine,
+        ask: &workspace_format::grants::PendingCallAsk,
+    ) -> Result<(), GrantError> {
+        let path = workspace_format::grants::pending_ask_path(&ask.run_id, &ask.call_id);
+        let bytes = ask
+            .to_bytes()
+            .map_err(|_| GrantError("Noura couldn't save the pending approval.".into()))?;
+        match engine.write_consent_record(&path, &bytes) {
+            Ok(()) => Ok(()),
+            Err(error) if error.code == "already_exists" => Ok(()),
+            Err(error) => {
+                tracing::warn!(code = %error.code, "a pending approval ask wasn't written");
+                Err(GrantError(
+                    "Noura couldn't save the pending approval.".into(),
+                ))
+            }
+        }
+    }
+
+    /// Remove `.noura/approvals/<run-id>/<call-id>-ask.yaml` once resolved
+    /// or when the run ends.
+    pub(crate) fn remove_pending_ask(&self, engine: &WorkspaceEngine, run: &str, call: &str) {
+        let path = workspace_format::grants::pending_ask_path(run, call);
+        if let Err(error) = engine.remove_consent_records(&[path]) {
+            tracing::warn!(code = %error.code, "a pending approval ask stayed");
+        }
+    }
+
+    /// Unresolved remote approval prompts in `.noura/approvals/<run-id>/*-ask.yaml`
+    /// that do not yet have a verified allow or deny record from this account.
+    pub(crate) fn pending_asks(
+        &self,
+        engine: &WorkspaceEngine,
+    ) -> Vec<workspace_format::grants::PendingCallAsk> {
+        let resolved: Vec<Record> = self.call_approvals(engine);
+        let folders = engine
+            .consent_folders(workspace_format::grants::APPROVALS_FOLDER)
+            .unwrap_or_default();
+        let mut asks = Vec::new();
+        for folder in folders {
+            let Ok(files) = engine.read_consent_records(&folder) else {
+                continue;
+            };
+            for file in files {
+                if !workspace_format::grants::is_pending_ask_file(&file.relative_path) {
+                    continue;
+                }
+                let Ok(ask) = workspace_format::grants::PendingCallAsk::parse(&file.bytes) else {
+                    continue;
+                };
+                if file.relative_path
+                    != workspace_format::grants::pending_ask_path(&ask.run_id, &ask.call_id)
+                {
+                    continue;
+                }
+                let answered = resolved.iter().any(|record| {
+                    matches!(
+                        &record.subject,
+                        Subject::Call { run, call, .. }
+                            if *run == ask.run_id && *call == ask.call_id
+                    )
+                });
+                if !answered {
+                    asks.push(ask);
+                }
+            }
+        }
+        asks
+    }
+
+    /// Remove the approvals of the run `run` that end with it, its pending
+    /// `-ask.yaml` files, and every timed approval whose time passed by `now`.
     pub(crate) fn tidy_call_approvals(&self, engine: &WorkspaceEngine, run: &str, now: Timestamp) {
         let folders = engine
             .consent_folders(workspace_format::grants::APPROVALS_FOLDER)
@@ -1047,6 +1131,12 @@ impl Grants {
                 continue;
             };
             for file in files {
+                if workspace_format::grants::is_pending_ask_file(&file.relative_path) {
+                    if folder == own {
+                        gone.push(file.relative_path);
+                    }
+                    continue;
+                }
                 let keep = match SignedRecord::parse(&file.bytes) {
                     Ok(signed) => match signed.record.scope {
                         Scope::Until(end) => end > now,

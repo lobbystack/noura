@@ -68,7 +68,7 @@ impl Default for Channels {
 }
 
 /// A channel's place in [`Channels`] until it ends.
-struct Open(Channels);
+pub(crate) struct Open(Channels);
 
 impl Drop for Open {
     fn drop(&mut self) {
@@ -77,7 +77,7 @@ impl Drop for Open {
 }
 
 impl Channels {
-    fn enter(&self) -> (Open, tokio::sync::watch::Receiver<bool>) {
+    pub(crate) fn enter(&self) -> (Open, tokio::sync::watch::Receiver<bool>) {
         self.0.open.send_modify(|open| *open += 1);
         (Open(self.clone()), self.0.stopping.subscribe())
     }
@@ -95,7 +95,7 @@ impl Channels {
 }
 
 /// Resolves once a shutdown asks the channels to close.
-async fn stopped(stopping: &mut tokio::sync::watch::Receiver<bool>) {
+pub(crate) async fn stopped(stopping: &mut tokio::sync::watch::Receiver<bool>) {
     let asked = stopping.wait_for(|stop| *stop).await.is_ok();
     if !asked {
         std::future::pending::<()>().await;

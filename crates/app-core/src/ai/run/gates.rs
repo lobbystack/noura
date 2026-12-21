@@ -1276,16 +1276,23 @@ impl Ai {
             outgoing: None,
         };
         let (sender, answers) = std::sync::mpsc::channel();
-        {
+        self.persist_pending_ask(engine, run, &id, &ask);
+        let registered = {
             let mut state = lock(&self.state);
-            let Some(found) = state.runs.get_mut(run) else {
-                return false;
-            };
-            found.asks.insert(id.clone(), ask.clone());
-            found.inside_asks.insert(id.clone(), sender);
-            found.asking = Some(id.clone());
-            found.status = plugin_host::AiRunStatus::WaitingForApproval;
-            state.approvals.push_back(run.to_owned());
+            if let Some(found) = state.runs.get_mut(run) {
+                found.asks.insert(id.clone(), ask.clone());
+                found.inside_asks.insert(id.clone(), sender);
+                found.asking = Some(id.clone());
+                found.status = plugin_host::AiRunStatus::WaitingForApproval;
+                state.approvals.push_back(run.to_owned());
+                true
+            } else {
+                false
+            }
+        };
+        if !registered {
+            self.clear_pending_ask(engine, run, &id);
+            return false;
         }
         self.changed();
         self.redraw_run(run);
@@ -1302,12 +1309,25 @@ impl Ai {
             if !waiting {
                 break false;
             }
-            if self.approved_elsewhere(engine, &ask) {
+            if self.stop_requested_on_disk(run, engine) {
                 self.answered(run, &id);
-                self.note_approved(run, &ask.reason);
-                break true;
+                let _ = self.stop(run);
+                break false;
+            }
+            match self.decision_elsewhere(engine, &ask) {
+                Some(true) => {
+                    self.answered(run, &id);
+                    self.note_approved(run, &ask.reason);
+                    break true;
+                }
+                Some(false) => {
+                    self.answered(run, &id);
+                    break false;
+                }
+                None => {}
             }
         };
+        self.clear_pending_ask(engine, run, &id);
         let waited = self.system.now().duration_since(started);
         {
             let mut state = lock(&self.state);
@@ -1323,14 +1343,96 @@ impl Ai {
         allowed
     }
 
-    /// Whether a call approval of yours now covers `ask`, as one another
-    /// device signed while the run waited.
-    pub(crate) fn approved_elsewhere(&self, engine: &WorkspaceEngine, ask: &Ask) -> bool {
+    /// Persist sanitized pending ask metadata so remote devices can discover
+    /// and answer this waiting call without reading executor memory.
+    pub(crate) fn persist_pending_ask(
+        &self,
+        engine: &WorkspaceEngine,
+        run: &str,
+        call: &str,
+        ask: &Ask,
+    ) {
+        let scopes = ask
+            .scopes
+            .iter()
+            .map(|scope| match scope {
+                ApprovalScope::Once => "once".to_owned(),
+                ApprovalScope::Run => "run".to_owned(),
+                ApprovalScope::Hour => "hour".to_owned(),
+                ApprovalScope::Today => "today".to_owned(),
+                ApprovalScope::Always => "always".to_owned(),
+            })
+            .collect();
+        let details = ask
+            .notes
+            .iter()
+            .filter(|line| !line.chars().any(char::is_control))
+            .cloned()
+            .collect();
+        let pending = workspace_format::grants::PendingCallAsk {
+            run_id: run.to_owned(),
+            call_id: call.to_owned(),
+            orb_id: ask.asked.orb.clone(),
+            tool: ask.asked.tool.clone(),
+            heading: ask.action.clone(),
+            target: ask.asked.target.clone(),
+            arguments_hash: ask.asked.arguments.to_string(),
+            details,
+            scopes,
+            since: ask.since.to_string(),
+            executor: self.executor_value().as_str().map(str::to_owned),
+        };
+        if let Err(error) = self.grants.write_pending_ask(engine, &pending) {
+            tracing::warn!(?error, "pending remote approval prompt wasn't saved");
+        }
+    }
+
+    /// Remove `.noura/approvals/<run>/<call>-ask.yaml` after resolution.
+    pub(crate) fn clear_pending_ask(&self, engine: &WorkspaceEngine, run: &str, call: &str) {
+        self.grants.remove_pending_ask(engine, run, call);
+    }
+
+    /// Whether a remote client set `stop_requested: true` on `run`'s record.
+    pub(crate) fn stop_requested_on_disk(&self, run: &str, engine: &WorkspaceEngine) -> bool {
+        let hint = self.record_path(run);
+        let read = hint
+            .flatten()
+            .and_then(|path| engine.read_raw_markdown(&path).ok().map(|raw| (path, raw)))
+            .and_then(|(path, raw)| {
+                match workspace_format::parse_markdown(&path, raw.body.as_bytes()) {
+                    workspace_format::ParsedMarkdown::Managed(object) => {
+                        orb::read_orb_run(&object).ok()
+                    }
+                    _ => None,
+                }
+            })
+            .or_else(|| {
+                engine
+                    .read_object(run)
+                    .ok()
+                    .and_then(|object| orb::read_orb_run(&object).ok())
+            });
+        read.is_some_and(|record| record.stop_requested)
+    }
+
+    /// Whether a signed call approval or denial now covers `ask`: `Some(true)`
+    /// for allowed, `Some(false)` for durably denied, or `None` while waiting.
+    pub(crate) fn decision_elsewhere(&self, engine: &WorkspaceEngine, ask: &Ask) -> Option<bool> {
         let now: Timestamp = self.system.now();
-        self.grants
-            .call_approvals(engine)
+        let records = self.grants.call_approvals(engine);
+        if records
             .iter()
             .any(|record| approvals::approves(record, &ask.asked, now))
+        {
+            return Some(true);
+        }
+        if records
+            .iter()
+            .any(|record| approvals::denies(record, &ask.asked))
+        {
+            return Some(false);
+        }
+        None
     }
 
     /// Note that you approved a call that asked for `reason` in the run

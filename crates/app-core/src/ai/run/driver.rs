@@ -347,6 +347,10 @@ impl Ai {
             if matches!(event, Event::ToolDone(_)) && self.stops_here(id, &mut local) {
                 return;
             }
+            let stop_on_disk = !machine.ended()
+                && !matches!(event, Event::Stop)
+                && self.stop_requested_on_disk(id, engine);
+            let event = if stop_on_disk { Event::Stop } else { event };
             // The machine counts the time between events, and what each
             // request used.
             let (ticked, _) = machine::advance(machine, Event::Tick(self.clock(id)));
@@ -422,12 +426,13 @@ impl Ai {
         receiver: &Receiver<Event>,
     ) -> Option<Event> {
         let mut waited = std::time::Duration::ZERO;
+        let poll_remote = self.leases_run(id);
         loop {
             #[cfg(feature = "test-hooks")]
             if local.stopped.load(Ordering::SeqCst) {
                 return None;
             }
-            let tick = if local.asking.is_some() || cfg!(feature = "test-hooks") {
+            let tick = if local.asking.is_some() || poll_remote || cfg!(feature = "test-hooks") {
                 TICK
             } else {
                 // Nothing to look for: wait for the next event.
@@ -442,33 +447,42 @@ impl Ai {
                 Err(mpsc::RecvTimeoutError::Disconnected) => return None,
             }
             waited += tick;
-            if let Some(call) = &local.asking
-                && waited >= APPROVAL_LOOK
-            {
+            if waited >= APPROVAL_LOOK {
                 waited = std::time::Duration::ZERO;
-                if self.approved_meanwhile(id, engine, call) {
+                if self.stop_requested_on_disk(id, engine) {
+                    if let Some(call) = &local.asking {
+                        self.clear_pending_ask(engine, id, call);
+                    }
+                    let _ = self.stop(id);
+                    return Some(Event::Stop);
+                }
+                if let Some(call) = &local.asking
+                    && let Some(allowed) = self.decision_meanwhile(id, engine, call)
+                {
                     self.answered(id, call);
-                    return Some(Event::Approved(call.clone()));
+                    self.clear_pending_ask(engine, id, call);
+                    return Some(if allowed {
+                        Event::Approved(call.clone())
+                    } else {
+                        Event::Denied(call.clone())
+                    });
                 }
             }
         }
     }
 
-    /// Whether an approval of yours now covers the call `call` of the run
-    /// `id`, which asks.
-    fn approved_meanwhile(&self, id: &str, engine: &WorkspaceEngine, call: &str) -> bool {
+    /// Whether a signed call approval or denial now covers the call `call`
+    /// of the run `id`, which asks.
+    fn decision_meanwhile(&self, id: &str, engine: &WorkspaceEngine, call: &str) -> Option<bool> {
         let ask = lock(&self.state)
             .runs
             .get(id)
-            .and_then(|run| run.asks.get(call).cloned());
-        let Some(ask) = ask else {
-            return false;
-        };
-        let approved = self.approved_elsewhere(engine, &ask);
-        if approved {
+            .and_then(|run| run.asks.get(call).cloned())?;
+        let decision = self.decision_elsewhere(engine, &ask);
+        if decision == Some(true) {
             self.note_approved(id, &ask.reason);
         }
-        approved
+        decision
     }
 
     /// Count one more effect carried out, and whether a test stops the run
@@ -687,8 +701,8 @@ impl Ai {
         }
     }
 
-    /// Ask whether the call `call` may run, unless an approval of yours
-    /// came meanwhile, as from another device.
+    /// Ask whether the call `call` may run, unless an approval or denial of
+    /// yours came meanwhile, as from another device.
     fn ask_approval(
         &self,
         id: &str,
@@ -696,18 +710,41 @@ impl Ai {
         local: &mut Local,
         call: &str,
     ) -> Option<Event> {
-        if self.approved_meanwhile(id, engine, call) {
-            return Some(Event::Approved(call.to_owned()));
+        if let Some(allowed) = self.decision_meanwhile(id, engine, call) {
+            self.clear_pending_ask(engine, id, call);
+            return Some(if allowed {
+                Event::Approved(call.to_owned())
+            } else {
+                Event::Denied(call.to_owned())
+            });
         }
         local.asking = Some(call.to_owned());
-        {
-            let mut state = lock(&self.state);
-            let Some(run) = state.runs.get_mut(id) else {
+        let ask = {
+            let state = lock(&self.state);
+            let Some(run) = state.runs.get(id) else {
                 return Some(Event::Denied(call.to_owned()));
             };
-            run.asking = Some(call.to_owned());
-            run.status = AiRunStatus::WaitingForApproval;
-            state.approvals.push_back(id.to_owned());
+            run.asks.get(call).cloned()
+        };
+        if let Some(ask) = &ask {
+            // Persist before publishing to waiting lists so observers and
+            // remote clients see the ask file immediately once notified.
+            self.persist_pending_ask(engine, id, call, ask);
+        }
+        let present = {
+            let mut state = lock(&self.state);
+            if let Some(run) = state.runs.get_mut(id) {
+                run.asking = Some(call.to_owned());
+                run.status = AiRunStatus::WaitingForApproval;
+                state.approvals.push_back(id.to_owned());
+                true
+            } else {
+                false
+            }
+        };
+        if !present {
+            self.clear_pending_ask(engine, id, call);
+            return Some(Event::Denied(call.to_owned()));
         }
         self.changed();
         self.redraw_run(id);
@@ -1812,6 +1849,7 @@ impl Ai {
             ("seconds", Value::from(spent.millis / 1000)),
             ("denials", Value::from(spent.denials)),
             ("finished", Value::String(finished)),
+            ("stop_requested", Value::Bool(false)),
             ("epoch", Value::from(record.epoch)),
             (
                 "step_epochs",

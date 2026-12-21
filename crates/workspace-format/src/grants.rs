@@ -31,6 +31,9 @@ pub const GRANTS_FOLDER: &str = ".noura/grants";
 /// The folder that holds call approvals, one folder per run.
 pub const APPROVALS_FOLDER: &str = ".noura/approvals";
 
+/// The filename suffix for a pending remote tool-call approval prompt.
+pub const PENDING_ASK_SUFFIX: &str = "-ask.yaml";
+
 /// The `account` of a record that a device without sync signed. Such a
 /// record counts only on the device that signed it.
 pub const LOCAL_ACCOUNT: &str = "local";
@@ -114,6 +117,8 @@ pub enum Scope {
     Once,
     /// For calls of the same tool to the same target, until the run ends.
     Run,
+    /// It denies the tool call it names.
+    Denied,
 }
 
 impl Scope {
@@ -123,6 +128,7 @@ impl Scope {
             "revoked" => Self::Revoked,
             "once" => Self::Once,
             "run" => Self::Run,
+            "denied" => Self::Denied,
             _ => {
                 let time: Timestamp = text.strip_prefix("until ")?.parse().ok()?;
                 // One spelling per instant: whole seconds, in UTC.
@@ -143,6 +149,7 @@ impl std::fmt::Display for Scope {
             Self::Revoked => formatter.write_str("revoked"),
             Self::Once => formatter.write_str("once"),
             Self::Run => formatter.write_str("run"),
+            Self::Denied => formatter.write_str("denied"),
         }
     }
 }
@@ -245,24 +252,33 @@ pub struct Record {
 pub enum SignatureScheme {
     /// Ed25519, checked with `verify_strict`: the device's card key.
     Ed25519,
+    /// ECDSA P-256 raw `r || s` (64 bytes): a phone's Secure Enclave or
+    /// StrongBox approval key (ADR 0012). Verified once an `approval_key`
+    /// account link certifies the key.
+    P256,
 }
 
 impl SignatureScheme {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Ed25519 => "ed25519",
+            Self::P256 => "p256",
         }
     }
 
     /// The length of a signature in this scheme.
     pub fn signature_len(self) -> usize {
         match self {
-            Self::Ed25519 => 64,
+            Self::Ed25519 | Self::P256 => 64,
         }
     }
 
     fn parse(text: &str) -> Option<Self> {
-        (text == "ed25519").then_some(Self::Ed25519)
+        match text {
+            "ed25519" => Some(Self::Ed25519),
+            "p256" => Some(Self::P256),
+            _ => None,
+        }
     }
 }
 
@@ -403,7 +419,8 @@ impl Record {
 
     /// Whether `scope` fits the record's kind: a grant counts always or
     /// until a time, or revokes; a skill approval counts always or
-    /// revokes; a call approval counts once, for the run or until a time.
+    /// revokes; a call approval counts once, for the run, until a time, or
+    /// denies the call.
     fn scope_fits(&self) -> bool {
         matches!(
             (&self.subject, self.scope),
@@ -413,7 +430,7 @@ impl Record {
             ) | (Subject::Skill { .. }, Scope::Always | Scope::Revoked)
                 | (
                     Subject::Call { .. },
-                    Scope::Once | Scope::Run | Scope::Until(_)
+                    Scope::Once | Scope::Run | Scope::Until(_) | Scope::Denied
                 )
         )
     }
@@ -638,6 +655,120 @@ pub fn approval_path(run: &str, call: &str) -> String {
     format!("{APPROVALS_FOLDER}/{run}/{call}.yaml")
 }
 
+/// The path of the pending remote approval prompt for `call` of `run`.
+pub fn pending_ask_path(run: &str, call: &str) -> String {
+    format!("{APPROVALS_FOLDER}/{run}/{call}{PENDING_ASK_SUFFIX}")
+}
+
+/// Whether `path` names a pending remote approval prompt file.
+pub fn is_pending_ask_file(path: &str) -> bool {
+    is_consent_file(path)
+        && path.starts_with(&format!("{APPROVALS_FOLDER}/"))
+        && path.ends_with(PENDING_ASK_SUFFIX)
+}
+
+/// Non-secret metadata for a tool call waiting on approval, written to
+/// `.noura/approvals/<run-id>/<call-id>-ask.yaml` so remote devices can
+/// discover and answer the prompt without reading executor memory.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PendingCallAsk {
+    pub run_id: String,
+    pub call_id: String,
+    pub orb_id: String,
+    pub tool: String,
+    pub heading: String,
+    pub target: String,
+    pub arguments_hash: String,
+    #[serde(default)]
+    pub details: Vec<String>,
+    #[serde(default)]
+    pub scopes: Vec<String>,
+    pub since: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub executor: Option<String>,
+}
+
+impl PendingCallAsk {
+    /// Checks all identifiers, digest format, and single-line constraints.
+    pub fn validate(&self) -> Result<(), RecordProblem> {
+        let invalid = |field: &str| RecordProblem::new(field, "invalid_value");
+        if !valid_object_id(&self.run_id, crate::orb::ORB_RUN_TYPE) {
+            return Err(invalid("run_id"));
+        }
+        if !valid_call_id(&self.call_id) {
+            return Err(invalid("call_id"));
+        }
+        if !valid_object_id(&self.orb_id, crate::orb::ORB_TYPE) {
+            return Err(invalid("orb_id"));
+        }
+        if !valid_tool_name(&self.tool) {
+            return Err(invalid("tool"));
+        }
+        if self.heading.trim().is_empty() || self.heading.chars().any(char::is_control) {
+            return Err(invalid("heading"));
+        }
+        if self.target.trim().is_empty() || self.target.chars().any(char::is_control) {
+            return Err(invalid("target"));
+        }
+        if Digest::parse(&self.arguments_hash).is_none() {
+            return Err(invalid("arguments_hash"));
+        }
+        if self
+            .details
+            .iter()
+            .any(|line| line.chars().any(char::is_control))
+        {
+            return Err(invalid("details"));
+        }
+        if self
+            .scopes
+            .iter()
+            .any(|scope| !matches!(scope.as_str(), "once" | "run" | "hour" | "today" | "always"))
+        {
+            return Err(invalid("scopes"));
+        }
+        if self.since.parse::<Timestamp>().is_err() {
+            return Err(invalid("since"));
+        }
+        if self
+            .executor
+            .as_deref()
+            .is_some_and(|exec| exec.trim().is_empty() || exec.chars().any(char::is_control))
+        {
+            return Err(invalid("executor"));
+        }
+        Ok(())
+    }
+
+    /// Serializes this pending ask to bounded YAML bytes.
+    pub fn to_bytes(&self) -> Result<Vec<u8>, RecordProblem> {
+        self.validate()?;
+        let text = serde_yaml_ng::to_string(self)
+            .map_err(|_| RecordProblem::new("tag", "invalid_value"))?;
+        let bytes = text.into_bytes();
+        if bytes.len() > MAX_RECORD_BYTES {
+            return Err(RecordProblem::new("tag", "too_large"));
+        }
+        Ok(bytes)
+    }
+
+    /// Parses and validates a pending ask YAML file.
+    pub fn parse(bytes: &[u8]) -> Result<Self, RecordProblem> {
+        if bytes.len() > MAX_RECORD_BYTES {
+            return Err(RecordProblem::new("tag", "too_large"));
+        }
+        let ask: Self = serde_yaml_ng::from_slice(bytes)
+            .map_err(|_| RecordProblem::new("tag", "not_canonical"))?;
+        ask.validate()?;
+        Ok(ask)
+    }
+
+    /// Returns the parsed `arguments_hash` digest.
+    pub fn arguments_digest(&self) -> Option<Digest> {
+        Digest::parse(&self.arguments_hash)
+    }
+}
+
 /// The folder of the approvals of the run `run`.
 pub fn approval_folder(run: &str) -> String {
     format!("{APPROVALS_FOLDER}/{run}")
@@ -765,7 +896,7 @@ mod tests {
             (text.replace("\nsig:", "\n# note\nsig:"), "sig"),
             (text.trim_end().to_owned(), "sig"),
             (text.replace("executors: any", "executors: []"), "executors"),
-            (text.replace("ed25519:", "p256:"), "sig"),
+            (text.replace("ed25519:", "rsa:"), "sig"),
             (
                 text.replace("\"code\":true", "\"code\":false"),
                 "capabilities",
@@ -782,8 +913,63 @@ mod tests {
         let mut record = grant();
         record.scope = Scope::Once;
         assert_eq!(record.problem().unwrap().code, "wrong_scope");
+        record.scope = Scope::Denied;
+        assert_eq!(record.problem().unwrap().code, "wrong_scope");
         record.scope = Scope::Until("2026-12-31T00:00:00Z".parse().unwrap());
         assert!(record.problem().is_none());
+
+        let call = Record {
+            workspace: "workspace_01jd8x3k9q2m7v4c6b1n0p5r8a".into(),
+            subject: Subject::Call {
+                orb: "orb_01jd8x3k9q2m7v4c6b1n0p5r8t".into(),
+                run: "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b".into(),
+                call: "call_1".into(),
+                tool: "noura__run".into(),
+                target: "command ls".into(),
+                arguments: Digest([3; 32]),
+            },
+            scope: Scope::Denied,
+            account: Account::Synced([1; 16]),
+            seq: 1,
+            signer: DeviceId([2; 16]),
+        };
+        assert!(call.problem().is_none());
+        let p256_signed = SignedRecord {
+            record: call,
+            signature: Signature {
+                scheme: SignatureScheme::P256,
+                bytes: vec![7; 64],
+            },
+        };
+        let bytes = p256_signed.to_bytes();
+        assert_eq!(SignedRecord::parse(&bytes).unwrap(), p256_signed);
+    }
+
+    #[test]
+    fn pending_call_ask_round_trips_and_validates() {
+        let ask = PendingCallAsk {
+            run_id: "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b".into(),
+            call_id: "toolu_01ABCdef-2".into(),
+            orb_id: "orb_01jd8x3k9q2m7v4c6b1n0p5r8t".into(),
+            tool: "noura__run".into(),
+            heading: "Run ls".into(),
+            target: "command ls".into(),
+            arguments_hash: Digest([0xab; 32]).to_string(),
+            details: vec!["ls".into()],
+            scopes: vec!["once".into(), "run".into()],
+            since: "2026-12-20T12:00:00Z".into(),
+            executor: Some("48ab3b125beb5bdb50f6e73fd04d4bac".into()),
+        };
+        let bytes = ask.to_bytes().unwrap();
+        assert_eq!(PendingCallAsk::parse(&bytes).unwrap(), ask);
+        let path = pending_ask_path(&ask.run_id, &ask.call_id);
+        assert!(is_pending_ask_file(&path));
+        assert!(is_consent_file(&path));
+        assert!(SignedRecord::parse(&bytes).is_err());
+
+        let mut bad = ask;
+        bad.arguments_hash = "not-a-digest".into();
+        assert_eq!(bad.to_bytes().unwrap_err().field, "arguments_hash");
     }
 
     #[test]

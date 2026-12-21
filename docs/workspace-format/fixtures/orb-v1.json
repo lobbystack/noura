@@ -2,91 +2,406 @@
   "schemas": {
     "orb": {
       "properties": [
-        { "name": "avatar", "kind": "string", "nullable": true },
         {
-          "name": "color",
-          "kind": { "enum": ["red", "orange", "yellow", "green", "blue", "purple", "brown", "gray"] },
+          "name": "avatar",
+          "kind": "string",
           "nullable": true
         },
-        { "name": "provider", "kind": "string", "nullable": true },
-        { "name": "model", "kind": "string", "nullable": true },
-        { "name": "effort", "kind": { "enum": ["off", "low", "medium", "high"] }, "nullable": true },
-        { "name": "tools", "kind": { "list": "string" }, "default": [] },
-        { "name": "reads", "kind": { "list": { "reference": "*" } }, "default": [] },
-        { "name": "writes", "kind": { "list": "string" }, "default": [] },
-        { "name": "memory", "kind": { "reference": "*" }, "nullable": true },
-        { "name": "triggers", "kind": { "list": "string" }, "default": [] },
-        { "name": "network", "kind": { "list": "string" }, "default": [] },
-        { "name": "connectors", "kind": { "list": "string" }, "default": [] },
-        { "name": "code", "kind": "boolean", "default": false },
-        { "name": "browser", "kind": "boolean", "default": false },
-        { "name": "full_access", "kind": "boolean", "default": false },
-        { "name": "approval", "kind": { "enum": ["auto", "ask"] }, "default": "auto" },
-        { "name": "paused", "kind": "boolean", "default": false }
+        {
+          "name": "color",
+          "kind": {
+            "enum": [
+              "red",
+              "orange",
+              "yellow",
+              "green",
+              "blue",
+              "purple",
+              "brown",
+              "gray"
+            ]
+          },
+          "nullable": true
+        },
+        {
+          "name": "provider",
+          "kind": "string",
+          "nullable": true
+        },
+        {
+          "name": "model",
+          "kind": "string",
+          "nullable": true
+        },
+        {
+          "name": "effort",
+          "kind": {
+            "enum": [
+              "off",
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "nullable": true
+        },
+        {
+          "name": "tools",
+          "kind": {
+            "list": "string"
+          },
+          "default": []
+        },
+        {
+          "name": "reads",
+          "kind": {
+            "list": {
+              "reference": "*"
+            }
+          },
+          "default": []
+        },
+        {
+          "name": "writes",
+          "kind": {
+            "list": "string"
+          },
+          "default": []
+        },
+        {
+          "name": "memory",
+          "kind": {
+            "reference": "*"
+          },
+          "nullable": true
+        },
+        {
+          "name": "triggers",
+          "kind": {
+            "list": "string"
+          },
+          "default": []
+        },
+        {
+          "name": "network",
+          "kind": {
+            "list": "string"
+          },
+          "default": []
+        },
+        {
+          "name": "connectors",
+          "kind": {
+            "list": "string"
+          },
+          "default": []
+        },
+        {
+          "name": "code",
+          "kind": "boolean",
+          "default": false
+        },
+        {
+          "name": "browser",
+          "kind": "boolean",
+          "default": false
+        },
+        {
+          "name": "full_access",
+          "kind": "boolean",
+          "default": false
+        },
+        {
+          "name": "approval",
+          "kind": {
+            "enum": [
+              "auto",
+              "ask"
+            ]
+          },
+          "default": "auto"
+        },
+        {
+          "name": "paused",
+          "kind": "boolean",
+          "default": false
+        }
       ]
     },
     "orb-run": {
       "properties": [
-        { "name": "orb_id", "kind": {"id": "orb"} },
-        { "name": "chat_id", "kind": {"id": "chat"} },
-        { "name": "title", "kind": "string", "nullable": true },
-        { "name": "started_by", "kind": {"enum": ["you", "schedule", "event"]} },
-        { "name": "trigger", "kind": "string", "nullable": true },
-        { "name": "trigger_key", "kind": "string", "nullable": true },
-        { "name": "object_id", "kind": "string", "nullable": true },
-        { "name": "slot", "kind": "date", "nullable": true },
-        { "name": "status", "kind": {"enum": ["running", "waiting", "succeeded", "failed", "interrupted", "cancelled"]} },
-        { "name": "error_code", "kind": "string", "nullable": true },
-        { "name": "tool_calls", "kind": "number", "default": 0 },
-        { "name": "quiet", "kind": "boolean", "default": false },
-        { "name": "resumed", "kind": "number", "default": 0 },
-        { "name": "step", "kind": "number", "default": 0 },
-        { "name": "executor", "kind": "string", "nullable": true },
-        { "name": "epoch", "kind": "number", "default": 0 },
-        { "name": "step_epochs", "kind": {"list": "number"}, "default": [] },
-        { "name": "manifest_version", "kind": "number", "nullable": true },
-        { "name": "toolchains", "kind": {"list": "string"}, "default": [] },
-        { "name": "programs", "kind": {"list": "string"}, "default": [] },
+        {
+          "name": "orb_id",
+          "kind": {
+            "id": "orb"
+          }
+        },
+        {
+          "name": "chat_id",
+          "kind": {
+            "id": "chat"
+          }
+        },
+        {
+          "name": "title",
+          "kind": "string",
+          "nullable": true
+        },
+        {
+          "name": "started_by",
+          "kind": {
+            "enum": [
+              "you",
+              "schedule",
+              "event"
+            ]
+          }
+        },
+        {
+          "name": "trigger",
+          "kind": "string",
+          "nullable": true
+        },
+        {
+          "name": "trigger_key",
+          "kind": "string",
+          "nullable": true
+        },
+        {
+          "name": "object_id",
+          "kind": "string",
+          "nullable": true
+        },
+        {
+          "name": "slot",
+          "kind": "date",
+          "nullable": true
+        },
+        {
+          "name": "status",
+          "kind": {
+            "enum": [
+              "queued",
+              "running",
+              "waiting",
+              "succeeded",
+              "failed",
+              "interrupted",
+              "cancelled"
+            ]
+          }
+        },
+        {
+          "name": "error_code",
+          "kind": "string",
+          "nullable": true
+        },
+        {
+          "name": "tool_calls",
+          "kind": "number",
+          "default": 0
+        },
+        {
+          "name": "quiet",
+          "kind": "boolean",
+          "default": false
+        },
+        {
+          "name": "resumed",
+          "kind": "number",
+          "default": 0
+        },
+        {
+          "name": "step",
+          "kind": "number",
+          "default": 0
+        },
+        {
+          "name": "executor",
+          "kind": "string",
+          "nullable": true
+        },
+        {
+          "name": "epoch",
+          "kind": "number",
+          "default": 0
+        },
+        {
+          "name": "step_epochs",
+          "kind": {
+            "list": "number"
+          },
+          "default": []
+        },
+        {
+          "name": "manifest_version",
+          "kind": "number",
+          "nullable": true
+        },
+        {
+          "name": "toolchains",
+          "kind": {
+            "list": "string"
+          },
+          "default": []
+        },
+        {
+          "name": "programs",
+          "kind": {
+            "list": "string"
+          },
+          "default": []
+        },
         {
           "name": "rebuildable",
           "kind": {
             "list": {
               "object": [
-                { "name": "path", "kind": "string" },
-                { "name": "lockfile", "kind": "string" },
-                { "name": "command", "kind": "string" }
+                {
+                  "name": "path",
+                  "kind": "string"
+                },
+                {
+                  "name": "lockfile",
+                  "kind": "string"
+                },
+                {
+                  "name": "command",
+                  "kind": "string"
+                }
               ]
             }
           },
           "default": []
         },
-        { "name": "base_archive", "kind": "string", "nullable": true },
-        { "name": "delta_archive", "kind": "string", "nullable": true },
-        { "name": "browser_state", "kind": "string", "nullable": true },
-        { "name": "budgets", "kind": "number", "default": 1 },
-        { "name": "limit", "kind": {"enum": ["rounds", "time", "tokens", "money", "denials", "question"]}, "nullable": true },
-        { "name": "input_tokens", "kind": "number", "default": 0 },
-        { "name": "output_tokens", "kind": "number", "default": 0 },
-        { "name": "seconds", "kind": "number", "default": 0 },
-        { "name": "denials", "kind": "number", "default": 0 },
-        { "name": "finished", "kind": "date", "nullable": true },
-        { "name": "undo", "kind": {"enum": ["undoing", "undone", "expired"]}, "nullable": true },
-        { "name": "services", "kind": {"list": "string"}, "default": [] },
-        { "name": "place", "kind": "string", "nullable": true },
-        { "name": "moved_line", "kind": "string", "nullable": true },
-        { "name": "continued_line", "kind": "string", "nullable": true },
+        {
+          "name": "base_archive",
+          "kind": "string",
+          "nullable": true
+        },
+        {
+          "name": "delta_archive",
+          "kind": "string",
+          "nullable": true
+        },
+        {
+          "name": "browser_state",
+          "kind": "string",
+          "nullable": true
+        },
+        {
+          "name": "budgets",
+          "kind": "number",
+          "default": 1
+        },
+        {
+          "name": "limit",
+          "kind": {
+            "enum": [
+              "rounds",
+              "time",
+              "tokens",
+              "money",
+              "denials",
+              "question"
+            ]
+          },
+          "nullable": true
+        },
+        {
+          "name": "input_tokens",
+          "kind": "number",
+          "default": 0
+        },
+        {
+          "name": "output_tokens",
+          "kind": "number",
+          "default": 0
+        },
+        {
+          "name": "seconds",
+          "kind": "number",
+          "default": 0
+        },
+        {
+          "name": "denials",
+          "kind": "number",
+          "default": 0
+        },
+        {
+          "name": "finished",
+          "kind": "date",
+          "nullable": true
+        },
+        {
+          "name": "undo",
+          "kind": {
+            "enum": [
+              "undoing",
+              "undone",
+              "expired"
+            ]
+          },
+          "nullable": true
+        },
+        {
+          "name": "services",
+          "kind": {
+            "list": "string"
+          },
+          "default": []
+        },
+        {
+          "name": "place",
+          "kind": "string",
+          "nullable": true
+        },
+        {
+          "name": "moved_line",
+          "kind": "string",
+          "nullable": true
+        },
+        {
+          "name": "continued_line",
+          "kind": "string",
+          "nullable": true
+        },
         {
           "name": "untrusted",
           "kind": {
             "list": {
               "object": [
-                { "name": "step", "kind": "number" },
-                { "name": "label", "kind": { "enum": ["web", "member", "plugin", "mcp", "command", "download", "browser"] } },
-                { "name": "source", "kind": "string" }
+                {
+                  "name": "step",
+                  "kind": "number"
+                },
+                {
+                  "name": "label",
+                  "kind": {
+                    "enum": [
+                      "web",
+                      "member",
+                      "plugin",
+                      "mcp",
+                      "command",
+                      "download",
+                      "browser"
+                    ]
+                  }
+                },
+                {
+                  "name": "source",
+                  "kind": "string"
+                }
               ]
             }
           },
           "default": []
+        },
+        {
+          "name": "stop_requested",
+          "kind": "boolean",
+          "default": false
         }
       ]
     }
@@ -104,11 +419,20 @@
         "color": "blue",
         "model": "claude-sonnet-5-5",
         "effort": "high",
-        "tools": ["tasks__create", "tasks__list", "noura__*"],
-        "reads": ["Acme launch"],
+        "tools": [
+          "tasks__create",
+          "tasks__list",
+          "noura__*"
+        ],
+        "reads": [
+          "Acme launch"
+        ],
         "writes": [],
         "memory": "Memory",
-        "triggers": ["event transcription.finished", "schedule 30 8 * * 1-5"],
+        "triggers": [
+          "event transcription.finished",
+          "schedule 30 8 * * 1-5"
+        ],
         "network": [],
         "connectors": [],
         "code": false,
@@ -130,13 +454,24 @@
         "color": null,
         "model": null,
         "effort": null,
-        "tools": ["noura__*"],
+        "tools": [
+          "noura__*"
+        ],
         "reads": [],
-        "writes": ["Research"],
+        "writes": [
+          "Research"
+        ],
         "memory": null,
-        "triggers": ["schedule @daily"],
-        "network": ["api.github.com", "*.wikipedia.org"],
-        "connectors": ["linear"],
+        "triggers": [
+          "schedule @daily"
+        ],
+        "network": [
+          "api.github.com",
+          "*.wikipedia.org"
+        ],
+        "connectors": [
+          "linear"
+        ],
         "code": true,
         "browser": true,
         "full_access": true,
@@ -201,140 +536,200 @@
       "path": "Orbs/Bad/Bad.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\ntools:\n- create\n---\n",
       "valid": false,
-      "problem": { "property": "tools", "code": "invalid_tool" }
+      "problem": {
+        "property": "tools",
+        "code": "invalid_tool"
+      }
     },
     {
       "name": "a tool repeats",
       "path": "Orbs/Bad/Bad.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\ntools:\n- tasks__create\n- tasks__create\n---\n",
       "valid": false,
-      "problem": { "property": "tools", "code": "duplicate_tool" }
+      "problem": {
+        "property": "tools",
+        "code": "duplicate_tool"
+      }
     },
     {
       "name": "a schedule more often than every five minutes",
       "path": "Orbs/Bad/Bad.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\ntriggers:\n- schedule */2 * * * *\n---\n",
       "valid": false,
-      "problem": { "property": "triggers", "code": "schedule_too_frequent" }
+      "problem": {
+        "property": "triggers",
+        "code": "schedule_too_frequent"
+      }
     },
     {
       "name": "a trigger in another grammar",
       "path": "Orbs/Bad/Bad.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\ntriggers:\n- every weekday at 8:30\n---\n",
       "valid": false,
-      "problem": { "property": "triggers", "code": "invalid_trigger" }
+      "problem": {
+        "property": "triggers",
+        "code": "invalid_trigger"
+      }
     },
     {
       "name": "a trigger as a mapping",
       "path": "Orbs/Bad/Bad.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\ntriggers:\n- event: transcription.finished\n---\n",
       "valid": false,
-      "problem": { "property": "triggers", "code": "wrong_type" }
+      "problem": {
+        "property": "triggers",
+        "code": "wrong_type"
+      }
     },
     {
       "name": "a color outside the palette",
       "path": "Orbs/Bad/Bad.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\ncolor: teal\n---\n",
       "valid": false,
-      "problem": { "property": "color", "code": "not_allowed" }
+      "problem": {
+        "property": "color",
+        "code": "not_allowed"
+      }
     },
     {
       "name": "an effort outside the list",
       "path": "Orbs/Bad/Bad.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\neffort: max\n---\n",
       "valid": false,
-      "problem": { "property": "effort", "code": "not_allowed" }
+      "problem": {
+        "property": "effort",
+        "code": "not_allowed"
+      }
     },
     {
       "name": "reads hold links",
       "path": "Orbs/Bad/Bad.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nreads:\n- Projects/Acme\n---\n",
       "valid": false,
-      "problem": { "property": "reads", "code": "invalid_reference" }
+      "problem": {
+        "property": "reads",
+        "code": "invalid_reference"
+      }
     },
     {
       "name": "an avatar is short",
       "path": "Orbs/Bad/Bad.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\navatar: a very long avatar text\n---\n",
       "valid": false,
-      "problem": { "property": "avatar", "code": "invalid_avatar" }
+      "problem": {
+        "property": "avatar",
+        "code": "invalid_avatar"
+      }
     },
     {
       "name": "paused is a boolean",
       "path": "Orbs/Bad/Bad.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\npaused: sometimes\n---\n",
       "valid": false,
-      "problem": { "property": "paused", "code": "wrong_type" }
+      "problem": {
+        "property": "paused",
+        "code": "wrong_type"
+      }
     },
     {
       "name": "a host is lowercase",
       "path": "Orbs/Broken/Broken.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nnetwork:\n- API.github.com\n---\n",
       "valid": false,
-      "problem": { "property": "network", "code": "invalid_host" }
+      "problem": {
+        "property": "network",
+        "code": "invalid_host"
+      }
     },
     {
       "name": "a host has no scheme",
       "path": "Orbs/Broken/Broken.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nnetwork:\n- https://api.github.com\n---\n",
       "valid": false,
-      "problem": { "property": "network", "code": "invalid_host" }
+      "problem": {
+        "property": "network",
+        "code": "invalid_host"
+      }
     },
     {
       "name": "a host repeats",
       "path": "Orbs/Broken/Broken.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nnetwork:\n- api.github.com\n- api.github.com\n---\n",
       "valid": false,
-      "problem": { "property": "network", "code": "duplicate_host" }
+      "problem": {
+        "property": "network",
+        "code": "duplicate_host"
+      }
     },
     {
       "name": "a connector uses a plugin ID's characters",
       "path": "Orbs/Broken/Broken.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nconnectors:\n- Linear\n---\n",
       "valid": false,
-      "problem": { "property": "connectors", "code": "invalid_connector" }
+      "problem": {
+        "property": "connectors",
+        "code": "invalid_connector"
+      }
     },
     {
       "name": "a connector repeats",
       "path": "Orbs/Broken/Broken.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nconnectors:\n- linear\n- linear\n---\n",
       "valid": false,
-      "problem": { "property": "connectors", "code": "duplicate_connector" }
+      "problem": {
+        "property": "connectors",
+        "code": "duplicate_connector"
+      }
     },
     {
       "name": "approval is auto or ask",
       "path": "Orbs/Broken/Broken.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\napproval: never\n---\n",
       "valid": false,
-      "problem": { "property": "approval", "code": "not_allowed" }
+      "problem": {
+        "property": "approval",
+        "code": "not_allowed"
+      }
     },
     {
       "name": "code is a boolean",
       "path": "Orbs/Broken/Broken.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\ncode: sandbox\n---\n",
       "valid": false,
-      "problem": { "property": "code", "code": "wrong_type" }
+      "problem": {
+        "property": "code",
+        "code": "wrong_type"
+      }
     },
     {
       "name": "full access is a boolean",
       "path": "Orbs/Broken/Broken.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nfull_access: 'yes'\n---\n",
       "valid": false,
-      "problem": { "property": "full_access", "code": "wrong_type" }
+      "problem": {
+        "property": "full_access",
+        "code": "wrong_type"
+      }
     },
     {
       "name": "writes hold links or *",
       "path": "Orbs/Broken/Broken.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nwrites:\n- Research\n---\n",
       "valid": false,
-      "problem": { "property": "writes", "code": "invalid_write" }
+      "problem": {
+        "property": "writes",
+        "code": "invalid_write"
+      }
     },
     {
       "name": "a write repeats",
       "path": "Orbs/Broken/Broken.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nwrites:\n- '*'\n- '*'\n---\n",
       "valid": false,
-      "problem": { "property": "writes", "code": "duplicate_write" }
+      "problem": {
+        "property": "writes",
+        "code": "duplicate_write"
+      }
     },
     {
       "name": "the whole workspace to write",
@@ -348,9 +743,13 @@
         "color": null,
         "model": null,
         "effort": null,
-        "tools": ["noura__*"],
+        "tools": [
+          "noura__*"
+        ],
         "reads": [],
-        "writes": ["*"],
+        "writes": [
+          "*"
+        ],
         "memory": null,
         "triggers": [],
         "network": [],
@@ -364,20 +763,62 @@
     }
   ],
   "triggers": [
-    { "text": "event transcription.finished", "canonical": "event transcription.finished" },
-    { "text": "  event   transcription.finished ", "canonical": "event transcription.finished" },
-    { "text": "schedule 30  8 * * 1-5", "canonical": "schedule 30 8 * * 1-5" },
-    { "text": "schedule @daily", "canonical": "schedule @daily" },
-    { "text": "schedule 0 9 * * MON", "canonical": "schedule 0 9 * * MON" },
-    { "text": "schedule */5 * * * *", "canonical": "schedule */5 * * * *" },
-    { "text": "schedule * * * * *", "error": "schedule_too_frequent" },
-    { "text": "schedule 0 9 * * * *", "error": "invalid_trigger" },
-    { "text": "schedule 0 25 * * *", "error": "invalid_trigger" },
-    { "text": "event transcription", "error": "invalid_trigger" },
-    { "text": "event Tasks.created", "error": "invalid_trigger" },
-    { "text": "event tasks.created.again", "error": "invalid_trigger" },
-    { "text": "webhook https://example.com", "error": "invalid_trigger" },
-    { "text": "schedule", "error": "invalid_trigger" }
+    {
+      "text": "event transcription.finished",
+      "canonical": "event transcription.finished"
+    },
+    {
+      "text": "  event   transcription.finished ",
+      "canonical": "event transcription.finished"
+    },
+    {
+      "text": "schedule 30  8 * * 1-5",
+      "canonical": "schedule 30 8 * * 1-5"
+    },
+    {
+      "text": "schedule @daily",
+      "canonical": "schedule @daily"
+    },
+    {
+      "text": "schedule 0 9 * * MON",
+      "canonical": "schedule 0 9 * * MON"
+    },
+    {
+      "text": "schedule */5 * * * *",
+      "canonical": "schedule */5 * * * *"
+    },
+    {
+      "text": "schedule * * * * *",
+      "error": "schedule_too_frequent"
+    },
+    {
+      "text": "schedule 0 9 * * * *",
+      "error": "invalid_trigger"
+    },
+    {
+      "text": "schedule 0 25 * * *",
+      "error": "invalid_trigger"
+    },
+    {
+      "text": "event transcription",
+      "error": "invalid_trigger"
+    },
+    {
+      "text": "event Tasks.created",
+      "error": "invalid_trigger"
+    },
+    {
+      "text": "event tasks.created.again",
+      "error": "invalid_trigger"
+    },
+    {
+      "text": "webhook https://example.com",
+      "error": "invalid_trigger"
+    },
+    {
+      "text": "schedule",
+      "error": "invalid_trigger"
+    }
   ],
   "schedules": [
     {
@@ -495,7 +936,9 @@
         "seconds": 0,
         "denials": 0,
         "undo": null,
-        "services": [], "untrusted": []
+        "services": [],
+        "untrusted": [],
+        "stop_requested": false
       }
     },
     {
@@ -530,7 +973,9 @@
         "seconds": 0,
         "denials": 0,
         "undo": null,
-        "services": [], "untrusted": []
+        "services": [],
+        "untrusted": [],
+        "stop_requested": false
       }
     },
     {
@@ -565,7 +1010,9 @@
         "seconds": 0,
         "denials": 0,
         "undo": null,
-        "services": [], "untrusted": []
+        "services": [],
+        "untrusted": [],
+        "stop_requested": false
       }
     },
     {
@@ -600,7 +1047,12 @@
         "seconds": 0,
         "denials": 0,
         "undo": null,
-        "services": ["web · npm run dev -- --port 4173", "worker.1 · python3 worker.py"], "untrusted": []
+        "services": [
+          "web · npm run dev -- --port 4173",
+          "worker.1 · python3 worker.py"
+        ],
+        "untrusted": [],
+        "stop_requested": false
       }
     },
     {
@@ -608,14 +1060,20 @@
       "path": "Orbs/Builder/Runs/2026-12-13/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8m.md",
       "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8m\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nservices:\n- npm run dev\n---\n",
       "valid": false,
-      "problem": { "property": "services", "code": "invalid_service" }
+      "problem": {
+        "property": "services",
+        "code": "invalid_service"
+      }
     },
     {
       "name": "a run names its Orb by ID",
       "path": "Orbs/Meetings/Runs/2026-11-21/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8e.md",
       "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8e\ntype: orb-run\norb_id: '[[Meetings]]'\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\n---\n",
       "valid": false,
-      "problem": { "property": "orb_id", "code": "invalid_reference" }
+      "problem": {
+        "property": "orb_id",
+        "code": "invalid_reference"
+      }
     },
     {
       "name": "a plain chat's run waits beside its chat at its second budget",
@@ -649,7 +1107,9 @@
         "seconds": 312,
         "denials": 0,
         "undo": null,
-        "services": [], "untrusted": []
+        "services": [],
+        "untrusted": [],
+        "stop_requested": false
       }
     },
     {
@@ -657,14 +1117,20 @@
       "path": "Orbs/Meetings/Runs/2026-11-21/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8h.md",
       "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8h\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: two\n---\n",
       "valid": false,
-      "problem": { "property": "step", "code": "wrong_type" }
+      "problem": {
+        "property": "step",
+        "code": "wrong_type"
+      }
     },
     {
       "name": "a status outside the list",
       "path": "Orbs/Meetings/Runs/2026-11-21/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8f.md",
       "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8f\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: paused\n---\n",
       "valid": false,
-      "problem": { "property": "status", "code": "not_allowed" }
+      "problem": {
+        "property": "status",
+        "code": "not_allowed"
+      }
     },
     {
       "name": "a run that changed files and was undone",
@@ -698,7 +1164,9 @@
         "seconds": 0,
         "denials": 0,
         "undo": "undone",
-        "services": [], "untrusted": []
+        "services": [],
+        "untrusted": [],
+        "stop_requested": false
       }
     },
     {
@@ -745,9 +1213,18 @@
         "undo": null,
         "services": [],
         "untrusted": [
-          { "step": 0, "label": "member", "source": "Notes/Inbox.md" },
-          { "step": 2, "label": "web", "source": "noura__web_fetch" }
-        ]
+          {
+            "step": 0,
+            "label": "member",
+            "source": "Notes/Inbox.md"
+          },
+          {
+            "step": 2,
+            "label": "web",
+            "source": "noura__web_fetch"
+          }
+        ],
+        "stop_requested": false
       }
     },
     {
@@ -755,28 +1232,40 @@
       "path": "Orbs/Meetings/Runs/2026-11-21/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8v.md",
       "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nuntrusted:\n- label: rumour\n  source: Notes/Inbox.md\n  step: 0\n---\n",
       "valid": false,
-      "problem": { "property": "untrusted", "code": "wrong_type" }
+      "problem": {
+        "property": "untrusted",
+        "code": "wrong_type"
+      }
     },
     {
       "name": "a limit outside the list",
       "path": "Orbs/Meetings/Runs/2026-11-21/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8j.md",
       "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8j\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: waiting\nlimit: patience\n---\n",
       "valid": false,
-      "problem": { "property": "limit", "code": "not_allowed" }
+      "problem": {
+        "property": "limit",
+        "code": "not_allowed"
+      }
     },
     {
       "name": "a program is one line",
       "path": "Orbs/Builder/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8z.md",
       "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8z\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nprograms:\n- \"\"\n---\n",
       "valid": false,
-      "problem": { "property": "programs", "code": "invalid_program" }
+      "problem": {
+        "property": "programs",
+        "code": "invalid_program"
+      }
     },
     {
       "name": "a rebuildable folder stays inside the scratch folder",
       "path": "Orbs/Builder/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8t.md",
       "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nrebuildable:\n- path: ../outside\n  lockfile: package-lock.json\n  command: npm ci\n---\n",
       "valid": false,
-      "problem": { "property": "rebuildable", "code": "invalid_rebuildable" }
+      "problem": {
+        "property": "rebuildable",
+        "code": "invalid_rebuildable"
+      }
     },
     {
       "name": "a run carries its epochs and environment",
@@ -795,17 +1284,35 @@
         "step": 2,
         "executor": "01jd8x3k9q2m7v4c6b1n0p5r8d",
         "epoch": 4,
-        "step_epochs": [3, 4],
+        "step_epochs": [
+          3,
+          4
+        ],
         "manifest_version": 7,
         "toolchains": [
           "python · 3.13.18 · 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
           "node · 26.15.0 · fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13"
         ],
-        "programs": ["/usr/bin/git", "/usr/bin/python3"],
+        "programs": [
+          "/usr/bin/git",
+          "/usr/bin/python3"
+        ],
         "rebuildable": [
-          { "path": "node_modules", "lockfile": "package-lock.json", "command": "npm ci" },
-          { "path": ".venv", "lockfile": "uv.lock", "command": "uv sync" },
-          { "path": "target", "lockfile": "Cargo.lock", "command": "cargo build --locked" }
+          {
+            "path": "node_modules",
+            "lockfile": "package-lock.json",
+            "command": "npm ci"
+          },
+          {
+            "path": ".venv",
+            "lockfile": "uv.lock",
+            "command": "uv sync"
+          },
+          {
+            "path": "target",
+            "lockfile": "Cargo.lock",
+            "command": "cargo build --locked"
+          }
         ],
         "base_archive": "534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966",
         "delta_archive": "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752",
@@ -817,7 +1324,11 @@
         "seconds": 0,
         "denials": 0,
         "undo": null,
-        "services": ["web · npm run dev"], "untrusted": []
+        "services": [
+          "web · npm run dev"
+        ],
+        "untrusted": [],
+        "stop_requested": false
       }
     },
     {
@@ -825,35 +1336,108 @@
       "path": "Orbs/Builder/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8x.md",
       "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\ntoolchains:\n- python 3.13.18\n---\n",
       "valid": false,
-      "problem": { "property": "toolchains", "code": "invalid_toolchain" }
+      "problem": {
+        "property": "toolchains",
+        "code": "invalid_toolchain"
+      }
     },
     {
       "name": "an archive hash is 64 lowercase hex digits",
       "path": "Orbs/Builder/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8w.md",
       "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8w\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nbase_archive: nope\n---\n",
       "valid": false,
-      "problem": { "property": "base_archive", "code": "invalid_hash" }
+      "problem": {
+        "property": "base_archive",
+        "code": "invalid_hash"
+      }
     },
     {
       "name": "a step epoch isn't a count",
       "path": "Orbs/Builder/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8v.md",
       "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep_epochs:\n- three\n---\n",
       "valid": false,
-      "problem": { "property": "step_epochs", "code": "wrong_type" }
+      "problem": {
+        "property": "step_epochs",
+        "code": "wrong_type"
+      }
+    },
+    {
+      "name": "a queued run with stop_requested",
+      "path": "Orbs/Meetings/Runs/2026-12-20/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8q.md",
+      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8q\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\ntitle: Check email\nstarted_by: you\nstatus: queued\nstop_requested: true\n---\n",
+      "valid": true,
+      "run": {
+        "orb_id": "orb_01jd8x3k9q2m7v4c6b1n0p5r8t",
+        "chat_id": "chat_01jd8x3k9q2m7v4c6b1n0p5r8c",
+        "title": "Check email",
+        "started_by": "you",
+        "status": "queued",
+        "tool_calls": 0,
+        "quiet": false,
+        "resumed": 0,
+        "step": 0,
+        "executor": null,
+        "epoch": 0,
+        "step_epochs": [],
+        "manifest_version": null,
+        "toolchains": [],
+        "programs": [],
+        "rebuildable": [],
+        "base_archive": null,
+        "delta_archive": null,
+        "browser_state": null,
+        "budgets": 1,
+        "limit": null,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "seconds": 0,
+        "denials": 0,
+        "undo": null,
+        "services": [],
+        "untrusted": [],
+        "stop_requested": true
+      }
     }
   ],
   "quiet": [
-    { "answer": "HEARTBEAT_OK", "quiet": true },
-    { "answer": "  HEARTBEAT_OK\n", "quiet": true },
-    { "answer": "**HEARTBEAT_OK**", "quiet": true },
-    { "answer": "NO_REPLY", "quiet": true },
-    { "answer": "HEARTBEAT_OK. I made one task.", "quiet": false },
-    { "answer": "Nothing new.", "quiet": false }
+    {
+      "answer": "HEARTBEAT_OK",
+      "quiet": true
+    },
+    {
+      "answer": "  HEARTBEAT_OK\n",
+      "quiet": true
+    },
+    {
+      "answer": "**HEARTBEAT_OK**",
+      "quiet": true
+    },
+    {
+      "answer": "NO_REPLY",
+      "quiet": true
+    },
+    {
+      "answer": "HEARTBEAT_OK. I made one task.",
+      "quiet": false
+    },
+    {
+      "answer": "Nothing new.",
+      "quiet": false
+    }
   ],
   "paths": [
-    { "title": "Meetings", "folder": "Orbs/Meetings" },
-    { "title": "Plans: Q4/Q1", "folder": "Orbs/Plans Q4Q1" },
-    { "title": "...", "folder": "Orbs/Orb" },
+    {
+      "title": "Meetings",
+      "folder": "Orbs/Meetings"
+    },
+    {
+      "title": "Plans: Q4/Q1",
+      "folder": "Orbs/Plans Q4Q1"
+    },
+    {
+      "title": "...",
+      "folder": "Orbs/Orb"
+    },
     {
       "orb_path": "Orbs/Meetings/Meetings.md",
       "date": "2026-11-21",
@@ -962,7 +1546,12 @@
     }
   ],
   "fits": [
-    { "name": "the same fits", "granted": "every field", "current": "every field", "beyond": [] },
+    {
+      "name": "the same fits",
+      "granted": "every field",
+      "current": "every field",
+      "beyond": []
+    },
     {
       "name": "the defaults fit within anything with the same provider",
       "granted": "a new Orb's defaults",
@@ -973,35 +1562,78 @@
       "name": "one more tool is beyond",
       "granted": "every field",
       "current": "one more tool counts",
-      "beyond": ["tools"]
+      "beyond": [
+        "tools"
+      ]
     },
     {
       "name": "another provider is beyond",
       "granted": "every field",
       "current": "the provider counts",
-      "beyond": ["provider"]
+      "beyond": [
+        "provider"
+      ]
     },
     {
       "name": "the new Orb's defaults go beyond nothing granted",
       "granted": "the defaults",
       "current": "a new Orb's defaults",
-      "beyond": ["tools", "writes", "code", "browser"]
+      "beyond": [
+        "tools",
+        "writes",
+        "code",
+        "browser"
+      ]
     },
     {
       "name": "ask fits within auto, and the rest goes beyond the new Orb's defaults",
       "granted": "a new Orb's defaults",
       "current": "every field",
-      "beyond": ["triggers", "network", "connectors", "full_access", "provider"]
+      "beyond": [
+        "triggers",
+        "network",
+        "connectors",
+        "full_access",
+        "provider"
+      ]
     }
   ],
   "hosts": [
-    { "granted": "*.wikipedia.org", "host": "en.wikipedia.org", "covers": true },
-    { "granted": "*.wikipedia.org", "host": "*.en.wikipedia.org", "covers": true },
-    { "granted": "*.wikipedia.org", "host": "wikipedia.org", "covers": false },
-    { "granted": "*.wikipedia.org", "host": "enwikipedia.org", "covers": false },
-    { "granted": "api.github.com", "host": "api.github.com", "covers": true },
-    { "granted": "api.github.com", "host": "*.api.github.com", "covers": false },
-    { "granted": "github.com", "host": "api.github.com", "covers": false }
+    {
+      "granted": "*.wikipedia.org",
+      "host": "en.wikipedia.org",
+      "covers": true
+    },
+    {
+      "granted": "*.wikipedia.org",
+      "host": "*.en.wikipedia.org",
+      "covers": true
+    },
+    {
+      "granted": "*.wikipedia.org",
+      "host": "wikipedia.org",
+      "covers": false
+    },
+    {
+      "granted": "*.wikipedia.org",
+      "host": "enwikipedia.org",
+      "covers": false
+    },
+    {
+      "granted": "api.github.com",
+      "host": "api.github.com",
+      "covers": true
+    },
+    {
+      "granted": "api.github.com",
+      "host": "*.api.github.com",
+      "covers": false
+    },
+    {
+      "granted": "github.com",
+      "host": "api.github.com",
+      "covers": false
+    }
   ],
   "activity_logs": [
     {

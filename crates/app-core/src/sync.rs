@@ -27,6 +27,7 @@ pub mod members;
 pub mod realtime;
 pub mod recovery;
 pub mod registry;
+pub mod relay;
 pub mod removal;
 pub mod reset;
 mod routes;

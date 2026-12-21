@@ -128,7 +128,7 @@ impl Ai {
         Ok(AiRunView {
             row,
             thread,
-            can_stop: record.status == RunStatus::Running,
+            can_stop: matches!(record.status, RunStatus::Queued | RunStatus::Running),
             can_continue: record.status == RunStatus::Waiting
                 && matches!(record.limit, Some(limit) if limit != Limit::Question),
             plan: plan_items,

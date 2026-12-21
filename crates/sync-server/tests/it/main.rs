@@ -21,6 +21,7 @@ mod plan_jobs;
 mod postgres;
 mod rate_limits;
 mod realtime;
+mod relay;
 mod restore;
 mod soak;
 mod starts;

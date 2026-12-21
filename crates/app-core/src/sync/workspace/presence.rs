@@ -23,6 +23,9 @@ use super::{SyncError, SyncService, WorkspaceSync, random, unix_now};
 
 /// How long a cursor stays after its last record.
 pub const CURSOR_LIFETIME: Duration = Duration::from_secs(30);
+/// Marker in `Selection::anchor` identifying an encrypted executor presence
+/// payload inside `sync-v2.md` §23 `Frame::Presence`.
+const EXECUTOR_ANCHOR: &[u8] = b"exec:v1";
 /// How often a note's record goes out again while your selection stays
 /// put, so a resting cursor stays and someone who just opened the note
 /// finds it.
@@ -80,6 +83,13 @@ pub struct PresenceRuntime {
     /// The highest sequence seen for each device and session during an
     /// epoch.
     sequences: BTreeMap<(Id, Id, Id, u64), u64>,
+    /// This device's own executor presence payload, when acting as a
+    /// computer or runner.
+    local_executor: Option<crate::ai::ExecutorPresence>,
+    /// When this device last advertised `local_executor`.
+    executor_sent: Option<(crate::ai::ExecutorPresence, Instant)>,
+    /// Online executors of this account heard over realtime presence.
+    executors: BTreeMap<(Id, Id), (crate::ai::ExecutorPresence, Instant)>,
 }
 
 impl WorkspaceSync {
@@ -89,7 +99,32 @@ impl WorkspaceSync {
         self.presence.sequence = 0;
         self.presence.subscribed.clear();
         self.presence.sent.clear();
+        self.presence.executor_sent = None;
         Ok(())
+    }
+
+    /// Advertise this device's executor presence payload over realtime sync,
+    /// or `None` for client-only devices.
+    pub fn set_local_executor(&mut self, presence: Option<crate::ai::ExecutorPresence>) {
+        self.presence.local_executor = presence;
+    }
+
+    /// Whether periodic presence ticks should run for executor presence even
+    /// when no note is open.
+    pub fn executor_presence_active(&self) -> bool {
+        self.presence.local_executor.is_some()
+    }
+
+    /// Online executors of this account heard within [`CURSOR_LIFETIME`].
+    pub fn online_executors(&mut self, now: Instant) -> Vec<crate::ai::ExecutorPresence> {
+        self.presence
+            .executors
+            .retain(|_, (_, at)| now.saturating_duration_since(*at) < CURSOR_LIFETIME);
+        self.presence
+            .executors
+            .values()
+            .map(|(presence, _)| presence.clone())
+            .collect()
     }
 
     /// Sets this device's selections in the note at `path`.
@@ -128,11 +163,16 @@ impl WorkspaceSync {
         })
     }
 
-    /// The channels of the notes this device has open.
+    /// The channels of the notes this device has open, plus the workspace's
+    /// encrypted executor-presence channel.
     fn wanted_channels(&mut self) -> BTreeMap<Id, Id> {
         let rids: Vec<Id> = self.text_open_notes();
         let mut channels = BTreeMap::new();
-        for rid in rids.into_iter().take(MAX_SUBSCRIBE) {
+        let exec_rid = crate::ai::executor_presence_rid(&self.state.workspace);
+        if let Some((_, _, key, _)) = self.presence_epoch(&exec_rid) {
+            channels.insert(presence_channel(&key, &exec_rid), exec_rid);
+        }
+        for rid in rids.into_iter().take(MAX_SUBSCRIBE.saturating_sub(1)) {
             if let Some((_, _, key, _)) = self.presence_epoch(&rid) {
                 channels.insert(presence_channel(&key, &rid), rid);
             }
@@ -184,7 +224,66 @@ impl WorkspaceSync {
             }
             self.presence.sent.insert(rid, ((ranges, active), now));
         }
+        if let Some(executor) = self.presence.local_executor.clone() {
+            let due = self
+                .presence
+                .executor_sent
+                .as_ref()
+                .is_none_or(|(sent, at)| {
+                    *sent != executor || now.saturating_duration_since(*at) >= CURSOR_REFRESH
+                });
+            if due && let Some(frame) = self.executor_presence_record(session, &executor)? {
+                frames.push(frame);
+                self.presence.executor_sent = Some((executor, now));
+            }
+        }
         Ok(frames)
+    }
+
+    fn executor_presence_record(
+        &mut self,
+        session: Id,
+        executor: &crate::ai::ExecutorPresence,
+    ) -> Result<Option<Frame>, SyncError> {
+        let rid = crate::ai::executor_presence_rid(&self.state.workspace);
+        let Some((domain, epoch, key, record)) = self.presence_epoch(&rid) else {
+            return Ok(None);
+        };
+        let encoded =
+            serde_json::to_vec(executor).map_err(|error| SyncError::Invalid(error.to_string()))?;
+        if encoded.len() > MAX_POSITION_LEN {
+            return Ok(None);
+        }
+        self.presence.sequence += 1;
+        let mut body = Presence {
+            workspace: self.state.workspace,
+            domain,
+            epoch,
+            device: self.credentials.keys.device(),
+            session,
+            sequence: self.presence.sequence,
+            minute: (unix_now() / 60) as u32,
+            channel: presence_channel(&key, &rid),
+            nonce: Nonce::ZERO,
+            ciphertext: Bytes(Vec::new()),
+        };
+        let payload = PresencePayload {
+            rid,
+            state: if executor.active_runs > 0 {
+                PresenceState::Active
+            } else {
+                PresenceState::Idle
+            },
+            selections: List(vec![Selection {
+                anchor: Bytes(EXECUTOR_ANCHOR.to_vec()),
+                head: Bytes(encoded),
+            }]),
+        };
+        body.seal_payload(&payload, &key, &record, random(random_nonce())?)
+            .map_err(|error| SyncError::Invalid(error.to_string()))?;
+        Ok(Some(Frame::Presence {
+            record: Signed::sign(body, self.credentials.keys.signing()),
+        }))
     }
 
     fn presence_record(
@@ -286,6 +385,37 @@ impl WorkspaceSync {
         if payload.rid != rid {
             return false;
         }
+        let exec_rid = crate::ai::executor_presence_rid(&self.state.workspace);
+        if rid == exec_rid {
+            // Only accept executor presence from active devices of our own account.
+            let same_account = self
+                .remote
+                .as_ref()
+                .and_then(|remote| remote.policy.head_snapshot().devices.get(&body.device))
+                .is_some_and(|device| device.card.account == self.credentials.account);
+            if !same_account {
+                return false;
+            }
+            let Some(selection) = payload.selections.0.first() else {
+                return false;
+            };
+            if selection.anchor.0.as_slice() != EXECUTOR_ANCHOR {
+                return false;
+            }
+            let Ok(executor) =
+                serde_json::from_slice::<crate::ai::ExecutorPresence>(&selection.head.0)
+            else {
+                return false;
+            };
+            if executor.device_id != body.device.to_hex() {
+                return false;
+            }
+            self.presence.sequences.insert(position, body.sequence);
+            self.presence
+                .executors
+                .insert((body.device, body.session), (executor, now));
+            return true;
+        }
         self.presence.sequences.insert(position, body.sequence);
         self.presence.heard.insert(
             (body.device, body.session),
@@ -303,9 +433,10 @@ impl WorkspaceSync {
         true
     }
 
-    /// The session ended, so its cursors go.
+    /// The session ended, so its cursors and executor presence go.
     pub fn presence_gone(&mut self, device: Id, session: Id) {
         self.presence.heard.remove(&(device, session));
+        self.presence.executors.remove(&(device, session));
     }
 
     /// The collaborators' cursors in the note at `path` as of `now`: each

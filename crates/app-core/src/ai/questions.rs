@@ -229,6 +229,42 @@ impl Ai {
                 )));
             }
         }
+        if self.executor_role() == crate::ExecutorRole::ClientOnly
+            && record.orb_id != orb::DEFAULT_ORB_ID
+        {
+            if !self.can_queue_remotely(&engine) {
+                return Err(ServiceError::Failed(orbs::CLIENT_ONLY_ORB_ERROR.to_owned()));
+            }
+            let read = engine.read_chat(&record.chat_id).map_err(service_error)?;
+            engine
+                .append_chat_user_message(local_core::AppendChatUserMessageInput {
+                    chat_id: record.chat_id.clone(),
+                    run_id: id.to_owned(),
+                    content: answer.to_owned(),
+                    epoch: Some(record.epoch),
+                    expected_chat_revision: read.chat.revision,
+                })
+                .map_err(service_error)?;
+            orbs::update_record(
+                &engine,
+                id,
+                Some(&record.relative_path),
+                &[
+                    (
+                        "status",
+                        Value::String(RunStatus::Queued.as_str().to_owned()),
+                    ),
+                    ("limit", Value::Null),
+                    ("finished", Value::Null),
+                    ("executor", Value::Null),
+                    ("stop_requested", Value::Bool(false)),
+                ],
+            )
+            .map_err(service_error)?;
+            lock(&self.state).questions.retain(|known| known.run != id);
+            self.changed();
+            return Ok(self.queued_ai_run(id, &record.chat_id, "remote"));
+        }
         if !known {
             self.restore_run(plugin, &engine, &record, None)?;
         }

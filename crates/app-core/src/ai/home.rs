@@ -93,7 +93,9 @@ impl Ai {
         let mut waiting_runs = 0;
         for record in &records {
             match record.status {
-                RunStatus::Running => running.push(self.row(record, &titles, &here, platform)),
+                RunStatus::Queued | RunStatus::Running => {
+                    running.push(self.row(record, &titles, &here, platform))
+                }
                 RunStatus::Waiting => waiting_runs += 1,
                 _ => {
                     let ended = record.finished.as_deref().or(record.started.as_deref());
@@ -111,7 +113,13 @@ impl Ai {
         let places = self
             .known_places(false)
             .into_iter()
-            .filter(|entry| entry.location.is_this_device())
+            .filter(|entry| {
+                entry.location.is_this_device()
+                    || matches!(
+                        entry.location,
+                        Location::Device { .. } | Location::Runner { .. }
+                    ) && entry.unavailable.is_none()
+            })
             .map(|entry| entry.location)
             .collect();
         Ok(OrbsHome {
@@ -136,7 +144,7 @@ impl Ai {
         let records = orbs::runs(&engine, None).map_err(service_error)?;
         let active: Vec<&OrbRun> = records
             .iter()
-            .filter(|record| record.status == RunStatus::Running)
+            .filter(|record| matches!(record.status, RunStatus::Queued | RunStatus::Running))
             .collect();
         if active.is_empty() {
             return Ok(Vec::new());
@@ -204,10 +212,30 @@ impl Ai {
     }
 
     /// How many things wait for you: the calls that wait for your answer
-    /// now, and the Orbs that wait for review and the runs that reached a
-    /// limit when the Orbs and Home last looked.
+    /// now (local and remote pending asks), and the Orbs that wait for
+    /// review and the runs that reached a limit when the Orbs and Home last
+    /// looked.
     pub(crate) fn waiting_count(&self) -> u32 {
-        let asking = u32::try_from(lock(&self.state).approvals.len()).unwrap_or(u32::MAX);
+        let local_calls: std::collections::HashSet<(String, String)> = {
+            let state = lock(&self.state);
+            state
+                .approvals
+                .iter()
+                .filter_map(|id| {
+                    let run = state.runs.get(id)?;
+                    Some((run.id.clone(), run.asking.clone()?))
+                })
+                .collect()
+        };
+        let remote_extra = self.engine().ok().map_or(0usize, |engine| {
+            self.grants
+                .pending_asks(&engine)
+                .into_iter()
+                .filter(|ask| !local_calls.contains(&(ask.run_id.clone(), ask.call_id.clone())))
+                .count()
+        });
+        let asking =
+            u32::try_from(local_calls.len().saturating_add(remote_extra)).unwrap_or(u32::MAX);
         asking
             .saturating_add(self.waiting_review.load(Ordering::SeqCst))
             .saturating_add(self.waiting_runs.load(Ordering::SeqCst))
@@ -293,11 +321,35 @@ impl Ai {
         message: &str,
         place: &str,
     ) -> Result<AiRun, ServiceError> {
-        if place != copy::THIS_DEVICE {
-            return Err(ServiceError::NotFound(place.to_owned()));
-        }
         if message.trim().is_empty() {
             return Err(ServiceError::Failed("The message is empty.".to_owned()));
+        }
+        if place != copy::THIS_DEVICE {
+            if orb == orb::DEFAULT_ORB_ID {
+                return Err(ServiceError::NotFound(place.to_owned()));
+            }
+            let allowed = self
+                .known_places(true)
+                .into_iter()
+                .any(|entry| entry.location.id() == place && entry.unavailable.is_none());
+            if !allowed {
+                return Err(ServiceError::NotFound(place.to_owned()));
+            }
+            let engine = self.engine()?;
+            if !self.can_queue_remotely(&engine) {
+                return Err(ServiceError::Failed(orbs::CLIENT_ONLY_ORB_ERROR.to_owned()));
+            }
+            let orb_obj = orbs::read(&engine, orb)?;
+            let run = self.queue_orb_run(
+                &engine,
+                plugin,
+                &orb_obj,
+                message,
+                Some(super::chat_title(message)),
+                Some(place.to_owned()),
+            )?;
+            self.ask_to_notify();
+            return Ok(run);
         }
         let run = if orb == orb::DEFAULT_ORB_ID {
             let provider = self.default_provider()?;
@@ -434,7 +486,7 @@ fn public_row(row: &RunRow, platform: Platform) -> AiRunRow {
         thread: row.thread.clone(),
         title: row.title.clone(),
         status: match row.status {
-            RunStatus::Running => AiOrbRunStatus::Running,
+            RunStatus::Queued | RunStatus::Running => AiOrbRunStatus::Running,
             RunStatus::Succeeded => AiOrbRunStatus::Succeeded,
             RunStatus::Failed => AiOrbRunStatus::Failed,
             RunStatus::Waiting | RunStatus::Interrupted => AiOrbRunStatus::Interrupted,

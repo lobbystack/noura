@@ -1026,6 +1026,115 @@ impl Ai {
             .collect())
     }
 
+    /// Whether this device can queue an Orb run for a paired computer or
+    /// runner over sync.
+    pub(super) fn can_queue_remotely(&self, engine: &WorkspaceEngine) -> bool {
+        self.lease_site().is_some() || self.grants.is_synced(engine)
+    }
+
+    /// Minimal [`AiRun`] returned when a run is durably queued for another
+    /// device to execute.
+    pub(super) fn queued_ai_run(&self, id: &str, chat: &str, provider: &str) -> AiRun {
+        AiRun {
+            id: id.to_owned(),
+            chat: chat.to_owned(),
+            provider: provider.to_owned(),
+            status: plugin_host::AiRunStatus::Streaming,
+            text: String::new(),
+            message: None,
+            message_written: true,
+            tool_calls: Vec::new(),
+            failure: None,
+        }
+    }
+
+    /// Durably queue an Orb run on a synced workspace so an online computer
+    /// or runner can claim its lease and execute it.
+    pub(super) fn queue_orb_run(
+        &self,
+        engine: &WorkspaceEngine,
+        _plugin: &str,
+        orb: &Orb,
+        message: &str,
+        title: Option<String>,
+        place: Option<String>,
+    ) -> Result<AiRun, ServiceError> {
+        let chat = match self.thread_of(engine, &orb.id)? {
+            Some(chat) => chat,
+            None => {
+                let chat = local_core::new_object_id("chat");
+                engine
+                    .create_orb_chat_with_id(
+                        &chat,
+                        Some(&orb.id),
+                        local_core::CreateChatInput {
+                            title: orb.title.clone(),
+                            retention: None,
+                            retention_days: None,
+                        },
+                    )
+                    .map_err(service_error)?;
+                chat
+            }
+        };
+        let id = local_core::new_object_id(orb::ORB_RUN_TYPE);
+        let now = self.system.now();
+        let date = now.to_zoned(self.system.time_zone()).date().to_string();
+        let record_path = orb::run_path(&orb.relative_path, &date, &id);
+        self.cancel_waiting(engine, &chat);
+        let read = engine.read_chat(&chat).map_err(service_error)?;
+        // Append the user message before writing `status: queued` so an
+        // executor picking up the record always sees the prompt.
+        engine
+            .append_chat_user_message(local_core::AppendChatUserMessageInput {
+                chat_id: chat.clone(),
+                run_id: id.clone(),
+                content: message.to_owned(),
+                epoch: Some(0),
+                expected_chat_revision: read.chat.revision,
+            })
+            .map_err(service_error)?;
+        let mut props = record_properties(&[
+            ("orb_id", Value::String(orb.id.clone())),
+            ("chat_id", Value::String(chat.clone())),
+            ("title", title.map_or(Value::Null, Value::String)),
+            (
+                "started_by",
+                Value::String(StartedBy::You.as_str().to_owned()),
+            ),
+            ("trigger", Value::Null),
+            ("trigger_key", Value::Null),
+            ("object_id", Value::Null),
+            ("slot", Value::Null),
+            (
+                "status",
+                Value::String(RunStatus::Queued.as_str().to_owned()),
+            ),
+            ("executor", Value::Null),
+            ("epoch", Value::from(0)),
+            ("step_epochs", Value::from(Vec::<u64>::new())),
+            ("stop_requested", Value::Bool(false)),
+        ]);
+        if let Some(place) = place {
+            props.insert("place".to_owned(), Value::String(place));
+        }
+        engine
+            .create_object_checked_with_id(
+                &id,
+                CreateObjectInput {
+                    object_type: orb::ORB_RUN_TYPE.to_owned(),
+                    title: String::new(),
+                    body: String::new(),
+                    relative_path: Some(record_path),
+                    properties: props,
+                },
+                &orb::orb_registry(),
+            )
+            .map_err(service_error)?;
+        self.changed();
+        Ok(self.queued_ai_run(&id, &chat, orb.provider.as_deref().unwrap_or("remote")))
+    }
+
     /// Send `message`, yours, to the Orb `id` in its thread.
     pub(crate) fn send_to_orb(
         self: &Arc<Self>,
@@ -1036,9 +1145,6 @@ impl Ai {
         if message.trim().is_empty() {
             return Err(ServiceError::Failed("The message is empty.".to_owned()));
         }
-        if self.executor_role() == crate::ExecutorRole::ClientOnly {
-            return Err(ServiceError::Failed(CLIENT_ONLY_ORB_ERROR.to_owned()));
-        }
         let engine = self.orb_engine()?;
         let orb = read(&engine, id)?;
         self.note_activity();
@@ -1047,6 +1153,19 @@ impl Ai {
             && let Some(run) = self.question_in(&chat)
         {
             return self.answer_question(plugin, &run, message);
+        }
+        if self.executor_role() == crate::ExecutorRole::ClientOnly {
+            if !self.can_queue_remotely(&engine) {
+                return Err(ServiceError::Failed(CLIENT_ONLY_ORB_ERROR.to_owned()));
+            }
+            return self.queue_orb_run(
+                &engine,
+                plugin,
+                &orb,
+                message,
+                Some(super::chat_title(message)),
+                None,
+            );
         }
         self.start_orb_run(
             &engine,
@@ -1071,6 +1190,12 @@ impl Ai {
         let message = heartbeat(&engine, &orb)
             .unwrap_or_else(|| "**Run now**\n\nDo what your instructions ask now.".to_owned());
         self.note_activity();
+        if self.executor_role() == crate::ExecutorRole::ClientOnly {
+            if !self.can_queue_remotely(&engine) {
+                return Err(ServiceError::Failed(CLIENT_ONLY_ORB_ERROR.to_owned()));
+            }
+            return self.queue_orb_run(&engine, plugin, &orb, &message, None, None);
+        }
         self.start_orb_run(
             &engine,
             Start {
@@ -2107,7 +2232,7 @@ pub(super) fn public_run(run: &OrbRun) -> AiOrbRun {
 /// A run's status as a plugin sees it.
 pub(super) fn public_status(status: RunStatus) -> AiOrbRunStatus {
     match status {
-        RunStatus::Running => AiOrbRunStatus::Running,
+        RunStatus::Queued | RunStatus::Running => AiOrbRunStatus::Running,
         // The `ai` interface has no waiting run yet: one stopped at a
         // limit, which you may continue, reads as interrupted.
         RunStatus::Waiting => AiOrbRunStatus::Interrupted,

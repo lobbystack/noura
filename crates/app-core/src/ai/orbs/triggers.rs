@@ -361,8 +361,119 @@ impl Ai {
         } else {
             lock(&self.orb_triggers).events.clear();
         }
+        if everything {
+            self.claim_queued_runs(&engine, &ready, &records);
+        }
         if everything && !held {
             self.fire_schedules(&engine, &ready, &records, &keys);
+        }
+    }
+
+    /// Claim and start `orb-run` records with `status: queued` sent from a
+    /// client device or targeting this device.
+    fn claim_queued_runs(
+        self: &Arc<Self>,
+        engine: &Arc<local_core::WorkspaceEngine>,
+        ready: &[(&orb::Orb, Option<&str>)],
+        records: &[orb::OrbRun],
+    ) {
+        let here = self.executor_value();
+        let here_str = here.as_str();
+        for mut record in records
+            .iter()
+            .filter(|run| run.status == orb::RunStatus::Queued)
+            .cloned()
+        {
+            if record.stop_requested {
+                let finished = self.system.now().to_string();
+                let _ = update_record(
+                    engine,
+                    &record.id,
+                    Some(&record.relative_path),
+                    &[
+                        (
+                            "status",
+                            Value::String(orb::RunStatus::Cancelled.as_str().to_owned()),
+                        ),
+                        ("stop_requested", Value::Bool(false)),
+                        ("finished", Value::String(finished)),
+                    ],
+                );
+                self.changed();
+                continue;
+            }
+            if record.orb_id == orb::DEFAULT_ORB_ID {
+                continue;
+            }
+            if lock(&self.state).runs.contains_key(&record.id) || self.orb_busy(&record.orb_id) {
+                continue;
+            }
+            if let Some(target) = record.place.as_deref()
+                && target != crate::ai::copy::THIS_DEVICE
+                && here_str != Some(target)
+                && !target
+                    .strip_prefix("runner:")
+                    .is_some_and(|runner| here_str == Some(runner))
+            {
+                continue;
+            }
+            let Some((orb, _)) = ready.iter().find(|(orb, _)| orb.id == record.orb_id) else {
+                continue;
+            };
+            if let Some(site) = self.lease_site() {
+                let (_, alone) = self.executor_rank(engine, orb, &record.id, &site);
+                match self.take_lease(&record.id, false) {
+                    Taken::Held | Taken::NoSync => {}
+                    Taken::Owed if alone => {}
+                    Taken::Owed | Taken::Lost(_) => continue,
+                }
+            }
+            let epoch = self.lease_epoch(&record.id).unwrap_or(record.epoch);
+            let place = here_str
+                .map(str::to_owned)
+                .unwrap_or_else(|| crate::ai::copy::THIS_DEVICE.to_owned());
+            if let Err(error) = update_record(
+                engine,
+                &record.id,
+                Some(&record.relative_path),
+                &[
+                    (
+                        "status",
+                        Value::String(orb::RunStatus::Running.as_str().to_owned()),
+                    ),
+                    ("executor", here.clone()),
+                    ("epoch", Value::from(epoch)),
+                    ("place", Value::String(place.clone())),
+                    ("stop_requested", Value::Bool(false)),
+                ],
+            ) {
+                tracing::warn!(code = %error.code, "a queued run wasn't claimed");
+                self.drop_lease(&record.id);
+                continue;
+            }
+            record.status = orb::RunStatus::Running;
+            record.epoch = epoch;
+            record.place = Some(place);
+            record.stop_requested = false;
+            if let Err(error) = self.restore_run(ORBS_PLUGIN, engine, &record, None) {
+                tracing::warn!(?error, "a queued run couldn't be restored on this executor");
+                self.drop_lease(&record.id);
+                continue;
+            }
+            if let Some(run) = lock(&self.state).runs.get_mut(&record.id) {
+                run.limits = crate::ai::run::budgets::limits_of(&record);
+                run.record = Some(Record::of(&record));
+            }
+            let messages = engine
+                .read_chat(&record.chat_id)
+                .map(|read| read.messages)
+                .unwrap_or_default();
+            let continuing = record.step > 0 || record.budgets > 1;
+            if let Err(error) = self.take_up(engine, &record, &messages, continuing) {
+                tracing::warn!(code = %error.code, "a queued run didn't start");
+                self.fail(&record.id, &error);
+            }
+            self.changed();
         }
     }
 

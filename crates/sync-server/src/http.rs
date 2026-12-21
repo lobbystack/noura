@@ -251,6 +251,8 @@ pub struct AppState<B: Backend> {
     /// The realtime channels open on this instance, which a shutdown
     /// closes.
     pub channels: crate::realtime::Channels,
+    /// The E2EE run relay rooms open on this instance (ADR 0013).
+    pub relays: crate::relay::Relays,
 }
 
 impl<B: Backend> Clone for AppState<B> {
@@ -261,6 +263,7 @@ impl<B: Backend> Clone for AppState<B> {
             blobs: self.blobs.clone(),
             rate: self.rate.clone(),
             channels: self.channels.clone(),
+            relays: self.relays.clone(),
         }
     }
 }
@@ -1169,6 +1172,10 @@ pub fn router<B: Backend>(state: AppState<B>) -> Router {
         .route(
             "/v2/workspaces/{w}/leases/{lease}/request",
             post(request_lease_move::<B>),
+        )
+        .route(
+            "/v2/workspaces/{w}/leases/{lease}/relay",
+            get(crate::relay::open::<B>),
         )
         .route(
             "/v2/workspaces/{w}/orbs/{orb_key}/browser-state",

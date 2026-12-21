@@ -337,7 +337,7 @@ impl Live {
         }
         // While a note is open, its edits and cursors go out on the 500 ms
         // tick (§22, §23).
-        let tick = if sync.text_active() {
+        let tick = if sync.text_active() || sync.executor_presence_active() {
             *self.next_tick.get_or_insert_with(|| Instant::now() + TICK)
         } else {
             self.next_tick = None;

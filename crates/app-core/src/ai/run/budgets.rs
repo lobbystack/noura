@@ -173,6 +173,34 @@ impl Ai {
                 "This chat is still answering your last message.".to_owned(),
             ));
         }
+        if self.executor_role() == crate::ExecutorRole::ClientOnly
+            && record.orb_id != orb::DEFAULT_ORB_ID
+        {
+            if !self.can_queue_remotely(&engine) {
+                return Err(ServiceError::Failed(orbs::CLIENT_ONLY_ORB_ERROR.to_owned()));
+            }
+            record.budgets = record.budgets.max(1) + 1;
+            orbs::update_record(
+                &engine,
+                id,
+                Some(&record.relative_path),
+                &[
+                    (
+                        "status",
+                        Value::String(RunStatus::Queued.as_str().to_owned()),
+                    ),
+                    ("limit", Value::Null),
+                    ("budgets", Value::from(record.budgets)),
+                    ("denials", Value::from(0)),
+                    ("finished", Value::Null),
+                    ("executor", Value::Null),
+                    ("stop_requested", Value::Bool(false)),
+                ],
+            )
+            .map_err(service_error)?;
+            self.changed();
+            return Ok(self.queued_ai_run(id, &record.chat_id, "remote"));
+        }
         if !known {
             self.restore_run(plugin, &engine, &record, provider)?;
         }

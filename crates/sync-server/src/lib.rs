@@ -19,6 +19,7 @@ pub mod maintenance;
 pub mod postgres;
 pub mod rate;
 pub mod realtime;
+pub mod relay;
 pub mod restore;
 pub mod tus;
 
@@ -328,6 +329,7 @@ pub async fn spawn_limited<B: Backend>(
         blobs,
         rate: Arc::new(rate),
         channels: realtime::Channels::default(),
+        relays: relay::Relays::default(),
     };
     let limits = ConnectionLimits::default();
     tokio::spawn(serve_on(state, listener, std::future::pending(), limits));
@@ -473,6 +475,7 @@ pub async fn run<B: Backend>(store: Arc<Store<B>>, config: &Config) -> Result<()
         blobs,
         rate: Arc::new(rate),
         channels: realtime::Channels::default(),
+        relays: relay::Relays::default(),
     };
     let (failure, failed) = tokio::sync::oneshot::channel();
     let watched = store.clone();

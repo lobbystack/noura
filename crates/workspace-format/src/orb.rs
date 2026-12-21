@@ -100,7 +100,7 @@ pub const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"trigger_key","kind":"string","nullable":true},
   {"name":"object_id","kind":"string","nullable":true},
   {"name":"slot","kind":"date","nullable":true},
-  {"name":"status","kind":{"enum":["running","waiting","succeeded","failed","interrupted","cancelled"]}},
+  {"name":"status","kind":{"enum":["queued","running","waiting","succeeded","failed","interrupted","cancelled"]}},
   {"name":"error_code","kind":"string","nullable":true},
   {"name":"tool_calls","kind":"number","default":0},
   {"name":"quiet","kind":"boolean","default":false},
@@ -136,7 +136,8 @@ pub const ORB_RUN_SCHEMA: &str = r#"{"properties":[
     {"name":"step","kind":"number"},
     {"name":"label","kind":{"enum":["web","member","plugin","mcp","command","download","browser"]}},
     {"name":"source","kind":"string"}
-  ]}},"default":[]}
+  ]}},"default":[]},
+  {"name":"stop_requested","kind":"boolean","default":false}
 ]}"#;
 
 /// The schema of an Orb.
@@ -1206,6 +1207,8 @@ impl Limit {
 /// How a run stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunStatus {
+    /// Queued on a client device for a paired computer or runner to claim.
+    Queued,
     /// It runs now, or Noura quit while it ran and hasn't looked since.
     Running,
     /// It stopped at one of its limits with nothing failed, and you can
@@ -1225,6 +1228,7 @@ pub enum RunStatus {
 impl RunStatus {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Queued => "queued",
             Self::Running => "running",
             Self::Waiting => "waiting",
             Self::Succeeded => "succeeded",
@@ -1236,6 +1240,7 @@ impl RunStatus {
 
     pub fn parse(text: &str) -> Option<Self> {
         Some(match text {
+            "queued" => Self::Queued,
             "running" => Self::Running,
             "waiting" => Self::Waiting,
             "succeeded" => Self::Succeeded,
@@ -1334,6 +1339,8 @@ pub struct OrbRun {
     pub moved_line: Option<String>,
     /// The line a takeover added to its Thread: `Continued on Noura Cloud.`
     pub continued_line: Option<String>,
+    /// Whether a remote client asked the executor to stop this run.
+    pub stop_requested: bool,
 }
 
 /// A toolchain a run used, as its record's `toolchains` list holds it:
@@ -1710,6 +1717,10 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
         place: optional_string(properties.get("place")),
         moved_line: optional_string(properties.get("moved_line")),
         continued_line: optional_string(properties.get("continued_line")),
+        stop_requested: properties
+            .get("stop_requested")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     })
 }
 
@@ -2096,6 +2107,7 @@ mod conformance {
                     "denials": run.denials,
                     "services": run.services.iter().map(Service::entry).collect::<Vec<_>>(),
                     "untrusted": run.untrusted.iter().map(UntrustedEntry::value).collect::<Vec<_>>(),
+                    "stop_requested": run.stop_requested,
                 });
                 assert_eq!(&actual, &case["run"], "{name}");
             } else {

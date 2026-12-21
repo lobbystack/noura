@@ -194,6 +194,40 @@ pub struct MoveFacts {
     pub stuck: Option<StuckReason>,
 }
 
+/// The kind of device advertising executor presence over realtime sync.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExecutorKind {
+    Desktop,
+    Runner,
+}
+
+/// Lightweight presence payload broadcast by online computers and runners
+/// over the encrypted `sync-v2.md` §23 realtime presence channel.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ExecutorPresence {
+    /// Device ID as 32 lowercase hex digits.
+    pub device_id: String,
+    /// Human-readable device or runner name.
+    pub label: String,
+    /// Whether this executor is a desktop app or a headless runner.
+    pub kind: ExecutorKind,
+    /// Whether command execution is sandboxed on this device.
+    pub sandboxed: bool,
+    /// How many Orb runs are currently active on this executor.
+    pub active_runs: u32,
+}
+
+/// Deterministic presence channel RID for executor availability inside
+/// `workspace` (encrypted under the workspace domain's presence subkey).
+pub fn executor_presence_rid(workspace: &Id) -> Id {
+    let mut hasher = blake3::Hasher::new_derive_key("noura.executor.presence.v1");
+    hasher.update(&workspace.0);
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&hasher.finalize().as_bytes()[..16]);
+    Id(bytes)
+}
+
 /// A place the kernel knows about, with the device a move hands the run's
 /// lease to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -235,15 +269,60 @@ impl Ai {
         Ok(())
     }
 
-    /// The places a run can move to: this device, the known devices and
-    /// runners, and Noura Cloud, which needs the paid plan.
+    /// Update the set of online executors heard over realtime sync presence.
+    pub(crate) fn set_executor_presence(&self, entries: Vec<ExecutorPresence>) {
+        let mut current = lock(&self.executor_presence);
+        if *current == entries {
+            return;
+        }
+        *current = entries;
+        drop(current);
+        self.changed();
+    }
+
+    /// Online executors currently advertising presence for this workspace.
+    pub(crate) fn online_executors(&self) -> Vec<ExecutorPresence> {
+        lock(&self.executor_presence).clone()
+    }
+
+    /// The places a run can move to: this device, online executors from
+    /// realtime presence, other known devices and runners, and Noura Cloud,
+    /// which needs the paid plan.
     pub(super) fn known_places(&self, plan_paid: bool) -> Vec<PlaceEntry> {
         let platform = self.system.platform();
+        let here = self.executor_value();
+        let here_str = here.as_str();
         let mut places = vec![PlaceEntry {
             location: Location::ThisDevice(platform),
             destination: None,
             unavailable: None,
         }];
+        for executor in self.online_executors() {
+            if here_str == Some(executor.device_id.as_str()) {
+                continue;
+            }
+            let location = match executor.kind {
+                ExecutorKind::Desktop => Location::Device {
+                    id: executor.device_id.clone(),
+                    name: executor.label.clone(),
+                },
+                ExecutorKind::Runner => Location::Runner {
+                    id: executor.device_id.clone(),
+                    name: executor.label.clone(),
+                },
+            };
+            if places
+                .iter()
+                .any(|known| known.location.id() == location.id())
+            {
+                continue;
+            }
+            places.push(PlaceEntry {
+                location,
+                destination: Id::from_hex(&executor.device_id),
+                unavailable: None,
+            });
+        }
         for entry in lock(&self.extra_places).iter() {
             if places
                 .iter()
@@ -420,15 +499,21 @@ impl Ai {
         })
     }
 
-    /// The menu on Home's composer location chip. Until moving and
-    /// runners take runs from other places, a new run starts only here.
+    /// The menu on Home's composer location chip. Shows this device and
+    /// any online remote executors.
     pub(crate) fn composer_menu(&self, plan_paid: bool) -> MoveMenu {
         let current = self.composer_location();
         let platform = self.system.platform();
         let entries: Vec<PlaceEntry> = self
             .known_places(plan_paid)
             .into_iter()
-            .filter(|entry| entry.location.is_this_device())
+            .filter(|entry| {
+                entry.location.is_this_device()
+                    || (matches!(
+                        entry.location,
+                        Location::Device { .. } | Location::Runner { .. }
+                    ) && entry.unavailable.is_none())
+            })
             .collect();
         MoveMenu {
             places: self.public_places(&entries, &current, platform),

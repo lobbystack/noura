@@ -237,16 +237,16 @@ impl App {
         self.session.ai.waiting_runs()
     }
 
-    /// Stop the running AI run `run`. Its stream ends and queued calls
-    /// count as denied.
+    /// Stop the run `run`: cancels it locally when it runs on this device,
+    /// or writes `stop_requested: true` on the canonical run record when it
+    /// runs on another device.
     pub fn stop_ai_run(&mut self, run: &str) -> Result<(), AppError> {
-        let stopped = self.session.ai.stop_run(run).map_err(|error| {
-            let message = match error {
-                plugin_host::ServiceError::Failed(message) => message,
-                plugin_host::ServiceError::NotFound(_) => "Run not found.".to_owned(),
-                _ => "Noura couldn't stop that run.".to_owned(),
-            };
-            AppError::new("ai_run_not_stopped", message)
+        let stopped = self.session.ai.stop(run).map_err(|error| match error {
+            plugin_host::ServiceError::NotFound(_) => {
+                AppError::new("ai_run_not_found", "Noura couldn't find that run.")
+            }
+            plugin_host::ServiceError::Failed(message) => AppError::new("ai_run_stop", message),
+            _ => AppError::new("ai_run_stop", "Noura couldn't stop that run."),
         });
         self.ai_changed();
         stopped

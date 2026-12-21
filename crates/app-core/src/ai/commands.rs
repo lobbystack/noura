@@ -1815,7 +1815,7 @@ impl Ai {
                 record.id == run
                     && matches!(
                         record.status,
-                        orb::RunStatus::Running | orb::RunStatus::Waiting
+                        orb::RunStatus::Queued | orb::RunStatus::Running | orb::RunStatus::Waiting
                     )
             });
             let ours = records.iter().any(|record| record.id == run);

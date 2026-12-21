@@ -81,8 +81,8 @@ pub use home::{OrbsHome, RunRow};
 #[cfg(feature = "test-hooks")]
 pub use location::TestPlace;
 pub use location::{
-    Location as RunLocation, MoveFacts, MoveMenu, Place as RunPlace, StuckReason,
-    Unavailable as PlaceUnavailable,
+    ExecutorKind, ExecutorPresence, Location as RunLocation, MoveFacts, MoveMenu,
+    Place as RunPlace, StuckReason, Unavailable as PlaceUnavailable, executor_presence_rid,
 };
 pub use plugin_host::{
     AiChangeKind as ChangeKindView, AiFileChange as FileChange, AiPlanItem as PlanItemView,
@@ -641,6 +641,8 @@ pub(crate) struct Ai {
     hooks: Mutex<run::driver::RunHooks>,
     /// Where Home's composer starts its next run, by stable place ID.
     composer_place: Mutex<String>,
+    /// Online desktop and runner executors heard via realtime presence.
+    executor_presence: Mutex<Vec<location::ExecutorPresence>>,
     /// Places other than this device and Noura Cloud: devices and runners
     /// from sync, or a test's.
     extra_places: Mutex<Vec<location::PlaceEntry>>,
@@ -793,6 +795,7 @@ impl Ai {
             #[cfg(feature = "test-hooks")]
             hooks: Mutex::new(run::driver::RunHooks::default()),
             composer_place: Mutex::new(copy::THIS_DEVICE.to_owned()),
+            executor_presence: Mutex::new(Vec::new()),
             extra_places: Mutex::new(Vec::new()),
             move_facts: Mutex::new(HashMap::new()),
             pending_moves: Mutex::new(HashMap::new()),
@@ -1427,14 +1430,132 @@ impl Ai {
     }
 
     pub(crate) fn waiting_prompts(&self) -> Vec<AiToolPrompt> {
-        let state = lock(&self.state);
-        let mut prompts: Vec<AiToolPrompt> = state
-            .approvals
-            .iter()
-            .filter_map(|id| prompt_of(state.runs.get(id)?))
-            .collect();
+        let mut prompts: Vec<AiToolPrompt> = {
+            let state = lock(&self.state);
+            state
+                .approvals
+                .iter()
+                .filter_map(|id| prompt_of(state.runs.get(id)?))
+                .collect()
+        };
+        if let Ok(engine) = self.engine() {
+            let known: std::collections::HashSet<(String, String)> = prompts
+                .iter()
+                .map(|prompt| (prompt.run.clone(), prompt.call.clone()))
+                .collect();
+            for pending in self.grants.pending_asks(&engine) {
+                if known.contains(&(pending.run_id.clone(), pending.call_id.clone())) {
+                    continue;
+                }
+                let record = engine
+                    .read_object(&pending.run_id)
+                    .ok()
+                    .and_then(|object| workspace_format::orb::read_orb_run(&object).ok());
+                if record.as_ref().is_some_and(|record| {
+                    !matches!(
+                        record.status,
+                        workspace_format::orb::RunStatus::Running
+                            | workspace_format::orb::RunStatus::Queued
+                    )
+                }) {
+                    continue;
+                }
+                let Some(prompt) = self.prompt_from_pending(&engine, &pending, record.as_ref())
+                else {
+                    continue;
+                };
+                prompts.push(prompt);
+            }
+        }
         prompts.sort_by_key(|prompt| std::cmp::Reverse(prompt.since));
         prompts
+    }
+
+    fn prompt_from_pending(
+        &self,
+        engine: &WorkspaceEngine,
+        pending: &workspace_format::grants::PendingCallAsk,
+        record: Option<&workspace_format::orb::OrbRun>,
+    ) -> Option<AiToolPrompt> {
+        let arguments = pending.arguments_digest()?;
+        let orb = orbs::read(engine, &pending.orb_id).ok();
+        let orb_title = orb.as_ref().map_or_else(
+            || orbs::DEFAULT_ORB_TITLE.to_owned(),
+            |orb| orb.title.clone(),
+        );
+        let chat = record
+            .map(|record| record.chat_id.clone())
+            .unwrap_or_default();
+        let run_title = record
+            .and_then(|record| record.title.clone())
+            .unwrap_or_else(|| orb_title.clone());
+        let (plugin_id, tool_name) =
+            tools::split(&pending.tool).unwrap_or(("noura", pending.tool.as_str()));
+        let scopes: Vec<ApprovalScope> = pending
+            .scopes
+            .iter()
+            .filter_map(|scope| match scope.as_str() {
+                "once" => Some(ApprovalScope::Once),
+                "run" => Some(ApprovalScope::Run),
+                "hour" => Some(ApprovalScope::Hour),
+                "today" => Some(ApprovalScope::Today),
+                "always" => Some(ApprovalScope::Always),
+                _ => None,
+            })
+            .collect();
+        let since = pending
+            .since
+            .parse::<jiff::Timestamp>()
+            .unwrap_or_else(|_| self.system.now());
+        Some(AiToolPrompt {
+            run: pending.run_id.clone(),
+            chat,
+            call: pending.call_id.clone(),
+            title: pending.heading.clone(),
+            heading: pending.heading.clone(),
+            orb: orb_title.clone(),
+            run_title,
+            tool: tool_name.to_owned(),
+            plugin_id: plugin_id.to_owned(),
+            plugin_name: self.plugin_display_name(plugin_id),
+            fields: Vec::new(),
+            input: String::new(),
+            scopes: if scopes.is_empty() {
+                vec![ApprovalScope::Once]
+            } else {
+                scopes
+            },
+            since,
+            asked: approvals::Asked {
+                orb: pending.orb_id.clone(),
+                run: pending.run_id.clone(),
+                call: pending.call_id.clone(),
+                tool: pending.tool.clone(),
+                target: pending.target.clone(),
+                arguments,
+            },
+            avatar: match &orb {
+                Some(orb) => tools::orb_avatar(
+                    &orb.id,
+                    &orb.title,
+                    orb.avatar.as_deref(),
+                    orb.color.as_deref(),
+                ),
+                None => tools::orb_avatar(
+                    workspace_format::orb::DEFAULT_ORB_ID,
+                    orbs::DEFAULT_ORB_TITLE,
+                    None,
+                    None,
+                ),
+            },
+            details: pending
+                .details
+                .iter()
+                .cloned()
+                .map(crate::AiToolDetail::Sentence)
+                .collect(),
+            always: None,
+        })
     }
 
     /// Answer the prompt about the call `call` of the run `run`: run it
@@ -1473,14 +1594,69 @@ impl Ai {
         }
         let ask = {
             let state = lock(&self.state);
-            let Some(found) = state.runs.get(run) else {
+            match state.runs.get(run) {
+                Some(found) if found.asking.as_deref() == Some(call) => {
+                    found.asks.get(call).cloned()
+                }
+                Some(_) => return Ok(()),
+                None => None,
+            }
+        };
+        if ask.is_none() {
+            // Remote approval prompt: sign either an allow record or a
+            // durable `scope: denied` record under `.noura/approvals/`.
+            let engine = self
+                .engine()
+                .map_err(|_| AppError::new("approval_unsaved", "Open the workspace again."))?;
+            let Some(pending) = self
+                .grants
+                .pending_asks(&engine)
+                .into_iter()
+                .find(|pending| pending.run_id == run && pending.call_id == call)
+            else {
                 return Ok(());
             };
-            if found.asking.as_deref() != Some(call) {
-                return Ok(());
-            }
-            found.asks.get(call).cloned()
-        };
+            let Some(arguments) = pending.arguments_digest() else {
+                return Err(AppError::new(
+                    "approval_unsaved",
+                    "The pending approval is malformed.",
+                ));
+            };
+            let record_scope = match scope {
+                Some(ApprovalScope::Once) => workspace_format::grants::Scope::Once,
+                Some(ApprovalScope::Run) => workspace_format::grants::Scope::Run,
+                Some(ApprovalScope::Hour | ApprovalScope::Today) => {
+                    let zone = self.system.time_zone();
+                    let chosen = scope.expect("matched Some");
+                    match approvals::until(chosen, self.system.now(), &zone) {
+                        Some(end) => workspace_format::grants::Scope::Until(end),
+                        None => workspace_format::grants::Scope::Once,
+                    }
+                }
+                Some(ApprovalScope::Always) => {
+                    return Err(AppError::new(
+                        "approval_unsaved",
+                        "Approve Always on the computer running this Orb.",
+                    ));
+                }
+                None => workspace_format::grants::Scope::Denied,
+            };
+            let subject = workspace_format::grants::Subject::Call {
+                orb: pending.orb_id,
+                run: pending.run_id,
+                call: pending.call_id,
+                tool: pending.tool,
+                target: pending.target,
+                arguments,
+            };
+            let kept = self
+                .grants
+                .sign_call_approval(&engine, subject, record_scope)
+                .map_err(|error| AppError::new("approval_unsaved", error.0));
+            self.changed();
+            self.redraw_run(run);
+            return kept;
+        }
         let mut kept = Ok(());
         if let (Some(scope), Some(ask)) = (scope, &ask) {
             kept = self.keep_approval(ask, scope);
@@ -1488,6 +1664,9 @@ impl Ai {
                 tracing::warn!(code = %error.code, "an approval wasn't kept");
             }
             self.note_approved(run, &ask.reason);
+        }
+        if let Ok(engine) = self.engine() {
+            self.clear_pending_ask(&engine, run, call);
         }
         if self.answered(run, call) {
             let mut state = lock(&self.state);
@@ -2151,37 +2330,79 @@ impl Ai {
     }
 
     /// Stop the run `id`: its stream ends, and the calls that haven't run
-    /// count as denied.
-    pub(crate) fn stop_run(&self, id: &str) -> Result<(), ServiceError> {
-        self.stop(id)
-    }
-
-    fn stop(&self, id: &str) -> Result<(), ServiceError> {
-        let operation = {
+    /// count as denied. For a run executing on another device, writes
+    /// `stop_requested: true` on the canonical run record (or cancels a
+    /// queued run directly).
+    pub(crate) fn stop(&self, id: &str) -> Result<(), ServiceError> {
+        let local = {
             let mut state = lock(&self.state);
-            let run = state
-                .runs
-                .get_mut(id)
-                .ok_or_else(|| ServiceError::NotFound(id.to_owned()))?;
-            if !run.live() {
-                return Ok(());
+            match state.runs.get_mut(id) {
+                Some(run) => {
+                    if !run.live() {
+                        return Ok(());
+                    }
+                    if run.operation.is_none() {
+                        // A stream that hasn't started yet stops as it does.
+                        run.stop_requested = true;
+                    }
+                    run.stopping = true;
+                    run.asking = None;
+                    run.tell(run::machine::Event::Stop);
+                    let operation = run.operation.clone();
+                    state.approvals.retain(|waiting| waiting != id);
+                    Some(operation)
+                }
+                None => None,
             }
-            if run.operation.is_none() {
-                // A stream that hasn't started yet stops as it does.
-                run.stop_requested = true;
-            }
-            run.stopping = true;
-            run.asking = None;
-            run.tell(run::machine::Event::Stop);
-            let operation = run.operation.clone();
-            state.approvals.retain(|waiting| waiting != id);
-            operation
         };
-        if let Some(operation) = operation {
-            self.store()
-                .map_err(|error| ServiceError::Failed(error.message))?
-                .cancel_stream(&operation)
+        if let Some(operation) = local {
+            if let Some(operation) = operation {
+                self.store()
+                    .map_err(|error| ServiceError::Failed(error.message))?
+                    .cancel_stream(&operation)
+                    .map_err(service_error)?;
+            }
+            self.changed();
+            return Ok(());
+        }
+        let engine = self.engine()?;
+        let record = engine
+            .read_object(id)
+            .ok()
+            .and_then(|object| workspace_format::orb::read_orb_run(&object).ok())
+            .ok_or_else(|| ServiceError::NotFound(id.to_owned()))?;
+        match record.status {
+            workspace_format::orb::RunStatus::Queued => {
+                let finished = self.system.now().to_string();
+                orbs::update_record(
+                    &engine,
+                    id,
+                    Some(&record.relative_path),
+                    &[
+                        (
+                            "status",
+                            serde_json::Value::String(
+                                workspace_format::orb::RunStatus::Cancelled
+                                    .as_str()
+                                    .to_owned(),
+                            ),
+                        ),
+                        ("stop_requested", serde_json::Value::Bool(false)),
+                        ("finished", serde_json::Value::String(finished)),
+                    ],
+                )
                 .map_err(service_error)?;
+            }
+            workspace_format::orb::RunStatus::Running => {
+                orbs::update_record(
+                    &engine,
+                    id,
+                    Some(&record.relative_path),
+                    &[("stop_requested", serde_json::Value::Bool(true))],
+                )
+                .map_err(service_error)?;
+            }
+            _ => return Ok(()),
         }
         self.changed();
         Ok(())

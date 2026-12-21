@@ -121,6 +121,7 @@ mod quick_open;
 mod rail;
 mod recovery;
 mod remote_images;
+mod remote_orbs;
 mod removal;
 mod rename;
 mod reset_fixtures;

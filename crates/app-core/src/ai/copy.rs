@@ -220,6 +220,7 @@ pub fn capability_lines(
 /// nothing to report.
 pub fn run_status(status: RunStatus, quiet: bool) -> &'static str {
     match status {
+        RunStatus::Queued => "Queued for your computer",
         RunStatus::Running => "Running",
         RunStatus::Waiting => "Waiting for you",
         RunStatus::Succeeded if quiet => "Nothing new",
