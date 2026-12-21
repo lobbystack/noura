@@ -13,12 +13,12 @@ use sync_store::rows::{
 use sync_store::{
     AccountPlanRow, ApprovalRequestRow, BillingMail, BlobRow, BlobToCollect, BrowserStateRow,
     CeremonyKind, CeremonyRow, ChainHeadRow, CheckpointProgress, CheckpointRow, ConsentRow,
-    DeleteRow, DeviceGrantRow, DomainHistory, DomainRow, EpochRow, Error, InvitationRow, KeyRow,
-    LeaseRow, LinkRow, LockPlan, OfferRow, OrderRow, OverPlanRow, OwnedWorkspaceRow, PasskeyRow,
-    PendingDomain, PendingPasskeyRow, PriceChangeRow, PruneScan, PrunedEntry, QueuedMail, RawEntry,
-    ReadTxn, RefundOwed, RemovedBy, Result, RewrapRow, RunBlobRow, RunBlobToCollect, Session,
-    SessionRow, ShareRow, SubscriptionState, WorkspaceRow, WorkspaceUsage, WriteTxn,
-    decode_envelopes, encode_envelopes,
+    DeleteRow, DeletedAccount, DeviceGrantRow, DomainHistory, DomainRow, EpochRow, Error,
+    InvitationRow, KeyRow, LeaseRow, LinkRow, LockPlan, OfferRow, OrderRow, OverPlanRow,
+    OwnedWorkspaceRow, PasskeyRow, PendingDomain, PendingPasskeyRow, PriceChangeRow, PruneScan,
+    PrunedEntry, QueuedMail, RawEntry, ReadTxn, RefundOwed, RemovedBy, Result, RewrapRow,
+    RunBlobRow, RunBlobToCollect, Session, SessionRow, ShareRow, SubscriptionState, WorkspaceRow,
+    WorkspaceUsage, WriteTxn, decode_envelopes, encode_envelopes,
 };
 
 /// An [`AccountPlanRow`] from a query record holding every column of
@@ -5459,5 +5459,270 @@ impl WriteTxn for SqliteTxn {
         .await
         .map_err(db)?;
         Ok(())
+    }
+
+    async fn delete_account(&mut self, account: Id) -> Result<DeletedAccount> {
+        let account_bytes = &account.0[..];
+        let email = sqlx::query!(
+            "SELECT email FROM account_emails WHERE account = ?1",
+            account_bytes
+        )
+        .fetch_optional(self.c())
+        .await
+        .map_err(db)?
+        .map(|row| row.email);
+
+        let devices: Vec<Id> =
+            sqlx::query!("SELECT device FROM cards WHERE account = ?1", account_bytes)
+                .fetch_all(self.c())
+                .await
+                .map_err(db)?
+                .into_iter()
+                .map(|row| id(row.device))
+                .collect::<Result<Vec<_>>>()?;
+
+        let owned_workspaces: Vec<Id> = sqlx::query!(
+            "SELECT workspace FROM workspaces WHERE owner = ?1 ORDER BY workspace",
+            account_bytes
+        )
+        .fetch_all(self.c())
+        .await
+        .map_err(db)?
+        .into_iter()
+        .map(|row| id(row.workspace))
+        .collect::<Result<Vec<_>>>()?;
+
+        let mut deleted = DeletedAccount {
+            workspaces: owned_workspaces.clone(),
+            ..DeletedAccount::default()
+        };
+
+        for workspace in &owned_workspaces {
+            let ws = &workspace.0[..];
+            for row in sqlx::query!(
+                "SELECT blob, idx, hash FROM blob_segments WHERE workspace = ?1 ORDER BY blob, idx",
+                ws
+            )
+            .fetch_all(self.c())
+            .await
+            .map_err(db)?
+            {
+                deleted.blob_segments.push((
+                    *workspace,
+                    id(row.blob)?,
+                    uint(row.idx)?,
+                    digest(row.hash)?,
+                ));
+            }
+            for row in sqlx::query!(
+                "SELECT blob, idx, hash FROM run_blob_segments WHERE workspace = ?1 ORDER BY blob, idx",
+                ws
+            )
+            .fetch_all(self.c())
+            .await
+            .map_err(db)?
+            {
+                deleted
+                    .run_blob_segments
+                    .push((*workspace, id(row.blob)?, uint(row.idx)?, digest(row.hash)?));
+            }
+            sqlx::query!(
+                "DELETE FROM ended_invitations
+                 WHERE invitation IN (SELECT invitation FROM invitations WHERE workspace = ?1)",
+                ws
+            )
+            .execute(self.c())
+            .await
+            .map_err(db)?;
+            sqlx::query!(
+                "DELETE FROM approval_offers
+                 WHERE commit_digest IN (SELECT commit_digest FROM approval_requests WHERE workspace = ?1)",
+                ws
+            )
+            .execute(self.c())
+            .await
+            .map_err(db)?;
+            for sql in [
+                "DELETE FROM approval_requests WHERE workspace = ?1",
+                "DELETE FROM blob_listings WHERE workspace = ?1",
+                "DELETE FROM blob_segments WHERE workspace = ?1",
+                "DELETE FROM blobs WHERE workspace = ?1",
+                "DELETE FROM browser_states WHERE workspace = ?1",
+                "DELETE FROM chain_heads WHERE workspace = ?1",
+                "DELETE FROM checkpoints WHERE workspace = ?1",
+                "DELETE FROM covers WHERE workspace = ?1",
+                "DELETE FROM domains WHERE workspace = ?1",
+                "DELETE FROM entries WHERE workspace = ?1",
+                "DELETE FROM epochs WHERE workspace = ?1",
+                "DELETE FROM history_floors WHERE workspace = ?1",
+                "DELETE FROM invitations WHERE workspace = ?1",
+                "DELETE FROM key_entries WHERE workspace = ?1",
+                "DELETE FROM key_sequences WHERE workspace = ?1",
+                "DELETE FROM members WHERE workspace = ?1",
+                "DELETE FROM operations WHERE workspace = ?1",
+                "DELETE FROM policy_changes WHERE workspace = ?1",
+                "DELETE FROM profiles WHERE workspace = ?1",
+                "DELETE FROM recorded_accounts WHERE workspace = ?1",
+                "DELETE FROM rewrap_answers WHERE workspace = ?1",
+                "DELETE FROM rewrap_requests WHERE workspace = ?1",
+                "DELETE FROM rids WHERE workspace = ?1",
+                "DELETE FROM run_blob_segments WHERE workspace = ?1",
+                "DELETE FROM run_blobs WHERE workspace = ?1",
+                "DELETE FROM run_leases WHERE workspace = ?1",
+                "DELETE FROM shares WHERE workspace = ?1",
+                "DELETE FROM workspaces WHERE workspace = ?1",
+            ] {
+                sqlx::query(sql)
+                    .bind(ws)
+                    .execute(self.c())
+                    .await
+                    .map_err(db)?;
+            }
+        }
+
+        for row in sqlx::query!(
+            "SELECT s.workspace, s.blob, s.idx, s.hash
+             FROM run_blob_segments AS s
+             JOIN run_blobs AS b ON b.workspace = s.workspace AND b.blob = s.blob
+             WHERE b.account = ?1
+             ORDER BY s.workspace, s.blob, s.idx",
+            account_bytes
+        )
+        .fetch_all(self.c())
+        .await
+        .map_err(db)?
+        {
+            deleted.run_blob_segments.push((
+                id(row.workspace)?,
+                id(row.blob)?,
+                uint(row.idx)?,
+                digest(row.hash)?,
+            ));
+        }
+        sqlx::query!(
+            "DELETE FROM run_blob_segments
+             WHERE EXISTS (
+                 SELECT 1 FROM run_blobs AS b
+                 WHERE b.workspace = run_blob_segments.workspace
+                   AND b.blob = run_blob_segments.blob
+                   AND b.account = ?1
+             )",
+            account_bytes
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?;
+
+        for device in &devices {
+            let d = &device.0[..];
+            sqlx::query!(
+                "DELETE FROM rewrap_answers WHERE device = ?1 OR wrapper = ?1",
+                d
+            )
+            .execute(self.c())
+            .await
+            .map_err(db)?;
+            sqlx::query!("DELETE FROM rewrap_requests WHERE device = ?1", d)
+                .execute(self.c())
+                .await
+                .map_err(db)?;
+        }
+
+        sqlx::query!(
+            "DELETE FROM approval_offers
+             WHERE account = ?1
+                OR commit_digest IN (SELECT commit_digest FROM approval_requests WHERE account = ?1)",
+            account_bytes
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?;
+        for sql in [
+            "DELETE FROM run_blobs WHERE account = ?1",
+            "DELETE FROM run_leases WHERE account = ?1",
+            "DELETE FROM browser_states WHERE account = ?1",
+            "DELETE FROM history_floors WHERE account = ?1",
+            "DELETE FROM members WHERE account = ?1",
+            "DELETE FROM invitations WHERE inviter = ?1 OR accepted_by = ?1",
+            "DELETE FROM approval_requests WHERE account = ?1",
+            "DELETE FROM sessions WHERE account = ?1",
+            "DELETE FROM web_sessions WHERE account = ?1",
+            "DELETE FROM device_grants WHERE account = ?1",
+            "DELETE FROM challenges WHERE account = ?1",
+            "DELETE FROM reset_codes WHERE account = ?1",
+            "DELETE FROM passkeys WHERE account = ?1",
+            "DELETE FROM cards WHERE account = ?1",
+            "DELETE FROM account_plans WHERE account = ?1",
+            "DELETE FROM latest_orders WHERE account = ?1",
+            "DELETE FROM consents WHERE account = ?1",
+            "DELETE FROM grandfathered_plans WHERE account = ?1",
+            "DELETE FROM account_activity WHERE account = ?1",
+            "DELETE FROM price_notices WHERE account = ?1",
+            "DELETE FROM account_emails WHERE account = ?1",
+            "DELETE FROM accounts WHERE account = ?1",
+        ] {
+            sqlx::query(sql)
+                .bind(account_bytes)
+                .execute(self.c())
+                .await
+                .map_err(db)?;
+        }
+
+        if let Some(email) = email.as_deref() {
+            sqlx::query!(
+                "DELETE FROM magic_links WHERE LOWER(email) = LOWER(?1)",
+                email
+            )
+            .execute(self.c())
+            .await
+            .map_err(db)?;
+            sqlx::query!(
+                "DELETE FROM pending_passkeys WHERE LOWER(email) = LOWER(?1)",
+                email
+            )
+            .execute(self.c())
+            .await
+            .map_err(db)?;
+            sqlx::query!(
+                "DELETE FROM ceremonies WHERE account = ?1 OR LOWER(email) = LOWER(?2)",
+                account_bytes,
+                email
+            )
+            .execute(self.c())
+            .await
+            .map_err(db)?;
+            sqlx::query!(
+                "DELETE FROM billing_mail WHERE LOWER(recipient) = LOWER(?1)",
+                email
+            )
+            .execute(self.c())
+            .await
+            .map_err(db)?;
+        } else {
+            sqlx::query!("DELETE FROM ceremonies WHERE account = ?1", account_bytes)
+                .execute(self.c())
+                .await
+                .map_err(db)?;
+        }
+
+        let referenced = sqlx::query!(
+            r#"SELECT EXISTS (SELECT 1 FROM recorded_accounts WHERE account = ?1) AS "kept!: bool""#,
+            account_bytes
+        )
+        .fetch_one(self.c())
+        .await
+        .map_err(db)?
+        .kept;
+        if !referenced {
+            sqlx::query!(
+                "DELETE FROM account_links WHERE account = ?1",
+                account_bytes
+            )
+            .execute(self.c())
+            .await
+            .map_err(db)?;
+        }
+
+        Ok(deleted)
     }
 }

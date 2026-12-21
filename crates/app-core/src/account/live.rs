@@ -2107,6 +2107,52 @@ impl Driver {
                 });
             }
             AccountAction::CancelSignOut => self.signed_in(|view| view.sign_out = None),
+            AccountAction::DeleteAccount => {
+                let service = self.service.as_mut().ok_or_else(not_signed_in)?;
+                self.shared.update(|screen| screen.busy = true);
+                let (server, account, device) = (
+                    service.client().base().to_owned(),
+                    service.credentials().account,
+                    service.credentials().keys.device(),
+                );
+                let kept: Vec<Id> = Registry::open(&self.app_data)
+                    .iter()
+                    .flat_map(Registry::folders)
+                    .filter(|folder| folder.server == server && folder.account == account)
+                    .map(|folder| folder.workspace)
+                    .chain(self.held_out.iter().copied())
+                    .chain(self.unopened.iter().copied())
+                    .collect();
+                // Keep the service and screen intact when deletion fails so the
+                // user can retry.
+                service
+                    .delete_account(&self.workspaces, &kept, &*self.store)
+                    .await?;
+                if let Ok(mut registry) = Registry::open(&self.app_data) {
+                    let bound: Vec<Id> = registry
+                        .folders()
+                        .iter()
+                        .filter(|folder| folder.server == server && folder.account == account)
+                        .map(|folder| folder.workspace)
+                        .collect();
+                    for workspace in bound {
+                        let _ = registry.remove(&server, &account, &workspace);
+                    }
+                }
+                let _ = std::fs::remove_dir_all(self.state_dir(&device));
+                self.reset = None;
+                self.retired = None;
+                self.reset_waits.clear();
+                self.drop_service();
+                self.clear_sign_in_again();
+                self.shared.update(|screen| {
+                    screen.busy = false;
+                    screen.can_retry = false;
+                    screen.reconnecting = false;
+                    screen.problem = None;
+                    screen.phase = AccountPhase::SignedOut;
+                });
+            }
             AccountAction::Upgrade => self.open_account_page("/account")?,
             AccountAction::ManageBilling => self.open_account_page("/account/billing")?,
             AccountAction::KeepSynced(workspace) => {

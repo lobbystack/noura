@@ -36,6 +36,8 @@ struct FakePolar {
     received: Arc<Mutex<Vec<Received>>>,
     /// Whether refunds fail with 500, as an outage would.
     refunds_fail: Arc<std::sync::atomic::AtomicBool>,
+    /// Whether subscription revocations fail with 500.
+    revokes_fail: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl FakePolar {
@@ -137,6 +139,10 @@ async fn revoke_subscription(
     axum::extract::Path(id): axum::extract::Path<String>,
     headers: HeaderMap,
 ) -> Answer {
+    if fake.revokes_fail.load(std::sync::atomic::Ordering::SeqCst) {
+        fake.record("failed revoke", &headers, json!({ "id": id }));
+        return answer(StatusCode::INTERNAL_SERVER_ERROR, json!({}));
+    }
     let first = fake.count("DELETE /v1/subscriptions") == 0;
     fake.record("DELETE /v1/subscriptions", &headers, json!({ "id": id }));
     if first {
@@ -1647,4 +1653,256 @@ async fn serve_sells_no_plans_before_the_accounts_are_grandfathered() {
     assert!(given.status.success(), "{stderr}");
     assert!(stderr.contains("gave operator to 1 account"), "{stderr}");
     drop(crate::support::Server::start_with(&mut serve()));
+}
+
+/// `DELETE /v2/account` requires authentication, refuses to delete an account
+/// while revoking its active subscription fails, and once revocation succeeds
+/// deletes the account, its owned workspace's blob segments, and invalidates
+/// its bearer token while preserving another owner's shared workspace.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deleting_an_account_revokes_subscription_deletes_blobs_and_invalidates_session() {
+    use sync_key_envelope::v2::{DeviceKeys, genesis_link};
+    use sync_protocol::codec::Decode;
+    use sync_protocol::messages::ErrorBody;
+    use sync_protocol::records::PolicyKind;
+    use sync_server::blobs::{BLOB_DIR, DiskStore, SegmentStore, segment_key};
+    use sync_store::conformance::creation;
+    use sync_store::{Backend, Session, WriteTxn};
+
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let data = dir.path().join("data");
+    sync_server::migrate(&data).await.expect("migrated");
+    let store = Arc::new(
+        sync_server::open_store(&sync_server::Config::new(
+            data.clone(),
+            "127.0.0.1:0".parse().expect("an address"),
+        ))
+        .await
+        .expect("the store opens")
+        .with_billing(true),
+    );
+    let (fake, api) = fake_polar().await;
+    let products: BTreeMap<String, String> = PolarConfig::parse_products(
+        "plus_year=prod-plus-year,plus_month=prod-plus-month,standard_year=prod-std-year",
+    )
+    .expect("products");
+    let config = PolarConfig {
+        access_token: TOKEN.into(),
+        webhook_secret: SECRET.into(),
+        api,
+        products,
+    };
+    let kept = config.clone();
+    let disk = Arc::new(DiskStore::open(&data.join(BLOB_DIR)).expect("disk store"));
+    let address = sync_server::spawn_with_blobs(
+        store.clone(),
+        "127.0.0.1:0",
+        move |origin| {
+            Accounts::local(origin).with_billing(
+                Arc::new(Polar::new(config)),
+                sync_server::billing::Merchant::example(),
+            )
+        },
+        disk.clone(),
+    )
+    .await
+    .expect("serving");
+    let site = Site {
+        base: format!("http://localhost:{}", address.port()),
+        store,
+        http: reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .expect("a client"),
+        fake: Some(fake.clone()),
+        config: kept,
+        _dir: dir,
+    };
+
+    // Unauthenticated requests are rejected with 401.
+    let unauth = site
+        .http
+        .delete(format!("{}/v2/account", site.base))
+        .send()
+        .await
+        .expect("answer");
+    assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+    // Owner with a shared workspace.
+    let (owner_account, _) = site.signed_in("owner-keep@example.com").await;
+    let owner_keys = DeviceKeys::generate().expect("keys");
+    let owner_card = owner_keys.card(owner_account);
+    let owner_genesis = genesis_link(&owner_keys, owner_account);
+    let owner_session = Session::new(owner_account, owner_card.device);
+    let owner_token = [0x11; 32];
+    site.store
+        .enroll_card(owner_card.clone())
+        .await
+        .expect("enroll");
+    site.store
+        .append_account_links(vec![owner_genesis.clone()])
+        .await
+        .expect("links");
+    site.store
+        .create_session(owner_token, owner_session)
+        .await
+        .expect("session");
+
+    // Paying member who also owns a workspace with a blob segment.
+    let (member_account, _) = site.paying("member-gone@example.com", "US", "CA", 1).await;
+    let member_keys = DeviceKeys::generate().expect("keys");
+    let member_card = member_keys.card(member_account);
+    let member_genesis = genesis_link(&member_keys, member_account);
+    let member_session = Session::new(member_account, member_card.device);
+    let member_token = [0x22; 32];
+    let member_bearer = format!("Bearer {}", to_base64url(&member_token));
+    site.store
+        .enroll_card(member_card.clone())
+        .await
+        .expect("enroll");
+    site.store
+        .append_account_links(vec![member_genesis.clone()])
+        .await
+        .expect("links");
+    site.store
+        .create_session(member_token, member_session)
+        .await
+        .expect("session");
+
+    let (shared_body, shared_genesis, _) = creation(
+        &owner_keys,
+        std::slice::from_ref(&owner_genesis),
+        &[owner_card],
+    );
+    let shared_ws = shared_genesis.body.workspace;
+    let (member_body, member_genesis_policy, _) = creation(
+        &member_keys,
+        std::slice::from_ref(&member_genesis),
+        std::slice::from_ref(&member_card),
+    );
+    let member_ws = member_genesis_policy.body.workspace;
+    let member_domain = match &member_genesis_policy.body.kind {
+        PolicyKind::Genesis {
+            workspace_domain, ..
+        } => *workspace_domain,
+        _ => unreachable!("genesis"),
+    };
+    site.store
+        .create_workspace(owner_session, shared_body)
+        .await
+        .expect("owner workspace");
+    site.store
+        .create_workspace(member_session, member_body)
+        .await
+        .expect("member workspace");
+
+    // Record member as part of shared_ws.
+    site.store
+        .backend()
+        .write(Box::new(move |txn| {
+            Box::pin(async move {
+                txn.upsert_member(shared_ws, member_account, 2).await?;
+                txn.record_accounts(shared_ws, &[member_account]).await
+            })
+        }))
+        .await
+        .expect("add member");
+
+    // Store an attachment segment for member's owned workspace on disk.
+    let blob_id = Id([0x77; 16]);
+    let seg_bytes = bytes::Bytes::from_static(b"encrypted-segment");
+    let seg_hash = sync_protocol::crypto::hash(&seg_bytes);
+    let seg_key = segment_key(&member_ws, &blob_id, 0, &seg_hash);
+    disk.put(&seg_key, seg_bytes).await.expect("put segment");
+    site.store
+        .backend()
+        .write(Box::new(move |txn| {
+            Box::pin(async move {
+                txn.insert_blob(
+                    member_ws,
+                    &sync_store::BlobRow {
+                        blob: blob_id,
+                        domain: member_domain,
+                        device: member_card.device,
+                        length: 17,
+                        digest: seg_hash,
+                        offset: 0,
+                        complete: false,
+                        delete_after: None,
+                        marked: false,
+                        live_listings: 0,
+                    },
+                )
+                .await?;
+                txn.append_blob_segment(member_ws, blob_id, 0, seg_hash, 17, true)
+                    .await
+            })
+        }))
+        .await
+        .expect("seed blob");
+
+    // If Polar fails to revoke, deletion fails with billing_unavailable and keeps the account.
+    fake.revokes_fail
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let failed = site
+        .http
+        .delete(format!("{}/v2/account", site.base))
+        .header("authorization", &member_bearer)
+        .send()
+        .await
+        .expect("answer");
+    assert_eq!(failed.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let err = ErrorBody::from_bytes(&failed.bytes().await.expect("body")).expect("error body");
+    assert_eq!(err.code.as_str(), "billing_unavailable");
+    assert_eq!(
+        site.http
+            .get(format!("{}/v2/account", site.base))
+            .header("authorization", &member_bearer)
+            .send()
+            .await
+            .expect("answer")
+            .status(),
+        StatusCode::OK
+    );
+
+    // Once Polar succeeds, DELETE /v2/account revokes the subscription, deletes
+    // DB rows and disk segments, leaves the shared workspace healthy, and returns 401 after.
+    fake.revokes_fail
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    let ok = site
+        .http
+        .delete(format!("{}/v2/account", site.base))
+        .header("authorization", &member_bearer)
+        .send()
+        .await
+        .expect("answer");
+    assert_eq!(ok.status(), StatusCode::NO_CONTENT);
+    assert_eq!(fake.count("DELETE /v1/subscriptions"), 1);
+    assert_eq!(fake.last("DELETE /v1/subscriptions").body["id"], "sub-1");
+    assert!(
+        disk.list().await.expect("list").is_empty(),
+        "owned workspace blob segment was deleted from disk"
+    );
+
+    let after = site
+        .http
+        .get(format!("{}/v2/account", site.base))
+        .header("authorization", &member_bearer)
+        .send()
+        .await
+        .expect("answer");
+    assert_eq!(after.status(), StatusCode::UNAUTHORIZED);
+
+    // Owner's shared workspace is intact.
+    let owner_ws = site
+        .http
+        .get(format!("{}/v2/workspaces", site.base))
+        .header(
+            "authorization",
+            format!("Bearer {}", to_base64url(&owner_token)),
+        )
+        .send()
+        .await
+        .expect("answer");
+    assert_eq!(owner_ws.status(), StatusCode::OK);
 }

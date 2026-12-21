@@ -174,6 +174,14 @@ impl Accounts {
         }
     }
 
+    /// Drops `account` from this instance's monthly activity cache.
+    pub(crate) fn forget_activity(&self, account: Id) {
+        self.active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&account);
+    }
+
     /// These account pages, checking each sign-up with `guard` (§20).
     pub fn with_sign_up_guard(mut self, guard: signups::SignUpGuard) -> Self {
         self.sign_ups = Some(guard);

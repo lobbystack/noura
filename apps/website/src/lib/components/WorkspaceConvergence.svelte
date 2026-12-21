@@ -271,7 +271,7 @@
 	class="mx-auto max-w-[1040px] px-6 py-24 md:py-28"
 	aria-labelledby="convergence-heading"
 >
-	<div class="mb-12 grid gap-6 md:grid-cols-[1.05fr_0.95fr] md:items-end">
+	<div class="mb-12 grid gap-6 md:grid-cols-[1.05fr_0.95fr] md:items-center">
 		<h2
 			id="convergence-heading"
 			class="m-0 text-[clamp(32px,4.2vw,46px)] leading-[1.08] font-[550] tracking-[-0.04em] text-balance"

@@ -2141,6 +2141,70 @@ fn a_sign_out_lets_go_of_the_folders_sync() {
     account.stop();
 }
 
+/// Deleting the account removes it from the server, clears local credentials
+/// and synced-folder registry bindings, and leaves Markdown files untouched.
+#[test]
+fn deleting_an_account_clears_credentials_detaches_sync_and_keeps_local_files() {
+    use app_core::folder_sync::FolderSyncPhase;
+    use app_core::sync::registry::Registry;
+    use local_core::SyncCredentials;
+
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let pair = runtime.block_on(sync_support::pair());
+    let base = pair.proxy.base.clone();
+    let (account, app) = owner_app_at(pair, &base);
+    wait_for_folder(&account, "sync on", |s| s.phase == FolderSyncPhase::On);
+
+    let note_path = app.a.engine.root().join("keep-me.md");
+    let note_bytes = b"# Keep me\n\nLocal notes stay on disk.\n";
+    std::fs::write(&note_path, note_bytes).unwrap();
+
+    let secrets = app.laptop.secrets.clone();
+    let mark_items = app_core::sync::marks::items(&app.laptop.id(), [app.workspace]);
+    let device_items = app_core::sync::account_heads::device_items(&app.laptop.id());
+    let held = |item: &String| {
+        secrets
+            .read_optional(item)
+            .unwrap()
+            .is_some_and(|value| !value.is_empty())
+    };
+    assert!(StoredDevice::load(&*secrets, &base).unwrap().is_some());
+    assert!(
+        Registry::open(app.a.app_data.path())
+            .unwrap()
+            .of_workspace(&base, &app.laptop.credentials.account, &app.workspace)
+            .is_some()
+    );
+
+    AccountBackend::act(&account, AccountAction::DeleteAccount);
+    wait_for(&account, "signed out after delete", |s| {
+        matches!(s.phase, AccountPhase::SignedOut) && !s.busy && s.problem.is_none()
+    });
+    wait_for_folder(&account, "the folder detached", |s| {
+        s.phase == FolderSyncPhase::Unavailable
+    });
+
+    assert!(
+        StoredDevice::load(&*secrets, &base).unwrap().is_none(),
+        "device credentials cleared"
+    );
+    assert!(!mark_items.iter().any(held), "mark items cleared");
+    assert!(!device_items.iter().any(held), "device items cleared");
+    assert!(
+        Registry::open(app.a.app_data.path())
+            .unwrap()
+            .of_workspace(&base, &app.laptop.credentials.account, &app.workspace)
+            .is_none(),
+        "registry binding detached"
+    );
+    assert_eq!(
+        std::fs::read(&note_path).unwrap(),
+        note_bytes,
+        "local Markdown file stays byte-for-byte untouched"
+    );
+    account.stop();
+}
+
 /// A device of the account removes this computer: its folder stops
 /// showing sync as on right away.
 #[test]

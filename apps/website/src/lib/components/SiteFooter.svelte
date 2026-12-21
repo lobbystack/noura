@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { asset, resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import LanguageSwitcher from '$lib/components/LanguageSwitcher.svelte';
 	import { Separator } from '$lib/components/ui/separator';
 	import { siteConfig } from '$lib/site-config';
 	import {
@@ -9,10 +10,8 @@
 		localeFromPath,
 		localeLabel,
 		locales,
-		localeShortLabel,
 		type Locale,
 	} from '$lib/i18n';
-	import { cn } from '$lib/utils';
 
 	const legal = siteConfig.legal;
 
@@ -151,8 +150,7 @@
 		locales.map((code) => ({
 			code,
 			href: versions?.[code] ?? homeByLocale[code],
-			label: localeShortLabel[code],
-			fullLabel: localeLabel[code],
+			label: localeLabel[code],
 			lang: langTag[code],
 		})),
 	);
@@ -279,43 +277,24 @@
 						href={`${siteConfig.githubUrl}/blob/main/LICENSE`}>{t.license}</a
 					>
 				</nav>
-
-				<nav class="flex flex-col items-start gap-2.5" aria-label={t.language}>
-					<p class="m-0 mb-1 text-xs font-semibold text-muted-foreground">
-						{t.language}
-					</p>
-					<div class="flex items-center gap-2 text-sm font-semibold">
-						{#each languageLinks as item, index (item.code)}
-							{#if index > 0}
-								<span aria-hidden="true" class="text-border">/</span>
-							{/if}
-							<a
-								href={item.href}
-								hreflang={item.lang}
-								lang={item.lang}
-								aria-label={item.fullLabel}
-								title={item.fullLabel}
-								aria-current={item.code === locale ? 'page' : undefined}
-								class={cn(
-									'no-underline transition-colors',
-									item.code === locale
-										? 'text-foreground'
-										: 'text-foreground/70 hover:text-foreground',
-								)}
-							>
-								{item.label}
-							</a>
-						{/each}
-					</div>
-				</nav>
 			</div>
 		</div>
 
 		<Separator class="my-8" />
 
-		<p class="m-0 text-xs text-muted-foreground">
-			© {new Date().getFullYear()}
-			{legal.entity}, {legal.region}. {t.free}
-		</p>
+		<div
+			class="flex flex-col-reverse items-start justify-between gap-4 sm:flex-row sm:items-center"
+		>
+			<p class="m-0 text-xs text-muted-foreground">
+				© {new Date().getFullYear()}
+				{legal.entity}, {legal.region}. {t.free}
+			</p>
+
+			<LanguageSwitcher
+				currentLocale={locale}
+				options={languageLinks}
+				ariaLabel={t.language}
+			/>
+		</div>
 	</div>
 </footer>

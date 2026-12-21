@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM pending_passkeys WHERE LOWER(email) = LOWER(?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "84cc2b6f1c49f1adc32bf2d8f54aead2262aad8a4490d4c549d3a1213c2a51fd"
+}

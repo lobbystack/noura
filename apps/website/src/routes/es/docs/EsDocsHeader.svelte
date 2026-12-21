@@ -4,7 +4,6 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Kbd } from '$lib/components/ui/kbd';
 
-	import GlobeIcon from '$lib/components/icons/globe.svelte';
 	import MenuIcon from '$lib/components/icons/menu.svelte';
 	import MoonIcon from '$lib/components/icons/moon.svelte';
 	import SearchIcon from '$lib/components/icons/search.svelte';
@@ -12,23 +11,15 @@
 
 	let {
 		isDark,
-		languageHrefs,
 		onOpenSearch,
 		onToggleTheme,
 		onOpenMobileNav,
 	}: {
 		isDark: boolean;
-		languageHrefs: { en: string; fr: string; es: string };
 		onOpenSearch: () => void;
 		onToggleTheme: () => void;
 		onOpenMobileNav: () => void;
 	} = $props();
-
-	const languageLinks = $derived([
-		{ code: 'en', label: 'EN', fullLabel: 'English', lang: 'en', href: languageHrefs.en },
-		{ code: 'fr', label: 'FR', fullLabel: 'Français', lang: 'fr-CA', href: languageHrefs.fr },
-		{ code: 'es', label: 'ES', fullLabel: 'Español', lang: 'es', href: languageHrefs.es },
-	] as const);
 </script>
 
 <header
@@ -93,31 +84,6 @@
 					⌘K
 				</Kbd>
 			</Button>
-
-			<nav
-				aria-label="Idioma"
-				class="inline-flex h-9 items-center gap-1 rounded-full border border-border/80 px-2.5 text-xs font-semibold text-muted-foreground"
-			>
-				<GlobeIcon class="mr-0.5 hidden size-3.5 shrink-0 sm:block" />
-				{#each languageLinks as item, index (item.code)}
-					{#if index > 0}
-						<span aria-hidden="true" class="text-border">/</span>
-					{/if}
-					<a
-						href={item.href}
-						hreflang={item.lang}
-						lang={item.lang}
-						aria-label={item.fullLabel}
-						title={item.fullLabel}
-						aria-current={item.code === 'es' ? 'page' : undefined}
-						class={item.code === 'es'
-							? 'text-foreground no-underline'
-							: 'text-muted-foreground no-underline transition-colors hover:text-foreground'}
-					>
-						{item.label}
-					</a>
-				{/each}
-			</nav>
 
 			<Button
 				variant="ghost"

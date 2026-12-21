@@ -9,13 +9,8 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Separator } from '$lib/components/ui/separator';
 	import {
-		alternates,
-		langTag,
 		localeFromPath,
-		localeLabel,
 		localePrefix,
-		locales,
-		localeShortLabel,
 		type Locale,
 	} from '$lib/i18n';
 	import { siteConfig } from '$lib/site-config';
@@ -100,16 +95,6 @@
 	} satisfies Record<Locale, Record<string, string>>;
 
 	const paths = $derived(pathsByLocale[locale]);
-	const versions = $derived(alternates(page.url.pathname));
-	const languageLinks = $derived(
-		locales.map((code) => ({
-			code,
-			label: localeShortLabel[code],
-			fullLabel: localeLabel[code],
-			lang: langTag[code],
-			href: versions?.[code] ?? pathsByLocale[code].home,
-		})),
-	);
 
 	const productHref = (slug: string) =>
 		`${localePrefix[locale]}/product/${slug}/`;
@@ -137,7 +122,6 @@
 			menuDesc:
 				'Browse Noura product features, solutions, resources, and pricing.',
 			featuredHeading: 'Featured',
-			language: 'Language',
 		},
 		fr: {
 			skip: 'Aller au contenu',
@@ -159,7 +143,6 @@
 			menuDesc:
 				'Parcourez les fonctionnalités, solutions, ressources et tarifs de Noura.',
 			featuredHeading: 'En vedette',
-			language: 'Langue',
 		},
 		es: {
 			skip: 'Ir al contenido',
@@ -182,7 +165,6 @@
 			menuDesc:
 				'Explora las funciones, soluciones, recursos y precios de Noura.',
 			featuredHeading: 'Destacados',
-			language: 'Idioma',
 		},
 	} satisfies Record<Locale, Record<string, string>>;
 
@@ -990,33 +972,6 @@
 		</div>
 
 		<div class="flex items-center gap-1.5 lg:gap-2">
-			<nav
-				class="hidden items-center gap-1 px-1.5 text-xs font-semibold sm:inline-flex"
-				aria-label={t.language}
-			>
-				{#each languageLinks as item, index (item.code)}
-					{#if index > 0}
-						<span aria-hidden="true" class="text-border">/</span>
-					{/if}
-					<a
-						href={item.href}
-						hreflang={item.lang}
-						lang={item.lang}
-						aria-label={item.fullLabel}
-						title={item.fullLabel}
-						aria-current={item.code === locale ? 'page' : undefined}
-						class={cn(
-							'rounded px-1 py-0.5 no-underline transition-colors',
-							item.code === locale
-								? 'text-foreground'
-								: 'text-muted-foreground hover:text-foreground',
-						)}
-					>
-						{item.label}
-					</a>
-				{/each}
-			</nav>
-
 			<Button
 				variant="ghost"
 				size="icon"
@@ -1157,36 +1112,6 @@
 							>
 								{t.account}
 							</a>
-						</div>
-
-						<Separator />
-
-						<div
-							class="flex items-center gap-2 text-sm font-semibold"
-							aria-label={t.language}
-						>
-							{#each languageLinks as item, index (item.code)}
-								{#if index > 0}
-									<span aria-hidden="true" class="text-border">/</span>
-								{/if}
-								<a
-									href={item.href}
-									hreflang={item.lang}
-									lang={item.lang}
-									aria-label={item.fullLabel}
-									title={item.fullLabel}
-									aria-current={item.code === locale ? 'page' : undefined}
-									onclick={() => (mobileOpen = false)}
-									class={cn(
-										'no-underline transition-colors',
-										item.code === locale
-											? 'text-foreground'
-											: 'text-muted-foreground hover:text-foreground',
-									)}
-								>
-									{item.label}
-								</a>
-							{/each}
 						</div>
 					</nav>
 				</Sheet.Content>

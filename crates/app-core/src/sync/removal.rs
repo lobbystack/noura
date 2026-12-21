@@ -317,6 +317,32 @@ impl SyncService {
         }
         Ok(())
     }
+
+    /// Deletes the signed-in account on the server and clears this device's
+    /// keys, session token, account heads, marks, and blob wrap keys from
+    /// `store` for `workspaces` and `kept`. Workspace files stay untouched on
+    /// disk.
+    pub async fn delete_account(
+        &mut self,
+        workspaces: &[RemoteWorkspace],
+        kept: &[Id],
+        store: &dyn SyncCredentials,
+    ) -> Result<(), SyncError> {
+        self.client.delete_account().await?;
+        let device = self.credentials.keys.device();
+        StoredDevice::delete(store, self.client.base())?;
+        let synced = workspaces.iter().map(|remote| remote.workspace);
+        let marks = super::marks::items(&device, synced.chain(kept.iter().copied()));
+        for item in super::account_heads::device_items(&device)
+            .into_iter()
+            .chain(marks)
+        {
+            store.delete(&item).map_err(|e| {
+                crate::sync::local_failure("The system's credential store failed.", e)
+            })?;
+        }
+        Ok(())
+    }
 }
 
 /// Whether signing out leaves a workspace's rotation to the readers that

@@ -676,6 +676,40 @@ fn signing_out_the_last_device_warns_first() {
 }
 
 #[test]
+fn deleting_an_account_confirms_first() {
+    let app_data = tempfile::tempdir().unwrap();
+    let account = Arc::new(FakeAccount::default());
+    account.show(signed_in(SignedInView {
+        devices: devices()[..1].to_vec(),
+        ..SignedInView::default()
+    }));
+    let mut harness = harness(app_data.path(), account.clone());
+    harness
+        .get_by_role_and_label(Role::Button, "Delete account")
+        .click_accesskit();
+    harness.run();
+    harness.get_by_role_and_label(Role::Dialog, "Delete account");
+    harness.get_by_label(
+        "This permanently deletes your cloud account and synced copies, while files on this computer stay intact.",
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click_accesskit();
+    harness.run();
+    assert!(account.taken().is_empty());
+
+    harness
+        .get_by_role_and_label(Role::Button, "Delete account")
+        .click_accesskit();
+    harness.run();
+    let dialog = harness.get_by_role_and_label(Role::Dialog, "Delete account");
+    let confirm = dialog.get_by_role_and_label(Role::Button, "Delete account");
+    confirm.click_accesskit();
+    harness.run();
+    assert_eq!(account.taken(), vec![AccountAction::DeleteAccount]);
+}
+
+#[test]
 fn a_device_that_couldnt_connect_offers_to_try_again() {
     let app_data = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());
