@@ -569,6 +569,7 @@ impl Ai {
 
     /// Queue workspace-relative file paths for `watch <glob>` triggers and
     /// wake the Orb runner.
+    #[cfg(feature = "test-hooks")]
     pub(crate) fn note_watched_files(self: &Arc<Self>, paths: &[String]) {
         if paths.is_empty() {
             return;

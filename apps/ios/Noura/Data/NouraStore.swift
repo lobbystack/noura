@@ -92,6 +92,10 @@ protocol NouraStore: AnyObject {
     func runView(runID: String) async -> OrbRunViewState?
     func sendOrbMessage(orbID: String, message: String) async throws
     func createOrb(title: String) async throws -> OrbSummaryView
+    func createOrb(title: String, template: OrbTemplateKindView) async throws -> OrbSummaryView
+    func proposals() async -> [ProposalView]
+    func approveProposal(id: String) async throws -> ProposalView
+    func discardProposal(id: String) async throws
     func undoRun(runID: String) async throws
     func reviewOrb(orbID: String) async throws
     func orbReview() async -> OrbReviewView?
@@ -155,6 +159,16 @@ extension NouraStore {
     }
     func createOrb(title: String) async throws -> OrbSummaryView {
         throw NouraStoreError.notSupported("Orbs are not available in this store.")
+    }
+    func createOrb(title: String, template: OrbTemplateKindView) async throws -> OrbSummaryView {
+        try await createOrb(title: title)
+    }
+    func proposals() async -> [ProposalView] { [] }
+    func approveProposal(id: String) async throws -> ProposalView {
+        throw NouraStoreError.notSupported("Proposals are not available in this store.")
+    }
+    func discardProposal(id: String) async throws {
+        throw NouraStoreError.notSupported("Proposals are not available in this store.")
     }
     func undoRun(runID: String) async throws {
         throw NouraStoreError.notSupported("Orbs are not available in this store.")

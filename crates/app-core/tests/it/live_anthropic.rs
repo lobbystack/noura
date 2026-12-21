@@ -555,3 +555,59 @@ fn live_scenario_4_codemode_mcp_sandboxed() {
         "expected model to use noura-mcp inside bash: {calls:?}"
     );
 }
+
+#[test]
+#[ignore = "live Anthropic API test; run with NOURA_LIVE_ANTHROPIC_KEY"]
+fn live_scenario_5_ios_non_bash_chat_creates_task() {
+    let key = api_key();
+    let fixture = Fixture::new(&[]);
+    let system = FakeSystem::new();
+    system.set_clock("2026-12-21T14:00:00Z", "America/Toronto");
+    let mut app = fixture.app_with(system);
+    app.set_executor_role(app_core::ExecutorRole::ClientOnly);
+    let (_chat, _orbs) = install_chat_and_orbs(&mut app);
+    app.set_ai_asks_before_changes(false).unwrap();
+    let provider_id = app
+        .save_ai_provider(ai::provider("Anthropic", "anthropic", MODEL, Some(&key)))
+        .unwrap();
+    crate::support::settle(&mut app);
+
+    ai::send(
+        &mut app,
+        "Read noura-docs://workspace-format.md first, then create a valid task file in Tasks/ titled \"Pack charger for flight\" due 2026-12-23 using write. Do not use bash.",
+        &provider_id,
+    );
+    let (calls, reply) = wait_for_chat_finish(&mut app, "S5", &fixture.root);
+    println!("[S5] calls={calls:#?}");
+    println!("[S5] reply={reply}");
+    assert_no_key_leak(&fixture.root, &key, &[]);
+    assert!(
+        !calls.iter().any(|c| c.to_lowercase().contains("bash")),
+        "non-bash Chat must not call bash: {calls:?}"
+    );
+
+    let tasks_dir = fixture.root.join("Tasks");
+    let mut found_valid_task = false;
+    if let Ok(entries) = std::fs::read_dir(&tasks_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let rel = format!("Tasks/{}", entry.file_name().to_string_lossy());
+            if path.extension().and_then(|e| e.to_str()) == Some("md")
+                && let Ok(bytes) = std::fs::read(&path)
+                && let ParsedMarkdown::Managed(obj) = parse_markdown(&rel, &bytes)
+            {
+                let text = String::from_utf8_lossy(&bytes);
+                println!("[S5] task_file={} type={}\n{text}", path.display(), obj.object_type);
+                if obj.object_type == "task"
+                    && text.to_lowercase().contains("pack charger")
+                {
+                    found_valid_task = true;
+                }
+            }
+        }
+    }
+    assert!(
+        found_valid_task,
+        "expected a valid reconciled task .md file under Tasks/"
+    );
+}

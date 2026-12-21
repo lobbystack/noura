@@ -1996,10 +1996,54 @@ impl MobileApp {
 
     /// Create an Orb named `title`.
     pub fn create_orb(&self, title: String) -> Result<OrbSummarySnapshot, MobileError> {
+        self.create_orb_with_template(title, OrbTemplateKind::Blank)
+    }
+
+    /// Create a new Orb from a starter template (`Blank` or `DailyBriefing`).
+    pub fn create_orb_with_template(
+        &self,
+        title: String,
+        template: OrbTemplateKind,
+    ) -> Result<OrbSummarySnapshot, MobileError> {
         let mut inner = self.lock();
-        let orb = inner.app.create_orb(&title).map_err(core_error)?;
+        let core_template = match template {
+            OrbTemplateKind::Blank => app_core::OrbTemplate::Blank,
+            OrbTemplateKind::DailyBriefing => app_core::OrbTemplate::DailyBriefing,
+        };
+        let orb = inner
+            .app
+            .create_orb_with_template(&title, core_template)
+            .map_err(core_error)?;
         inner.app.poll();
         Ok(snapshot::orb_snapshot(&orb))
+    }
+
+    /// Pending self-extension proposals staged by plain Chat (`propose_change`).
+    pub fn proposals(&self) -> Vec<ProposalSnapshot> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        inner
+            .app
+            .proposals()
+            .into_iter()
+            .map(proposal_snapshot)
+            .collect()
+    }
+
+    /// Apply a staged self-extension proposal to the workspace.
+    pub fn approve_proposal(&self, id: String) -> Result<ProposalSnapshot, MobileError> {
+        let mut inner = self.lock();
+        let proposal = inner.app.approve_proposal(&id).map_err(core_error)?;
+        inner.app.poll();
+        Ok(proposal_snapshot(proposal))
+    }
+
+    /// Discard a staged self-extension proposal without writing to disk.
+    pub fn discard_proposal(&self, id: String) -> Result<(), MobileError> {
+        let mut inner = self.lock();
+        inner.app.discard_proposal(&id).map_err(core_error)?;
+        inner.app.poll();
+        Ok(())
     }
 
     /// The AI providers this device can connect to with a key.
@@ -2555,26 +2599,37 @@ fn collapse_preview(text: &str) -> Option<String> {
     }
 }
 
+fn proposal_snapshot(proposal: app_core::SelfExtensionProposal) -> ProposalSnapshot {
+    ProposalSnapshot {
+        id: proposal.id,
+        run_id: proposal.run_id,
+        chat_id: proposal.chat_id,
+        path: proposal.path,
+        kind: format!("{:?}", proposal.kind).to_lowercase(),
+        diff: proposal.diff,
+        since: proposal.since.to_string(),
+    }
+}
+
 fn enrich_orb_snapshot(
     app: &App,
     orb: &plugin_host::AiOrb,
     waiting: &[app_core::AiToolPrompt],
 ) -> OrbSummarySnapshot {
     let mut snap = snapshot::orb_snapshot(orb);
-    let runs = app.orb_runs(&orb.id, 1).unwrap_or_default();
-    let latest_run = runs.first();
-    if let Some(run) = latest_run {
-        let status = match run.status {
-            plugin_host::AiOrbRunStatus::Running => {
-                if run.status_label == "Queued for your computer" {
-                    Some("queued")
-                } else {
-                    Some("running")
-                }
-            }
-            _ => None,
+    let runs = app.orb_runs(&orb.id, 10).unwrap_or_default();
+    if let Some(active) = runs
+        .iter()
+        .find(|run| matches!(run.status, plugin_host::AiOrbRunStatus::Running))
+    {
+        let status = if active.status_label == "Queued for your computer" {
+            "queued"
+        } else {
+            "running"
         };
-        snap.active_run_status = status.map(str::to_owned);
+        snap.active_run_status = Some(status.to_owned());
+    }
+    if let Some(run) = runs.iter().find(|run| !run.quiet) {
         snap.last_activity_at = run
             .finished
             .clone()
@@ -3321,5 +3376,24 @@ mod tests {
                 .iter()
                 .any(|item| item.object_id.as_deref() == Some(&orb.id))
         );
+    }
+
+    #[test]
+    fn orb_template_and_proposals_round_trip() {
+        let (dir, mobile) = launch_temp();
+        let orb = mobile
+            .create_orb_with_template("Morning Brief".to_owned(), OrbTemplateKind::DailyBriefing)
+            .unwrap();
+        assert_eq!(orb.title, "Morning Brief");
+        assert_eq!(orb.color.as_deref(), Some("orange"));
+        assert!(!orb.triggers.is_empty());
+        let heartbeat = dir
+            .path()
+            .join("docs/Workspace/Orbs/Morning Brief/HEARTBEAT.md");
+        assert!(heartbeat.exists(), "DailyBriefing must seed HEARTBEAT.md");
+
+        assert!(mobile.proposals().is_empty());
+        assert!(mobile.discard_proposal("missing".to_owned()).is_err());
+        assert!(mobile.approve_proposal("missing".to_owned()).is_err());
     }
 }

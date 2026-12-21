@@ -1013,6 +1013,30 @@ struct OrbRunSummaryView: Identifiable, Hashable, Sendable {
     let quiet: Bool
 }
 
+enum OrbTemplateKindView: String, CaseIterable, Identifiable, Sendable {
+    case blank
+    case dailyBriefing
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .blank: return "Blank"
+        case .dailyBriefing: return "Daily briefing"
+        }
+    }
+}
+
+struct ProposalView: Identifiable, Hashable, Sendable {
+    let id: String
+    let runID: String
+    let chatID: String
+    let path: String
+    let kind: String
+    let diff: String
+    let since: String
+}
+
 struct RunMessageView: Identifiable, Hashable, Sendable {
     let id: String
     let author: String

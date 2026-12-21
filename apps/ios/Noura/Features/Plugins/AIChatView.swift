@@ -195,6 +195,7 @@ struct ChatThreadView: View {
     @Environment(AppModel.self) private var app
     @State private var draft = ""
     @State private var sendingText: String?
+    @State private var proposals: [ProposalView] = []
     @State private var errorMessage: String?
     @FocusState private var isComposerFocused: Bool
 
@@ -226,6 +227,10 @@ struct ChatThreadView: View {
                 if latest != app.messagesByThread[threadID] {
                     app.messagesByThread[threadID] = latest
                 }
+                let latestProposals = await app.proposals().filter { $0.chatID == threadID }
+                if latestProposals != proposals {
+                    proposals = latestProposals
+                }
                 let delay: UInt64 = sendingText != nil ? 400_000_000 : 1_200_000_000
                 try? await Task.sleep(nanoseconds: delay)
             }
@@ -237,11 +242,36 @@ struct ChatThreadView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
-                    if messages.isEmpty, sendingText == nil {
+                    if messages.isEmpty, sendingText == nil, proposals.isEmpty {
                         chatHint
                     }
                     ForEach(messages) { message in
                         MessageBubble(message: message)
+                    }
+                    ForEach(proposals) { proposal in
+                        ProposalCard(
+                            proposal: proposal,
+                            onApprove: {
+                                Task { @MainActor in
+                                    do {
+                                        try await app.approveProposal(id: proposal.id)
+                                        proposals.removeAll { $0.id == proposal.id }
+                                    } catch {
+                                        errorMessage = error.localizedDescription
+                                    }
+                                }
+                            },
+                            onDiscard: {
+                                Task { @MainActor in
+                                    do {
+                                        try await app.discardProposal(id: proposal.id)
+                                        proposals.removeAll { $0.id == proposal.id }
+                                    } catch {
+                                        errorMessage = error.localizedDescription
+                                    }
+                                }
+                            }
+                        )
                     }
                     if let sendingText {
                         MessageBubble(message: ChatMessage(id: "pending-user", role: .user, text: sendingText, createdAt: Date()))
@@ -339,6 +369,51 @@ struct ChatThreadView: View {
                 errorMessage = error.localizedDescription
             }
         }
+    }
+}
+
+private struct ProposalCard: View {
+    let proposal: ProposalView
+    let onApprove: () -> Void
+    let onDiscard: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(proposal.path)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+            if !proposal.diff.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    Text(proposal.diff)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                .frame(maxHeight: 140)
+            }
+            HStack(spacing: 8) {
+                Button("Approve", action: onApprove)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .accessibilityIdentifier("proposal-approve-\(proposal.id)")
+                Button("Discard", role: .destructive, action: onDiscard)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .accessibilityIdentifier("proposal-discard-\(proposal.id)")
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Theme.cardBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Theme.cardStroke, lineWidth: 1)
+        )
+        .accessibilityIdentifier("proposal-card-\(proposal.id)")
     }
 }
 

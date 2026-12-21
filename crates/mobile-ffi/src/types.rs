@@ -419,6 +419,7 @@ pub enum WaitingKind {
     Review,
     Limit,
     BrowserWait,
+    Proposal,
 }
 
 /// Something in the Orbs' Waiting for you list.
@@ -1911,6 +1912,25 @@ pub struct OrbRunSnapshot {
     pub tool_calls: u32,
     pub error_code: Option<String>,
     pub quiet: bool,
+}
+
+/// Starter template for a newly created Orb.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum OrbTemplateKind {
+    Blank,
+    DailyBriefing,
+}
+
+/// A staged self-extension waiting for explicit user approval.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ProposalSnapshot {
+    pub id: String,
+    pub run_id: String,
+    pub chat_id: String,
+    pub path: String,
+    pub kind: String,
+    pub diff: String,
+    pub since: String,
 }
 
 /// One AI provider the device can connect to with a key.

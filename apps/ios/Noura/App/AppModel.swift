@@ -994,10 +994,24 @@ final class AppModel {
         await refreshOrbs()
     }
 
-    func createOrb(title: String) async throws -> OrbSummaryView {
-        let orb = try await store.createOrb(title: title)
+    func createOrb(title: String, template: OrbTemplateKindView = .blank) async throws -> OrbSummaryView {
+        let orb = try await store.createOrb(title: title, template: template)
         await refreshOrbs()
         return orb
+    }
+
+    func proposals() async -> [ProposalView] {
+        await store.proposals()
+    }
+
+    func approveProposal(id: String) async throws {
+        _ = try await store.approveProposal(id: id)
+        await refreshAll()
+    }
+
+    func discardProposal(id: String) async throws {
+        try await store.discardProposal(id: id)
+        await refreshAll()
     }
 
     func undoRun(runID: String) async throws {

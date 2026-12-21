@@ -1493,9 +1493,14 @@ final class FFINouraStore: NouraStore {
     }
 
     func createOrb(title: String) async throws -> OrbSummaryView {
+        try await createOrb(title: title, template: .blank)
+    }
+
+    func createOrb(title: String, template: OrbTemplateKindView) async throws -> OrbSummaryView {
+        let ffiTemplate: OrbTemplateKind = template == .dailyBriefing ? .dailyBriefing : .blank
         do {
             let orb: OrbSummarySnapshot = try await FFIKernelQueue.run { [box] in
-                try box.app.createOrb(title: title)
+                try box.app.createOrbWithTemplate(title: title, template: ffiTemplate)
             }
             return OrbSummaryView(
                 id: orb.id,
@@ -1516,6 +1521,52 @@ final class FFINouraStore: NouraStore {
                 activeRunStatus: orb.activeRunStatus,
                 hasPendingApproval: orb.hasPendingApproval
             )
+        } catch {
+            throw mapError(error)
+        }
+    }
+
+    func proposals() async -> [ProposalView] {
+        let items: [ProposalSnapshot] = (try? await FFIKernelQueue.run { [box] in
+            box.app.proposals()
+        }) ?? []
+        return items.map {
+            ProposalView(
+                id: $0.id,
+                runID: $0.runId,
+                chatID: $0.chatId,
+                path: $0.path,
+                kind: $0.kind,
+                diff: $0.diff,
+                since: $0.since
+            )
+        }
+    }
+
+    func approveProposal(id: String) async throws -> ProposalView {
+        do {
+            let item: ProposalSnapshot = try await FFIKernelQueue.run { [box] in
+                try box.app.approveProposal(id: id)
+            }
+            return ProposalView(
+                id: item.id,
+                runID: item.runId,
+                chatID: item.chatId,
+                path: item.path,
+                kind: item.kind,
+                diff: item.diff,
+                since: item.since
+            )
+        } catch {
+            throw mapError(error)
+        }
+    }
+
+    func discardProposal(id: String) async throws {
+        do {
+            try await FFIKernelQueue.run { [box] in
+                try box.app.discardProposal(id: id)
+            }
         } catch {
             throw mapError(error)
         }

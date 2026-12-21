@@ -910,6 +910,11 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func answerToolApproval(runId: String, callId: String, decision: ToolApprovalDecision) throws 
     
     /**
+     * Apply a staged self-extension proposal to the workspace.
+     */
+    func approveProposal(id: String) throws  -> ProposalSnapshot
+    
+    /**
      * Foreground rescan and sync wakeup for returning to the app and
      * `BGAppRefreshTask`: flush finished writes, reconcile external file
      * changes, and let the sync thread run a round now.
@@ -983,6 +988,11 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func createOrb(title: String) throws  -> OrbSummarySnapshot
     
     /**
+     * Create a new Orb from a starter template (`Blank` or `DailyBriefing`).
+     */
+    func createOrbWithTemplate(title: String, template: OrbTemplateKind) throws  -> OrbSummarySnapshot
+    
+    /**
      * Create a workspace in `folder_path` if needed and open it. A folder
      * that already holds a workspace is refused; use `open_workspace`.
      */
@@ -1000,6 +1010,11 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      * prompt.
      */
     func deleteItem(relativePath: String, confirmed: Bool) throws  -> DeleteOutcome
+    
+    /**
+     * Discard a staged self-extension proposal without writing to disk.
+     */
+    func discardProposal(id: String) throws 
     
     /**
      * Dismiss the current notice.
@@ -1189,6 +1204,11 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      * without a wakeup.
      */
     func poll()  -> Bool
+    
+    /**
+     * Pending self-extension proposals staged by plain Chat (`propose_change`).
+     */
+    func proposals()  -> [ProposalSnapshot]
     
     /**
      * Rank files by name as Quick Open does.
@@ -1599,6 +1619,19 @@ open func answerToolApproval(runId: String, callId: String, decision: ToolApprov
 }
     
     /**
+     * Apply a staged self-extension proposal to the workspace.
+     */
+open func approveProposal(id: String)throws  -> ProposalSnapshot  {
+    return try  FfiConverterTypeProposalSnapshot_lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_approve_proposal(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Foreground rescan and sync wakeup for returning to the app and
      * `BGAppRefreshTask`: flush finished writes, reconcile external file
      * changes, and let the sync thread run a round now.
@@ -1775,6 +1808,20 @@ open func createOrb(title: String)throws  -> OrbSummarySnapshot  {
 }
     
     /**
+     * Create a new Orb from a starter template (`Blank` or `DailyBriefing`).
+     */
+open func createOrbWithTemplate(title: String, template: OrbTemplateKind)throws  -> OrbSummarySnapshot  {
+    return try  FfiConverterTypeOrbSummarySnapshot_lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_create_orb_with_template(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(title),
+        FfiConverterTypeOrbTemplateKind_lower(template),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Create a workspace in `folder_path` if needed and open it. A folder
      * that already holds a workspace is refused; use `open_workspace`.
      */
@@ -1814,6 +1861,18 @@ open func deleteItem(relativePath: String, confirmed: Bool)throws  -> DeleteOutc
         FfiConverterBool.lower(confirmed),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Discard a staged self-extension proposal without writing to disk.
+     */
+open func discardProposal(id: String)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_discard_proposal(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -2261,6 +2320,18 @@ open func poll() -> Bool  {
     return try!  FfiConverterBool.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_mobile_ffi_fn_method_mobileapp_poll(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Pending self-extension proposals staged by plain Chat (`propose_change`).
+     */
+open func proposals() -> [ProposalSnapshot]  {
+    return try!  FfiConverterSequenceTypeProposalSnapshot.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_proposals(
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
@@ -10877,6 +10948,83 @@ public func FfiConverterTypePropertyUpdate_lift(_ buf: RustBuffer) throws -> Pro
 
 
 /**
+ * A staged self-extension waiting for explicit user approval.
+ */
+public struct ProposalSnapshot: Equatable, Hashable {
+    public var id: String
+    public var runId: String
+    public var chatId: String
+    public var path: String
+    public var kind: String
+    public var diff: String
+    public var since: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, runId: String, chatId: String, path: String, kind: String, diff: String, since: String) {
+        self.id = id
+        self.runId = runId
+        self.chatId = chatId
+        self.path = path
+        self.kind = kind
+        self.diff = diff
+        self.since = since
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ProposalSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeProposalSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ProposalSnapshot {
+        return
+            try ProposalSnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                runId: FfiConverterString.read(from: &buf), 
+                chatId: FfiConverterString.read(from: &buf), 
+                path: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf), 
+                diff: FfiConverterString.read(from: &buf), 
+                since: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ProposalSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.runId, into: &buf)
+        FfiConverterString.write(value.chatId, into: &buf)
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterString.write(value.diff, into: &buf)
+        FfiConverterString.write(value.since, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeProposalSnapshot_lift(_ buf: RustBuffer) throws -> ProposalSnapshot {
+    return try FfiConverterTypeProposalSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeProposalSnapshot_lower(_ value: ProposalSnapshot) -> RustBuffer {
+    return FfiConverterTypeProposalSnapshot.lower(value)
+}
+
+
+/**
  * A file matched by Quick Open.
  */
 public struct QuickOpenMatchSnapshot: Equatable, Hashable {
@@ -15093,6 +15241,75 @@ public func FfiConverterTypeNoticeKind_lift(_ buf: RustBuffer) throws -> NoticeK
 
 
 /**
+ * Starter template for a newly created Orb.
+ */
+
+public enum OrbTemplateKind: Equatable, Hashable {
+    
+    case blank
+    case dailyBriefing
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension OrbTemplateKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOrbTemplateKind: FfiConverterRustBuffer {
+    typealias SwiftType = OrbTemplateKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OrbTemplateKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .blank
+        
+        case 2: return .dailyBriefing
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: OrbTemplateKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .blank:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .dailyBriefing:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOrbTemplateKind_lift(_ buf: RustBuffer) throws -> OrbTemplateKind {
+    return try FfiConverterTypeOrbTemplateKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOrbTemplateKind_lower(_ value: OrbTemplateKind) -> RustBuffer {
+    return FfiConverterTypeOrbTemplateKind.lower(value)
+}
+
+
+
+/**
  * The platform the app shell runs on. Reported in platform info; the
  * kernel chooses its own `Platform` from the compiled target.
  */
@@ -17033,6 +17250,7 @@ public enum WaitingKind: Equatable, Hashable {
     case review
     case limit
     case browserWait
+    case proposal
 
 
 
@@ -17064,6 +17282,8 @@ public struct FfiConverterTypeWaitingKind: FfiConverterRustBuffer {
         
         case 5: return .browserWait
         
+        case 6: return .proposal
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -17090,6 +17310,10 @@ public struct FfiConverterTypeWaitingKind: FfiConverterRustBuffer {
         
         case .browserWait:
             writeInt(&buf, Int32(5))
+        
+        
+        case .proposal:
+            writeInt(&buf, Int32(6))
         
         }
     }
@@ -19233,6 +19457,31 @@ fileprivate struct FfiConverterSequenceTypePropertyUpdate: FfiConverterRustBuffe
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeProposalSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [ProposalSnapshot]
+
+    public static func write(_ value: [ProposalSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeProposalSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ProposalSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ProposalSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeProposalSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeQuickOpenMatchSnapshot: FfiConverterRustBuffer {
     typealias SwiftType = [QuickOpenMatchSnapshot]
 
@@ -19897,6 +20146,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_answer_tool_approval() != 59760) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_approve_proposal() != 43787) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_background_refresh() != 18474) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -19936,6 +20188,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_create_orb() != 47645) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_create_orb_with_template() != 50235) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_create_workspace() != 43467) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -19943,6 +20198,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_delete_item() != 19320) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_discard_proposal() != 52839) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_dismiss_notice() != 21442) {
@@ -20045,6 +20303,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_poll() != 13487) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_proposals() != 12089) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_quick_open() != 53102) {

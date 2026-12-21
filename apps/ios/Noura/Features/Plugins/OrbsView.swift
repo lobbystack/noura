@@ -173,13 +173,8 @@ struct OrbsHomeScreen: View {
             consumePendingOrb()
         }
         .sheet(isPresented: $showingNewOrb) {
-            NameEntrySheet(
-                title: "New Orb",
-                placeholder: "Orb name",
-                confirmLabel: "Create",
-                initialValue: ""
-            ) { name in
-                let created = try await app.createOrb(title: name)
+            NewOrbSheet { name, template in
+                let created = try await app.createOrb(title: name, template: template)
                 selectedOrb = created
             }
         }
@@ -340,6 +335,10 @@ struct OrbThreadScreen: View {
         remotePlaces.isEmpty ? Color.secondary.opacity(0.65) : Theme.tint(named: "green")
     }
 
+    private var visibleRuns: [OrbRunSummaryView] {
+        runs.filter { !$0.quiet }
+    }
+
     private var activeRun: OrbRunSummaryView? {
         runs.first(where: { $0.status == "queued" || $0.status == "running" || $0.status == "waiting" })
     }
@@ -380,7 +379,7 @@ struct OrbThreadScreen: View {
                         activeRunStrip(activeRun)
                     }
 
-                    if messages.isEmpty && runs.isEmpty && pendingApprovals.isEmpty {
+                    if messages.isEmpty && visibleRuns.isEmpty && pendingApprovals.isEmpty {
                         VStack(spacing: 12) {
                             OrbAvatarView(id: orb.id, color: orb.color, size: 56)
                             Text(orb.title)
@@ -393,7 +392,7 @@ struct OrbThreadScreen: View {
                             OrbConversationBubble(message: message)
                         }
                     } else {
-                        ForEach(runs) { run in
+                        ForEach(visibleRuns) { run in
                             Button {
                                 selectedRunID = run.id
                             } label: {
@@ -785,6 +784,82 @@ private struct OrbRunRowLabel: View {
                 .foregroundStyle(.tertiary)
         }
         .contentShape(Rectangle())
+    }
+}
+
+/// Minimal native creation sheet for a new Orb with Blank or Daily briefing starter.
+private struct NewOrbSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let onCreate: (String, OrbTemplateKindView) async throws -> Void
+
+    @State private var name = ""
+    @State private var template: OrbTemplateKindView = .blank
+    @State private var saving = false
+    @State private var errorMessage: String?
+    @FocusState private var focused: Bool
+
+    private var trimmedName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Orb name", text: $name)
+                        .focused($focused)
+                        .submitLabel(.done)
+                        .onSubmit { create() }
+                        .accessibilityIdentifier("new-orb-name-field")
+                }
+                Section("Starter") {
+                    Picker("Starter", selection: $template) {
+                        ForEach(OrbTemplateKindView.allCases) { option in
+                            Text(option.label).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .accessibilityIdentifier("new-orb-template-picker")
+                }
+                if let errorMessage {
+                    Section {
+                        Text(errorMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            .navigationTitle("New Orb")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Create") { create() }
+                        .disabled(trimmedName.isEmpty || saving)
+                        .accessibilityIdentifier("new-orb-create-button")
+                }
+            }
+            .onAppear { focused = true }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private func create() {
+        guard !trimmedName.isEmpty, !saving else { return }
+        saving = true
+        errorMessage = nil
+        Task { @MainActor in
+            do {
+                try await onCreate(trimmedName, template)
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+                saving = false
+            }
+        }
     }
 }
 
