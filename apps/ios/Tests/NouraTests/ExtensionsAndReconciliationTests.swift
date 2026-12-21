@@ -293,6 +293,10 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         XCTAssertEqual(app.tasks.count, taskCountBefore + 1)
         XCTAssertEqual(app.selectedTab, .tasks)
 
+        let projectCountBefore = app.projects.count
+        try await app.createProjectFromNewMenu(title: "Menu project")
+        XCTAssertEqual(app.projects.count, projectCountBefore + 1)
+
         app.openNewOrbFromNewMenu()
         XCTAssertEqual(app.selectedTab, .ai)
         XCTAssertTrue(app.showingQuickNewOrb)

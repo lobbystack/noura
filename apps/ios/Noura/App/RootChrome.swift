@@ -123,14 +123,6 @@ struct UniversalNewButton: View {
                 Label("Note", systemImage: "doc.text")
             }
 
-            if app.isPluginEnabled("calendar") {
-                Button {
-                    app.createEventFromNewMenu()
-                } label: {
-                    Label("Event", systemImage: "calendar")
-                }
-            }
-
             if app.isPluginEnabled("tasks") {
                 Button {
                     app.showingQuickNewTask = true
@@ -139,17 +131,33 @@ struct UniversalNewButton: View {
                 }
             }
 
+            if app.isPluginEnabled("calendar") {
+                Button {
+                    app.createEventFromNewMenu()
+                } label: {
+                    Label("Event", systemImage: "calendar")
+                }
+            }
+
             if app.isPluginEnabled("ai") {
+                Button {
+                    app.openNewChatFromNewMenu()
+                } label: {
+                    Label("Chat", systemImage: "bubble.left")
+                }
+
                 Button {
                     app.openNewOrbFromNewMenu()
                 } label: {
                     Label("Orb", image: "OrbIcon")
                 }
+            }
 
+            if app.isPluginEnabled("projects") {
                 Button {
-                    app.openNewChatFromNewMenu()
+                    app.showingQuickNewProject = true
                 } label: {
-                    Label("Chat", systemImage: "bubble.left")
+                    Label("Project", systemImage: "square.stack.3d.up")
                 }
             }
 
@@ -164,6 +172,7 @@ struct UniversalNewButton: View {
         } label: {
             buttonSurface
         }
+        .menuOrder(.fixed)
         .tint(.primary)
         .accessibilityLabel("New")
         .accessibilityIdentifier("universal-new-button")

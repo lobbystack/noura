@@ -141,6 +141,7 @@ final class AppModel {
     var showingWorkspaceSwitcher = false
     var showingUpgrade = false
     var showingQuickNewTask = false
+    var showingQuickNewProject = false
     var showingQuickNewFolder = false
     var showingQuickNewOrb = false
     var showingQuickNewEvent = false
@@ -538,6 +539,19 @@ final class AppModel {
         } else {
             _ = try await addTask(title: trimmed, due: Date(), projectID: nil)
             openPlugin(.tasks)
+        }
+    }
+
+    func createProjectFromNewMenu(title: String) async throws {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw NouraStoreError.invalidName }
+        if !store.isDemo, let page = pluginPages.first(where: { $0.pluginID == "projects" }) {
+            await sendPluginEvent(place: .page(pageID: page.pageID), event: .pressed(node: "new-project"))
+            await sendPluginEvent(place: .page(pageID: page.pageID), event: .named(node: "new-project-name", name: trimmed))
+            openPlugin(.projects)
+        } else {
+            _ = try await addProject(name: trimmed, summary: "", due: nil)
+            openPlugin(.projects)
         }
     }
 
@@ -1013,6 +1027,7 @@ final class AppModel {
         showingWorkspaceSwitcher = false
         showingUpgrade = false
         showingQuickNewTask = false
+        showingQuickNewProject = false
         showingQuickNewFolder = false
         showingQuickNewOrb = false
         showingQuickNewEvent = false

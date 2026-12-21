@@ -34,6 +34,11 @@ struct RootView: View {
                 try await app.createTaskFromNewMenu(title: name)
             }
         }
+        .sheet(isPresented: $app.showingQuickNewProject) {
+            NameEntrySheet(title: "New project", placeholder: "Project name", confirmLabel: "Create", initialValue: "") { name in
+                try await app.createProjectFromNewMenu(title: name)
+            }
+        }
         .sheet(isPresented: $app.showingQuickNewFolder) {
             NameEntrySheet(title: "New Folder", placeholder: "Folder name", confirmLabel: "Create", initialValue: "") { name in
                 _ = try await app.createFolder(parentID: nil, name: name)

@@ -152,7 +152,8 @@ struct PluginPageScreen: View {
                 PluginViewHost(
                     place: .page(pageID: pageID),
                     reloadToken: pageReloadToken,
-                    suppressTitle: title
+                    suppressTitle: title,
+                    hiddenNodeIDs: pluginID == "projects" ? ["new-project"] : []
                 )
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.large)
@@ -178,14 +179,16 @@ struct PluginPageScreen: View {
                     PluginViewHost(
                         place: .page(pageID: pageID),
                         reloadToken: pageReloadToken,
-                        suppressTitle: title
+                        suppressTitle: title,
+                        hiddenNodeIDs: pluginID == "projects" ? ["new-project"] : []
                     )
                 }
             } else {
                 PluginViewHost(
                     place: .page(pageID: pageID),
                     reloadToken: pageReloadToken,
-                    suppressTitle: title
+                    suppressTitle: title,
+                    hiddenNodeIDs: pluginID == "projects" ? ["new-project"] : []
                 )
             }
         }
