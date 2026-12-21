@@ -6,14 +6,14 @@ import XCTest
 @MainActor
 final class FFINouraStoreTests: XCTestCase {
     func testRealKernelWorkspaceNoteLifecycleSearchInboxAndConflict() async throws {
-        let store = try await FFINouraStore.launch()
+        let (store, docsURL) = try await launchIsolatedStore()
         XCTAssertFalse(store.isDemo)
 
         let workspace = await store.currentWorkspace()
         XCTAssertFalse(workspace.name.isEmpty)
         let workspaces = await store.workspaces()
         XCTAssertTrue(workspaces.contains { $0.id == workspace.id })
-        XCTAssertTrue(FileManager.default.fileExists(atPath: workspace.detail == "On this iPhone" ? documentsPath() : workspace.detail))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: workspace.detail == "On this iPhone" ? docsURL.path : workspace.detail))
 
         let suffix = String(UUID().uuidString.prefix(4))
         let title = "Kernel test \(suffix)"
@@ -102,7 +102,7 @@ final class FFINouraStoreTests: XCTestCase {
 
 
     func testAccountAndSyncStateAroundRealKernel() async throws {
-        let store = try await FFINouraStore.launch()
+        let (store, _) = try await launchIsolatedStore()
         XCTAssertFalse(store.isDemo)
 
         let initial = await store.accountState()
@@ -155,7 +155,7 @@ final class FFINouraStoreTests: XCTestCase {
     }
 
     func testPluginViewBridgeAttachmentsAndOrbs() async throws {
-        let store = try await FFINouraStore.launch()
+        let (store, _) = try await launchIsolatedStore()
         XCTAssertFalse(store.isDemo)
         let suffix = String(UUID().uuidString.prefix(4))
 
@@ -249,8 +249,18 @@ final class FFINouraStoreTests: XCTestCase {
         XCTAssertNotNil(members)
     }
 
-    private func documentsPath() -> String {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.path ?? ""
+    private func launchIsolatedStore() async throws -> (FFINouraStore, URL) {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("noura-ffi-test-\(UUID().uuidString)", isDirectory: true)
+        let docs = root.appendingPathComponent("Documents", isDirectory: true)
+        let appData = root.appendingPathComponent("AppData", isDirectory: true)
+        try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: appData, withIntermediateDirectories: true)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: root)
+        }
+        let store = try await FFINouraStore.launch(documentsURL: docs, appDataURL: appData)
+        return (store, docs)
     }
 }
 #endif

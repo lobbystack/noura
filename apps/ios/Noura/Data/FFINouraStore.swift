@@ -218,18 +218,28 @@ final class FFINouraStore: NouraStore {
 
     /// Launches the kernel and waits for the first screen. Call from an async
     /// bootstrap before creating `AppModel`, off the main thread.
-    static func launch() async throws -> FFINouraStore {
+    static func launch(documentsURL: URL? = nil, appDataURL: URL? = nil) async throws -> FFINouraStore {
         let fileManager = FileManager.default
-        guard let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first,
-              let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
-            throw NouraStoreError.notSupported("The app container is unavailable.")
+        let resolvedDocuments: URL
+        let resolvedAppData: URL
+        if let documentsURL, let appDataURL {
+            resolvedDocuments = documentsURL
+            resolvedAppData = appDataURL
+            try? fileManager.createDirectory(at: resolvedDocuments, withIntermediateDirectories: true)
+            try? fileManager.createDirectory(at: resolvedAppData, withIntermediateDirectories: true)
+        } else {
+            guard let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first,
+                  let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+                throw NouraStoreError.notSupported("The app container is unavailable.")
+            }
+            resolvedDocuments = documents
+            resolvedAppData = support.appendingPathComponent("Noura", isDirectory: true)
+            try? fileManager.createDirectory(at: resolvedAppData, withIntermediateDirectories: true)
         }
-        let appData = support.appendingPathComponent("Noura", isDirectory: true)
-        try? fileManager.createDirectory(at: appData, withIntermediateDirectories: true)
 
         let config = MobileConfig(
-            appDataPath: appData.path,
-            documentsPath: documents.path,
+            appDataPath: resolvedAppData.path,
+            documentsPath: resolvedDocuments.path,
             platform: .ios,
             locale: Locale.current.identifier,
             timeZone: TimeZone.current.identifier
@@ -238,7 +248,7 @@ final class FFINouraStore: NouraStore {
         let app = try await FFIKernelQueue.run {
             try MobileApp.launch(config: config, platform: platform)
         }
-        let store = FFINouraStore(app: app, documentsPath: documents.path, appDataPath: appData.path)
+        let store = FFINouraStore(app: app, documentsPath: resolvedDocuments.path, appDataPath: resolvedAppData.path)
         try await store.prepare()
         return store
     }

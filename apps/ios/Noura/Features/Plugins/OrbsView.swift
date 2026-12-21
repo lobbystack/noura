@@ -365,12 +365,6 @@ struct OrbThreadScreen: View {
                             OrbAvatarView(id: orb.id, color: orb.color, size: 56)
                             Text(orb.title)
                                 .font(.title3.weight(.semibold))
-                            if !isSynced {
-                                Text("Sign in to Sync to run this Orb on a computer.")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .multilineTextAlignment(.center)
-                            }
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.top, 72)
@@ -774,7 +768,7 @@ private struct OrbRunRowLabel: View {
     }
 }
 
-/// Deterministic soft-shaded Orb emblem inspired by Noura's Orb mark.
+/// Noura's specular Orb mark tinted per Orb.
 private struct OrbAvatarView: View {
     let id: String
     let color: String?
@@ -799,38 +793,16 @@ private struct OrbAvatarView: View {
     }
 
     var body: some View {
-        ZStack {
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [
-                            baseTint.opacity(0.68),
-                            baseTint
-                        ],
-                        center: .topLeading,
-                        startRadius: size * 0.08,
-                        endRadius: size * 0.9
-                    )
-                )
-            Circle()
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(0.38),
-                            Color.white.opacity(0.0)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .center
-                    )
-                )
-                .padding(size * 0.06)
-        }
-        .frame(width: size, height: size)
-        .overlay(
-            Circle()
-                .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
-        )
-        .accessibilityHidden(true)
+        // OrbIconFilled draws r=9 inside a 24x24 viewBox, so scale by 24/18 to match `size`.
+        let glyphSize = size * (24.0 / 18.0)
+        Image("OrbIconFilled")
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: glyphSize, height: glyphSize)
+            .foregroundStyle(baseTint)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 
