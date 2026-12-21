@@ -7,10 +7,22 @@ import { post as bestTriliumAlternativesPost } from './blog-posts/best-trilium-n
 import { post as mcpPost } from './blog-posts/connect-claude-cursor-local-llms-to-markdown-via-mcp';
 import { post as meetingTranscriptionPost } from './blog-posts/free-offline-meeting-transcription-macos-windows-linux';
 import { post as notionVsTriliumPost } from './blog-posts/notion-vs-trilium';
+import { post as nouraVsAffinePost } from './blog-posts/noura-vs-affine';
+import { post as nouraVsAnytypePost } from './blog-posts/noura-vs-anytype';
+import { post as nouraVsAppflowyPost } from './blog-posts/noura-vs-appflowy';
+import { post as nouraVsAppleNotesPost } from './blog-posts/noura-vs-apple-notes';
+import { post as nouraVsBearPost } from './blog-posts/noura-vs-bear';
+import { post as nouraVsCapacitiesPost } from './blog-posts/noura-vs-capacities';
 import { post as nouraVsCraftPost } from './blog-posts/noura-vs-craft';
+import { post as nouraVsEvernotePost } from './blog-posts/noura-vs-evernote';
 import { post as nouraVsJoplinPost } from './blog-posts/noura-vs-joplin';
 import { post as nouraVsLogseqPost } from './blog-posts/noura-vs-logseq';
+import { post as nouraVsNotesnookPost } from './blog-posts/noura-vs-notesnook';
+import { post as nouraVsOnenotePost } from './blog-posts/noura-vs-onenote';
+import { post as nouraVsStandardNotesPost } from './blog-posts/noura-vs-standard-notes';
 import { post as nouraVsTriliumPost } from './blog-posts/noura-vs-trilium';
+import { post as nouraVsTyporaPost } from './blog-posts/noura-vs-typora';
+import { post as nouraVsUpnotePost } from './blog-posts/noura-vs-upnote';
 import { post as obsidianVsTriliumPost } from './blog-posts/obsidian-vs-trilium';
 import { post as rustRewritePost } from './blog-posts/rewriting-from-typescript-and-tauri-to-rust-and-egui';
 import { post as ruleOfTwoPost } from './blog-posts/sandboxing-ai-agents-with-the-rule-of-two';
@@ -20,6 +32,18 @@ import { post as teamCostsPost } from './blog-posts/what-a-10-person-team-pays-f
 import { post as wasmPluginPost } from './blog-posts/why-every-feature-is-a-webassembly-plugin';
 
 export const blogSlugs = [
+	'noura-vs-evernote',
+	'noura-vs-onenote',
+	'noura-vs-apple-notes',
+	'noura-vs-anytype',
+	'noura-vs-capacities',
+	'noura-vs-bear',
+	'noura-vs-typora',
+	'noura-vs-affine',
+	'noura-vs-appflowy',
+	'noura-vs-upnote',
+	'noura-vs-notesnook',
+	'noura-vs-standard-notes',
 	'noura-vs-craft',
 	'obsidian-vs-trilium',
 	'notion-vs-trilium',
@@ -138,6 +162,18 @@ export const blogIndexCopy: Record<Locale, BlogIndexCopy> = {
 };
 
 export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
+	'noura-vs-evernote': nouraVsEvernotePost,
+	'noura-vs-onenote': nouraVsOnenotePost,
+	'noura-vs-apple-notes': nouraVsAppleNotesPost,
+	'noura-vs-anytype': nouraVsAnytypePost,
+	'noura-vs-capacities': nouraVsCapacitiesPost,
+	'noura-vs-bear': nouraVsBearPost,
+	'noura-vs-typora': nouraVsTyporaPost,
+	'noura-vs-affine': nouraVsAffinePost,
+	'noura-vs-appflowy': nouraVsAppflowyPost,
+	'noura-vs-upnote': nouraVsUpnotePost,
+	'noura-vs-notesnook': nouraVsNotesnookPost,
+	'noura-vs-standard-notes': nouraVsStandardNotesPost,
 	'noura-vs-craft': nouraVsCraftPost,
 	'obsidian-vs-trilium': obsidianVsTriliumPost,
 	'notion-vs-trilium': notionVsTriliumPost,
