@@ -1295,12 +1295,18 @@ fn a_pdf_embedded_in_a_note_shows_its_page_and_opens_in_a_tab_at_that_page() {
             .query_by_role_and_label(Role::Button, "Open text.pdf in a tab")
             .is_some()
     });
-    harness.get_by_role_and_label(Role::Image, "text.pdf#page=2");
+    harness.run_steps(4);
+    let embed = harness
+        .get_by_role_and_label(Role::Image, "text.pdf#page=2")
+        .rect()
+        .intersect(harness.ctx.viewport_rect());
+    harness.event(Event::PointerMoved(embed.center()));
+    harness.run_steps(4);
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
     harness
         .get_by_role_and_label(Role::Button, "Open text.pdf in a tab")
         .click();
-    harness.run_steps(4);
+    step_until(&mut harness, |harness| active(harness) != note_tab);
 
     let tab = active(&harness);
     assert_ne!(tab, note_tab);

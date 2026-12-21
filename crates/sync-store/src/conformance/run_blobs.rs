@@ -731,10 +731,13 @@ pub async fn run_blobs_expire_and_count_toward_quota<B: Backend>(store: Store<B>
         .expect("a closed lease schedules collection");
     assert!(delete_after >= before_close + CLOSED_KEPT_FOR);
     assert!(delete_after <= world.store.clock().now() + CLOSED_KEPT_FOR);
+    // Stop well short of `delete_after` so a wall-clock tick during the
+    // test cannot cross the deletion threshold.
+    let margin = 60;
     world
         .store
         .clock()
-        .advance(Duration::from_secs(CLOSED_KEPT_FOR - 1));
+        .advance(Duration::from_secs(CLOSED_KEPT_FOR - margin));
     assert!(
         world
             .store
@@ -748,13 +751,13 @@ pub async fn run_blobs_expire_and_count_toward_quota<B: Backend>(store: Store<B>
             .store
             .run_blob_download(world.devices[0].session, w, lease, blob)
             .await
-            .expect("still there one second before")
+            .expect("still there before deletion")
             .row
             .blob,
         blob
     );
     assert_eq!(world.usage().await.0, during, "quota counts it until then");
-    world.store.clock().advance(Duration::from_secs(2));
+    world.store.clock().advance(Duration::from_secs(margin + 5));
     assert_eq!(
         refusal(
             world
