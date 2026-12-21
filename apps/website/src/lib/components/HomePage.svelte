@@ -7,6 +7,7 @@
 	import * as Card from '$lib/components/ui/card';
 	import AiFeatureTiles from '$lib/components/AiFeatureTiles.svelte';
 	import AppPart from '$lib/components/AppPart.svelte';
+	import HomeBentoVisual from '$lib/components/HomeBentoVisual.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import PluginWorkspaceDemo from '$lib/components/PluginWorkspaceDemo.svelte';
 	import ProductShowcase from '$lib/components/ProductShowcase.svelte';
@@ -135,13 +136,13 @@ cargo run -p desktop`;
 		aria-labelledby="hero-heading"
 	>
 		<div class="mx-auto max-w-[1040px]">
-			<div class="mx-auto max-w-[780px] text-center">
+			<div class="mx-auto max-w-[900px] text-center">
 				<h1
 					id="hero-heading"
-					class="mx-auto mb-5 max-w-[900px] text-[clamp(48px,5.6vw,80px)] leading-[1.05] font-[560] tracking-[-0.05em] text-balance"
+					class="mx-auto mb-5 max-w-[900px] text-[clamp(44px,5.4vw,76px)] leading-[1.06] font-[560] tracking-[-0.05em] text-balance"
 				>
-					{copy.heroHeading[0]}
-					<em class="brand-gradient-text">{copy.heroHeading[1]}</em>
+					<span class="block">{copy.heroHeading[0]}</span>
+					<em class="brand-gradient-text block">{copy.heroHeading[1]}</em>
 				</h1>
 				<p
 					class="mx-auto max-w-[600px] text-lg leading-relaxed text-muted-foreground text-pretty"
@@ -184,7 +185,7 @@ cargo run -p desktop`;
 					</Button>
 				</div>
 
-				{#if primaryDownload?.installNote}
+				{#if primaryDownload && copy.downloadMeta[primaryDownload.platform].installNote}
 					<p class="mt-4 text-xs text-muted-foreground">
 						{copy.firstOpenWarn(primaryDownload.platform)}
 						<a
@@ -249,7 +250,7 @@ cargo run -p desktop`;
 						<p class="m-0 text-xs font-medium text-brand">
 							{feature.label}
 						</p>
-						<Card.Title class="text-xl leading-snug font-[500] tracking-tight">
+						<Card.Title class="text-xl leading-snug font-[500] tracking-tight text-balance">
 							{feature.title}
 						</Card.Title>
 						<Card.Description class="text-[15px] leading-relaxed">
@@ -259,12 +260,12 @@ cargo run -p desktop`;
 					<Card.Content>
 						<div
 							data-feature-media
-							class="flex h-[240px] items-start justify-center overflow-hidden rounded-2xl bg-black/[0.02] px-5 pt-5"
+							class="flex h-[240px] items-center justify-center overflow-hidden rounded-2xl bg-black/[0.025] px-5 py-5"
 						>
 							<div
 								class="flex w-full justify-center transition-transform duration-300 ease-out group-hover:-translate-y-1"
 							>
-								<AppPart name={feature.part} theme="light" fluid />
+								<HomeBentoVisual name={feature.visual} {locale} />
 							</div>
 						</div>
 					</Card.Content>
@@ -333,7 +334,7 @@ cargo run -p desktop`;
 			<AppPart name="ai-chat" theme="light" fluid />
 		</div>
 
-		<AiFeatureTiles items={copy.aiCards} />
+		<AiFeatureTiles items={copy.aiCards} {locale} />
 	</section>
 
 	<section
@@ -454,6 +455,7 @@ cargo run -p desktop`;
 			<div class="grid gap-6 lg:grid-cols-[1.15fr_0.85fr] lg:items-start">
 				<div class="flex flex-col gap-3">
 					{#each siteConfig.downloads as download (download.platform)}
+						{@const meta = copy.downloadMeta[download.platform]}
 						<Card.Root
 							id={installAnchor(download.platform)}
 							class={cn(
@@ -474,7 +476,7 @@ cargo run -p desktop`;
 										{/if}
 									</div>
 									<p class="m-0 text-sm text-muted-foreground">
-										{download.detail}
+										{meta.detail}
 										{#if download.alternate}
 											·
 											<a
@@ -490,11 +492,11 @@ cargo run -p desktop`;
 											>
 										{/if}
 									</p>
-									{#if download.installNote}
+									{#if meta.installNote}
 										<p
 											class="m-0 mt-1 text-xs leading-relaxed text-muted-foreground"
 										>
-											{download.installNote}
+											{meta.installNote}
 										</p>
 									{/if}
 								</div>

@@ -10,7 +10,7 @@
 	copy={productCopy.fr}
 	canonical={`${siteConfig.marketingUrl}fr/product/`}
 	links={{
-		download: resolve('/#download'),
+		download: resolve('/fr/#download'),
 		pricing: resolve('/fr/pricing/'),
 		solutions: resolve('/fr/solutions/'),
 	}}

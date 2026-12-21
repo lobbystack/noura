@@ -13,6 +13,6 @@
 		terms: resolve('/fr/terms/#subscriptions'),
 		refunds: resolve('/fr/terms/#refunds'),
 		privacy: resolve('/fr/privacy/'),
-		download: resolve('/#download'),
+		download: resolve('/fr/#download'),
 	}}
 />

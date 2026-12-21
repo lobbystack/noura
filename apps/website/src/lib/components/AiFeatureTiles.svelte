@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import type { Locale } from '$lib/i18n';
 	import ArrowUpRightIcon from '$lib/components/icons/arrow-up-right.svelte';
-	import ClockIcon from '$lib/components/icons/clock.svelte';
-	import FolderIcon from '$lib/components/icons/folder.svelte';
-	import MicIcon from '$lib/components/icons/mic.svelte';
-	import PlugIcon from '$lib/components/icons/plug.svelte';
+	import CheckIcon from '$lib/components/icons/check.svelte';
+	import LockIcon from '$lib/components/icons/lock.svelte';
+	import OrbIcon from '$lib/components/icons/orb.svelte';
+	import ShieldCheckIcon from '$lib/components/icons/shield-check.svelte';
 	import TerminalIcon from '$lib/components/icons/terminal.svelte';
 	import { cn } from '$lib/utils';
 
@@ -16,23 +17,70 @@
 		linkLabel: string;
 	}
 
-	let { items }: { items: ReadonlyArray<AiTile> } = $props();
+	let {
+		items,
+		locale = 'en',
+	}: {
+		items: ReadonlyArray<AiTile>;
+		locale?: Locale;
+	} = $props();
 
 	const providers = [
-		'Ollama',
-		'OpenAI',
 		'Anthropic',
+		'OpenAI',
 		'DeepSeek',
 		'Groq',
 		'ChatGPT',
+		'Ollama',
 	];
 
+	const uiByLocale = {
+		en: {
+			orbName: 'Daily briefing',
+			orbStep1: 'Read Tasks/',
+			orbStep2: 'Created backup task',
+			orbGate: 'Waiting for approval',
+			keychain: 'OS keychain',
+			zeroTax: '$0 markup',
+			mcpHeader: 'Code Mode MCP',
+			mcpCount: '2 calls',
+			mcpSchema: '1 schema',
+			mcpFooter: 'On-demand tools · 0 dumped schemas',
+		},
+		fr: {
+			orbName: 'Point du matin',
+			orbStep1: 'Lu Tasks/',
+			orbStep2: 'Tâche de sauvegarde créée',
+			orbGate: 'En attente d’approbation',
+			keychain: 'Trousseau système',
+			zeroTax: '0 $ marge',
+			mcpHeader: 'MCP en mode code',
+			mcpCount: '2 appels',
+			mcpSchema: '1 schéma',
+			mcpFooter: 'Outils à la demande · 0 surcharge',
+		},
+		es: {
+			orbName: 'Resumen diario',
+			orbStep1: 'Leído Tasks/',
+			orbStep2: 'Tarea de respaldo creada',
+			orbGate: 'Esperando aprobación',
+			keychain: 'Llavero del sistema',
+			zeroTax: '0 $ recargo',
+			mcpHeader: 'MCP en modo código',
+			mcpCount: '2 llamadas',
+			mcpSchema: '1 esquema',
+			mcpFooter: 'Herramientas bajo demanda · 0 exceso',
+		},
+	} as const;
+
+	const ui = $derived(uiByLocale[locale]);
+
 	const track = [...providers, ...providers, ...providers];
-	const pillWidth = 104;
-	const pillGap = 12;
+	const pillWidth = 100;
+	const pillGap = 10;
 	const stride = pillWidth + pillGap;
 
-	let activeIndex = $state(providers.length + 1);
+	let activeIndex = $state(providers.length);
 	let animateSlide = $state(true);
 
 	const trackOffset = $derived(pillWidth / 2 + activeIndex * stride);
@@ -71,105 +119,161 @@
 	{#each items as item (item.id)}
 		<article class="group flex flex-col gap-6">
 			<div
-				class="relative flex h-[200px] items-center justify-center overflow-hidden rounded-3xl bg-black/[0.02]"
+				class="relative flex h-[216px] items-center justify-center overflow-hidden rounded-3xl border border-[#262228]/[0.05] bg-black/[0.025] p-4"
 				aria-hidden="true"
 			>
-				{#if item.id === 'providers'}
+				{#if item.id === 'orbs'}
 					<div
-						class="provider-mask relative flex h-full w-full items-center overflow-hidden"
+						class="flex w-full flex-col gap-2.5 rounded-2xl border border-[#262228]/[0.08] bg-background p-3.5 text-left shadow-[0_10px_28px_-12px_rgba(38,34,40,0.12)] transition-transform duration-300 ease-out group-hover:-translate-y-0.5"
 					>
-						<div
-							class={cn(
-								'absolute left-1/2 flex items-center will-change-transform',
-								animateSlide
-									? 'transition-transform duration-[720ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
-									: 'transition-none',
-							)}
-							style:gap={`${pillGap}px`}
-							style:transform={`translate3d(-${trackOffset}px, 0, 0)`}
-						>
-							{#each track as label, idx (idx)}
-								{@const isActive = idx === activeIndex}
+						<div class="flex items-center justify-between gap-2">
+							<span class="inline-flex min-w-0 items-center gap-2 text-xs font-semibold text-foreground">
 								<span
-									class={cn(
-										'inline-flex h-11 shrink-0 items-center justify-center rounded-xl text-sm font-medium tracking-[-0.01em]',
-										animateSlide
-											? 'transition-[background-color,color,box-shadow,transform] duration-500 ease-out'
-											: 'transition-none',
-										isActive
-											? 'scale-100 bg-[#978eff] text-white shadow-[0_8px_24px_rgba(151,142,255,0.34)]'
-											: 'scale-[0.95] bg-[#978eff]/18 text-[#7c74e6]',
-									)}
-									style:width={`${pillWidth}px`}
+									class="flex size-5 shrink-0 items-center justify-center rounded-md bg-[#f4f2ff] text-brand"
 								>
-									{label}
+									<OrbIcon class="size-3.5" />
 								</span>
-							{/each}
+								<span class="truncate">{ui.orbName}</span>
+							</span>
+							<span
+								class="shrink-0 rounded-md border border-border bg-card px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground"
+							>
+								08:00
+							</span>
+						</div>
+
+						<div class="ml-2 flex flex-col gap-1.5 border-l border-border pl-3">
+							<div class="flex items-center gap-2 text-[11.5px] text-muted-foreground">
+								<span
+									class="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-[#1e8a5e]/15 text-[#1e8a5e]"
+								>
+									<CheckIcon class="size-2.5" />
+								</span>
+								<span class="truncate font-mono text-[11px]">{ui.orbStep1}</span>
+							</div>
+							<div class="flex items-center gap-2 text-[11.5px] text-foreground">
+								<span
+									class="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-[#1e8a5e]/15 text-[#1e8a5e]"
+								>
+									<CheckIcon class="size-2.5" />
+								</span>
+								<span class="truncate font-medium">{ui.orbStep2}</span>
+							</div>
+						</div>
+
+						<div
+							class="inline-flex items-center gap-1.5 self-start rounded-full border border-brand/25 bg-[#f4f2ff] px-2.5 py-1 text-[11px] font-semibold text-[#4f4cc4]"
+						>
+							<ShieldCheckIcon class="size-3.5 shrink-0 text-brand" />
+							<span class="truncate">{ui.orbGate}</span>
 						</div>
 					</div>
-				{:else if item.id === 'orbs'}
-					<svg
-						class="pointer-events-none absolute inset-0 h-full w-full"
-						viewBox="0 0 320 200"
-						fill="none"
-					>
-						<circle
-							cx="160"
-							cy="228"
-							r="112"
-							stroke="#978eff"
-							stroke-opacity="0.24"
-							stroke-width="1.5"
-						/>
-						<circle
-							cx="160"
-							cy="228"
-							r="164"
-							stroke="#978eff"
-							stroke-opacity="0.16"
-							stroke-width="1.5"
-						/>
-					</svg>
-					<div
-						class="orb-float-a absolute top-[34px] right-[58px] flex items-center gap-2 rounded-2xl bg-background px-3 py-2 shadow-[0_6px_20px_rgba(38,34,40,0.06)] ring-1 ring-[#262228]/[0.05]"
-					>
-						<span
-							class="flex size-6 items-center justify-center rounded-lg bg-[#978eff]/16 text-[#978eff]"
+				{:else if item.id === 'providers'}
+					<div class="flex h-full w-full flex-col justify-between py-1">
+						<div
+							class="provider-mask relative flex flex-1 items-center overflow-hidden"
 						>
-							<ClockIcon class="size-3.5" />
-						</span>
-						<span class="text-xs font-medium text-foreground">08:30</span>
-					</div>
-					<div
-						class="orb-float-b absolute bottom-[36px] left-[52px] flex items-center gap-2 rounded-2xl bg-background px-3 py-2 shadow-[0_6px_20px_rgba(38,34,40,0.06)] ring-1 ring-[#262228]/[0.05]"
-					>
-						<span
-							class="flex size-6 items-center justify-center rounded-lg bg-[#978eff]/16 text-[#978eff]"
+							<div
+								class={cn(
+									'absolute left-1/2 flex items-center will-change-transform',
+									animateSlide
+										? 'transition-transform duration-[720ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+										: 'transition-none',
+								)}
+								style:gap={`${pillGap}px`}
+								style:transform={`translate3d(-${trackOffset}px, 0, 0)`}
+							>
+								{#each track as label, idx (idx)}
+									{@const isActive = idx === activeIndex}
+									<span
+										class={cn(
+											'inline-flex h-10 shrink-0 items-center justify-center rounded-xl border text-xs font-semibold tracking-[-0.01em]',
+											animateSlide
+												? 'transition-[background-color,color,border-color,box-shadow,transform] duration-500 ease-out'
+												: 'transition-none',
+											isActive
+												? 'scale-100 border-brand/40 bg-brand text-white shadow-[0_8px_22px_rgba(102,99,216,0.28)]'
+												: 'scale-[0.95] border-border bg-background text-muted-foreground',
+										)}
+										style:width={`${pillWidth}px`}
+									>
+										{label}
+									</span>
+								{/each}
+							</div>
+						</div>
+
+						<div
+							class="flex items-center justify-between gap-2 rounded-xl border border-[#262228]/[0.08] bg-background px-3 py-2 shadow-2xs"
 						>
-							<MicIcon class="size-3.5" />
-						</span>
-						<span class="text-xs font-medium text-foreground">After call</span>
+							<span class="inline-flex min-w-0 items-center gap-1.5 text-[11.5px] font-medium text-foreground">
+								<LockIcon class="size-3.5 shrink-0 text-brand" />
+								<span class="truncate">{ui.keychain}</span>
+							</span>
+							<span
+								class="shrink-0 rounded-full bg-[#f4f2ff] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[#4f4cc4]"
+							>
+								{ui.zeroTax}
+							</span>
+						</div>
 					</div>
 				{:else}
-					<div class="relative flex items-center justify-center">
-						<span
-							class="mcp-ring pointer-events-none absolute size-24 rounded-full border border-[#978eff]/35"
-						></span>
-						<span
-							class="mcp-float-a relative -mr-3 flex size-14 items-center justify-center rounded-full bg-background text-foreground shadow-[0_4px_16px_rgba(38,34,40,0.08)] ring-1 ring-[#262228]/[0.06] transition-transform duration-300 group-hover:-translate-x-1.5"
-						>
-							<TerminalIcon class="size-5 text-[#636161]" />
-						</span>
-						<span
-							class="relative z-10 flex size-16 items-center justify-center rounded-full bg-[#978eff] text-white shadow-[0_10px_28px_rgba(151,142,255,0.38)]"
-						>
-							<FolderIcon class="size-6" />
-						</span>
-						<span
-							class="mcp-float-b relative -ml-3 flex size-14 items-center justify-center rounded-full bg-background text-[#978eff] shadow-[0_4px_16px_rgba(38,34,40,0.08)] ring-1 ring-[#262228]/[0.06] transition-transform duration-300 group-hover:translate-x-1.5"
-						>
-							<PlugIcon class="size-5" />
-						</span>
+					<div
+						class="flex w-full flex-col gap-2.5 rounded-2xl border border-[#262228]/[0.08] bg-background p-3.5 text-left shadow-[0_10px_28px_-12px_rgba(38,34,40,0.12)] transition-transform duration-300 ease-out group-hover:-translate-y-0.5"
+					>
+						<div class="flex items-center justify-between gap-2">
+							<span class="inline-flex min-w-0 items-center gap-2 text-xs font-semibold text-foreground">
+								<span
+									class="flex size-5 shrink-0 items-center justify-center rounded-md bg-card text-foreground ring-1 ring-border"
+								>
+									<TerminalIcon class="size-3" />
+								</span>
+								<span class="truncate">{ui.mcpHeader}</span>
+							</span>
+							<span class="shrink-0 font-mono text-[10.5px] text-muted-foreground">
+								{ui.mcpCount}
+							</span>
+						</div>
+
+						<div class="flex flex-col gap-1.5 font-mono text-[11px]">
+							<div
+								class="flex items-center justify-between gap-2 rounded-lg border border-border bg-[#fafafc] px-2.5 py-1.5"
+							>
+								<span class="inline-flex min-w-0 items-center gap-1.5">
+									<span
+										class="rounded bg-[#f4f2ff] px-1.5 py-0.5 text-[10px] font-semibold text-[#4f4cc4]"
+									>
+										search
+									</span>
+									<span class="truncate text-foreground">issues.create</span>
+								</span>
+								<span class="shrink-0 text-[10px] text-muted-foreground">
+									{ui.mcpSchema}
+								</span>
+							</div>
+
+							<div
+								class="flex items-center justify-between gap-2 rounded-lg border border-border bg-[#fafafc] px-2.5 py-1.5"
+							>
+								<span class="inline-flex min-w-0 items-center gap-1.5">
+									<span
+										class="rounded bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-primary-foreground"
+									>
+										call
+									</span>
+									<span class="truncate text-foreground">create_issue()</span>
+								</span>
+								<span
+									class="flex size-4 shrink-0 items-center justify-center rounded-full bg-[#1e8a5e]/15 text-[#1e8a5e]"
+								>
+									<CheckIcon class="size-2.5" />
+								</span>
+							</div>
+						</div>
+
+						<div class="truncate text-[10.5px] text-muted-foreground">
+							{ui.mcpFooter}
+						</div>
 					</div>
 				{/if}
 			</div>
@@ -200,77 +304,16 @@
 		mask-image: linear-gradient(
 			90deg,
 			transparent 0%,
-			black 20%,
-			black 80%,
+			black 18%,
+			black 82%,
 			transparent 100%
 		);
 		-webkit-mask-image: linear-gradient(
 			90deg,
 			transparent 0%,
-			black 20%,
-			black 80%,
+			black 18%,
+			black 82%,
 			transparent 100%
 		);
-	}
-
-	@keyframes orbFloatA {
-		0%,
-		100% {
-			transform: translate3d(0, 0, 0);
-		}
-		50% {
-			transform: translate3d(-6px, -6px, 0);
-		}
-	}
-
-	@keyframes orbFloatB {
-		0%,
-		100% {
-			transform: translate3d(0, 0, 0);
-		}
-		50% {
-			transform: translate3d(6px, -5px, 0);
-		}
-	}
-
-	@keyframes mcpPulse {
-		0% {
-			transform: scale(0.75);
-			opacity: 0.55;
-		}
-		100% {
-			transform: scale(1.45);
-			opacity: 0;
-		}
-	}
-
-	.orb-float-a {
-		animation: orbFloatA 5.5s ease-in-out infinite;
-	}
-
-	.orb-float-b {
-		animation: orbFloatB 6.2s ease-in-out infinite;
-	}
-
-	.mcp-float-a {
-		animation: orbFloatB 5.8s ease-in-out infinite;
-	}
-
-	.mcp-float-b {
-		animation: orbFloatA 5.8s ease-in-out infinite;
-	}
-
-	.mcp-ring {
-		animation: mcpPulse 3.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.orb-float-a,
-		.orb-float-b,
-		.mcp-float-a,
-		.mcp-float-b,
-		.mcp-ring {
-			animation: none;
-		}
 	}
 </style>

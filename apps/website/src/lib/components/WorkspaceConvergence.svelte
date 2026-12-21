@@ -6,9 +6,10 @@
 	import CalendarIcon from '$lib/components/icons/calendar.svelte';
 	import CheckSquareIcon from '$lib/components/icons/check-square.svelte';
 	import KanbanIcon from '$lib/components/icons/kanban.svelte';
-	import MicIcon from '$lib/components/icons/mic.svelte';
-	import RadioIcon from '$lib/components/icons/radio.svelte';
 	import MessageSquareIcon from '$lib/components/icons/message-square.svelte';
+	import MicIcon from '$lib/components/icons/mic.svelte';
+	import OrbIcon from '$lib/components/icons/orb.svelte';
+	import RadioIcon from '$lib/components/icons/radio.svelte';
 	import StickyNoteIcon from '$lib/components/icons/sticky-note.svelte';
 
 	interface ConvergenceItem {
@@ -33,50 +34,50 @@
 		}
 	> = {
 		en: {
-			heading: ['Replace scattered apps', 'with one open Markdown folder.'],
+			heading: ['One shared brain', 'for your team and agents.'],
 			intro:
-				'Notes, tasks, projects, calendars, dictation, and transcripts usually live in separate closed databases. Noura starts by bringing all six into one plain Markdown folder. Add more plugins over time for Pomodoro timers, team chat, calls, or custom company tools.',
-			beforeLabel: 'Before · Separate apps',
+				'Company docs, tasks, projects, calendars, call transcripts, and AI chats usually sit in separate proprietary silos. Noura puts all of them into one portable Markdown folder that both your team and your agents can work in directly.',
+			beforeLabel: 'Before · Disconnected cloud silos',
 			beforeFooter:
-				'Closed databases, split tabs, and an AI that can only see a fraction of your life or company.',
-			afterLabel: 'After · One Markdown folder, open to any plugin',
+				'Split tabs, rising seat bills, and agents guessing without full context.',
+			afterLabel: 'After · One portable Markdown folder',
 			aiBar:
-				'Because every file is Markdown, AI works across the whole folder to create tasks, write docs, and save what you want it to remember.',
+				'Every file is plain Markdown. Your team and long-running agents work from the same live folder.',
 			beforeItems: [
 				{
-					label: 'Notes app',
-					meta: 'Locked database',
+					label: 'Team wiki',
+					meta: 'Locked cloud database',
 					icon: StickyNoteIcon,
 				},
 				{
-					label: 'To-do app',
-					meta: 'Separate account',
+					label: 'Task tracker',
+					meta: 'Separate seat fee',
 					icon: CheckSquareIcon,
 				},
 				{
-					label: 'Project tool',
-					meta: 'Cloud silo',
+					label: 'Project boards',
+					meta: 'Disconnected from docs',
 					icon: KanbanIcon,
 				},
 				{
-					label: 'Calendar app',
-					meta: 'Split context',
+					label: 'Calendar',
+					meta: 'Invisible to agents',
 					icon: CalendarIcon,
 				},
 				{
-					label: 'Dictation tool',
-					meta: 'Extra subscription',
-					icon: MicIcon,
+					label: 'Meeting recorder',
+					meta: 'Trapped transcripts',
+					icon: RadioIcon,
 				},
 				{
-					label: 'Meeting recorder',
-					meta: 'Locked transcripts',
-					icon: RadioIcon,
+					label: 'AI chat tools',
+					meta: 'Copy-pasting context',
+					icon: MessageSquareIcon,
 				},
 			],
 			afterItems: [
 				{
-					label: 'Notes',
+					label: 'Notes & docs',
 					meta: 'Core',
 					icon: StickyNoteIcon,
 				},
@@ -96,65 +97,62 @@
 					icon: CalendarIcon,
 				},
 				{
-					label: 'Dictation',
+					label: 'Voice & calls',
 					meta: 'Plugin',
 					icon: MicIcon,
 				},
 				{
-					label: 'Transcription',
-					meta: 'Plugin',
-					icon: RadioIcon,
+					label: 'Chat & Orbs',
+					meta: 'Plugins',
+					icon: OrbIcon,
 				},
 			],
 		},
 		fr: {
-			heading: [
-				'Remplacez vos outils épars',
-				'par un dossier Markdown ouvert.',
-			],
+			heading: ['Un cerveau partagé', 'pour votre équipe et vos agents.'],
 			intro:
-				'Notes, tâches, projets, calendriers, dictée et transcriptions vivent souvent dans des bases fermées et séparées. Noura réunit d’abord ces six outils dans un seul dossier Markdown. Ajoutez ensuite des extensions pour un minuteur Pomodoro, un clavardage d’équipe, des appels ou des outils internes.',
-			beforeLabel: 'Avant · Outils séparés',
+				'Documents internes, tâches, projets, calendriers, transcriptions d’appels et discussions IA vivent d’ordinaire dans des silos propriétaires séparés. Noura réunit tout cela dans un seul dossier Markdown portable où votre équipe et vos agents agissent ensemble.',
+			beforeLabel: 'Avant · Silos infonuagiques séparés',
 			beforeFooter:
-				'Bases fermées, onglets éparpillés et une IA qui ne voit qu’une fraction de votre vie ou de votre entreprise.',
-			afterLabel: 'Après · Un dossier Markdown, ouvert aux extensions',
+				'Onglets dispersés, factures par siège qui grimpent et agents privés du contexte complet.',
+			afterLabel: 'Après · Un seul dossier Markdown portable',
 			aiBar:
-				'Comme chaque fichier est en Markdown, l’IA agit dans tout le dossier pour créer des tâches, rédiger des documents et retenir ce qui compte.',
+				'Chaque fichier est en Markdown ordinaire. Votre équipe et vos agents autonomes travaillent sur le même dossier vivant.',
 			beforeItems: [
 				{
-					label: 'App de notes',
-					meta: 'Base propriétaire',
+					label: 'Wiki d’équipe',
+					meta: 'Base fermée en ligne',
 					icon: StickyNoteIcon,
 				},
 				{
-					label: 'App de tâches',
-					meta: 'Compte séparé',
+					label: 'Suivi de tâches',
+					meta: 'Frais par siège',
 					icon: CheckSquareIcon,
 				},
 				{
-					label: 'Outil projet',
-					meta: 'Silo infonuagique',
+					label: 'Tableaux de projet',
+					meta: 'Coupés des documents',
 					icon: KanbanIcon,
 				},
 				{
 					label: 'Calendrier',
-					meta: 'Contexte isolé',
+					meta: 'Invisible aux agents',
 					icon: CalendarIcon,
 				},
 				{
-					label: 'Dictée vocale',
-					meta: 'Abonnement en plus',
-					icon: MicIcon,
+					label: 'Enregistreur d’appels',
+					meta: 'Transcriptions verrouillées',
+					icon: RadioIcon,
 				},
 				{
-					label: 'Transcriptions',
-					meta: 'Appels verrouillés',
-					icon: RadioIcon,
+					label: 'Clavardages IA',
+					meta: 'Contexte copié à la main',
+					icon: MessageSquareIcon,
 				},
 			],
 			afterItems: [
 				{
-					label: 'Notes',
+					label: 'Notes et documents',
 					meta: 'Cœur',
 					icon: StickyNoteIcon,
 				},
@@ -174,92 +172,89 @@
 					icon: CalendarIcon,
 				},
 				{
-					label: 'Dictée',
+					label: 'Voix et appels',
 					meta: 'Extension',
 					icon: MicIcon,
 				},
 				{
-					label: 'Transcription',
-					meta: 'Extension',
-					icon: RadioIcon,
+					label: 'Chat et Orbs',
+					meta: 'Extensions',
+					icon: OrbIcon,
 				},
 			],
 		},
 		es: {
-			heading: [
-				'Reemplaza las apps dispersas',
-				'por una carpeta Markdown abierta.',
-			],
+			heading: ['Un cerebro compartido', 'para tu equipo y tus agentes.'],
 			intro:
-				'Las notas, tareas, proyectos, calendarios, dictado y transcripciones suelen vivir en bases cerradas y separadas. Noura empieza reuniendo las seis en una sola carpeta de Markdown plano. Luego puedes añadir complementos para temporizadores Pomodoro, chat de equipo, llamadas o herramientas internas.',
-			beforeLabel: 'Antes · Apps separadas',
+				'Los documentos de empresa, tareas, proyectos, calendarios, transcripciones y chats de IA suelen vivir en silos propietarios separados. Noura reúne todo en una carpeta Markdown portable donde tanto tu equipo como tus agentes trabajan directamente.',
+			beforeLabel: 'Antes · Silos cerrados en la nube',
 			beforeFooter:
-				'Bases cerradas, pestañas repartidas y una IA que solo ve una parte de tu vida o tu empresa.',
-			afterLabel: 'Después · Una carpeta Markdown abierta a complementos',
+				'Pestañas repartidas, cuotas crecientes por usuario y agentes adivinando sin el contexto completo.',
+			afterLabel: 'Después · Una sola carpeta Markdown portable',
 			aiBar:
-				'Como cada archivo está en Markdown, la IA trabaja en toda la carpeta para crear tareas, redactar documentos y guardar lo que quieres recordar.',
+				'Cada archivo es Markdown plano. Tu equipo y tus agentes autónomos trabajan desde la misma carpeta viva.',
 			beforeItems: [
 				{
-					label: 'App de notas',
-					meta: 'Base cerrada',
+					label: 'Wiki de equipo',
+					meta: 'Base cerrada en la nube',
 					icon: StickyNoteIcon,
 				},
 				{
-					label: 'App de tareas',
-					meta: 'Cuenta separada',
+					label: 'Gestor de tareas',
+					meta: 'Cuota por usuario',
 					icon: CheckSquareIcon,
 				},
 				{
-					label: 'Gestor de proyectos',
-					meta: 'Silo en la nube',
+					label: 'Tableros de proyecto',
+					meta: 'Separados de los docs',
 					icon: KanbanIcon,
 				},
 				{
 					label: 'Calendario',
-					meta: 'Contexto aislado',
+					meta: 'Invisible para agentes',
 					icon: CalendarIcon,
 				},
 				{
-					label: 'Dictado por voz',
-					meta: 'Suscripción extra',
-					icon: MicIcon,
-				},
-				{
-					label: 'Grabadora de reuniones',
+					label: 'Grabadora de llamadas',
 					meta: 'Transcripciones cerradas',
 					icon: RadioIcon,
+				},
+				{
+					label: 'Chats de IA',
+					meta: 'Contexto copiado a mano',
+					icon: MessageSquareIcon,
 				},
 			],
 			afterItems: [
 				{
-					label: 'Notas',
+					label: 'Notas y docs',
 					meta: 'Núcleo',
 					icon: StickyNoteIcon,
 				},
 				{
 					label: 'Tareas',
-					meta: 'Complemento',
+					meta: 'Plugin',
 					icon: CheckSquareIcon,
 				},
 				{
 					label: 'Proyectos',
-					meta: 'Complemento',
+					meta: 'Plugin',
 					icon: KanbanIcon,
 				},
 				{
 					label: 'Calendario',
-					meta: 'Complemento',
+					meta: 'Plugin',
 					icon: CalendarIcon,
 				},
 				{
-					label: 'Dictado',
-					meta: 'Complemento',
+					label: 'Voz y llamadas',
+					meta: 'Plugin',
 					icon: MicIcon,
 				},
 				{
-					label: 'Transcripción',
-					meta: 'Complemento',
-					icon: RadioIcon,
+					label: 'Chat y Orbs',
+					meta: 'Plugins',
+					icon: OrbIcon,
 				},
 			],
 		},
@@ -439,7 +434,7 @@
 			<p
 				class="mt-5 mb-0 flex items-start gap-2 text-xs leading-relaxed text-foreground/80"
 			>
-				<MessageSquareIcon class="mt-0.5 size-3.5 shrink-0 text-brand" />
+				<OrbIcon class="mt-0.5 size-3.5 shrink-0 text-brand" />
 				<span>{copy.aiBar}</span>
 			</p>
 		</div>
