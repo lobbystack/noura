@@ -46,9 +46,9 @@
 		es: 'Ver guía completa',
 	};
 	const workflowDirectoryHeadingByLocale: Record<Locale, [string, string]> = {
-		en: ['Guides by workflow.', 'Open a focused playbook.'],
-		fr: ['Guides par flux de travail.', 'Ouvrez un scénario complet.'],
-		es: ['Guías por flujo de trabajo.', 'Abre una guía paso a paso.'],
+		en: ['Guides by use case.', 'Open a focused playbook.'],
+		fr: ['Guides par usage.', 'Ouvrez un scénario complet.'],
+		es: ['Guías por caso de uso.', 'Abre una guía paso a paso.'],
 	};
 
 	const homeUrl = $derived(homeUrlByLocale[locale]);
@@ -123,7 +123,7 @@
 		<div class="mx-auto max-w-[980px] text-center">
 			<h1
 				id="solutions-hero-heading"
-				class="mx-auto mb-5 max-w-[820px] text-[clamp(42px,5.6vw,72px)] leading-[1.05] font-[560] tracking-[-0.05em] text-balance"
+				class="mx-auto mb-5 max-w-[820px] text-[clamp(42px,5.6vw,72px)] leading-[1.12] font-[560] tracking-[-0.05em] text-balance"
 			>
 				{copy.heading[0]}
 				<em class="brand-gradient-text">{copy.heading[1]}</em>

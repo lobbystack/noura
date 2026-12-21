@@ -112,7 +112,7 @@
 			docs: 'Docs',
 			docsDesc: 'Guides, self-hosting, plugins, and workspace format.',
 			blog: 'Blog',
-			blogDesc: 'Product comparisons, architecture notes, and workflow essays.',
+			blogDesc: 'Product comparisons, architecture notes, and practical guides.',
 			about: 'About',
 			aboutDesc: 'Mission, local-first principles, and company details.',
 			account: 'Account',
@@ -155,7 +155,7 @@
 			docsDesc: 'Guías, autoalojamiento, complementos y formato de archivos.',
 			blog: 'Blog',
 			blogDesc:
-				'Comparativas, notas de arquitectura y guías de flujo de trabajo.',
+				'Comparativas, notas de arquitectura y guías prácticas.',
 			about: 'Acerca de',
 			aboutDesc: 'Misión, principios locales e información de la empresa.',
 			account: 'Cuenta',
@@ -479,7 +479,7 @@
 				more: { label: 'See all solutions', href: paths.solutions },
 			},
 			{
-				heading: 'Workflows',
+				heading: 'Use cases',
 				items: [
 					{
 						label: 'Long-running AI agents',
@@ -612,7 +612,7 @@
 				more: { label: 'Ver todas las soluciones', href: paths.solutions },
 			},
 			{
-				heading: 'Flujos de trabajo',
+				heading: 'Usos',
 				items: [
 					{
 						label: 'Agentes de IA autónomos',

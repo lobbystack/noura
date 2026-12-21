@@ -118,8 +118,8 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				id: 'plugins',
 				label: 'Modular',
-				title: 'Every workflow is a plugin',
-				body: 'Turn on Tasks, Projects, Calendar, Voice, Chat, and Orbs per folder, or ask Chat to build a custom sandboxed plugin for the way your team works.',
+				title: 'Everything is a plugin',
+				body: 'Turn on Tasks, Projects, Calendar, Voice, Chat, and Orbs per folder, or ask Chat to build any custom plugin you need, from a Pomodoro timer to a tracker for your team.',
 				visual: 'plugins',
 			},
 		],
@@ -133,7 +133,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			},
 			{
 				title: 'Ask AI to build new plugins',
-				body: 'Describe a workflow your team needs in Chat. Noura writes, compiles offline, and stages a sandboxed plugin for your approval so both your sidebar and your agents gain its tools.',
+				body: 'Describe any tool or app you want in Chat. Noura writes, compiles offline, and stages a sandboxed plugin for your approval so both your sidebar and your agents gain its tools.',
 			},
 			{
 				title: 'Portable files forever',
@@ -234,12 +234,12 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'What happens to my files if I stop using Noura?',
 				answer:
-					'Every note, task, project, transcript, and agent memory record stays on disk as ordinary Markdown files. Open, edit, or move your entire folder with any other editor or Git workflow at any time.',
+					'Every note, task, project, transcript, and agent memory record stays on disk as ordinary Markdown files. Open, edit, or move your entire folder with any other editor or Git setup at any time.',
 			},
 			{
-				question: 'Can AI build custom plugins for my workflow?',
+				question: 'Can AI build custom plugins for anything I need?',
 				answer:
-					'Yes. Describe what your team needs in Chat, and Noura writes, compiles offline, and stages a sandboxed plugin for your approval. Developers can also build WebAssembly plugins directly in Rust or TypeScript.',
+					'Yes. Describe what your team needs in Chat, and Noura writes, compiles offline, and stages a sandboxed plugin for your approval. Developers can also build sandboxed plugins directly in Rust or TypeScript.',
 			},
 			{
 				question: 'Which platforms does Noura support, and how do updates work?',
@@ -322,8 +322,8 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				id: 'plugins',
 				label: 'Modulaire',
-				title: 'Chaque flux de travail est une extension',
-				body: 'Activez Tâches, Projets, Calendrier, Voix, Chat et Orbs par dossier, ou demandez au Chat de bâtir une extension isolée sur mesure pour votre équipe.',
+				title: 'Tout est une extension',
+				body: 'Activez Tâches, Projets, Calendrier, Voix, Chat et Orbs par dossier, ou demandez au Chat de bâtir n’importe quelle extension sur mesure, d’un minuteur Pomodoro à un outil interne pour votre équipe.',
 				visual: 'plugins',
 			},
 		],
@@ -441,9 +441,9 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 					'Chaque note, tâche, projet, transcription et mémoire d’agent reste sur votre disque sous forme de fichiers Markdown ordinaires. Vous pouvez ouvrir, modifier ou déplacer votre dossier entier avec n’importe quel autre éditeur ou dépôt Git.',
 			},
 			{
-				question: 'L’IA peut-elle bâtir des extensions sur mesure pour mon flux?',
+				question: 'L’IA peut-elle bâtir des extensions sur mesure pour mes besoins?',
 				answer:
-					'Oui. Décrivez votre besoin dans le Chat et Noura écrit, compile hors ligne et prépare une extension isolée soumise à votre approbation. Les développeurs peuvent aussi créer des extensions WebAssembly en Rust ou en TypeScript.',
+					'Oui. Décrivez votre besoin dans le Chat et Noura écrit, compile hors ligne et prépare une extension isolée soumise à votre approbation. Les développeurs peuvent aussi créer des extensions isolées en Rust ou en TypeScript.',
 			},
 			{
 				question: 'Quels systèmes sont pris en charge et comment fonctionnent les mises à jour?',
@@ -528,8 +528,8 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				id: 'plugins',
 				label: 'Modular',
-				title: 'Cada flujo de trabajo es un plugin',
-				body: 'Activa Tareas, Proyectos, Calendario, Voz, Chat y Orbs por carpeta, o pídele al Chat que construya un plugin aislado a medida para la forma en que trabaja tu equipo.',
+				title: 'Todo es un complemento',
+				body: 'Activa Tareas, Proyectos, Calendario, Voz, Chat y Orbs por carpeta, o pídele al Chat que construya cualquier complemento a medida, desde un temporizador Pomodoro hasta una herramienta interna para tu equipo.',
 				visual: 'plugins',
 			},
 		],
@@ -543,7 +543,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			},
 			{
 				title: 'Pídele a la IA que construya plugins nuevos',
-				body: 'Describe en el Chat el flujo que necesita tu equipo. Noura escribe, compila sin conexión y prepara un plugin aislado para tu aprobación, dando sus herramientas tanto a tu barra lateral como a tus agentes.',
+				body: 'Describe en el Chat cualquier herramienta o app que necesites. Noura escribe, compila sin conexión y prepara un plugin aislado para tu aprobación, dando sus herramientas tanto a tu barra lateral como a tus agentes.',
 			},
 			{
 				title: 'Archivos portables para siempre',
@@ -644,12 +644,12 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: '¿Qué pasa con mis archivos si dejo de usar Noura?',
 				answer:
-					'Cada nota, tarea, proyecto, transcripción y archivo de memoria de tus agentes permanece en tu disco como Markdown plano. Puedes abrir, editar o mover toda tu carpeta con cualquier otro editor o flujo de Git cuando quieras.',
+					'Cada nota, tarea, proyecto, transcripción y archivo de memoria de tus agentes permanece en tu disco como Markdown plano. Puedes abrir, editar o mover toda tu carpeta con cualquier otro editor o repositorio Git cuando quieras.',
 			},
 			{
-				question: '¿Puede la IA crear plugins a medida para mi flujo de trabajo?',
+				question: '¿Puede la IA crear plugins a medida para lo que necesite?',
 				answer:
-					'Sí. Describe en el Chat lo que necesita tu equipo y Noura escribe, compila sin conexión y deja listo un plugin aislado para que lo apruebes. Quienes programan también pueden crear plugins WebAssembly en Rust o TypeScript.',
+					'Sí. Describe en el Chat lo que necesita tu equipo y Noura escribe, compila sin conexión y deja listo un plugin aislado para que lo apruebes. Quienes programan también pueden crear plugins aislados en Rust o TypeScript.',
 			},
 			{
 				question: '¿Qué sistemas operativos son compatibles y cómo se actualiza?',

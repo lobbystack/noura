@@ -107,7 +107,7 @@ const en: SolutionsCopy = {
 	eyebrow: 'Solutions',
 	heading: ['One shared brain.', 'Shaped for each folder.'],
 	intro:
-		'Put your team knowledge, tasks, projects, schedules, call transcripts, and long-running AI agents in one MIT-licensed Markdown folder you own. Enable built-in plugins per folder today, or ask Chat to build a custom sandboxed plugin offline when your workflow needs one.',
+		'Put your team knowledge, tasks, projects, schedules, call transcripts, and long-running AI agents in one MIT-licensed Markdown folder you own. Enable built-in plugins per folder today, or ask Chat to build any custom sandboxed plugin offline whenever you need one.',
 	primaryCta: 'Download Noura',
 	secondaryCta: 'Explore product features',
 	smallBusiness: {
@@ -181,14 +181,14 @@ const en: SolutionsCopy = {
 		{
 			id: 'developers',
 			kicker: 'Developers & AI builders',
-			title: 'Git-friendly folders, two-way MCP, and WebAssembly plugins',
+			title: 'Git-friendly folders, native Rust speed, and two-way MCP',
 			lead: 'Edit specs and tasks in Neovim, VS Code, or scripts while Noura watches disk updates. Connect external coding agents through the built-in MCP server, give Chat and Orbs outbound Code Mode MCP, and build sandboxed plugins in Rust, TypeScript, or directly inside Chat.',
 			points: [
 				'The desktop app, plugins, and built-in MCP server share the same Rust core.',
-				'Author sandboxed WebAssembly plugins in Rust or TypeScript, or prototype one offline in Chat.',
+				'Author sandboxed plugins in Rust or TypeScript, or prototype one offline in Chat.',
 				'Self-host the MIT sync server on your own machine or cloud infrastructure.',
 			],
-			chips: ['Two-way MCP', 'WebAssembly', 'Rust / TypeScript', 'MIT'],
+			chips: ['Two-way MCP', 'Native Rust', 'Sandboxed plugins', 'MIT'],
 			part: 'mcp',
 			ctaLabel: 'Read self-hosting guide',
 			ctaTarget: 'selfHosting',
@@ -305,7 +305,7 @@ const en: SolutionsCopy = {
 			id: 'developers',
 			label: 'Developers & AI',
 			icon: CodeIcon,
-			tagline: 'Git-friendly Markdown, two-way MCP, and sandboxed WebAssembly plugins.',
+			tagline: 'Git-friendly Markdown, native Rust speed, and two-way MCP.',
 			plugins: ['Chat', 'Orbs', 'Tasks', 'Projects', 'Custom plugins'],
 			syncPlan: 'Git, Plus sync, or self-hosted MIT sync server',
 			steps: [
@@ -322,7 +322,7 @@ const en: SolutionsCopy = {
 				{
 					title: 'Build a custom plugin',
 					detail:
-						'Author a WebAssembly plugin in Rust or TypeScript, or ask Chat to compile and stage one offline.',
+						'Author a sandboxed plugin in Rust or TypeScript, or ask Chat to compile and stage one offline.',
 				},
 			],
 			ctaLabel: 'Read self-hosting guide',
@@ -562,14 +562,14 @@ const fr: SolutionsCopy = {
 		{
 			id: 'developers',
 			kicker: 'Développeurs et bâtisseurs IA',
-			title: 'Dossiers prêts pour Git, MCP bidirectionnel et extensions WebAssembly',
+			title: 'Dossiers prêts pour Git, vitesse Rust native et MCP bidirectionnel',
 			lead: 'Éditez spécifications et tâches dans Neovim, VS Code ou des scripts pendant que Noura surveille le disque. Reliez vos agents de code au serveur MCP intégré, ouvrez vos outils externes via Code Mode MCP et bâtissez des extensions isolées en Rust, en TypeScript ou directement dans le Chat.',
 			points: [
 				'L’application de bureau, les extensions et le serveur MCP intégré partagent le même noyau Rust.',
-				'Écrivez des extensions WebAssembly en Rust ou TypeScript, ou compilez-en une hors ligne dans le Chat.',
+				'Écrivez des extensions isolées en Rust ou TypeScript, ou compilez-en une hors ligne dans le Chat.',
 				'Auto-hébergez le serveur de synchronisation MIT sur votre propre infrastructure.',
 			],
-			chips: ['MCP bidirectionnel', 'WebAssembly', 'Rust / TypeScript', 'MIT'],
+			chips: ['MCP bidirectionnel', 'Rust natif', 'Extensions isolées', 'MIT'],
 			part: 'mcp',
 			ctaLabel: 'Lire le guide d’auto-hébergement',
 			ctaTarget: 'selfHosting',
@@ -694,7 +694,7 @@ const fr: SolutionsCopy = {
 			id: 'developers',
 			label: 'Développeurs et IA',
 			icon: CodeIcon,
-			tagline: 'Markdown prêt pour Git, MCP bidirectionnel et extensions WebAssembly.',
+			tagline: 'Markdown prêt pour Git, vitesse Rust native et MCP bidirectionnel.',
 			plugins: ['Chat', 'Orbs', 'Tâches', 'Projets', 'Extensions sur mesure'],
 			syncPlan: 'Git, synchro Plus ou serveur MIT auto-hébergé',
 			steps: [
@@ -711,7 +711,7 @@ const fr: SolutionsCopy = {
 				{
 					title: 'Bâtir une extension sur mesure',
 					detail:
-						'Écrivez une extension WebAssembly en Rust ou TypeScript, ou demandez au Chat d’en compiler une hors ligne.',
+						'Écrivez une extension isolée en Rust ou TypeScript, ou demandez au Chat d’en compiler une hors ligne.',
 				},
 			],
 			ctaLabel: 'Lire le guide d’auto-hébergement',
@@ -956,14 +956,14 @@ const es: SolutionsCopy = {
 		{
 			id: 'developers',
 			kicker: 'Desarrolladores y creadores con IA',
-			title: 'Carpetas listas para Git, MCP bidireccional y plugins WebAssembly',
+			title: 'Carpetas listas para Git, velocidad en Rust nativo y MCP bidireccional',
 			lead: 'Edita especificaciones y tareas en Neovim, VS Code o scripts mientras Noura vigila los cambios en disco. Conecta agentes de código externos por el servidor MCP integrado, dale a Chat y Orbs acceso saliente por Code Mode MCP y crea plugins aislados en Rust, TypeScript o directo desde el Chat.',
 			points: [
 				'La aplicación de escritorio, los plugins y el servidor MCP integrado comparten el mismo núcleo en Rust.',
-				'Crea plugins WebAssembly en Rust o TypeScript, o compila uno sin conexión dentro del Chat.',
+				'Crea plugins aislados en Rust o TypeScript, o compila uno sin conexión dentro del Chat.',
 				'Autoaloja el servidor de sincronización MIT en tu propia infraestructura.',
 			],
-			chips: ['MCP bidireccional', 'WebAssembly', 'Rust / TypeScript', 'MIT'],
+			chips: ['MCP bidireccional', 'Rust nativo', 'Plugins aislados', 'MIT'],
 			part: 'mcp',
 			ctaLabel: 'Leer guía de autoalojamiento',
 			ctaTarget: 'selfHosting',
@@ -1089,7 +1089,7 @@ const es: SolutionsCopy = {
 			id: 'developers',
 			label: 'Desarrolladores e IA',
 			icon: CodeIcon,
-			tagline: 'Markdown para Git, MCP bidireccional y plugins WebAssembly aislados.',
+			tagline: 'Markdown para Git, velocidad en Rust nativo y MCP bidireccional.',
 			plugins: ['Chat', 'Orbs', 'Tareas', 'Proyectos', 'Plugins propios'],
 			syncPlan: 'Git, sincronización Plus o servidor MIT autoalojado',
 			steps: [
@@ -1106,7 +1106,7 @@ const es: SolutionsCopy = {
 				{
 					title: 'Crea un plugin a medida',
 					detail:
-						'Desarrolla un plugin WebAssembly en Rust o TypeScript, o pídele al Chat que compile uno sin conexión.',
+						'Desarrolla un plugin aislado en Rust o TypeScript, o pídele al Chat que compile uno sin conexión.',
 				},
 			],
 			ctaLabel: 'Leer guía de autoalojamiento',

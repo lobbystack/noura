@@ -279,7 +279,7 @@
 		<div class="mx-auto max-w-[1020px] text-center">
 			<h1
 				id="product-hero-heading"
-				class="mx-auto mb-5 max-w-[820px] text-[clamp(42px,5.6vw,72px)] leading-[1.05] font-[560] tracking-[-0.05em] text-balance"
+				class="mx-auto mb-5 max-w-[820px] text-[clamp(42px,5.6vw,72px)] leading-[1.12] font-[560] tracking-[-0.05em] text-balance"
 			>
 				{copy.heading[0]}
 				<em class="brand-gradient-text">{copy.heading[1]}</em>

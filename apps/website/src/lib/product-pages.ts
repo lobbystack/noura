@@ -530,7 +530,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			},
 			{
 				title: 'Review-gated self-extension',
-				body: 'Need a custom tracker or team workflow? Describe it in Chat. Noura writes, compiles offline with zero developer setup, and stages a sandboxed plugin for your approval.',
+				body: 'Need a Pomodoro timer, a tracker, or an internal team app? Describe it in Chat. Noura writes, compiles offline with zero developer setup, and stages a sandboxed plugin for your approval.',
 			},
 			{
 				title: 'Your models, zero credit markup',
@@ -578,7 +578,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Can Chat really build new Noura plugins without coding tools?',
 				answer:
-					'Yes. Describe the workflow you want in Chat. Noura generates, compiles offline with zero developer setup, and stages the sandboxed plugin for your explicit approval before activating it.',
+					'Yes. Describe any tool or app you want in Chat. Noura generates, compiles offline with zero developer setup, and stages the sandboxed plugin for your explicit approval before activating it.',
 			},
 			{
 				question: 'Where are my API keys stored?',
@@ -833,9 +833,9 @@ When a meeting transcription finishes, create a task for each commitment.`,
 			'Seven built-in sandboxed plugins, plus new ones built offline by Chat, TypeScript, or Rust.',
 		title: 'Sandboxed Modular Plugins & AI Plugin Builder · Noura',
 		description:
-			'Everything beyond files and the Markdown editor is a sandboxed plugin. Start with seven built-in plugins, ask Chat to build and compile new ones offline in seconds, or write WebAssembly plugins in Rust or TypeScript.',
+			'Everything beyond files and the Markdown editor is a sandboxed plugin. Start with seven built-in plugins, ask Chat to build and compile new ones offline in seconds, or write plugins in Rust or TypeScript.',
 		category: 'Platform',
-		heading: ['Everything is a plugin.', 'Start with seven, build any workflow.'],
+		heading: ['Everything is a plugin.', 'Start with seven, build anything.'],
 		intro:
 			'Your open folder and Markdown editor form a tiny core. Everything else runs as an optional, replaceable sandboxed plugin storing plain Markdown in the same folder. Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs ship built in today, and Chat can write, compile offline, and stage a new working plugin in seconds with zero developer setup.',
 		visual: { kind: 'part', name: 'plugins' },
@@ -846,7 +846,7 @@ When a meeting transcription finishes, create a task for each commitment.`,
 			},
 			{
 				title: 'Ask Chat to build plugins in seconds',
-				body: 'Describe a custom tracker, timer, or internal team workflow in Chat. Noura writes, compiles offline with zero developer tools required, and stages a sandboxed plugin for your approval.',
+				body: 'Describe anything you want in Chat, from a Pomodoro timer or meditation log to an internal CRM. Noura writes, compiles offline with zero developer tools required, and stages a sandboxed plugin for your approval.',
 			},
 			{
 				title: 'Native views for humans, tools for agents',
@@ -855,7 +855,7 @@ When a meeting transcription finishes, create a task for each commitment.`,
 		],
 		howHeading: ['One open boundary', 'that grows with your team.'],
 		howIntro:
-			'Built-in plugins, Chat-generated workflows, community tools, and future team communication plugins all share the exact same sandboxed plugin boundary and Markdown folder.',
+			'Built-in plugins, Chat-generated tools, community apps, and future team communication plugins all share the exact same sandboxed plugin boundary and Markdown folder.',
 		steps: [
 			{
 				title: 'Toggle built-in plugins per folder',
@@ -867,10 +867,10 @@ When a meeting transcription finishes, create a task for each commitment.`,
 			},
 			{
 				title: 'Build in Rust or TypeScript, or install from GitHub',
-				body: 'Developers can write WebAssembly plugins using the open-source SDK or install community plugins from a folder or GitHub after inspecting every requested permission.',
+				body: 'Developers can write sandboxed plugins in Rust or TypeScript using the open-source SDK, or install community plugins from a folder or GitHub after inspecting every requested permission.',
 			},
 		],
-		codeTitle: 'Scaffold a TypeScript WebAssembly plugin',
+		codeTitle: 'Scaffold a TypeScript plugin',
 		code: `npx @noura/create-plugin my-plugin
 cd my-plugin
 npm run build`,
@@ -891,7 +891,7 @@ npm run build`,
 			{
 				question: 'Can non-developers create custom Noura plugins?',
 				answer:
-					'Yes. Describe the workflow you want in Chat. Noura writes, compiles offline in seconds with zero developer setup, and stages the sandboxed plugin for your explicit approval.',
+					'Yes. Describe any tool or app you want in Chat. Noura writes, compiles offline in seconds with zero developer setup, and stages the sandboxed plugin for your explicit approval.',
 			},
 			{
 				question: 'Are team chat and calls shipped as plugins today?',
@@ -901,7 +901,7 @@ npm run build`,
 			{
 				question: 'Which languages can developers use to write plugins?',
 				answer:
-					'Developers can write sandboxed WebAssembly plugins in Rust or TypeScript using Noura’s MIT-licensed plugin SDK.',
+					'Developers can write sandboxed plugins in Rust or TypeScript using Noura’s MIT-licensed plugin SDK.',
 			},
 		],
 		related: ['ai', 'orbs', 'mcp'],
@@ -1593,7 +1593,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Le Chat peut-il créer des extensions Noura sans outil de programmation\u00a0?',
 				answer:
-					'Oui. Décrivez le flux voulu dans le Chat. Noura génère, compile hors ligne sans environnement de développement et vous soumet l’extension isolée pour approbation avant activation.',
+					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura génère, compile hors ligne sans environnement de développement et vous soumet l’extension isolée pour approbation avant activation.',
 			},
 			{
 				question: 'Où sont stockées mes clés API\u00a0?',
@@ -1850,7 +1850,7 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 		description:
 			'Tout ce qui va au-delà des fichiers et de l’éditeur Markdown est une extension isolée. Partez des sept extensions intégrées, demandez au Chat d’en compiler hors ligne en quelques secondes ou écrivez en Rust ou TypeScript.',
 		category: 'Plateforme',
-		heading: ['Tout est une extension.', 'Sept au départ, le reste sur mesure.'],
+		heading: ['Tout est une extension.', 'Sept au départ, bâtissez tout le reste.'],
 		intro:
 			'Votre dossier ouvert et l’éditeur Markdown forment un noyau compact. Tout le reste fonctionne comme une extension isolée optionnelle enregistrant du Markdown ordinaire dans le même dossier. Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs sont livrés aujourd’hui, et le Chat peut écrire, compiler hors ligne et préparer une nouvelle extension en quelques secondes sans outil de développement.',
 		visual: { kind: 'part', name: 'plugins' },
@@ -1882,10 +1882,10 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 			},
 			{
 				title: 'Coder en Rust ou TypeScript, ou installer depuis GitHub',
-				body: 'Les développeurs peuvent bâtir des extensions WebAssembly avec le SDK libre ou installer des modules communautaires depuis un dossier ou GitHub après examen de chaque permission.',
+				body: 'Les développeurs peuvent bâtir des extensions isolées en Rust ou TypeScript avec le SDK libre, ou installer des modules communautaires depuis un dossier ou GitHub après examen de chaque permission.',
 			},
 		],
-		codeTitle: 'Créer une extension WebAssembly en TypeScript',
+		codeTitle: 'Créer une extension en TypeScript',
 		code: `npx @noura/create-plugin mon-extension
 cd mon-extension
 npm run build`,
@@ -1906,7 +1906,7 @@ npm run build`,
 			{
 				question: 'Une personne non développeuse peut-elle créer une extension\u00a0?',
 				answer:
-					'Oui. Décrivez le flux voulu dans le Chat. Noura écrit, compile hors ligne en quelques secondes sans configuration développeur et soumet l’extension isolée à votre approbation explicite.',
+					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura écrit, compile hors ligne en quelques secondes sans configuration développeur et soumet l’extension isolée à votre approbation explicite.',
 			},
 			{
 				question: 'Le clavardage d’équipe et les appels sont-ils déjà livrés\u00a0?',
@@ -1916,7 +1916,7 @@ npm run build`,
 			{
 				question: 'Avec quels langages les développeurs peuvent-ils créer des extensions\u00a0?',
 				answer:
-					'Les développeurs peuvent écrire des extensions WebAssembly isolées en Rust ou en TypeScript à l’aide du SDK d’extensions sous licence MIT.',
+					'Les développeurs peuvent écrire des extensions isolées en Rust ou en TypeScript à l’aide du SDK d’extensions sous licence MIT.',
 			},
 		],
 		related: ['ai', 'orbs', 'mcp'],
@@ -2560,7 +2560,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 			},
 			{
 				title: 'Autoextensión revisada por ti',
-				body: '¿Necesitas un registro o flujo propio para tu equipo? Descríbelo en el Chat. Noura escribe, compila sin conexión sin herramientas de desarrollo y prepara un plugin aislado para tu aprobación.',
+				body: '¿Necesitas un temporizador Pomodoro, un registro o una app propia para tu equipo? Descríbelo en el Chat. Noura escribe, compila sin conexión sin herramientas de desarrollo y prepara un plugin aislado para tu aprobación.',
 			},
 			{
 				title: 'Tus modelos, cero recargo en créditos',
@@ -2608,7 +2608,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: '¿De verdad puede el Chat crear plugins sin herramientas de código?',
 				answer:
-					'Sí. Describe el flujo que quieres en el Chat. Noura genera, compila sin conexión sin configuración de desarrollo y te presenta el plugin aislado para tu aprobación antes de activarlo.',
+					'Sí. Describe la herramienta o app que quieres en el Chat. Noura genera, compila sin conexión sin configuración de desarrollo y te presenta el plugin aislado para tu aprobación antes de activarlo.',
 			},
 			{
 				question: '¿Dónde se guardan mis claves API?',
@@ -2863,9 +2863,9 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 			'Siete plugins aislados integrados, más nuevos creados sin conexión por el Chat, TypeScript o Rust.',
 		title: 'Plugins modulares aislados y creador en el Chat · Noura',
 		description:
-			'Todo más allá de tus archivos y el editor Markdown es un plugin aislado. Empieza con siete plugins integrados, pide al Chat compilar nuevos sin conexión en segundos o escribe plugins WebAssembly en Rust o TypeScript.',
+			'Todo más allá de tus archivos y el editor Markdown es un plugin aislado. Empieza con siete plugins integrados, pide al Chat compilar nuevos sin conexión en segundos o escribe plugins en Rust o TypeScript.',
 		category: 'Plataforma',
-		heading: ['Todo es un plugin.', 'Siete al inicio, crea cualquier flujo.'],
+		heading: ['Todo es un plugin.', 'Empieza con siete, crea lo que quieras.'],
 		intro:
 			'Tu carpeta abierta y el editor Markdown forman un núcleo compacto. Todo lo demás corre como un plugin aislado opcional que guarda Markdown plano en la misma carpeta. Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones, Chat y Orbs vienen integrados hoy, y el Chat puede escribir, compilar sin conexión y preparar un plugin funcional en segundos sin herramientas de desarrollo.',
 		visual: { kind: 'part', name: 'plugins' },
@@ -2876,7 +2876,7 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 			},
 			{
 				title: 'Pide al Chat crear plugins en segundos',
-				body: 'Describe un registro propio, temporizador o flujo interno en el Chat. Noura escribe, compila sin conexión sin herramientas de desarrollo y prepara un plugin aislado para tu aprobación.',
+				body: 'Describe cualquier cosa que quieras en el Chat, desde un temporizador Pomodoro o diario personal hasta un CRM interno. Noura escribe, compila sin conexión sin herramientas de desarrollo y prepara un plugin aislado para tu aprobación.',
 			},
 			{
 				title: 'Vistas nativas para personas, herramientas para agentes',
@@ -2897,10 +2897,10 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 			},
 			{
 				title: 'Programa en Rust o TypeScript, o instala desde GitHub',
-				body: 'Quienes desarrollan pueden crear plugins WebAssembly con el SDK libre o instalar plugins de la comunidad desde una carpeta o GitHub tras revisar cada permiso.',
+				body: 'Quienes desarrollan pueden crear plugins aislados en Rust o TypeScript con el SDK libre, o instalar plugins de la comunidad desde una carpeta o GitHub tras revisar cada permiso.',
 			},
 		],
-		codeTitle: 'Crea un plugin WebAssembly en TypeScript',
+		codeTitle: 'Crea un plugin en TypeScript',
 		code: `npx @noura/create-plugin mi-plugin
 cd mi-plugin
 npm run build`,
@@ -2921,7 +2921,7 @@ npm run build`,
 			{
 				question: '¿Alguien que no programa puede crear plugins de Noura?',
 				answer:
-					'Sí. Describe el flujo que quieres en el Chat. Noura escribe, compila sin conexión en segundos sin entorno de desarrollo y prepara el plugin aislado para tu aprobación explícita.',
+					'Sí. Describe la herramienta o app que quieres en el Chat. Noura escribe, compila sin conexión en segundos sin entorno de desarrollo y prepara el plugin aislado para tu aprobación explícita.',
 			},
 			{
 				question: '¿El chat de equipo y las llamadas ya están disponibles como plugins?',
@@ -2931,7 +2931,7 @@ npm run build`,
 			{
 				question: '¿En qué lenguajes pueden escribir plugins los desarrolladores?',
 				answer:
-					'Quienes desarrollan pueden escribir plugins WebAssembly aislados en Rust o TypeScript con el SDK de plugins bajo licencia MIT.',
+					'Quienes desarrollan pueden escribir plugins aislados en Rust o TypeScript con el SDK de plugins bajo licencia MIT.',
 			},
 		],
 		related: ['ai', 'orbs', 'mcp'],

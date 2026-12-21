@@ -147,11 +147,11 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 		title: 'Long-Running AI Agents (Orbs) on Local Markdown · Noura',
 		description:
 			'Delegate morning briefings, task creation, folder watching, and external tool calls over Code Mode MCP to sandboxed Orbs running directly on your open Markdown workspace with zero metered credit tax.',
-		category: 'Workflows',
+		category: 'Use cases',
 		heading: ['Delegate recurring work', 'to sandboxed AI agents.'],
 		intro:
 			'Hand daily briefings, task triage, meeting follow-ups, and folder monitoring to Orbs defined as plain Markdown files. They run directly on your open workspace inside an OS sandbox, call external tools on demand via Code Mode MCP, pause behind device-signed approvals, and carry zero metered credit tax.',
-		setupNote: 'Autonomous agent workflow',
+		setupNote: 'Autonomous agent setup',
 		plugins: ['Orbs', 'Chat', 'Tasks', 'Projects', 'Calendar'],
 		syncSummary:
 			'Free locally with your own API keys or Ollama; syncs with any team plan',
@@ -235,7 +235,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 		title: 'Shared Team Projects & Task Boards in Markdown · Noura',
 		description:
 			'Keep client briefs, project boards, due dates, autonomous status Orbs, and end-to-end encrypted sync in one open Markdown folder for teams up to 20 members.',
-		category: 'Workflows',
+		category: 'Use cases',
 		heading: ['From kickoff brief', 'to shipped project.'],
 		intro:
 			'When specs sit in one app and task boards live in another, context gets copied twice and falls out of date. Keep briefs, tasks, project boards, and morning status Orbs inside the same encrypted Markdown folder.',
@@ -323,7 +323,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 		title: 'Local AI with Ollama, Chat, Orbs & Two-Way MCP · Noura',
 		description:
 			'Run Ollama locally, store API keys in your OS keychain, delegate to sandboxed Orbs, build custom plugins offline in Chat, and connect external tools with two-way MCP.',
-		category: 'Workflows',
+		category: 'Use cases',
 		heading: ['AI on your terms.', 'Keys stay in your keychain.'],
 		intro:
 			'Run Ollama offline on your own hardware, bring API keys for 300+ providers, or sign in with ChatGPT Plus or Pro. Keep every secret in your OS keychain, connect external tools over outbound Code Mode MCP, and expose your open Markdown folder to trusted coding agents through Noura’s built-in MCP server.',
@@ -349,7 +349,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Interactive Chat plus custom plugin creation',
-				body: 'Use Chat directly on your folder to edit files, run sandboxed shell commands, or describe a missing workflow and compile a new sandboxed plugin offline with zero developer setup.',
+				body: 'Use Chat directly on your folder to edit files, run sandboxed shell commands, or describe any tool you need and compile a new sandboxed plugin offline with zero developer setup.',
 			},
 			{
 				title: 'Two-way MCP for open tools',
@@ -406,14 +406,14 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 		slug: 'developers',
 		name: 'Developers & AI builders',
 		shortSummary:
-			'Git-friendly Markdown, two-way MCP, and sandboxed WebAssembly plugins.',
-		title: 'Open Markdown Workspace, Two-Way MCP & Wasm Plugins · Noura',
+			'Git-friendly Markdown, native Rust speed, two-way MCP, and sandboxed plugins.',
+		title: 'Open Markdown Workspace, Native Rust & Two-Way MCP · Noura',
 		description:
-			'Work with Git-friendly Markdown folders, two-way MCP (outbound Code Mode and built-in inbound server), sandboxed WebAssembly plugins in Rust or TypeScript, and an MIT sync server.',
+			'Work with Git-friendly Markdown folders, native Rust speed, two-way MCP (outbound Code Mode and built-in inbound server), sandboxed Rust or TypeScript plugins, and an MIT sync server.',
 		category: 'Audiences',
-		heading: ['Git-friendly files.', 'Two-way MCP and Wasm inside.'],
+		heading: ['Git-friendly files.', 'Native Rust speed and two-way MCP.'],
 		intro:
-			'Edit specs and tasks in Neovim, VS Code, or scripts while Noura watches disk updates. Connect external coding agents through the built-in MCP server, give Chat and Orbs outbound Code Mode MCP, and build sandboxed WebAssembly plugins in Rust, TypeScript, or directly inside Chat.',
+			'Edit specs and tasks in Neovim, VS Code, or scripts while Noura watches disk updates. Connect external coding agents through the built-in MCP server, give Chat and Orbs outbound Code Mode MCP, and build sandboxed plugins in Rust, TypeScript, or directly inside Chat.',
 		setupNote: 'Typical developer workspace',
 		plugins: ['Chat', 'Orbs', 'Tasks', 'Projects', 'Custom plugins'],
 		syncSummary:
@@ -421,7 +421,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 		visual: { kind: 'part', name: 'mcp' },
 		workflowsHeading: ['Open files, shared core,', 'sandboxed extensions.'],
 		workflowsIntro:
-			'The desktop app, WebAssembly plugins, and built-in MCP server all call the same shared Rust services on your local folder.',
+			'The desktop app, sandboxed plugins, and built-in MCP server all call the same shared Rust services on your local folder.',
 		workflows: [
 			{
 				title: 'External editors and clean Git diffs',
@@ -432,7 +432,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 				body: 'Expose your workspace to external coding agents via the built-in MCP server (`noura mcp`), and let Chat and Orbs discover and call external MCP tools on demand without dumping schemas into context.',
 			},
 			{
-				title: 'Sandboxed WebAssembly plugins in Rust or TypeScript',
+				title: 'Sandboxed plugins in Rust or TypeScript',
 				body: 'Build custom native views and agent tools with the Rust SDK or TypeScript kit under explicit user permissions, or ask Chat to compile and stage a new plugin offline.',
 			},
 			{
@@ -451,7 +451,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 				body: 'Copy the inbound MCP config for your trusted coding agents, and add outbound Code Mode MCP endpoints for Chat and Orbs.',
 			},
 			{
-				title: 'Ship a custom WebAssembly plugin',
+				title: 'Ship a custom sandboxed plugin',
 				body: 'Author a plugin in Rust or TypeScript using the official SDKs, or describe a tool in Chat to compile and stage one offline.',
 			},
 		],
@@ -462,9 +462,9 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 				body: 'The desktop app, workspace file parser, plugin SDKs, and encrypted sync server are all MIT licensed.',
 			},
 			{
-				value: 'Wasm',
+				value: 'Sandboxed',
 				title: 'Sandboxed capability boundary',
-				body: 'Every built-in and third-party plugin runs inside a WebAssembly sandbox with user-approved permissions and never receives raw OS credentials.',
+				body: 'Every built-in and third-party plugin runs inside a sandbox with user-approved permissions and never receives raw OS credentials.',
 			},
 		],
 		faqs: [
@@ -476,12 +476,12 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				question: 'How do custom plugins handle permissions and testing?',
 				answer:
-					'Every plugin declares the capabilities it needs and runs inside a WebAssembly sandbox. TypeScript and Rust SDKs include local test runners backed by the same host services as the desktop app.',
+					'Every plugin declares the capabilities it needs and runs inside a strict sandbox. TypeScript and Rust SDKs include local test runners backed by the same host services as the desktop app.',
 			},
 			{
 				question: 'Can I build Noura from source?',
 				answer:
-					'Yes. Install the pinned Rust toolchain from the repository, build the shipped WebAssembly plugins, and run the desktop binary directly from source.',
+					'Yes. Install the pinned Rust toolchain from the repository, build the shipped plugins, and run the desktop binary directly from source.',
 			},
 		],
 		related: ['ai-agents', 'local-ai', 'linux'],
@@ -578,11 +578,11 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 		title: 'Offline Voice Dictation & Local Meeting Transcription · Noura',
 		description:
 			'Dictate notes locally, capture microphone and system audio on your computer with zero meeting bots, and trigger Orbs to turn Markdown transcripts into assigned tasks.',
-		category: 'Workflows',
+		category: 'Use cases',
 		heading: ['Capture speech locally.', 'Turn calls into tasks.'],
 		intro:
 			'Skip third-party meeting bots joining your calls. Capture microphone and system audio with speech-to-text models running on your computer, dictate into any desktop app, and let an Orb convert finished Markdown transcripts into decisions and tasks.',
-		setupNote: 'Voice & agent workflow setup',
+		setupNote: 'Voice & agent setup',
 		plugins: ['Dictation', 'Transcription', 'Orbs', 'Tasks'],
 		syncSummary:
 			'Speech models stay on device; Markdown transcripts sync optionally',
@@ -672,7 +672,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 		visual: { kind: 'part', name: 'file-tree' },
 		workflowsHeading: ['Built for permanent', 'file ownership.'],
 		workflowsIntro:
-			'These boundaries apply across the desktop app, WebAssembly plugins, Chat, Orbs, MCP, and sync.',
+			'These boundaries apply across the desktop app, sandboxed plugins, Chat, Orbs, MCP, and sync.',
 		workflows: [
 			{
 				title: 'Plain Markdown files on your disk',
@@ -830,11 +830,11 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 		title: 'Course Notes, Syllabus PDFs & Exam Deadlines · Noura',
 		description:
 			'Keep lecture notes, syllabus PDFs, reading lists, and exam deadlines connected in one offline Markdown semester workspace you keep after graduation.',
-		category: 'Workflows',
+		category: 'Use cases',
 		heading: ['Lectures, PDFs, and exams', 'in one semester folder.'],
 		intro:
 			'Stop scattering class notes across slides, browser PDFs, and phone reminders. Open your syllabus beside your Markdown lecture notes and map every assignment onto one offline calendar.',
-		setupNote: 'Course workflow setup',
+		setupNote: 'Course folder setup',
 		plugins: ['Tasks', 'Calendar', 'Transcription', 'Chat (optional)'],
 		syncSummary: 'Offline or Free sync across your laptop and lab computer',
 		visual: {
@@ -1103,7 +1103,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 		heading: ['Déléguez le travail récurrent', 'à des agents IA isolés.'],
 		intro:
 			'Confiez bilans quotidiens, triage de tâches, suivis de réunions et surveillance de dossiers à des Orbs définis en simples fichiers Markdown. Ils tournent sur votre espace local dans un bac à sable système, appellent vos outils externes à la demande via Code Mode MCP, attendent une approbation signée avant tout geste risqué et ne portent aucune taxe en crédits IA.',
-		setupNote: 'Flux d’agents autonomes',
+		setupNote: 'Configuration d’agents autonomes',
 		plugins: ['Orbs', 'Chat', 'Tâches', 'Projets', 'Calendrier'],
 		syncSummary:
 			'Gratuit en local avec vos clés API ou Ollama; compatible avec tout forfait d’équipe',
@@ -1360,14 +1360,14 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 		slug: 'developers',
 		name: 'Développeurs et bâtisseurs IA',
 		shortSummary:
-			'Markdown prêt pour Git, MCP bidirectionnel et extensions WebAssembly.',
-		title: 'Espace Markdown ouvert, MCP bidirectionnel et extensions Wasm · Noura',
+			'Markdown prêt pour Git, vitesse Rust native, MCP bidirectionnel et extensions isolées.',
+		title: 'Espace Markdown ouvert, Rust natif et MCP bidirectionnel · Noura',
 		description:
-			'Travaillez avec des dossiers Markdown compatibles Git, MCP bidirectionnel (Code Mode sortant et serveur entrant), des extensions WebAssembly en Rust ou TypeScript et un serveur MIT.',
+			'Travaillez avec des dossiers Markdown compatibles Git, une application Rust native, MCP bidirectionnel (Code Mode sortant et serveur entrant), des extensions isolées en Rust ou TypeScript et un serveur MIT.',
 		category: 'Profils',
-		heading: ['Fichiers prêts pour Git.', 'MCP bidirectionnel et Wasm intégrés.'],
+		heading: ['Fichiers prêts pour Git.', 'Vitesse Rust native et MCP bidirectionnel.'],
 		intro:
-			'Modifiez spécifications et tâches dans Neovim, VS Code ou des scripts pendant que Noura surveille le disque. Reliez vos agents de code au serveur MCP intégré, donnez au Chat et aux Orbs accès à vos outils via Code Mode MCP et bâtissez des extensions WebAssembly en Rust, TypeScript ou directement dans le Chat.',
+			'Modifiez spécifications et tâches dans Neovim, VS Code ou des scripts pendant que Noura surveille le disque. Reliez vos agents de code au serveur MCP intégré, donnez au Chat et aux Orbs accès à vos outils via Code Mode MCP et bâtissez des extensions isolées en Rust, TypeScript ou directement dans le Chat.',
 		setupNote: 'Espace développeur type',
 		plugins: ['Chat', 'Orbs', 'Tâches', 'Projets', 'Extensions sur mesure'],
 		syncSummary:
@@ -1375,7 +1375,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 		visual: { kind: 'part', name: 'mcp' },
 		workflowsHeading: ['Fichiers ouverts, noyau partagé,', 'extensions isolées.'],
 		workflowsIntro:
-			'L’application de bureau, les extensions WebAssembly et le serveur MCP intégré appellent les mêmes services Rust sur votre dossier local.',
+			'L’application de bureau, les extensions isolées et le serveur MCP intégré appellent les mêmes services Rust sur votre dossier local.',
 		workflows: [
 			{
 				title: 'Éditeurs externes et diffs Git propres',
@@ -1386,7 +1386,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 				body: 'Ouvrez votre espace aux agents de code externes grâce au serveur MCP intégré (`noura mcp`), et laissez le Chat et les Orbs appeler des outils MCP externes à la demande sans saturer le contexte.',
 			},
 			{
-				title: 'Extensions WebAssembly en Rust ou TypeScript',
+				title: 'Extensions isolées en Rust ou TypeScript',
 				body: 'Créez des vues natives et outils d’agents isolés avec le SDK Rust ou le kit TypeScript sous permissions explicites, ou demandez au Chat de compiler et préparer une extension hors ligne.',
 			},
 			{
@@ -1405,7 +1405,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 				body: 'Copiez la configuration MCP entrante pour vos agents de code de confiance et ajoutez vos serveurs Code Mode MCP pour le Chat et les Orbs.',
 			},
 			{
-				title: 'Publier une extension WebAssembly',
+				title: 'Publier une extension sur mesure',
 				body: 'Développez en Rust ou TypeScript avec les SDK officiels, ou décrivez l’outil dans le Chat pour en compiler un hors ligne.',
 			},
 		],
@@ -1416,9 +1416,9 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 				body: 'L’application de bureau, le lecteur de format de fichiers, les SDK d’extensions et le serveur de synchro chiffrée sont sous licence MIT.',
 			},
 			{
-				value: 'Wasm',
+				value: 'Isolé',
 				title: 'Frontière de capacités isolées',
-				body: 'Chaque extension intégrée ou tierce tourne dans un bac à sable WebAssembly avec permissions approuvées sans jamais toucher aux secrets du système.',
+				body: 'Chaque extension intégrée ou tierce tourne dans un bac à sable avec permissions approuvées sans jamais toucher aux secrets du système.',
 			},
 		],
 		faqs: [
@@ -1430,12 +1430,12 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				question: 'Comment fonctionnent les permissions et les tests d’extensions\u00a0?',
 				answer:
-					'Chaque extension déclare ses capacités et tourne dans un bac à sable WebAssembly. Les SDK TypeScript et Rust incluent un harnais de test local appuyé sur les mêmes services que l’application.',
+					'Chaque extension déclare ses capacités et tourne dans un bac à sable strict. Les SDK TypeScript et Rust incluent un harnais de test local appuyé sur les mêmes services que l’application.',
 			},
 			{
 				question: 'Puis-je compiler Noura depuis les sources\u00a0?',
 				answer:
-					'Oui. Installez la chaîne Rust épinglée dans le dépôt, compilez les extensions WebAssembly incluses et lancez le binaire de bureau directement depuis les sources.',
+					'Oui. Installez la chaîne Rust épinglée dans le dépôt, compilez les extensions incluses et lancez le binaire de bureau directement depuis les sources.',
 			},
 		],
 		related: ['ai-agents', 'local-ai', 'linux'],
@@ -1627,7 +1627,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 		visual: { kind: 'part', name: 'file-tree' },
 		workflowsHeading: ['Pensé pour la propriété', 'permanente de vos fichiers.'],
 		workflowsIntro:
-			'Ces garanties s’appliquent à l’application de bureau, aux extensions WebAssembly, au Chat, aux Orbs, au MCP et à la synchronisation.',
+			'Ces garanties s’appliquent à l’application de bureau, aux extensions isolées, au Chat, aux Orbs, au MCP et à la synchronisation.',
 		workflows: [
 			{
 				title: 'Fichiers Markdown simples sur votre disque',
@@ -2067,11 +2067,11 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 		title: 'Agentes de IA autónomos (Orbs) en Markdown local · Noura',
 		description:
 			'Delega resúmenes matutinos, creación de tareas, vigilancia de carpetas y llamadas externas por Code Mode MCP a Orbs aislados sobre tu carpeta Markdown sin créditos medidos.',
-		category: 'Flujos de trabajo',
+		category: 'Usos',
 		heading: ['Delega trabajo recurrente', 'a agentes de IA aislados.'],
 		intro:
 			'Entrega resúmenes diarios, organización de tareas, seguimientos de llamadas y vigilancia de carpetas a Orbs definidos como archivos Markdown planos. Corren directo sobre tu espacio local en un entorno aislado del sistema, llaman herramientas externas bajo demanda por Code Mode MCP, esperan aprobaciones firmadas por tu dispositivo y no cobran créditos medidos.',
-		setupNote: 'Flujo de agentes autónomos',
+		setupNote: 'Configuración de agentes autónomos',
 		plugins: ['Orbs', 'Chat', 'Tareas', 'Proyectos', 'Calendario'],
 		syncSummary:
 			'Gratis en local con tus propias claves API u Ollama; sincroniza con cualquier plan',
@@ -2155,7 +2155,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 		title: 'Proyectos compartidos y tableros en Markdown · Noura',
 		description:
 			'Mantén documentos de clientes, tableros de proyecto, fechas límite, Orbs de seguimiento y sincronización cifrada de extremo a extremo en una carpeta Markdown abierta hasta para 20 miembros.',
-		category: 'Flujos de trabajo',
+		category: 'Usos',
 		heading: ['Del documento inicial', 'al proyecto entregado.'],
 		intro:
 			'Cuando las especificaciones viven en una app y los tableros en otra, el contexto se duplica y se desactualiza. Mantén documentos, tareas, tableros y Orbs matutinos en la misma carpeta Markdown cifrada.',
@@ -2243,7 +2243,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 		title: 'IA local con Ollama, Chat, Orbs y MCP bidireccional · Noura',
 		description:
 			'Corre Ollama en tu equipo, guarda claves API en el llavero del sistema, delega en Orbs aislados, compila plugins sin conexión desde el Chat y conecta herramientas por MCP bidireccional.',
-		category: 'Flujos de trabajo',
+		category: 'Usos',
 		heading: ['IA bajo tus reglas.', 'Tus claves quedan en tu llavero.'],
 		intro:
 			'Usa Ollama sin conexión en tu propio hardware, trae claves API para más de 300 proveedores o inicia sesión con ChatGPT Plus o Pro. Guarda tus secretos en el llavero del sistema, llama herramientas externas por Code Mode MCP y abre tu carpeta Markdown a agentes de código de confianza mediante el servidor MCP integrado.',
@@ -2270,7 +2270,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Chat interactivo y creación de plugins sin conexión',
-				body: 'Usa el Chat sobre tu carpeta para editar archivos, correr comandos aislados o describir un flujo faltante y compilar un plugin aislado sin conexión ni configuración de desarrollo.',
+				body: 'Usa el Chat sobre tu carpeta para editar archivos, correr comandos aislados o describir cualquier herramienta que necesites y compilar un plugin aislado sin conexión ni configuración de desarrollo.',
 			},
 			{
 				title: 'MCP bidireccional para herramientas abiertas',
@@ -2327,14 +2327,14 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 		slug: 'developers',
 		name: 'Desarrolladores y creadores con IA',
 		shortSummary:
-			'Markdown para Git, MCP bidireccional y plugins WebAssembly aislados.',
-		title: 'Espacio Markdown abierto, MCP bidireccional y plugins Wasm · Noura',
+			'Markdown para Git, velocidad en Rust nativo, MCP bidireccional y plugins aislados.',
+		title: 'Espacio Markdown abierto, Rust nativo y MCP bidireccional · Noura',
 		description:
-			'Trabaja con carpetas Markdown compatibles con Git, MCP bidireccional (Code Mode saliente y servidor entrante), plugins WebAssembly en Rust o TypeScript y servidor de sincronización MIT.',
+			'Trabaja con carpetas Markdown compatibles con Git, velocidad en Rust nativo, MCP bidireccional (Code Mode saliente y servidor entrante), plugins aislados en Rust o TypeScript y servidor de sincronización MIT.',
 		category: 'Perfiles',
-		heading: ['Archivos listos para Git.', 'MCP bidireccional y Wasm integrados.'],
+		heading: ['Archivos listos para Git.', 'Velocidad en Rust nativo y MCP bidireccional.'],
 		intro:
-			'Edita especificaciones y tareas en Neovim, VS Code o scripts mientras Noura vigila los cambios en disco. Conecta agentes de código externos por el servidor MCP integrado, da a Chat y Orbs acceso por Code Mode MCP y crea plugins WebAssembly en Rust, TypeScript o directo desde el Chat.',
+			'Edita especificaciones y tareas en Neovim, VS Code o scripts mientras Noura vigila los cambios en disco. Conecta agentes de código externos por el servidor MCP integrado, da a Chat y Orbs acceso por Code Mode MCP y crea plugins aislados en Rust, TypeScript o directo desde el Chat.',
 		setupNote: 'Espacio típico de desarrollo',
 		plugins: ['Chat', 'Orbs', 'Tareas', 'Proyectos', 'Plugins propios'],
 		syncSummary:
@@ -2342,7 +2342,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 		visual: { kind: 'part', name: 'mcp' },
 		workflowsHeading: ['Archivos abiertos, núcleo compartido,', 'extensiones aisladas.'],
 		workflowsIntro:
-			'La aplicación de escritorio, los plugins WebAssembly y el servidor MCP integrado llaman a los mismos servicios en Rust sobre tu carpeta local.',
+			'La aplicación de escritorio, los plugins aislados y el servidor MCP integrado llaman a los mismos servicios en Rust sobre tu carpeta local.',
 		workflows: [
 			{
 				title: 'Editores externos y diffs limpios en Git',
@@ -2353,7 +2353,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 				body: 'Expone tu espacio a agentes de código externos con el servidor MCP integrado (`noura mcp`) y deja que Chat y Orbs llamen herramientas MCP externas bajo demanda sin llenar el contexto.',
 			},
 			{
-				title: 'Plugins WebAssembly en Rust o TypeScript',
+				title: 'Plugins aislados en Rust o TypeScript',
 				body: 'Crea vistas nativas y herramientas de agentes aisladas con el SDK de Rust o el kit de TypeScript bajo permisos aprobados, o pídele al Chat que compile y prepare un plugin sin conexión.',
 			},
 			{
@@ -2372,7 +2372,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 				body: 'Copia la configuración MCP entrante para tus agentes de código de confianza y añade servidores Code Mode MCP para Chat y Orbs.',
 			},
 			{
-				title: 'Publica un plugin WebAssembly',
+				title: 'Publica un plugin a medida',
 				body: 'Desarrolla en Rust o TypeScript con los SDK oficiales, o describe la herramienta en el Chat para compilarla sin conexión.',
 			},
 		],
@@ -2383,9 +2383,9 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 				body: 'La aplicación de escritorio, el lector de formato de archivos, los SDK de plugins y el servidor de sincronización cifrada tienen licencia MIT.',
 			},
 			{
-				value: 'Wasm',
+				value: 'Aislado',
 				title: 'Límite de permisos aislado',
-				body: 'Cada plugin integrado o de terceros corre dentro de un entorno WebAssembly con permisos aprobados y nunca recibe credenciales del sistema.',
+				body: 'Cada plugin integrado o de terceros corre dentro de un entorno aislado con permisos aprobados y nunca recibe credenciales del sistema.',
 			},
 		],
 		faqs: [
@@ -2397,12 +2397,12 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				question: '¿Cómo funcionan los permisos y pruebas de plugins propios?',
 				answer:
-					'Cada plugin declara las capacidades que necesita y corre dentro de un entorno WebAssembly. Los SDK de TypeScript y Rust incluyen entornos de prueba locales sobre los mismos servicios que la app de escritorio.',
+					'Cada plugin declara las capacidades que necesita y corre dentro de un entorno aislado. Los SDK de TypeScript y Rust incluyen entornos de prueba locales sobre los mismos servicios que la app de escritorio.',
 			},
 			{
 				question: '¿Puedo compilar Noura desde el código fuente?',
 				answer:
-					'Sí. Instala la versión de Rust fijada en el repositorio, compila los plugins WebAssembly incluidos y ejecuta la aplicación de escritorio desde las fuentes.',
+					'Sí. Instala la versión de Rust fijada en el repositorio, compila los plugins incluidos y ejecuta la aplicación de escritorio desde las fuentes.',
 			},
 		],
 		related: ['ai-agents', 'local-ai', 'linux'],
@@ -2499,7 +2499,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 		title: 'Dictado sin conexión y transcripción local de reuniones · Noura',
 		description:
 			'Dicta notas localmente, captura micrófono y audio del sistema en tu equipo sin bots en llamadas y activa Orbs para convertir transcripciones Markdown en tareas asignadas.',
-		category: 'Flujos de trabajo',
+		category: 'Usos',
 		heading: ['Captura voz en local.', 'Convierte llamadas en tareas.'],
 		intro:
 			'Evita bots externos entrando a tus llamadas. Captura micrófono y audio del sistema con modelos de voz a texto en tu equipo, dicta en cualquier aplicación y deja que un Orb convierta las transcripciones Markdown en decisiones y tareas.',
@@ -2594,7 +2594,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 		visual: { kind: 'part', name: 'file-tree' },
 		workflowsHeading: ['Diseñado para propiedad', 'permanente de tus archivos.'],
 		workflowsIntro:
-			'Estas reglas rigen la aplicación de escritorio, los plugins WebAssembly, Chat, Orbs, MCP y la sincronización.',
+			'Estas reglas rigen la aplicación de escritorio, los plugins aislados, Chat, Orbs, MCP y la sincronización.',
 		workflows: [
 			{
 				title: 'Archivos Markdown planos en tu disco',
@@ -2755,7 +2755,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 		title: 'Apuntes, PDF del temario y fechas de exámenes · Noura',
 		description:
 			'Mantén conectados apuntes de clase, PDF del programa, lecturas y fechas de exámenes en un espacio Markdown sin conexión que conservas al graduarte.',
-		category: 'Flujos de trabajo',
+		category: 'Usos',
 		heading: ['Clases, PDF y exámenes', 'en una carpeta por semestre.'],
 		intro:
 			'Deja de repartir apuntes entre diapositivas, PDF en el navegador y recordatorios en el teléfono. Abre el temario junto a tus apuntes Markdown y lleva cada entrega en un solo calendario sin conexión.',

@@ -58,7 +58,7 @@
 			faqKicker: 'Questions',
 			faqHeading: 'Common questions.',
 			relatedKicker: 'More solutions',
-			relatedHeading: 'Explore other workflows.',
+			relatedHeading: 'Explore other use cases.',
 			ctaHeading: [
 				'Try Noura with one folder.',
 				'Shape plugins as you go.',
@@ -98,7 +98,7 @@
 			faqKicker: 'Preguntas',
 			faqHeading: 'Preguntas frecuentes.',
 			relatedKicker: 'Más soluciones',
-			relatedHeading: 'Explora otros flujos de trabajo.',
+			relatedHeading: 'Explora otros usos.',
 			ctaHeading: [
 				'Prueba Noura con una carpeta.',
 				'Ajusta los plugins sobre la marcha.',
@@ -324,7 +324,7 @@
 
 			<h1
 				id="solution-hero-heading"
-				class="mx-auto mb-5 max-w-[820px] text-[clamp(42px,5.6vw,72px)] leading-[1.05] font-[560] tracking-[-0.05em] text-balance"
+				class="mx-auto mb-5 max-w-[820px] text-[clamp(42px,5.6vw,72px)] leading-[1.12] font-[560] tracking-[-0.05em] text-balance"
 			>
 				{pageData.heading[0]}
 				<em class="brand-gradient-text">{pageData.heading[1]}</em>

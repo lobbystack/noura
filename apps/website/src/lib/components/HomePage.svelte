@@ -139,7 +139,7 @@ cargo run -p desktop`;
 			<div class="mx-auto max-w-[900px] text-center">
 				<h1
 					id="hero-heading"
-					class="mx-auto mb-5 max-w-[900px] text-[clamp(44px,5.4vw,76px)] leading-[1.06] font-[560] tracking-[-0.05em] text-balance"
+					class="mx-auto mb-5 max-w-[900px] text-[clamp(44px,5.4vw,76px)] leading-[1.12] font-[560] tracking-[-0.05em] text-balance"
 				>
 					<span class="block">{copy.heroHeading[0]}</span>
 					<em class="brand-gradient-text block">{copy.heroHeading[1]}</em>

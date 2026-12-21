@@ -54,7 +54,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 		storyParagraphs: [
 			'Closed cloud workspaces hold your company knowledge, project history, and agent memory inside proprietary databases. Teams pay rising per-seat bills and metered AI credit fees while losing direct access to their own records. Simple note apps keep files portable, yet break down once a team needs shared tasks, project boards, schedules, call transcripts, and reliable agents.',
 			'Most small companies end up splitting daily work across separate accounts for docs, task trackers, calendars, meeting recorders, and AI chat tools. Context scatters across tabs, and every AI assistant works with only a sliver of what is happening.',
-			'Noura starts from a small local Rust core for files, search, audio capture, and a clean Markdown editor, and runs every workflow as a sandboxed plugin. Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs ship built in today. On that same plugin boundary, Noura is designed to expand over time toward community plugins, custom internal tools, and future native team communication plugins like team chat and calls that save their records as plain Markdown in the same folder.',
+			'Noura starts from a small local Rust core for files, search, audio capture, and a clean Markdown editor, and runs everything else as a sandboxed plugin. Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs ship built in today. On that same plugin boundary, Noura is designed to expand over time toward community plugins, custom internal tools, and future native team communication plugins like team chat and calls that save their records as plain Markdown in the same folder.',
 			'Because every note, task, project, transcript, and agent memory file stays plain Markdown in one directory, humans and AI share the same live ground truth. Use Chat to work interactively or build and stage a new sandboxed plugin offline with zero developer setup, and hand recurring schedules and file triggers to Orbs running inside an OS sandbox.',
 		],
 		principlesHeading: ['Six beliefs', 'behind every decision.'],
@@ -73,7 +73,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 			},
 			{
 				title: 'Everything beyond the core is a plugin',
-				body: 'Files, local search, speech capture, and the Markdown editor form a tiny Rust core. Built-in workflows run as sandboxed WebAssembly plugins on the exact same permission boundary as third-party plugins and plugins Chat builds for you.',
+				body: 'Files, local search, speech capture, and the Markdown editor form a tiny Rust core. Built-in features run as sandboxed plugins on the exact same permission boundary as third-party plugins and plugins Chat builds for you.',
 				icon: PuzzleIcon,
 			},
 			{
@@ -98,7 +98,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 		aiRules: [
 			{
 				title: 'Shared tools and offline plugin creation',
-				body: 'Enable Tasks, Calendar, Transcription, or a custom plugin for a folder, and both your sidebar and your AI gain its tools right away. Describe a missing workflow in Chat, and Noura writes, compiles offline with zero developer prerequisites, and stages a sandboxed plugin for your approval.',
+				body: 'Enable Tasks, Calendar, Transcription, or a custom plugin for a folder, and both your sidebar and your AI gain its tools right away. Describe any tool or app you want in Chat, and Noura writes, compiles offline with zero developer prerequisites, and stages a sandboxed plugin for your approval.',
 			},
 			{
 				title: 'OS sandboxing and device-signed approvals',
@@ -140,7 +140,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 		storyParagraphs: [
 			'Les suites infonuagiques fermées enferment le savoir de votre entreprise, l’historique des projets et la mémoire de vos agents dans des bases propriétaires. Les équipes paient des factures croissantes par siège et des crédits IA mesurés tout en perdant la maîtrise directe de leurs dossiers. Les simples apps de notes gardent des fichiers portables, mais montrent vite leurs limites dès qu’une équipe a besoin de tâches partagées, de tableaux, d’horaires, de transcriptions et d’agents fiables.',
 			'La plupart des petites entreprises finissent par disperser leur quotidien dans des comptes séparés pour les documents, le suivi des tâches, les calendriers, l’enregistrement des réunions et les clavardages IA. Le contexte se fragmente d’un onglet à l’autre, et chaque assistant IA ne voit qu’une fraction du travail réel.',
-			'Noura repose sur un petit cœur local en Rust pour les fichiers, la recherche, la capture audio et un éditeur Markdown épuré, puis fait tourner chaque flux de travail en extension isolée. Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs sont livrés d’emblée aujourd’hui. Sur cette même base d’extensions, Noura est conçu pour s’étendre au fil du temps vers des extensions de la communauté, des outils internes sur mesure et, à terme, des extensions natives de communication d’équipe comme le clavardage et les appels enregistrés en Markdown dans le même dossier.',
+			'Noura repose sur un petit cœur local en Rust pour les fichiers, la recherche, la capture audio et un éditeur Markdown épuré, puis fait tourner tout le reste en extension isolée. Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs sont livrés d’emblée aujourd’hui. Sur cette même base d’extensions, Noura est conçu pour s’étendre au fil du temps vers des extensions de la communauté, des outils internes sur mesure et, à terme, des extensions natives de communication d’équipe comme le clavardage et les appels enregistrés en Markdown dans le même dossier.',
 			'Comme chaque note, tâche, projet, transcription et fichier de mémoire d’agent reste en Markdown ordinaire dans un seul répertoire, les humains et l’IA partagent la même source de vérité. Utilisez le Chat pour travailler en direct ou bâtir et préparer hors ligne une nouvelle extension isolée sans outillage de développement, et confiez les routines planifiées ou déclenchées par fichiers aux Orbs exécutés en bac à sable système.',
 		],
 		principlesHeading: ['Six principes', 'derrière chaque choix.'],
@@ -159,7 +159,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 			},
 			{
 				title: 'Tout ce qui dépasse le cœur est une extension',
-				body: 'Les fichiers, la recherche locale, la capture vocale et l’éditeur Markdown forment un petit cœur en Rust. Les outils intégrés tournent comme extensions WebAssembly isolées sous le même modèle de permissions que les extensions tierces ou celles bâties par le Chat.',
+				body: 'Les fichiers, la recherche locale, la capture vocale et l’éditeur Markdown forment un petit cœur en Rust. Les outils intégrés tournent comme extensions isolées sous le même modèle de permissions que les extensions tierces ou celles bâties par le Chat.',
 				icon: PuzzleIcon,
 			},
 			{
@@ -187,7 +187,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 		aiRules: [
 			{
 				title: 'Outils partagés et création d’extensions hors ligne',
-				body: 'Activez Tâches, Calendrier, Transcription ou une extension personnalisée dans un dossier, et votre barre latérale comme votre IA gagnent aussitôt ces outils. Décrivez un flux manquant dans le Chat\u00a0: Noura écrit, compile hors ligne sans prérequis développeur et prépare une extension isolée à approuver.',
+				body: 'Activez Tâches, Calendrier, Transcription ou une extension personnalisée dans un dossier, et votre barre latérale comme votre IA gagnent aussitôt ces outils. Décrivez n’importe quel outil ou module dans le Chat\u00a0: Noura écrit, compile hors ligne sans prérequis développeur et prépare une extension isolée à approuver.',
 			},
 			{
 				title: 'Bac à sable système et approbations signées',
@@ -232,7 +232,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 		storyParagraphs: [
 			'Los espacios cerrados en la nube encierran el conocimiento de tu empresa, el historial de proyectos y la memoria de tus agentes en bases de datos propietarias. Los equipos pagan cuotas crecientes por usuario y créditos de IA medidos mientras pierden acceso directo a sus propios registros. Las apps simples de notas mantienen los archivos portables, pero se quedan cortas cuando un equipo necesita tareas compartidas, tableros, calendarios, transcripciones y agentes confiables.',
 			'La mayoría de las empresas pequeñas acaban repartiendo su trabajo diario entre cuentas separadas para documentos, tareas, calendarios, grabaciones de reuniones y chats de IA. El contexto se fragmenta entre pestañas y cada asistente de IA solo ve una pequeña parte de lo que ocurre.',
-			'Noura parte de un núcleo local ligero en Rust para archivos, búsqueda, captura de voz y un editor Markdown limpio, y ejecuta cada flujo de trabajo como un plugin aislado. Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones, Chat y Orbs vienen incluidos hoy. Sobre esa misma base de plugins, Noura está diseñado para crecer con plugins de la comunidad, herramientas internas propias y futuros plugins nativos de comunicación en equipo, como chat y llamadas guardados como Markdown plano en la misma carpeta.',
+			'Noura parte de un núcleo local ligero en Rust para archivos, búsqueda, captura de voz y un editor Markdown limpio, y ejecuta todo lo demás como un plugin aislado. Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones, Chat y Orbs vienen incluidos hoy. Sobre esa misma base de plugins, Noura está diseñado para crecer con plugins de la comunidad, herramientas internas propias y futuros plugins nativos de comunicación en equipo, como chat y llamadas guardados como Markdown plano en la misma carpeta.',
 			'Como cada nota, tarea, proyecto, transcripción y archivo de memoria de agente queda en Markdown plano dentro de un solo directorio, las personas y la IA comparten la misma fuente de verdad. Usa el Chat para trabajar en directo o compilar sin conexión un plugin aislado sin requisitos técnicos, y delega horarios recurrentes o carpetas vigiladas a Orbs que corren dentro de un entorno aislado del sistema.',
 		],
 		principlesHeading: ['Seis principios', 'detrás de cada decisión.'],
@@ -251,7 +251,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 			},
 			{
 				title: 'Todo más allá del núcleo es un plugin',
-				body: 'Los archivos, la búsqueda local, la captura de voz y el editor Markdown forman un pequeño núcleo en Rust. Las herramientas integradas corren como plugins WebAssembly aislados bajo los mismos permisos que los plugins de terceros y los que crea el Chat.',
+				body: 'Los archivos, la búsqueda local, la captura de voz y el editor Markdown forman un pequeño núcleo en Rust. Las herramientas integradas corren como plugins aislados bajo los mismos permisos que los plugins de terceros y los que crea el Chat.',
 				icon: PuzzleIcon,
 			},
 			{
@@ -279,7 +279,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 		aiRules: [
 			{
 				title: 'Herramientas compartidas y plugins creados sin conexión',
-				body: 'Activa Tareas, Calendario, Transcripción o un plugin propio en una carpeta, y tanto tu barra lateral como tu IA obtienen esas herramientas al instante. Describe un flujo faltante en el Chat y Noura escribe, compila sin conexión ni configuración de desarrollo y prepara un plugin aislado para tu aprobación.',
+				body: 'Activa Tareas, Calendario, Transcripción o un plugin propio en una carpeta, y tanto tu barra lateral como tu IA obtienen esas herramientas al instante. Describe cualquier herramienta o app que necesites en el Chat y Noura escribe, compila sin conexión ni configuración de desarrollo y prepara un plugin aislado para tu aprobación.',
 			},
 			{
 				title: 'Entorno aislado del sistema y aprobaciones firmadas',

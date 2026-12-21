@@ -181,12 +181,17 @@
 	}
 	.brand-gradient-text {
 		font-style: normal;
-		padding-bottom: 0.08em;
-		margin-bottom: -0.08em;
+		box-decoration-break: clone;
+		-webkit-box-decoration-break: clone;
+		padding-top: 0.06em;
+		padding-bottom: 0.22em;
+		margin-top: -0.06em;
+		margin-bottom: -0.22em;
 		background: linear-gradient(134deg, #7d7af0 0%, #5d5ad6 50%, #8f8cff 100%);
 		background-clip: text;
 		-webkit-background-clip: text;
 		color: transparent;
+		-webkit-text-fill-color: transparent;
 	}
 	.dark .brand-gradient-text {
 		background: linear-gradient(
@@ -198,6 +203,7 @@
 		background-clip: text;
 		-webkit-background-clip: text;
 		color: transparent;
+		-webkit-text-fill-color: transparent;
 	}
 
 	/* Documentation prose and syntax highlighting */
