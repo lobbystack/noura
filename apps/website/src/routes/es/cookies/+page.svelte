@@ -63,10 +63,10 @@
 	<h2>Tus opciones</h2>
 	<p>
 		Puedes bloquear o borrar cookies desde los ajustes de tu navegador. El sitio
-		y su conteo de visitas no dependen de ellas, así que siguen funcionando si
-		las bloqueas. Para desactivar el conteo de visitas durante una sesión del
-		navegador, añade <code>?noph</code> a cualquier dirección de noura.app o
-		bloquea <code>us.i.posthog.com</code> en tu navegador. Las páginas de cuenta
+		y su conteo no dependen de ellas, así que siguen funcionando si las
+		bloqueas. Para desactivar este conteo durante una sesión del navegador,
+		añade <code>?noph</code> a cualquier dirección de noura.app o bloquea
+		<code>us.i.posthog.com</code> en tu navegador. Las páginas de cuenta
 		de sincronización necesitan sus cookies para iniciar sesión y pagar; si las
 		bloqueas, dejan de funcionar.
 	</p>

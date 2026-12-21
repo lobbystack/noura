@@ -204,10 +204,14 @@
 		desastres.
 	</p>
 	<p>
-		Aún no tenemos un botón de autoservicio para cerrar toda la cuenta de
-		sincronización. Escribe a <a href={`mailto:${email}`}>{email}</a> para pedir
-		el cierre. Las páginas de cuenta en sync.noura.app usan una cookie de sesión
-		esencial; cierra sesión cuando termines en un equipo compartido.
+		Puedes eliminar toda tu cuenta de sincronización desde Settings &gt; Account
+		con <strong>Delete account</strong>, o escribir a
+		<a href={`mailto:${email}`}>{email}</a> si no puedes abrir la aplicación. Al
+		eliminar tu cuenta se cancela cualquier suscripción de pago activa antes de
+		borrar de nuestros servidores tus datos de cuenta y los espacios que posees,
+		sin tocar tus archivos locales. Las páginas de cuenta en sync.noura.app usan
+		una cookie de sesión esencial; cierra sesión cuando termines en un equipo
+		compartido.
 	</p>
 
 	<h2 id="subscriptions">9. Planes de sincronización y suscripciones</h2>
@@ -505,11 +509,10 @@
 	<p>
 		Puedes dejar de usar Noura en cualquier momento. Puedes borrar una copia
 		sincronizada desde Settings &gt; Sync, desactivar la sincronización de una
-		carpeta, salir de un espacio y quitar dispositivos desde la aplicación. Para
-		pedirnos que borremos tu cuenta de sincronización, escribe a
-		<a href={`mailto:${email}`}>{email}</a>; aún no ofrecemos un botón de
-		autoservicio para cerrar toda la cuenta. Tus archivos permanecen en tus
-		dispositivos y siguen siendo tuyos.
+		carpeta, salir de un espacio, quitar dispositivos o eliminar toda tu cuenta
+		de sincronización desde Settings &gt; Account (o escribir a
+		<a href={`mailto:${email}`}>{email}</a> para pedirnos que la cerremos). Tus
+		archivos permanecen en tus dispositivos y siguen siendo tuyos.
 	</p>
 	<p>
 		Si cometes una infracción grave de la sección 16, o la incumples más de una

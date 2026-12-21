@@ -320,6 +320,23 @@
 		recuperación ante desastres.
 	</p>
 	<p>
+		Desde Settings &gt; Account puedes eliminar toda tu cuenta de
+		sincronización con <strong>Delete account</strong>, o escribirnos si no
+		puedes abrir la aplicación. Si tienes una suscripción de pago activa, la
+		cancelamos en {processor} antes de borrar nada; si la cancelación falla, la
+		cuenta permanece abierta para que no sigas pagando por una cuenta borrada.
+		Al eliminar tu cuenta borramos de nuestros servidores tu correo electrónico,
+		llaves de acceso, dispositivos, sesiones activas, registros de cuenta,
+		membresías y cada espacio de trabajo que posees junto con sus datos cifrados
+		y adjuntos. La sincronización se detiene y tus archivos locales quedan
+		intactos. Los espacios compartidos que pertenecen a otras personas siguen
+		abiertos para ellas sin ti; si el espacio de otro propietario aún menciona
+		tu cuenta en su historial firmado de miembros, nuestro servidor conserva
+		solo los registros de claves criptográficas necesarios para verificar ese
+		historial. Pueden quedar copias en los respaldos cifrados durante un máximo
+		de 30 días, hasta que venzan.
+	</p>
+	<p>
 		Si exportas un kit de recuperación, nunca recibimos el archivo del kit ni su
 		secreto. El servidor guarda la clave pública de tu identidad de recuperación
 		en el historial de tu cuenta y copias cifradas de las claves de tus espacios
@@ -410,8 +427,8 @@
 		</li>
 		<li>
 			<strong>nuestro interés legítimo</strong> en mantener el sitio y la
-			sincronización seguros, contar las visitas al sitio, prevenir abusos y
-			responder tus mensajes;
+			sincronización seguros, contar las visitas al sitio y los clics de
+			descarga, prevenir abusos y responder tus mensajes;
 		</li>
 		<li>
 			<strong>nuestras obligaciones legales</strong>, como llevar registros
@@ -579,15 +596,19 @@
 		</li>
 		<li>
 			Tu cuenta de sincronización y dispositivos: mientras la cuenta esté
-			abierta y hasta que nos pidas cerrarla; puedes quitar dispositivos desde
-			la aplicación. Aún no tenemos un botón de autoservicio para cerrar toda
-			la cuenta de sincronización; escríbenos para solicitarlo.
+			abierta. Puedes quitar dispositivos o eliminar toda tu cuenta de
+			sincronización desde Settings &gt; Account, o escribirnos para
+			solicitarlo. Si un espacio compartido que pertenece a otra persona aún
+			menciona tu cuenta en su historial firmado de miembros, conservamos solo
+			los registros de claves criptográficas necesarios para verificar ese
+			historial.
 		</li>
 		<li>
 			Datos cifrados de los espacios: hasta que borres una copia sincronizada en
-			Settings &gt; Sync, pidas cerrar tu cuenta o un espacio se cierre según
-			las condiciones del plan. También puedes desactivar la sincronización de
-			una carpeta y salir de un espacio desde la aplicación.
+			Settings &gt; Sync, elimines tu cuenta en Settings &gt; Account (o nos
+			pidas cerrarla) o un espacio se cierre según las condiciones del plan.
+			También puedes desactivar la sincronización de una carpeta y salir de un
+			espacio desde la aplicación.
 		</li>
 		<li>
 			Respaldos cifrados: hasta 30 días, luego vencen; no tenemos previsto
@@ -662,7 +683,7 @@
 		<li>corregir datos inexactos;</li>
 		<li>
 			borrar tus datos, borrar una copia sincronizada desde Settings &gt; Sync o
-			cerrar tu cuenta de sincronización;
+			eliminar tu cuenta de sincronización en Settings &gt; Account;
 		</li>
 		<li>recibir tus datos en un formato estructurado y de uso común;</li>
 		<li>
@@ -682,11 +703,14 @@
 		automatizado.
 	</p>
 	<p>
-		Escribe a <a href={`mailto:${email}`}>{email}</a>. Respondemos en un plazo
-		de 30 días. También puedes presentar una reclamación ante una autoridad de
-		protección de datos, como la Commission d’accès à l’information du Québec,
-		el Comisionado de Privacidad de Canadá o la autoridad de tu país en la Unión
-		Europea o el Reino Unido.
+		Puedes borrar una copia sincronizada en Settings &gt; Sync o eliminar toda
+		tu cuenta de sincronización en Settings &gt; Account en cualquier momento.
+		Para cualquier otra solicitud, escribe a
+		<a href={`mailto:${email}`}>{email}</a>. Respondemos en un plazo de 30 días.
+		También puedes presentar una reclamación ante una autoridad de protección de
+		datos, como la Commission d’accès à l’information du Québec, el Comisionado
+		de Privacidad de Canadá o la autoridad de tu país en la Unión Europea o el
+		Reino Unido.
 	</p>
 
 	<h2 id="children">Menores</h2>

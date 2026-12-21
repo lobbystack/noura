@@ -60,9 +60,9 @@
 	<h2>Your choices</h2>
 	<p>
 		You can block or delete cookies in your browser settings. The site and its
-		visit count do not depend on cookies, so it keeps working if you block them.
-		To turn off visit counting for a browser session, add <code>?noph</code> to
-		any noura.app URL, or block <code>us.i.posthog.com</code> in your browser. The
+		counts don't depend on cookies, so it keeps working if you block them. To
+		turn off this counting for a browser session, add <code>?noph</code> to any
+		noura.app URL, or block <code>us.i.posthog.com</code> in your browser. The
 		sync account pages need their cookies to sign in and check out; blocking them
 		stops those pages from working.
 	</p>

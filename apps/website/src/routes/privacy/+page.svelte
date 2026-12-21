@@ -53,16 +53,16 @@
 		The site sets no cookies and stores no analytics identifier in your browser.
 		SvelteKit, the framework behind the site, keeps scroll position and page
 		state in session storage for the current tab; the browser clears it when you
-		close the tab. We count page views and desktop download button clicks with
-		{legal.analyticsProvider} in cookieless mode, without cookies, person
-		profiles, or stored IP addresses. Your browser sends
+		close the tab. We count page views and desktop download clicks with
+		{legal.analyticsProvider} in cookieless mode, without person profiles or
+		stored IP addresses. Your browser sends
 		{legal.analyticsProvider} the page address, the referring site, and your
 		browser and device details. When you click a desktop download button, it
 		also sends the operating system, installer format, and button placement.
 		{legal.analyticsProvider} hashes your IP address with a daily salt to count
-		visits without a persistent identifier, does not store the address, and adds
+		visits without a persistent identifier, doesn't store the address, and adds
 		no location data in this mode. We use these counts to see which pages people
-		visit and which installers they download. The site does not record sessions,
+		visit and which installers they download. The site doesn't record sessions,
 		capture form entries or general clicks, run surveys, or evaluate feature
 		flags. No workspace or account data is involved.
 	</p>
@@ -70,7 +70,7 @@
 		Our hosting provider, {legal.websiteHost}, records standard server logs:
 		your IP address, browser type, the page you requested, and the time. We use
 		these logs to keep the site running and secure. See the
-		<a href={resolve('/cookies/')}>cookie policy</a>. To turn off visit counting
+		<a href={resolve('/cookies/')}>cookie policy</a>. To turn off this counting
 		in your browser, add <code>?noph</code> to any noura.app URL.
 	</p>
 
@@ -295,6 +295,21 @@
 		except as part of disaster recovery.
 	</p>
 	<p>
+		From Settings > Account, you can delete your whole sync account with
+		<strong>Delete account</strong>, or email us if you can't open the app. If
+		you have an active paid subscription, we cancel it with {processor} before
+		deleting anything; if cancellation fails, the account stays open so you
+		aren't left paying for a deleted account. Deleting your account removes your
+		email address, passkeys, devices, active sessions, account records,
+		memberships, and every workspace you own along with its encrypted data and
+		attachments from our servers. Sync stops and your local files stay
+		untouched. Shared workspaces owned by other people stay open for them
+		without you; if another owner's workspace still references your account in
+		its signed membership history, our server keeps only the cryptographic key
+		records needed to verify that history. Copies can remain in encrypted
+		backups for up to 30 days until they expire.
+	</p>
+	<p>
 		If you export a recovery kit, we never receive the kit file or its secret.
 		The server stores your recovery identity's public key in your account
 		history and encrypted copies of workspace keys for it. Anyone with both the
@@ -377,7 +392,8 @@
 		</li>
 		<li>
 			<strong>our legitimate interest</strong> in keeping the website and sync secure,
-			counting website visits, preventing abuse, and answering your messages
+			counting website visits and download clicks, preventing abuse, and answering
+			your messages
 		</li>
 		<li>
 			<strong>legal obligations</strong>, such as keeping tax and accounting
@@ -450,7 +466,7 @@
 			</tr>
 			<tr>
 				<td>{legal.analyticsProvider}</td>
-				<td>Cookieless website visit and download-button click counts</td>
+				<td>Cookieless website visit and download click counts</td>
 				<td>{legal.analyticsRegion}</td>
 			</tr>
 			<tr>
@@ -513,7 +529,7 @@
 	<ul>
 		<li>Website server logs: 30 days</li>
 		<li>
-			Website pageview and download-button click events in {legal.analyticsProvider}:
+			Website pageview and download click events in {legal.analyticsProvider}:
 			up to 7 years, the
 			current events retention period that applies to our project. {legal.analyticsProvider}
 			deletes expired events in a monthly cleanup, so they can remain up to about
@@ -531,15 +547,17 @@
 			expire in 1 to 30 days or when revoked, and we delete the snapshot then
 		</li>
 		<li>
-			Your sync account and devices: while your account is open, and after you
-			ask us to close it; you can remove devices in the app. We don't have a
-			self-service button to close your whole sync account yet; email us to ask.
+			Your sync account and devices: while your account is open. You can remove
+			devices or delete your whole sync account in Settings > Account, or email
+			us to ask. If another owner's shared workspace still references your
+			account in its signed membership history, we keep only the cryptographic
+			key records needed to verify that history.
 		</li>
 		<li>
 			Encrypted workspace data: until you delete a synced copy from Settings >
-			Sync, ask us to close your account, or a workspace closes under the plan
-			terms. You can also turn off sync for a folder and leave a workspace in
-			the app.
+			Sync, delete your account in Settings > Account (or ask us to close it),
+			or a workspace closes under the plan terms. You can also turn off sync for
+			a folder and leave a workspace in the app.
 		</li>
 		<li>
 			Encrypted backups: kept for up to 30 days and then they expire; we don't
@@ -615,7 +633,7 @@
 		<li>correct information that's wrong</li>
 		<li>
 			delete your information, delete a synced copy from Settings > Sync, or
-			close your sync account
+			delete your sync account in Settings > Account
 		</li>
 		<li>give you your information in a structured, portable format</li>
 		<li>
@@ -634,11 +652,13 @@
 		you by automated processing alone.
 	</p>
 	<p>
-		Email <a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a>. We
-		reply within 30 days. You can also complain to your privacy regulator, such
-		as the Commission d'accès à l'information du Québec, the Office of the
-		Privacy Commissioner of Canada, or your local data protection authority in
-		the EU or UK.
+		You can delete a synced copy in Settings > Sync or delete your whole sync
+		account in Settings > Account at any time. For any other request, email
+		<a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a>. We reply
+		within 30 days. You can also complain to your privacy regulator, such as the
+		Commission d'accès à l'information du Québec, the Office of the Privacy
+		Commissioner of Canada, or your local data protection authority in the EU or
+		UK.
 	</p>
 
 	<h2 id="children">Children</h2>

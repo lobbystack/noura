@@ -336,6 +336,26 @@
 		dans le cadre d’une reprise après sinistre.
 	</p>
 	<p>
+		Dans Paramètres > Compte (Settings > Account), vous pouvez supprimer tout
+		votre compte de synchronisation avec <strong>Delete account</strong>, ou
+		nous écrire si vous ne pouvez pas ouvrir l’application. Si vous avez un
+		abonnement payant actif, nous l’annulons auprès de {processor} avant toute
+		suppression; si l’annulation échoue, le compte reste ouvert pour que vous ne
+		continuiez pas à payer pour un compte supprimé. La suppression de votre
+		compte efface de nos serveurs votre adresse courriel, vos clés d’accès, vos
+		appareils, vos sessions actives, les données de votre compte, votre
+		appartenance aux espaces partagés et chaque espace de travail que vous
+		possédez, avec ses données chiffrées et ses pièces jointes. La
+		synchronisation s’arrête, et vos fichiers locaux restent intacts. Les
+		espaces de travail partagés qui appartiennent à d’autres personnes restent
+		ouverts pour elles sans vous; si un espace appartenant à quelqu’un d’autre
+		mentionne encore votre compte dans son historique signé des membres, notre
+		serveur conserve uniquement les enregistrements de clés cryptographiques
+		nécessaires pour vérifier cet historique. Des copies peuvent subsister dans
+		les sauvegardes chiffrées pendant au plus 30&nbsp;jours, jusqu’à leur
+		expiration.
+	</p>
+	<p>
 		Si vous exportez une trousse de récupération, nous ne recevons jamais le
 		fichier de la trousse ni son secret. Le serveur conserve la clé publique de
 		votre identité de récupération dans l’historique de votre compte et des
@@ -436,8 +456,8 @@
 		</li>
 		<li>
 			<strong>notre intérêt légitime</strong> à garder le site et la synchronisation
-			sécuritaires, à compter les visites du site, à prévenir les abus et à répondre
-			à vos messages;
+			sécuritaires, à compter les visites du site et les clics de téléchargement,
+			à prévenir les abus et à répondre à vos messages;
 		</li>
 		<li>
 			<strong>nos obligations légales</strong>, comme la tenue des registres
@@ -619,16 +639,19 @@
 		</li>
 		<li>
 			Votre compte de synchronisation et vos appareils&nbsp;: tant que votre
-			compte est ouvert, puis après que vous nous avez demandé de le fermer;
-			vous pouvez retirer des appareils dans l’application. Nous n’avons pas
-			encore de bouton en libre-service pour fermer votre compte de
-			synchronisation au complet; écrivez-nous pour le demander.
+			compte est ouvert. Vous pouvez retirer des appareils ou supprimer tout
+			votre compte de synchronisation dans Paramètres > Compte (Settings >
+			Account), ou nous écrire pour le demander. Si un espace partagé appartenant
+			à quelqu’un d’autre mentionne encore votre compte dans son historique signé
+			des membres, nous conservons uniquement les enregistrements de clés
+			cryptographiques nécessaires pour vérifier cet historique.
 		</li>
 		<li>
 			Données chiffrées des espaces de travail&nbsp;: jusqu’à ce que vous
 			supprimiez une copie synchronisée dans Paramètres > Synchronisation
-			(Settings > Sync), demandiez la fermeture de votre compte ou qu’un espace
-			de travail se ferme selon les conditions du forfait. Vous pouvez aussi
+			(Settings > Sync), supprimiez votre compte dans Paramètres > Compte
+			(Settings > Account), nous demandiez de le fermer, ou qu’un espace de
+			travail se ferme selon les conditions du forfait. Vous pouvez aussi
 			désactiver la synchronisation d’un dossier et quitter un espace de travail
 			dans l’application.
 		</li>
@@ -723,8 +746,8 @@
 		<li>de corriger des renseignements inexacts;</li>
 		<li>
 			de supprimer vos renseignements, de supprimer une copie synchronisée dans
-			Paramètres > Synchronisation, ou de fermer votre compte de
-			synchronisation;
+			Paramètres > Synchronisation, ou de supprimer votre compte de
+			synchronisation dans Paramètres > Compte;
 		</li>
 		<li>
 			de vous remettre vos renseignements dans un format structuré et couramment
@@ -748,7 +771,10 @@
 		exclusivement sur un traitement automatisé.
 	</p>
 	<p>
-		Écrivez à <a href={`mailto:${email}`}>{email}</a>. Nous répondons dans les
+		Vous pouvez supprimer une copie synchronisée dans Paramètres >
+		Synchronisation ou supprimer tout votre compte de synchronisation dans
+		Paramètres > Compte en tout temps. Pour toute autre demande, écrivez à
+		<a href={`mailto:${email}`}>{email}</a>. Nous répondons dans les
 		30&nbsp;jours. Vous pouvez aussi porter plainte auprès d’une autorité de
 		protection des renseignements personnels, comme la Commission d’accès à
 		l’information du Québec, le Commissariat à la protection de la vie privée du

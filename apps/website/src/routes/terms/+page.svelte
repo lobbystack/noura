@@ -188,10 +188,13 @@
 		copy from backups except as part of disaster recovery.
 	</p>
 	<p>
-		We don't have a self-service button to close your whole sync account yet.
-		Email <a href={`mailto:${email}`}>{email}</a> to ask us to close it. The sync
-		account pages at sync.noura.app use an essential session cookie; sign out when
-		you finish on a shared computer.
+		You can delete your whole sync account from Settings > Account with
+		<strong>Delete account</strong>, or email
+		<a href={`mailto:${email}`}>{email}</a> if you can't open the app. Deleting
+		your account cancels any active paid subscription before removing your
+		account records and owned workspaces from our servers, while leaving your
+		local files intact. The sync account pages at sync.noura.app use an
+		essential session cookie; sign out when you finish on a shared computer.
 	</p>
 
 	<h2 id="subscriptions">9. Sync plans and subscriptions</h2>
@@ -474,11 +477,9 @@
 	<p>
 		You can stop using Noura at any time. You can delete a synced copy of a
 		workspace from Settings > Sync, turn off sync for a folder, leave a
-		workspace, and remove devices in the app. To ask us to delete your sync
-		account, email
-		<a href={`mailto:${email}`}>{email}</a>; we don't have a self-service button
-		to close your whole account yet. Your files stay on your devices and remain
-		yours.
+		workspace, remove devices, or delete your whole sync account from Settings >
+		Account (or email <a href={`mailto:${email}`}>{email}</a> to ask us to close
+		it). Your files stay on your devices and remain yours.
 	</p>
 	<p>
 		If you commit a serious breach of section 16, or break it more than once, we

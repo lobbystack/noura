@@ -65,10 +65,10 @@
 	<h2>Vos choix</h2>
 	<p>
 		Vous pouvez bloquer ou supprimer les témoins dans les réglages de votre
-		navigateur. Le site et son comptage des visites ne dépendent pas des témoins
-		et fonctionnent si vous les bloquez. Pour désactiver le comptage des visites
-		pendant une session du navigateur, ajoutez <code>?noph</code> à l’adresse
-		d’une page de noura.app, ou bloquez <code>us.i.posthog.com</code> dans votre navigateur.
+		navigateur. Le site et son comptage ne dépendent pas des témoins et
+		fonctionnent si vous les bloquez. Pour désactiver ce comptage pendant une
+		session du navigateur, ajoutez <code>?noph</code> à l’adresse d’une page de
+		noura.app, ou bloquez <code>us.i.posthog.com</code> dans votre navigateur.
 		Les pages de compte de synchronisation ont besoin de leurs témoins pour la connexion
 		et le paiement; les bloquer les empêche de fonctionner.
 	</p>
