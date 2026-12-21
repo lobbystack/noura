@@ -18,6 +18,9 @@
 	const enCanonical = $derived(
 		new URL(`/docs/${data.doc.slug}/`, siteConfig.marketingUrl).href,
 	);
+	const frCanonical = $derived(
+		new URL(`/fr/docs/${data.doc.slug}/`, siteConfig.marketingUrl).href,
+	);
 	const schemas = $derived([
 		organizationSchema(),
 		breadcrumbSchema([
@@ -42,6 +45,7 @@
 
 <svelte:head>
 	<link rel="alternate" hreflang="en" href={enCanonical} />
+	<link rel="alternate" hreflang="fr-CA" href={frCanonical} />
 	<link rel="alternate" hreflang="es" href={canonical} />
 	<link rel="alternate" hreflang="x-default" href={enCanonical} />
 </svelte:head>

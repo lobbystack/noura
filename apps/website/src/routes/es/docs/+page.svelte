@@ -16,6 +16,7 @@
 			'Guías para usar Noura, autoalojar la sincronización cifrada y crear plugins WebAssembly.',
 	);
 	const enCanonical = `${siteConfig.marketingUrl}docs/`;
+	const frCanonical = `${siteConfig.marketingUrl}fr/docs/`;
 	const canonical = `${siteConfig.marketingUrl}es/docs/`;
 	const schemas = $derived([
 		organizationSchema(),
@@ -30,6 +31,7 @@
 
 <svelte:head>
 	<link rel="alternate" hreflang="en" href={enCanonical} />
+	<link rel="alternate" hreflang="fr-CA" href={frCanonical} />
 	<link rel="alternate" hreflang="es" href={canonical} />
 	<link rel="alternate" hreflang="x-default" href={enCanonical} />
 </svelte:head>

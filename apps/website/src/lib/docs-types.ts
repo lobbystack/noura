@@ -1,4 +1,4 @@
-export type DocLocale = 'en' | 'es';
+export type DocLocale = 'en' | 'fr' | 'es';
 
 export type DocTab =
 	'getting-started' | 'guide' | 'plugins' | 'self-hosting' | 'reference';
@@ -54,6 +54,44 @@ export const DOC_TABS: ReadonlyArray<DocTabInfo> = [
 	},
 ];
 
+export const DOC_TABS_FR: ReadonlyArray<DocTabInfo> = [
+	{
+		id: 'getting-started',
+		label: 'Premiers pas',
+		basePath: '/fr/docs/getting-started/what-is-noura/',
+		description:
+			'Installez Noura, ouvrez votre premier dossier et découvrez le fonctionnement de l’espace de travail.',
+	},
+	{
+		id: 'guide',
+		label: 'Utiliser Noura',
+		basePath: '/fr/docs/guide/notes-and-markdown/',
+		description:
+			'Notes, fichiers, tâches, projets, calendrier, voix, IA, Orbs, synchronisation et partage.',
+	},
+	{
+		id: 'plugins',
+		label: 'Extensions',
+		basePath: '/fr/docs/plugins/overview/',
+		description:
+			'Comprenez, gérez et créez des extensions WebAssembly isolées.',
+	},
+	{
+		id: 'self-hosting',
+		label: 'Auto-hébergement',
+		basePath: '/fr/docs/self-hosting/overview/',
+		description:
+			'Faites tourner votre propre serveur de synchronisation chiffrée avec SQLite ou PostgreSQL.',
+	},
+	{
+		id: 'reference',
+		label: 'Référence et aide',
+		basePath: '/fr/docs/reference/workspace-format/',
+		description:
+			'Spécification du format de l’espace de travail, architecture, sécurité et dépannage.',
+	},
+];
+
 export const DOC_TABS_ES: ReadonlyArray<DocTabInfo> = [
 	{
 		id: 'getting-started',
@@ -93,6 +131,7 @@ export const DOC_TABS_ES: ReadonlyArray<DocTabInfo> = [
 
 export const DOC_TABS_BY_LOCALE: Record<DocLocale, ReadonlyArray<DocTabInfo>> = {
 	en: DOC_TABS,
+	fr: DOC_TABS_FR,
 	es: DOC_TABS_ES,
 };
 
@@ -108,6 +147,14 @@ export const DOC_CONTENT_TYPE_LABELS: Record<
 		Conceptual: 'Conceptual',
 		Troubleshooting: 'Troubleshooting',
 	},
+	fr: {
+		Landing: 'Accueil',
+		Tutorial: 'Tutoriel',
+		'How-to': 'Guide pratique',
+		Reference: 'Référence',
+		Conceptual: 'Concepts',
+		Troubleshooting: 'Dépannage',
+	},
 	es: {
 		Landing: 'Inicio',
 		Tutorial: 'Tutorial',
@@ -120,11 +167,14 @@ export const DOC_CONTENT_TYPE_LABELS: Record<
 
 export const DOC_ROOT_LABELS: Record<DocLocale, string> = {
 	en: 'Docs',
+	fr: 'Documentation',
 	es: 'Documentación',
 };
 
 export function docsBasePath(locale: DocLocale = 'en'): string {
-	return locale === 'es' ? '/es/docs/' : '/docs/';
+	if (locale === 'fr') return '/fr/docs/';
+	if (locale === 'es') return '/es/docs/';
+	return '/docs/';
 }
 
 export const DOC_THEME_STORAGE_KEY = 'noura-docs-theme';
@@ -231,6 +281,8 @@ export function isDocsPath(pathname: string): boolean {
 	return (
 		pathname === '/docs' ||
 		pathname.startsWith('/docs/') ||
+		pathname === '/fr/docs' ||
+		pathname.startsWith('/fr/docs/') ||
 		pathname === '/es/docs' ||
 		pathname.startsWith('/es/docs/')
 	);

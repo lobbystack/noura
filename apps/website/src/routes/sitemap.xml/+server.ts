@@ -33,16 +33,20 @@ function urlEntry(
 function docUrlEntry(
 	loc: string,
 	lastmod: string,
-	enUrl: string,
-	esUrl: string,
+	alternates: ReadonlyArray<{ hreflang: string; href: string }>,
+	xDefault?: string,
 ): string {
 	return [
 		'\t<url>',
 		`\t\t<loc>${loc}</loc>`,
 		`\t\t<lastmod>${lastmod}</lastmod>`,
-		`\t\t<xhtml:link rel="alternate" hreflang="${langTag.en}" href="${enUrl}" />`,
-		`\t\t<xhtml:link rel="alternate" hreflang="${langTag.es}" href="${esUrl}" />`,
-		`\t\t<xhtml:link rel="alternate" hreflang="x-default" href="${enUrl}" />`,
+		...alternates.map(
+			(alt) =>
+				`\t\t<xhtml:link rel="alternate" hreflang="${alt.hreflang}" href="${alt.href}" />`,
+		),
+		...(xDefault
+			? [`\t\t<xhtml:link rel="alternate" hreflang="x-default" href="${xDefault}" />`]
+			: []),
 		'\t</url>',
 	].join('\n');
 }
@@ -83,22 +87,32 @@ export const GET: RequestHandler = async () => {
 	const enDocs = new Map<string, string>(
 		getAllDocs('en').map((doc) => [doc.slug, doc.href]),
 	);
+	const frDocs = new Map<string, string>(
+		getAllDocs('fr').map((doc) => [doc.slug, doc.href]),
+	);
 	const esDocs = new Map<string, string>(
 		getAllDocs('es').map((doc) => [doc.slug, doc.href]),
 	);
-	const allDocSlugs = new Set<string>([...enDocs.keys(), ...esDocs.keys()]);
+	const allDocSlugs = new Set<string>([
+		...enDocs.keys(),
+		...frDocs.keys(),
+		...esDocs.keys(),
+	]);
 	const docEntries = [...allDocSlugs].flatMap((slug) => {
 		const enHref = enDocs.get(slug);
+		const frHref = frDocs.get(slug);
 		const esHref = esDocs.get(slug);
-		if (enHref && esHref) {
-			const enUrl = abs(enHref);
-			const esUrl = abs(esHref);
-			return [
-				docUrlEntry(enUrl, SITE_UPDATED_ISO, enUrl, esUrl),
-				docUrlEntry(esUrl, SITE_UPDATED_ISO, enUrl, esUrl),
-			];
+		const available: Array<{ hreflang: string; href: string }> = [];
+		if (enHref) available.push({ hreflang: langTag.en, href: abs(enHref) });
+		if (frHref) available.push({ hreflang: langTag.fr, href: abs(frHref) });
+		if (esHref) available.push({ hreflang: langTag.es, href: abs(esHref) });
+		if (available.length > 1) {
+			const xDefault = enHref ? abs(enHref) : undefined;
+			return available.map((entry) =>
+				docUrlEntry(entry.href, SITE_UPDATED_ISO, available, xDefault),
+			);
 		}
-		const onlyHref = enHref ?? esHref;
+		const onlyHref = enHref ?? frHref ?? esHref;
 		return onlyHref ? [singleUrlEntry(abs(onlyHref), SITE_UPDATED_ISO)] : [];
 	});
 

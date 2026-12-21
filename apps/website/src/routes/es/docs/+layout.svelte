@@ -18,11 +18,17 @@
 			: `${page.url.pathname}/`,
 	);
 
-	const englishHref = $derived(
+	const baseSlugPath = $derived(
 		normalizedPath.startsWith('/es/docs/')
 			? normalizedPath.slice('/es'.length)
 			: '/docs/',
 	);
+
+	const languageHrefs = $derived({
+		en: baseSlugPath,
+		fr: `/fr${baseSlugPath}`,
+		es: `/es${baseSlugPath}`,
+	});
 
 	function applyTheme(dark: boolean) {
 		isDark = dark;
@@ -104,7 +110,7 @@
 <div class="min-h-screen bg-background text-foreground">
 	<EsDocsHeader
 		{isDark}
-		{englishHref}
+		{languageHrefs}
 		onOpenSearch={() => (searchOpen = true)}
 		onToggleTheme={toggleTheme}
 		onOpenMobileNav={() => (mobileOpen = true)}

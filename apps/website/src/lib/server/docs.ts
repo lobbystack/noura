@@ -29,6 +29,12 @@ const RAW_DOCS_EN = import.meta.glob('/src/content/docs/**/*.md', {
 	eager: true,
 }) as Record<string, string>;
 
+const RAW_DOCS_FR = import.meta.glob('/src/content/docs-fr/**/*.md', {
+	query: '?raw',
+	import: 'default',
+	eager: true,
+}) as Record<string, string>;
+
 const RAW_DOCS_ES = import.meta.glob('/src/content/docs-es/**/*.md', {
 	query: '?raw',
 	import: 'default',
@@ -37,6 +43,7 @@ const RAW_DOCS_ES = import.meta.glob('/src/content/docs-es/**/*.md', {
 
 const RAW_DOCS_BY_LOCALE: Record<DocLocale, Record<string, string>> = {
 	en: RAW_DOCS_EN,
+	fr: RAW_DOCS_FR,
 	es: RAW_DOCS_ES,
 };
 
@@ -53,6 +60,9 @@ const VALID_CONTENT_TYPES = new Set<ContentType>([
 const TAB_LABELS_BY_LOCALE: Record<DocLocale, Map<DocTab, string>> = {
 	en: new Map<DocTab, string>(
 		DOC_TABS_BY_LOCALE.en.map((tab) => [tab.id, tab.label]),
+	),
+	fr: new Map<DocTab, string>(
+		DOC_TABS_BY_LOCALE.fr.map((tab) => [tab.id, tab.label]),
 	),
 	es: new Map<DocTab, string>(
 		DOC_TABS_BY_LOCALE.es.map((tab) => [tab.id, tab.label]),
@@ -168,6 +178,13 @@ const CALLOUT_LABELS_BY_LOCALE: Record<DocLocale, Record<string, string>> = {
 		WARNING: 'Warning',
 		CAUTION: 'Caution',
 	},
+	fr: {
+		NOTE: 'Note',
+		TIP: 'Astuce',
+		IMPORTANT: 'Important',
+		WARNING: 'Avertissement',
+		CAUTION: 'Attention',
+	},
 	es: {
 		NOTE: 'Nota',
 		TIP: 'Consejo',
@@ -194,6 +211,13 @@ const RENDER_STRINGS: Record<
 		defaultDocTitle: 'Documentation',
 		defaultGroup: 'Overview',
 	},
+	fr: {
+		linkToHeading: (text) => `Lien vers ${text}`,
+		copyCodeAria: 'Copier le code',
+		copyLabel: 'Copier',
+		defaultDocTitle: 'Documentation',
+		defaultGroup: 'Aperçu',
+	},
 	es: {
 		linkToHeading: (text) => `Enlace a ${text}`,
 		copyCodeAria: 'Copiar código',
@@ -209,10 +233,12 @@ const parsedSourcesCache: Record<
 	Map<string, ParsedSource> | null
 > = {
 	en: null,
+	fr: null,
 	es: null,
 };
 const renderedCache: Record<DocLocale, Map<string, RenderedDoc> | null> = {
 	en: null,
+	fr: null,
 	es: null,
 };
 
@@ -271,7 +297,11 @@ function normalizeLanguage(raw?: string): { display: string; shiki: string } {
 
 function filePathToSlug(filePath: string, locale: DocLocale): string {
 	const prefix =
-		locale === 'es' ? /^\/src\/content\/docs-es\// : /^\/src\/content\/docs\//;
+		locale === 'fr'
+			? /^\/src\/content\/docs-fr\//
+			: locale === 'es'
+				? /^\/src\/content\/docs-es\//
+				: /^\/src\/content\/docs\//;
 	const relative = filePath.replace(prefix, '').replace(/\.md$/, '');
 	if (relative === 'index') return '';
 	if (relative.endsWith('/index')) return relative.slice(0, -'/index'.length);

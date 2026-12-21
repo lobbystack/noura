@@ -82,7 +82,7 @@
 			product: resolve('/fr/product/'),
 			solutions: resolve('/fr/solutions/'),
 			pricing: resolve('/fr/pricing/'),
-			docs: resolve('/docs/'),
+			docs: resolve('/fr/docs/'),
 			blog: resolve('/fr/blog/'),
 			about: resolve('/fr/about/'),
 			download: resolve('/fr/#download'),
