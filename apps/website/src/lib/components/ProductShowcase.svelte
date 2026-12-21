@@ -179,12 +179,12 @@
 			fileNew: 'new',
 			runMeta: 'Schedule 08:00 · Auto · OS sandbox',
 			runIntro:
-				'Checked overnight logs and open tasks across Acme Ops. The OpenProfit snapshot is 14 hours overdue, so I opened a task file and staged a fix check.',
+				'Checked overnight logs and open tasks across Acme Ops. The Acme Billing snapshot is 14 hours overdue, so I opened a task file and staged a fix check.',
 			step1Title: 'Read Tasks/ and Ops/backups.log',
 			step1Meta: '14 files · 0.4s',
-			step2Title: 'Created Tasks/OpenProfit backups.md',
+			step2Title: 'Created Tasks/Billing backups.md',
 			step2Meta: 'Plain Markdown',
-			mdTaskTitle: '# Verify OpenProfit nightly backups',
+			mdTaskTitle: '# Verify Acme Billing nightly backups',
 			mdTaskMeta: 'Assigned: Maya · Due: Today · Priority: High',
 			mdTaskBody:
 				'Last verified snapshot completed 38h ago (threshold 24h). Inspect worker logs before the 11:00 standup.',
@@ -193,7 +193,7 @@
 			gateTitleApproved: 'Approved · signed on this device',
 			gateTitleHeld: 'Held · run paused safely',
 			gateDetail:
-				'Run read-only status probe on backup.openprofit.internal and append the result to Ops/Daily log.md.',
+				'Run read-only status probe on backup.acme.internal and append the result to Ops/Daily log.md.',
 			holdBtn: 'Hold',
 			approveBtn: 'Approve once',
 			undoBtn: 'Undo run',
@@ -201,7 +201,7 @@
 			approvedNote:
 				'Probe completed (200 OK). Appended summary to Ops/Daily log.md.',
 			heldNote:
-				'External probe blocked. Tasks/OpenProfit backups.md remains saved locally.',
+				'External probe blocked. Tasks/Billing backups.md remains saved locally.',
 			composerPlaceholder:
 				'Message Daily briefing, or switch model (Anthropic, DeepSeek, Ollama)...',
 			modelTag: 'Your keys · $0 markup',
@@ -225,12 +225,12 @@
 			fileNew: 'nouveau',
 			runMeta: 'Horaire 08:00 · Auto · Bac à sable système',
 			runIntro:
-				'Journaux de nuit et tâches ouvertes vérifiés dans Opérations Acme. La sauvegarde OpenProfit a 14 h de retard : j’ai créé une tâche et préparé une vérification.',
+				'Journaux de nuit et tâches ouvertes vérifiés dans Opérations Acme. La sauvegarde Facturation Acme a 14 h de retard : j’ai créé une tâche et préparé une vérification.',
 			step1Title: 'Lu Tasks/ et Ops/backups.log',
 			step1Meta: '14 fichiers · 0,4 s',
-			step2Title: 'Créé Tasks/OpenProfit backups.md',
+			step2Title: 'Créé Tasks/Billing backups.md',
 			step2Meta: 'Markdown ordinaire',
-			mdTaskTitle: '# Vérifier les sauvegardes OpenProfit',
+			mdTaskTitle: '# Vérifier les sauvegardes Facturation Acme',
 			mdTaskMeta: 'Responsable : Maya · Aujourd’hui · Priorité haute',
 			mdTaskBody:
 				'Dernière copie validée il y a 38 h (seuil 24 h). Contrôler les journaux avant la mêlée de 11 h.',
@@ -239,7 +239,7 @@
 			gateTitleApproved: 'Approuvé · signé sur cet appareil',
 			gateTitleHeld: 'Mis en pause en toute sécurité',
 			gateDetail:
-				'Lancer une sonde en lecture seule sur backup.openprofit.internal et noter le résultat dans Ops/Daily log.md.',
+				'Lancer une sonde en lecture seule sur backup.acme.internal et noter le résultat dans Ops/Daily log.md.',
 			holdBtn: 'Mettre en pause',
 			approveBtn: 'Approuver une fois',
 			undoBtn: 'Annuler l’exécution',
@@ -247,7 +247,7 @@
 			approvedNote:
 				'Sonde réussie (200 OK). Résumé ajouté dans Ops/Daily log.md.',
 			heldNote:
-				'Appel externe bloqué. Tasks/OpenProfit backups.md reste enregistré en local.',
+				'Appel externe bloqué. Tasks/Billing backups.md reste enregistré en local.',
 			composerPlaceholder:
 				'Écrire à Point du matin, ou changer de modèle (Anthropic, DeepSeek, Ollama)...',
 			modelTag: 'Vos clés · 0 $ marge',
@@ -271,12 +271,12 @@
 			fileNew: 'nuevo',
 			runMeta: 'Horario 08:00 · Auto · Entorno aislado',
 			runIntro:
-				'Revisé los registros nocturnos y las tareas abiertas en Operaciones Acme. El respaldo de OpenProfit lleva 14 h de retraso, así que creé una tarea y preparé una comprobación.',
+				'Revisé los registros nocturnos y las tareas abiertas en Operaciones Acme. El respaldo de Facturación Acme lleva 14 h de retraso, así que creé una tarea y preparé una comprobación.',
 			step1Title: 'Leídos Tasks/ y Ops/backups.log',
 			step1Meta: '14 archivos · 0,4 s',
-			step2Title: 'Creado Tasks/OpenProfit backups.md',
+			step2Title: 'Creado Tasks/Billing backups.md',
 			step2Meta: 'Markdown plano',
-			mdTaskTitle: '# Verificar respaldos nocturnos de OpenProfit',
+			mdTaskTitle: '# Verificar respaldos nocturnos de Facturación Acme',
 			mdTaskMeta: 'Responsable: Maya · Hoy · Prioridad alta',
 			mdTaskBody:
 				'Última copia verificada hace 38 h (límite 24 h). Revisar registros antes de la reunión de las 11:00.',
@@ -285,7 +285,7 @@
 			gateTitleApproved: 'Aprobado · firmado en este dispositivo',
 			gateTitleHeld: 'Pausado de forma segura',
 			gateDetail:
-				'Ejecutar verificación de solo lectura en backup.openprofit.internal y añadir el resultado a Ops/Daily log.md.',
+				'Ejecutar verificación de solo lectura en backup.acme.internal y añadir el resultado a Ops/Daily log.md.',
 			holdBtn: 'Pausar',
 			approveBtn: 'Aprobar una vez',
 			undoBtn: 'Deshacer ejecución',
@@ -293,7 +293,7 @@
 			approvedNote:
 				'Verificación completada (200 OK). Resumen guardado en Ops/Daily log.md.',
 			heldNote:
-				'Consulta externa bloqueada. Tasks/OpenProfit backups.md sigue guardado en local.',
+				'Consulta externa bloqueada. Tasks/Billing backups.md sigue guardado en local.',
 			composerPlaceholder:
 				'Escribe a Resumen diario o cambia de modelo (Anthropic, DeepSeek, Ollama)...',
 			modelTag: 'Tus claves · 0 $ recargo',
@@ -594,7 +594,7 @@
 												class="flex items-center justify-between gap-1 rounded-md px-2 py-1 text-[11.5px] font-medium text-foreground"
 											>
 												<span class="truncate font-mono text-[10.5px]">
-													Tasks/OpenProfit...md
+													Tasks/Billing...md
 												</span>
 												<span
 													class="shrink-0 rounded bg-[#efedff] px-1.5 py-0.5 text-[9.5px] font-semibold text-brand"

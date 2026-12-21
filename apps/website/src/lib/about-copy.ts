@@ -46,72 +46,72 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 	en: {
 		title: 'About Noura: Mission & Open Workspace Vision',
 		description:
-			'Why we build Noura, an open-source Markdown workspace for your second brain or company where everything is a plugin and AI works directly on your files.',
+			'Why we build Noura, an MIT open-source Markdown workspace and shared brain for teams and long-running AI agents, designed to grow through modular plugins.',
 		heroHeading: ['Why we’re building', 'Noura.'],
 		heroIntro:
-			'Closed tools lock your personal second brain and company knowledge inside proprietary clouds and fixed feature lists. We are building an open Markdown workspace where everything is a plugin and AI works directly on every file you own.',
-		storyHeading: ['Software shouldn’t', 'make you choose.'],
+			'Teams and AI agents deserve an open workspace they own forever instead of renting their company brain from a closed cloud app. Noura puts notes, tasks, projects, schedules, voice, Chat, and long-running Orbs into one plain Markdown folder on disk.',
+		storyHeading: ['Own your company brain', 'for good.'],
 		storyParagraphs: [
-			'Closed-source apps ask you to store your personal second brain or company knowledge inside proprietary clouds and private databases. Simple note apps fall short once you need tasks, projects, or meeting transcripts. Heavy workspace suites wrap everyday work in rigid formats and keep the database on their servers.',
-			'Most people and small teams end up splitting work across half a dozen disconnected tools for notes, tasks, project boards, calendars, dictation, and call recordings. Context scatters across separate accounts, and AI assistants only ever see a small piece of what is happening.',
-			'Noura uses a tiny local core for files, search, and a clean Markdown editor, and builds everything else as a plugin. Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI ship ready out of the box today. Community, custom, or Orb-built plugins can expand that same app into Pomodoro timers, team chat, calls, or internal company tools that all store their data as Markdown in the same folder.',
-			'Because your entire workspace is plain Markdown in one folder, and AI excels at reading and writing Markdown, AI can work directly across your second brain or your company. Ask it to create and assign tasks, update projects, write documentation, remember key details, or help you customize Noura by building a new plugin.',
+			'Closed cloud workspaces hold your company knowledge, project history, and agent memory inside proprietary databases. Teams pay rising per-seat bills and metered AI credit fees while losing direct access to their own records. Simple note apps keep files portable, yet break down once a team needs shared tasks, project boards, schedules, call transcripts, and reliable agents.',
+			'Most small companies end up splitting daily work across separate accounts for docs, task trackers, calendars, meeting recorders, and AI chat tools. Context scatters across tabs, and every AI assistant works with only a sliver of what is happening.',
+			'Noura starts from a small local Rust core for files, search, audio capture, and a clean Markdown editor, and runs every workflow as a sandboxed plugin. Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs ship built in today. On that same plugin boundary, Noura is designed to expand over time toward community plugins, custom internal tools, and future native team communication plugins like team chat and calls that save their records as plain Markdown in the same folder.',
+			'Because every note, task, project, transcript, and agent memory file stays plain Markdown in one directory, humans and AI share the same live ground truth. Use Chat to work interactively or build and stage a new sandboxed plugin offline with zero developer setup, and hand recurring schedules and file triggers to Orbs running inside an OS sandbox.',
 		],
 		principlesHeading: ['Six beliefs', 'behind every decision.'],
 		principlesIntro:
-			'Noura starts simple on day one and adapts per folder as your work changes, without locking you into our cloud or our way of working.',
+			'Noura starts clean on day one and adapts per folder as your work evolves, keeping every file portable and every agent accountable.',
 		principles: [
 			{
-				title: 'Simple as notes on day one',
-				body: 'Open a folder and start writing in a clean visual Markdown editor right away. Every file stays readable Markdown on your computer from the first line.',
+				title: 'One shared brain you own forever',
+				body: 'Every note, task, project, transcript, chat, and agent memory file stays an ordinary Markdown file on your disk. Back it up, version it in Git, or open it in any other editor ten years from now.',
 				icon: FileTextIcon,
 			},
 			{
-				title: 'Built-in defaults, open to any plugin',
-				body: 'Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI ship ready out of the box. Turn off what a folder does not need, swap them out, or add plugins for Pomodoro timers, team chat, calls, or custom internal tools.',
+				title: 'Built-in defaults, designed to expand',
+				body: 'Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs ship ready out of the box. Toggle them per folder, add custom internal tools, and grow on a plugin boundary built to welcome future team communication plugins.',
 				icon: SlidersHorizontalIcon,
 			},
 			{
 				title: 'Everything beyond the core is a plugin',
-				body: 'Files, search, and the editor form a tiny Rust core. Built-in tools run as WebAssembly plugins on the exact same permission boundary as third-party plugins and plugins you build with Orbs.',
+				body: 'Files, local search, speech capture, and the Markdown editor form a tiny Rust core. Built-in workflows run as sandboxed WebAssembly plugins on the exact same permission boundary as third-party plugins and plugins Chat builds for you.',
 				icon: PuzzleIcon,
 			},
 			{
-				title: 'One Markdown folder for humans and AI',
-				body: 'Your personal second brain or company records stay in one folder of plain Markdown files. Because AI reads and writes Markdown natively, it works across notes, tasks, projects, and plugin files directly.',
+				title: 'Markdown is the native medium for AI',
+				body: 'AI reads and writes Markdown directly. Keeping your entire company or personal workspace as plain Markdown in one folder lets Chat and Orbs create tasks, update project briefs, and keep inspectable memory.',
 				icon: FolderOpenIcon,
 			},
 			{
-				title: 'An open brain that outlives the app',
-				body: 'Every note, task, project, chat, and plugin file stays an ordinary Markdown file in a folder you choose. Back it up, version it, or open it offline in any other editor.',
+				title: 'Offline-first and private by default',
+				body: 'Work completely offline with no account, share an end-to-end encrypted workspace with up to 20 members, or self-host the MIT sync server. Delete the local search cache anytime and Noura rebuilds the exact workspace from disk.',
 				icon: HardDriveIcon,
 			},
 			{
-				title: 'MIT open source and sustainable',
-				body: 'Both the desktop app and the optional encrypted sync server are open source under the MIT license. Optional sync funds ongoing work while the desktop app stays free.',
+				title: 'MIT open source, zero AI credit tax',
+				body: 'Both the desktop app and the sync server are open source under the MIT license. Bring your own API keys or local Ollama models with zero token markup while optional encrypted sync funds ongoing work.',
 				icon: Code2Icon,
 			},
 		],
-		aiHeading: ['Everything is Markdown,', 'so AI works right in your folder.'],
+		aiHeading: ['Interactive Chat and', 'long-running Orbs on your files.'],
 		aiIntro:
-			'AI models excel at reading and writing Markdown. Because your personal second brain or company lives in one plain Markdown folder, AI can create and assign tasks, write documentation, update projects, save details you want it to remember, and help customize Noura by building new plugins with Orbs.',
+			'Chat handles live work and builds custom plugins on demand. Orbs run recurring schedules and file watchers in the background. Both work directly on plain Markdown files under clear permissions you control.',
 		aiRules: [
 			{
-				title: 'Shared tools, plus new plugins built with Orbs',
-				body: 'Turn on Tasks, Calendar, Transcription, or any custom plugin for a folder, and both your sidebar and your AI gain those tools right away. Orbs can also help you customize Noura by building new plugins that save their data as Markdown in the same folder.',
+				title: 'Shared tools and offline plugin creation',
+				body: 'Enable Tasks, Calendar, Transcription, or a custom plugin for a folder, and both your sidebar and your AI gain its tools right away. Describe a missing workflow in Chat, and Noura writes, compiles offline with zero developer prerequisites, and stages a sandboxed plugin for your approval.',
 			},
 			{
-				title: 'Clear permissions at every step',
-				body: 'In chat, Noura asks before the AI deletes a file, steps outside the task’s scope, or acts on a new site; turn on Ask to confirm every change. Orbs can only call the tools listed in their file, and provider keys stay in your operating system’s credential store.',
+				title: 'OS sandboxing and device-signed approvals',
+				body: 'Orbs run shell commands inside an OS sandbox with taint tracking and can only call the tools listed in their Markdown file. Before deleting files, stepping outside scope, or contacting a new external site, Noura pauses for your device-signed approval on desktop or mobile.',
 			},
 			{
-				title: 'Your choice of models, or none at all',
-				body: 'Connect keys for 300+ providers, run local models offline through Ollama, sign in with ChatGPT Plus or Pro, or turn AI off completely for sensitive folders. Every model works directly with your plain Markdown files.',
+				title: 'Your models, two-way MCP, zero markup',
+				body: 'Connect keys stored in your OS keychain for 300+ providers, sign in with ChatGPT Plus or Pro, run local Ollama models offline, or disable AI completely for sensitive folders. Reach external tools on demand with outbound Code Mode MCP, or connect trusted external coding agents through Noura’s built-in MCP server.',
 			},
 		],
 		makerHeading: 'Independent and open by design',
 		makerBody:
-			'Noura is built in Québec, Canada by Lobbystack Inc. The app collects zero analytics and zero crash telemetry, and the website runs no tracking cookies. Our business model is straightforward: the desktop app is free and MIT open source, and optional end-to-end encrypted sync pays for ongoing work.',
+			'Noura is built in Québec, Canada by Lobbystack Inc. The desktop app collects zero analytics and zero crash telemetry, and the website runs no tracking cookies. Our business model stays straightforward: the desktop app and sync server are MIT open source, and optional end-to-end encrypted hosted sync pays for ongoing development.',
 		makerMeta: [
 			{ label: 'License', value: 'MIT (app & sync server)' },
 			{ label: 'Based in', value: 'Québec, Canada' },
@@ -122,7 +122,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 				href: 'mailto:hello@noura.app',
 			},
 		],
-		ctaHeading: ['Start with a folder.', 'Shape it as you go.'],
+		ctaHeading: ['Start with an open folder.', 'Own your workspace forever.'],
 		ctaBody:
 			'Download Noura free for macOS, Windows, or Linux. Local workspaces work offline with no account.',
 		ctaDownload: 'Download Noura',
@@ -130,77 +130,77 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 		ctaGithub: 'View on GitHub',
 	},
 	fr: {
-		title: 'À propos de Noura : mission et vision ouverte',
+		title: 'À propos de Noura : mission et vision d’un espace ouvert',
 		description:
-			'Pourquoi nous bâtissons Noura, un espace Markdown libre pour votre second cerveau ou votre entreprise où tout est une extension et où l’IA agit sur vos fichiers.',
+			'Pourquoi nous bâtissons Noura, un espace Markdown libre sous licence MIT conçu comme cerveau partagé pour les équipes et les agents IA autonomes.',
 		heroHeading: ['Pourquoi nous bâtissons', 'Noura.'],
 		heroIntro:
-			'Les outils fermés enferment votre second cerveau et le savoir de votre entreprise dans des nuages propriétaires aux fonctions figées. Nous bâtissons un espace Markdown ouvert où tout est une extension et où l’IA travaille directement sur chaque fichier qui vous appartient.',
-		storyHeading: ['Vos outils ne devraient pas', 'vous forcer à choisir.'],
+			'Les équipes et les agents IA méritent un espace de travail ouvert qui leur appartient pour toujours, plutôt que de louer le cerveau de leur entreprise dans un nuage fermé. Noura réunit notes, tâches, projets, horaires, voix, Chat et Orbs autonomes dans un seul dossier Markdown sur votre disque.',
+		storyHeading: ['Possédez le cerveau de votre', 'entreprise pour de bon.'],
 		storyParagraphs: [
-			'Les applications fermées vous demandent de confier votre second cerveau ou le savoir de votre entreprise à des nuages propriétaires et à des bases privées. Les simples carnets de notes atteignent vite leurs limites dès qu’il faut gérer des tâches, des projets ou des transcriptions de réunions. Les suites lourdes enferment le travail courant dans des formats rigides hébergés sur leurs serveurs.',
-			'La plupart des gens et des petites équipes finissent par éparpiller leur travail dans une demi-douzaine d’outils isolés pour les notes, les tâches, les tableaux de projet, le calendrier, la dictée et les comptes rendus. Le contexte se disperse dans des comptes séparés, et l’IA ne voit qu’une fraction de ce qui se passe.',
-			'Noura repose sur un petit cœur local pour les fichiers, la recherche et un éditeur Markdown épuré, puis construit tout le reste en extensions. Tâches, Projets, Calendrier, Dictée, Transcription et IA sont prêts dès l’installation. Des extensions de la communauté, sur mesure ou bâties avec des Orbs peuvent étendre cette même application vers un minuteur Pomodoro, un clavardage d’équipe, des appels ou des outils internes dont les données restent en Markdown dans le même dossier.',
-			'Comme tout votre espace vit en Markdown ordinaire dans un seul dossier, et que l’IA maîtrise naturellement le Markdown, elle peut travailler directement dans votre second cerveau ou votre entreprise. Demandez-lui de créer et d’assigner des tâches, de mettre à jour des projets, de rédiger de la documentation, de retenir des détails importants ou de personnaliser Noura en bâtissant une nouvelle extension.',
+			'Les suites infonuagiques fermées enferment le savoir de votre entreprise, l’historique des projets et la mémoire de vos agents dans des bases propriétaires. Les équipes paient des factures croissantes par siège et des crédits IA mesurés tout en perdant la maîtrise directe de leurs dossiers. Les simples apps de notes gardent des fichiers portables, mais montrent vite leurs limites dès qu’une équipe a besoin de tâches partagées, de tableaux, d’horaires, de transcriptions et d’agents fiables.',
+			'La plupart des petites entreprises finissent par disperser leur quotidien dans des comptes séparés pour les documents, le suivi des tâches, les calendriers, l’enregistrement des réunions et les clavardages IA. Le contexte se fragmente d’un onglet à l’autre, et chaque assistant IA ne voit qu’une fraction du travail réel.',
+			'Noura repose sur un petit cœur local en Rust pour les fichiers, la recherche, la capture audio et un éditeur Markdown épuré, puis fait tourner chaque flux de travail en extension isolée. Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs sont livrés d’emblée aujourd’hui. Sur cette même base d’extensions, Noura est conçu pour s’étendre au fil du temps vers des extensions de la communauté, des outils internes sur mesure et, à terme, des extensions natives de communication d’équipe comme le clavardage et les appels enregistrés en Markdown dans le même dossier.',
+			'Comme chaque note, tâche, projet, transcription et fichier de mémoire d’agent reste en Markdown ordinaire dans un seul répertoire, les humains et l’IA partagent la même source de vérité. Utilisez le Chat pour travailler en direct ou bâtir et préparer hors ligne une nouvelle extension isolée sans outillage de développement, et confiez les routines planifiées ou déclenchées par fichiers aux Orbs exécutés en bac à sable système.',
 		],
 		principlesHeading: ['Six principes', 'derrière chaque choix.'],
 		principlesIntro:
-			'Noura reste simple dès le premier jour et s’adapte par dossier au fil de vos besoins, sans vous enfermer dans notre nuage ni dans une méthode imposée.',
+			'Noura reste clair dès le premier jour et s’adapte par dossier au fil de vos besoins, en gardant chaque fichier portable et chaque agent sous votre contrôle.',
 		principles: [
 			{
-				title: 'Simple comme des notes dès le premier jour',
-				body: 'Ouvrez un dossier et écrivez aussitôt dans un éditeur Markdown visuel et épuré. Chaque fichier reste du Markdown lisible sur votre ordinateur dès la première ligne.',
+				title: 'Un cerveau partagé qui vous appartient',
+				body: 'Chaque note, tâche, projet, transcription, conversation et mémoire d’agent demeure un fichier Markdown ordinaire sur votre disque. Sauvegardez-le, versionnez-le dans Git ou ouvrez-le ailleurs dans dix ans.',
 				icon: FileTextIcon,
 			},
 			{
-				title: 'Des bases prêtes à l’emploi, ouvertes à toute extension',
-				body: 'Tâches, Projets, Calendrier, Dictée, Transcription et IA fonctionnent dès l’installation. Désactivez-les ou remplacez-les par dossier, ou ajoutez des extensions pour un minuteur Pomodoro, un clavardage d’équipe, des appels ou des outils internes.',
+				title: 'Des outils prêts d’emblée, conçus pour grandir',
+				body: 'Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs fonctionnent dès l’installation. Activez-les par dossier, ajoutez vos outils internes et profitez d’une base pensée pour accueillir à terme des extensions de communication d’équipe.',
 				icon: SlidersHorizontalIcon,
 			},
 			{
 				title: 'Tout ce qui dépasse le cœur est une extension',
-				body: 'Les fichiers, la recherche et l’éditeur forment un petit cœur en Rust. Les outils intégrés tournent comme extensions WebAssembly sur les mêmes permissions que les extensions tierces ou celles bâties avec des Orbs.',
+				body: 'Les fichiers, la recherche locale, la capture vocale et l’éditeur Markdown forment un petit cœur en Rust. Les outils intégrés tournent comme extensions WebAssembly isolées sous le même modèle de permissions que les extensions tierces ou celles bâties par le Chat.',
 				icon: PuzzleIcon,
 			},
 			{
-				title: 'Un dossier Markdown pour les humains et l’IA',
-				body: 'Votre second cerveau ou les dossiers de votre entreprise vivent en fichiers Markdown ordinaires au même endroit. Comme l’IA lit et écrit le Markdown naturellement, elle travaille directement sur vos notes, tâches, projets et fichiers d’extensions.',
+				title: 'Le Markdown est le langage naturel de l’IA',
+				body: 'L’IA lit et écrit le Markdown directement. Garder tout l’espace de votre entreprise ou votre second cerveau en Markdown dans un seul dossier permet au Chat et aux Orbs de créer des tâches, mettre à jour vos projets et garder une mémoire vérifiable.',
 				icon: FolderOpenIcon,
 			},
 			{
-				title: 'Un cerveau ouvert qui survit à l’application',
-				body: 'Chaque note, tâche, projet, conversation et fichier d’extension reste un fichier Markdown ordinaire dans le dossier de votre choix. Sauvegardez-le, versionnez-le ou ouvrez-le hors ligne dans n’importe quel éditeur.',
+				title: 'Hors ligne et privé par défaut',
+				body: 'Travaillez complètement hors ligne sans compte, partagez un espace chiffré de bout en bout jusqu’à 20 membres ou auto-hébergez le serveur MIT. Supprimez le cache de recherche local à tout moment\u00a0: Noura reconstruit l’état exact depuis vos fichiers.',
 				icon: HardDriveIcon,
 			},
 			{
-				title: 'Libre sous licence MIT et pérenne',
-				body: 'L’application de bureau comme le serveur de synchronisation chiffrée sont libres sous licence MIT. La synchronisation facultative finance le développement pendant que l’application reste gratuite.',
+				title: 'Libre sous licence MIT, zéro taxe IA',
+				body: 'L’application de bureau comme le serveur de synchronisation sont libres sous licence MIT. Branchez vos clés API ou Ollama sans aucune marge sur les jetons pendant que la synchronisation chiffrée hébergée finance la suite.',
 				icon: Code2Icon,
 			},
 		],
 		aiHeading: [
-			'Tout est en Markdown,',
-			'et l’IA agit dans tout votre dossier.',
+			'Chat interactif et Orbs autonomes',
+			'directement sur vos fichiers.',
 		],
 		aiIntro:
-			'Les modèles d’IA lisent et écrivent le Markdown avec aisance. Comme votre second cerveau ou votre entreprise vit dans un seul dossier Markdown, l’IA peut créer et assigner des tâches, rédiger de la documentation, mettre à jour des projets, retenir ce qui compte et personnaliser Noura en bâtissant de nouvelles extensions avec des Orbs.',
+			'Le Chat vous accompagne en direct et bâtit des extensions sur demande. Les Orbs prennent en charge les horaires récurrents et la surveillance de dossiers en arrière-plan. Tous deux agissent sur du Markdown ordinaire selon des permissions que vous maîtrisez.',
 		aiRules: [
 			{
-				title: 'Des outils partagés et de nouvelles extensions avec les Orbs',
-				body: 'Activez Tâches, Calendrier, Transcription ou toute extension personnalisée pour un dossier, et votre barre latérale comme votre IA gagnent aussitôt ces outils. Les Orbs peuvent aussi personnaliser Noura en bâtissant de nouvelles extensions qui enregistrent leurs données en Markdown dans le même dossier.',
+				title: 'Outils partagés et création d’extensions hors ligne',
+				body: 'Activez Tâches, Calendrier, Transcription ou une extension personnalisée dans un dossier, et votre barre latérale comme votre IA gagnent aussitôt ces outils. Décrivez un flux manquant dans le Chat\u00a0: Noura écrit, compile hors ligne sans prérequis développeur et prépare une extension isolée à approuver.',
 			},
 			{
-				title: 'Des permissions claires à chaque étape',
-				body: 'Dans le clavardage, Noura demande avant que l’IA supprime un fichier, sorte du périmètre prévu ou agisse sur un nouveau site; activez le mode Ask pour confirmer chaque modification. Les Orbs n’utilisent que les outils listés dans leur fichier, et vos clés restent dans le trousseau du système.',
+				title: 'Bac à sable système et approbations signées',
+				body: 'Les Orbs lancent leurs commandes dans un bac à sable système avec suivi de contamination et n’appellent que les outils autorisés dans leur fichier Markdown. Avant de supprimer des fichiers, de sortir du périmètre ou de joindre un nouveau site externe, Noura attend votre approbation signée sur ordinateur ou téléphone.',
 			},
 			{
-				title: 'Le modèle de votre choix, ou aucune IA',
-				body: 'Branchez vos clés pour plus de 300 fournisseurs, exécutez des modèles locaux hors ligne avec Ollama, utilisez votre forfait ChatGPT Plus ou Pro, ou désactivez l’IA pour vos dossiers sensibles. Chaque modèle travaille directement sur vos fichiers Markdown.',
+				title: 'Vos modèles, MCP bidirectionnel, zéro marge',
+				body: 'Branchez des clés rangées dans le trousseau du système pour plus de 300 fournisseurs, utilisez ChatGPT Plus ou Pro, exécutez Ollama hors ligne ou coupez l’IA dans vos dossiers sensibles. Joignez vos outils externes à la demande via Code Mode MCP, ou reliez vos agents de code de confiance au serveur MCP intégré.',
 			},
 		],
 		makerHeading: 'Indépendant et ouvert par conception',
 		makerBody:
-			'Noura est conçu au Québec, Canada, par Lobbystack Inc. L’application ne collecte aucune télémétrie ni aucun rapport de plantage, et le site n’utilise aucun témoin de suivi. Notre modèle d’affaires est simple : l’application de bureau est gratuite et libre sous licence MIT, et la synchronisation chiffrée de bout en bout finance la suite.',
+			'Noura est conçu au Québec, Canada, par Lobbystack Inc. L’application de bureau ne collecte aucune télémétrie ni aucun rapport de plantage, et le site n’utilise aucun témoin de suivi. Notre modèle d’affaires reste clair\u00a0: l’application et le serveur de synchronisation sont libres sous licence MIT, et la synchronisation chiffrée hébergée finance le développement continu.',
 		makerMeta: [
 			{ label: 'Licence', value: 'MIT (application et serveur)' },
 			{ label: 'Basé au', value: 'Québec, Canada' },
@@ -211,7 +211,10 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 				href: 'mailto:hello@noura.app',
 			},
 		],
-		ctaHeading: ['Commencez avec un dossier.', 'Façonnez-le au besoin.'],
+		ctaHeading: [
+			'Commencez avec un dossier ouvert.',
+			'Gardez votre espace pour toujours.',
+		],
 		ctaBody:
 			'Téléchargez Noura gratuitement sur macOS, Windows ou Linux. Les espaces locaux fonctionnent hors ligne sans compte.',
 		ctaDownload: 'Télécharger Noura',
@@ -221,72 +224,75 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 	es: {
 		title: 'Acerca de Noura: misión y visión de espacio abierto',
 		description:
-			'Por qué creamos Noura, un espacio de trabajo Markdown de código abierto para tu segundo cerebro o tu empresa donde todo es un plugin y la IA trabaja sobre tus archivos.',
+			'Por qué creamos Noura, un espacio Markdown de código abierto MIT pensado como cerebro compartido para equipos y agentes de IA autónomos.',
 		heroHeading: ['Por qué creamos', 'Noura.'],
 		heroIntro:
-			'Las herramientas cerradas encierran tu segundo cerebro y el conocimiento de tu empresa en nubes privadas y funciones fijas. Creamos un espacio de trabajo Markdown abierto donde todo es un plugin y la IA trabaja directamente sobre cada archivo que te pertenece.',
-		storyHeading: ['El software no debería', 'obligarte a elegir.'],
+			'Los equipos y los agentes de IA merecen un espacio de trabajo abierto que les pertenezca para siempre en lugar de alquilar el cerebro de su empresa en una nube cerrada. Noura reúne notas, tareas, proyectos, agendas, voz, Chat y Orbs autónomos en una sola carpeta Markdown en tu disco.',
+		storyHeading: ['Conserva el cerebro de tu', 'empresa para siempre.'],
 		storyParagraphs: [
-			'Las aplicaciones cerradas te piden guardar tu segundo cerebro o el conocimiento de tu empresa en nubes privadas y bases de datos propietarias. Las apps simples de notas se quedan cortas en cuanto necesitas tareas, proyectos o transcripciones de reuniones. Las suites pesadas encierran el trabajo diario en formatos rígidos y guardan la base de datos en sus servidores.',
-			'La mayoría de las personas y equipos pequeños terminan repartiendo su trabajo entre media docena de herramientas desconectadas para notas, tareas, tableros de proyecto, calendarios, dictado y grabaciones de llamadas. El contexto se dispersa en cuentas separadas y los asistentes de IA solo ven una pequeña parte de lo que ocurre.',
-			'Noura usa un núcleo local ligero para archivos, búsqueda y un editor Markdown limpio, y construye todo lo demás como plugins. Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones e IA vienen listos de fábrica. Los plugins de la comunidad, propios o creados con Orbs pueden ampliar esa misma aplicación con temporizadores Pomodoro, chat de equipo, llamadas o herramientas internas de empresa que guardan sus datos como Markdown en la misma carpeta.',
-			'Como todo tu espacio de trabajo es Markdown plano en una sola carpeta, y la IA lee y escribe Markdown con soltura, puede trabajar directamente en tu segundo cerebro o en tu empresa. Pídele crear y asignar tareas, actualizar proyectos, redactar documentación, recordar datos clave o ayudarte a adaptar Noura creando un nuevo plugin.',
+			'Los espacios cerrados en la nube encierran el conocimiento de tu empresa, el historial de proyectos y la memoria de tus agentes en bases de datos propietarias. Los equipos pagan cuotas crecientes por usuario y créditos de IA medidos mientras pierden acceso directo a sus propios registros. Las apps simples de notas mantienen los archivos portables, pero se quedan cortas cuando un equipo necesita tareas compartidas, tableros, calendarios, transcripciones y agentes confiables.',
+			'La mayoría de las empresas pequeñas acaban repartiendo su trabajo diario entre cuentas separadas para documentos, tareas, calendarios, grabaciones de reuniones y chats de IA. El contexto se fragmenta entre pestañas y cada asistente de IA solo ve una pequeña parte de lo que ocurre.',
+			'Noura parte de un núcleo local ligero en Rust para archivos, búsqueda, captura de voz y un editor Markdown limpio, y ejecuta cada flujo de trabajo como un plugin aislado. Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones, Chat y Orbs vienen incluidos hoy. Sobre esa misma base de plugins, Noura está diseñado para crecer con plugins de la comunidad, herramientas internas propias y futuros plugins nativos de comunicación en equipo, como chat y llamadas guardados como Markdown plano en la misma carpeta.',
+			'Como cada nota, tarea, proyecto, transcripción y archivo de memoria de agente queda en Markdown plano dentro de un solo directorio, las personas y la IA comparten la misma fuente de verdad. Usa el Chat para trabajar en directo o compilar sin conexión un plugin aislado sin requisitos técnicos, y delega horarios recurrentes o carpetas vigiladas a Orbs que corren dentro de un entorno aislado del sistema.',
 		],
 		principlesHeading: ['Seis principios', 'detrás de cada decisión.'],
 		principlesIntro:
-			'Noura empieza simple desde el primer día y se adapta por carpeta a medida que cambia tu trabajo, sin atarte a nuestra nube ni a una sola forma de organizarte.',
+			'Noura empieza limpio desde el primer día y se adapta por carpeta a medida que cambia tu trabajo, manteniendo cada archivo portable y cada agente bajo tu control.',
 		principles: [
 			{
-				title: 'Simple como tomar notas desde el primer día',
-				body: 'Abre una carpeta y empieza a escribir al instante en un editor visual de Markdown. Cada archivo sigue siendo Markdown legible en tu equipo desde la primera línea.',
+				title: 'Un cerebro compartido que es tuyo para siempre',
+				body: 'Cada nota, tarea, proyecto, transcripción, chat y memoria de agente sigue siendo un archivo Markdown normal en tu disco. Respáldalo, llévalo en Git o ábrelo en cualquier otro editor dentro de diez años.',
 				icon: FileTextIcon,
 			},
 			{
-				title: 'Base lista para usar, abierta a cualquier plugin',
-				body: 'Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones e IA vienen listos de fábrica. Desactiva lo que una carpeta no necesite, reemplázalos o añade plugins para temporizadores Pomodoro, chat de equipo, llamadas o herramientas internas.',
+				title: 'Listo de fábrica y pensado para crecer',
+				body: 'Tareas, Proyectos, Calendario, Dictado, Transcripción, Chat y Orbs vienen listos desde el inicio. Actívalos por carpeta, suma herramientas internas y crece sobre una base preparada para futuros plugins de comunicación en equipo.',
 				icon: SlidersHorizontalIcon,
 			},
 			{
 				title: 'Todo más allá del núcleo es un plugin',
-				body: 'Los archivos, la búsqueda y el editor forman un pequeño núcleo en Rust. Las herramientas integradas corren como plugins WebAssembly bajo los mismos límites de permisos que los plugins de terceros y los que creas con Orbs.',
+				body: 'Los archivos, la búsqueda local, la captura de voz y el editor Markdown forman un pequeño núcleo en Rust. Las herramientas integradas corren como plugins WebAssembly aislados bajo los mismos permisos que los plugins de terceros y los que crea el Chat.',
 				icon: PuzzleIcon,
 			},
 			{
-				title: 'Una carpeta Markdown para personas e IA',
-				body: 'Tu segundo cerebro personal o los registros de tu empresa viven en una carpeta de archivos Markdown normales. Como la IA lee y escribe Markdown de forma nativa, trabaja directamente sobre notas, tareas, proyectos y archivos de plugins.',
+				title: 'Markdown es el medio nativo de la IA',
+				body: 'La IA lee y escribe Markdown directamente. Mantener toda tu empresa o tu segundo cerebro como Markdown plano en una carpeta permite a Chat y Orbs crear tareas, actualizar documentos y guardar memoria verificable.',
 				icon: FolderOpenIcon,
 			},
 			{
-				title: 'Un cerebro abierto que sobrevive a la aplicación',
-				body: 'Cada nota, tarea, proyecto, chat y archivo de plugin sigue siendo un archivo Markdown normal en la carpeta que elijas. Haz copias de seguridad, gestiónalo con versiones o ábrelo sin conexión en cualquier otro editor.',
+				title: 'Sin conexión y privado por defecto',
+				body: 'Trabaja sin conexión y sin cuenta, comparte un espacio cifrado de extremo a extremo hasta para 20 miembros o autoaloja el servidor MIT. Borra la caché local de búsqueda cuando quieras y Noura reconstruye el estado exacto desde tus archivos.',
 				icon: HardDriveIcon,
 			},
 			{
-				title: 'Código abierto MIT y sostenible',
-				body: 'Tanto la aplicación de escritorio como el servidor opcional de sincronización cifrada son de código abierto bajo licencia MIT. La sincronización opcional financia el desarrollo mientras la aplicación de escritorio sigue siendo gratuita.',
+				title: 'Código abierto MIT, sin recargo por créditos de IA',
+				body: 'Tanto la aplicación de escritorio como el servidor de sincronización tienen licencia MIT. Conecta tus propias claves API u Ollama con cero recargo por tokens mientras la sincronización cifrada alojada financia el desarrollo.',
 				icon: Code2Icon,
 			},
 		],
-		aiHeading: ['Todo es Markdown,', 'así que la IA trabaja en tu carpeta.'],
+		aiHeading: [
+			'Chat interactivo y Orbs autónomos',
+			'directo en tus archivos.',
+		],
 		aiIntro:
-			'Los modelos de IA leen y escriben Markdown con precisión. Como tu segundo cerebro o tu empresa viven en una sola carpeta de Markdown plano, la IA puede crear y asignar tareas, redactar documentación, actualizar proyectos, guardar datos que quieres que recuerde y ayudarte a personalizar Noura creando nuevos plugins con Orbs.',
+			'El Chat resuelve el trabajo en directo y crea plugins a medida bajo demanda. Los Orbs atienden horarios recurrentes y vigilancia de carpetas en segundo plano. Ambos operan sobre Markdown plano bajo permisos claros que tú controlas.',
 		aiRules: [
 			{
-				title: 'Herramientas compartidas y nuevos plugins con Orbs',
-				body: 'Activa Tareas, Calendario, Transcripción o cualquier plugin propio en una carpeta, y tanto tu barra lateral como tu IA obtienen esas herramientas al instante. Los Orbs también te ayudan a adaptar Noura creando plugins nuevos que guardan sus datos como Markdown en la misma carpeta.',
+				title: 'Herramientas compartidas y plugins creados sin conexión',
+				body: 'Activa Tareas, Calendario, Transcripción o un plugin propio en una carpeta, y tanto tu barra lateral como tu IA obtienen esas herramientas al instante. Describe un flujo faltante en el Chat y Noura escribe, compila sin conexión ni configuración de desarrollo y prepara un plugin aislado para tu aprobación.',
 			},
 			{
-				title: 'Permisos claros en cada paso',
-				body: 'En el chat, Noura pregunta antes de que la IA borre un archivo, salga del alcance de la tarea o actúe en un sitio nuevo; activa el modo Ask para confirmar cada cambio. Los Orbs solo pueden usar las herramientas listadas en su archivo y las claves API permanecen en el gestor de credenciales de tu sistema.',
+				title: 'Entorno aislado del sistema y aprobaciones firmadas',
+				body: 'Los Orbs ejecutan comandos dentro de un entorno aislado del sistema con rastreo de riesgo y solo llaman las herramientas listadas en su archivo Markdown. Antes de borrar archivos, salir del alcance o contactar un sitio nuevo, Noura espera tu aprobación firmada desde escritorio o móvil.',
 			},
 			{
-				title: 'El modelo que prefieras, o ninguno',
-				body: 'Conecta claves de más de 300 proveedores, ejecuta modelos locales sin conexión con Ollama, inicia sesión con ChatGPT Plus o Pro, o apaga la IA por completo en carpetas sensibles. Cada modelo trabaja directamente sobre tus archivos Markdown.',
+				title: 'Tus modelos, MCP bidireccional, cero margen',
+				body: 'Conecta claves guardadas en el llavero del sistema para más de 300 proveedores, inicia sesión con ChatGPT Plus o Pro, corre Ollama sin conexión o apaga la IA en carpetas sensibles. Accede a herramientas externas bajo demanda con Code Mode MCP saliente, o conecta agentes de código de confianza al servidor MCP integrado.',
 			},
 		],
 		makerHeading: 'Independiente y abierto por diseño',
 		makerBody:
-			'Noura se construye en Quebec, Canadá, por Lobbystack Inc. La aplicación no recopila analíticas ni reportes de fallos, y el sitio web funciona sin cookies de rastreo. Nuestro modelo es directo: la aplicación de escritorio es gratuita y de código abierto MIT, y la sincronización opcional cifrada de extremo a extremo financia el trabajo continuo.',
+			'Noura se construye en Quebec, Canadá, por Lobbystack Inc. La aplicación de escritorio no recopila analíticas ni reportes de fallos, y el sitio web funciona sin cookies de rastreo. Nuestro modelo es claro: la aplicación y el servidor de sincronización son de código abierto MIT, y la sincronización cifrada alojada opcional financia el trabajo continuo.',
 		makerMeta: [
 			{ label: 'Licencia', value: 'MIT (app y servidor de sincronización)' },
 			{ label: 'Sede', value: 'Quebec, Canadá' },
@@ -297,7 +303,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 				href: 'mailto:hello@noura.app',
 			},
 		],
-		ctaHeading: ['Empieza con una carpeta.', 'Dale forma sobre la marcha.'],
+		ctaHeading: ['Empieza con una carpeta abierta.', 'Conserva tu espacio siempre.'],
 		ctaBody:
 			'Descarga Noura gratis para macOS, Windows o Linux. Los espacios locales funcionan sin conexión y sin cuenta.',
 		ctaDownload: 'Descargar Noura',

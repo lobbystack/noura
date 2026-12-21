@@ -21,6 +21,8 @@
 	import ArrowUpRightIcon from '$lib/components/icons/arrow-up-right.svelte';
 	import CheckIcon from '$lib/components/icons/check.svelte';
 	import CopyIcon from '$lib/components/icons/copy.svelte';
+	import OrbIcon from '$lib/components/icons/orb.svelte';
+	import ShieldCheckIcon from '$lib/components/icons/shield-check.svelte';
 
 	let {
 		locale,
@@ -61,12 +63,39 @@
 	]);
 	const detailHref = (slug: string) =>
 		`${localePrefix[locale]}/product/${slug}/`;
+	const docsHref = $derived(`${localePrefix[locale]}/docs/`);
 	const learnMoreLabel = $derived(learnMoreByLocale[locale]);
+
+	const orbBentoPreviewByLocale = {
+		en: {
+			title: 'Daily briefing',
+			schedule: '08:00 · Auto',
+			step1: 'Checked 14 tasks in Tasks/',
+			step2: 'Created Tasks/Billing backups.md',
+			gate: 'Waiting for device approval',
+		},
+		fr: {
+			title: 'Point du matin',
+			schedule: '08:00 · Auto',
+			step1: '14 tâches vérifiées dans Tasks/',
+			step2: 'Créé Tasks/Billing backups.md',
+			gate: 'En attente d’approbation sur l’appareil',
+		},
+		es: {
+			title: 'Resumen diario',
+			schedule: '08:00 · Auto',
+			step1: '14 tareas revisadas en Tasks/',
+			step2: 'Creado Tasks/Billing backups.md',
+			gate: 'Esperando aprobación en tu dispositivo',
+		},
+	} as const;
+	const orbBentoPreview = $derived(orbBentoPreviewByLocale[locale]);
 
 	const architectureTableByLocale: Record<
 		Locale,
 		{
 			heading: [string, string];
+			docsLabel: string;
 			headers: [string, string, string, string];
 			rows: ReadonlyArray<{
 				layer: string;
@@ -77,116 +106,119 @@
 		}
 	> = {
 		en: {
-			heading: ['Architecture at a glance.', 'Three clear boundaries.'],
+			heading: ['How Noura stays safe and portable.', 'Three clear boundaries.'],
+			docsLabel: 'Read technical details in Docs',
 			headers: [
-				'Layer',
-				'Included capabilities',
-				'Format on disk',
-				'Permission boundary',
+				'Boundary',
+				'What lives here',
+				'How data is stored',
+				'Safety and control',
 			],
 			rows: [
 				{
-					layer: 'Rust core (always on)',
+					layer: 'Open local files',
 					included:
-						'Files and folders, WYSIWYG Markdown editor, instant full-text search, OS keychain credentials, and on-device speech kernel.',
+						'Your workspace folder, Markdown editor, PDF and image tabs, instant local search, OS keychain credentials, and on-device speech capture.',
 					format:
-						'Plain .md files with YAML frontmatter and ordinary files; disposable index.sqlite cache.',
+						'Plain Markdown (.md) files alongside ordinary PDFs and images; the local search cache rebuilds automatically from disk.',
 					boundary:
-						'Validated workspace access only; rejects path traversal and symlink escapes.',
+						'Every read and write stays inside the folder you chose. Path escapes are blocked, and files remain readable in any other app.',
 				},
 				{
-					layer: '6 built-in Wasm plugins (optional)',
+					layer: 'Sandboxed plugins',
 					included:
-						'Tasks, Projects, Calendar, AI (chat and Orbs), Dictation, and Meeting Transcription.',
+						'Seven built-in plugins (Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, Orbs) plus community or Chat-built plugins.',
 					format:
-						'Same canonical workspace files, written through shared core APIs rather than private tables.',
+						'Every plugin saves durable data as plain Markdown files inside your folder through shared core services.',
 					boundary:
-						'Runs inside Wasmtime sandbox with user-approved per-plugin capabilities; toggleable or replaceable.',
+						'Each plugin runs in an isolated sandbox with only the permissions you approve, and can be switched off or replaced per folder.',
 				},
 				{
-					layer: 'External AI tools (MCP)',
+					layer: 'Connected AI and MCP',
 					included:
-						'Built-in MCP server (noura-mcp) connecting Claude Desktop, Cursor, and custom AI agents.',
+						'Interactive Chat, scheduled Orbs, outbound Code Mode MCP tool connections, and the built-in MCP server for external coding agents.',
 					format:
-						'Reads and updates the same plain workspace files through shared Rust services.',
+						'Agents read and update the same Markdown files on disk; agent memory and chat transcripts stay readable and portable.',
 					boundary:
-						'Explicit local authorization; never accesses OS keychain secrets or bypasses validation.',
+						'OS-sandboxed commands, device-signed approval gates, OS keychain secrets, and explicit trust boundaries for external MCP clients.',
 				},
 			],
 		},
 		fr: {
-			heading: ['L’architecture en un coup d’œil.', 'Trois couches claires.'],
+			heading: ['Sécurité et portabilité par conception.', 'Trois frontières claires.'],
+			docsLabel: 'Lire les détails techniques dans la documentation',
 			headers: [
-				'Couche',
-				'Capacités incluses',
-				'Format sur disque',
-				'Frontière d’accès',
+				'Frontière',
+				'Ce qui y tourne',
+				'Stockage des données',
+				'Sécurité et contrôle',
 			],
 			rows: [
 				{
-					layer: 'Noyau Rust (toujours actif)',
+					layer: 'Fichiers locaux ouverts',
 					included:
-						'Fichiers, éditeur Markdown WYSIWYG, recherche plein texte locale, trousseau système et moteur vocal sur l’appareil.',
+						'Votre dossier de travail, éditeur Markdown, onglets PDF et images, recherche locale instantanée, trousseau système et moteur vocal sur l’appareil.',
 					format:
-						'Fichiers .md ordinaires avec entête YAML et fichiers standards; index.sqlite jetable.',
+						'Fichiers Markdown (.md) ordinaires à côté de vos PDF et images; le cache de recherche local se reconstruit depuis le disque.',
 					boundary:
-						'Accès validé au dossier choisi; bloque la traversée de chemins et les liens symboliques hors dossier.',
+						'Chaque lecture et écriture reste dans le dossier choisi, bloque toute sortie de chemin et garde vos fichiers lisibles partout.',
 				},
 				{
-					layer: '6 extensions Wasm intégrées (optionnelles)',
+					layer: 'Extensions isolées',
 					included:
-						'Tâches, Projets, Calendrier, IA (discussion et Orbs), Dictée et Transcription de réunions.',
+						'Sept extensions intégrées (Tâches, Projets, Calendrier, Dictée, Transcription, Chat, Orbs) ainsi que vos extensions communautaires ou créées par le Chat.',
 					format:
-						'Mêmes fichiers canoniques du dossier, écrits via les services partagés du noyau.',
+						'Chaque extension enregistre ses données durables en fichiers Markdown ordinaires dans votre dossier via les services partagés.',
 					boundary:
-						'Exécution dans le bac à sable Wasmtime avec autorisations approuvées par extension; remplaçables.',
+						'Chaque extension tourne dans un bac à sable isolé avec les seules permissions approuvées, activable ou remplaçable dossier par dossier.',
 				},
 				{
-					layer: 'Outils d’IA externes (MCP)',
+					layer: 'IA connectée et MCP',
 					included:
-						'Serveur MCP intégré (noura-mcp) pour Claude Desktop, Cursor et vos propres agents.',
+						'Chat interactif, Orbs planifiés, connexions d’outils sortantes MCP en mode code et serveur MCP intégré pour vos agents externes.',
 					format:
-						'Lecture et écriture sur les mêmes fichiers du dossier sans contourner la validation.',
+						'Les agents lisent et mettent à jour les mêmes fichiers Markdown sur disque; leur mémoire et les conversations restent portables.',
 					boundary:
-						'Autorisation locale explicite; aucun accès aux clés enregistrées dans le trousseau.',
+						'Commandes en bac à sable système, approbations signées par votre appareil, clés dans le trousseau et périmètre clair pour les clients MCP externes.',
 				},
 			],
 		},
 		es: {
-			heading: ['La arquitectura de un vistazo.', 'Tres capas claras.'],
+			heading: ['Seguridad y portabilidad por diseño.', 'Tres límites claros.'],
+			docsLabel: 'Leer los detalles técnicos en la documentación',
 			headers: [
-				'Capa',
-				'Capacidades incluidas',
-				'Formato en disco',
-				'Límite de permisos',
+				'Límite',
+				'Qué vive aquí',
+				'Cómo se guardan los datos',
+				'Seguridad y control',
 			],
 			rows: [
 				{
-					layer: 'Núcleo Rust (siempre activo)',
+					layer: 'Archivos locales abiertos',
 					included:
-						'Archivos y carpetas, editor Markdown WYSIWYG, búsqueda de texto completa, credenciales en el llavero del sistema y motor de voz en el dispositivo.',
+						'Tu carpeta de trabajo, editor Markdown, pestañas de PDF e imágenes, búsqueda local instantánea, llavero del sistema y motor de voz en el dispositivo.',
 					format:
-						'Archivos .md planos con cabecera YAML y archivos comunes; caché index.sqlite desechable.',
+						'Archivos Markdown (.md) planos junto a PDF e imágenes comunes; la caché de búsqueda local se reconstruye sola desde el disco.',
 					boundary:
-						'Acceso validado solo a la carpeta elegida; rechaza rutas transversales y escapes por enlace simbólico.',
+						'Cada lectura y escritura permanece dentro de la carpeta elegida. Se bloquean salidas de ruta y los archivos siguen legibles en cualquier app.',
 				},
 				{
-					layer: '6 complementos Wasm integrados (opcionales)',
+					layer: 'Plugins aislados',
 					included:
-						'Tareas, Proyectos, Calendario, IA (chat y Orbs), Dictado y Transcripción de reuniones.',
+						'Siete plugins integrados (Tareas, Proyectos, Calendario, Dictado, Transcripción, Chat, Orbs) además de plugins de la comunidad o creados por el Chat.',
 					format:
-						'Los mismos archivos canónicos de la carpeta, escritos mediante las API compartidas del núcleo.',
+						'Cada plugin guarda su estado durable como archivos Markdown planos dentro de tu carpeta mediante los servicios compartidos.',
 					boundary:
-						'Se ejecutan en el entorno aislado de Wasmtime con permisos aprobados por complemento; activables o reemplazables.',
+						'Cada plugin corre en un entorno aislado con solo los permisos que apruebas, y puedes activarlo o reemplazarlo por carpeta.',
 				},
 				{
-					layer: 'Herramientas externas de IA (MCP)',
+					layer: 'IA conectada y MCP',
 					included:
-						'Servidor MCP integrado (noura-mcp) para Claude Desktop, Cursor y tus propios agentes.',
+						'Chat interactivo, Orbs programados, conexiones salientes a herramientas con MCP en modo código y servidor MCP integrado para agentes externos.',
 					format:
-						'Lee y actualiza los mismos archivos planos del espacio mediante los servicios Rust compartidos.',
+						'Los agentes leen y actualizan los mismos archivos Markdown en disco; su memoria y el historial de chat siguen siendo portables.',
 					boundary:
-						'Autorización local explícita; nunca accede a secretos del llavero ni omite la validación.',
+						'Comandos en entorno aislado del sistema, aprobaciones firmadas en tu dispositivo, claves en el llavero y límites claros para clientes MCP externos.',
 				},
 			],
 		},
@@ -334,9 +366,68 @@
 						data-card-media
 						class="flex min-h-[250px] items-center justify-center bg-muted/70 px-6 pt-6 pb-4"
 					>
-						<div class="max-h-[215px] max-w-full overflow-hidden">
-							<AppPart name={card.part} theme="light" fluid />
-						</div>
+						{#if card.part === 'orbs-preview'}
+							<div
+								class="flex w-full max-w-[380px] flex-col gap-2.5 rounded-2xl border border-[#262228]/[0.08] bg-background p-4 text-left shadow-[0_12px_32px_-12px_rgba(38,34,40,0.12)]"
+								aria-hidden="true"
+							>
+								<div class="flex items-center justify-between gap-2">
+									<span
+										class="inline-flex items-center gap-2 text-xs font-semibold text-foreground"
+									>
+										<span
+											class="flex size-6 items-center justify-center rounded-lg bg-[#f4f2ff] text-brand"
+										>
+											<OrbIcon class="size-3.5" />
+										</span>
+										<span>{orbBentoPreview.title}</span>
+									</span>
+									<span
+										class="rounded-md border border-border bg-card px-2 py-0.5 font-mono text-[10.5px] font-medium text-muted-foreground"
+									>
+										{orbBentoPreview.schedule}
+									</span>
+								</div>
+
+								<div
+									class="ml-2.5 flex flex-col gap-1.5 border-l border-border pl-3.5"
+								>
+									<div
+										class="flex items-center gap-2 text-[11.5px] text-muted-foreground"
+									>
+										<span
+											class="flex size-4 shrink-0 items-center justify-center rounded-full bg-[#1e8a5e]/12 text-[#1e8a5e]"
+										>
+											<CheckIcon class="size-2.5" />
+										</span>
+										<span class="truncate">{orbBentoPreview.step1}</span>
+									</div>
+									<div
+										class="flex items-center gap-2 text-[11.5px] text-foreground"
+									>
+										<span
+											class="flex size-4 shrink-0 items-center justify-center rounded-full bg-[#1e8a5e]/12 text-[#1e8a5e]"
+										>
+											<CheckIcon class="size-2.5" />
+										</span>
+										<span class="truncate font-medium"
+											>{orbBentoPreview.step2}</span
+										>
+									</div>
+								</div>
+
+								<div
+									class="flex items-center gap-2 rounded-xl border border-brand/25 bg-[#f7f6ff] px-3 py-2 text-[11.5px] font-semibold text-foreground"
+								>
+									<ShieldCheckIcon class="size-3.5 shrink-0 text-brand" />
+									<span class="truncate">{orbBentoPreview.gate}</span>
+								</div>
+							</div>
+						{:else}
+							<div class="max-h-[215px] max-w-full overflow-hidden">
+								<AppPart name={card.part} theme="light" fluid />
+							</div>
+						{/if}
 					</div>
 					<Card.Header class="gap-2 pt-3">
 						<p class="m-0 text-xs font-semibold text-brand">
@@ -495,9 +586,7 @@
 						<Card.Footer>
 							<Button
 								variant="link"
-								href={detailHref(
-									card.id === 'speech' ? 'transcription' : card.id,
-								)}
+								href={detailHref(card.slug)}
 								class="h-auto p-0 font-semibold text-brand"
 							>
 								<span>{learnMoreLabel}</span>
@@ -653,17 +742,29 @@
 		class="mx-auto max-w-[1040px] px-6 py-24 md:py-28"
 		aria-labelledby="architecture-heading"
 	>
-		<div class="mb-10 max-w-[720px]">
-			<h2
-				id="architecture-heading"
-				class="m-0 text-[clamp(32px,4vw,46px)] leading-[1.08] font-[550] tracking-[-0.045em] text-balance"
-			>
-				<span class="text-foreground">{architectureTable.heading[0]}</span>
-				{' '}
-				<span class="font-medium text-muted-foreground"
-					>{architectureTable.heading[1]}</span
+		<div
+			class="mb-10 flex flex-wrap items-end justify-between gap-4"
+		>
+			<div class="max-w-[720px]">
+				<h2
+					id="architecture-heading"
+					class="m-0 text-[clamp(32px,4vw,46px)] leading-[1.08] font-[550] tracking-[-0.045em] text-balance"
 				>
-			</h2>
+					<span class="text-foreground">{architectureTable.heading[0]}</span>
+					{' '}
+					<span class="font-medium text-muted-foreground"
+						>{architectureTable.heading[1]}</span
+					>
+				</h2>
+			</div>
+			<Button
+				variant="link"
+				href={docsHref}
+				class="h-auto p-0 font-semibold text-brand"
+			>
+				<span>{architectureTable.docsLabel}</span>
+				<ArrowUpRightIcon data-icon="inline-end" />
+			</Button>
 		</div>
 
 		<Card.Root class="gap-0 rounded-3xl bg-background py-0">

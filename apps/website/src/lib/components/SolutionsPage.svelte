@@ -63,11 +63,12 @@
 		`${localePrefix[locale]}/solutions/${slug}/`;
 	const learnMoreLabel = $derived(learnMoreByLocale[locale]);
 	const workflowSlugs: ReadonlyArray<SolutionSlug> = [
-		'course-notes',
+		'ai-agents',
 		'team-projects',
-		'voice-workflows',
 		'local-ai',
+		'voice-workflows',
 		'privacy',
+		'course-notes',
 	];
 	const workflowDirectory = $derived(
 		workflowSlugs.map((slug) => solutionPages[slug][locale]),
@@ -76,7 +77,7 @@
 		workflowDirectoryHeadingByLocale[locale],
 	);
 
-	let selectedAudience = $state<AudienceId>('students');
+	let selectedAudience = $state<AudienceId>('small-business');
 
 	function resolveTarget(
 		target: 'download' | 'pricing' | 'product' | 'selfHosting',
@@ -88,10 +89,11 @@
 	function syncHashAudience() {
 		const hash = window.location.hash.replace('#', '');
 		if (
-			hash === 'students' ||
 			hash === 'small-business' ||
-			hash === 'solo' ||
+			hash === 'ai-agents' ||
 			hash === 'developers' ||
+			hash === 'solo' ||
+			hash === 'students' ||
 			hash === 'linux'
 		) {
 			selectedAudience = hash;
@@ -176,38 +178,38 @@
 		</div>
 	</section>
 
-	<!-- Featured Solution 1: Students -->
+	<!-- Featured Solution 1: Small businesses & teams -->
 	<section
 		class="mx-auto max-w-[1040px] px-6 py-24 md:py-28"
-		id={copy.students.id}
-		aria-labelledby="students-heading"
+		id={copy.smallBusiness.id}
+		aria-labelledby="smb-heading"
 	>
 		<div class="grid gap-12 lg:grid-cols-[0.84fr_1.16fr] lg:items-start">
 			<div class="flex flex-col items-start gap-4 lg:sticky lg:top-24">
 				<p class="m-0 text-sm font-semibold text-brand">
-					{copy.students.kicker}
+					{copy.smallBusiness.kicker}
 				</p>
 				<h2
-					id="students-heading"
+					id="smb-heading"
 					class="m-0 text-[clamp(32px,4vw,46px)] leading-[1.08] font-[550] tracking-[-0.045em] text-balance"
 				>
-					<span class="text-foreground">{copy.students.heading[0]}</span>
+					<span class="text-foreground">{copy.smallBusiness.heading[0]}</span>
 					{' '}
 					<span class="font-medium text-muted-foreground"
-						>{copy.students.heading[1]}</span
+						>{copy.smallBusiness.heading[1]}</span
 					>
 				</h2>
 				<p class="m-0 text-base leading-relaxed text-muted-foreground">
-					{copy.students.lead}
+					{copy.smallBusiness.lead}
 				</p>
 
 				<Card.Root size="sm" class="w-full rounded-2xl">
 					<Card.Content class="flex flex-col gap-3">
 						<p class="m-0 text-xs font-semibold text-foreground">
-							{copy.students.setupNote}
+							{copy.smallBusiness.setupNote}
 						</p>
 						<div class="flex flex-wrap gap-1.5">
-							{#each copy.students.plugins as plugin (plugin)}
+							{#each copy.smallBusiness.plugins as plugin (plugin)}
 								<Badge variant="outline" class="font-mono text-[11px]">
 									{plugin}
 								</Badge>
@@ -219,15 +221,15 @@
 				<div class="flex flex-wrap items-center gap-3 pt-1">
 					<Button
 						size="lg"
-						href={resolveTarget(copy.students.ctaTarget)}
+						href={resolveTarget(copy.smallBusiness.ctaTarget)}
 						class="h-11 rounded-full px-6 font-bold"
 					>
-						{copy.students.ctaLabel}
+						{copy.smallBusiness.ctaLabel}
 					</Button>
 					<Button
 						variant="outline"
 						size="lg"
-						href={detailHref('students')}
+						href={detailHref('small-business')}
 						class="h-11 rounded-full px-5 font-semibold"
 					>
 						<span>{learnMoreLabel}</span>
@@ -240,8 +242,8 @@
 				<div class="overflow-hidden rounded-3xl bg-card p-3">
 					<img
 						class="block h-auto w-full rounded-xl"
-						src={asset(`/screens/${copy.students.screen}.webp`)}
-						alt={copy.students.alt}
+						src={asset(`/screens/${copy.smallBusiness.screen}.webp`)}
+						alt={copy.smallBusiness.alt}
 						width="2400"
 						height="1560"
 						loading="lazy"
@@ -250,7 +252,7 @@
 				</div>
 
 				<div class="grid gap-4 sm:grid-cols-2">
-					{#each copy.students.cards as item (item.title)}
+					{#each copy.smallBusiness.cards as item (item.title)}
 						<Card.Root class="rounded-3xl">
 							<Card.Header class="gap-1.5">
 								<Card.Title class="text-base leading-snug font-semibold">
@@ -267,11 +269,11 @@
 		</div>
 	</section>
 
-	<!-- Featured Solution 2: Small businesses -->
+	<!-- Featured Solution 2: Long-running AI agents -->
 	<section
 		class="surface-lavender-soft w-full px-5 py-20 md:px-10 md:py-28"
-		id={copy.smallBusiness.id}
-		aria-labelledby="smb-heading"
+		id={copy.aiAgents.id}
+		aria-labelledby="ai-agents-heading"
 	>
 		<div class="mx-auto max-w-[1000px]">
 			<div
@@ -282,8 +284,8 @@
 				>
 					<img
 						class="block h-auto w-full rounded-xl"
-						src={asset(`/screens/${copy.smallBusiness.screen}.webp`)}
-						alt={copy.smallBusiness.alt}
+						src={asset(`/screens/${copy.aiAgents.screen}.webp`)}
+						alt={copy.aiAgents.alt}
 						width="2400"
 						height="1560"
 						loading="lazy"
@@ -293,26 +295,26 @@
 
 				<div class="flex flex-col items-start gap-3">
 					<p class="m-0 text-sm font-semibold text-brand">
-						{copy.smallBusiness.kicker}
+						{copy.aiAgents.kicker}
 					</p>
 					<h2
-						id="smb-heading"
+						id="ai-agents-heading"
 						class="m-0 text-[clamp(30px,3.8vw,44px)] leading-[1.08] font-[550] tracking-[-0.045em] text-balance"
 					>
-						<span class="text-foreground">{copy.smallBusiness.heading[0]}</span>
+						<span class="text-foreground">{copy.aiAgents.heading[0]}</span>
 						{' '}
 						<span class="font-medium text-muted-foreground"
-							>{copy.smallBusiness.heading[1]}</span
+							>{copy.aiAgents.heading[1]}</span
 						>
 					</h2>
 					<p class="m-0 text-base leading-relaxed text-muted-foreground">
-						{copy.smallBusiness.lead}
+						{copy.aiAgents.lead}
 					</p>
 					<p class="m-0 pt-1 text-xs font-semibold text-foreground">
-						{copy.smallBusiness.setupNote}
+						{copy.aiAgents.setupNote}
 					</p>
 					<div class="flex flex-wrap gap-1.5">
-						{#each copy.smallBusiness.plugins as plugin (plugin)}
+						{#each copy.aiAgents.plugins as plugin (plugin)}
 							<Badge variant="outline" class="font-mono text-[11px]">
 								{plugin}
 							</Badge>
@@ -321,15 +323,15 @@
 					<div class="mt-3 flex flex-wrap items-center gap-3">
 						<Button
 							size="lg"
-							href={resolveTarget(copy.smallBusiness.ctaTarget)}
+							href={resolveTarget(copy.aiAgents.ctaTarget)}
 							class="h-11 rounded-full px-6 font-bold"
 						>
-							{copy.smallBusiness.ctaLabel}
+							{copy.aiAgents.ctaLabel}
 						</Button>
 						<Button
 							variant="outline"
 							size="lg"
-							href={detailHref('small-business')}
+							href={detailHref('ai-agents')}
 							class="h-11 rounded-full bg-background px-5 font-semibold"
 						>
 							<span>{learnMoreLabel}</span>
@@ -340,7 +342,7 @@
 			</div>
 
 			<div class="grid gap-4 md:grid-cols-2">
-				{#each copy.smallBusiness.cards as item (item.title)}
+				{#each copy.aiAgents.cards as item (item.title)}
 					<Card.Root
 						class="rounded-3xl bg-background shadow-[0_1px_6px_rgba(15,15,16,0.04)]"
 					>
@@ -358,7 +360,7 @@
 		</div>
 	</section>
 
-	<!-- Secondary Solutions: Solo & Developers -->
+	<!-- Secondary Solutions: Developers, Solo, Students & Linux -->
 	<section
 		class="mx-auto max-w-[1040px] px-6 py-24 md:py-28"
 		aria-labelledby="more-heading"
@@ -375,7 +377,7 @@
 			</h2>
 		</div>
 
-		<div class="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+		<div class="grid gap-5 md:grid-cols-2">
 			{#each copy.secondary as track (track.id)}
 				<Card.Root id={track.id} class="flex flex-col rounded-3xl pt-0 pb-6">
 					<div

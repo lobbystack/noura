@@ -181,6 +181,8 @@
 	}
 	.brand-gradient-text {
 		font-style: normal;
+		padding-bottom: 0.08em;
+		margin-bottom: -0.08em;
 		background: linear-gradient(134deg, #7d7af0 0%, #5d5ad6 50%, #8f8cff 100%);
 		background-clip: text;
 		-webkit-background-clip: text;

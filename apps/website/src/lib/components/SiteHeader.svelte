@@ -482,6 +482,10 @@
 				heading: 'Workflows',
 				items: [
 					{
+						label: 'Long-running AI agents',
+						href: solutionHref('ai-agents'),
+					},
+					{
 						label: 'Local AI & MCP',
 						href: solutionHref('local-ai'),
 					},
@@ -542,6 +546,10 @@
 			{
 				heading: 'Usages',
 				items: [
+					{
+						label: 'Agents IA autonomes',
+						href: solutionHref('ai-agents'),
+					},
 					{
 						label: 'IA locale et MCP',
 						href: solutionHref('local-ai'),
@@ -607,6 +615,10 @@
 				heading: 'Flujos de trabajo',
 				items: [
 					{
+						label: 'Agentes de IA autónomos',
+						href: solutionHref('ai-agents'),
+					},
+					{
 						label: 'IA local y MCP',
 						href: solutionHref('local-ai'),
 					},
@@ -660,7 +672,7 @@
 				title: 'Long-running AI agents',
 				meta: 'Free with your keys',
 				body: 'Schedule Orbs in a local sandbox with zero metered credit tax.',
-				href: productHref('orbs'),
+				href: solutionHref('ai-agents'),
 				icon: OrbIcon,
 			},
 		],
@@ -668,7 +680,7 @@
 			{
 				title: 'Équipes et PME',
 				meta: 'Jusqu’à 20 membres',
-				body: 'Cerveau Markdown partagé et synchro chiffrée dès 4\u00a0$ US/mois.',
+				body: 'Cerveau Markdown partagé et synchro chiffrée dès 4\u00a0$\u00a0US/mois.',
 				href: solutionHref('small-business'),
 				icon: BriefcaseIcon,
 			},
@@ -676,7 +688,7 @@
 				title: 'Agents IA autonomes',
 				meta: 'Gratuit avec vos clés',
 				body: 'Planifiez des Orbs en bac à sable local sans taxe en crédits.',
-				href: productHref('orbs'),
+				href: solutionHref('ai-agents'),
 				icon: OrbIcon,
 			},
 		],
@@ -684,7 +696,7 @@
 			{
 				title: 'Equipos y pymes',
 				meta: 'Hasta 20 miembros',
-				body: 'Cerebro Markdown compartido y sincronización desde 4\u00a0US$/mes.',
+				body: 'Cerebro Markdown compartido y sincronización desde $4\u00a0USD/mes.',
 				href: solutionHref('small-business'),
 				icon: BriefcaseIcon,
 			},
@@ -692,7 +704,7 @@
 				title: 'Agentes de IA autónomos',
 				meta: 'Gratis con tus claves',
 				body: 'Programa Orbs en un entorno local aislado sin créditos medidos.',
-				href: productHref('orbs'),
+				href: solutionHref('ai-agents'),
 				icon: OrbIcon,
 			},
 		],
