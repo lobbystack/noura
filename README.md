@@ -2,7 +2,7 @@
 
 **The open workspace for teams and AI agents.**
 
-Noura is a native Rust workspace that works offline and uses ~60% less RAM than Electron apps. Notes, tasks, projects, calendar events, transcripts, and autonomous AI agents are plain Markdown files in one folder you own. Everything is a plugin on top of a small core, and AI can write and compile new plugins for you in under a second.
+Noura is a native Rust workspace that works offline and uses ~60% less RAM than Electron apps. Notes, tasks, projects, calendar events, transcripts, and autonomous AI agents are plain Markdown files in one folder you own. Everything is a plugin on top of a small core, and you can ask AI to build new plugins for you.
 
 [![CI](https://github.com/lobbystack/noura/actions/workflows/ci.yml/badge.svg)](https://github.com/lobbystack/noura/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![Latest release](https://img.shields.io/github/v/release/lobbystack/noura?label=release&color=6366f1)](https://github.com/lobbystack/noura/releases) [![Website: noura.app](https://img.shields.io/badge/website-noura.app-6366f1)](https://noura.app)
 
@@ -52,7 +52,7 @@ Seven built-in plugins ship with Noura:
 
 Turn any plugin on or off per folder in **Settings > Plugins**. Enabling a plugin adds its views to your sidebar while keeping all of its data in plain Markdown files your agents can read and edit directly. Disabling it hides those views while leaving every file untouched on disk.
 
-Describe a tool in Chat, from a Pomodoro timer to a team tracker. Noura writes the plugin, compiles it offline in under a second, and stages it for your approval without developer setup. You can also install community plugins or [write your own](docs/plugins/README.md) in Rust or TypeScript. The same plugin boundary can grow to hold future team chat, calls, and internal company tools in your folder.
+Describe a tool in Chat, from a Pomodoro timer to a team tracker. Noura writes the plugin, compiles it offline on your computer, and stages it for your approval without developer setup. You can also install community plugins or [write your own](docs/plugins/README.md) in Rust or TypeScript. The same plugin boundary can grow to hold future team chat, calls, and internal company tools in your folder.
 
 ## Native Rust with end-to-end encrypted sync
 
