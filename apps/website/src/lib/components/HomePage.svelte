@@ -297,7 +297,7 @@ cargo run -p desktop`;
 		id="ai"
 		aria-labelledby="ai-heading"
 	>
-		<div class="grid gap-6 md:grid-cols-[1.15fr_0.85fr] md:items-end">
+		<div class="grid gap-6 md:grid-cols-[1.15fr_0.85fr] md:items-center">
 			<h2
 				id="ai-heading"
 				class="m-0 text-[clamp(32px,4vw,46px)] leading-[1.08] font-[550] tracking-[-0.045em] text-balance"
