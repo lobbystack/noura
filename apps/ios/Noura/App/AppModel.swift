@@ -984,8 +984,8 @@ final class AppModel {
         await refreshOrbs()
     }
 
-    func answerToolApproval(runID: String, callID: String, allow: Bool) async throws {
-        try await store.answerToolApproval(runID: runID, callID: callID, allow: allow)
+    func answerToolApproval(runID: String, callID: String, decision: ToolApprovalDecisionView) async throws {
+        try await store.answerToolApproval(runID: runID, callID: callID, decision: decision)
         await refreshOrbs()
     }
 

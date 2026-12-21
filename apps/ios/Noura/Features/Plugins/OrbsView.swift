@@ -36,6 +36,30 @@ struct OrbsHomeScreen: View {
             && home.done.isEmpty
     }
 
+    private var remotePlaces: [OrbPlaceView] {
+        (home?.places ?? []).filter { $0.id != "this-device" }
+    }
+
+    private var isSynced: Bool {
+        switch app.sync.phase {
+        case .on, .paused, .unreachable:
+            return true
+        case .unavailable, .off, .notConnected, .accountLost:
+            return false
+        }
+    }
+
+    private var runnerStatusText: String {
+        if !remotePlaces.isEmpty {
+            return remotePlaces.map(\.name).joined(separator: ", ")
+        }
+        return isSynced ? "No computer online" : "Not synced"
+    }
+
+    private var runnerStatusColor: Color {
+        remotePlaces.isEmpty ? Color.secondary.opacity(0.6) : Theme.tint(named: "green")
+    }
+
     private var selectedOrb: OrbSummaryView? {
         if let selectedOrbID, let orb = customOrbs.first(where: { $0.id == selectedOrbID }) {
             return orb
@@ -73,11 +97,28 @@ struct OrbsHomeScreen: View {
             } else {
                 List {
                     if let home {
+                        if !customOrbs.isEmpty {
+                            composerSection(home)
+                        } else {
+                            Section {
+                                HStack(spacing: 8) {
+                                    Circle()
+                                        .fill(runnerStatusColor)
+                                        .frame(width: 8, height: 8)
+                                        .accessibilityHidden(true)
+                                    Text(runnerStatusText)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .accessibilityIdentifier("orb-runner-status")
+                            }
+                        }
+
                         if !app.waitingToolApprovals.isEmpty {
                             Section("Waiting for approval") {
                                 ForEach(app.waitingToolApprovals) { approval in
-                                    OrbToolApprovalCard(approval: approval) { allow in
-                                        answerApproval(approval, allow: allow)
+                                    OrbToolApprovalCard(approval: approval) { decision in
+                                        answerApproval(approval, decision: decision)
                                     }
                                 }
                             }
@@ -219,22 +260,35 @@ struct OrbsHomeScreen: View {
     }
 
     private func composerSection(_ home: OrbsHomeView) -> some View {
-        Section {
-            if app.orbs.count > 1 {
-                Picker("Orb", selection: $selectedOrbID) {
-                    ForEach(app.orbs) { orb in
-                        Text(orb.title).tag(Optional(orb.id))
+        let canSend = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isSending && isSynced
+        return Section {
+            if customOrbs.count > 1 {
+                Picker(
+                    "Orb",
+                    selection: Binding(
+                        get: { selectedOrb?.id ?? customOrbs.first?.id ?? "" },
+                        set: { selectedOrbID = $0 }
+                    )
+                ) {
+                    ForEach(customOrbs) { orb in
+                        Text(orb.title).tag(orb.id)
                     }
                 }
                 .pickerStyle(.menu)
             }
-            TextField("Ask your Orb to do something…", text: $draft, axis: .vertical)
+            TextField("Ask an Orb", text: $draft, axis: .vertical)
                 .lineLimit(2...5)
                 .focused($isComposerFocused)
-            HStack {
-                Label(home.composerPlace.name, systemImage: "location")
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(runnerStatusColor)
+                    .frame(width: 8, height: 8)
+                    .accessibilityHidden(true)
+                Text(runnerStatusText)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("orb-runner-status")
                 Spacer()
                 Button {
                     send(home)
@@ -242,14 +296,16 @@ struct OrbsHomeScreen: View {
                     if isSending {
                         ProgressView().controlSize(.small)
                     } else {
-                        Label("Send", systemImage: "arrow.up.circle.fill")
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.system(size: 28, weight: .regular))
+                            .foregroundStyle(canSend ? Theme.brand : Color.secondary.opacity(0.4))
                     }
                 }
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Send")
+                .disabled(!canSend)
                 .accessibilityIdentifier("orb-composer-send")
             }
-        } header: {
-            Text("Orbs")
         }
     }
 
@@ -321,14 +377,14 @@ struct OrbsHomeScreen: View {
 
     private func send(_ home: OrbsHomeView) {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let orb = selectedOrb ?? app.orbs.first else { return }
+        guard !trimmed.isEmpty, let orb = selectedOrb ?? customOrbs.first else { return }
         isSending = true
         Task { @MainActor in
             do {
                 try await app.sendOrbMessage(orbID: orb.id, message: trimmed)
                 draft = ""
-                if let running = app.orbsHome?.running.first {
-                    selectedRunID = running.id
+                if let next = app.orbsHome?.running.first(where: { $0.orb == orb.id }) ?? app.orbsHome?.running.first {
+                    selectedRunID = next.id
                 }
             } catch {
                 errorMessage = error.localizedDescription
@@ -351,13 +407,13 @@ struct OrbsHomeScreen: View {
         }
     }
 
-    private func answerApproval(_ approval: ToolApprovalView, allow: Bool) {
+    private func answerApproval(_ approval: ToolApprovalView, decision: ToolApprovalDecisionView) {
         Task { @MainActor in
             do {
                 try await app.answerToolApproval(
                     runID: approval.runID,
                     callID: approval.callID,
-                    allow: allow
+                    decision: decision
                 )
             } catch {
                 errorMessage = error.localizedDescription
@@ -368,7 +424,7 @@ struct OrbsHomeScreen: View {
 
 private struct OrbToolApprovalCard: View {
     let approval: ToolApprovalView
-    let answer: (Bool) -> Void
+    let answer: (ToolApprovalDecisionView) -> Void
 
     private var heading: String {
         approval.heading.isEmpty ? approval.title : approval.heading
@@ -404,16 +460,23 @@ private struct OrbToolApprovalCard: View {
                     }
                 }
             }
-            HStack(spacing: 10) {
-                Button("Allow") {
-                    answer(true)
+            HStack(spacing: 8) {
+                Button("Allow once") {
+                    answer(.once)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
-                .accessibilityIdentifier("orb-approval-allow-\(approval.callID)")
+                .accessibilityIdentifier("orb-approval-allow-once-\(approval.callID)")
+
+                Button("Allow for run") {
+                    answer(.run)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityIdentifier("orb-approval-allow-run-\(approval.callID)")
 
                 Button("Deny", role: .destructive) {
-                    answer(false)
+                    answer(.deny)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -440,6 +503,10 @@ private struct OrbRunRowLabel: View {
                     .multilineTextAlignment(.leading)
                 if !row.shortDetail.isEmpty {
                     Text(row.shortDetail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if !row.statusLabel.isEmpty {
+                    Text(row.statusLabel)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -549,12 +616,12 @@ struct OrbRunScreen: View {
                 if !runApprovals.isEmpty {
                     Section("Waiting for approval") {
                         ForEach(runApprovals) { approval in
-                            OrbToolApprovalCard(approval: approval) { allow in
+                            OrbToolApprovalCard(approval: approval) { decision in
                                 runAction {
                                     try await app.answerToolApproval(
                                         runID: approval.runID,
                                         callID: approval.callID,
-                                        allow: allow
+                                        decision: decision
                                     )
                                 }
                             }
@@ -926,6 +993,7 @@ private struct OrbReviewSheet: View {
 
 private func orbRunSymbol(_ status: String) -> String {
     switch status {
+    case "queued": return "clock"
     case "running", "waiting": return "ellipsis.circle"
     case "succeeded": return "checkmark.circle.fill"
     case "failed": return "exclamationmark.triangle.fill"
@@ -937,6 +1005,7 @@ private func orbRunSymbol(_ status: String) -> String {
 
 private func orbRunTint(_ status: String) -> Color {
     switch status {
+    case "queued": return Theme.tint(named: "orange")
     case "succeeded": return Theme.tint(named: "green")
     case "failed": return Theme.tint(named: "orange")
     case "running", "waiting": return Theme.brand

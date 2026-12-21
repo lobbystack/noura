@@ -1397,7 +1397,11 @@ fn run_row_snapshot(row: &app_core::RunRow, platform: app_core::Platform) -> Orb
         thread: row.thread.clone(),
         title: row.title.clone(),
         status: run_status_name(row.status.as_str()),
-        status_label: String::new(),
+        status_label: if row.status.as_str() == "queued" {
+            "Queued for your computer".to_owned()
+        } else {
+            String::new()
+        },
         step: row.step.clone(),
         place: row
             .location
@@ -1424,12 +1428,17 @@ fn ai_orb_status_name(status: &plugin_host::AiOrbRunStatus) -> String {
 }
 
 fn ai_run_row_snapshot(row: &plugin_host::AiRunRow) -> OrbRunRowSnapshot {
+    let status = if row.status_label == "Queued for your computer" {
+        "queued".to_owned()
+    } else {
+        ai_orb_status_name(&row.status)
+    };
     OrbRunRowSnapshot {
         id: row.id.clone(),
         orb: row.orb.clone(),
         thread: row.thread.clone(),
         title: row.title.clone(),
-        status: ai_orb_status_name(&row.status),
+        status,
         status_label: row.status_label.clone(),
         step: row.step.clone(),
         place: row.place.as_ref().map(|place| OrbPlaceSnapshot {

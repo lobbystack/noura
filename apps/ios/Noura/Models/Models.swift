@@ -994,6 +994,12 @@ struct OrbCapabilitiesView: Hashable, Sendable {
     let fullAccess: Bool
 }
 
+enum ToolApprovalDecisionView: String, Hashable, Sendable {
+    case once
+    case run
+    case deny
+}
+
 struct ToolApprovalView: Identifiable, Hashable, Sendable {
     let runID: String
     let chatID: String

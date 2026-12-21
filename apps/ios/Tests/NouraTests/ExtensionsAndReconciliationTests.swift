@@ -465,4 +465,43 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         await fulfillment(of: [reconciled], timeout: 5.0)
         XCTAssertNotNil(observedURL)
     }
+
+    func testRemoteOrbsModelsAndApprovalDecisions() {
+        let decisions: [ToolApprovalDecisionView] = [.once, .run, .deny]
+        XCTAssertEqual(decisions.map(\.rawValue), ["once", "run", "deny"])
+        XCTAssertFalse(decisions.map(\.rawValue).contains("always"))
+
+        let approval = ToolApprovalView(
+            runID: "orb-run_1",
+            chatID: "chat_1",
+            callID: "call_1",
+            title: "Read Secret.md",
+            heading: "Read file",
+            orb: "Helper",
+            runTitle: "Check inbox",
+            pluginName: "Files",
+            detailLines: ["Notes/Secret.md"]
+        )
+        XCTAssertEqual(approval.id, "orb-run_1:call_1")
+
+        let row = OrbRunRowView(
+            id: "orb-run_2",
+            orb: "orb_1",
+            thread: "chat_1",
+            title: "Daily summary",
+            status: "queued",
+            statusLabel: "Queued for your computer",
+            step: nil,
+            place: OrbPlaceView(id: "mac-mini", name: "Office Mac"),
+            started: "2026-12-20T14:00:00Z",
+            finished: nil,
+            changedFiles: 0,
+            sources: 0,
+            duration: "",
+            undone: false
+        )
+        XCTAssertEqual(row.status, "queued")
+        XCTAssertEqual(row.statusLabel, "Queued for your computer")
+        XCTAssertNotEqual(row.place?.id, "this-device")
+    }
 }

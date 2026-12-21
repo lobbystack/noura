@@ -905,9 +905,9 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func answerOrbReview(orbId: String, approve: Bool) throws 
     
     /**
-     * Allow once or deny a pending tool call approval.
+     * Allow once, allow for the rest of the run, or deny a pending tool call approval.
      */
-    func answerToolApproval(runId: String, callId: String, allow: Bool) throws 
+    func answerToolApproval(runId: String, callId: String, decision: ToolApprovalDecision) throws 
     
     /**
      * Foreground rescan and sync wakeup for returning to the app and
@@ -1573,15 +1573,15 @@ open func answerOrbReview(orbId: String, approve: Bool)throws   {try rustCallWit
 }
     
     /**
-     * Allow once or deny a pending tool call approval.
+     * Allow once, allow for the rest of the run, or deny a pending tool call approval.
      */
-open func answerToolApproval(runId: String, callId: String, allow: Bool)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+open func answerToolApproval(runId: String, callId: String, decision: ToolApprovalDecision)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
         uniffiCallStatus in
     uniffi_mobile_ffi_fn_method_mobileapp_answer_tool_approval(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(runId),
         FfiConverterString.lower(callId),
-        FfiConverterBool.lower(allow),uniffiCallStatus
+        FfiConverterTypeToolApprovalDecision_lower(decision),uniffiCallStatus
     )
 }
 }
@@ -16719,6 +16719,83 @@ public func FfiConverterTypeTextSize_lift(_ buf: RustBuffer) throws -> TextSize 
 
 
 
+/**
+ * Decision a mobile client sends for a pending tool-call approval.
+ * `Always` is intentionally excluded on mobile.
+ */
+
+public enum ToolApprovalDecision: Equatable, Hashable {
+    
+    case once
+    case run
+    case deny
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ToolApprovalDecision: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeToolApprovalDecision: FfiConverterRustBuffer {
+    typealias SwiftType = ToolApprovalDecision
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ToolApprovalDecision {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .once
+        
+        case 2: return .run
+        
+        case 3: return .deny
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ToolApprovalDecision, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .once:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .run:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .deny:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeToolApprovalDecision_lift(_ buf: RustBuffer) throws -> ToolApprovalDecision {
+    return try FfiConverterTypeToolApprovalDecision.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeToolApprovalDecision_lower(_ value: ToolApprovalDecision) -> RustBuffer {
+    return FfiConverterTypeToolApprovalDecision.lower(value)
+}
+
+
+
 
 public enum UpdateCheckState: Equatable, Hashable {
     
@@ -19642,7 +19719,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_answer_orb_review() != 13115) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mobile_ffi_checksum_method_mobileapp_answer_tool_approval() != 26771) {
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_answer_tool_approval() != 59760) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_background_refresh() != 18474) {

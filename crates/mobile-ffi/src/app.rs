@@ -1514,12 +1514,12 @@ impl MobileApp {
             .collect()
     }
 
-    /// Allow once or deny a pending tool call approval.
+    /// Allow once, allow for the rest of the run, or deny a pending tool call approval.
     pub fn answer_tool_approval(
         &self,
         run_id: String,
         call_id: String,
-        allow: bool,
+        decision: ToolApprovalDecision,
     ) -> Result<(), MobileError> {
         let mut inner = self.lock();
         inner.app.poll();
@@ -1529,12 +1529,14 @@ impl MobileApp {
             .into_iter()
             .find(|prompt| prompt.run == run_id && prompt.call == call_id)
         {
+            let scope = match decision {
+                ToolApprovalDecision::Once => Some(app_core::approvals::ApprovalScope::Once),
+                ToolApprovalDecision::Run => Some(app_core::approvals::ApprovalScope::Run),
+                ToolApprovalDecision::Deny => None,
+            };
             inner
                 .app
-                .answer_ai_approval(
-                    &prompt,
-                    allow.then_some(app_core::approvals::ApprovalScope::Once),
-                )
+                .answer_ai_approval(&prompt, scope)
                 .map_err(core_error)?;
             inner.app.poll();
         }
@@ -2205,4 +2207,147 @@ fn validated_relative(relative_path: &str) -> Result<PathBuf, MobileError> {
         });
     }
     Ok(relative)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use app_core::{ExecutorKind, ExecutorPresence};
+
+    struct NoopBridge;
+
+    impl PlatformBridge for NoopBridge {
+        fn open_url(&self, _url: String) {}
+        fn open_auth_url(&self, _url: String, _callback_scheme: String) {}
+        fn copy_text(&self, _text: String) {}
+        fn open_file(&self, _path: String) {}
+        fn share_file(&self, _path: String) {}
+    }
+
+    fn launch_temp() -> (tempfile::TempDir, Arc<MobileApp>) {
+        let dir = tempfile::tempdir().unwrap();
+        let app_data = dir.path().join("app-data");
+        let docs = dir.path().join("docs");
+        let ws = docs.join("Workspace");
+        std::fs::create_dir_all(&ws).unwrap();
+        let mobile = MobileApp::launch(
+            MobileConfig {
+                app_data_path: app_data.to_str().unwrap().to_owned(),
+                documents_path: docs.to_str().unwrap().to_owned(),
+                platform: PlatformKind::Ios,
+                locale: Some("en-US".to_owned()),
+                time_zone: Some("America/Toronto".to_owned()),
+            },
+            Arc::new(NoopBridge),
+        )
+        .unwrap();
+        mobile
+            .open_workspace(ws.to_str().unwrap().to_owned())
+            .unwrap();
+        (dir, mobile)
+    }
+
+    #[test]
+    fn remote_orbs_client_only_presence_queue_and_stop() {
+        let (dir, mobile) = launch_temp();
+        assert_eq!(
+            mobile.lock().app.executor_role(),
+            app_core::ExecutorRole::ClientOnly
+        );
+
+        // Online desktop and runner appear in orbs_home places.
+        mobile.lock().app.set_executor_presence(vec![
+            ExecutorPresence {
+                device_id: "mac-mini".to_owned(),
+                label: "Office Mac".to_owned(),
+                kind: ExecutorKind::Desktop,
+                sandboxed: true,
+                active_runs: 0,
+            },
+            ExecutorPresence {
+                device_id: "vps-1".to_owned(),
+                label: "Cloud Runner".to_owned(),
+                kind: ExecutorKind::Runner,
+                sandboxed: true,
+                active_runs: 1,
+            },
+        ]);
+        let home = mobile.orbs_home().unwrap();
+        let place_names: Vec<&str> = home
+            .places
+            .iter()
+            .map(|place| place.name.as_str())
+            .collect();
+        assert!(place_names.contains(&"Office Mac"));
+        assert!(place_names.contains(&"Cloud Runner"));
+
+        // Creating an Orb works offline, and sending without sync fails cleanly.
+        let orb = mobile.create_orb("Helper".to_owned()).unwrap();
+        assert!(
+            mobile
+                .send_to_orb(orb.id.clone(), "Check inbox".to_owned())
+                .is_err()
+        );
+        assert!(
+            !mobile
+                .orbs_list()
+                .unwrap()
+                .iter()
+                .any(|item| item.id == "orb_00000000000000000000000000")
+        );
+
+        // A queued run record projects status "queued", can_stop = true, and stop_ai_run cancels it.
+        let run_id = local_core::new_object_id("orb-run");
+        let chat_id = local_core::new_object_id("chat");
+        let run_dir = dir
+            .path()
+            .join("docs/Workspace/Orbs/Helper/Runs/2026-12-20");
+        std::fs::create_dir_all(&run_dir).unwrap();
+        std::fs::write(
+            run_dir.join(format!("{run_id}.md")),
+            format!(
+                "---\nid: {run_id}\ntype: orb-run\ncreated: 2026-12-20T14:00:00Z\nupdated: 2026-12-20T14:00:00Z\norb_id: {}\nchat_id: {chat_id}\ntitle: Queued check\nstarted_by: you\nstatus: queued\n---\n",
+                orb.id
+            ),
+        )
+        .unwrap();
+        mobile.lock().app.rescan();
+
+        let home = mobile.orbs_home().unwrap();
+        let queued = home
+            .running
+            .iter()
+            .find(|row| row.id == run_id)
+            .expect("queued run should appear in home.running");
+        assert_eq!(queued.status, "queued");
+        assert_eq!(queued.status_label, "Queued for your computer");
+
+        let view = mobile.read_run_view(run_id.to_owned()).unwrap();
+        assert_eq!(view.row.status, "queued");
+        assert!(view.can_stop);
+
+        mobile.stop_ai_run(run_id.to_owned()).unwrap();
+        let stopped = mobile.read_run_view(run_id.to_owned()).unwrap();
+        assert_eq!(stopped.row.status, "cancelled");
+        assert!(!stopped.can_stop);
+    }
+
+    #[test]
+    fn tool_approval_decision_enum_excludes_always() {
+        let (_dir, mobile) = launch_temp();
+        // Answering a non-existent prompt succeeds cleanly as a no-op for Once, Run, and Deny.
+        for decision in [
+            ToolApprovalDecision::Once,
+            ToolApprovalDecision::Run,
+            ToolApprovalDecision::Deny,
+        ] {
+            mobile
+                .answer_tool_approval(
+                    "run_missing".to_owned(),
+                    "call_missing".to_owned(),
+                    decision,
+                )
+                .unwrap();
+        }
+    }
 }

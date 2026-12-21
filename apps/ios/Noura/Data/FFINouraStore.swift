@@ -1549,10 +1549,16 @@ final class FFINouraStore: NouraStore {
         }
     }
 
-    func answerToolApproval(runID: String, callID: String, allow: Bool) async throws {
+    func answerToolApproval(runID: String, callID: String, decision: ToolApprovalDecisionView) async throws {
+        let ffiDecision: ToolApprovalDecision
+        switch decision {
+        case .once: ffiDecision = .once
+        case .run: ffiDecision = .run
+        case .deny: ffiDecision = .deny
+        }
         do {
             try await FFIKernelQueue.run { [box] in
-                try box.app.answerToolApproval(runId: runID, callId: callID, allow: allow)
+                try box.app.answerToolApproval(runId: runID, callId: callID, decision: ffiDecision)
             }
         } catch {
             throw mapError(error)

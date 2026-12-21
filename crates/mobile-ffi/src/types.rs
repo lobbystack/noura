@@ -1694,6 +1694,15 @@ pub struct OrbCapabilitiesSnapshot {
     pub full_access: bool,
 }
 
+/// Decision a mobile client sends for a pending tool-call approval.
+/// `Always` is intentionally excluded on mobile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ToolApprovalDecision {
+    Once,
+    Run,
+    Deny,
+}
+
 /// A tool call waiting for the user's approval.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct ToolApprovalSnapshot {
