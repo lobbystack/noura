@@ -344,10 +344,25 @@ mod tests {
     fn reading_a_file_is_no_change() {
         let root = tempdir().unwrap();
         let file = root.path().join("Note.md");
-        std::fs::write(&file, "text").unwrap();
         let watcher = WatchCoordinator::new(root.path(), |_| {});
-        // The write's own events may arrive after the watcher starts.
-        watcher.drain_coalesced(Duration::from_millis(300)).unwrap();
+        std::fs::write(&file, "text").unwrap();
+        // Wait for the setup write's events (FSEvents on macOS can deliver
+        // them after 300 ms under load), then drain until quiet.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut saw_write = false;
+        while Instant::now() < deadline {
+            if watcher
+                .drain_coalesced(Duration::from_millis(300))
+                .unwrap()
+                .is_empty()
+            {
+                if saw_write || !watcher.is_available() {
+                    break;
+                }
+            } else {
+                saw_write = true;
+            }
+        }
 
         std::fs::read(&file).unwrap();
 
