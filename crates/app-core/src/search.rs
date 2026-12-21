@@ -38,6 +38,8 @@ pub struct SearchQuery {
 /// One file that matches a search.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchHit {
+    /// The managed object's stable ID, when the hit is one.
+    pub object_id: Option<String>,
     pub relative_path: String,
     /// The file's title: its name, without `.md` for Markdown files.
     pub title: String,
@@ -85,6 +87,26 @@ impl Workspace {
     /// The object types the index holds, sorted, for the type filter.
     pub fn search_types(&self) -> Result<Vec<String>, AppError> {
         self.engine().object_types().map_err(search_error)
+    }
+
+    /// Recent workspace files (notes and ordinary attachments), newest first.
+    pub fn recent_file_summaries(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<local_core::RecentFileSummary>, AppError> {
+        self.engine()
+            .recent_file_summaries(limit)
+            .map_err(search_error)
+    }
+
+    /// Every unique indexed object of `object_type`, without bodies.
+    pub fn object_summaries_of_type(
+        &self,
+        object_type: &str,
+    ) -> Result<Vec<local_core::ObjectSummary>, AppError> {
+        self.engine()
+            .object_summaries_of_type(object_type)
+            .map_err(search_error)
     }
 }
 
@@ -424,6 +446,7 @@ fn hit(result: SearchResult) -> SearchHit {
         result.title
     };
     SearchHit {
+        object_id: result.object_id,
         title,
         folder: shown_folder(&result.relative_path, result.object_type.as_deref()).to_owned(),
         object_type: result.object_type,

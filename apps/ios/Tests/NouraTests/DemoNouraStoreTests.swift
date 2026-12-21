@@ -217,4 +217,31 @@ final class DemoNouraStoreTests: XCTestCase {
         let links = DemoNouraStore.wikiLinks(in: "See [[Weekly review]] and [[  Product roadmap  ]]. Ignore [[]].")
         XCTAssertEqual(links, ["Weekly review", "Product roadmap"])
     }
+
+    func testUnifiedSearchRecentsAndFiltering() async {
+        let suite = "org.noura.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
+        let recents = await store.searchRecents(kind: .all, limit: 50)
+        let kinds = Set(recents.map(\.kind))
+        XCTAssertTrue(kinds.contains(.note))
+        XCTAssertTrue(kinds.contains(.task))
+        XCTAssertTrue(kinds.contains(.event))
+        XCTAssertTrue(kinds.contains(.project))
+        XCTAssertTrue(kinds.contains(.chat))
+
+        let onlyTasks = await store.searchRecents(kind: .tasks, limit: 50)
+        XCTAssertFalse(onlyTasks.isEmpty)
+        XCTAssertTrue(onlyTasks.allSatisfy { $0.kind == .task })
+
+        let onlyEvents = await store.searchRecents(kind: .events, limit: 50)
+        XCTAssertFalse(onlyEvents.isEmpty)
+        XCTAssertTrue(onlyEvents.allSatisfy { $0.kind == .event })
+
+        let queryHits = await store.searchUnified(query: "a", kind: .projects, limit: 20)
+        XCTAssertFalse(queryHits.isEmpty)
+        XCTAssertTrue(queryHits.allSatisfy { $0.kind == .project })
+    }
 }

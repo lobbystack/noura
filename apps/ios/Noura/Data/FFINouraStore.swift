@@ -826,6 +826,47 @@ final class FFINouraStore: NouraStore {
         return groups
     }
 
+    func searchRecents(kind: SearchFilter, limit: Int) async -> [SearchResult] {
+        let items: [UnifiedSearchItemSnapshot] = (try? await FFIKernelQueue.run { [box] in
+            try box.app.searchRecents(limit: UInt32(max(1, limit)), kind: kind.ffiKind)
+        }) ?? []
+        return items.map(Self.mapUnifiedSearchItem)
+    }
+
+    func searchUnified(query: String, kind: SearchFilter, limit: Int) async -> [SearchResult] {
+        let raw = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.isEmpty {
+            return await searchRecents(kind: kind, limit: limit)
+        }
+        let items: [UnifiedSearchItemSnapshot] = (try? await FFIKernelQueue.run { [box] in
+            try box.app.searchUnified(query: raw, kind: kind.ffiKind, limit: UInt32(max(1, limit)))
+        }) ?? []
+        return items.map(Self.mapUnifiedSearchItem)
+    }
+
+    private static func mapUnifiedSearchItem(_ item: UnifiedSearchItemSnapshot) -> SearchResult {
+        let kind = SearchResultKind(rawValue: item.kind) ?? .note
+        return SearchResult(
+            id: item.id,
+            kind: kind,
+            title: item.title,
+            detail: item.detail,
+            snippet: item.snippet,
+            targetID: item.relativePath.isEmpty ? (item.objectId ?? item.id) : item.relativePath,
+            objectID: item.objectId,
+            updatedAt: parseISODate(item.updatedAt),
+            color: item.color
+        )
+    }
+
+    private static func parseISODate(_ value: String?) -> Date? {
+        guard let value, !value.isEmpty else { return nil }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: value) { return date }
+        return ISO8601DateFormatter().date(from: value)
+    }
+
     // MARK: - Plugins
 
     func plugins() async -> [PluginInfo] {

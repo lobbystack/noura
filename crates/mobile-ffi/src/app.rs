@@ -5,7 +5,7 @@
 //! commands call `App::poll` until the kernel settles or a deadline passes.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Component, Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard,
@@ -851,6 +851,572 @@ impl MobileApp {
             &query,
             limit.unwrap_or(30),
         ))
+    }
+
+    /// Recent items across files and enabled plugins, newest first.
+    pub fn search_recents(
+        &self,
+        limit: Option<u32>,
+        kind: Option<String>,
+    ) -> Result<Vec<UnifiedSearchItemSnapshot>, MobileError> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        let workspace = inner.workspace()?;
+        let max_items = usize::try_from(limit.unwrap_or(60))
+            .unwrap_or(60)
+            .clamp(1, 200);
+        let filter_kind = normalize_search_kind(kind.as_deref());
+        let enabled = enabled_plugin_ids(&inner.app);
+        let mut items: Vec<UnifiedSearchItemSnapshot> = Vec::new();
+
+        if (filter_kind.is_none() || matches!(filter_kind, Some("note" | "attachment")))
+            && let Ok(files) = workspace.recent_file_summaries(max_items)
+        {
+            for file in files {
+                let lower = file.relative_path.to_lowercase();
+                let is_note = lower.ends_with(".md") || lower.ends_with(".markdown");
+                let item_kind = if is_note { "note" } else { "attachment" };
+                if filter_kind.is_some_and(|wanted| wanted != item_kind) {
+                    continue;
+                }
+                let updated_at = jiff::Timestamp::from_nanosecond(i128::from(file.mtime_ns))
+                    .ok()
+                    .map(|ts| ts.to_string());
+                items.push(UnifiedSearchItemSnapshot {
+                    id: format!("{item_kind}:{}", file.relative_path),
+                    kind: item_kind.to_owned(),
+                    title: file_title(&file.relative_path),
+                    detail: parent_folder(&file.relative_path),
+                    snippet: None,
+                    relative_path: file.relative_path,
+                    object_id: None,
+                    updated_at,
+                    color: None,
+                });
+            }
+        }
+
+        if enabled.contains("tasks")
+            && (filter_kind.is_none() || filter_kind == Some("task"))
+            && let Ok(summaries) = workspace.object_summaries_of_type("task")
+        {
+            for summary in summaries {
+                items.push(UnifiedSearchItemSnapshot {
+                    id: format!("task:{}", summary.id),
+                    kind: "task".to_owned(),
+                    title: summary_title(&summary),
+                    detail: task_search_detail(&summary),
+                    snippet: None,
+                    relative_path: summary.relative_path,
+                    object_id: Some(summary.id),
+                    updated_at: summary.updated.or(summary.created),
+                    color: None,
+                });
+            }
+        }
+
+        if enabled.contains("calendar")
+            && (filter_kind.is_none() || filter_kind == Some("event"))
+            && let Ok(summaries) = workspace.object_summaries_of_type("event")
+        {
+            for summary in summaries {
+                items.push(UnifiedSearchItemSnapshot {
+                    id: format!("event:{}", summary.id),
+                    kind: "event".to_owned(),
+                    title: summary_title(&summary),
+                    detail: event_search_detail(&summary),
+                    snippet: None,
+                    relative_path: summary.relative_path,
+                    object_id: Some(summary.id),
+                    updated_at: summary.updated.or(summary.created),
+                    color: None,
+                });
+            }
+        }
+
+        if enabled.contains("projects")
+            && (filter_kind.is_none() || filter_kind == Some("project"))
+            && let Ok(summaries) = workspace.object_summaries_of_type("project")
+        {
+            for summary in summaries {
+                items.push(UnifiedSearchItemSnapshot {
+                    id: format!("project:{}", summary.id),
+                    kind: "project".to_owned(),
+                    title: summary_title(&summary),
+                    detail: project_search_detail(&summary),
+                    snippet: None,
+                    relative_path: summary.relative_path,
+                    object_id: Some(summary.id),
+                    updated_at: summary.updated.or(summary.created),
+                    color: None,
+                });
+            }
+        }
+
+        if enabled.contains("chat") && (filter_kind.is_none() || filter_kind == Some("chat")) {
+            let chat_paths: HashMap<String, local_core::ObjectSummary> = workspace
+                .object_summaries_of_type("chat")
+                .unwrap_or_default()
+                .into_iter()
+                .map(|summary| (summary.id.clone(), summary))
+                .collect();
+            if let Ok(chats) = inner.app.ai_chats() {
+                for chat in chats {
+                    let summary = chat_paths.get(&chat.id);
+                    let updated_at =
+                        (!chat.updated.is_empty())
+                            .then_some(chat.updated)
+                            .or_else(|| {
+                                summary
+                                    .and_then(|s| s.updated.clone().or_else(|| s.created.clone()))
+                            });
+                    let title = if chat.title.trim().is_empty() {
+                        "New chat".to_owned()
+                    } else {
+                        chat.title
+                    };
+                    items.push(UnifiedSearchItemSnapshot {
+                        id: format!("chat:{}", chat.id),
+                        kind: "chat".to_owned(),
+                        title,
+                        detail: String::new(),
+                        snippet: None,
+                        relative_path: summary.map(|s| s.relative_path.clone()).unwrap_or_default(),
+                        object_id: Some(chat.id),
+                        updated_at,
+                        color: None,
+                    });
+                }
+            }
+        }
+
+        if enabled.contains("orbs") && (filter_kind.is_none() || filter_kind == Some("orb")) {
+            let orb_summaries: HashMap<String, local_core::ObjectSummary> = workspace
+                .object_summaries_of_type("orb")
+                .unwrap_or_default()
+                .into_iter()
+                .map(|summary| (summary.id.clone(), summary))
+                .collect();
+            let waiting = inner.app.ai_waiting_approvals();
+            if let Ok(orbs) = inner.app.orbs() {
+                for orb in orbs.iter().filter(|orb| orb.id != DEFAULT_ORB_ID) {
+                    let enriched = enrich_orb_snapshot(&inner.app, orb, &waiting);
+                    let summary = orb_summaries.get(&orb.id);
+                    let updated_at = enriched.last_activity_at.clone().or_else(|| {
+                        summary.and_then(|s| s.updated.clone().or_else(|| s.created.clone()))
+                    });
+                    items.push(UnifiedSearchItemSnapshot {
+                        id: format!("orb:{}", orb.id),
+                        kind: "orb".to_owned(),
+                        title: orb.title.clone(),
+                        detail: orb_search_detail(&enriched),
+                        snippet: None,
+                        relative_path: summary.map(|s| s.relative_path.clone()).unwrap_or_default(),
+                        object_id: Some(orb.id.clone()),
+                        updated_at,
+                        color: orb.color.clone(),
+                    });
+                }
+            }
+        }
+
+        items.sort_by(|lhs, rhs| {
+            sort_timestamp(rhs.updated_at.as_deref())
+                .cmp(&sort_timestamp(lhs.updated_at.as_deref()))
+                .then_with(|| lhs.title.to_lowercase().cmp(&rhs.title.to_lowercase()))
+        });
+        items.truncate(max_items);
+        Ok(items)
+    }
+
+    /// Unified search across workspace files and enabled plugin objects.
+    pub fn search_unified(
+        &self,
+        query: String,
+        kind: Option<String>,
+        limit: Option<u32>,
+    ) -> Result<Vec<UnifiedSearchItemSnapshot>, MobileError> {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return self.search_recents(limit, kind);
+        }
+        let mut inner = self.lock();
+        inner.app.poll();
+        let quick_hits = snapshot::quick_open(&mut inner.app, trimmed, 30);
+        let workspace = inner.workspace()?;
+        let max_items = usize::try_from(limit.unwrap_or(60))
+            .unwrap_or(60)
+            .clamp(1, 200);
+        let filter_kind = normalize_search_kind(kind.as_deref());
+        let enabled = enabled_plugin_ids(&inner.app);
+        let query_lower = trimmed.to_lowercase();
+
+        let task_summaries: HashMap<String, local_core::ObjectSummary> = workspace
+            .object_summaries_of_type("task")
+            .unwrap_or_default()
+            .into_iter()
+            .map(|summary| (summary.id.clone(), summary))
+            .collect();
+        let event_summaries: HashMap<String, local_core::ObjectSummary> = workspace
+            .object_summaries_of_type("event")
+            .unwrap_or_default()
+            .into_iter()
+            .map(|summary| (summary.id.clone(), summary))
+            .collect();
+        let project_summaries: HashMap<String, local_core::ObjectSummary> = workspace
+            .object_summaries_of_type("project")
+            .unwrap_or_default()
+            .into_iter()
+            .map(|summary| (summary.id.clone(), summary))
+            .collect();
+        let chat_summaries: HashMap<String, local_core::ObjectSummary> = workspace
+            .object_summaries_of_type("chat")
+            .unwrap_or_default()
+            .into_iter()
+            .map(|summary| (summary.id.clone(), summary))
+            .collect();
+        let orb_summaries: HashMap<String, local_core::ObjectSummary> = workspace
+            .object_summaries_of_type("orb")
+            .unwrap_or_default()
+            .into_iter()
+            .map(|summary| (summary.id.clone(), summary))
+            .collect();
+
+        let plain_chat_ids: HashSet<String> = inner
+            .app
+            .ai_chats()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|chat| chat.id)
+            .collect();
+        let waiting = inner.app.ai_waiting_approvals();
+        let orbs: Vec<(plugin_host::AiOrb, OrbSummarySnapshot)> = inner
+            .app
+            .orbs()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|orb| orb.id != DEFAULT_ORB_ID)
+            .map(|orb| {
+                let enriched = enrich_orb_snapshot(&inner.app, &orb, &waiting);
+                (orb, enriched)
+            })
+            .collect();
+        let orb_by_id: HashMap<String, (&plugin_host::AiOrb, &OrbSummarySnapshot)> = orbs
+            .iter()
+            .map(|(orb, enriched)| (orb.id.clone(), (orb, enriched)))
+            .collect();
+        let orb_id_by_thread: HashMap<String, String> = orbs
+            .iter()
+            .filter_map(|(orb, _)| orb.thread.clone().map(|thread| (thread, orb.id.clone())))
+            .collect();
+
+        let mut path_index: HashMap<String, (&'static str, String)> = HashMap::new();
+        for summary in task_summaries.values() {
+            path_index.insert(summary.relative_path.clone(), ("task", summary.id.clone()));
+        }
+        for summary in event_summaries.values() {
+            path_index.insert(summary.relative_path.clone(), ("event", summary.id.clone()));
+        }
+        for summary in project_summaries.values() {
+            path_index.insert(
+                summary.relative_path.clone(),
+                ("project", summary.id.clone()),
+            );
+        }
+        for summary in chat_summaries.values() {
+            path_index.insert(summary.relative_path.clone(), ("chat", summary.id.clone()));
+        }
+        for summary in orb_summaries.values() {
+            path_index.insert(summary.relative_path.clone(), ("orb", summary.id.clone()));
+        }
+        let mut chat_by_folder: HashMap<String, String> = HashMap::new();
+        for summary in chat_summaries.values() {
+            if let Some(parent) = summary.relative_path.rsplit_once('/').map(|(p, _)| p) {
+                chat_by_folder.insert(parent.to_owned(), summary.id.clone());
+            }
+        }
+
+        let mut items: Vec<UnifiedSearchItemSnapshot> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut push_item = |item: UnifiedSearchItemSnapshot| {
+            if filter_kind.is_some_and(|wanted| wanted != item.kind) {
+                return;
+            }
+            if seen.insert(item.id.clone()) {
+                items.push(item);
+            }
+        };
+
+        let make_chat_or_orb =
+            |chat_id: &str, snippet: Option<String>| -> Option<UnifiedSearchItemSnapshot> {
+                if let Some(orb_id) = orb_id_by_thread.get(chat_id) {
+                    if !enabled.contains("orbs") {
+                        return None;
+                    }
+                    let (orb, enriched) = orb_by_id.get(orb_id)?;
+                    let summary = orb_summaries.get(orb_id);
+                    return Some(UnifiedSearchItemSnapshot {
+                        id: format!("orb:{orb_id}"),
+                        kind: "orb".to_owned(),
+                        title: orb.title.clone(),
+                        detail: orb_search_detail(enriched),
+                        snippet,
+                        relative_path: summary.map(|s| s.relative_path.clone()).unwrap_or_default(),
+                        object_id: Some(orb_id.clone()),
+                        updated_at: enriched.last_activity_at.clone().or_else(|| {
+                            summary.and_then(|s| s.updated.clone().or_else(|| s.created.clone()))
+                        }),
+                        color: orb.color.clone(),
+                    });
+                }
+                if !enabled.contains("chat") || !plain_chat_ids.contains(chat_id) {
+                    return None;
+                }
+                let summary = chat_summaries.get(chat_id)?;
+                Some(UnifiedSearchItemSnapshot {
+                    id: format!("chat:{chat_id}"),
+                    kind: "chat".to_owned(),
+                    title: summary_title(summary),
+                    detail: String::new(),
+                    snippet,
+                    relative_path: summary.relative_path.clone(),
+                    object_id: Some(chat_id.to_owned()),
+                    updated_at: summary.updated.clone().or_else(|| summary.created.clone()),
+                    color: None,
+                })
+            };
+
+        let resolve_managed = |kind_tag: &str,
+                               object_id: &str,
+                               snippet: Option<String>|
+         -> Option<UnifiedSearchItemSnapshot> {
+            match kind_tag {
+                "task" if enabled.contains("tasks") => {
+                    let summary = task_summaries.get(object_id)?;
+                    Some(UnifiedSearchItemSnapshot {
+                        id: format!("task:{object_id}"),
+                        kind: "task".to_owned(),
+                        title: summary_title(summary),
+                        detail: task_search_detail(summary),
+                        snippet,
+                        relative_path: summary.relative_path.clone(),
+                        object_id: Some(object_id.to_owned()),
+                        updated_at: summary.updated.clone().or_else(|| summary.created.clone()),
+                        color: None,
+                    })
+                }
+                "event" if enabled.contains("calendar") => {
+                    let summary = event_summaries.get(object_id)?;
+                    Some(UnifiedSearchItemSnapshot {
+                        id: format!("event:{object_id}"),
+                        kind: "event".to_owned(),
+                        title: summary_title(summary),
+                        detail: event_search_detail(summary),
+                        snippet,
+                        relative_path: summary.relative_path.clone(),
+                        object_id: Some(object_id.to_owned()),
+                        updated_at: summary.updated.clone().or_else(|| summary.created.clone()),
+                        color: None,
+                    })
+                }
+                "project" if enabled.contains("projects") => {
+                    let summary = project_summaries.get(object_id)?;
+                    Some(UnifiedSearchItemSnapshot {
+                        id: format!("project:{object_id}"),
+                        kind: "project".to_owned(),
+                        title: summary_title(summary),
+                        detail: project_search_detail(summary),
+                        snippet,
+                        relative_path: summary.relative_path.clone(),
+                        object_id: Some(object_id.to_owned()),
+                        updated_at: summary.updated.clone().or_else(|| summary.created.clone()),
+                        color: None,
+                    })
+                }
+                "chat" => make_chat_or_orb(object_id, snippet),
+                "orb" if enabled.contains("orbs") && object_id != DEFAULT_ORB_ID => {
+                    let (orb, enriched) = orb_by_id.get(object_id)?;
+                    let summary = orb_summaries.get(object_id);
+                    Some(UnifiedSearchItemSnapshot {
+                        id: format!("orb:{object_id}"),
+                        kind: "orb".to_owned(),
+                        title: orb.title.clone(),
+                        detail: orb_search_detail(enriched),
+                        snippet,
+                        relative_path: summary.map(|s| s.relative_path.clone()).unwrap_or_default(),
+                        object_id: Some(object_id.to_owned()),
+                        updated_at: enriched.last_activity_at.clone().or_else(|| {
+                            summary.and_then(|s| s.updated.clone().or_else(|| s.created.clone()))
+                        }),
+                        color: orb.color.clone(),
+                    })
+                }
+                _ => None,
+            }
+        };
+
+        // 1. Quick Open name matches first.
+        for hit in quick_hits {
+            if let Some((kind_tag, object_id)) = path_index.get(&hit.relative_path) {
+                if let Some(item) = resolve_managed(kind_tag, object_id, None) {
+                    push_item(item);
+                }
+                continue;
+            }
+            let lower = hit.relative_path.to_lowercase();
+            let item_kind = if lower.ends_with(".md") || lower.ends_with(".markdown") {
+                "note"
+            } else {
+                "attachment"
+            };
+            push_item(UnifiedSearchItemSnapshot {
+                id: format!("{item_kind}:{}", hit.relative_path),
+                kind: item_kind.to_owned(),
+                title: hit.name,
+                detail: if hit.folder.is_empty() {
+                    "Workspace".to_owned()
+                } else {
+                    hit.folder
+                },
+                snippet: None,
+                relative_path: hit.relative_path,
+                object_id: None,
+                updated_at: None,
+                color: None,
+            });
+        }
+
+        // 2. Full-text index hits across all managed objects and files.
+        let search_query = SearchQuery {
+            text: trimmed.to_owned(),
+            object_type: None,
+            folder: String::new(),
+            tag: String::new(),
+        };
+        if let Ok(hits) = workspace.search_page(&search_query, 0, 80) {
+            for hit in hits {
+                let snippet = (!hit.snippet.trim().is_empty()).then_some(hit.snippet);
+                match hit.object_type.as_deref() {
+                    Some("chat-message") => {
+                        if let Some(chat_id) =
+                            chat_id_from_message_path(&hit.relative_path, &chat_by_folder)
+                            && let Some(item) = make_chat_or_orb(chat_id, snippet)
+                        {
+                            push_item(item);
+                        }
+                    }
+                    Some(kind_tag @ ("task" | "event" | "project" | "chat" | "orb")) => {
+                        if let Some(object_id) = hit.object_id.as_deref()
+                            && let Some(item) = resolve_managed(kind_tag, object_id, snippet)
+                        {
+                            push_item(item);
+                        }
+                    }
+                    Some("folder") => {
+                        push_item(UnifiedSearchItemSnapshot {
+                            id: format!("folder:{}", hit.relative_path),
+                            kind: "folder".to_owned(),
+                            title: hit.title,
+                            detail: if hit.folder.is_empty() {
+                                "Workspace".to_owned()
+                            } else {
+                                hit.folder
+                            },
+                            snippet,
+                            relative_path: hit.relative_path,
+                            object_id: hit.object_id,
+                            updated_at: None,
+                            color: None,
+                        });
+                    }
+                    Some(other) if other != "note" => {
+                        // Skip internal managed types (orb-run, calendar, etc.).
+                        continue;
+                    }
+                    _ => {
+                        if let Some((kind_tag, object_id)) = path_index.get(&hit.relative_path) {
+                            if let Some(item) = resolve_managed(kind_tag, object_id, snippet) {
+                                push_item(item);
+                            }
+                            continue;
+                        }
+                        let lower = hit.relative_path.to_lowercase();
+                        let item_kind = if lower.ends_with(".md")
+                            || lower.ends_with(".markdown")
+                            || hit.object_type.as_deref() == Some("note")
+                        {
+                            "note"
+                        } else {
+                            "attachment"
+                        };
+                        push_item(UnifiedSearchItemSnapshot {
+                            id: format!("{item_kind}:{}", hit.relative_path),
+                            kind: item_kind.to_owned(),
+                            title: hit.title,
+                            detail: if hit.folder.is_empty() {
+                                "Workspace".to_owned()
+                            } else {
+                                hit.folder
+                            },
+                            snippet,
+                            relative_path: hit.relative_path,
+                            object_id: hit.object_id,
+                            updated_at: None,
+                            color: None,
+                        });
+                    }
+                }
+            }
+        }
+
+        // 3. Direct case-insensitive fallback matches for Orbs and plain Chats.
+        if enabled.contains("orbs") {
+            for (orb, enriched) in &orbs {
+                if orb.title.to_lowercase().contains(&query_lower)
+                    || enriched
+                        .last_message_preview
+                        .as_deref()
+                        .is_some_and(|preview| preview.to_lowercase().contains(&query_lower))
+                {
+                    let summary = orb_summaries.get(&orb.id);
+                    push_item(UnifiedSearchItemSnapshot {
+                        id: format!("orb:{}", orb.id),
+                        kind: "orb".to_owned(),
+                        title: orb.title.clone(),
+                        detail: orb_search_detail(enriched),
+                        snippet: None,
+                        relative_path: summary.map(|s| s.relative_path.clone()).unwrap_or_default(),
+                        object_id: Some(orb.id.clone()),
+                        updated_at: enriched.last_activity_at.clone().or_else(|| {
+                            summary.and_then(|s| s.updated.clone().or_else(|| s.created.clone()))
+                        }),
+                        color: orb.color.clone(),
+                    });
+                }
+            }
+        }
+        if enabled.contains("chat") {
+            for summary in chat_summaries.values() {
+                if plain_chat_ids.contains(&summary.id)
+                    && summary_title(summary).to_lowercase().contains(&query_lower)
+                {
+                    push_item(UnifiedSearchItemSnapshot {
+                        id: format!("chat:{}", summary.id),
+                        kind: "chat".to_owned(),
+                        title: summary_title(summary),
+                        detail: String::new(),
+                        snippet: None,
+                        relative_path: summary.relative_path.clone(),
+                        object_id: Some(summary.id.clone()),
+                        updated_at: summary.updated.clone().or_else(|| summary.created.clone()),
+                        color: None,
+                    });
+                }
+            }
+        }
+
+        items.truncate(max_items);
+        Ok(items)
     }
 
     /// The Inbox: greeting, Waiting for you, Needs attention, plugin
@@ -1813,6 +2379,168 @@ fn open_as(kept: bool) -> OpenAs {
     if kept { OpenAs::Kept } else { OpenAs::Preview }
 }
 
+const DEFAULT_ORB_ID: &str = "orb_00000000000000000000000000";
+
+fn enabled_plugin_ids(app: &App) -> HashSet<String> {
+    app.plugins()
+        .iter()
+        .filter(|plugin| plugin.enabled)
+        .map(|plugin| plugin.id.clone())
+        .collect()
+}
+
+fn normalize_search_kind(kind: Option<&str>) -> Option<&'static str> {
+    match kind.map(|value| value.trim().to_lowercase()).as_deref() {
+        Some("note") => Some("note"),
+        Some("folder") => Some("folder"),
+        Some("attachment") => Some("attachment"),
+        Some("task") => Some("task"),
+        Some("event") => Some("event"),
+        Some("project") => Some("project"),
+        Some("chat") => Some("chat"),
+        Some("orb") => Some("orb"),
+        _ => None,
+    }
+}
+
+fn file_title(relative_path: &str) -> String {
+    let name = relative_path.rsplit('/').next().unwrap_or(relative_path);
+    let lower = name.to_lowercase();
+    if lower.ends_with(".markdown") {
+        name[..name.len() - 9].to_owned()
+    } else if lower.ends_with(".md") {
+        name[..name.len() - 3].to_owned()
+    } else {
+        name.to_owned()
+    }
+}
+
+fn parent_folder(relative_path: &str) -> String {
+    match relative_path.rsplit_once('/') {
+        Some((folder, _)) if !folder.is_empty() => folder.to_owned(),
+        _ => "Workspace".to_owned(),
+    }
+}
+
+fn summary_title(summary: &local_core::ObjectSummary) -> String {
+    if summary.title.trim().is_empty() {
+        file_title(&summary.relative_path)
+    } else {
+        summary.title.clone()
+    }
+}
+
+fn short_date_label(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.len() >= 10
+        && let Ok(date) = trimmed[..10].parse::<jiff::civil::Date>()
+    {
+        if trimmed.len() > 10
+            && trimmed.contains('T')
+            && let Ok(ts) = trimmed.parse::<jiff::Timestamp>()
+        {
+            let dt = ts.to_zoned(jiff::tz::TimeZone::UTC);
+            return Some(dt.strftime("%b %-d, %H:%M").to_string());
+        }
+        return Some(date.strftime("%b %-d").to_string());
+    }
+    None
+}
+
+fn task_search_detail(summary: &local_core::ObjectSummary) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(due) = summary.properties.get("due").and_then(Value::as_str)
+        && let Some(formatted) = short_date_label(due)
+    {
+        parts.push(format!("Due {formatted}"));
+    }
+    if let Some(status) = summary.properties.get("status").and_then(Value::as_str) {
+        let lower = status.trim().to_lowercase();
+        if lower == "done" || lower == "completed" {
+            parts.push("Done".to_owned());
+        } else if !lower.is_empty() && lower != "todo" && lower != "to do" && lower != "open" {
+            let mut chars = status.trim().chars();
+            if let Some(first) = chars.next() {
+                parts.push(first.to_uppercase().collect::<String>() + chars.as_str());
+            }
+        }
+    }
+    parts.join(" · ")
+}
+
+fn event_search_detail(summary: &local_core::ObjectSummary) -> String {
+    summary
+        .properties
+        .get("start")
+        .and_then(Value::as_str)
+        .and_then(short_date_label)
+        .unwrap_or_default()
+}
+
+fn project_search_detail(summary: &local_core::ObjectSummary) -> String {
+    let Some(status) = summary.properties.get("status").and_then(Value::as_str) else {
+        return String::new();
+    };
+    let trimmed = status.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let mut chars = trimmed.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+fn orb_search_detail(orb: &OrbSummarySnapshot) -> String {
+    if orb.has_pending_approval {
+        return "Waiting for approval".to_owned();
+    }
+    if orb.active_run_status.as_deref() == Some("queued") {
+        return "Queued for your computer".to_owned();
+    }
+    if orb.active_run_status.as_deref() == Some("running") {
+        return "Running…".to_owned();
+    }
+    if let Some(preview) = orb.last_message_preview.as_deref()
+        && !preview.is_empty()
+    {
+        return preview.to_owned();
+    }
+    match orb.state.as_str() {
+        "review" => "Needs review".to_owned(),
+        "paused" => "Paused".to_owned(),
+        "held" => "Held".to_owned(),
+        _ => String::new(),
+    }
+}
+
+fn sort_timestamp(raw: Option<&str>) -> i128 {
+    let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return i128::MIN;
+    };
+    if let Ok(ts) = raw.parse::<jiff::Timestamp>() {
+        return ts.as_nanosecond();
+    }
+    if raw.len() >= 10
+        && let Ok(date) = raw[..10].parse::<jiff::civil::Date>()
+        && let Ok(ts) = date.to_zoned(jiff::tz::TimeZone::UTC)
+    {
+        return ts.timestamp().as_nanosecond();
+    }
+    i128::MIN
+}
+
+fn chat_id_from_message_path<'a>(
+    relative_path: &str,
+    chat_by_folder: &'a HashMap<String, String>,
+) -> Option<&'a str> {
+    let folder = relative_path.rsplit_once('/')?.0;
+    let messages_parent = folder.rsplit_once('/')?.0;
+    let chat_folder = messages_parent.strip_suffix("/messages")?;
+    chat_by_folder.get(chat_folder).map(String::as_str)
+}
+
 fn collapse_preview(text: &str) -> Option<String> {
     let single = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if single.is_empty() {
@@ -2437,5 +3165,161 @@ mod tests {
                 )
                 .unwrap();
         }
+    }
+
+    #[test]
+    fn unified_search_and_recents_cover_all_types_and_respect_filters() {
+        let (dir, mobile) = launch_temp();
+        let ws = dir.path().join("docs/Workspace");
+
+        // Enable shipped mobile plugins so all object types appear.
+        let plugins_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../apps/ios/Noura/Resources/KernelPlugins");
+        mobile.set_shipped_plugins(plugins_dir.to_string_lossy().into_owned());
+        for plugin in ["tasks", "calendar", "projects", "chat", "orbs"] {
+            let _ = mobile.act_on_plugin(
+                plugin.to_owned(),
+                PluginAction::SetEnabled { enabled: true },
+            );
+        }
+
+        // Seed a note, task, event, project, chat, and orb on disk.
+        let note_path = ws.join("Quarterly Plan.md");
+        std::fs::write(&note_path, "# Quarterly Plan\nAtlas launch checklist.\n").unwrap();
+
+        let task_id = local_core::new_object_id("task");
+        let task_dir = ws.join("Tasks");
+        std::fs::create_dir_all(&task_dir).unwrap();
+        std::fs::write(
+            task_dir.join("Ship Atlas.md"),
+            format!(
+                "---\nid: {task_id}\ntype: task\ncreated: 2026-12-20T08:00:00Z\nupdated: 2026-12-20T12:00:00Z\ntitle: Ship Atlas\ndue: 2026-12-24\nstatus: open\n---\n"
+            ),
+        )
+        .unwrap();
+
+        let event_id = local_core::new_object_id("event");
+        let event_dir = ws.join("Calendar");
+        std::fs::create_dir_all(&event_dir).unwrap();
+        std::fs::write(
+            event_dir.join("Atlas Review.md"),
+            format!(
+                "---\nid: {event_id}\ntype: event\ncreated: 2026-12-20T09:00:00Z\nupdated: 2026-12-20T11:00:00Z\ntitle: Atlas Review\nstart: 2026-12-22T14:00:00Z\nend: 2026-12-22T15:00:00Z\n---\n"
+            ),
+        )
+        .unwrap();
+
+        let project_id = local_core::new_object_id("project");
+        let project_dir = ws.join("Projects");
+        std::fs::create_dir_all(&project_dir).unwrap();
+        std::fs::write(
+            project_dir.join("Atlas.md"),
+            format!(
+                "---\nid: {project_id}\ntype: project\ncreated: 2026-12-19T10:00:00Z\nupdated: 2026-12-20T10:00:00Z\ntitle: Atlas\nstatus: active\n---\n"
+            ),
+        )
+        .unwrap();
+
+        let engine = local_core::WorkspaceEngine::open(&ws).unwrap();
+        let created_chat = engine
+            .create_chat(local_core::CreateChatInput {
+                title: "Launch Discussion".to_owned(),
+                retention: None,
+                retention_days: None,
+            })
+            .unwrap()
+            .value;
+        engine
+            .append_chat_user_message(local_core::AppendChatUserMessageInput {
+                chat_id: created_chat.id.clone(),
+                expected_chat_revision: created_chat.revision.clone(),
+                content: "Any update on Atlas?".to_owned(),
+                run_id: "run_test".to_owned(),
+                epoch: None,
+            })
+            .unwrap();
+        drop(engine);
+        let orb = mobile.create_orb("Atlas Helper".to_owned()).unwrap();
+        mobile.lock().app.rescan();
+
+        let recents = mobile.search_recents(Some(50), None).unwrap();
+        let kinds: HashSet<&str> = recents.iter().map(|item| item.kind.as_str()).collect();
+        assert!(
+            kinds.contains("note"),
+            "recents should include note: {recents:?}"
+        );
+        assert!(
+            kinds.contains("task"),
+            "recents should include task: {recents:?}"
+        );
+        assert!(
+            kinds.contains("event"),
+            "recents should include event: {recents:?}"
+        );
+        assert!(
+            kinds.contains("project"),
+            "recents should include project: {recents:?}"
+        );
+        assert!(
+            kinds.contains("chat"),
+            "recents should include chat: {recents:?}"
+        );
+        assert!(
+            kinds.contains("orb"),
+            "recents should include orb: {recents:?}"
+        );
+
+        let task_item = recents
+            .iter()
+            .find(|item| item.object_id.as_deref() == Some(&task_id))
+            .unwrap();
+        assert_eq!(task_item.detail, "Due Dec 24");
+        let event_item = recents
+            .iter()
+            .find(|item| item.object_id.as_deref() == Some(&event_id))
+            .unwrap();
+        assert_eq!(event_item.detail, "Dec 22, 14:00");
+        let project_item = recents
+            .iter()
+            .find(|item| item.object_id.as_deref() == Some(&project_id))
+            .unwrap();
+        assert_eq!(project_item.detail, "Active");
+
+        // Unified search matches across note body, task, event, project, chat message, and orb.
+        let hits = mobile
+            .search_unified("Atlas".to_owned(), None, Some(50))
+            .unwrap();
+        let hit_kinds: HashSet<&str> = hits.iter().map(|item| item.kind.as_str()).collect();
+        for expected in ["note", "task", "event", "project", "chat", "orb"] {
+            assert!(
+                hit_kinds.contains(expected),
+                "missing {expected} in {hits:?}"
+            );
+        }
+
+        // Kind filter restricts results cleanly.
+        let only_events = mobile
+            .search_unified("Atlas".to_owned(), Some("event".to_owned()), Some(20))
+            .unwrap();
+        assert_eq!(only_events.len(), 1);
+        assert_eq!(only_events[0].object_id.as_deref(), Some(event_id.as_str()));
+
+        // Disabling tasks removes task items from recents and search.
+        let _ = mobile.act_on_plugin(
+            "tasks".to_owned(),
+            PluginAction::SetEnabled { enabled: false },
+        );
+        let recents_no_tasks = mobile.search_recents(Some(50), None).unwrap();
+        assert!(!recents_no_tasks.iter().any(|item| item.kind == "task"));
+        assert!(
+            !recents_no_tasks
+                .iter()
+                .any(|item| item.id == format!("orb:{DEFAULT_ORB_ID}"))
+        );
+        assert!(
+            recents_no_tasks
+                .iter()
+                .any(|item| item.object_id.as_deref() == Some(&orb.id))
+        );
     }
 }

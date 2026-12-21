@@ -1242,9 +1242,19 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func search(request: SearchRequest) throws  -> SearchResults
     
     /**
+     * Recent items across files and enabled plugins, newest first.
+     */
+    func searchRecents(limit: UInt32?, kind: String?) throws  -> [UnifiedSearchItemSnapshot]
+    
+    /**
      * The object types the workspace index holds, for search filters.
      */
     func searchTypes() throws  -> [String]
+    
+    /**
+     * Unified search across workspace files and enabled plugin objects.
+     */
+    func searchUnified(query: String, kind: String?, limit: UInt32?) throws  -> [UnifiedSearchItemSnapshot]
     
     /**
      * Show the Settings section `id`.
@@ -2383,6 +2393,20 @@ open func search(request: SearchRequest)throws  -> SearchResults  {
 }
     
     /**
+     * Recent items across files and enabled plugins, newest first.
+     */
+open func searchRecents(limit: UInt32?, kind: String?)throws  -> [UnifiedSearchItemSnapshot]  {
+    return try  FfiConverterSequenceTypeUnifiedSearchItemSnapshot.lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_search_recents(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionUInt32.lower(limit),
+        FfiConverterOptionString.lower(kind),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * The object types the workspace index holds, for search filters.
      */
 open func searchTypes()throws  -> [String]  {
@@ -2390,6 +2414,21 @@ open func searchTypes()throws  -> [String]  {
         uniffiCallStatus in
     uniffi_mobile_ffi_fn_method_mobileapp_search_types(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Unified search across workspace files and enabled plugin objects.
+     */
+open func searchUnified(query: String, kind: String?, limit: UInt32?)throws  -> [UnifiedSearchItemSnapshot]  {
+    return try  FfiConverterSequenceTypeUnifiedSearchItemSnapshot.lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_search_unified(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(query),
+        FfiConverterOptionString.lower(kind),
+        FfiConverterOptionUInt32.lower(limit),uniffiCallStatus
     )
 })
 }
@@ -12884,6 +12923,97 @@ public func FfiConverterTypeToolApprovalSnapshot_lift(_ buf: RustBuffer) throws 
 
 
 /**
+ * One recent or matched item across workspace files and enabled plugins.
+ */
+public struct UnifiedSearchItemSnapshot: Equatable, Hashable {
+    public var id: String
+    /**
+     * One of `note`, `folder`, `attachment`, `task`, `event`, `project`, `chat`, `orb`.
+     */
+    public var kind: String
+    public var title: String
+    public var detail: String
+    public var snippet: String?
+    public var relativePath: String
+    public var objectId: String?
+    public var updatedAt: String?
+    public var color: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, 
+        /**
+         * One of `note`, `folder`, `attachment`, `task`, `event`, `project`, `chat`, `orb`.
+         */kind: String, title: String, detail: String, snippet: String?, relativePath: String, objectId: String?, updatedAt: String?, color: String?) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.detail = detail
+        self.snippet = snippet
+        self.relativePath = relativePath
+        self.objectId = objectId
+        self.updatedAt = updatedAt
+        self.color = color
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension UnifiedSearchItemSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeUnifiedSearchItemSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UnifiedSearchItemSnapshot {
+        return
+            try UnifiedSearchItemSnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                detail: FfiConverterString.read(from: &buf), 
+                snippet: FfiConverterOptionString.read(from: &buf), 
+                relativePath: FfiConverterString.read(from: &buf), 
+                objectId: FfiConverterOptionString.read(from: &buf), 
+                updatedAt: FfiConverterOptionString.read(from: &buf), 
+                color: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: UnifiedSearchItemSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.detail, into: &buf)
+        FfiConverterOptionString.write(value.snippet, into: &buf)
+        FfiConverterString.write(value.relativePath, into: &buf)
+        FfiConverterOptionString.write(value.objectId, into: &buf)
+        FfiConverterOptionString.write(value.updatedAt, into: &buf)
+        FfiConverterOptionString.write(value.color, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUnifiedSearchItemSnapshot_lift(_ buf: RustBuffer) throws -> UnifiedSearchItemSnapshot {
+    return try FfiConverterTypeUnifiedSearchItemSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeUnifiedSearchItemSnapshot_lower(_ value: UnifiedSearchItemSnapshot) -> RustBuffer {
+    return FfiConverterTypeUnifiedSearchItemSnapshot.lower(value)
+}
+
+
+/**
  * Something in the Orbs' Waiting for you list.
  */
 public struct WaitingItemSnapshot: Equatable, Hashable {
@@ -19578,6 +19708,31 @@ fileprivate struct FfiConverterSequenceTypeToolApprovalSnapshot: FfiConverterRus
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeUnifiedSearchItemSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [UnifiedSearchItemSnapshot]
+
+    public static func write(_ value: [UnifiedSearchItemSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeUnifiedSearchItemSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UnifiedSearchItemSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [UnifiedSearchItemSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeUnifiedSearchItemSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeWaitingItemSnapshot: FfiConverterRustBuffer {
     typealias SwiftType = [WaitingItemSnapshot]
 
@@ -19919,7 +20074,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_search() != 14660) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_search_recents() != 2464) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_search_types() != 46509) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_search_unified() != 19245) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_select_settings_section() != 13006) {

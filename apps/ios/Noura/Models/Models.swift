@@ -93,7 +93,105 @@ enum SearchResultKind: String, Codable, Hashable, Sendable {
     case folder
     case attachment
     case task
+    case event
     case project
+    case chat
+    case orb
+
+    var label: String {
+        switch self {
+        case .note: return "Note"
+        case .folder: return "Folder"
+        case .attachment: return "File"
+        case .task: return "Task"
+        case .event: return "Event"
+        case .project: return "Project"
+        case .chat: return "Chat"
+        case .orb: return "Orb"
+        }
+    }
+
+    var locationName: String {
+        switch self {
+        case .note, .folder, .attachment: return "Workspace"
+        case .task: return "Tasks"
+        case .event: return "Calendar"
+        case .project: return "Projects"
+        case .chat: return "Chats"
+        case .orb: return "Orbs"
+        }
+    }
+}
+
+enum SearchFilter: String, CaseIterable, Identifiable, Sendable {
+    case all
+    case notes
+    case tasks
+    case events
+    case projects
+    case chats
+    case orbs
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .all: return "All"
+        case .notes: return "Notes"
+        case .tasks: return "Tasks"
+        case .events: return "Events"
+        case .projects: return "Projects"
+        case .chats: return "Chats"
+        case .orbs: return "Orbs"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .all: return "square.grid.2x2"
+        case .notes: return "doc.text"
+        case .tasks: return "checkmark.circle"
+        case .events: return "calendar"
+        case .projects: return "square.stack.3d.up"
+        case .chats: return "bubble.left"
+        case .orbs: return "circle"
+        }
+    }
+
+    var requiredPluginID: String? {
+        switch self {
+        case .all, .notes: return nil
+        case .tasks: return "tasks"
+        case .events: return "calendar"
+        case .projects: return "projects"
+        case .chats: return "chat"
+        case .orbs: return "orbs"
+        }
+    }
+
+    var ffiKind: String? {
+        switch self {
+        case .all: return nil
+        case .notes: return "note"
+        case .tasks: return "task"
+        case .events: return "event"
+        case .projects: return "project"
+        case .chats: return "chat"
+        case .orbs: return "orb"
+        }
+    }
+
+    func matches(_ kind: SearchResultKind) -> Bool {
+        switch self {
+        case .all: return true
+        case .notes: return kind == .note || kind == .folder || kind == .attachment
+        case .tasks: return kind == .task
+        case .events: return kind == .event
+        case .projects: return kind == .project
+        case .chats: return kind == .chat
+        case .orbs: return kind == .orb
+        }
+    }
 }
 
 struct SearchResult: Identifiable, Codable, Hashable, Sendable {
@@ -103,6 +201,9 @@ struct SearchResult: Identifiable, Codable, Hashable, Sendable {
     var detail: String
     var snippet: String?
     var targetID: String
+    var objectID: String? = nil
+    var updatedAt: Date? = nil
+    var color: String? = nil
 }
 
 struct SearchGroup: Identifiable, Codable, Hashable, Sendable {

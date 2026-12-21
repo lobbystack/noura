@@ -156,6 +156,10 @@ final class AppModel {
     var pendingSearchQuery: String?
     var pendingFileRoute: FileRoute?
     var pendingChatThreadID: String?
+    var pendingChatPrompt: String?
+    var pendingTaskID: String?
+    var pendingCalendarEntryID: String?
+    var pendingOrbID: String?
     var pendingProjectID: String?
     var pendingSettingsPage: String?
 
@@ -849,6 +853,51 @@ final class AppModel {
 
     func search(query: String) async -> [SearchGroup] {
         await store.search(query: query)
+    }
+
+    func searchRecents(kind: SearchFilter = .all, limit: Int = 60) async -> [SearchResult] {
+        await store.searchRecents(kind: kind, limit: limit)
+    }
+
+    func searchUnified(query: String, kind: SearchFilter = .all, limit: Int = 60) async -> [SearchResult] {
+        await store.searchUnified(query: query, kind: kind, limit: limit)
+    }
+
+    func openSearchItem(_ item: SearchResult) {
+        switch item.kind {
+        case .note:
+            selectedTab = .files
+            sidebarSelection = .files
+            pendingNoteID = item.targetID
+        case .folder:
+            selectedTab = .files
+            sidebarSelection = .files
+            pendingFileRoute = .folder(item.targetID)
+        case .attachment:
+            selectedTab = .files
+            sidebarSelection = .files
+            pendingFileRoute = .attachment(item.targetID)
+        case .task:
+            pendingTaskID = item.objectID ?? item.targetID
+            openPlugin(.tasks)
+        case .event:
+            pendingCalendarEntryID = item.objectID ?? item.targetID
+            openPlugin(.calendar)
+        case .project:
+            pendingProjectID = item.objectID ?? item.targetID
+            openPlugin(.projects)
+        case .chat:
+            pendingChatThreadID = item.objectID ?? item.targetID
+            openPlugin(.chat)
+        case .orb:
+            pendingOrbID = item.objectID ?? item.targetID
+            openPlugin(.orbs)
+        }
+    }
+
+    func askAIFromSearch(prompt: String) {
+        pendingChatPrompt = prompt
+        openPlugin(.chat)
     }
 
     // MARK: - Plugins

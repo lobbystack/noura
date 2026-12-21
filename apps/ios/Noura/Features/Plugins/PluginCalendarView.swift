@@ -619,6 +619,39 @@ struct CalendarPluginView: View {
         }
         .task(id: ReloadKey(pageID: pageID, generation: app.refreshGeneration)) {
             await reloadAll(invalidateCache: true)
+            consumePendingEntry()
+        }
+        .onChange(of: app.pendingCalendarEntryID) { _, _ in
+            consumePendingEntry()
+        }
+    }
+
+    private func consumePendingEntry() {
+        guard let targetID = app.pendingCalendarEntryID else { return }
+        app.pendingCalendarEntryID = nil
+        let allEntries = entriesByMonth.values.flatMap { $0 } + entries
+        if let match = allEntries.first(where: { $0.id == targetID || $0.id.contains(targetID) }) {
+            selectEntry(match, on: match.startDate)
+            return
+        }
+        pendingPopoverSelection = true
+        Task { @MainActor in
+            let before = pageState
+            await app.sendPluginEvent(
+                place: .page(pageID: pageID),
+                event: .selected(node: calendarNodeID, item: targetID)
+            )
+            await reloadAll(invalidateCache: false)
+            for _ in 0..<8 where popoverNode == nil && pageState == before {
+                try? await Task.sleep(nanoseconds: 60_000_000)
+                await reloadAll(invalidateCache: false)
+            }
+            if popoverNode != nil {
+                pendingPopoverSelection = false
+                showingDetailPopover = true
+            } else {
+                pendingPopoverSelection = false
+            }
         }
     }
 

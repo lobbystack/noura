@@ -167,6 +167,10 @@ struct OrbsHomeScreen: View {
                 app.pendingRunID = nil
                 selectedRunID = pending
             }
+            consumePendingOrb()
+        }
+        .onChange(of: app.pendingOrbID) { _, _ in
+            consumePendingOrb()
         }
         .sheet(isPresented: $showingNewOrb) {
             NameEntrySheet(
@@ -180,6 +184,22 @@ struct OrbsHomeScreen: View {
             }
         }
         .errorAlert($errorMessage)
+    }
+
+    private func consumePendingOrb() {
+        guard let targetID = app.pendingOrbID else { return }
+        if let match = app.orbs.first(where: { $0.id == targetID }) {
+            app.pendingOrbID = nil
+            selectedOrb = match
+        } else {
+            Task { @MainActor in
+                await app.refreshOrbs()
+                if let match = app.orbs.first(where: { $0.id == targetID }) {
+                    app.pendingOrbID = nil
+                    selectedOrb = match
+                }
+            }
+        }
     }
 
     static func parseISO(_ value: String?) -> Date? {

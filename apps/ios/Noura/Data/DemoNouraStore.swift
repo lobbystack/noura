@@ -432,7 +432,8 @@ final class DemoNouraStore: NouraStore {
             .map { project in
                 SearchResult(
                     id: "project-\(project.id)", kind: .project, title: project.name,
-                    detail: project.summary, snippet: nil, targetID: project.id
+                    detail: project.summary, snippet: nil, targetID: project.id,
+                    objectID: project.id
                 )
             }
         if !projects.isEmpty {
@@ -440,6 +441,133 @@ final class DemoNouraStore: NouraStore {
         }
 
         return groups
+    }
+
+    func searchRecents(kind: SearchFilter, limit: Int) async -> [SearchResult] {
+        let workspace = ws
+        var items: [SearchResult] = []
+
+        func folderPath(for parentID: String?) -> String {
+            var names: [String] = []
+            var cursor = parentID
+            var guardCount = 0
+            while let current = cursor, guardCount < 64 {
+                guard let node = workspace.files.first(where: { $0.id == current }) else { break }
+                names.insert(node.title, at: 0)
+                cursor = node.parentID
+                guardCount += 1
+            }
+            return names.isEmpty ? "Workspace" : names.joined(separator: " / ")
+        }
+
+        if kind == .all || kind == .notes {
+            for note in workspace.notes {
+                let file = workspace.files.first { $0.id == note.id }
+                items.append(
+                    SearchResult(
+                        id: "note:\(note.id)",
+                        kind: .note,
+                        title: note.title,
+                        detail: folderPath(for: file?.parentID),
+                        snippet: nil,
+                        targetID: note.id,
+                        updatedAt: file?.modifiedAt ?? Date()
+                    )
+                )
+            }
+        }
+        if kind == .all || kind == .tasks {
+            for task in workspace.tasks {
+                let due = DateText.dueLabel(task.due)
+                let detail = [due, task.done ? "Done" : nil].compactMap { $0 }.joined(separator: " · ")
+                items.append(
+                    SearchResult(
+                        id: "task:\(task.id)",
+                        kind: .task,
+                        title: task.title,
+                        detail: detail,
+                        snippet: nil,
+                        targetID: task.id,
+                        objectID: task.id,
+                        updatedAt: task.due ?? Date()
+                    )
+                )
+            }
+        }
+        if kind == .all || kind == .events {
+            let fmt = DateFormatter()
+            fmt.dateFormat = "MMM d, HH:mm"
+            for event in workspace.events {
+                items.append(
+                    SearchResult(
+                        id: "event:\(event.id)",
+                        kind: .event,
+                        title: event.title,
+                        detail: event.isAllDay ? DateText.dueLabel(event.start) ?? "" : fmt.string(from: event.start),
+                        snippet: nil,
+                        targetID: event.id,
+                        objectID: event.id,
+                        updatedAt: event.start,
+                        color: event.color
+                    )
+                )
+            }
+        }
+        if kind == .all || kind == .projects {
+            for project in workspace.projects {
+                items.append(
+                    SearchResult(
+                        id: "project:\(project.id)",
+                        kind: .project,
+                        title: project.name,
+                        detail: project.status.label,
+                        snippet: nil,
+                        targetID: project.id,
+                        objectID: project.id,
+                        updatedAt: project.due ?? Date()
+                    )
+                )
+            }
+        }
+        if kind == .all || kind == .chats {
+            for thread in workspace.threads {
+                items.append(
+                    SearchResult(
+                        id: "chat:\(thread.id)",
+                        kind: .chat,
+                        title: thread.title,
+                        detail: "",
+                        snippet: nil,
+                        targetID: thread.id,
+                        objectID: thread.id,
+                        updatedAt: thread.updatedAt
+                    )
+                )
+            }
+        }
+        items.sort { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }
+        return Array(items.prefix(limit))
+    }
+
+    func searchUnified(query: String, kind: SearchFilter, limit: Int) async -> [SearchResult] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return await searchRecents(kind: kind, limit: limit)
+        }
+        func matches(_ text: String) -> Bool {
+            text.range(of: trimmed, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }
+        let recents = await searchRecents(kind: kind, limit: 200)
+        var results = recents.filter { matches($0.title) || matches($0.detail) }
+        let existing = Set(results.map(\.id))
+        if kind == .all || kind == .notes {
+            let extra = await search(query: trimmed).flatMap(\.results).filter {
+                ($0.kind == .note || $0.kind == .folder || $0.kind == .attachment)
+                    && !existing.contains("\($0.kind.rawValue):\($0.targetID)")
+            }
+            results.append(contentsOf: extra)
+        }
+        return Array(results.prefix(limit))
     }
 
     // MARK: - Plugins

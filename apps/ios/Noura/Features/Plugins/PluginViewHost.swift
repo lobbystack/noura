@@ -250,8 +250,9 @@ private struct TasksListRoute: Identifiable, Hashable {
     let listNodeID: String
     let itemID: String
     let title: String
+    var initialTaskID: String? = nil
 
-    var id: String { "\(listNodeID):\(itemID)" }
+    var id: String { "\(listNodeID):\(itemID):\(initialTaskID ?? "")" }
 }
 
 private struct TasksSidebarItem: Identifiable {
@@ -367,7 +368,22 @@ private struct TasksPluginHubView: View {
         }
         .task(id: ReloadKey(pageID: pageID, generation: app.refreshGeneration)) {
             await reloadSidebar()
+            consumePendingTask()
         }
+        .onChange(of: app.pendingTaskID) { _, _ in
+            consumePendingTask()
+        }
+    }
+
+    private func consumePendingTask() {
+        guard let taskID = app.pendingTaskID else { return }
+        app.pendingTaskID = nil
+        selectedRoute = TasksListRoute(
+            listNodeID: "views",
+            itemID: "view:all",
+            title: "All",
+            initialTaskID: taskID
+        )
     }
 
     private func smartCard(_ item: TasksSidebarItem) -> some View {
@@ -602,6 +618,7 @@ private struct TasksListDetailScreen: View {
     @State private var localReloadToken = 0
     @State private var showingTaskDetails = false
     @State private var showingFiltersSheet = false
+    @State private var openedInitialTask = false
 
     private struct ReloadKey: Hashable {
         let pageID: String
@@ -737,7 +754,31 @@ private struct TasksListDetailScreen: View {
                 try? await Task.sleep(nanoseconds: 70_000_000)
                 localReloadToken &+= 1
             }
+            if let initialTaskID = route.initialTaskID, !openedInitialTask {
+                for _ in 0..<10 {
+                    await reloadPage()
+                    if let root = pageRoot,
+                       let listNodeID = findTaskListNodeID(in: root) {
+                        openedInitialTask = true
+                        handleEvent(.selected(node: listNodeID, item: initialTaskID))
+                        break
+                    }
+                    try? await Task.sleep(nanoseconds: 80_000_000)
+                }
+            }
         }
+    }
+
+    private func findTaskListNodeID(in node: PluginViewNode) -> String? {
+        if node.id.hasPrefix("tasks-") {
+            return node.id
+        }
+        for child in node.children {
+            if let found = findTaskListNodeID(in: child) {
+                return found
+            }
+        }
+        return nil
     }
 
     private func handleEvent(_ event: PluginEvent) {

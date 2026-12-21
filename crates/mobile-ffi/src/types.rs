@@ -341,6 +341,21 @@ pub struct SearchHitSnapshot {
     pub snippet: String,
 }
 
+/// One recent or matched item across workspace files and enabled plugins.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct UnifiedSearchItemSnapshot {
+    pub id: String,
+    /// One of `note`, `folder`, `attachment`, `task`, `event`, `project`, `chat`, `orb`.
+    pub kind: String,
+    pub title: String,
+    pub detail: String,
+    pub snippet: Option<String>,
+    pub relative_path: String,
+    pub object_id: Option<String>,
+    pub updated_at: Option<String>,
+    pub color: Option<String>,
+}
+
 /// A page of full-text search results.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct SearchResults {

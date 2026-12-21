@@ -55,12 +55,14 @@ final class KernelFlowUITests: XCTestCase {
         XCTAssertFalse(app.tabBars.buttons["Plugins"].exists)
         XCTAssertFalse(app.tabBars.buttons["Inbox"].exists)
 
-        // Search opens from the top-right icon button and finds the renamed note.
+        // Search opens from the top-right icon button with bottom-docked Notion-style bar.
         let searchButton = app.buttons["search-button"]
         XCTAssertTrue(searchButton.waitForExistence(timeout: 5))
         searchButton.tap()
-        let searchField = app.textFields.firstMatch
-        XCTAssertTrue(searchField.waitForExistence(timeout: 10))
+        let searchField = app.textFields["search-field"]
+        XCTAssertTrue(searchField.waitForExistence(timeout: 10), "Bottom search field should appear")
+        XCTAssertTrue(app.buttons["search-filter-menu"].waitForExistence(timeout: 5), "Filter menu should sit inside search capsule")
+        XCTAssertTrue(app.buttons["search-dismiss-button"].waitForExistence(timeout: 5), "Dismiss button should sit beside search capsule")
         searchField.tap()
         searchField.typeText(marker)
         let result = app.staticTexts[marker]
@@ -68,17 +70,14 @@ final class KernelFlowUITests: XCTestCase {
         result.firstMatch.tap()
 
         let reopened = app.textViews.firstMatch
-        XCTAssertTrue(reopened.waitForExistence(timeout: 10), "Tapping a search result should open the note")
+        XCTAssertTrue(reopened.waitForExistence(timeout: 10), "Tapping a search result should dismiss Search and open the note")
         let body = reopened.value as? String ?? ""
         XCTAssertTrue(body.contains(marker), "Saved note text should survive closing and reopening")
 
-        // Leave the note and dismiss Search.
+        // Leave the note back to Files.
         let backFromNote = app.navigationBars.buttons.element(boundBy: 0)
         XCTAssertTrue(backFromNote.waitForExistence(timeout: 5))
         backFromNote.tap()
-        let doneSearch = app.navigationBars.buttons["Done"]
-        XCTAssertTrue(doneSearch.waitForExistence(timeout: 5))
-        doneSearch.tap()
 
         // Settings opens from the top-left workspace menu.
         openSettings(app)

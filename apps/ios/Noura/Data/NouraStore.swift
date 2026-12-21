@@ -37,6 +37,8 @@ protocol NouraStore: AnyObject {
 
     // Search
     func search(query: String) async -> [SearchGroup]
+    func searchRecents(kind: SearchFilter, limit: Int) async -> [SearchResult]
+    func searchUnified(query: String, kind: SearchFilter, limit: Int) async -> [SearchResult]
 
     // Plugins
     func plugins() async -> [PluginInfo]
@@ -141,6 +143,11 @@ extension NouraStore {
 
     func orbsHome() async -> OrbsHomeView? { nil }
     func orbsList() async -> [OrbSummaryView] { [] }
+    func searchRecents(kind: SearchFilter, limit: Int) async -> [SearchResult] { [] }
+    func searchUnified(query: String, kind: SearchFilter, limit: Int) async -> [SearchResult] {
+        let grouped = await search(query: query)
+        return grouped.flatMap(\.results).filter { kind.matches($0.kind) }
+    }
     func orbRuns(orbID: String, limit: Int?) async -> [OrbRunSummaryView] { [] }
     func runView(runID: String) async -> OrbRunViewState? { nil }
     func sendOrbMessage(orbID: String, message: String) async throws {
