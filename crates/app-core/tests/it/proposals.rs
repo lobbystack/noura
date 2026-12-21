@@ -221,3 +221,90 @@ fn chat_propose_change_waits_for_approval_then_reloads_live() {
         .expect("new Orb is listed live");
     assert_eq!(listed.state, app_core::AiOrbState::Idle);
 }
+
+#[test]
+fn plugin_proposal_validates_stages_discards_and_hot_loads() {
+    let fixture = Fixture::new(&[]);
+    let system = FakeSystem::new();
+    system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
+    let mut app = fixture.app_with(system);
+
+    // 1. Path outside workspace/scratch fails closed.
+    let outside = tempfile::tempdir().unwrap();
+    assert!(app.stage_test_plugin_proposal(outside.path()).is_err());
+
+    // 2. Invalid plugin.toml and corrupt .wasm fail with actionable errors.
+    let bad_dir = fixture.root.join("bad-plugin");
+    std::fs::create_dir_all(&bad_dir).unwrap();
+    std::fs::write(bad_dir.join("plugin.toml"), "not valid toml = [[[").unwrap();
+    assert!(app.stage_test_plugin_proposal(&bad_dir).is_err());
+    std::fs::write(
+        bad_dir.join("plugin.toml"),
+        "id = \"bad\"\nname = \"Bad\"\nversion = \"0.1.0\"\ninterface-version = \"0.1.0\"\nentry = \"bad.wasm\"\nplatforms = [\"desktop\"]\n",
+    )
+    .unwrap();
+    std::fs::write(bad_dir.join("bad.wasm"), b"not a wasm component").unwrap();
+    assert!(app.stage_test_plugin_proposal(&bad_dir).is_err());
+    assert!(app.plugin_proposals().is_empty());
+
+    // 3. Valid plugin component stages without installing, supports discard,
+    // and Approve & install installs + enables + hot-loads live.
+    let Some(component) = crate::support::plugins::built("hello_plugin") else {
+        return;
+    };
+    let good_dir = fixture.root.join("hello-stage");
+    std::fs::create_dir_all(good_dir.join("dist")).unwrap();
+    std::fs::write(
+        good_dir.join("plugin.toml"),
+        "id = \"hello\"\nname = \"Hello\"\nversion = \"0.1.0\"\ninterface-version = \"0.1.0\"\nentry = \"dist/plugin.wasm\"\nplatforms = [\"desktop\"]\n\n[[capabilities]]\nname = \"workspace-read\"\n\n[[capabilities]]\nname = \"views\"\n",
+    )
+    .unwrap();
+    std::fs::write(good_dir.join("dist/plugin.wasm"), &component).unwrap();
+
+    let discard_id = app.stage_test_plugin_proposal(&good_dir).unwrap();
+    assert!(
+        !app.plugins()
+            .iter()
+            .any(|row| row.id == "hello" && row.installed)
+    );
+    let item = app
+        .waiting()
+        .into_iter()
+        .find(|item| item.id == format!("plugin-proposal:{discard_id}"))
+        .expect("plugin proposal waits");
+    assert_eq!(
+        item.actions(),
+        vec![WaitingAction::DiscardPlugin, WaitingAction::ApprovePlugin]
+    );
+    assert_eq!(WaitingAction::ApprovePlugin.label(), "Approve & install");
+    app.act_on_waiting(&item, &WaitingAction::DiscardPlugin)
+        .unwrap();
+    assert!(app.plugin_proposals().is_empty());
+    assert!(
+        !app.plugins()
+            .iter()
+            .any(|row| row.id == "hello" && row.installed)
+    );
+
+    let install_id = app.stage_test_plugin_proposal(&good_dir).unwrap();
+    // Deleting the source dir proves approval uses the durable snapshot.
+    std::fs::remove_dir_all(&good_dir).unwrap();
+    let item = app
+        .waiting()
+        .into_iter()
+        .find(|item| item.id == format!("plugin-proposal:{install_id}"))
+        .unwrap();
+    app.act_on_waiting(&item, &WaitingAction::ApprovePlugin)
+        .unwrap();
+    assert!(
+        app.plugins()
+            .iter()
+            .any(|row| row.id == "hello" && row.installed && row.enabled)
+    );
+    crate::support::plugins::wait_until(&mut app, "hello plugin hot-loads", |app| {
+        app.plugin_frame()
+            .pages()
+            .iter()
+            .any(|(id, _)| id.starts_with("plugin:hello:"))
+    });
+}

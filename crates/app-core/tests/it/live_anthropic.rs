@@ -153,23 +153,21 @@ fn wait_for_chat_finish(
                 Some("in_progress" | "streaming")
             )
         });
-        let latest_assistant = messages
-            .iter()
-            .rev()
-            .find(|text| ai::frontmatter(text, "kind").as_deref() == Some("assistant"))
-            .cloned();
-        let proposal_waiting = !app.proposals().is_empty();
-        if let Some(ref text) = latest_assistant
-            && ai::frontmatter(text, "status").as_deref() == Some("completed")
-            && !has_in_progress
-        {
+        let latest = messages.last();
+        let latest_is_done_assistant = latest.is_some_and(|text| {
+            ai::frontmatter(text, "kind").as_deref() == Some("assistant")
+                && ai::frontmatter(text, "status").as_deref() == Some("completed")
+                && !body_after_frontmatter(text).is_empty()
+        });
+        let proposal_waiting = !app.proposals().is_empty() || !app.plugin_proposals().is_empty();
+        if latest_is_done_assistant && !has_in_progress {
             saw_assistant = true;
-            let body = body_after_frontmatter(text);
+            let body = body_after_frontmatter(latest.unwrap());
             let lines = ai::lines(app);
             if lines.iter().any(|line| line.starts_with("md: ")) || proposal_waiting {
                 match idle_since {
                     None => idle_since = Some(Instant::now()),
-                    Some(since) if since.elapsed() >= Duration::from_secs(2) => {
+                    Some(since) if since.elapsed() >= Duration::from_secs(3) => {
                         return (trace_calls(root), body);
                     }
                     Some(_) => {}
@@ -558,7 +556,98 @@ fn live_scenario_4_codemode_mcp_sandboxed() {
 
 #[test]
 #[ignore = "live Anthropic API test; run with NOURA_LIVE_ANTHROPIC_KEY"]
-fn live_scenario_5_ios_non_bash_chat_creates_task() {
+fn live_scenario_5_chat_creates_builds_and_installs_wasm_plugin() {
+    let key = api_key();
+    let fixture = Fixture::new(&[
+        (
+            "Bookmarks/Rust Book.md",
+            b"---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r91\ntype: note\n---\nhttps://doc.rust-lang.org/book/\n",
+        ),
+        (
+            "Bookmarks/Pi Agent.md",
+            b"---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r92\ntype: note\n---\nMinimal harness notes.\n",
+        ),
+        ("Notes/Other.md", b"Not a bookmark.\n"),
+    ]);
+    let system = FakeSystem::new();
+    system.set_clock("2026-12-21T14:00:00Z", "America/Toronto");
+    let mut app = fixture.app_with(system);
+    app.set_command_host(CommandHost::system());
+    let probe = orb_runtime::probe();
+    println!("[S5] model={MODEL} sandbox_probe={probe:?}");
+    let (_chat, _orbs) = install_chat_and_orbs(&mut app);
+    app.set_ai_asks_before_changes(false).unwrap();
+    let provider_id = app
+        .save_ai_provider(ai::provider("Anthropic", "anthropic", MODEL, Some(&key)))
+        .unwrap();
+    crate::support::settle(&mut app);
+
+    ai::send(
+        &mut app,
+        "Create a Noura plugin called `bookmarks` that adds a sidebar page listing Markdown notes in the `Bookmarks/` folder. Build it to WebAssembly and propose installing it.",
+        &provider_id,
+    );
+    let (calls, reply) = wait_for_chat_finish(&mut app, "S5", &fixture.root);
+    println!("[S5] calls={calls:#?}");
+    println!("[S5] reply={reply}");
+    assert_no_key_leak(&fixture.root, &key, &[]);
+
+    assert!(
+        !app.plugins()
+            .iter()
+            .any(|row| row.id == "bookmarks" && row.installed),
+        "plugin must NOT install before approval"
+    );
+    let proposals = app.plugin_proposals();
+    println!("[S5] plugin_proposals={}", proposals.len());
+    let proposal = proposals
+        .iter()
+        .find(|p| p.plugin_id == "bookmarks")
+        .unwrap_or_else(|| panic!("expected bookmarks plugin proposal, got {proposals:?}"));
+    println!(
+        "[S5] proposed id={} version={} caps={:?}",
+        proposal.plugin_id,
+        proposal.version,
+        proposal
+            .capabilities
+            .iter()
+            .map(|c| &c.name)
+            .collect::<Vec<_>>()
+    );
+    app.approve_plugin_proposal(&proposal.id).unwrap();
+
+    // Wait for Wasmtime to hot-load and execute the AI-built plugin's page/sidebar.
+    plugins::wait_until(&mut app, "bookmarks plugin renders live", |app| {
+        let frame = app.plugin_frame();
+        frame.pages().iter().any(|(id, _)| {
+            id.starts_with("plugin:bookmarks:")
+                && ({
+                    let p = format!("{:?}", frame.page(id));
+                    let s = format!("{:?}", frame.sidebar(id));
+                    (p.contains("Rust Book") && p.contains("Pi Agent"))
+                        || (s.contains("Rust Book") && s.contains("Pi Agent"))
+                })
+        })
+    });
+    let frame = app.plugin_frame();
+    let (page_id, page_title) = frame
+        .pages()
+        .iter()
+        .find(|(id, _)| id.starts_with("plugin:bookmarks:"))
+        .unwrap();
+    println!("[S5] live rendered page={page_id} title={page_title}");
+    println!("[S5] page view={:?}", frame.page(page_id));
+    println!("[S5] sidebar view={:?}", frame.sidebar(page_id));
+    assert!(
+        !format!("{:?}", frame.page(page_id)).contains("Other")
+            && !format!("{:?}", frame.sidebar(page_id)).contains("Other"),
+        "expected Bookmarks/ only, not Notes/Other.md"
+    );
+}
+
+#[test]
+#[ignore = "live Anthropic API test; run with NOURA_LIVE_ANTHROPIC_KEY"]
+fn live_scenario_6_ios_non_bash_chat_creates_task() {
     let key = api_key();
     let fixture = Fixture::new(&[]);
     let system = FakeSystem::new();
@@ -577,9 +666,9 @@ fn live_scenario_5_ios_non_bash_chat_creates_task() {
         "Read noura-docs://workspace-format.md first, then create a valid task file in Tasks/ titled \"Pack charger for flight\" due 2026-12-23 using write. Do not use bash.",
         &provider_id,
     );
-    let (calls, reply) = wait_for_chat_finish(&mut app, "S5", &fixture.root);
-    println!("[S5] calls={calls:#?}");
-    println!("[S5] reply={reply}");
+    let (calls, reply) = wait_for_chat_finish(&mut app, "S6", &fixture.root);
+    println!("[S6] calls={calls:#?}");
+    println!("[S6] reply={reply}");
     assert_no_key_leak(&fixture.root, &key, &[]);
     assert!(
         !calls.iter().any(|c| c.to_lowercase().contains("bash")),
@@ -597,7 +686,7 @@ fn live_scenario_5_ios_non_bash_chat_creates_task() {
                 && let ParsedMarkdown::Managed(obj) = parse_markdown(&rel, &bytes)
             {
                 let text = String::from_utf8_lossy(&bytes);
-                println!("[S5] task_file={} type={}\n{text}", path.display(), obj.object_type);
+                println!("[S6] task_file={} type={}\n{text}", path.display(), obj.object_type);
                 if obj.object_type == "task"
                     && text.to_lowercase().contains("pack charger")
                 {

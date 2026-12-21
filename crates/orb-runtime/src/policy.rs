@@ -67,9 +67,11 @@ impl Policy {
     /// The platform's defaults for a run: its scratch folder, the system
     /// and application folders, no network and the default limits.
     pub fn new(folders: RunFolders) -> Self {
+        let mut read_and_run = application_folders();
+        read_and_run.extend(rust_toolchain_folders());
         Self {
             folders,
-            read_and_run: application_folders(),
+            read_and_run,
             path_entries: Vec::new(),
             denied: secret_folders(),
             proxy: None,
@@ -374,6 +376,28 @@ fn application_folders() -> Vec<PathBuf> {
         .into_iter()
         .map(PathBuf::from)
         .filter(|folder| folder.exists())
+        .collect()
+}
+
+/// Read-only Rust toolchain folders (never `~/.cargo/credentials*` or
+/// `config.toml`), so commands can compile offline `wasm32-wasip2` plugins
+/// without touching host credentials or network.
+fn rust_toolchain_folders() -> Vec<PathBuf> {
+    let Some(home) = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+    else {
+        return Vec::new();
+    };
+    let rustup = std::env::var_os("RUSTUP_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".rustup"));
+    let cargo = std::env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".cargo"));
+    [rustup, cargo.join("bin"), cargo.join("registry")]
+        .into_iter()
+        .filter(|path| path.is_dir())
         .collect()
 }
 

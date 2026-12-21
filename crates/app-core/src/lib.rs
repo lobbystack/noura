@@ -101,6 +101,7 @@ pub use ai::notices::{FinishedRun, NoticeTarget, OrbNotice, finished_notice, wai
 pub use ai::orbs::panel::{
     ANYWHERE as RUNS_ANYWHERE, CapabilityChoice, OrbCapabilities, RunsOnPlace,
 };
+pub use ai::plugin_proposals::PluginProposal;
 pub use ai::prompt::{RULES as AI_PROMPT_RULES, Rule as AiPromptRule};
 pub use ai::proposals::SelfExtensionProposal;
 #[cfg(feature = "test-hooks")]

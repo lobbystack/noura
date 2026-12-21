@@ -125,17 +125,18 @@ impl Shortcuts {
 
 /// The plugins service every window shares, or the one an AI tool outside
 /// Noura runs.
+#[derive(Clone)]
 pub(crate) struct PluginService {
-    plugins: Mutex<Plugins>,
-    frame: Mutex<Arc<PluginFrame>>,
+    plugins: Arc<Mutex<Plugins>>,
+    frame: Arc<Mutex<Arc<PluginFrame>>>,
 }
 
 impl PluginService {
     pub(crate) fn new(plugins: Plugins) -> Self {
         let frame = Arc::new(plugins.frame());
         Self {
-            plugins: Mutex::new(plugins),
-            frame: Mutex::new(frame),
+            plugins: Arc::new(Mutex::new(plugins)),
+            frame: Arc::new(Mutex::new(frame)),
         }
     }
 

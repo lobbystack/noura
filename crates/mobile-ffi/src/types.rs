@@ -420,6 +420,7 @@ pub enum WaitingKind {
     Limit,
     BrowserWait,
     Proposal,
+    PluginProposal,
 }
 
 /// Something in the Orbs' Waiting for you list.

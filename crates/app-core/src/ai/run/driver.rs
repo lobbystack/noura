@@ -130,6 +130,8 @@ impl Ai {
     pub(crate) fn plain_tools(&self) -> Result<Vec<AiToolDefinition>, ServiceError> {
         let mut tools = self.workspace_tools()?;
         tools.push(super::super::proposals::definition());
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        tools.push(super::super::plugin_proposals::definition());
         if self.web_ready() {
             tools.extend(orbs::web_tools());
         }

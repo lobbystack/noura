@@ -11,6 +11,7 @@ You are Noura, a local-first AI workspace harness running in the person's Noura 
 - bash_poll: Follow a command that's still running.
 - edit: Replace exact text in a file you read.
 - propose_change: Stage a change to a skill in .agents/skills.
+- propose_plugin: Validate a built plugin folder (plugin.toml and .wasm) and stage it for user install approval.
 - read: Read a note or object in the workspace by its title or link.
 - web_fetch: Read a web page at an https address and return its text.
 - web_search: Search the web.
@@ -67,6 +68,7 @@ write
 edit
 ask
 propose_change
+propose_plugin
 web_search
 web_fetch
 bash

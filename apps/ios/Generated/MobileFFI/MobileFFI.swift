@@ -17251,6 +17251,7 @@ public enum WaitingKind: Equatable, Hashable {
     case limit
     case browserWait
     case proposal
+    case pluginProposal
 
 
 
@@ -17284,6 +17285,8 @@ public struct FfiConverterTypeWaitingKind: FfiConverterRustBuffer {
         
         case 6: return .proposal
         
+        case 7: return .pluginProposal
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -17314,6 +17317,10 @@ public struct FfiConverterTypeWaitingKind: FfiConverterRustBuffer {
         
         case .proposal:
             writeInt(&buf, Int32(6))
+        
+        
+        case .pluginProposal:
+            writeInt(&buf, Int32(7))
         
         }
     }

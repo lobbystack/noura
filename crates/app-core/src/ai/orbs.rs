@@ -1675,6 +1675,9 @@ impl Ai {
         if super::proposals::is_proposal_tool(tool) {
             return self.propose_call(run, &engine, orb_id.as_deref(), &arguments);
         }
+        if super::plugin_proposals::is_plugin_proposal_tool(tool) {
+            return self.propose_plugin_call(run, &engine, orb_id.as_deref(), &arguments);
+        }
         if super::mcp::is_mcp_tool(tool) {
             return self.mcp_tool_call(run, &engine, orb_id.as_deref(), call, &arguments);
         }

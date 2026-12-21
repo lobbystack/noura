@@ -201,6 +201,31 @@ pub(super) fn is_command_tool(tool: &str) -> bool {
     matches!(tool, RUN | POLL)
 }
 
+/// Pick an installed rustup toolchain that carries `wasm32-wasip2`, preferring
+/// the toolchain pinned by Noura (`1.99.*`) so `cargo build --target wasm32-wasip2`
+/// works immediately inside the sandbox even when `default` lacks the target.
+fn wasm_rustup_toolchain(rustup_home: &Path) -> Option<String> {
+    let toolchains = rustup_home.join("toolchains");
+    let entries = std::fs::read_dir(toolchains).ok()?;
+    let mut found: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if path.join("lib/rustlib/wasm32-wasip2").is_dir() {
+                entry.file_name().into_string().ok()
+            } else {
+                None
+            }
+        })
+        .collect();
+    found.sort();
+    found
+        .iter()
+        .find(|name| name.starts_with("1.99."))
+        .cloned()
+        .or_else(|| found.into_iter().next())
+}
+
 /// The command line a call to `noura__run` with `arguments` runs, for its
 /// approval.
 pub(super) fn command_line(arguments: &Value) -> Option<String> {
@@ -1036,6 +1061,44 @@ impl Ai {
         for entry in &path_entries {
             policy = policy.with_path_entry(entry);
         }
+        let mut rust_env: Vec<(String, String)> = Vec::new();
+        if let Some(home) = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from)
+        {
+            let rustup = std::env::var_os("RUSTUP_HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".rustup"));
+            let cargo = std::env::var_os("CARGO_HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".cargo"));
+            let cargo_bin = cargo.join("bin");
+            if cargo_bin.is_dir() {
+                policy = policy.with_path_entry(cargo_bin);
+            }
+            if rustup.is_dir() {
+                rust_env.push(("RUSTUP_HOME".into(), rustup.to_string_lossy().into_owned()));
+                if let Some(toolchain) = wasm_rustup_toolchain(&rustup) {
+                    rust_env.push(("RUSTUP_TOOLCHAIN".into(), toolchain));
+                }
+            }
+            let registry = cargo.join("registry");
+            if registry.is_dir() {
+                let scratch_cargo = commands.folders.scratch().join(".cargo");
+                if std::fs::create_dir_all(&scratch_cargo).is_ok() {
+                    let link = scratch_cargo.join("registry");
+                    #[cfg(unix)]
+                    if !link.exists() {
+                        let _ = std::os::unix::fs::symlink(&registry, &link);
+                    }
+                    rust_env.push((
+                        "CARGO_HOME".into(),
+                        scratch_cargo.to_string_lossy().into_owned(),
+                    ));
+                    rust_env.push(("CARGO_NET_OFFLINE".into(), "true".into()));
+                }
+            }
+        }
         let time = match (&service, timeout) {
             (Some(_), _) => SERVICE_TIMEOUT,
             (None, Some(timeout)) => timeout,
@@ -1065,6 +1128,7 @@ impl Ai {
             ("PIP_DISABLE_PIP_VERSION_CHECK".into(), "1".into()),
             ("PYTHONUNBUFFERED".into(), "1".into()),
         ];
+        env.extend(rust_env);
         if !full_access {
             // git reads the staged `.git`, which commands can't write.
             env.extend([

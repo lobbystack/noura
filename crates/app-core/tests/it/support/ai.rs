@@ -45,7 +45,7 @@ pub const COMMAND_TOOLS: [&str; 2] = ["bash", "bash_poll"];
 pub fn chat_tools_offline() -> Vec<String> {
     NOTE_TOOLS
         .iter()
-        .chain(["propose_change"].iter())
+        .chain(["propose_change", "propose_plugin"].iter())
         .chain(COMMAND_TOOLS.iter())
         .map(|tool| (*tool).to_owned())
         .collect()
@@ -56,7 +56,7 @@ pub fn chat_tools_offline() -> Vec<String> {
 pub fn chat_tools(_plugin_tools: &[&str]) -> Vec<String> {
     NOTE_TOOLS
         .iter()
-        .chain(["propose_change"].iter())
+        .chain(["propose_change", "propose_plugin"].iter())
         .chain(WEB_TOOLS.iter())
         .chain(COMMAND_TOOLS.iter())
         .map(|tool| (*tool).to_owned())

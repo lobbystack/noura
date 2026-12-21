@@ -1,0 +1,14 @@
+[package]
+name = "sample-plugin"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# Replace $NOURA_DOCS with the absolute path from the bash environment.
+plugin-sdk = { path = "/REPLACE_WITH_NOURA_DOCS/plugins/rust-sdk" }
+
+[workspace]

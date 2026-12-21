@@ -21,6 +21,18 @@ pub(crate) const FILES: &[(&str, &str)] = &[
         include_str!("../../docs/plugins/README.md"),
     ),
     (
+        "plugins/rust-sdk/Cargo.toml",
+        include_str!("../../docs/plugins/rust-sdk/Cargo.toml"),
+    ),
+    (
+        "plugins/rust-sdk/src/lib.rs",
+        include_str!("../../../plugin-sdk/src/lib.rs"),
+    ),
+    (
+        "plugins/rust-sdk/wit/plugin.wit",
+        include_str!("../../../plugin-sdk/wit/plugin.wit"),
+    ),
+    (
         "examples/skill-example.md",
         include_str!("../../docs/examples/skill-example.md"),
     ),
@@ -31,6 +43,18 @@ pub(crate) const FILES: &[(&str, &str)] = &[
     (
         "examples/plugin-example.ts",
         include_str!("../../docs/examples/plugin-example.ts"),
+    ),
+    (
+        "examples/plugin-rust/Cargo.toml",
+        include_str!("../../docs/examples/plugin-rust/Cargo.toml"),
+    ),
+    (
+        "examples/plugin-rust/plugin.toml",
+        include_str!("../../docs/examples/plugin-rust/plugin.toml"),
+    ),
+    (
+        "examples/plugin-rust/src/lib.rs",
+        include_str!("../../docs/examples/plugin-rust/src/lib.rs"),
     ),
 ];
 

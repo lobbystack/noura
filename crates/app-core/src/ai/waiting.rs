@@ -93,6 +93,10 @@ pub enum WaitingKind {
     Proposal {
         proposal: Box<super::proposals::SelfExtensionProposal>,
     },
+    /// A validated plugin build waiting for Approve & install or Discard.
+    PluginProposal {
+        proposal: Box<super::plugin_proposals::PluginProposal>,
+    },
 }
 
 impl WaitingItem {
@@ -115,6 +119,9 @@ impl WaitingItem {
                 }
             }
             WaitingKind::Proposal { proposal } => format!("Change {}", proposal.path),
+            WaitingKind::PluginProposal { proposal } => {
+                format!("Install plugin {}", proposal.name)
+            }
         }
     }
 
@@ -136,7 +143,9 @@ impl WaitingItem {
             }
             WaitingKind::Review { reason } => reason.clone(),
             WaitingKind::Limit { line, .. } => line.clone(),
-            WaitingKind::BrowserWait { .. } | WaitingKind::Proposal { .. } => {
+            WaitingKind::BrowserWait { .. }
+            | WaitingKind::Proposal { .. }
+            | WaitingKind::PluginProposal { .. } => {
                 let mut parts = vec![self.orb.name.clone()];
                 if let Some(run) = &self.run
                     && !run.title.trim().is_empty()
@@ -244,6 +253,17 @@ impl Ai {
                 run: None,
                 since: proposal.since,
                 kind: WaitingKind::Proposal {
+                    proposal: Box::new(proposal),
+                },
+            });
+        }
+        for proposal in self.plugin_proposals() {
+            items.push(WaitingItem {
+                id: format!("plugin-proposal:{}", proposal.id),
+                orb: OrbBadge::new(orb::DEFAULT_ORB_ID, orbs::DEFAULT_ORB_TITLE, None, None),
+                run: None,
+                since: proposal.since,
+                kind: WaitingKind::PluginProposal {
                     proposal: Box::new(proposal),
                 },
             });
