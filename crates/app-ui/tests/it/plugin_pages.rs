@@ -293,7 +293,8 @@ fn the_new_menu_lists_note_and_plugin_create_commands_in_rail_order() {
     let parent = tempfile::tempdir().unwrap();
     create_workspace(app_data.path(), &parent.path().join("Garden"));
     let shipped = [
-        plugins::AI,
+        plugins::CHAT,
+        plugins::ORBS,
         plugins::TASKS,
         plugins::CALENDAR,
         plugins::PROJECTS,
@@ -304,15 +305,7 @@ fn the_new_menu_lists_note_and_plugin_create_commands_in_rail_order() {
     }
     let mut harness = harness(app_data.path(), FakePicker::default());
     settle(&mut harness);
-    let expected = [
-        "Note",
-        "Orb",
-        "Chat",
-        "Task",
-        "Event",
-        "Project",
-        "Transcription",
-    ];
+    let expected = ["Note", "Chat", "Task", "Event", "Project", "Transcription"];
     wait_until(&mut harness, |harness| {
         let got: Vec<String> = harness
             .state()

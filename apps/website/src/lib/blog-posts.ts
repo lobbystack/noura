@@ -1,6 +1,29 @@
 import type { Locale } from '$lib/i18n';
+import { post as bestJoplinAlternativesPost } from './blog-posts/best-joplin-alternatives';
+import { post as bestLogseqAlternativesPost } from './blog-posts/best-logseq-alternatives';
+import { post as bestNotionAlternativesPost } from './blog-posts/best-notion-alternatives';
+import { post as bestObsidianAlternativesPost } from './blog-posts/best-obsidian-alternatives';
+import { post as bestTriliumAlternativesPost } from './blog-posts/best-trilium-notes-alternatives';
 import { post as mcpPost } from './blog-posts/connect-claude-cursor-local-llms-to-markdown-via-mcp';
 import { post as meetingTranscriptionPost } from './blog-posts/free-offline-meeting-transcription-macos-windows-linux';
+import { post as notionVsTriliumPost } from './blog-posts/notion-vs-trilium';
+import { post as nouraVsAffinePost } from './blog-posts/noura-vs-affine';
+import { post as nouraVsAnytypePost } from './blog-posts/noura-vs-anytype';
+import { post as nouraVsAppflowyPost } from './blog-posts/noura-vs-appflowy';
+import { post as nouraVsAppleNotesPost } from './blog-posts/noura-vs-apple-notes';
+import { post as nouraVsBearPost } from './blog-posts/noura-vs-bear';
+import { post as nouraVsCapacitiesPost } from './blog-posts/noura-vs-capacities';
+import { post as nouraVsCraftPost } from './blog-posts/noura-vs-craft';
+import { post as nouraVsEvernotePost } from './blog-posts/noura-vs-evernote';
+import { post as nouraVsJoplinPost } from './blog-posts/noura-vs-joplin';
+import { post as nouraVsLogseqPost } from './blog-posts/noura-vs-logseq';
+import { post as nouraVsNotesnookPost } from './blog-posts/noura-vs-notesnook';
+import { post as nouraVsOnenotePost } from './blog-posts/noura-vs-onenote';
+import { post as nouraVsStandardNotesPost } from './blog-posts/noura-vs-standard-notes';
+import { post as nouraVsTriliumPost } from './blog-posts/noura-vs-trilium';
+import { post as nouraVsTyporaPost } from './blog-posts/noura-vs-typora';
+import { post as nouraVsUpnotePost } from './blog-posts/noura-vs-upnote';
+import { post as obsidianVsTriliumPost } from './blog-posts/obsidian-vs-trilium';
 import { post as rustRewritePost } from './blog-posts/rewriting-from-typescript-and-tauri-to-rust-and-egui';
 import { post as ruleOfTwoPost } from './blog-posts/sandboxing-ai-agents-with-the-rule-of-two';
 import { post as selfHostSyncPost } from './blog-posts/self-host-end-to-end-encrypted-markdown-sync';
@@ -9,6 +32,29 @@ import { post as teamCostsPost } from './blog-posts/what-a-10-person-team-pays-f
 import { post as wasmPluginPost } from './blog-posts/why-every-feature-is-a-webassembly-plugin';
 
 export const blogSlugs = [
+	'noura-vs-evernote',
+	'noura-vs-onenote',
+	'noura-vs-apple-notes',
+	'noura-vs-anytype',
+	'noura-vs-capacities',
+	'noura-vs-bear',
+	'noura-vs-typora',
+	'noura-vs-affine',
+	'noura-vs-appflowy',
+	'noura-vs-upnote',
+	'noura-vs-notesnook',
+	'noura-vs-standard-notes',
+	'noura-vs-craft',
+	'obsidian-vs-trilium',
+	'notion-vs-trilium',
+	'noura-vs-trilium',
+	'noura-vs-joplin',
+	'noura-vs-logseq',
+	'best-notion-alternatives',
+	'best-obsidian-alternatives',
+	'best-joplin-alternatives',
+	'best-logseq-alternatives',
+	'best-trilium-notes-alternatives',
 	'interoperable-context-needs-more-than-local-notes',
 	'connect-claude-cursor-local-llms-to-markdown-via-mcp',
 	'why-every-feature-is-a-webassembly-plugin',
@@ -24,13 +70,6 @@ export const blogSlugs = [
 	'noura-for-linux',
 ] as const;
 export type BlogSlug = (typeof blogSlugs)[number];
-
-export interface BlogComparisonExample {
-	beforeTitle: string;
-	beforeCode: string;
-	afterTitle: string;
-	afterPoints: ReadonlyArray<string>;
-}
 
 export interface BlogFigure {
 	src: string;
@@ -50,7 +89,7 @@ export interface BlogSection {
 	heading: string;
 	paragraphs: ReadonlyArray<string>;
 	bullets?: ReadonlyArray<string>;
-	example?: BlogComparisonExample;
+	diagram?: BlogFigure;
 	figure?: BlogFigure;
 	table?: BlogTable;
 }
@@ -123,6 +162,29 @@ export const blogIndexCopy: Record<Locale, BlogIndexCopy> = {
 };
 
 export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
+	'noura-vs-evernote': nouraVsEvernotePost,
+	'noura-vs-onenote': nouraVsOnenotePost,
+	'noura-vs-apple-notes': nouraVsAppleNotesPost,
+	'noura-vs-anytype': nouraVsAnytypePost,
+	'noura-vs-capacities': nouraVsCapacitiesPost,
+	'noura-vs-bear': nouraVsBearPost,
+	'noura-vs-typora': nouraVsTyporaPost,
+	'noura-vs-affine': nouraVsAffinePost,
+	'noura-vs-appflowy': nouraVsAppflowyPost,
+	'noura-vs-upnote': nouraVsUpnotePost,
+	'noura-vs-notesnook': nouraVsNotesnookPost,
+	'noura-vs-standard-notes': nouraVsStandardNotesPost,
+	'noura-vs-craft': nouraVsCraftPost,
+	'obsidian-vs-trilium': obsidianVsTriliumPost,
+	'notion-vs-trilium': notionVsTriliumPost,
+	'noura-vs-trilium': nouraVsTriliumPost,
+	'noura-vs-joplin': nouraVsJoplinPost,
+	'noura-vs-logseq': nouraVsLogseqPost,
+	'best-notion-alternatives': bestNotionAlternativesPost,
+	'best-obsidian-alternatives': bestObsidianAlternativesPost,
+	'best-joplin-alternatives': bestJoplinAlternativesPost,
+	'best-logseq-alternatives': bestLogseqAlternativesPost,
+	'best-trilium-notes-alternatives': bestTriliumAlternativesPost,
 	'interoperable-context-needs-more-than-local-notes': {
 		en: {
 			slug: 'interoperable-context-needs-more-than-local-notes',
@@ -138,12 +200,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 			author: 'Noura Team',
 			lead: 'Two open letters titled Interoperable Context landed a day apart in December 2026. On December 7, OpenAI, Notion, Microsoft, and NVIDIA called for portable context across AI tools. On December 8, Obsidian CEO Steph Ango published interoperable.md to argue that APIs between third-party clouds are permissioned access, and that real interoperability lives in files on your drive. We agree with interoperable.md, and we think the argument has to cover the rest of your workspace too.',
 			heroVisual: {
-				src: '/screens/ai.webp',
-				alt: 'Noura AI chat and Orbs working directly on plain Markdown files inside a local workspace folder',
+				src: '/blog/interoperable-context-needs-more-than-local-notes.webp',
+				alt: 'A workspace folder showing notes.md, tasks.md, calendar.md, and orb.md as plain Markdown files with YAML frontmatter',
 				caption:
-					'In Noura, AI chat, Orbs, notes, tasks, and calendar all read and write plain Markdown files in one folder on your computer.',
-				width: 2400,
-				height: 1560,
+					'In Noura, notes, tasks, calendar items, and Orbs sit together as plain Markdown files inside one folder on your computer.',
+				width: 1200,
+				height: 630,
 			},
 			sections: [
 				{
@@ -165,21 +227,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'Most people who keep their notes in local Markdown still run the rest of their life or company across separate cloud tools. Tasks live in one app, calendar lives in another, and project boards, meeting transcripts, voice notes, and AI chat histories each sit in their own service. Look at the supporter list on interoperable-context.org: cloud drives, task trackers, dictation apps, meeting recorders, and team wikis all promising to connect over APIs.',
 						'When only your notes sit on disk, an AI agent looking at your folder sees a slice of your work. To see what is due today, turn a meeting transcript into tasks, check your week, or recall what you discussed with an agent yesterday, you are back to gluing together OAuth tokens and cloud connectors across five services. Your notes are local, while the rest of your context stays behind permissioned APIs.',
 					],
-					example: {
-						beforeTitle: 'Local notes beside five cloud silos',
-						beforeCode: [
-							'Notes: local Markdown folder',
-							'Tasks: cloud task tracker behind OAuth',
-							'Calendar: hosted calendar API',
-							'Meetings: cloud recorder and transcript silo',
-							'AI chats and memory: locked inside each chat host',
-						].join('\n'),
-						afterTitle: 'One Markdown folder for the whole workspace',
-						afterPoints: [
-							'Notes, tasks, projects, calendar, and transcripts stay as plain Markdown files on disk.',
-							'AI chat history and Orb memory live in the same folder instead of a host cloud.',
-							'Any local tool, script, or agent can read and update the folder offline with no API key.',
-						],
+					diagram: {
+						src: '/blog/diagrams/interoperable-context-silos-en.webp',
+						alt: 'Comparison of local notes beside five cloud silos versus one local Markdown folder holding notes, tasks, projects, calendar, transcripts, and AI memory',
+						caption: 'Keeping notes on disk helps, but agents only see the full picture when tasks, calendar entries, transcripts, and AI memory live in the same folder.',
+						width: 1840,
+						height: 860,
 					},
 				},
 				{
@@ -270,12 +323,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 			author: 'L’équipe Noura',
 			lead: 'Deux lettres ouvertes intitulées Interoperable Context sont parues à un jour d’intervalle en décembre 2026. Le 7 décembre, OpenAI, Notion, Microsoft et NVIDIA ont appelé à rendre le contexte portable entre outils d’IA. Le 8 décembre, le PDG d’Obsidian, Steph Ango, a publié interoperable.md pour rappeler que des API entre nuages tiers restent un accès soumis à permission, et que la vraie interopérabilité passe par des fichiers sur votre disque. Nous sommes d’accord avec interoperable.md, et nous pensons que ce principe doit couvrir tout le reste de votre espace de travail.',
 			heroVisual: {
-				src: '/screens/ai.webp',
-				alt: 'Le chat IA et les Orbs de Noura travaillant directement sur des fichiers Markdown dans un dossier local',
+				src: '/blog/interoperable-context-needs-more-than-local-notes.webp',
+				alt: 'Un dossier workspace réunissant notes.md, tasks.md, calendar.md et orb.md en Markdown ordinaire avec en-tête YAML',
 				caption:
-					'Dans Noura, le chat IA, les Orbs, les notes, les tâches et le calendrier lisent et écrivent tous des fichiers Markdown ordinaires dans un seul dossier.',
-				width: 2400,
-				height: 1560,
+					'Dans Noura, notes, tâches, calendrier et Orbs cohabitent comme fichiers Markdown ordinaires dans un seul dossier sur votre ordinateur.',
+				width: 1200,
+				height: 630,
 			},
 			sections: [
 				{
@@ -297,21 +350,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'La plupart des personnes qui gardent leurs notes en Markdown local gèrent encore le reste de leur vie ou de leur entreprise dans des services infonuagiques séparés. Les tâches sont dans une application, le calendrier dans une autre, et les tableaux de projet, transcriptions de réunions, notes vocales et historiques de chat IA restent éparpillés ailleurs. Regardez les signataires d’interoperable-context.org : disques en ligne, gestionnaires de tâches, outils de dictée, enregistreurs de réunions et wikis d’équipe qui promettent tous de se parler par API.',
 						'Quand seules vos notes sont sur votre disque, un agent IA qui lit votre dossier ne voit qu’une fraction de votre travail. Pour consulter ce qui arrive à échéance aujourd’hui, transformer une transcription de réunion en tâches, vérifier votre semaine ou retrouver ce que vous avez dit à un agent la veille, il faut encore relier des jetons OAuth et des connecteurs entre cinq services. Vos notes sont locales, pendant que le reste de votre contexte demeure derrière des API soumises à permission.',
 					],
-					example: {
-						beforeTitle: 'Notes locales à côté de cinq silos en ligne',
-						beforeCode: [
-							'Notes : dossier Markdown local',
-							'Tâches : outil en ligne derrière OAuth',
-							'Calendrier : API d’agenda hébergée',
-							'Réunions : enregistreur et transcriptions dans le nuage',
-							'Chats et mémoire IA : enfermés dans chaque service de chat',
-						].join('\n'),
-						afterTitle: 'Un seul dossier Markdown pour tout l’espace',
-						afterPoints: [
-							'Notes, tâches, projets, calendrier et transcriptions restent en fichiers Markdown sur disque.',
-							'L’historique de chat IA et la mémoire des Orbs vivent dans le même dossier.',
-							'N’importe quel outil, script ou agent local lit et modifie le dossier hors ligne sans clé API.',
-						],
+					diagram: {
+						src: '/blog/diagrams/interoperable-context-silos-fr.webp',
+						alt: 'Comparatif entre des notes locales entourées de cinq silos en ligne et un seul dossier Markdown réunissant notes, tâches, projets, calendrier, transcriptions et mémoire IA',
+						caption: 'Garder ses notes sur disque aide déjà, mais un agent ne voit tout votre travail que si tâches, calendrier, transcriptions et mémoire IA partagent le même dossier.',
+						width: 1840,
+						height: 860,
 					},
 				},
 				{
@@ -416,12 +460,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 			author: 'Noura Team',
 			lead: 'Obsidian proved local Markdown files beat cloud databases, yet managing tasks and schedules inside it still feels bolted on. Noura keeps your plain Markdown folder and gives you native Rust Tasks, Calendar, Projects, and MIT sync on day one.',
 			heroVisual: {
-				src: '/screens/tasks.webp',
-				alt: 'Noura desktop app displaying the native Tasks plugin view beside Markdown workspace folders',
+				src: '/blog/noura-vs-obsidian.webp',
+				alt: 'Noura vs. Obsidian comparison graphic showing the Noura and Obsidian app marks side by side',
 				caption:
 					'Noura Tasks runs as a built-in WebAssembly plugin with its own native desktop interface, filters, and due dates backed by plain files in your folder.',
-				width: 2400,
-				height: 1560,
+				width: 1200,
+				height: 630,
 			},
 			sections: [
 				{
@@ -433,24 +477,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'Because Obsidian treats note documents as its primary canvas, adding real task management or scheduling means hunting down community plugins like Tasks, Dataview, Full Calendar, Kanban, and Periodic Notes. Each plugin comes with its own maintainer, release schedule, settings panel, and CSS quirks.',
 						'Worse, storing task state inside note text forces awkward inline conventions. You end up memorizing emoji markers for due dates, priorities, and recurrence rules, then wrapping Dataview or Tasks query code blocks inside Markdown files just to see what is due today.',
 					],
-					example: {
-						beforeTitle: 'Typical Obsidian community plugin task syntax',
-						beforeCode: [
-							'- [ ] Draft Q1 roadmap 📅 2026-12-14 ⏫ 🔁 every week',
-							'- [ ] Review API pull requests 📅 2026-12-09 🔼',
-							'',
-							'```tasks',
-							'not done',
-							'due before 2026-12-16',
-							'sort by priority',
-							'```',
-						].join('\n'),
-						afterTitle: 'How Noura handles the same workflow out of the box',
-						afterPoints: [
-							'Toggle Tasks, Calendar, and Projects on per folder with zero third-party setup.',
-							'Click due dates, priorities, filters, and Kanban columns directly inside native desktop views.',
-							'Read and edit every underlying record as clean Markdown and frontmatter in your folder.',
-						],
+					diagram: {
+						src: '/blog/diagrams/noura-vs-obsidian-tasks-en.webp',
+						alt: 'Comparison of Obsidian emoji task syntax and query blocks versus Noura native Tasks view with due date, priority, and recurrence controls',
+						caption: 'Noura turns the same task workflow into native controls backed by clean Markdown and YAML frontmatter.',
+						width: 1840,
+						height: 860,
 					},
 				},
 				{
@@ -575,6 +607,14 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'Obsidian is older and already ships mobile apps for iOS and Android alongside a catalog of more than 2,000 community plugins and web publishing. Noura is in active 0.4.x desktop development for macOS, Windows, and Linux while mobile clients are in progress.',
 						'If mobile editing on your phone today or a niche graph plugin is non-negotiable, Obsidian fills that gap. Everywhere else, Noura gives you a faster Rust desktop app, native Tasks, Calendar, Projects, voice dictation, and meeting transcription on day one, plus MIT open-source code for both the app and sync server.',
 					],
+					figure: {
+						src: '/blog/apps/obsidian.webp',
+						alt: 'Obsidian desktop interface in dark mode with file tree, Markdown note, graph view, and linked mentions',
+						caption:
+							'Obsidian in dark mode with the file and tag sidebar, a Markdown note open beside the graph view, and outline and backlinks panels on the right.',
+						width: 1920,
+						height: 1018,
+					},
 				},
 				{
 					id: 'which-one',
@@ -639,12 +679,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 			author: 'L’équipe Noura',
 			lead: 'Obsidian a prouvé que le Markdown local bat le nuage, mais gérer tâches et horaires oblige encore à assembler des modules fragiles. Noura garde vos dossiers Markdown et offre Tâches, Calendrier, Projets en Rust natif sous licence MIT.',
 			heroVisual: {
-				src: '/screens/tasks.webp',
-				alt: 'L’application de bureau Noura affichant l’extension Tâches à côté des dossiers Markdown',
+				src: '/blog/noura-vs-obsidian.webp',
+				alt: 'Visuel comparatif Noura et Obsidian affichant les deux logos côte à côte',
 				caption:
 					'Noura Tâches fonctionne comme une extension WebAssembly intégrée, avec une véritable interface de bureau, des filtres et des échéances enregistrées dans vos fichiers.',
-				width: 2400,
-				height: 1560,
+				width: 1200,
+				height: 630,
 			},
 			sections: [
 				{
@@ -656,24 +696,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'Comme Obsidian traite chaque vue comme un document de notes, obtenir une vraie liste de tâches, un calendrier ou un tableau Kanban oblige à chercher et configurer plusieurs modules communautaires (Tasks, Dataview, Full Calendar, Kanban, Periodic Notes). Chacun a ses réglages, son rythme de mise à jour et ses particularités.',
 						'Pour stocker les données dans le texte, il faut aussi adopter des conventions peu naturelles : émojis de date, de priorité ou de récurrence collés à la fin des lignes, plus des blocs de requêtes intégrés dans les notes pour afficher ce qui arrive à échéance.',
 					],
-					example: {
-						beforeTitle: 'Syntaxe typique avec modules communautaires dans Obsidian',
-						beforeCode: [
-							'- [ ] Préparer la feuille de route T1 📅 2026-12-14 ⏫ 🔁 every week',
-							'- [ ] Relire les demandes de tirage API 📅 2026-12-09 🔼',
-							'',
-							'```tasks',
-							'not done',
-							'due before 2026-12-16',
-							'sort by priority',
-							'```',
-						].join('\n'),
-						afterTitle: 'La même gestion de travail par défaut dans Noura',
-						afterPoints: [
-							'Activez Tâches, Calendrier et Projets par dossier sans rien configurer.',
-							'Modifiez échéances, priorités, filtres et tableaux directement dans des vues natives.',
-							'Retrouvez chaque note et enregistrement en clair en Markdown dans votre dossier.',
-						],
+					diagram: {
+						src: '/blog/diagrams/noura-vs-obsidian-tasks-fr.webp',
+						alt: 'Comparatif entre la syntaxe de tâches à émojis d’Obsidian et la vue Tâches native de Noura avec échéances, priorités et récurrence',
+						caption: 'Noura remplace la syntaxe à émojis par des vues natives adossées à des fichiers Markdown propres avec en-tête YAML.',
+						width: 1840,
+						height: 860,
 					},
 				},
 				{
@@ -798,6 +826,14 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'Obsidian possède déjà des applications iOS et Android mûres ainsi qu’un répertoire de plus de 2 000 modules communautaires. Noura est en version alpha active (0.4.x) sur macOS, Windows et Linux pendant que le client mobile suit sa feuille de route.',
 						'Si l’édition sur téléphone dès aujourd’hui ou un module communautaire précis est indispensable, Obsidian couvre ce besoin. Pour tout le reste, Noura vous donne un binaire Rust plus rapide, des outils natifs pour les tâches, le calendrier, les projets, la dictée vocale et la transcription de réunions dès l’ouverture, sous licence MIT libre pour le client et le serveur.',
 					],
+					figure: {
+						src: '/blog/apps/obsidian.webp',
+						alt: 'Interface bureau d’Obsidian en mode sombre avec explorateur de fichiers, note Markdown, graphe et mentions liées',
+						caption:
+							'Obsidian en mode sombre avec les fichiers et étiquettes à gauche, une note Markdown face à la vue graphe, puis le plan et les rétro-liens à droite.',
+						width: 1920,
+						height: 1018,
+					},
 				},
 				{
 					id: 'which-one',
@@ -866,12 +902,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 			author: 'Noura Team',
 			lead: 'Notion packs notes, tasks, and calendar into nested blocks and a closed cloud database that rarely feels effortless to start. Noura puts notes, Tasks, Calendar, local Meeting Transcription, and AI inside one plain Markdown folder on your laptop.',
 			heroVisual: {
-				src: '/screens/ai.webp',
-				alt: 'Noura AI assistant answering questions using plain Markdown notes in the local workspace folder',
+				src: '/blog/noura-vs-notion.webp',
+				alt: 'Noura vs. Notion comparison graphic showing the Noura and Notion app marks side by side',
 				caption:
-					'Noura acts as a shared brain for humans and AI grounded in ordinary Markdown files in your folder.',
-				width: 2400,
-				height: 1560,
+					'Noura keeps notes, tasks, and AI context in ordinary Markdown files inside a folder on your disk instead of a cloud database.',
+				width: 1200,
+				height: 630,
 			},
 			sections: [
 				{
@@ -893,20 +929,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'If you ever want to leave Notion, back everything up cleanly, or move workflows into local scripts and coding agents, exporting gives you flattened Markdown zips and CSV dumps that break database relations and leave formatting artifacts behind.',
 						'Noura works as a shared brain for humans and AI too, except it never locks your knowledge inside a vendor database. Every note, task, project brief, calendar record, and meeting transcript sits as a standard Markdown or workspace file inside a real folder on your laptop. You can copy that folder, paste it to an external drive, commit it to Git, or open any note in another editor in an instant.',
 					],
-					example: {
-						beforeTitle: 'Moving your workspace out of Notion',
-						beforeCode: [
-							'1. Open Settings -> Export workspace as Markdown & CSV',
-							'2. Wait for the server bundle download',
-							'3. Unpack nested folders full of UUID suffixes',
-							'4. Rebuild broken database relations & calendar views by hand',
-						].join('\n'),
-						afterTitle: 'Moving or backing up a Noura workspace',
-						afterPoints: [
-							'Your files are already standard Markdown and ordinary files on your laptop.',
-							'Copy and paste the folder anywhere, or track every change with Git in seconds.',
-							'Delete Noura’s index.sqlite cache at any time; Noura rebuilds state cleanly from disk.',
-						],
+					diagram: {
+						src: '/blog/diagrams/noura-vs-notion-export-en.webp',
+						alt: 'Comparison of four manual Notion export steps versus copying or tracking a local Noura Markdown folder in Git',
+						caption: 'Leaving a hosted database takes a multi-step export and manual cleanup. A Noura workspace is already a folder you can copy or commit.',
+						width: 1840,
+						height: 820,
 					},
 				},
 				{
@@ -1021,6 +1049,14 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'Notion runs in any browser and already offers iOS and Android apps, SAML SSO, and complex spreadsheet formulas for large organizations. Noura is in active 0.4.x development on macOS, Windows, and Linux with mobile clients on the roadmap.',
 						'Unless browser access and multi-table rollups matter more than owning your data, Noura gives you a calmer, faster, MIT open-source workspace on your own files with zero per-seat cost.',
 					],
+					figure: {
+						src: '/blog/apps/notion.webp',
+						alt: 'Notion page showing a team stand-up note with toggle action items and a tasks-by-status bar chart',
+						caption:
+							'A Notion stand-up page combining nested toggle lists for action items with an embedded bar chart tracking tasks by status.',
+						width: 1920,
+						height: 1300,
+					},
 				},
 				{
 					id: 'which-one',
@@ -1086,12 +1122,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 			author: 'L’équipe Noura',
 			lead: 'Notion réunit notes, tâches et calendrier dans des blocs imbriqués et une base propriétaire difficile à quitter. Noura rassemble notes Markdown, Tâches, Calendrier, transcription locale et IA dans un simple dossier sur votre ordinateur.',
 			heroVisual: {
-				src: '/screens/ai.webp',
-				alt: 'L’assistant IA de Noura travaillant directement sur les notes Markdown du dossier local',
+				src: '/blog/noura-vs-notion.webp',
+				alt: 'Visuel comparatif Noura et Notion affichant les deux logos côte à côte',
 				caption:
-					'Noura offre un cerveau partagé pour les humains et l’IA appuyé sur de vrais fichiers Markdown dans votre dossier.',
-				width: 2400,
-				height: 1560,
+					'Noura garde vos notes, vos tâches et le contexte IA dans de vrais fichiers Markdown locaux plutôt que dans une base cloud.',
+				width: 1200,
+				height: 630,
 			},
 			sections: [
 				{
@@ -1113,20 +1149,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'Le jour où vous voulez changer d’outil, sauvegarder vos archives proprement ou brancher vos propres scripts, l’exportation produit des paquets Markdown et CSV aplatis qui cassent les relations et laissent des identifiants partout.',
 						'Noura offre ce même cerveau partagé pour les humains et l’IA, mais sur de simples fichiers Markdown et ordinaires dans un dossier sur votre portable. Copiez le dossier, collez-le sur un autre disque, suivez-le dans Git ou ouvrez une note dans un autre éditeur : tout fonctionne instantanément parce que ce sont de vrais fichiers.',
 					],
-					example: {
-						beforeTitle: 'Quitter Notion ou archiver son espace',
-						beforeCode: [
-							'1. Ouvrir Paramètres -> Exporter tout l’espace en Markdown et CSV',
-							'2. Attendre la génération de l’archive serveur',
-							'3. Décompresser des sous-dossiers remplis de suffixes UUID',
-							'4. Reconstruire à la main les relations et vues perdues',
-						].join('\n'),
-						afterTitle: 'Déplacer ou sauvegarder un espace Noura',
-						afterPoints: [
-							'Vos notes et données sont déjà des fichiers Markdown standards sur votre ordinateur.',
-							'Copiez et collez le dossier où vous voulez, ou suivez chaque changement avec Git.',
-							'Supprimez le cache index.sqlite quand vous voulez ; Noura le reconstruit depuis le disque.',
-						],
+					diagram: {
+						src: '/blog/diagrams/noura-vs-notion-export-fr.webp',
+						alt: 'Comparatif entre les quatre étapes manuelles d’export Notion et la copie directe d’un dossier Markdown Noura',
+						caption: 'Quitter une base hébergée demande un export suivi d’un nettoyage manuel. Un espace Noura est déjà un dossier prêt à copier ou suivre dans Git.',
+						width: 1840,
+						height: 820,
 					},
 				},
 				{
@@ -1241,6 +1269,14 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'Notion tourne dans n’importe quel navigateur et propose déjà des applications iOS et Android, le SSO SAML et des formules relationnelles complexes. Noura se concentre d’abord sur sa version 0.4.x native pour macOS, Windows et Linux en attendant l’arrivée du mobile.',
 						'À moins d’avoir absolument besoin d’un accès navigateur ou de tableaux croisés complexes dès aujourd’hui, Noura vous offre un espace plus vif, personnalisable, libre sous licence MIT et hébergé dans vos propres dossiers sans taxe par siège.',
 					],
+					figure: {
+						src: '/blog/apps/notion.webp',
+						alt: 'Page Notion d’une réunion quotidienne avec listes dépliables et graphique en barres des tâches par statut',
+						caption:
+							'Page Notion de point quotidien mêlant listes dépliables d’actions et graphique en barres des tâches classées par statut.',
+						width: 1920,
+						height: 1300,
+					},
 				},
 				{
 					id: 'which-one',
@@ -1309,12 +1345,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 			author: 'Noura Team',
 			lead: 'ClickUp tries to replace every team tool in one heavy closed-source cloud interface with rising per-user bills. Noura is the MIT open-source ClickUp alternative written in Rust, combining native speed, plain Markdown folders, and extensible WebAssembly plugins.',
 			heroVisual: {
-				src: '/screens/calendar.webp',
-				alt: 'Noura desktop app showing the native Calendar view linked to tasks and project notes in a local folder',
+				src: '/blog/noura-vs-clickup.webp',
+				alt: 'Noura vs. ClickUp comparison graphic showing the Noura and ClickUp app marks side by side',
 				caption:
 					'Noura ships native Calendar, Tasks, Projects, Notes, Voice, and AI as modular WebAssembly plugins over plain Markdown files.',
-				width: 2400,
-				height: 1560,
+				width: 1200,
+				height: 630,
 			},
 			sections: [
 				{
@@ -1336,6 +1372,14 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'Noura is written natively in Rust with egui and eframe, paired with a local Rust speech kernel and an optional SQLite full-text search index that rebuilds from your files. Switching folders, filtering tasks, searching notes, and typing run at native desktop frame rates offline, using far less memory than a browser-based project suite.',
 						'Both the Noura client and official MIT sync server are built in Rust for low latency and predictable resource usage whether you sync with our hosted E2EE service or your own server.',
 					],
+					figure: {
+						src: '/blog/apps/clickup.webp',
+						alt: 'ClickUp workspace showing spaces, channels, and a task list grouped by status with List, Board, and Gantt views',
+						caption:
+							'ClickUp displaying spaces, chat channels, and direct messages beside a Marketing task list with assignees, labels, priorities, and Board/Gantt view tabs.',
+						width: 1920,
+						height: 1280,
+					},
 				},
 				{
 					id: 'what-noura-ships',
@@ -1369,20 +1413,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'Noura takes the opposite architectural bet. The Rust core stays small and focused on files, search, and editing. Tasks, Projects, Calendar, AI, Dictation, and Transcription all ship as optional WebAssembly plugins compiled to WIT components running inside Wasmtime on a public SDK.',
 						'Start simple per folder with only the plugins you use today. When your team wants another workflow ClickUp offers, such as sprint velocity boards, client intake forms, time tracking logs, or custom CRM tables, build or install a WebAssembly plugin in Rust or TypeScript that renders native desktop widgets directly over your Markdown workspace.',
 					],
-					example: {
-						beforeTitle: 'Customizing workflows in ClickUp',
-						beforeCode: [
-							'1. Enable workspace-wide ClickApps & nested menus',
-							'2. Pay per-seat upgrades for custom fields or higher limits',
-							'3. Adapt your workflow to fixed views you cannot rewrite',
-							'4. Vote on vendor roadmap threads for missing features',
-						].join('\n'),
-						afterTitle: 'Customizing workflows in Noura',
-						afterPoints: [
-							'Toggle built-in Tasks, Projects, Calendar, Voice, and AI per folder.',
-							'Write or install WebAssembly plugins in Rust or TypeScript with native desktop UI.',
-							'Keep every custom record stored as portable Markdown in your own folder.',
-						],
+					diagram: {
+						src: '/blog/diagrams/noura-vs-clickup-workflows-en.webp',
+						alt: 'Comparison of customizing ClickUp through global ClickApps and paid tiers versus enabling modular Noura WebAssembly plugins per folder',
+						caption: 'ClickUp locks customization behind workspace toggles and tier upgrades. Noura lets you turn plugins on per folder or build your own.',
+						width: 1840,
+						height: 820,
 					},
 				},
 				{
@@ -1524,12 +1560,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 			author: 'L’équipe Noura',
 			lead: 'ClickUp veut remplacer tous vos outils dans une lourde application infonuagique facturée par siège. Noura offre l’alternative libre sous licence MIT écrite en Rust avec dossiers Markdown, outils natifs et extensions WebAssembly.',
 			heroVisual: {
-				src: '/screens/calendar.webp',
-				alt: 'L’application Noura affichant le calendrier natif relié aux tâches et notes d’un dossier local',
+				src: '/blog/noura-vs-clickup.webp',
+				alt: 'Visuel comparatif Noura et ClickUp affichant les deux logos côte à côte',
 				caption:
 					'Noura réunit Calendrier, Tâches, Projets, Notes, Voix et IA sous forme d’extensions WebAssembly modulaires sur de simples fichiers Markdown.',
-				width: 2400,
-				height: 1560,
+				width: 1200,
+				height: 630,
 			},
 			sections: [
 				{
@@ -1551,6 +1587,14 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'Noura est compilé nativement en Rust avec egui et eframe, accompagné d’un moteur vocal local en Rust et d’un index SQLite plein texte reconstruit depuis vos fichiers. Navigation entre dossiers, recherche instantanée, gestion des tâches et travail hors ligne restent fluides avec bien moins de RAM.',
 						'Client comme serveur officiel de synchronisation sont écrits en Rust pour offrir la même réactivité, que vous utilisiez notre hébergement chiffré ou votre propre serveur.',
 					],
+					figure: {
+						src: '/blog/apps/clickup.webp',
+						alt: 'Espace ClickUp montrant espaces, canaux et liste de tâches groupées par statut avec vues Liste, Tableau et Gantt',
+						caption:
+							'ClickUp affichant espaces, canaux de discussion et messages directs à côté d’une liste de tâches avec responsables, étiquettes, priorités et onglets Tableau et Gantt.',
+						width: 1920,
+						height: 1280,
+					},
 				},
 				{
 					id: 'what-noura-ships',
@@ -1584,20 +1628,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'Noura prend le parti inverse. Son noyau Rust ne garde que les fichiers, l’éditeur Markdown, la recherche et la parole locale. Tâches, Projets, Calendrier, IA, Dictée et Transcription sont de véritables extensions WebAssembly exécutées dans Wasmtime sur le même SDK public Rust et TypeScript.',
 						'Gardez un dossier épuré avec seulement les outils utiles aujourd’hui, puis ajoutez ou codez n’importe quelle vue de style ClickUp (suivi de sprints, feuilles de temps, formulaires internes, tableaux CRM ou rapports) avec de vrais composants natifs posés sur vos fichiers Markdown.',
 					],
-					example: {
-						beforeTitle: 'Adapter ses flux dans ClickUp',
-						beforeCode: [
-							'1. Activer des ClickApps globaux dans des menus surchargés',
-							'2. Payer plus cher par siège pour débloquer champs et limites',
-							'3. Subir des vues imposées qu’on ne peut pas reprogrammer',
-							'4. Attendre la feuille de route de l’éditeur',
-						].join('\n'),
-						afterTitle: 'Adapter ses flux dans Noura',
-						afterPoints: [
-							'Activez Tâches, Projets, Calendrier, Voix et IA dossier par dossier.',
-							'Créez ou installez des extensions WebAssembly en Rust ou TypeScript avec interface native.',
-							'Conservez chaque enregistrement sous forme de Markdown portable dans votre dossier.',
-						],
+					diagram: {
+						src: '/blog/diagrams/noura-vs-clickup-workflows-fr.webp',
+						alt: 'Comparatif entre la personnalisation de ClickUp via ClickApps payants et les extensions WebAssembly modulaires de Noura activées par dossier',
+						caption: 'ClickUp limite la personnalisation aux options globales et aux forfaits supérieurs. Noura active chaque extension dossier par dossier.',
+						width: 1840,
+						height: 820,
 					},
 				},
 				{
@@ -1741,12 +1777,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 			author: 'Noura Team',
 			lead: 'Linux has great text editors and terminals, yet finding one free, MIT open-source app with plain Markdown folders, native Tasks, and a real Calendar felt impossible. Noura was born on Linux to fix that gap across Linux, macOS, Windows, and future mobile.',
 			heroVisual: {
-				src: '/screens/files.webp',
-				alt: 'Noura desktop app running from a plain local folder of Markdown files beside workspace notes',
+				src: '/blog/noura-for-linux.webp',
+				alt: 'Noura for Linux desktop packages including AppImage, Flatpak, .deb, and .rpm built in Rust for Wayland and X11',
 				caption:
-					'Noura treats a normal Linux directory as your workspace so notes, tasks, projects, and calendar stay open and portable.',
-				width: 2400,
-				height: 1560,
+					'Noura builds to a native MIT-licensed Rust binary on Linux and works directly on a normal folder of Markdown files.',
+				width: 1200,
+				height: 630,
 			},
 			sections: [
 				{
@@ -1783,20 +1819,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'When you want to move seamlessly between a Linux desktop, a Mac laptop, and other devices, Noura includes a Free hosted end-to-end encrypted sync tier (100 MB, 1 workspace, unlimited devices, up to 4 members). Standard ($4/mo yearly) and Plus ($8/mo yearly) add larger encrypted quotas.',
 						'Prefer running sync on your own Linux server or homelab? The official MIT sync server compiles in Rust and runs on SQLite or PostgreSQL at zero software license cost.',
 					],
-					example: {
-						beforeTitle: 'Typical Linux workaround stack',
-						beforeCode: [
-							'Notes: closed-source Obsidian or Electron outliner',
-							'Tasks: emoji markers + Tasks/Dataview query blocks',
-							'Calendar: separate Thunderbird/GNOME calendar app',
-							'Sync: closed paid add-on or manual Syncthing conflicts',
-						].join('\n'),
-						afterTitle: 'Running Noura on Linux',
-						afterPoints: [
-							'One native Rust + MIT binary for Markdown, Tasks, Projects, Calendar, and AI.',
-							'Plain files on disk compatible with Neovim, Helix, rsync, and Git.',
-							'Free 100 MB E2EE sync across unlimited devices, or self-hosted MIT server.',
-						],
+					diagram: {
+						src: '/blog/diagrams/noura-for-linux-stack-en.webp',
+						alt: 'Comparison of a four-app Linux workaround stack versus a single native Rust and MIT Noura binary',
+						caption: 'Noura replaces a patchwork of separate Linux note, task, calendar, and sync tools with one native Rust binary and plain Markdown files.',
+						width: 1840,
+						height: 820,
 					},
 				},
 				{
@@ -1902,12 +1930,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 			author: 'L’équipe Noura',
 			lead: 'Linux offre d’excellents éditeurs de texte, mais manquait d’un outil libre sous licence MIT réunissant dossiers Markdown, tâches et vrai calendrier gratuits. Noura est né sur Linux pour relier Linux, macOS, Windows et bientôt le mobile sans enfermement.',
 			heroVisual: {
-				src: '/screens/files.webp',
-				alt: 'L’application Noura ouverte sur un dossier Linux de fichiers Markdown simples',
+				src: '/blog/noura-for-linux.webp',
+				alt: 'Paquets Linux de Noura incluant AppImage, Flatpak, .deb et .rpm compilés en Rust pour Wayland et X11',
 				caption:
-					'Noura travaille directement sur un répertoire Linux ordinaire où notes, tâches, projets et calendrier restent lisibles partout.',
-				width: 2400,
-				height: 1560,
+					'Noura est un binaire Rust natif sous licence MIT qui travaille directement sur un répertoire Linux de fichiers Markdown ordinaires.',
+				width: 1200,
+				height: 630,
 			},
 			sections: [
 				{
@@ -1944,20 +1972,12 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 						'Pour garder vos postes Linux, Mac et Windows synchronisés, Noura offre un forfait Gratuit de synchronisation chiffrée de bout en bout (100 Mo, 1 espace, appareils illimités, jusqu’à 4 membres), ou les forfaits Standard (4 $/mois annuel) et Plus (8 $/mois annuel).',
 						'Vous préférez tout héberger sur votre propre serveur Linux ? Le serveur officiel MIT compilé en Rust tourne sur SQLite ou PostgreSQL pour 0 $ de licence.',
 					],
-					example: {
-						beforeTitle: 'Bricolage habituel sur Linux',
-						beforeCode: [
-							'Notes : coffre fermé Obsidian ou éditeur Electron',
-							'Tâches : émojis dans le texte + blocs de requêtes',
-							'Calendrier : application séparée hors des notes',
-							'Synchro : abonnement fermé ou conflits manuels',
-						].join('\n'),
-						afterTitle: 'Avec Noura sur Linux',
-						afterPoints: [
-							'Un binaire natif Rust + MIT pour Markdown, Tâches, Projets, Calendrier et IA.',
-							'Fichiers standards compatibles avec Neovim, Helix, rsync et Git.',
-							'Synchro chiffrée gratuite (100 Mo, appareils illimités) ou serveur MIT auto-hébergé.',
-						],
+					diagram: {
+						src: '/blog/diagrams/noura-for-linux-stack-fr.webp',
+						alt: 'Comparatif entre une pile Linux de quatre outils séparés et le binaire natif Rust sous licence MIT de Noura',
+						caption: 'Noura rassemble notes, tâches, calendrier et synchronisation dans un seul binaire natif Rust sur des fichiers Markdown ordinaires.',
+						width: 1840,
+						height: 820,
 					},
 				},
 				{

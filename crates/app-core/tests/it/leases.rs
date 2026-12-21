@@ -106,6 +106,7 @@ fn launch(fixture: &Fixture, provider: Arc<Scripted>) -> (App, Arc<FakeSystem>) 
     let system = FakeSystem::new();
     system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
     let mut app = fixture.app_with(system.clone());
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
     app.set_ai_client(provider);
     if app.ai_providers().is_empty() {
         app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
@@ -246,6 +247,7 @@ fn no_sync_no_lease() {
     let system = FakeSystem::new();
     system.set_clock("2026-11-18T18:00:00Z", "America/Toronto");
     let mut app = fixture.app_with(system);
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
     app.set_ai_client(Scripted::new(|_| Reply::Text("Done.".into())));
     app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
         .unwrap();
@@ -397,6 +399,7 @@ fn due_schedule(seed: u8, alone: bool) -> (App, Fixture) {
     system.on_another_computer(fixture.app_data.path(), seed);
     system.set_clock("2026-11-18T18:00:00Z", "America/Toronto");
     let mut app = fixture.app_with(system);
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
     app.set_ai_client(Scripted::new(|_| Reply::Text("HEARTBEAT_OK".into())));
     app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
         .unwrap();

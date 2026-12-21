@@ -12,11 +12,11 @@ use egui_kittest::kittest::{By, NodeT, Queryable};
 use support::{
     FakePicker, FakeSystem, create_workspace, harness_on,
     kit::{Ui, open_page},
-    plugins::{self, AI},
+    plugins::{self, ORBS},
     settle, wait_until,
 };
 
-/// A workspace with the AI plugin on, opened on Orbs.
+/// A workspace with the Orbs plugin on, opened on Orbs.
 struct Opened {
     harness: Ui,
     root: PathBuf,
@@ -28,14 +28,14 @@ struct Setup {
     provider: bool,
 }
 
-/// A workspace with the AI plugin on, opened on Orbs. `None` when the
+/// A workspace with the Orbs plugin on, opened on Orbs. `None` when the
 /// plugin isn't built.
 fn opened(setup: Setup) -> Option<Opened> {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("Garden");
     create_workspace(app_data.path(), &root);
-    plugins::install_shipped(app_data.path(), parent.path(), &[AI], true)?;
+    plugins::install_shipped(app_data.path(), parent.path(), &[ORBS], true)?;
     if setup.provider {
         support::set_up_provider(app_data.path());
     }
@@ -44,9 +44,7 @@ fn opened(setup: Setup) -> Option<Opened> {
     settle(&mut harness);
     open_page(&mut harness, "Orbs");
     wait_until(&mut harness, |harness| {
-        harness
-            .query_by_role_and_label(Role::ListBox, "Orbs")
-            .is_some()
+        harness.query_by_label("Create your first Orb").is_some()
     });
     Some(Opened {
         harness,
@@ -79,23 +77,33 @@ fn orbs(harness: &Ui) -> Vec<String> {
 }
 
 #[test]
-fn opens_on_default_orb_without_home() {
+fn empty_orbs_shows_create_your_first_orb_without_default_orb() {
     let Some(mut opened) = opened(Setup { provider: true }) else {
         return;
     };
     let harness = &mut opened.harness;
     assert!(
         harness
+            .query_by_role_and_label(Role::ListBoxOption, "Noura")
+            .is_none()
+    );
+    assert!(
+        harness
             .query_by_role_and_label(Role::ListBox, "Home")
             .is_none()
     );
-    let list = harness.get_by_role_and_label(Role::ListBox, "Orbs");
-    let noura = list.get_by_role_and_label(Role::ListBoxOption, "Noura");
-    assert_eq!(noura.accesskit_node().is_selected(), Some(true));
-    harness.get_by_role_and_label(Role::Button, "New orb");
-    harness.get_by_role_and_label(Role::ListBox, "Chats");
-    harness.get_by_role_and_label(Role::Button, "New chat");
-    harness.get_by_role_and_label(Role::Form, "Message Noura");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ListBox, "Chats")
+            .is_none()
+    );
+    harness.get_by_label("Create your first Orb");
+    assert_eq!(
+        harness
+            .query_all(By::new().role(Role::Button).label("New orb"))
+            .count(),
+        2
+    );
 }
 
 #[test]
@@ -120,7 +128,7 @@ fn the_rail_counts_what_waits() {
 
     // Someone widens an Orb, so it waits for review.
     app(harness).create_orb("Research").unwrap();
-    wait_until(harness, |harness| orbs(harness) == ["Noura", "Research"]);
+    wait_until(harness, |harness| orbs(harness) == ["Research"]);
     let path = opened.root.join("Orbs/Research/Research.md");
     let widened = std::fs::read_to_string(&path)
         .unwrap()
@@ -128,9 +136,7 @@ fn the_rail_counts_what_waits() {
     std::fs::write(&path, widened).unwrap();
     let harness = &mut opened.harness;
     app(harness).rescan();
-    wait_until(harness, |harness| {
-        orbs(harness) == ["Noura", "Research, Review"]
-    });
+    wait_until(harness, |harness| orbs(harness) == ["Research, Review"]);
     wait_until(harness, |harness| rail(harness).as_deref() == Some("1"));
 }
 

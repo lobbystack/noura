@@ -76,14 +76,11 @@ impl App {
         }
         self.notices_seen = Some(versions);
         let waiting = self.waiting();
-        let orbs_page = crate::plugins::page_id(crate::ai::orbs::ORB_PLUGIN, "ai");
+        let active_page = self.active_tab().and_then(|tab| tab.page_id());
         let on_screen = OnScreen {
             waiting: focused && self.session.ai.waiting_shown(),
-            runs: focused
-                && self
-                    .active_tab()
-                    .and_then(|tab| tab.page_id())
-                    .is_some_and(|page| page == orbs_page),
+            runs: focused && active_page == Some(crate::rail::ORBS_PAGE),
+            chats: focused && active_page == Some(crate::rail::CHAT_PAGE),
         };
         let (due, gone) = self.session.ai.due_notices(on_screen, &waiting);
         for key in gone {
@@ -113,10 +110,10 @@ impl App {
     /// Open `item` as its notification or its menu bar entry does. An
     /// item answered since opens the run it waited in.
     pub fn open_waiting(&mut self, item: &WaitingItem) {
-        let page = crate::plugins::page_id(crate::ai::orbs::ORB_PLUGIN, "ai");
+        let page = crate::ai::orbs::page_for_orb(&item.orb.id);
         match &item.kind {
             WaitingKind::Approval { prompt, .. } => {
-                self.open_page(&page, OpenAs::Kept);
+                self.open_page(page, OpenAs::Kept);
                 if !self
                     .session
                     .ai
@@ -126,7 +123,7 @@ impl App {
                 }
             }
             WaitingKind::Review { .. } => {
-                self.open_page(&page, OpenAs::Kept);
+                self.open_page(page, OpenAs::Kept);
                 // An Orb approved since needs no sheet.
                 let _ = self.review_orb(&item.orb.id);
             }

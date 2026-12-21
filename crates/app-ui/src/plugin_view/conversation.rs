@@ -1018,7 +1018,7 @@ mod tests {
             .build_ui(move |ui| {
                 let mut kit = Kit {
                     window: Id::unique("window"),
-                    place: Place::Page("ai"),
+                    place: Place::Page("chat"),
                     app: &mut app,
                     events: Vec::new(),
                     link: None,

@@ -8,9 +8,9 @@ use crate::{
     SettingsSection, THIRD_PARTY_LICENSES,
     diagnostics::{self, WorkspaceHealth},
     settings::{
-        AI_PLUGIN, DICTATION_PLUGIN, ai_search_entry, is_web_link, plugin_settings_id,
-        section_keywords, section_rank, section_showing, settings_section, shows_ai_settings,
-        shows_speech_settings, speech_search_entry,
+        DICTATION_PLUGIN, ai_search_entry, is_web_link, plugin_settings_id, section_keywords,
+        section_rank, section_showing, settings_section, shows_ai_settings, shows_speech_settings,
+        speech_search_entry,
     },
 };
 
@@ -83,15 +83,16 @@ impl App {
         }
     }
 
-    /// The plugin whose page in Plugins holds the AI settings: the AI
-    /// plugin while it's installed, on or off, or else the first plugin
-    /// installed that uses the AI providers, such as Transcription. None
-    /// when no plugin installed uses them.
+    /// The plugin whose page in Plugins holds the AI settings: Orbs while
+    /// it's installed, else Chat, else the first installed plugin that uses
+    /// the AI providers, such as Transcription. None when no installed plugin
+    /// uses them.
     pub fn ai_settings_plugin(&self) -> Option<String> {
         let rows = self.plugins();
         let installed = || rows.iter().filter(|row| row.installed);
         installed()
-            .find(|row| row.id == AI_PLUGIN)
+            .find(|row| row.id == crate::ORBS_PLUGIN)
+            .or_else(|| installed().find(|row| row.id == crate::CHAT_PLUGIN))
             .or_else(|| installed().find(|row| row.uses_ai()))
             .map(|row| row.id.clone())
     }

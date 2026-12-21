@@ -35,6 +35,7 @@ fn app_with(fixture: &Fixture, provider: Arc<dyn local_core::AiStreamer>) -> App
     let system = FakeSystem::new();
     system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
     let mut app = fixture.app_with(system);
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
     app.set_ai_client(provider);
     if app.ai_providers().is_empty() {
         app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))

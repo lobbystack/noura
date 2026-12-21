@@ -300,6 +300,11 @@ impl App {
                 if !suffix.starts_with("new-") {
                     return None;
                 }
+                // New orb stays in the Command Palette and inside the Orbs
+                // page, keeping quick-capture New focused on everyday items.
+                if plugin_id == crate::ORBS_PLUGIN && suffix == "new-orb" {
+                    return None;
+                }
                 let rank = rail_plugins
                     .iter()
                     .position(|known| known == plugin_id)

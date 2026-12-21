@@ -1,4 +1,4 @@
-//! The Orbs part of the AI plugin's page under Settings > Plugins: Keep
+//! The Orbs part of the Orbs plugin's page under Settings > Plugins: Keep
 //! running (Keep Orbs running and Runners), the Skills list, then
 //! Suggestions and Stop all Orbs. Noura draws this part and keeps the
 //! switches in the workspace's settings, so no plugin can turn a skill

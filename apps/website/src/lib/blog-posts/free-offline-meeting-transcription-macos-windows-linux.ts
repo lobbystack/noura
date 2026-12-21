@@ -16,12 +16,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'Noura Team',
 		lead: 'Most meeting transcribers join your call as an extra participant, upload the audio to a vendor server, and lock transcripts behind a monthly seat fee. Noura includes a free, MIT-licensed Transcription plugin on macOS, Windows, and Linux that captures your microphone and system audio on your computer, works offline after a model download, and writes Markdown transcripts into your workspace folder.',
 		heroVisual: {
-			src: '/screens/files.webp',
-			alt: 'Noura desktop app showing workspace folders and plain Markdown notes beside the file tree',
+			src: '/blog/free-offline-meeting-transcription-macos-windows-linux.webp',
+			alt: 'Local offline audio waveform recorder showing 24:18 alongside a meeting.md transcript file',
 			caption:
 				'Meeting notes and transcripts land as ordinary Markdown files in your workspace folder, ready to read, search, or edit in any text editor.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -94,28 +94,12 @@ export const post: Record<Locale, BlogPost> = {
 					'For automated follow-ups, the Transcription plugin emits the transcription.finished event when a transcript completes. Any Orb in your workspace that declares event transcription.finished under triggers runs right after the call to extract commitments, create tasks, or draft a brief.',
 					'Each Orb carries a capability grant signed by your device under .noura/grants/. If an edit expands what an Orb asks to do, Noura pauses it until you approve the change. Local backups of edited files stay in .noura/undo for 30 days (up to 500 MB) so you can revert a run with Undo run.',
 				],
-				example: {
-					beforeTitle: 'Orb trigger file (Orbs/<title>/<title>.md)',
-					beforeCode: [
-						'---',
-						'id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t',
-						'type: orb',
-						'tools:',
-						'  - tasks__list',
-						'  - tasks__create',
-						'approval: auto',
-						'triggers:',
-						'  - event transcription.finished',
-						'---',
-						'Turn meetings into follow-ups. When a transcription ends, create a task for each commitment.',
-					].join('\n'),
-					afterTitle: 'What happens when a call ends',
-					afterPoints: [
-						'Transcription writes the Markdown note and transcript, then emits transcription.finished.',
-						'The Orb wakes up with its declared tasks tools and reads the new transcript.',
-						'Auto mode runs reads and reversible task creation automatically, pausing on deletes or external calls.',
-						'Undo run restores files that have not changed since, if you want to roll back the follow-up pass.',
-					],
+				diagram: {
+					src: '/blog/diagrams/orb-trigger-flow-en.webp',
+					alt: 'Orb Markdown trigger file with YAML frontmatter listening for transcription.finished beside the four post-call automation and rollback steps',
+					caption: 'An Orb subscribed to transcription.finished reads the new transcript with its declared task tools, creates follow-ups safely, and supports Undo run rollback.',
+					width: 1840,
+					height: 860,
 				},
 				figure: {
 					src: '/screens/ai.webp',
@@ -184,12 +168,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'L’équipe Noura',
 		lead: 'La plupart des outils de transcription rejoignent votre appel comme un participant de plus, envoient le son vers un serveur tiers et bloquent vos notes derrière un abonnement mensuel. Noura intègre une extension Transcription gratuite sous licence MIT sur macOS, Windows et Linux qui capte le microphone et l’audio système en local, fonctionne hors ligne après téléchargement d’un modèle et range vos transcriptions en Markdown dans votre dossier.',
 		heroVisual: {
-			src: '/screens/files.webp',
-			alt: 'Application de bureau Noura affichant des dossiers et des notes Markdown ordinaires',
+			src: '/blog/free-offline-meeting-transcription-macos-windows-linux.webp',
+			alt: 'Enregistreur audio local hors ligne à 24:18 accompagné d’une transcription meeting.md',
 			caption:
 				'Les notes et transcriptions de réunion sont écrites en fichiers Markdown ordinaires dans votre espace, lisibles et modifiables dans n’importe quel éditeur.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -262,28 +246,12 @@ export const post: Record<Locale, BlogPost> = {
 					'Pour automatiser la suite d’une réunion, Transcription émet l’événement transcription.finished dès que le texte est prêt. Tout Orb qui déclare event transcription.finished dans sa liste triggers s’exécute aussitôt après l’appel pour relever les engagements, créer des tâches ou préparer un compte rendu.',
 					'Chaque Orb possède une autorisation signée par votre appareil sous .noura/grants/. Si une modification élargit ce qu’il demande, Noura le met en pause jusqu’à votre accord. Les sauvegardes locales des fichiers modifiés restent dans .noura/undo pendant 30 jours (jusqu’à 500 Mo) pour annuler un passage avec Annuler l’exécution.',
 				],
-				example: {
-					beforeTitle: 'Déclencheur d’un Orb (Orbs/<title>/<title>.md)',
-					beforeCode: [
-						'---',
-						'id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t',
-						'type: orb',
-						'tools:',
-						'  - tasks__list',
-						'  - tasks__create',
-						'approval: auto',
-						'triggers:',
-						'  - event transcription.finished',
-						'---',
-						'Transforme les réunions en suivis. Quand une transcription se termine, crée une tâche pour chaque engagement.',
-					].join('\n'),
-					afterTitle: 'Ce qui se passe à la fin de l’appel',
-					afterPoints: [
-						'Transcription écrit la note Markdown et le texte complet, puis émet transcription.finished.',
-						'L’Orb se déclenche avec ses outils tasks déclarés et lit la nouvelle transcription.',
-						'Le mode Auto exécute lectures et créations réversibles, et demande validation avant une suppression ou un appel externe.',
-						'Le bouton Annuler l’exécution restaure les fichiers qui n’ont pas changé depuis si vous souhaitez revenir en arrière.',
-					],
+				diagram: {
+					src: '/blog/diagrams/orb-trigger-flow-fr.webp',
+					alt: 'Fichier déclencheur Markdown d’un Orb abonné à transcription.finished et les quatre étapes d’automatisation et de retour arrière après un appel',
+					caption: 'Un Orb abonné à transcription.finished lit la nouvelle transcription avec ses outils tasks déclarés, crée les suivis et autorise l’annulation de l’exécution.',
+					width: 1840,
+					height: 860,
 				},
 				figure: {
 					src: '/screens/ai.webp',

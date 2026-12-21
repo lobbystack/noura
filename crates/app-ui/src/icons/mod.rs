@@ -30,7 +30,8 @@ pub(crate) fn of_kind(kind: app_core::PageKind) -> Option<Icon> {
         PageKind::Tasks => TASKS,
         PageKind::Calendar => CALENDAR,
         PageKind::Projects => PROJECTS,
-        PageKind::Ai => AI,
+        PageKind::Chat => CHAT,
+        PageKind::Orbs => AI,
         PageKind::Speech => BROADCAST,
         PageKind::Other => return None,
     })

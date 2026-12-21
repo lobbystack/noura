@@ -16,12 +16,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'Noura Team',
 		lead: 'Local notes only get an AI so far if your tasks, calendar, and transcripts still sit behind cloud APIs. Noura keeps all of them in one Markdown folder and exposes them to Claude Desktop, Cursor, or any MCP client over local stdio, while letting you run Ollama or your own API keys inside Noura with no cloud connector in the middle.',
 		heroVisual: {
-			src: '/screens/ai.webp',
-			alt: 'Noura AI interface working directly alongside plain Markdown files inside a local workspace',
+			src: '/blog/connect-claude-cursor-local-llms-to-markdown-via-mcp.webp',
+			alt: 'Claude, Cursor, and Ollama connecting over local stdio through noura mcp to notes.md and tasks.md',
 			caption:
 				'Noura exposes the same local Rust workspace services to its built-in AI chat, Orbs, and external MCP clients over stdio.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -94,25 +94,12 @@ export const post: Record<Locale, BlogPost> = {
 					'Open Settings > External tools inside Noura to copy a prefilled configuration matching your installed executable. Click Test connection to launch that exact command as an MCP client would and verify the reported server name and version.',
 					'For clients such as Claude Desktop or Cursor that accept a mcpServers JSON map, add the noura entry below and replace the workspace folder argument with your own path. Check the executable path for your operating system so the client can find the binary across restarts.',
 				],
-				example: {
-					beforeTitle: 'mcpServers JSON configuration',
-					beforeCode: [
-						'{',
-						'  "mcpServers": {',
-						'    "noura": {',
-						'      "command": "/Applications/Noura.app/Contents/MacOS/noura",',
-						'      "args": ["mcp", "--workspace", "/path/to/your_workspace"]',
-						'    }',
-						'  }',
-						'}',
-					].join('\n'),
-					afterTitle: 'Binary path checks by platform',
-					afterPoints: [
-						'macOS: move Noura to /Applications first so macOS does not run it under a temporary AppTranslocation path.',
-						'Linux package installs: use /usr/bin/noura as the command path.',
-						'Linux AppImage: point command to the .AppImage file itself rather than the temporary /tmp/.mount_... directory.',
-						'Windows: point command to your installed noura.exe path.',
-					],
+				diagram: {
+					src: '/blog/diagrams/mcp-config-en.webp',
+					alt: 'mcp.json configuration snippet for connecting Claude or Cursor to noura mcp alongside binary paths for macOS, Linux packages, AppImage, and Windows',
+					caption: 'Point mcpServers at the installed Noura binary and your workspace folder path. On Linux AppImage, target the .AppImage file itself rather than the temporary mount.',
+					width: 1840,
+					height: 800,
 				},
 				figure: {
 					src: '/screens/tasks.webp',
@@ -194,12 +181,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'L’équipe Noura',
 		lead: 'Des notes locales ne mènent pas loin une IA si vos tâches, votre calendrier et vos transcriptions restent derrière des API infonuagiques. Noura rassemble le tout dans un dossier Markdown et l’expose à Claude Desktop, Cursor ou tout client MCP en stdio local, tout en vous laissant utiliser Ollama ou vos propres clés API dans Noura sans connecteur externe.',
 		heroVisual: {
-			src: '/screens/ai.webp',
-			alt: 'Interface IA de Noura travaillant directement sur des fichiers Markdown dans un dossier local',
+			src: '/blog/connect-claude-cursor-local-llms-to-markdown-via-mcp.webp',
+			alt: 'Claude, Cursor et Ollama reliés en local via stdio et noura mcp aux fichiers notes.md et tasks.md',
 			caption:
 				'Noura expose les mêmes services Rust locaux à son chat IA, à ses Orbs et aux clients MCP externes via stdio.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -272,25 +259,12 @@ export const post: Record<Locale, BlogPost> = {
 					'Ouvrez Réglages > External tools dans Noura pour copier une configuration préremplie avec votre exécutable installé. Lancez ensuite Tester la connexion : Noura exécute la commande exacte comme un client MCP et affiche le nom et la version du serveur.',
 					'Pour les clients comme Claude Desktop ou Cursor qui lisent un objet JSON mcpServers, ajoutez l’entrée noura ci-dessous et remplacez le chemin du dossier de travail. Vérifiez le chemin du binaire pour votre système afin qu’il reste valide après un redémarrage.',
 				],
-				example: {
-					beforeTitle: 'Configuration JSON mcpServers',
-					beforeCode: [
-						'{',
-						'  "mcpServers": {',
-						'    "noura": {',
-						'      "command": "/Applications/Noura.app/Contents/MacOS/noura",',
-						'      "args": ["mcp", "--workspace", "/path/to/your_workspace"]',
-						'    }',
-						'  }',
-						'}',
-					].join('\n'),
-					afterTitle: 'Chemin d’exécutable selon le système',
-					afterPoints: [
-						'macOS : déplacez Noura dans /Applications avant de le configurer afin d’éviter un chemin temporaire AppTranslocation.',
-						'Linux (paquet installé) : indiquez /usr/bin/noura.',
-						'Linux (AppImage) : pointez vers le fichier .AppImage lui-même plutôt que vers le dossier temporaire /tmp/.mount_... créé au lancement.',
-						'Windows : indiquez le chemin vers votre exécutable noura.exe installé.',
-					],
+				diagram: {
+					src: '/blog/diagrams/mcp-config-fr.webp',
+					alt: 'Exemple de fichier mcp.json pour connecter Claude ou Cursor à noura mcp avec les chemins d’exécutable sur macOS, Linux et Windows',
+					caption: 'Indiquez le chemin du binaire Noura installé et celui de votre dossier. Avec un AppImage Linux, pointez vers le fichier .AppImage plutôt que vers le montage temporaire.',
+					width: 1840,
+					height: 800,
 				},
 				figure: {
 					src: '/screens/tasks.webp',

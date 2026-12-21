@@ -377,6 +377,20 @@ pub(super) fn parse_workspace_manifest(bytes: &[u8], operation: &str) -> Result<
             operation,
         ));
     }
+    // Legacy workspaces listed the combined `ai` plugin; expand it to its
+    // `chat` and `orbs` replacements before sorting and deduplicating.
+    if manifest.enabled_plugins.iter().any(|id| id == "ai") {
+        let mut expanded = Vec::with_capacity(manifest.enabled_plugins.len() + 1);
+        for id in manifest.enabled_plugins.drain(..) {
+            if id == "ai" {
+                expanded.push("chat".to_owned());
+                expanded.push("orbs".to_owned());
+            } else {
+                expanded.push(id);
+            }
+        }
+        manifest.enabled_plugins = expanded;
+    }
     // `enabled_plugins` is deduplicated with insignificant order in the
     // format; readers canonicalize so consumers never observe a raw hand
     // edit's duplicates, matching the writer's normalization.
@@ -714,6 +728,24 @@ mod tests {
                 "notes".to_owned(),
                 "tasks".to_owned()
             ]
+        );
+    }
+
+    #[test]
+    fn parsing_expands_legacy_ai_plugin_to_chat_and_orbs() {
+        let manifest = "id: workspace_01j00000000000000000000000\nformat_version: 1\ncreated: 2026-08-27T12:00:00Z\nupdated: 2026-08-27T12:00:00Z\nenabled_plugins: [tasks, ai, chat]\nignore: []\n";
+        let parsed = parse_workspace_manifest(manifest.as_bytes(), "manifest_parse").unwrap();
+        assert_eq!(
+            parsed.enabled_plugins,
+            vec!["chat".to_owned(), "orbs".to_owned(), "tasks".to_owned()]
+        );
+
+        let only_ai = "id: workspace_01j00000000000000000000000\nformat_version: 1\ncreated: 2026-08-27T12:00:00Z\nupdated: 2026-08-27T12:00:00Z\nenabled_plugins: [ai]\nignore: []\n";
+        let parsed_only_ai =
+            parse_workspace_manifest(only_ai.as_bytes(), "manifest_parse").unwrap();
+        assert_eq!(
+            parsed_only_ai.enabled_plugins,
+            vec!["chat".to_owned(), "orbs".to_owned()]
         );
     }
 }

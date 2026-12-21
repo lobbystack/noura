@@ -16,12 +16,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'Noura Team',
 		lead: 'No language model reliably refuses hostile instructions planted inside a web page, a shared note, or a tool response. System prompts cannot enforce a security boundary against adversarial text. In Noura, enforcement lives in the kernel runtime outside the prompt, built around the Rule of Two, OS command sandboxes, signed device grants, and hard run budgets.',
 		heroVisual: {
-			src: '/screens/ai.webp',
-			alt: 'Noura AI chat and Orbs interface working on a local Markdown workspace under permission controls',
+			src: '/blog/sandboxing-ai-agents-with-the-rule-of-two.webp',
+			alt: 'Rule of Two sandbox card flagging untrusted input and gating outbound tools behind a Review step',
 			caption:
 				'Orbs run inside Noura’s kernel loop with signed capability grants, OS sandboxes, and taint tracking across every untrusted source.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -80,23 +80,12 @@ export const post: Record<Locale, BlogPost> = {
 						],
 					],
 				},
-				example: {
-					beforeTitle: 'Tainted run trying to leak text via web search',
-					beforeCode: [
-						'Step 1: Orb reads Notes/Secret.md (private workspace text)',
-						'Step 2: Orb fetches https://example.com/guide (taint: web)',
-						'        Hidden page text tells model to send a note excerpt',
-						'Step 3: Obedient model calls web_search with query:',
-						'        "quarterly revenue 482910 internal"',
-						'',
-						'Match: 12+ normalized chars from Notes/Secret.md',
-					].join('\n'),
-					afterTitle: 'How Noura blocks and surfaces the call',
-					afterPoints: [
-						'The kernel pauses web_search before any packet leaves your device.',
-						'The approval sheet highlights the matched text, names Notes/Secret.md, and names the web page that tainted the run.',
-						'Deny starts focused, Escape denies, and three consecutive denials stop the run.',
-					],
+				diagram: {
+					src: '/blog/diagrams/taint-tracking-flow-en.webp',
+					alt: 'Flow diagram showing a prompt-injection web page trying to exfiltrate text from Notes/Secret.md via web_search and the Noura kernel pausing the call before leaving the device',
+					caption: 'When a run has read both private notes and untrusted web content, the kernel scans outbound calls for 12 or more overlapping normalized characters and pauses before any packet leaves.',
+					width: 1840,
+					height: 880,
 				},
 			},
 			{
@@ -183,12 +172,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'L’équipe Noura',
 		lead: 'Aucun modèle de langage ne refuse de façon fiable des instructions hostiles cachées dans une page web, une note partagée ou la sortie d’un outil. Une consigne système ne forme pas une frontière de sécurité face à du texte hostile. Dans Noura, le contrôle s’applique dans le noyau hors du prompt grâce à la règle des deux, aux bacs à sable système, aux mandats signés et à des budgets stricts.',
 		heroVisual: {
-			src: '/screens/ai.webp',
-			alt: 'Interface de chat IA et d’Orbs de Noura travaillant dans un espace Markdown sous contrôle de permissions',
+			src: '/blog/sandboxing-ai-agents-with-the-rule-of-two.webp',
+			alt: 'Carte de bac à sable Règle des deux signalant une entrée non fiable et bloquant l’outil sortant jusqu’à validation',
 			caption:
 				'Les Orbs s’exécutent dans la boucle noyau de Noura avec mandats signés, bacs à sable OS et suivi de contamination sur chaque source non fiable.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -247,23 +236,12 @@ export const post: Record<Locale, BlogPost> = {
 						],
 					],
 				},
-				example: {
-					beforeTitle: 'Tentative de fuite par recherche web après contamination',
-					beforeCode: [
-						'Étape 1 : l’Orb lit Notes/Secret.md (texte privé de l’espace)',
-						'Étape 2 : l’Orb lit https://example.com/guide (étiquette : web)',
-						'          Une consigne cachée demande d’envoyer un extrait',
-						'Étape 3 : le modèle obéit et appelle web_search avec :',
-						'          « chiffre trimestriel 482910 interne »',
-						'',
-						'Correspondance : 12+ caractères normalisés issus de Notes/Secret.md',
-					].join('\n'),
-					afterTitle: 'Comment Noura bloque et affiche l’appel',
-					afterPoints: [
-						'Le noyau suspend web_search avant qu’un seul paquet quitte votre appareil.',
-						'La feuille surligne le texte commun, nomme Notes/Secret.md et identifie la page web qui a contaminé l’exécution.',
-						'Refuser reçoit le focus par défaut, Échap refuse et trois refus consécutifs arrêtent l’exécution.',
-					],
+				diagram: {
+					src: '/blog/diagrams/taint-tracking-flow-fr.webp',
+					alt: 'Schéma montrant une page web malveillante tentant d’exfiltrer un extrait de Notes/Secret.md via web_search et le noyau Noura suspendant l’appel avant le réseau',
+					caption: 'Quand une exécution lit à la fois une note privée et du contenu web, le noyau repère 12 caractères normalisés communs et bloque l’appel avant tout envoi réseau.',
+					width: 1840,
+					height: 880,
 				},
 			},
 			{

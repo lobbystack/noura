@@ -33,6 +33,7 @@ fn launch(fixture: &Fixture, now: &str, provider: &Arc<Scripted>) -> (App, Arc<F
     let system = FakeSystem::new();
     system.set_clock(now, "America/Toronto");
     let mut app = fixture.app_with(system.clone());
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
     app.set_ai_client(provider.clone());
     if app.ai_providers().is_empty() {
         app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
@@ -385,6 +386,7 @@ impl Executors {
             system.on_another_computer(fixture.app_data.path(), SEEDS[me]);
             system.set_clock("2026-11-18T18:00:00Z", "America/Toronto");
             let mut app = fixture.app_with(system);
+            app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
             app.set_ai_client(provider.clone());
             app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
                 .unwrap();
@@ -519,4 +521,35 @@ fn first_executor_wins() {
     let (holder, state, signer) = executors.lease();
     assert_eq!((holder, state), (None, LeaseState::Closed));
     assert_eq!(signer, devices[first]);
+}
+
+#[test]
+fn disabling_orbs_plugin_stops_triggers_and_client_only_refuses_orb_runs() {
+    let mut files = orbs::meetings(&[], &["schedule 30 8 * * 1-5"], "2026-11-16T06:00:00Z");
+    files.push((
+        "Orbs/Meetings/Heartbeat.md".to_owned(),
+        b"- Check notes.\n".to_vec(),
+    ));
+    let fixture = fixture_with(&files);
+    let provider = Scripted::new(|_| Reply::Text("HEARTBEAT_OK".to_owned()));
+    let (mut app, _) = launch(&fixture, "2026-11-18T15:00:00Z", &provider);
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(false));
+
+    check(&mut app);
+    assert!(
+        orbs::runs(&app, MEETINGS).is_empty(),
+        "disabled orbs plugin must not fire scheduled triggers"
+    );
+    assert!(provider.orb_requests().is_empty());
+
+    // ClientOnly refuses local Orb runs with a clear message.
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
+    app.set_executor_role(app_core::ExecutorRole::ClientOnly);
+    let error = app.send_to_orb(MEETINGS, "Run now").unwrap_err();
+    assert_eq!(
+        error.message,
+        "Orbs run on a paired computer or runner, not on this phone."
+    );
+    check(&mut app);
+    assert!(orbs::runs(&app, MEETINGS).is_empty());
 }

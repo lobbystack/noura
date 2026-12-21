@@ -1,0 +1,22 @@
+id = "chat"
+name = "Chat"
+version = "0.1.0"
+interface-version = "0.1.0"
+entry = "chat_plugin.wasm"
+platforms = ["desktop", "mobile"]
+
+# The chat and chat-message types, and the panel beside a chat file.
+[[capabilities]]
+name = "object-types"
+
+# The Chat page and its list of chats.
+[[capabilities]]
+name = "views"
+
+# Interactive chats with the providers you set up.
+[[capabilities]]
+name = "ai"
+
+# New chat from the command palette and New menu.
+[[capabilities]]
+name = "commands"

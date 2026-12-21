@@ -4,14 +4,18 @@
 /// The rail page for workspace files, whose overview tab shows the Inbox.
 pub const FILES_PAGE: &str = "files";
 
-/// The AI plugin's page, Orbs.
-pub const ORBS_PAGE: &str = "plugin:ai:ai";
+/// The Chat plugin's page.
+pub const CHAT_PAGE: &str = "plugin:chat:chat";
 
-/// The legacy rail's order of Noura's own pages, before you move any:
-/// Files, AI, Tasks, Calendar and Projects.
-const FIRST_PARTY_ORDER: [&str; 5] = [
+/// The Orbs plugin's page.
+pub const ORBS_PAGE: &str = "plugin:orbs:orbs";
+
+/// The default rail order of Noura's own pages, before you move any:
+/// Files, Chat, Orbs, Tasks, Calendar and Projects.
+const FIRST_PARTY_ORDER: [&str; 6] = [
     FILES_PAGE,
-    "plugin:ai:ai",
+    CHAT_PAGE,
+    ORBS_PAGE,
     "plugin:tasks:tasks",
     "plugin:calendar:calendar",
     "plugin:projects:projects",
@@ -178,8 +182,9 @@ mod tests {
             ("plugin:projects:projects", "Projects"),
             ("plugin:hello:hello", "Hello"),
             ("plugin:calendar:calendar", "Calendar"),
+            ("plugin:orbs:orbs", "Orbs"),
             ("plugin:tasks:tasks", "Tasks"),
-            ("plugin:ai:ai", "AI"),
+            ("plugin:chat:chat", "Chat"),
         ] {
             rail.register(id, title);
         }
@@ -190,7 +195,9 @@ mod tests {
             .collect();
         assert_eq!(
             titles,
-            ["Files", "AI", "Tasks", "Calendar", "Projects", "Hello"]
+            [
+                "Files", "Chat", "Orbs", "Tasks", "Calendar", "Projects", "Hello"
+            ]
         );
     }
 }

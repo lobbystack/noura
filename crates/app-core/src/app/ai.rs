@@ -255,10 +255,11 @@ impl App {
     /// Let the waiting run `run` continue with one more budget of each
     /// kind. It goes on in its chat, from where it stopped.
     pub fn continue_ai_run(&mut self, run: &str) -> Result<(), AppError> {
+        let plugin = self.run_plugin(run);
         let continued = self
             .session
             .ai
-            .continue_run(crate::ai::orbs::ORB_PLUGIN, run, None)
+            .continue_run(plugin, run, None)
             .map(|_| ())
             .map_err(|error| {
                 let message = match error {
@@ -352,10 +353,11 @@ impl App {
     /// or words of your own. The answer joins the run's chat and the same
     /// run goes on.
     pub fn answer_ai_question(&mut self, run: &str, answer: &str) -> Result<(), AppError> {
+        let plugin = self.run_plugin(run);
         let answered = self
             .session
             .ai
-            .answer_question(crate::ai::orbs::ORB_PLUGIN, run, answer)
+            .answer_question(plugin, run, answer)
             .map(|_| ())
             .map_err(|error| match error {
                 plugin_host::ServiceError::Failed(message) => AppError::new("ai_question", message),
@@ -366,6 +368,17 @@ impl App {
         }
         self.ai_changed();
         answered
+    }
+
+    /// The plugin that owns the run `run`: Chat for plain chats, Orbs for
+    /// custom Orbs.
+    fn run_plugin(&self, run: &str) -> &'static str {
+        self.workspace_engine()
+            .and_then(|engine| engine.read_object(run).ok())
+            .and_then(|object| workspace_format::orb::read_orb_run(&object).ok())
+            .map_or(crate::ai::orbs::ORBS_PLUGIN, |record| {
+                crate::ai::orbs::plugin_for_orb(&record.orb_id)
+            })
     }
 
     /// Show `prompt` as the approval sheet, as if a run had asked it,

@@ -48,12 +48,23 @@ impl App {
         undone
     }
 
+    /// Whether this device executes Orbs locally or only acts as a client.
+    pub fn executor_role(&self) -> crate::ExecutorRole {
+        self.session.ai.executor_role()
+    }
+
+    /// Change whether this device executes Orbs locally or acts only as a
+    /// client (used on mobile hosts and tests).
+    pub fn set_executor_role(&mut self, role: crate::ExecutorRole) {
+        self.session.ai.set_executor_role(role);
+    }
+
     /// Send `message` to the Orb `id` in its thread. Its tool calls run
     /// without asking.
     pub fn send_to_orb(&mut self, id: &str, message: &str) -> Result<AiRun, AppError> {
         self.session
             .ai
-            .send_to_orb(crate::ai::orbs::ORB_PLUGIN, id, message)
+            .send_to_orb(crate::ai::orbs::ORBS_PLUGIN, id, message)
             .map_err(orb_error)
     }
 
@@ -173,7 +184,7 @@ impl App {
         if !self.session.ai.holds_run_for_test(run) {
             self.session
                 .ai
-                .restore_run_for_test(crate::ai::orbs::ORB_PLUGIN, &engine, &record)
+                .restore_run_for_test(crate::ai::orbs::ORBS_PLUGIN, &engine, &record)
                 .map_err(orb_error)?;
         }
         self.session

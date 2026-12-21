@@ -131,10 +131,10 @@
 			</div>
 
 			<figure
-				class="mx-auto mt-12 max-w-[960px] overflow-hidden rounded-3xl bg-background/90 p-2.5 shadow-[0_20px_60px_rgba(22,22,26,0.08)]"
+				class="mx-auto mt-12 max-w-[960px] overflow-hidden rounded-3xl border border-border bg-background/90 shadow-[0_20px_60px_rgba(22,22,26,0.08)] dark:bg-card dark:shadow-[0_20px_60px_rgba(0,0,0,0.4)]"
 			>
 				<img
-					class="block h-auto w-full rounded-2xl"
+					class="block h-auto w-full"
 					src={asset(post.heroVisual.src)}
 					alt={post.heroVisual.alt}
 					width={post.heroVisual.width}
@@ -144,7 +144,7 @@
 					fetchpriority="high"
 				/>
 				<figcaption
-					class="px-4 pt-3 pb-1 text-center text-xs leading-relaxed text-muted-foreground"
+					class="border-t border-border px-6 py-3.5 text-center text-xs leading-relaxed text-muted-foreground"
 				>
 					{post.heroVisual.caption}
 				</figcaption>
@@ -186,48 +186,25 @@
 							{/if}
 						</div>
 
-						{#if section.example}
-							<div
-								class="mx-auto mt-2 grid w-full max-w-[900px] gap-4 md:grid-cols-2"
+						{#if section.diagram}
+							<figure
+								class="mx-auto mt-2 w-full max-w-[920px] overflow-hidden rounded-3xl border border-border bg-background shadow-[0_14px_40px_rgba(22,22,26,0.06)] dark:bg-card"
 							>
-								<Card.Root class="min-w-0 rounded-3xl bg-card">
-									<Card.Header class="pb-3">
-										<Card.Title class="text-sm font-semibold text-foreground">
-											{section.example.beforeTitle}
-										</Card.Title>
-									</Card.Header>
-									<Card.Content class="min-w-0">
-										<pre
-											class="m-0 overflow-x-auto rounded-2xl border border-border bg-background p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-foreground"><code
-												>{section.example.beforeCode}</code
-											></pre>
-									</Card.Content>
-								</Card.Root>
-
-								<Card.Root
-									class="min-w-0 rounded-3xl border-brand/25 bg-background"
+								<img
+									class="block h-auto w-full"
+									src={asset(section.diagram.src)}
+									alt={section.diagram.alt}
+									width={section.diagram.width}
+									height={section.diagram.height}
+									decoding="async"
+									loading="lazy"
+								/>
+								<figcaption
+									class="border-t border-border px-6 py-3 text-center text-xs leading-relaxed text-muted-foreground"
 								>
-									<Card.Header class="pb-3">
-										<Card.Title class="text-sm font-semibold text-foreground">
-											{section.example.afterTitle}
-										</Card.Title>
-									</Card.Header>
-									<Card.Content>
-										<ul class="m-0 flex list-none flex-col gap-3 p-0">
-											{#each section.example.afterPoints as point (point)}
-												<li
-													class="flex items-start gap-2.5 text-sm leading-relaxed text-muted-foreground"
-												>
-													<CheckIcon
-														class="mt-0.5 size-4 shrink-0 text-brand"
-													/>
-													<span>{point}</span>
-												</li>
-											{/each}
-										</ul>
-									</Card.Content>
-								</Card.Root>
-							</div>
+									{section.diagram.caption}
+								</figcaption>
+							</figure>
 						{/if}
 
 						{#if section.figure}

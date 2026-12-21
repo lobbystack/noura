@@ -20,8 +20,11 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 use super::plugins::{self, PluginFolder};
 
-/// The AI page.
-pub const PAGE: &str = "plugin:ai:ai";
+/// The Chat plugin's page (used by plain-chat tests in this module).
+pub const PAGE: &str = "plugin:chat:chat";
+
+/// The Orbs plugin's page.
+pub const ORBS_PAGE: &str = "plugin:orbs:orbs";
 
 /// Noura's note tools, then its write, edit, plan and ask tools, which
 /// every chat offers after the plugins' tools.
@@ -82,8 +85,11 @@ pub fn chat_tools(plugin_tools: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// The AI plugin's manifest, as its crate ships it.
-pub const MANIFEST: &str = include_str!("../../../../plugins/ai/plugin.toml");
+/// The Chat plugin's manifest, as its crate ships it.
+pub const MANIFEST: &str = include_str!("../../../../plugins/chat/plugin.toml");
+
+/// The Orbs plugin's manifest, as its crate ships it.
+pub const ORBS_MANIFEST: &str = include_str!("../../../../plugins/orbs/plugin.toml");
 
 /// What the fake provider's failure carries: a provider's own answer, a
 /// header and a key, none of which may reach a plugin or a file.
@@ -343,84 +349,72 @@ pub fn provider(name: &str, kind: &str, model: &str, key: Option<&str>) -> AiPro
     }
 }
 
-/// The AI plugin's folder, or `None` when it isn't built.
-pub fn folder() -> Option<PluginFolder> {
-    plugins::built("ai_plugin")
-        .map(|component| PluginFolder::new(MANIFEST, "ai_plugin.wasm", &component))
+/// The Chat plugin's folder, or `None` when it isn't built.
+pub fn chat_folder() -> Option<PluginFolder> {
+    plugins::built("chat_plugin")
+        .map(|component| PluginFolder::new(MANIFEST, "chat_plugin.wasm", &component))
 }
 
-/// The AI plugin installed and on in `app`'s workspace, talking to
-/// `provider`, with its page drawn, or `None` when it isn't built.
+/// The Orbs plugin's folder, or `None` when it isn't built.
+pub fn orbs_folder() -> Option<PluginFolder> {
+    plugins::built("orbs_plugin")
+        .map(|component| PluginFolder::new(ORBS_MANIFEST, "orbs_plugin.wasm", &component))
+}
+
+/// The Chat plugin's folder, or `None` when it isn't built.
+pub fn folder() -> Option<PluginFolder> {
+    chat_folder()
+}
+
+/// Both Chat and Orbs plugins installed and on in `app`'s workspace, talking
+/// to `provider`, with the Chat page drawn, or `None` when either isn't built.
 pub fn with_ai(app: &mut App, provider: &Arc<FakeProvider>) -> Option<PluginFolder> {
-    let folder = folder()?;
+    let chat = chat_folder()?;
+    let orbs = orbs_folder()?;
     app.set_ai_client(provider.clone());
-    plugins::install_and_enable(app, folder.path(), "ai");
-    plugins::wait_until(app, "the AI page shows", |app| {
+    plugins::install_and_enable(app, chat.path(), "chat");
+    plugins::install_and_enable(app, orbs.path(), "orbs");
+    plugins::wait_until(app, "the Chat and Orbs pages show", |app| {
         app.plugin_frame().page(PAGE).cloned().is_some()
+            && app.plugin_frame().page(ORBS_PAGE).cloned().is_some()
     });
     if let Some(Err(problem)) = app.plugin_frame().page(PAGE).cloned() {
-        panic!("the AI page doesn't draw: {problem}");
+        panic!("the Chat page doesn't draw: {problem}");
     }
-    leave_home(app);
+    if let Some(Err(problem)) = app.plugin_frame().page(ORBS_PAGE).cloned() {
+        panic!("the Orbs page doesn't draw: {problem}");
+    }
     open_panel(app);
-    Some(folder)
+    Some(chat)
 }
 
-/// Whether the Orbs page shows Home.
-fn on_home(app: &App) -> bool {
-    app.plugin_frame()
-        .page(PAGE)
-        .cloned()
-        .and_then(Result::ok)
-        .is_some_and(|view| find(view.root(), "home").is_some())
-}
+/// Kept for compatibility with tests that call `leave_home`; Chat opens
+/// directly on plain chats now.
+pub fn leave_home(_app: &mut App) {}
 
-/// The Orbs page opens on Home: open the default Orb's thread from the
-/// sidebar.
-pub fn leave_home(app: &mut App) {
-    app.send_plugin_event(
-        &PluginPlace::Sidebar(PAGE.to_owned()),
-        &PluginEvent::Selected(Target {
-            node: "orbs".to_owned(),
-            item: workspace_format::orb::DEFAULT_ORB_ID.to_owned(),
-        }),
-    );
-    plugins::wait_until(app, "the default Orb's thread shows", |app| {
-        app.plugin_frame()
-            .page(PAGE)
-            .cloned()
-            .and_then(Result::ok)
-            .is_some_and(|view| find(view.root(), "home").is_none())
-    });
-}
-
-/// Open the open Orb's side panel, where the default Orb lists its
-/// chats, when it isn't open.
+/// Open the open chat's side panel when it isn't open.
 pub fn open_panel(app: &mut App) {
-    if on_home(app) {
-        leave_home(app);
-    }
     let open = app
         .plugin_frame()
         .page(PAGE)
         .cloned()
         .and_then(Result::ok)
-        .is_some_and(|view| find(view.root(), "orb-panel").is_some());
+        .is_some_and(|view| find(view.root(), "chat-panel").is_some());
     if !open {
-        press(app, "orb-pill");
+        press(app, "chat-pill");
     }
 }
 
-/// The AI plugin's sidebar view, if it draws.
+/// The Chat plugin's sidebar view, if it draws.
 fn sidebar(app: &App) -> Option<ViewNode> {
     let view = app.plugin_frame().sidebar(PAGE).cloned()?.ok()?;
     Some(view.root().clone())
 }
 
-/// The open Orb's side panel, which must show.
+/// The open chat's side panel, which must show.
 fn side_panel(app: &App) -> Option<ViewNode> {
     let view = app.plugin_frame().page(PAGE).cloned()?.ok()?;
-    find(view.root(), "orb-panel").cloned()
+    find(view.root(), "chat-panel").cloned()
 }
 
 /// The node with `id` under `node`.
@@ -447,7 +441,7 @@ pub fn lines(app: &App) -> Vec<String> {
     let mut lines = Vec::new();
     collect(view.root(), &mut lines);
     if let Some(sb) = sidebar(app)
-        && let Some(notice) = find(&sb, "orbs-notice")
+        && let Some(notice) = find(&sb, "chat-notice")
     {
         collect(notice, &mut lines);
     }
@@ -612,7 +606,7 @@ pub fn use_provider(app: &mut App, provider: &str) {
     let Some(ViewKind::GroupedPicker {
         chosen: Some(chosen),
         ..
-    }) = find(&panel, "orb-model").map(|node| node.kind.clone())
+    }) = find(&panel, "chat-model").map(|node| node.kind.clone())
     else {
         return;
     };
@@ -631,7 +625,7 @@ pub fn use_provider(app: &mut App, provider: &str) {
     app.send_plugin_event(
         &PluginPlace::Page(PAGE.to_owned()),
         &PluginEvent::Changed(Field {
-            node: "orb-model".to_owned(),
+            node: "chat-model".to_owned(),
             value: InputValue::Choice(Some(
                 serde_json::json!([model.provider, model.id]).to_string(),
             )),
@@ -717,21 +711,18 @@ pub fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
         std::time::Instant::now() + app_core::patience(std::time::Duration::from_secs(120));
     loop {
         super::settle(app);
-        if on_home(app) {
-            leave_home(app);
-        }
         let closed = app
             .plugin_frame()
             .page(PAGE)
             .cloned()
             .and_then(Result::ok)
             .is_some_and(|view| {
-                find(view.root(), "orb-pill").is_some()
-                    && find(view.root(), "orb-panel").is_none()
+                find(view.root(), "chat-pill").is_some()
+                    && find(view.root(), "chat-panel").is_none()
                     && find(view.root(), "run-panel").is_none()
             });
         if closed {
-            press(app, "orb-pill");
+            press(app, "chat-pill");
         }
         if done(app) {
             return;

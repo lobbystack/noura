@@ -134,7 +134,7 @@ fn your_edit_reaches_the_next_request() {
     let Some(folder) = ai::folder() else {
         return;
     };
-    plugins::install_and_enable(&mut app, folder.path(), "ai");
+    plugins::install_and_enable(&mut app, folder.path(), "chat");
     plugins::wait_until(&mut app, "the AI page shows", |app| {
         app.plugin_frame().page(ai::PAGE).cloned().is_some()
     });

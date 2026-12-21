@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use workspace_format::orb::{self, StartedBy, Trigger};
 
-use super::{INTERRUPTED, Listed, ORB_PLUGIN, OrbJob, Start, list, runs, update_record};
+use super::{INTERRUPTED, Listed, ORBS_PLUGIN, OrbJob, Start, list, runs, update_record};
 use crate::ai::run::lease::{LeaseSite, Taken};
 use crate::ai::{Ai, Record, lock, run::machine::Limits, service_error};
 use crate::store::JsonStore;
@@ -269,6 +269,9 @@ impl Ai {
     /// stops.
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     pub(crate) fn start_orb_runner(self: &Arc<Self>) {
+        if self.executor_role() == crate::ExecutorRole::ClientOnly {
+            return;
+        }
         {
             let mut state = lock(&self.orb_triggers);
             state.events.clear();
@@ -316,12 +319,25 @@ impl Ai {
     /// Check the triggers: only the waiting events, or everything once the
     /// plugins had time to start.
     fn check_orbs_with(self: &Arc<Self>, everything: bool) {
+        if self.executor_role() == crate::ExecutorRole::ClientOnly {
+            lock(&self.orb_triggers).events.clear();
+            return;
+        }
         let _checking = lock(&self.orb_checking);
         let Ok(engine) = self.engine() else {
             return;
         };
+        let orbs_enabled = engine
+            .manifest()
+            .enabled_plugins
+            .iter()
+            .any(|id| id == ORBS_PLUGIN);
         if everything && !std::mem::replace(&mut lock(&self.orb_triggers).recovered, true) {
-            self.recover_orb_runs(&engine);
+            self.recover_orb_runs(&engine, orbs_enabled);
+        }
+        if !orbs_enabled {
+            lock(&self.orb_triggers).events.clear();
+            return;
         }
         self.check_inactivity();
         self.adopt_orbs(&engine);
@@ -423,7 +439,7 @@ impl Ai {
                     engine,
                     Start {
                         orb: (*orb).clone(),
-                        plugin: ORB_PLUGIN.to_owned(),
+                        plugin: ORBS_PLUGIN.to_owned(),
                         started_by: StartedBy::Event,
                         trigger: Some(trigger.canonical()),
                         key: Some(key),
@@ -507,7 +523,7 @@ impl Ai {
                     engine,
                     Start {
                         orb: (*orb).clone(),
-                        plugin: ORB_PLUGIN.to_owned(),
+                        plugin: ORBS_PLUGIN.to_owned(),
                         started_by: StartedBy::Schedule,
                         trigger: Some(canonical),
                         key: Some(key),
@@ -627,17 +643,27 @@ impl Ai {
     /// run Noura already took up once, or one it can't, such as one whose
     /// Orb or provider went, becomes `interrupted`, and a plain chat
     /// offers Resume.
-    fn recover_orb_runs(self: &Arc<Self>, engine: &Arc<local_core::WorkspaceEngine>) {
+    fn recover_orb_runs(
+        self: &Arc<Self>,
+        engine: &Arc<local_core::WorkspaceEngine>,
+        orbs_enabled: bool,
+    ) {
         let Ok(records) = runs(engine, None) else {
             return;
         };
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        self.tend_commands(engine, &records);
-        self.load_questions(engine, &records);
+        if orbs_enabled {
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            self.tend_commands(engine, &records);
+            self.load_questions(engine, &records);
+        }
         for record in records
             .into_iter()
             .filter(|run| run.status == orb::RunStatus::Running)
         {
+            let plain = record.orb_id == orb::DEFAULT_ORB_ID;
+            if !plain && !orbs_enabled {
+                continue;
+            }
             if lock(&self.state).runs.contains_key(&record.id) {
                 continue;
             }
@@ -646,7 +672,6 @@ impl Ai {
                 .map(|read| read.messages)
                 .unwrap_or_default();
             lock(&self.state).recovering.remove(&record.chat_id);
-            let plain = record.orb_id == orb::DEFAULT_ORB_ID;
             let orb = (!plain)
                 .then(|| super::read(engine, &record.orb_id).ok())
                 .flatten();
@@ -716,7 +741,7 @@ impl Ai {
                     };
                     self.add_orb_run(
                         &record.id,
-                        (ORB_PLUGIN, &record.chat_id, &provider),
+                        (ORBS_PLUGIN, &record.chat_id, &provider),
                         true,
                         tools,
                         job,

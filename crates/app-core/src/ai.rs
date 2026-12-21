@@ -140,6 +140,29 @@ use crate::{
     approvals::{self, ApprovalScope},
 };
 
+/// Whether this device runs Orbs locally or only controls them on a paired
+/// computer or runner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ExecutorRole {
+    /// Runs Orbs, schedules, triggers, and local shell/browser tools.
+    #[default]
+    Local,
+    /// Client-only device (such as iOS or Android): never runs local Orb
+    /// executors or triggers.
+    ClientOnly,
+}
+
+impl ExecutorRole {
+    /// This platform's default execution role.
+    pub fn platform_default() -> Self {
+        if cfg!(any(target_os = "ios", target_os = "android")) {
+            Self::ClientOnly
+        } else {
+            Self::Local
+        }
+    }
+}
+
 /// The title a chat has until its first message names it.
 pub const NEW_CHAT_TITLE: &str = "New chat";
 
@@ -635,8 +658,10 @@ pub(crate) struct Ai {
     suggestions_running: Mutex<HashSet<String>>,
     /// The day each workspace last wrote suggestions, by workspace ID.
     suggestions_last: Mutex<HashMap<String, String>>,
+    /// Whether this device executes Orbs locally or only acts as a client.
+    executor_role: Mutex<ExecutorRole>,
     /// The self-hosted runners paired with this account, by name, for the
-    /// AI plugin's page. A runner backend fills this.
+    /// Orbs plugin's page. A runner backend fills this.
     runners: Mutex<Vec<String>>,
 }
 
@@ -776,8 +801,20 @@ impl Ai {
             suggestions_auto: std::sync::atomic::AtomicBool::new(true),
             suggestions_running: Mutex::new(HashSet::new()),
             suggestions_last: Mutex::new(HashMap::new()),
+            executor_role: Mutex::new(ExecutorRole::platform_default()),
             runners: Mutex::new(Vec::new()),
         })
+    }
+
+    /// Whether this device executes Orbs locally or acts only as a client.
+    pub(crate) fn executor_role(&self) -> ExecutorRole {
+        *lock(&self.executor_role)
+    }
+
+    /// Change whether this device executes Orbs locally or acts only as a
+    /// client.
+    pub(crate) fn set_executor_role(&self, role: ExecutorRole) {
+        *lock(&self.executor_role) = role;
     }
 
     /// Whether this computer can sandbox commands: never on a phone,

@@ -17,12 +17,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'Noura Team',
 		lead: 'Per-seat pricing looks small at $4 to $20 per month until you multiply by ten teammates and twelve months. When a team needs shared notes, tasks, projects, calendar, AI, and meeting transcripts, annual bills climb from $480 for notes alone to $2,400 before extra add-ons. Noura prices hosted sync per workspace owner instead of per invited member, which drops a shared 10-person workspace to $48 or $96 per year, or $0 in software license cost when self-hosted.',
 		heroVisual: {
-			src: '/screens/tasks.webp',
-			alt: 'Noura desktop app showing Tasks, notes, and workspace folders included in the free MIT client',
+			src: '/blog/what-a-10-person-team-pays-for-notes-tasks-ai-meetings-2026.webp',
+			alt: 'Separate per-seat tools for Notes, Tasks, AI, and Meetings contrasted with Noura combining all four for 10 seats',
 			caption:
 				'Every teammate runs the free MIT desktop app with Notes, Tasks, Projects, Calendar, local Dictation, Meeting Transcription, AI chat, Orbs, and MCP.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -104,23 +104,12 @@ export const post: Record<Locale, BlogPost> = {
 					'Switching from Notion Business ($2,400/yr) to Noura Hosted Plus 10 GB ($96/yr) saves $2,304 a year before AI API tokens. Against ClickUp Business ($1,440/yr), the gap is $1,344 a year before ClickUp AI add-ons or API usage. Even compared to Obsidian Sync Plus ($960/yr), Noura Hosted Plus costs one-tenth as much for 10 people while including Tasks, Projects, Calendar, Dictation, and Meeting Transcription.',
 					'Hiring teammates 11 through 20 widens the gap. On per-seat tools, ten more people double the invoice. On Noura Standard or Plus, up to 20 members share the same workspace with no added seat fee.',
 				],
-				example: {
-					beforeTitle: 'Per-seat annual billing (10 users, yearly)',
-					beforeCode: [
-						'Notion Business:   10 x $20/mo x 12 = $2,400/yr',
-						'Notion Plus:       10 x $10/mo x 12 = $1,200/yr (limited AI trial)',
-						'ClickUp Business:  10 x $12/mo x 12 = $1,440/yr (+ AI add-ons)',
-						'ClickUp Unlimited: 10 x  $7/mo x 12 =   $840/yr (+ AI add-ons)',
-						'Obsidian Sync +:   10 x  $8/mo x 12 =   $960/yr (notes only)',
-						'Obsidian Sync Std: 10 x  $4/mo x 12 =   $480/yr (notes only)',
-					].join('\n'),
-					afterTitle: 'Noura account-based sync (1 owner, 9 free members)',
-					afterPoints: [
-						'MIT desktop app for all 10 people: $0 (Notes, Tasks, Projects, Calendar, Dictation, Meeting Transcription, AI, Orbs, MCP).',
-						'Hosted Standard (1 GB, 1 workspace, up to 20 members, 5 MB file limit): $4/mo yearly = $48/yr total.',
-						'Hosted Plus (10 GB, 10 workspaces, up to 20 members, 200 MB file limit): $8/mo yearly = $96/yr total, or 100 GB at $192/yr.',
-						'Self-hosted MIT sync server: $0 software license; expect roughly $5 to $10/mo ($60 to $120/yr) for your own VPS.',
-					],
+				diagram: {
+					src: '/blog/diagrams/team-pricing-comparison-en.webp',
+					alt: 'Horizontal bar chart comparing annual costs for a 10-person team across Notion, ClickUp, and Obsidian Sync per-seat pricing versus Noura account-based sync',
+					caption: 'Per-seat billing multiplies every user by 12 months. Noura charges once per owner account while members join free, cutting 10-person hosted sync to $48 or $96 a year.',
+					width: 1840,
+					height: 980,
 				},
 			},
 			{
@@ -199,12 +188,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'L’équipe Noura',
 		lead: 'Un abonnement à 4 $ ou 20 $ par mois paraît modeste tant qu’on ne le multiplie pas par dix collègues et douze mois. Pour réunir notes, tâches, projets, calendrier, IA et transcriptions de réunions, la facture annuelle grimpe de 480 $ (notes seules) à 2 400 $ avant modules complémentaires. Noura facture la synchronisation hébergée par propriétaire d’espace plutôt que par siège, ce qui ramène un espace partagé de 10 personnes à 48 $ ou 96 $ par année, ou 0 $ de licence en auto-hébergement.',
 		heroVisual: {
-			src: '/screens/tasks.webp',
-			alt: 'Application de bureau Noura affichant les tâches, notes et dossiers inclus dans le client MIT gratuit',
+			src: '/blog/what-a-10-person-team-pays-for-notes-tasks-ai-meetings-2026.webp',
+			alt: 'Outils séparés facturés par siège pour Notes, Tâches, IA et Réunions comparés à Noura qui réunit les quatre pour 10 personnes',
 			caption:
 				'Chaque collègue utilise l’application de bureau MIT gratuite avec Notes, Tâches, Projets, Calendrier, Dictée locale, Transcription de réunions, chat IA, Orbs et MCP.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -291,24 +280,12 @@ export const post: Record<Locale, BlogPost> = {
 					'Entre Notion Business (2 400 $/an) et Noura Plus hébergé 10 Go (96 $/an), la différence est de 2 304 $/an avant jetons API d’IA. Face à ClickUp Business (1 440 $/an), elle est de 1 344 $/an avant modules d’IA ou consommation API. Même devant Obsidian Sync Plus (960 $/an), Noura Plus hébergé coûte dix fois moins cher pour 10 personnes tout en incluant Tâches, Projets, Calendrier, Dictée et Transcription.',
 					'Passer de 10 à 20 personnes accentue encore l’écart. Sur un outil au siège, dix embauches doublent la facture. Sur Noura Standard ou Plus, jusqu’à 20 membres accèdent au même espace sans supplément par siège.',
 				],
-				example: {
-					beforeTitle: 'Facturation annuelle par siège (10 personnes)',
-					beforeCode: [
-						'Notion Business :   10 x 20 $/mois x 12 = 2 400 $/an',
-						'Notion Plus :       10 x 10 $/mois x 12 = 1 200 $/an (essai IA limité)',
-						'ClickUp Business :  10 x 12 $/mois x 12 = 1 440 $/an (+ modules IA)',
-						'ClickUp Unlimited : 10 x  7 $/mois x 12 =   840 $/an (+ modules IA)',
-						'Obsidian Sync + :   10 x  8 $/mois x 12 =   960 $/an (notes seules)',
-						'Obsidian Sync Std : 10 x  4 $/mois x 12 =   480 $/an (notes seules)',
-					].join('\n'),
-					afterTitle:
-						'Synchro Noura par compte (1 propriétaire, 9 membres gratuits)',
-					afterPoints: [
-						'Application de bureau MIT pour les 10 personnes : 0 $ (Notes, Tâches, Projets, Calendrier, Dictée, Transcription, IA, Orbs, MCP).',
-						'Standard hébergé (1 Go, 1 espace, jusqu’à 20 membres, fichiers 5 Mo) : 4 $/mois facturé annuellement = 48 $/an au total.',
-						'Plus hébergé (10 Go, 10 espaces, jusqu’à 20 membres, fichiers 200 Mo) : 8 $/mois = 96 $/an au total, ou 100 Go à 192 $/an.',
-						'Serveur de synchro MIT auto-hébergé : 0 $ de licence ; comptez environ 5 $ à 10 $/mois (60 $ à 120 $/an) pour votre VPS.',
-					],
+				diagram: {
+					src: '/blog/diagrams/team-pricing-comparison-fr.webp',
+					alt: 'Graphique comparant le coût annuel pour une équipe de 10 personnes entre les tarifs par siège de Notion, ClickUp et Obsidian Sync et la synchro par compte Noura',
+					caption: 'La facturation par siège multiplie chaque utilisateur par douze mois. Noura facture un seul compte propriétaire et invite les membres gratuitement : 48 $ ou 96 $ par an.',
+					width: 1840,
+					height: 980,
 				},
 			},
 			{

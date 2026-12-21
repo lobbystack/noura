@@ -58,8 +58,11 @@ fn settings_lists_no_ai_section() {
 }
 
 #[test]
-fn the_ai_settings_open_on_the_ai_plugins_page_even_while_it_is_off() {
-    let Some(ai_plugin) = ai::folder() else {
+fn the_ai_settings_open_on_orbs_then_chat_even_while_off() {
+    let Some(chat_plugin) = ai::chat_folder() else {
+        return;
+    };
+    let Some(orbs_plugin) = ai::orbs_folder() else {
         return;
     };
     let Some(transcription) = transcription() else {
@@ -67,18 +70,19 @@ fn the_ai_settings_open_on_the_ai_plugins_page_even_while_it_is_off() {
     };
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
-    plugins::install(&mut app, ai_plugin.path());
+    plugins::install(&mut app, chat_plugin.path());
+    plugins::install(&mut app, orbs_plugin.path());
     plugins::install_and_enable(&mut app, transcription.path(), "transcription");
     assert!(
         !app.plugins()
             .iter()
-            .any(|row| row.id == "ai" && row.enabled)
+            .any(|row| (row.id == "chat" || row.id == "orbs") && row.enabled)
     );
 
     app.open_settings_at(settings_section::AI);
     let settings = app.settings().unwrap();
     assert_eq!(settings.section, settings_section::PLUGINS);
-    assert_eq!(settings.plugin_details.as_deref(), Some("ai"));
+    assert_eq!(settings.plugin_details.as_deref(), Some("orbs"));
 
     // Another section closes it, and opening it again comes back.
     app.select_settings_section(settings_section::GENERAL);
@@ -86,12 +90,27 @@ fn the_ai_settings_open_on_the_ai_plugins_page_even_while_it_is_off() {
     assert_eq!(app.settings().unwrap().section, settings_section::PLUGINS);
     assert_eq!(
         app.settings().unwrap().plugin_details.as_deref(),
-        Some("ai")
+        Some("orbs")
     );
 }
 
 #[test]
-fn with_the_ai_plugin_gone_transcription_holds_the_ai_settings() {
+fn with_orbs_gone_chat_holds_the_ai_settings() {
+    let Some(chat_plugin) = ai::chat_folder() else {
+        return;
+    };
+    let Some(transcription) = transcription() else {
+        return;
+    };
+    let fixture = Fixture::new(&[]);
+    let mut app = fixture.app();
+    plugins::install(&mut app, chat_plugin.path());
+    plugins::install_and_enable(&mut app, transcription.path(), "transcription");
+    assert_eq!(app.ai_settings_plugin().as_deref(), Some("chat"));
+}
+
+#[test]
+fn with_chat_and_orbs_gone_transcription_holds_the_ai_settings() {
     let Some(transcription) = transcription() else {
         return;
     };

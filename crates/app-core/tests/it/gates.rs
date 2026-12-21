@@ -59,6 +59,7 @@ fn launch(fixture: &Fixture, provider: Arc<Scripted>) -> (App, Arc<FakeSystem>) 
     let system = FakeSystem::new();
     system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
     let mut app = fixture.app_with(system.clone());
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
     app.set_ai_client(provider);
     if app.ai_providers().is_empty() {
         app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
@@ -563,6 +564,7 @@ fn taint_survives_resume() {
     // A fresh app has no in-memory state from the first one; it takes the
     // run up from its chat and record.
     let mut app2 = fixture.app_with(FakeSystem::new());
+    app2.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
     app2.set_ai_client(Scripted::new(|_| Reply::Text("Done.".to_owned())));
     app2.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
     app2.check_orbs();

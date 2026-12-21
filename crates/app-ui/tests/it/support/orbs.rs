@@ -20,12 +20,15 @@ use egui_kittest::kittest::{By, NodeT, Queryable};
 use super::{
     FakePicker, FakeSystem, create_workspace, harness_on,
     kit::{Ui, open_page},
-    plugins::{self, AI},
+    plugins::{self, CHAT, ORBS},
     press, settle, wait_until,
 };
 
 /// The box's name while it messages the default Orb.
 pub const BOX: &str = "Message Noura";
+
+/// The box's name on the Chat page.
+pub const CHAT_BOX: &str = "Ask anything";
 
 /// The default Orb's ID.
 pub const DEFAULT_ORB: &str = "orb_00000000000000000000000000";
@@ -61,7 +64,7 @@ pub fn opened(setup: Setup) -> Option<Opened> {
     for (path, text) in &setup.files {
         write_file(&root, path, text);
     }
-    plugins::install_shipped(app_data.path(), parent.path(), &[AI], true)?;
+    plugins::install_shipped(app_data.path(), parent.path(), &[CHAT, ORBS], true)?;
     if setup.provider {
         super::set_up_provider(app_data.path());
         if !setup.daily_suggestions {
@@ -85,6 +88,7 @@ pub fn opened(setup: Setup) -> Option<Opened> {
         harness
             .query_by_role_and_label(egui::accesskit::Role::ListBox, "Orbs")
             .is_some()
+            || harness.query_by_label("Create your first Orb").is_some()
     });
     Some(Opened {
         harness,
@@ -115,6 +119,12 @@ pub fn write(harness: &mut Ui, name: &str, text: &str) {
         .get_by_role_and_label(egui::accesskit::Role::MultilineTextInput, name)
         .type_text(text);
     settle(harness);
+}
+
+/// Type `text` in the Chat composer and press Return.
+pub fn send_in_chat(harness: &mut Ui, text: &str) {
+    write(harness, CHAT_BOX, text);
+    press(harness, Key::Enter);
 }
 
 /// Type `text` in the default Orb's composer and press Return.

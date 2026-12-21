@@ -297,10 +297,11 @@ impl std::fmt::Debug for PluginInstall {
 
 /// The plugins every package of Noura ships: each one's ID, which names
 /// its folder, and its name.
-pub const SHIPPED_PLUGINS: [(&str, &str); 6] = [
-    ("ai", "AI"),
+pub const SHIPPED_PLUGINS: [(&str, &str); 7] = [
     ("calendar", "Calendar"),
+    ("chat", "Chat"),
     ("dictation", "Dictation"),
+    ("orbs", "Orbs"),
     ("projects", "Projects"),
     ("tasks", "Tasks"),
     ("transcription", "Transcription"),
@@ -876,7 +877,17 @@ impl Plugins {
             _ => "speech",
         };
         let targets: Vec<String> = if id.is_empty() {
-            self.running.keys().cloned().collect()
+            match &event {
+                KernelEvent::RunOpened(opening) => {
+                    let target = if opening.orb == workspace_format::orb::DEFAULT_ORB_ID {
+                        crate::ai::orbs::CHAT_PLUGIN
+                    } else {
+                        crate::ai::orbs::ORBS_PLUGIN
+                    };
+                    vec![target.to_owned()]
+                }
+                _ => self.running.keys().cloned().collect(),
+            }
         } else {
             vec![id.to_owned()]
         };

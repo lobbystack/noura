@@ -711,7 +711,7 @@ fn ai_has_no_ask_switch() {
     if support::plugins::install_shipped(
         app_data.path(),
         parent.path(),
-        &[support::plugins::AI],
+        &[support::plugins::ORBS],
         true,
     )
     .is_none()
@@ -812,7 +812,7 @@ fn orbs_keep_running() {
     if support::plugins::install_shipped(
         app_data.path(),
         parent.path(),
-        &[support::plugins::AI],
+        &[support::plugins::ORBS],
         true,
     )
     .is_none()
@@ -931,7 +931,7 @@ fn orbs_keep_running() {
     if support::plugins::install_shipped(
         app_data.path(),
         parent.path(),
-        &[support::plugins::AI],
+        &[support::plugins::ORBS],
         true,
     )
     .is_none()

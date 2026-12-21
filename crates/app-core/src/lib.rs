@@ -248,6 +248,8 @@ pub use notes::{
 pub mod note_save {
     pub use crate::notes::{ReadFor, SaveEffect, SaveEvent, Write, Written};
 }
+pub use ai::ExecutorRole;
+pub use ai::orbs::{CHAT_PLUGIN, ORBS_PLUGIN};
 pub use objects::ObjectRef;
 pub use operations::Imported;
 pub use page_kind::PageKind;
@@ -286,12 +288,12 @@ pub use preferences::{
 };
 pub use problems::Problem;
 pub use quick_open::QuickOpenMatch;
-pub use rail::{FILES_PAGE, Page};
+pub use rail::{CHAT_PAGE, FILES_PAGE, ORBS_PAGE, Page};
 pub use recents::{RECENT_LIMIT, RecentWorkspace};
 pub use remote_images::RemoteImageState;
 pub use search::{SEARCH_LIMIT, SEARCH_PAGE, SearchHit, SearchQuery, SearchState};
 pub use settings::{
-    ABOUT_LINKS, AI_PLUGIN, AboutLink, LICENSE, Settings, SettingsGroup, SettingsSection,
+    ABOUT_LINKS, AI_SETTINGS_PLUGINS, AboutLink, LICENSE, Settings, SettingsGroup, SettingsSection,
     THIRD_PARTY_LICENSES, VERSION, settings_section,
 };
 pub use side_files::SideFileRow;

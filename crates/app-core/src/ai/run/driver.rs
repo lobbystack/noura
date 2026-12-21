@@ -201,7 +201,7 @@ impl Ai {
         tools: Vec<AiToolDefinition>,
         record: Record,
     ) {
-        let mut run = Run::new(id, orbs::ORB_PLUGIN, chat, provider, true, tools);
+        let mut run = Run::new(id, orbs::CHAT_PLUGIN, chat, provider, true, tools);
         run.record = Some(record);
         lock(&self.state).runs.insert(id.to_owned(), run);
     }

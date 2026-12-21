@@ -767,15 +767,16 @@ fn a_new_shipped_build_that_adds_a_capability_runs_at_once_with_it_approved() {
 fn shipped_with_first_party_plugins() -> Option<tempfile::TempDir> {
     let shipped = tempfile::tempdir().unwrap();
     let manifests = [
-        ("ai", include_str!("../../../plugins/ai/plugin.toml")),
         (
             "calendar",
             include_str!("../../../plugins/calendar/plugin.toml"),
         ),
+        ("chat", include_str!("../../../plugins/chat/plugin.toml")),
         (
             "dictation",
             include_str!("../../../plugins/dictation/plugin.toml"),
         ),
+        ("orbs", include_str!("../../../plugins/orbs/plugin.toml")),
         (
             "projects",
             include_str!("../../../plugins/projects/plugin.toml"),
@@ -810,8 +811,9 @@ fn a_package_ships_every_first_party_plugin_and_each_installs_at_launch() {
 
     let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
     let mut app = fixture.app();
-    // You turn on AI yourself.
-    assert!(app.act_on_plugin("ai", PluginAction::SetEnabled(true)));
+    // You turn on Chat and Orbs yourself.
+    assert!(app.act_on_plugin("chat", PluginAction::SetEnabled(true)));
+    assert!(app.act_on_plugin("orbs", PluginAction::SetEnabled(true)));
     app.set_shipped_plugins(shipped.path().to_owned());
     settle(&mut app);
 
@@ -824,7 +826,7 @@ fn a_package_ships_every_first_party_plugin_and_each_installs_at_launch() {
     assert_eq!(installed, SHIPPED_PLUGINS.map(|(_, name)| name));
     assert_eq!(
         rail_titles(&app),
-        ["Files", "Orbs", "Tasks", "Calendar", "Projects"]
+        ["Files", "Chat", "Orbs", "Tasks", "Calendar", "Projects"]
     );
     // They install approved, so their read-only tools never ask.
     plugins::wait_until(&mut app, "the tools register", |app| {
@@ -857,17 +859,18 @@ fn a_package_that_lacks_a_plugin_or_breaks_one_fails_the_check() {
     };
     std::fs::remove_dir_all(shipped.path().join("tasks")).unwrap();
     std::fs::write(shipped.path().join("calendar/calendar_plugin.wasm"), b"no").unwrap();
-    std::fs::remove_file(shipped.path().join("ai/ai_plugin.wasm")).unwrap();
+    std::fs::remove_file(shipped.path().join("chat/chat_plugin.wasm")).unwrap();
+    std::fs::remove_file(shipped.path().join("orbs/orbs_plugin.wasm")).unwrap();
 
     let problems = check_shipped_plugins(Some(shipped.path()));
 
     assert_eq!(
         names(&problems),
-        ["AI", "Calendar", "Tasks"],
+        ["Calendar", "Chat", "Orbs", "Tasks"],
         "{problems:?}"
     );
     assert!(
-        problems[1].reason.contains("calendar_plugin.wasm"),
+        problems[0].reason.contains("calendar_plugin.wasm"),
         "{problems:?}"
     );
     // A second folder for another plugin's ID doesn't pass as the first.
@@ -876,10 +879,10 @@ fn a_package_that_lacks_a_plugin_or_breaks_one_fails_the_check() {
     let problems = check_shipped_plugins(Some(shipped.path()));
     assert_eq!(
         names(&problems),
-        ["AI", "Calendar", "Projects", "Tasks"],
+        ["Calendar", "Chat", "Orbs", "Projects", "Tasks"],
         "{problems:?}"
     );
-    assert_eq!(problems[3].reason, "its folder holds projects");
+    assert_eq!(problems[4].reason, "its folder holds projects");
 }
 
 #[test]

@@ -232,8 +232,8 @@ impl WorkspaceEngine {
             ));
         }
         let now = now_rfc3339();
-        // Every plugin that ships with Noura but AI, which you turn on
-        // yourself because it sends workspace content to a provider.
+        // Every plugin that ships with Noura except Chat and Orbs, which you
+        // turn on yourself because they send workspace content to a provider.
         let mut enabled_plugins: Vec<String> = [
             "calendar",
             "dictation",

@@ -21,7 +21,7 @@ use egui_kittest::kittest::{By, NodeT, Queryable};
 use support::{
     FakePicker, FakeSystem, create_workspace, harness_on,
     kit::{Ui, last_event, open_page, opened as kit_opened},
-    plugins::{self, AI},
+    plugins::{self, CHAT, ORBS},
     press, settle, wait_until,
 };
 
@@ -114,7 +114,7 @@ fn opened() -> Option<Opened> {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, text).unwrap();
     }
-    plugins::install_shipped(app_data.path(), parent.path(), &[AI], true)?;
+    plugins::install_shipped(app_data.path(), parent.path(), &[CHAT, ORBS], true)?;
     support::set_up_provider(app_data.path());
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_on(app_data.path(), FakePicker::default(), system, |app| {
@@ -510,7 +510,19 @@ fn default_orb_controls() {
         return;
     };
     let harness = &mut opened.harness;
-    open_panel(harness, "Noura");
+    open_page(harness, "Chat");
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Button, "Chat")
+            .is_some()
+    });
+    harness.get_by_role_and_label(Role::Button, "Chat").click();
+    settle(harness);
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Complementary, "Chat")
+            .is_some()
+    });
     assert!(
         harness
             .query_by_role_and_label(Role::Switch, "Ask before changes")

@@ -16,12 +16,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'Noura Team',
 		lead: 'Noura started as a TypeScript desktop interface running inside Tauri over a Rust backend. On November 14, 2026, after signing off on feature parity, we merged PR #16 and deleted the legacy TypeScript and Tauri app. Moving the interface to pure Rust with egui, eframe, and wgpu removed the embedded WebView and IPC layer, and it also handed us desktop plumbing that browsers normally hide.',
 		heroVisual: {
-			src: '/screens/files.webp',
-			alt: 'Noura pure Rust desktop app showing workspace folders and the custom Markdown editor rendered with wgpu',
+			src: '/blog/rewriting-from-typescript-and-tauri-to-rust-and-egui.webp',
+			alt: 'Transition from the previous TypeScript and WebView stack to a native Rust and egui desktop binary',
 			caption:
 				'The rewritten desktop app runs directly on eframe and wgpu with no embedded browser process between your keyboard and your Markdown files.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -32,25 +32,12 @@ export const post: Record<Locale, BlogPost> = {
 					'Every user action crossed a serialized IPC boundary. Inside src-tauri/src/commands/, separate adapter files handled ai, chats, files, objects, os_integration, plugins, raw_markdown, and workspace calls, alongside a large sync_commands.rs bridge. On the frontend, apps/app duplicated domain shapes in TypeScript and waited on async command round trips to render file trees, editors, and plugin screens.',
 					'Once the workspace format, sync protocol, MCP server, and WebAssembly plugin host were already maturing in Rust, keeping a web runtime strictly to draw pixels became the odd layer out. PR #16 finished the transition on November 14, 2026 and removed apps/app and src-tauri/ once parity checks passed.',
 				],
-				example: {
-					beforeTitle: 'Legacy TypeScript and Tauri stack',
-					beforeCode: [
-						'apps/app (TypeScript UI in OS WebView)',
-						'   |',
-						'JSON IPC serialization bridge',
-						'   |',
-						'src-tauri/src/commands/*.rs',
-						'  ai, chats, files, objects, plugins,',
-						'  raw_markdown, workspace, sync_commands',
-						'   |',
-						'Rust core crates',
-					].join('\n'),
-					afterTitle: 'Pure Rust workspace stack today',
-					afterPoints: [
-						'app-core holds product behavior and view state directly in Rust with zero UI dependency.',
-						'app-ui renders every screen and the plugin widget kit from typed Rust state.',
-						'editor-egui shapes Markdown text and draws straight onto eframe and wgpu.',
-					],
+				diagram: {
+					src: '/blog/diagrams/rust-stack-comparison-en.webp',
+					alt: 'Layered architecture diagram comparing the legacy TypeScript and Tauri WebView stack with JSON IPC against Noura’s pure Rust stack using app-core, app-ui, and editor-egui',
+					caption: 'Dropping Tauri and the OS WebView removed the JSON IPC bridge between the UI and Rust core. All desktop screens now call typed Rust state directly.',
+					width: 1840,
+					height: 860,
 				},
 			},
 			{
@@ -195,12 +182,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'L’équipe Noura',
 		lead: 'Noura a commencé comme une interface TypeScript hébergée dans Tauri au-dessus d’un moteur Rust. Le 14 novembre 2026, après validation de la parité fonctionnelle, nous avons fusionné la PR #16 et supprimé l’ancienne application TypeScript et Tauri. Passer à du Rust pur avec egui, eframe et wgpu a éliminé la WebView et la couche IPC, tout en nous confiant la plomberie desktop que les navigateurs masquent d’ordinaire.',
 		heroVisual: {
-			src: '/screens/files.webp',
-			alt: 'L’application Noura en Rust pur affichant les dossiers de l’espace et l’éditeur Markdown rendu avec wgpu',
+			src: '/blog/rewriting-from-typescript-and-tauri-to-rust-and-egui.webp',
+			alt: 'Passage de l’ancienne pile TypeScript et WebView vers un binaire natif Rust et egui',
 			caption:
 				'La nouvelle application de bureau tourne directement sur eframe et wgpu, sans processus navigateur intercalé entre votre clavier et vos fichiers Markdown.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -211,25 +198,12 @@ export const post: Record<Locale, BlogPost> = {
 					'Chaque geste utilisateur traversait une frontière IPC sérialisée. Sous src-tauri/src/commands/, des fichiers d’adaptation distincts géraient ai, chats, files, objects, os_integration, plugins, raw_markdown et workspace, accompagnés d’un imposant module sync_commands.rs. Côté frontend, apps/app dupliquait les types du domaine en TypeScript et attendait des allers-retours asynchrones pour afficher les arbres de fichiers, les éditeurs et les écrans d’extension.',
 					'Une fois le format d’espace, le protocole de synchronisation, le serveur MCP et l’hôte d’extensions WebAssembly bien engagés en Rust, conserver une WebView uniquement pour dessiner des pixels devenait la pièce isolée de l’ensemble. La PR #16 a conclu la transition le 14 novembre 2026 en supprimant apps/app et src-tauri/.',
 				],
-				example: {
-					beforeTitle: 'Ancienne pile TypeScript et Tauri',
-					beforeCode: [
-						'apps/app (interface TypeScript dans la WebView)',
-						'   |',
-						'Passerelle IPC sérialisée en JSON',
-						'   |',
-						'src-tauri/src/commands/*.rs',
-						'  ai, chats, files, objects, plugins,',
-						'  raw_markdown, workspace, sync_commands',
-						'   |',
-						'Crates noyau en Rust',
-					].join('\n'),
-					afterTitle: 'Nouvelle pile Rust unifiée',
-					afterPoints: [
-						'app-core porte la logique produit et l’état des vues en Rust sans aucune dépendance graphique.',
-						'app-ui dessine chaque écran et la trousse de composants d’extensions à partir d’états Rust typés.',
-						'editor-egui met en forme le texte Markdown et peint directement sur eframe et wgpu.',
-					],
+				diagram: {
+					src: '/blog/diagrams/rust-stack-comparison-fr.webp',
+					alt: 'Schéma comparant l’ancienne pile TypeScript et Tauri avec passerelle JSON IPC et la nouvelle pile Rust unifiée composée de app-core, app-ui et editor-egui',
+					caption: 'Quitter Tauri et la WebView a supprimé la passerelle JSON IPC entre l’interface et le noyau Rust. Chaque écran lit désormais des états typés directement.',
+					width: 1840,
+					height: 860,
 				},
 			},
 			{

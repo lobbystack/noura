@@ -118,10 +118,15 @@ pub const PROJECTS: Shipped = Shipped {
     manifest: include_str!("../../../../plugins/projects/plugin.toml"),
     library: "projects_plugin",
 };
-pub const AI: Shipped = Shipped {
-    id: "ai",
-    manifest: include_str!("../../../../plugins/ai/plugin.toml"),
-    library: "ai_plugin",
+pub const CHAT: Shipped = Shipped {
+    id: "chat",
+    manifest: include_str!("../../../../plugins/chat/plugin.toml"),
+    library: "chat_plugin",
+};
+pub const ORBS: Shipped = Shipped {
+    id: "orbs",
+    manifest: include_str!("../../../../plugins/orbs/plugin.toml"),
+    library: "orbs_plugin",
 };
 pub const DICTATION: Shipped = Shipped {
     id: "dictation",

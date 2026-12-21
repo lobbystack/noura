@@ -45,6 +45,7 @@ fn app_with(fixture: &Fixture, provider: Arc<dyn AiStreamer>) -> App {
     let system = FakeSystem::new();
     system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
     let mut app = fixture.app_with(system);
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
     app.set_ai_client(provider);
     if app.ai_providers().is_empty() {
         app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
@@ -213,7 +214,7 @@ fn a_plain_chat_runs_as_a_default_orb_run() {
     });
 
     // The plugin sent one request: Noura ran every call and asked again.
-    assert_eq!(app.ai_plugin_starts("ai"), ["send"]);
+    assert_eq!(app.ai_plugin_starts("chat"), ["send"]);
     assert_eq!(provider.requests().len(), 4);
     assert_eq!(results_of(&fixture.root, "noura__list_notes").len(), 3);
     // The run's record sits beside the chat, as the default Orb's.
@@ -286,7 +287,7 @@ fn a_plain_chat_mixes_web_and_workspace_tools() {
     ai::wait_until(&mut app, "the answer ends", |app| {
         ai::lines(app).contains(&"md: Both agree.".to_owned())
     });
-    assert_eq!(app.ai_plugin_starts("ai"), ["send"]);
+    assert_eq!(app.ai_plugin_starts("chat"), ["send"]);
 }
 
 /// The Meetings Orb, which remembers a line, reads its memory, then
@@ -560,6 +561,7 @@ fn a_trigger_key_gives_one_run_id() {
     // Wednesday 18 November 2026, 13:00 in Toronto: the 8:30 went by.
     system.set_clock("2026-11-18T18:00:00Z", "America/Toronto");
     let mut app = fixture.app_with(system);
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
     app.set_ai_client(provider);
     app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
         .unwrap();

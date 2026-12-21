@@ -144,7 +144,7 @@ impl Ai {
         let chat = self.create_chat()?;
         let message = format!("{}\n\n{}", item.title, item.reason);
         let run = self.send(
-            super::orbs::ORB_PLUGIN,
+            super::orbs::ORBS_PLUGIN,
             AiRequest {
                 chat: chat.id,
                 provider,

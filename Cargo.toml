@@ -21,10 +21,11 @@ members = [
     "crates/plugin-host/test-plugins/recipes",
     "crates/plugin-host/test-plugins/uses-files",
     "crates/plugin-sdk",
-    "crates/plugins/ai",
     "crates/plugins/calendar",
+    "crates/plugins/chat",
     "crates/plugins/dictation",
     "crates/plugins/hello",
+    "crates/plugins/orbs",
     "crates/plugins/projects",
     "crates/plugins/tasks",
     "crates/plugins/transcription",
@@ -44,7 +45,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.6.0"
+version = "0.6.1"
 edition = "2024"
 license = "MIT"
 rust-version = "1.99"

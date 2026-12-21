@@ -31,6 +31,7 @@ fn launch(fixture: &Fixture, provider: Arc<Scripted>) -> App {
     let system = FakeSystem::new();
     system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
     let mut app = fixture.app_with(system);
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
     app.set_ai_client(provider);
     if app.ai_providers().is_empty() {
         app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
@@ -170,7 +171,7 @@ fn a_plain_chat_shows_the_question_and_a_choice_answers_it() {
     let Some(folder) = ai::folder() else {
         return;
     };
-    plugins::install_and_enable(&mut app, folder.path(), "ai");
+    plugins::install_and_enable(&mut app, folder.path(), "chat");
     plugins::wait_until(&mut app, "the AI page shows", |app| {
         app.plugin_frame().page(ai::PAGE).cloned().is_some()
     });

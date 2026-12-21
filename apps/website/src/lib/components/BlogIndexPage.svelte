@@ -92,9 +92,12 @@
 					class="group block text-current no-underline"
 				>
 					<Card.Root
-						class="flex h-full flex-col overflow-hidden rounded-3xl transition-all duration-300 ease-out group-hover:-translate-y-0.5 group-hover:shadow-[0_14px_34px_rgba(38,34,40,0.08)]"
+						class="flex h-full flex-col gap-0 overflow-hidden rounded-3xl border border-border bg-background py-0 shadow-none transition-all duration-300 ease-out group-hover:-translate-y-0.5 group-hover:border-foreground/15 group-hover:shadow-[0_14px_34px_rgba(38,34,40,0.08)] dark:bg-card dark:group-hover:shadow-[0_14px_34px_rgba(0,0,0,0.4)]"
 					>
-						<div class="overflow-hidden border-b border-border bg-muted/40">
+						<div
+							data-card-media
+							class="overflow-hidden border-b border-border bg-muted/40"
+						>
 							<img
 								src={asset(post.heroVisual.src)}
 								alt={post.heroVisual.alt}
@@ -102,10 +105,10 @@
 								height={post.heroVisual.height}
 								loading="eager"
 								decoding="async"
-								class="block aspect-[16/10] w-full object-cover object-top transition-transform duration-300 ease-out group-hover:scale-[1.015]"
+								class="block aspect-[1200/630] w-full object-cover object-top transition-transform duration-300 ease-out group-hover:scale-[1.015]"
 							/>
 						</div>
-						<Card.Header class="gap-3 pt-6">
+						<Card.Header class="gap-3 pt-6 pb-4">
 							<div
 								class="flex flex-wrap items-center gap-2.5 text-xs text-muted-foreground"
 							>
@@ -122,7 +125,7 @@
 								{post.description}
 							</Card.Description>
 						</Card.Header>
-						<Card.Footer class="mt-auto pb-6">
+						<Card.Footer class="mt-auto pt-2 pb-6">
 							<span
 								class="inline-flex items-center gap-1.5 text-sm font-semibold text-brand"
 							>

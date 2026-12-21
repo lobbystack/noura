@@ -25,17 +25,18 @@ pub const KERNEL_TYPES: [&str; 2] = ["note", "workspace"];
 /// may register even while that one is off. Files of these types already
 /// fill workspaces, so a plugin that took one could rewrite every one of
 /// them. The Tasks plugin, which ships with Noura, holds tasks, the
-/// Projects plugin holds projects, the AI plugin chats, their messages,
-/// Orbs and their run records, Transcription its recordings, transcripts
-/// and settings, Dictation its settings, and Calendar its calendars,
-/// events and settings; other plugins change them through their commands.
+/// Projects plugin holds projects, the Chat plugin chats and their
+/// messages, the Orbs plugin Orbs and their run records, Transcription its
+/// recordings, transcripts and settings, Dictation its settings, and
+/// Calendar its calendars, events and settings; other plugins change them
+/// through their commands.
 pub const PLUGIN_TYPES: [(&str, &str); 13] = [
     ("task", "tasks"),
     ("project", "projects"),
-    ("chat", "ai"),
-    ("chat-message", "ai"),
-    ("orb", "ai"),
-    ("orb-run", "ai"),
+    ("chat", "chat"),
+    ("chat-message", "chat"),
+    ("orb", "orbs"),
+    ("orb-run", "orbs"),
     ("transcription", "transcription"),
     ("transcript", "transcription"),
     ("transcription-settings", "transcription"),

@@ -128,7 +128,7 @@ fn continue_with_chatgpt_signs_in_and_a_message_uses_your_plan() {
     let Some(folder) = ai::folder() else {
         return;
     };
-    plugins::install_and_enable(&mut app, folder.path(), "ai");
+    plugins::install_and_enable(&mut app, folder.path(), "chat");
     plugins::wait_until(&mut app, "the AI page shows", |app| {
         app.plugin_frame().page(ai::PAGE).cloned().is_some()
     });

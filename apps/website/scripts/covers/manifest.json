@@ -1,0 +1,283 @@
+{
+	"width": 1200,
+	"height": 630,
+	"covers": [
+		{
+			"id": "obsidian-vs-trilium",
+			"type": "comparison",
+			"variant": 0,
+			"left": { "logo": "obsidian", "label": "Obsidian" },
+			"right": { "logo": "trilium", "label": "Trilium Notes" }
+		},
+		{
+			"id": "notion-vs-trilium",
+			"type": "comparison",
+			"variant": 1,
+			"left": { "logo": "notion", "label": "Notion" },
+			"right": { "logo": "trilium", "label": "Trilium Notes" }
+		},
+		{
+			"id": "noura-vs-trilium",
+			"type": "comparison",
+			"variant": 2,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "trilium", "label": "Trilium Notes" }
+		},
+		{
+			"id": "noura-vs-joplin",
+			"type": "comparison",
+			"variant": 3,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "joplin", "label": "Joplin" }
+		},
+		{
+			"id": "noura-vs-logseq",
+			"type": "comparison",
+			"variant": 0,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "logseq", "label": "Logseq" }
+		},
+		{
+			"id": "best-notion-alternatives-en",
+			"type": "title",
+			"lang": "en",
+			"variant": 1,
+			"lines": ["10 best Notion", "alternatives in 2026"]
+		},
+		{
+			"id": "best-notion-alternatives-fr",
+			"type": "title",
+			"lang": "fr",
+			"variant": 1,
+			"lines": ["10 meilleures alternatives", "à Notion en 2026"]
+		},
+		{
+			"id": "best-obsidian-alternatives-en",
+			"type": "title",
+			"lang": "en",
+			"variant": 2,
+			"lines": ["10 best Obsidian", "alternatives in 2026"]
+		},
+		{
+			"id": "best-obsidian-alternatives-fr",
+			"type": "title",
+			"lang": "fr",
+			"variant": 2,
+			"lines": ["10 meilleures alternatives", "à Obsidian en 2026"]
+		},
+		{
+			"id": "best-joplin-alternatives-en",
+			"type": "title",
+			"lang": "en",
+			"variant": 3,
+			"lines": ["7 best Joplin", "alternatives in 2026"]
+		},
+		{
+			"id": "best-joplin-alternatives-fr",
+			"type": "title",
+			"lang": "fr",
+			"variant": 3,
+			"lines": ["7 meilleures alternatives", "à Joplin en 2026"]
+		},
+		{
+			"id": "best-logseq-alternatives-en",
+			"type": "title",
+			"lang": "en",
+			"variant": 0,
+			"lines": ["7 best Logseq", "alternatives in 2026"]
+		},
+		{
+			"id": "best-logseq-alternatives-fr",
+			"type": "title",
+			"lang": "fr",
+			"variant": 0,
+			"lines": ["7 meilleures alternatives", "à Logseq en 2026"]
+		},
+		{
+			"id": "best-trilium-notes-alternatives-en",
+			"type": "title",
+			"lang": "en",
+			"variant": 2,
+			"lines": ["7 best Trilium Notes", "alternatives in 2026"]
+		},
+		{
+			"id": "best-trilium-notes-alternatives-fr",
+			"type": "title",
+			"lang": "fr",
+			"variant": 2,
+			"lines": ["7 meilleures alternatives", "à Trilium Notes en 2026"]
+		},
+		{
+			"id": "noura-vs-obsidian",
+			"type": "comparison",
+			"variant": 1,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "obsidian", "label": "Obsidian" }
+		},
+		{
+			"id": "noura-vs-notion",
+			"type": "comparison",
+			"variant": 2,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "notion", "label": "Notion" }
+		},
+		{
+			"id": "noura-vs-clickup",
+			"type": "comparison",
+			"variant": 3,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "clickup", "label": "ClickUp" }
+		},
+		{
+			"id": "noura-vs-craft",
+			"type": "comparison",
+			"variant": 0,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "craft", "label": "Craft" }
+		},
+		{
+			"id": "noura-vs-evernote",
+			"type": "comparison",
+			"variant": 1,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "evernote", "label": "Evernote" }
+		},
+		{
+			"id": "noura-vs-onenote",
+			"type": "comparison",
+			"variant": 2,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "onenote", "label": "OneNote" }
+		},
+		{
+			"id": "noura-vs-apple-notes",
+			"type": "comparison",
+			"variant": 3,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "apple-notes", "label": "Apple Notes" }
+		},
+		{
+			"id": "noura-vs-anytype",
+			"type": "comparison",
+			"variant": 0,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "anytype", "label": "Anytype" }
+		},
+		{
+			"id": "noura-vs-capacities",
+			"type": "comparison",
+			"variant": 1,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "capacities", "label": "Capacities" }
+		},
+		{
+			"id": "noura-vs-bear",
+			"type": "comparison",
+			"variant": 2,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "bear", "label": "Bear" }
+		},
+		{
+			"id": "noura-vs-typora",
+			"type": "comparison",
+			"variant": 3,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "typora", "label": "Typora" }
+		},
+		{
+			"id": "noura-vs-affine",
+			"type": "comparison",
+			"variant": 0,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "affine", "label": "AFFiNE" }
+		},
+		{
+			"id": "noura-vs-appflowy",
+			"type": "comparison",
+			"variant": 1,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "appflowy", "label": "AppFlowy" }
+		},
+		{
+			"id": "noura-vs-upnote",
+			"type": "comparison",
+			"variant": 2,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "upnote", "label": "UpNote" }
+		},
+		{
+			"id": "noura-vs-notesnook",
+			"type": "comparison",
+			"variant": 3,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "notesnook", "label": "Notesnook" }
+		},
+		{
+			"id": "noura-vs-standard-notes",
+			"type": "comparison",
+			"variant": 0,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "standard-notes", "label": "Standard Notes" }
+		},
+		{
+			"id": "interoperable-context-needs-more-than-local-notes",
+			"type": "scene",
+			"variant": 0,
+			"scene": "workspace-folder"
+		},
+		{
+			"id": "connect-claude-cursor-local-llms-to-markdown-via-mcp",
+			"type": "scene",
+			"variant": 1,
+			"scene": "mcp-bridge"
+		},
+		{
+			"id": "free-offline-meeting-transcription-macos-windows-linux",
+			"type": "scene",
+			"variant": 2,
+			"scene": "meeting-transcription"
+		},
+		{
+			"id": "rewriting-from-typescript-and-tauri-to-rust-and-egui",
+			"type": "scene",
+			"variant": 3,
+			"scene": "rust-rewrite"
+		},
+		{
+			"id": "sandboxing-ai-agents-with-the-rule-of-two",
+			"type": "scene",
+			"variant": 0,
+			"scene": "rule-of-two"
+		},
+		{
+			"id": "self-host-end-to-end-encrypted-markdown-sync",
+			"type": "scene",
+			"variant": 1,
+			"scene": "e2ee-sync"
+		},
+		{
+			"id": "sqlite-is-a-disposable-cache-not-our-database",
+			"type": "scene",
+			"variant": 2,
+			"scene": "sqlite-cache"
+		},
+		{
+			"id": "what-a-10-person-team-pays-for-notes-tasks-ai-meetings-2026",
+			"type": "scene",
+			"variant": 3,
+			"scene": "team-pricing"
+		},
+		{
+			"id": "why-every-feature-is-a-webassembly-plugin",
+			"type": "scene",
+			"variant": 0,
+			"scene": "wasm-plugins"
+		},
+		{
+			"id": "noura-for-linux",
+			"type": "scene",
+			"variant": 1,
+			"scene": "linux-packages"
+		}
+	]
+}

@@ -16,12 +16,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'Noura Team',
 		lead: 'Noura stores every note, task, project, calendar item, transcript, and AI chat as an ordinary file inside one folder on your disk. A local SQLite file called index.sqlite sits beside the app to power search and queries, and Noura treats it as disposable cache state. Delete every index.sqlite file on disk and Noura rebuilds the exact same workspace state from your Markdown folder.',
 		heroVisual: {
-			src: '/screens/files.webp',
-			alt: 'Noura desktop app showing a folder of plain Markdown files next to an open note',
+			src: '/blog/sqlite-is-a-disposable-cache-not-our-database.webp',
+			alt: 'Canonical workspace Markdown files notes.md and projects.md beside a dashed index.sqlite rebuildable cache card',
 			caption:
 				'Files on disk hold every byte of canonical workspace state. Search and query views run from index.sqlite, which rebuilds from those files whenever needed.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -108,28 +108,12 @@ export const post: Record<Locale, BlogPost> = {
 					'Stable object IDs live inside the file rather than being derived from the file path. Moving or renaming a note across folders in Noura or with git mv preserves its identity instead of creating a new item and stranding old references.',
 					'Writes, moves, and deletes accept an expected_revision argument containing the file’s streaming BLAKE3 hash from when it was read. Right before committing a temporary file, atomic_write_checked_with hashes the destination file on disk again. If an external editor saved new bytes in the meantime, Noura aborts the rename and returns a revision_conflict error carrying currentRevision.',
 				],
-				example: {
-					beforeTitle: 'External edit race checked with expected_revision',
-					beforeCode: [
-						'1. Noura loads Notes/Plan.md',
-						'   expected_revision: 8f3a91c0... (BLAKE3 hash on load)',
-						'',
-						'2. Neovim writes a new line to Notes/Plan.md and saves',
-						'   disk revision becomes: 2b7e44d9...',
-						'',
-						'3. Noura stages temp bytes and re-hashes Notes/Plan.md',
-						'   expected: 8f3a91c0...',
-						'   actual:   2b7e44d9...',
-						'',
-						'4. Result: revision_conflict (currentRevision: 2b7e44d9...)',
-						'   Temp file discarded; rename skipped.',
-					].join('\n'),
-					afterTitle: 'How Noura protects external edits',
-					afterPoints: [
-						'The save from Neovim stays intact on disk with zero silent overwrite.',
-						'SQLite stays aligned with disk after the watcher or next read re-indexes the changed file.',
-						'Unchanged files keep identical bytes, line endings, and frontmatter through open and close.',
-					],
+				diagram: {
+					src: '/blog/diagrams/revision-check-race-en.webp',
+					alt: 'Four-step sequence diagram showing how expected_revision BLAKE3 hash checks catch a concurrent Neovim edit and return revision_conflict without overwriting the file',
+					caption: 'Before renaming staged bytes into place, Noura re-hashes the file on disk. If another editor changed it, Noura aborts the save and returns revision_conflict.',
+					width: 1840,
+					height: 860,
 				},
 			},
 			{
@@ -189,12 +173,12 @@ export const post: Record<Locale, BlogPost> = {
 		author: 'L’équipe Noura',
 		lead: 'Noura stocke chaque note, tâche, projet, entrée de calendrier, transcription et conversation IA sous forme de fichier ordinaire dans un seul dossier sur votre disque. Un fichier SQLite local nommé index.sqlite accélère la recherche et les requêtes, mais reste un cache jetable. Supprimez tous les fichiers index.sqlite du disque : Noura reconstruit exactement le même espace à partir de votre dossier Markdown.',
 		heroVisual: {
-			src: '/screens/files.webp',
-			alt: 'Application de bureau Noura affichant un dossier de fichiers Markdown à côté d’une note ouverte',
+			src: '/blog/sqlite-is-a-disposable-cache-not-our-database.webp',
+			alt: 'Fichiers canoniques notes.md et projects.md dans workspace/ à côté d’un cache index.sqlite reconstructible en pointillés',
 			caption:
 				'Les fichiers sur disque contiennent l’intégralité de l’état durable. La recherche et les vues s’appuient sur index.sqlite, qui se reconstruit depuis ces fichiers au besoin.',
-			width: 2400,
-			height: 1560,
+			width: 1200,
+			height: 630,
 		},
 		sections: [
 			{
@@ -281,28 +265,12 @@ export const post: Record<Locale, BlogPost> = {
 					'Les identifiants stables résident dans le fichier plutôt que dans son chemin. Déplacer ou renommer une note entre dossiers dans Noura ou avec git mv conserve son identité au lieu de créer un nouvel objet et de casser les liens.',
 					'Les écritures, déplacements et suppressions acceptent un paramètre expected_revision contenant le hachage BLAKE3 calculé lors de la lecture. Immédiatement avant de valider un fichier temporaire, atomic_write_checked_with recalcule le hachage du fichier cible sur disque. Si un éditeur externe l’a modifié entre-temps, Noura annule le renommage et renvoie une erreur revision_conflict accompagnée de currentRevision.',
 				],
-				example: {
-					beforeTitle: 'Conflit d’édition externe vérifié par expected_revision',
-					beforeCode: [
-						'1. Noura charge Notes/Plan.md',
-						'   expected_revision : 8f3a91c0... (hachage BLAKE3 à la lecture)',
-						'',
-						'2. Neovim ajoute une ligne à Notes/Plan.md et sauvegarde',
-						'   révision sur disque : 2b7e44d9...',
-						'',
-						'3. Noura prépare le fichier temporaire et recalcule le hachage',
-						'   attendu : 8f3a91c0...',
-						'   actuel  : 2b7e44d9...',
-						'',
-						'4. Résultat : revision_conflict (currentRevision : 2b7e44d9...)',
-						'   Fichier temporaire écarté ; renommage annulé.',
-					].join('\n'),
-					afterTitle: 'Comment Noura protège les éditions externes',
-					afterPoints: [
-						'La sauvegarde faite dans Neovim reste intacte sur disque sans écrasement silencieux.',
-						'SQLite se réaligne dès que le surveillant de fichiers ou la lecture suivante réindexe le fichier.',
-						'Les fichiers non modifiés conservent exactement les mêmes octets, fins de ligne et en-têtes.',
-					],
+				diagram: {
+					src: '/blog/diagrams/revision-check-race-fr.webp',
+					alt: 'Séquence en quatre étapes montrant comment expected_revision et le hachage BLAKE3 bloquent un écrasement lors d’une édition concurrente dans Neovim',
+					caption: 'Avant de renommer le fichier temporaire, Noura recalcule le hachage sur disque. Si un autre éditeur a écrit entre-temps, la sauvegarde est annulée avec revision_conflict.',
+					width: 1840,
+					height: 860,
 				},
 			},
 			{

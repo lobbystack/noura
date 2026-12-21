@@ -186,12 +186,13 @@ impl App {
         }
     }
 
-    /// Open the Orbs page on the run `run` of the Orb `orb`, and with
-    /// `reply` get its message box ready for your words. The AI plugin
-    /// hears which run to show; Noura opens the page.
+    /// Open the Chat or Orbs page on the run `run` of the Orb `orb`, and
+    /// with `reply` get its message box ready for your words. The owning
+    /// plugin hears which run to show; Noura opens the page.
     pub fn open_ai_run(&mut self, orb: &str, run: Option<&crate::RunRef>, reply: bool) {
-        let page = crate::plugins::page_id(crate::ai::orbs::ORB_PLUGIN, "ai");
-        self.open_page(&page, OpenAs::Kept);
+        let plugin = crate::ai::orbs::plugin_for_orb(orb);
+        let page = crate::ai::orbs::page_for_orb(orb);
+        self.open_page(page, OpenAs::Kept);
         let Some(run) = run else {
             return;
         };
@@ -202,12 +203,9 @@ impl App {
         });
         self.session
             .plugins()
-            .send(crate::plugins::PluginInput::Kernel {
-                plugin: crate::ai::orbs::ORB_PLUGIN,
-                event,
-            });
+            .send(crate::plugins::PluginInput::Kernel { plugin, event });
         if reply {
-            self.composer_focus = Some(page);
+            self.composer_focus = Some(page.to_owned());
         }
     }
 

@@ -1,0 +1,22 @@
+id = "orbs"
+name = "Orbs"
+version = "0.1.0"
+interface-version = "0.1.0"
+entry = "orbs_plugin.wasm"
+platforms = ["desktop", "mobile"]
+
+# The orb and orb-run types.
+[[capabilities]]
+name = "object-types"
+
+# The Orbs page, Home, and the list of Orbs.
+[[capabilities]]
+name = "views"
+
+# Autonomous Orbs running through the providers you set up.
+[[capabilities]]
+name = "ai"
+
+# New orb from the command palette and inside the Orbs page.
+[[capabilities]]
+name = "commands"

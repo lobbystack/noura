@@ -55,9 +55,35 @@ pub(crate) enum Editor {
     Plugin(String),
 }
 
-/// The plugin whose views draw Orbs, which draw again as a run a trigger
-/// started changes. A run you send from a plugin redraws that plugin.
-pub(crate) const ORB_PLUGIN: &str = "ai";
+/// The plugin whose views show plain chats, which redraw as a plain chat's
+/// run changes.
+pub const CHAT_PLUGIN: &str = "chat";
+
+/// The plugin whose views show Orbs, which redraw as an Orb's run changes.
+pub const ORBS_PLUGIN: &str = "orbs";
+
+/// Error returned when a client-only device tries to run an Orb locally.
+pub(crate) const CLIENT_ONLY_ORB_ERROR: &str =
+    "Orbs run on a paired computer or runner, not on this phone.";
+
+/// The plugin ID for a run belonging to `orb_id`: plain chats route to
+/// [`CHAT_PLUGIN`], and custom Orbs route to [`ORBS_PLUGIN`].
+pub(crate) fn plugin_for_orb(orb_id: &str) -> &'static str {
+    if orb_id == orb::DEFAULT_ORB_ID {
+        CHAT_PLUGIN
+    } else {
+        ORBS_PLUGIN
+    }
+}
+
+/// The rail page ID for `orb_id`.
+pub(crate) fn page_for_orb(orb_id: &str) -> &'static str {
+    if orb_id == orb::DEFAULT_ORB_ID {
+        crate::rail::CHAT_PAGE
+    } else {
+        crate::rail::ORBS_PAGE
+    }
+}
 
 /// The title of the default Orb, which plain chats belong to.
 pub(crate) const DEFAULT_ORB_TITLE: &str = "Noura";
@@ -1010,6 +1036,9 @@ impl Ai {
         if message.trim().is_empty() {
             return Err(ServiceError::Failed("The message is empty.".to_owned()));
         }
+        if self.executor_role() == crate::ExecutorRole::ClientOnly {
+            return Err(ServiceError::Failed(CLIENT_ONLY_ORB_ERROR.to_owned()));
+        }
         let engine = self.orb_engine()?;
         let orb = read(&engine, id)?;
         self.note_activity();
@@ -1081,6 +1110,9 @@ impl Ai {
         engine: &Arc<WorkspaceEngine>,
         start: Start,
     ) -> Result<AiRun, ServiceError> {
+        if self.executor_role() == crate::ExecutorRole::ClientOnly {
+            return Err(ServiceError::Failed(CLIENT_ONLY_ORB_ERROR.to_owned()));
+        }
         if self.orb_busy(&start.orb.id) {
             return Err(ServiceError::Failed(
                 "This Orb is still working on its last message.".to_owned(),

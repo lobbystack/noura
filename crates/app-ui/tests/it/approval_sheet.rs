@@ -30,13 +30,13 @@ use egui::{Key, accesskit::Role};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use support::{
     FakePicker, FakeSystem, create_workspace, harness_with,
-    kit::{Ui, focused, open_orb},
-    plugins::{self, AI, TASKS},
+    kit::{Ui, focused},
+    plugins::{self, CHAT, ORBS, TASKS},
     press, set_up_provider, settle, wait_until,
 };
 
-/// The default Orb's message box.
-const MESSAGE: &str = "Message Noura";
+/// The chat message box.
+const MESSAGE: &str = "Ask anything";
 
 /// What you ask the default Orb in each test.
 const ASKED: &str = "Add a task to water the tomatoes";
@@ -169,7 +169,7 @@ fn chat(
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
-    plugins::install_shipped(app_data.path(), parent.path(), &[TASKS, AI], true)?;
+    plugins::install_shipped(app_data.path(), parent.path(), &[TASKS, CHAT, ORBS], true)?;
     set_up_provider(app_data.path());
     let system = FakeSystem::new(Platform::current());
     system.set_now(NOW);
@@ -201,7 +201,7 @@ fn chat(
 
 /// Send `text` to the default Orb from its page.
 fn send(harness: &mut Ui, text: &str) {
-    open_orb(harness, "Noura");
+    support::kit::open_page(harness, "Chat");
     wait_until(harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, MESSAGE)
@@ -499,7 +499,7 @@ fn always_allow_adds_the_path_to_the_orb_s_file() {
     wait_for_sheet(harness, title);
     // The sheet gives the Orb the color the AI plugin's sidebar gives it.
     let frame = harness.state().app().plugin_frame();
-    let sidebar = frame.sidebar("plugin:ai:ai").unwrap().as_ref().unwrap();
+    let sidebar = frame.sidebar("plugin:orbs:orbs").unwrap().as_ref().unwrap();
     fn avatar_of(node: &app_core::ViewNode, name: &str) -> Option<PluginAvatar> {
         if let app_core::ViewKind::Item { label, avatar, .. } = &node.kind
             && label == name

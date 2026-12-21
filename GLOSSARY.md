@@ -22,7 +22,9 @@ Noura is a local-first workspace for humans and AI. Your work lives in ordinary 
 
 **Unlinked mention**: Text in another file that names a file by its title or an alias without linking to it. _Avoid_: mention, suggestion
 
-### Orbs
+### Chat and Orbs
+
+**Chat**: The plugin for interactive conversations you start and drive directly with an AI provider. On desktop it can also use workspace tools, web search, sandboxed commands, and a browser. _Avoid_: assistant, AI tab
 
 **Orb**: A named AI agent that lives in the workspace as a file, with your instructions, what it may do, its memory and its triggers. _Avoid_: agent, bot, assistant
 
@@ -32,17 +34,17 @@ Noura is a local-first workspace for humans and AI. Your work lives in ordinary 
 
 **Thread**: An Orb's one ongoing conversation, a chat that every run of the Orb adds to. _Avoid_: session, conversation
 
-**Run**: One answer of an Orb, from the message that starts it to its last tool call, with a record in the Orb's folder, or beside the chat for the default Orb's. One loop in the kernel drives every run. _Avoid_: job, task, execution
+**Run**: One answer of a chat or an Orb, from the message that starts it to its last tool call, with a record in the Orb's folder or beside the chat. One loop in the kernel drives every run. _Avoid_: job, task, execution
 
 **Trigger**: What starts an Orb's run without you: a schedule, or an event a plugin tells Noura about. _Avoid_: routine, automation, hook
 
 **Memory**: The note beside an Orb that holds what it keeps from one run to the next. _Avoid_: knowledge, context
 
-**Default Orb**: The Orb without a file that plain chats belong to. It asks before each tool call that may change the workspace, unless you turn asking off. _Avoid_: main chat, Noura agent
+**Default Orb**: The internal handle without a file that plain chats belong to. It isn't shown as an Orb in the Orbs list, and it asks before each tool call that may change the workspace unless you turn asking off. _Avoid_: main chat, Noura agent
 
-**Skill**: A folder in `.agents/skills` whose `SKILL.md` names and describes instructions an Orb follows when a task matches, the format other AI tools share. It reaches a run only after you turn it on in Settings > Orbs. _Avoid_: plugin, recipe, prompt
+**Skill**: A folder in `.agents/skills` whose `SKILL.md` names and describes instructions an Orb follows when a task matches, the format other AI tools share. It reaches a run only after you turn it on under Settings > Plugins > Orbs. _Avoid_: plugin, recipe, prompt
 
-**Effort**: How hard an Orb's model reasons before it answers: Off, Low, Medium or High. Noura sends it in each provider's own terms. _Avoid_: thinking budget, reasoning level
+**Effort**: How hard a chat's or an Orb's model reasons before it answers: Off, Low, Medium or High. Noura sends it in each provider's own terms. _Avoid_: thinking budget, reasoning level
 
 ### Speech
 

@@ -27,13 +27,13 @@ use egui_kittest::kittest::{By, NodeT, Queryable};
 use futures::StreamExt;
 use support::{
     FakePicker, FakeSystem, create_workspace, harness_with,
-    kit::{Ui, focused, open_orb},
-    plugins::{self, AI, TASKS, TRANSCRIPTION},
+    kit::{Ui, focused, open_page},
+    plugins::{self, CHAT, ORBS, TASKS, TRANSCRIPTION},
     press, set_up_provider, settle, wait_until,
 };
 
-/// The default Orb's message box.
-const MESSAGE: &str = "Message Noura";
+/// The chat message box.
+const MESSAGE: &str = "Ask anything";
 
 /// A provider that streams one piece of text, then waits until Noura
 /// cancels the request.
@@ -86,7 +86,7 @@ fn opened() -> Option<Opened> {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     create_workspace(app_data.path(), &parent.path().join("Garden"));
-    plugins::install_shipped(app_data.path(), parent.path(), &[AI], true)?;
+    plugins::install_shipped(app_data.path(), parent.path(), &[CHAT], true)?;
     set_up_provider(app_data.path());
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
@@ -96,7 +96,7 @@ fn opened() -> Option<Opened> {
         .app_mut()
         .set_ai_client(provider.clone());
     settle(&mut harness);
-    open_orb(&mut harness, "Noura");
+    support::kit::open_page(&mut harness, "Chat");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, MESSAGE)
@@ -198,7 +198,7 @@ fn an_empty_thread_shows_one_line_and_the_message_box_with_no_icon_or_provider()
         .state()
         .app()
         .plugin_frame()
-        .page("plugin:ai:ai")
+        .page("plugin:chat:chat")
         .cloned()
         .expect("the page shows")
         .expect("the page draws");
@@ -1006,7 +1006,7 @@ fn calling(tool: &'static str, arguments: serde_json::Value, ask: bool) -> Optio
     let parent = tempfile::tempdir().unwrap();
     let workspace = parent.path().join("Garden");
     create_workspace(app_data.path(), &workspace);
-    plugins::install_shipped(app_data.path(), parent.path(), &[TASKS, AI], true)?;
+    plugins::install_shipped(app_data.path(), parent.path(), &[TASKS, CHAT], true)?;
     set_up_provider(app_data.path());
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
@@ -1019,7 +1019,7 @@ fn calling(tool: &'static str, arguments: serde_json::Value, ask: bool) -> Optio
     app.set_ai_client(provider.clone());
     app.set_ai_asks_before_changes(ask).unwrap();
     settle(&mut harness);
-    open_orb(&mut harness, "Noura");
+    open_page(&mut harness, "Chat");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, MESSAGE)
@@ -1338,7 +1338,7 @@ fn a_read_only_tool_a_new_build_claims_asks_until_you_allow_the_build() {
     let tasks = plugins::folder(parent.path(), &earlier, &entry, &component);
     plugins::install_and_enable(app_data.path(), &tasks, "tasks");
     let ai = tempfile::tempdir().unwrap();
-    if plugins::install_shipped(app_data.path(), ai.path(), &[AI], true).is_none() {
+    if plugins::install_shipped(app_data.path(), ai.path(), &[CHAT], true).is_none() {
         return;
     }
     set_up_provider(app_data.path());
@@ -1351,7 +1351,7 @@ fn a_read_only_tool_a_new_build_claims_asks_until_you_allow_the_build() {
     // which asks while the chat asks before changes.
     app.set_ai_asks_before_changes(true).unwrap();
     settle(&mut harness);
-    open_orb(&mut harness, "Noura");
+    open_page(&mut harness, "Chat");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, MESSAGE)
@@ -1555,7 +1555,7 @@ fn a_chat_answers_from_a_note_it_searched_for_and_read_without_a_prompt() {
     let note = "# Thursday review\n\nWe decided to ship the website relaunch on May 4.\n";
     std::fs::create_dir_all(workspace.join("Meetings")).unwrap();
     std::fs::write(workspace.join("Meetings/Thursday review.md"), note).unwrap();
-    if plugins::install_shipped(app_data.path(), parent.path(), &[AI], true).is_none() {
+    if plugins::install_shipped(app_data.path(), parent.path(), &[CHAT, ORBS], true).is_none() {
         return;
     }
     set_up_provider(app_data.path());
@@ -1572,7 +1572,7 @@ fn a_chat_answers_from_a_note_it_searched_for_and_read_without_a_prompt() {
         .app_mut()
         .set_ai_suggestions(false)
         .unwrap();
-    open_orb(&mut harness, "Noura");
+    open_page(&mut harness, "Chat");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, MESSAGE)
@@ -1637,13 +1637,13 @@ fn without_a_provider_the_page_offers_open_ai_settings_which_opens_settings_on_a
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     create_workspace(app_data.path(), &parent.path().join("Garden"));
-    if plugins::install_shipped(app_data.path(), parent.path(), &[AI], true).is_none() {
+    if plugins::install_shipped(app_data.path(), parent.path(), &[CHAT, ORBS], true).is_none() {
         return;
     }
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
     settle(&mut harness);
-    open_orb(&mut harness, "Noura");
+    open_page(&mut harness, "Chat");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Button, "Other providers")
@@ -1660,10 +1660,10 @@ fn without_a_provider_the_page_offers_open_ai_settings_which_opens_settings_on_a
             .query_by_role_and_label(Role::Dialog, "Settings")
             .is_some()
     });
-    // The AI settings live on the AI plugin's page in Plugins.
+    // The AI settings live on the Orbs plugin's page in Plugins when installed.
     let settings = harness.state().app().settings().unwrap().clone();
     assert_eq!(settings.section, app_core::settings_section::PLUGINS);
-    assert_eq!(settings.plugin_details.as_deref(), Some("ai"));
+    assert_eq!(settings.plugin_details.as_deref(), Some("orbs"));
     settle(&mut harness);
     harness.get_by_role_and_label(Role::Group, "OpenAI");
     harness.get_by_role_and_label(Role::Group, "Web search");
@@ -1678,7 +1678,7 @@ fn continue_with_chatgpt_uses_your_plan_and_sign_out_ends_it() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     create_workspace(app_data.path(), &parent.path().join("Garden"));
-    if plugins::install_shipped(app_data.path(), parent.path(), &[AI], true).is_none() {
+    if plugins::install_shipped(app_data.path(), parent.path(), &[CHAT, ORBS], true).is_none() {
         return;
     }
     let system = FakeSystem::new(Platform::current());
@@ -1813,12 +1813,8 @@ fn transcription_holds_the_ai_settings_while_the_ai_plugin_is_gone() {
     settle(&mut harness);
     harness.get_by_role_and_label(Role::Group, "OpenAI");
     harness.get_by_role_and_label(Role::Group, "Anthropic");
-    // Web search is for the AI plugin's chats, so its switch stays there.
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "Web search")
-            .is_none()
-    );
+    // Shared AI and web search settings appear on every plugin that uses AI.
+    harness.get_by_role_and_label(Role::Group, "Web search");
 
     // Search settings finds the AI settings, and choosing them opens the
     // same page in Plugins.
@@ -1834,11 +1830,7 @@ fn transcription_holds_the_ai_settings_while_the_ai_plugin_is_gone() {
     assert_eq!(settings.section, app_core::settings_section::PLUGINS);
     assert_eq!(settings.plugin_details.as_deref(), Some("transcription"));
     harness.get_by_role_and_label(Role::Group, "OpenAI");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "Web search")
-            .is_none()
-    );
+    harness.get_by_role_and_label(Role::Group, "Web search");
 }
 
 #[test]
@@ -1850,7 +1842,7 @@ fn the_chat_names_the_agents_md_files_a_run_loaded_in_one_closed_row() {
     // Past 32 KiB, so Noura cuts it to fit.
     std::fs::write(workspace.join("AGENTS.md"), "Keep it short. ".repeat(3_000)).unwrap();
     std::fs::write(app_data.path().join("AGENTS.md"), "Sign as Ana.\n").unwrap();
-    if plugins::install_shipped(app_data.path(), parent.path(), &[AI], true).is_none() {
+    if plugins::install_shipped(app_data.path(), parent.path(), &[CHAT, ORBS], true).is_none() {
         return;
     }
     set_up_provider(app_data.path());
@@ -1862,7 +1854,7 @@ fn the_chat_names_the_agents_md_files_a_run_loaded_in_one_closed_row() {
         .app_mut()
         .set_ai_client(provider.clone());
     settle(&mut harness);
-    open_orb(&mut harness, "Noura");
+    open_page(&mut harness, "Chat");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, MESSAGE)
@@ -1958,7 +1950,7 @@ fn continue_lets_a_run_that_reached_its_limit_go_on() {
     send(harness, "List my notes until I stop you.");
     wait_long(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Log, "Noura")
+            .query_by_role_and_label(Role::Log, "List my notes until I stop you.")
             .and_then(|log| log.query_by_role_and_label(Role::Button, "Continue"))
             .is_some()
     });
@@ -1971,14 +1963,14 @@ fn continue_lets_a_run_that_reached_its_limit_go_on() {
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 
     harness
-        .get_by_role_and_label(Role::Log, "Noura")
+        .get_by_role_and_label(Role::Log, "List my notes until I stop you.")
         .get_by_role_and_label(Role::Button, "Continue")
         .click();
     settle(harness);
     wait_until(harness, |harness| {
         all_labels(harness).contains(&"Done.".to_owned())
             && harness
-                .query_by_role_and_label(Role::Log, "Noura")
+                .query_by_role_and_label(Role::Log, "List my notes until I stop you.")
                 .and_then(|log| log.query_by_role_and_label(Role::Button, "Continue"))
                 .is_none()
     });

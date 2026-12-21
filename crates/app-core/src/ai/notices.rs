@@ -189,8 +189,10 @@ pub(crate) struct Sent {
 pub struct OnScreen {
     /// Waiting for you shows.
     pub waiting: bool,
-    /// The Orbs page shows, where a run's end shows in its thread.
+    /// The Orbs page shows, where an Orb run's end shows in its thread.
     pub runs: bool,
+    /// The Chat page shows, where a plain chat run's end shows in its thread.
+    pub chats: bool,
 }
 
 impl Ai {
@@ -227,7 +229,12 @@ impl Ai {
         let finished = self.finished_runs(since);
         let mut sent = lock(&self.notices);
         for run in finished {
-            if !sent.runs.insert(run.run.run.clone()) || on_screen.runs {
+            let shown = if run.orb.id == workspace_format::orb::DEFAULT_ORB_ID {
+                on_screen.chats
+            } else {
+                on_screen.runs
+            };
+            if !sent.runs.insert(run.run.run.clone()) || shown {
                 continue;
             }
             due.extend(finished_notice(&run));

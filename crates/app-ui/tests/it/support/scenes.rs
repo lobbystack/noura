@@ -31,7 +31,7 @@ use egui_kittest::{Harness, kittest::Queryable as _};
 use super::{
     FakePicker, FakeProbe, FakeSystem, builder, create_workspace, edge_to_edge,
     files::{self, note, project, task},
-    plugins::{self, AI, CALENDAR, DICTATION, PROJECTS, Shipped, TASKS, TRANSCRIPTION},
+    plugins::{self, CALENDAR, CHAT, DICTATION, ORBS, PROJECTS, Shipped, TASKS, TRANSCRIPTION},
     set_up_provider, settle, test_window, wait_until,
 };
 
@@ -471,12 +471,12 @@ const MAC_PROGRAM: &str = "/Applications/Noura.app/Contents/MacOS/noura";
 /// the MCP server installed. `None` when a plugin isn't built.
 pub fn website(how: Draw, stage: Stage, answers: Answers) -> Option<Scene> {
     let stage = write_studio_calendar(stage).platform(Platform::MacOs);
-    stage.install(&[TASKS, CALENDAR, PROJECTS, AI], true)?;
+    stage.install(&[TASKS, CALENDAR, PROJECTS, CHAT, ORBS], true)?;
     stage.install(&[DICTATION, TRANSCRIPTION], false)?;
     set_up_provider(stage.app_data());
     let stage = stage.on_launch(move |app| {
         app.set_ai_client(Arc::new(answers));
-        let probe = FakeProbe(Ok("noura 0.6.0".into()));
+        let probe = FakeProbe(Ok("noura 0.6.1".into()));
         app.set_mcp_server(Ok(MAC_PROGRAM.into()), Arc::new(probe));
     });
     Some(stage.draw(how))
@@ -623,14 +623,10 @@ fn pdf_text(how: Draw) -> Option<Scene> {
 /// Open the rail's page `page` and wait until the node `role` labeled
 /// `ready` shows.
 pub fn open_rail_page(harness: &mut Ui, page: &str, role: Role, ready: &str) {
-    if page == "Orbs" {
-        super::kit::open_orb(harness, "Noura");
-    } else {
-        harness
-            .get_by_role_and_label(Role::Navigation, "Pages")
-            .get_by_role_and_label(Role::Link, page)
-            .click();
-    }
+    harness
+        .get_by_role_and_label(Role::Navigation, "Pages")
+        .get_by_role_and_label(Role::Link, page)
+        .click();
     wait_until(harness, |harness| {
         harness.query_by_role_and_label(role, ready).is_some()
     });

@@ -133,7 +133,7 @@ fn continue_grants_another_budget() {
     // The same run went on: ten more answers asked for the tool, and the
     // eleventh answered.
     assert_eq!(provider.answers().len(), 61);
-    assert_eq!(app.ai_plugin_starts("ai"), ["send", "resume"]);
+    assert_eq!(app.ai_plugin_starts("chat"), ["send", "resume"]);
     assert!(!ai::buttons(&app).contains(&"Continue".to_owned()));
     let records = records(&fixture.root, "Chats");
     assert_eq!(records.len(), 1, "{records:?}");
@@ -226,6 +226,7 @@ fn an_orb_run_continues_after_a_quit() {
     // reads are left.
     let provider = reads(5);
     let mut app = app_with(provider.clone());
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
     app.check_orbs();
     let waiting = app.ai_waiting_runs();
     assert_eq!(waiting.len(), 1, "{waiting:?}");

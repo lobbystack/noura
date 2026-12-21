@@ -467,11 +467,11 @@ fn an_answer_whose_message_changed_elsewhere_lands_in_a_new_message() {
 fn the_plugin_holding_the_chat_types_writes_no_chat_through_objects() {
     let fixture = fixture_with(&garden());
     let mut app = fixture.app();
-    let Some(folder) = plugins::PluginFolder::recipes("ai") else {
+    let Some(folder) = plugins::PluginFolder::recipes("chat") else {
         return;
     };
-    plugins::install_and_enable(&mut app, folder.path(), "ai");
-    let page = "plugin:ai:recipes";
+    plugins::install_and_enable(&mut app, folder.path(), "chat");
+    let page = "plugin:chat:recipes";
     let call = |app: &mut App, call: &str| {
         app.send_plugin_event(
             &PluginPlace::Page(page.to_owned()),

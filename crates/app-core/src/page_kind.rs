@@ -10,7 +10,8 @@ pub enum PageKind {
     Tasks,
     Calendar,
     Projects,
-    Ai,
+    Chat,
+    Orbs,
     /// Dictation and Transcription.
     Speech,
     Other,
@@ -33,7 +34,8 @@ impl PageKind {
             "tasks" => Self::Tasks,
             "calendar" => Self::Calendar,
             "projects" => Self::Projects,
-            "ai" => Self::Ai,
+            "chat" => Self::Chat,
+            "orbs" => Self::Orbs,
             "dictation" | "transcription" => Self::Speech,
             _ => Self::Other,
         }
@@ -48,7 +50,8 @@ mod tests {
     fn a_page_takes_its_plugin_s_kind() {
         assert_eq!(PageKind::of_page(crate::FILES_PAGE), PageKind::Files);
         assert_eq!(PageKind::of_page("plugin:tasks:tasks"), PageKind::Tasks);
-        assert_eq!(PageKind::of_page("plugin:ai:ai"), PageKind::Ai);
+        assert_eq!(PageKind::of_page("plugin:chat:chat"), PageKind::Chat);
+        assert_eq!(PageKind::of_page("plugin:orbs:orbs"), PageKind::Orbs);
         // Another plugin's page stays other, whatever its name holds.
         assert_eq!(PageKind::of_page("plugin:acme:tasks"), PageKind::Other);
         assert_eq!(PageKind::of_page("plugin:my-tasks:board"), PageKind::Other);

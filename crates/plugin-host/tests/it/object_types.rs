@@ -120,14 +120,14 @@ fn a_plugin_registers_its_types_and_the_kernels_note_is_refused() {
                 "chat".to_owned(),
                 Err(TypeError::HeldFor {
                     object_type: "chat".into(),
-                    plugin: "ai".into()
+                    plugin: "chat".into()
                 })
             ),
             (
                 "chat-message".to_owned(),
                 Err(TypeError::HeldFor {
                     object_type: "chat-message".into(),
-                    plugin: "ai".into()
+                    plugin: "chat".into()
                 })
             ),
         ]
@@ -279,9 +279,9 @@ fn a_schema_the_workspace_format_refuses_fails_with_a_structured_error() {
         .unwrap();
     assert_eq!(types.owner("task").as_deref(), Some("tasks"));
     types
-        .register("ai", 3, "chat", r#"{"properties":[]}"#)
+        .register("chat", 3, "chat", r#"{"properties":[]}"#)
         .unwrap();
-    assert_eq!(types.owner("chat").as_deref(), Some("ai"));
+    assert_eq!(types.owner("chat").as_deref(), Some("chat"));
 }
 
 #[test]
@@ -350,12 +350,12 @@ fn the_plugin_holding_the_chat_types_reads_chats_but_writes_none_through_objects
         updated: Some("2026-10-20T10:00:00Z".into()),
         problem: None,
     });
-    let Some((plugin, _folders)) = recipes("ai", &TYPES_AND_VIEWS, &types, &objects) else {
+    let Some((plugin, _folders)) = recipes("chat", &TYPES_AND_VIEWS, &types, &objects) else {
         return;
     };
     plugin.register_object_types().unwrap();
-    assert_eq!(types.owner("chat").as_deref(), Some("ai"));
-    assert_eq!(types.owner("chat-message").as_deref(), Some("ai"));
+    assert_eq!(types.owner("chat").as_deref(), Some("chat"));
+    assert_eq!(types.owner("chat-message").as_deref(), Some("chat"));
 
     let refused = "error\tfailed\tNoura writes chats, their messages, Orbs and their runs only through the ai interface.";
     let assistant = r#"{"chat_id":"chat_01jbcdefghjkmnpqrstvwxyz0a","run_id":"run_1","kind":"assistant","status":"completed","content_type":"text/markdown","provider_id":null,"model_id":null}"#;

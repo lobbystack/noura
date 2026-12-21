@@ -60,6 +60,16 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.6.1" date="2026-12-20">
+      <description>
+        <p>
+          Subfolder-backed lists and reorderable views in Tasks, PDF and
+          document previews in the Files gallery, Interface and font
+          customization in Settings, sidebar context menus for Orbs and
+          Projects, and faster macOS window switching and settings scrolling.
+        </p>
+      </description>
+    </release>
     <release version="0.6.0" date="2026-12-19">
       <description>
         <p>

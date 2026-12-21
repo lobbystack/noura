@@ -64,9 +64,10 @@ pub mod settings_section {
     pub const AI_TOOLS: &str = "ai-tools";
 }
 
-/// The plugin whose page in Plugins holds the AI settings when it's
-/// installed. Every plugin that uses the AI providers holds them too.
-pub const AI_PLUGIN: &str = "ai";
+/// The plugins whose pages in Plugins hold the AI settings when installed,
+/// preferred in order (`orbs`, then `chat`). Every plugin that uses the AI
+/// providers holds them too.
+pub const AI_SETTINGS_PLUGINS: [&str; 2] = [crate::ORBS_PLUGIN, crate::CHAT_PLUGIN];
 
 /// The plugin whose page in Plugins holds the Speech settings when it's
 /// installed. Every plugin that uses speech holds them too.

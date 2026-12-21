@@ -28,6 +28,7 @@ fn launch(fixture: &Fixture) -> App {
     let system = FakeSystem::new();
     system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
     let mut app = fixture.app_with(system);
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
     let provider: Arc<Scripted> = Scripted::new(|_| Reply::Text("Noted.".to_owned()));
     app.set_ai_client(provider);
     if app.ai_providers().is_empty() {

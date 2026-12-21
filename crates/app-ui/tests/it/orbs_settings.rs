@@ -14,15 +14,15 @@ use egui_kittest::kittest::{By, NodeT, Queryable};
 use support::{
     FakePicker, FakeSystem, create_workspace, harness_with,
     kit::Ui,
-    plugins::{self, AI},
+    plugins::{self, CHAT, ORBS},
     settle,
 };
 
-/// A workspace in `root` with the AI plugin on, or `None` when the
+/// A workspace in `root` with the Orbs plugin on, or `None` when the
 /// plugin isn't built.
 fn with_ai(app_data: &Path, root: &Path) -> Option<()> {
     create_workspace(app_data, root);
-    plugins::install_shipped(app_data, root.parent().unwrap(), &[AI], true)
+    plugins::install_shipped(app_data, root.parent().unwrap(), &[ORBS], true)
 }
 
 /// Open Settings on the AI plugin's page, after checking that Settings
@@ -205,4 +205,37 @@ fn stop_all_orbs_sits_on_the_ai_plugins_page() {
         .unwrap()
         .state;
     assert_eq!(state, AiOrbState::Review);
+}
+
+#[test]
+fn chat_shows_shared_ai_and_web_search_settings_without_orbs_controls() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    create_workspace(app_data.path(), &parent.path().join("Garden"));
+    if plugins::install_shipped(app_data.path(), parent.path(), &[CHAT], true).is_none() {
+        return;
+    }
+    let mut harness = harness_with(
+        app_data.path(),
+        FakePicker::default(),
+        FakeSystem::new(Platform::current()),
+    );
+    settle(&mut harness);
+    harness
+        .state_mut()
+        .app_mut()
+        .open_settings_at(app_core::settings_section::AI);
+    settle(&mut harness);
+    harness.get_by_role_and_label(Role::Group, "OpenAI");
+    harness.get_by_role_and_label(Role::Group, "Web search");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Stop all Orbs")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Skills")
+            .is_none()
+    );
 }

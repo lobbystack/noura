@@ -60,7 +60,8 @@ modules:
         CARGO_PROFILE_RELEASE_STRIP=debuginfo
         CARGO_TARGET_WASM32_WASIP2_RUSTFLAGS="--sysroot=/run/build/noura/sysroot"
         cargo --offline build --release --locked --target wasm32-wasip2
-        -p ai-plugin
+        -p chat-plugin
+        -p orbs-plugin
         -p calendar-plugin
         -p dictation-plugin
         -p projects-plugin

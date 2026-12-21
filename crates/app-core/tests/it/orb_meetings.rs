@@ -116,6 +116,7 @@ fn provider() -> Arc<Scripted> {
 fn launch(fixture: &Fixture, system: Arc<FakeSystem>) -> App {
     let mut app = App::launch_with(fixture.app_data.path(), system);
     support::settle(&mut app);
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
     app
 }
 

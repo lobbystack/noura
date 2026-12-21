@@ -46,7 +46,8 @@ pub(crate) struct InstallView {
 /// What each plugin that ships with Noura does.
 fn shipped_description(id: &str) -> Option<&'static str> {
     Some(match id {
-        "ai" => "AI chat, Orbs, and provider settings",
+        "chat" => "Chats with your AI providers",
+        "orbs" => "Agents on schedules and events",
         "tasks" => "Tasks and due dates",
         "projects" => "Project boards, task lists, and files",
         "calendar" => "Events and dated work",
@@ -493,16 +494,14 @@ fn details_page(
         ui.add_space(SPACE_24);
     }
 
-    // Each plugin that asks the AI providers holds their settings, so they
-    // stay in reach while the AI plugin is off. The AI plugin's page adds
-    // whether its chats may search the web, then its Orbs' Skills and Stop
-    // all Orbs: a plugin's settings live on its page, never in a Settings
-    // section of their own.
-    if row.id == app_core::AI_PLUGIN || row.uses_ai() {
+    // Each plugin that declares the `ai` capability holds the shared AI
+    // provider and web search settings. Only Orbs adds Keep running, Runners,
+    // Skills, Suggestions, and Stop all Orbs.
+    if row.uses_ai() {
         crate::ai::settings(ui, app, pages.ai);
-        if row.id == app_core::AI_PLUGIN {
-            ui.add_space(SPACE_16);
-            crate::web_search::settings(ui, app, pages.web);
+        ui.add_space(SPACE_16);
+        crate::web_search::settings(ui, app, pages.web);
+        if row.id == app_core::ORBS_PLUGIN {
             ui.add_space(crate::ai::SECTION_GAP);
             crate::orbs_settings::section(ui, app, pages.orbs);
         }

@@ -16,7 +16,7 @@ fn on_the_ai_page() -> Option<(Ui, tempfile::TempDir, tempfile::TempDir, Arc<Fak
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     create_workspace(app_data.path(), &parent.path().join("Garden"));
-    let shipped = [support::plugins::AI];
+    let shipped = [support::plugins::ORBS];
     support::plugins::install_shipped(app_data.path(), parent.path(), &shipped, true)?;
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system.clone());

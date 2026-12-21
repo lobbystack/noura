@@ -20,7 +20,8 @@ use support::plugins::{self, FakeObjects};
 use workspace_format::{PropertySchema, WorkspaceObject};
 
 /// The AI plugin's manifest, as its crate ships it.
-const MANIFEST: &str = include_str!("../../../plugins/ai/plugin.toml");
+const CHAT_MANIFEST: &str = include_str!("../../../plugins/chat/plugin.toml");
+const ORBS_MANIFEST: &str = include_str!("../../../plugins/orbs/plugin.toml");
 
 const SCHEMAS: &str =
     include_str!("../../../../docs/workspace-format/fixtures/object-envelope-v1.json");
@@ -440,39 +441,42 @@ fn a_service_without_web_access_refuses_every_web_call() {
 /// component imports no WASI socket or HTTP interface, which the host
 /// never links anyway.
 #[test]
-fn the_ai_plugin_imports_no_socket_or_http_interface() {
-    let Some(component) = plugins::built("ai_plugin") else {
-        return;
-    };
-    let mut config = wasmtime::Config::new();
-    config.wasm_component_model(true);
-    let engine = wasmtime::Engine::new(&config).unwrap();
-    let component = wasmtime::component::Component::new(&engine, &component).unwrap();
+fn the_chat_and_orbs_plugins_import_no_socket_or_http_interface() {
+    for library in ["chat_plugin", "orbs_plugin"] {
+        let Some(component) = plugins::built(library) else {
+            return;
+        };
+        let mut config = wasmtime::Config::new();
+        config.wasm_component_model(true);
+        let engine = wasmtime::Engine::new(&config).unwrap();
+        let component = wasmtime::component::Component::new(&engine, &component).unwrap();
 
-    let imports: Vec<String> = component
-        .component_type()
-        .imports(&engine)
-        .map(|(name, _)| name.to_owned())
-        .collect();
+        let imports: Vec<String> = component
+            .component_type()
+            .imports(&engine)
+            .map(|(name, _)| name.to_owned())
+            .collect();
 
-    assert!(
-        imports
-            .iter()
-            .any(|import| import == "noura:plugin/ai@0.1.0"),
-        "{imports:?}"
-    );
-    assert!(
-        imports
-            .iter()
-            .all(|import| !import.starts_with("wasi:sockets/") && !import.starts_with("wasi:http/")),
-        "{imports:?}"
-    );
-    assert!(
-        !imports
-            .iter()
-            .any(|import| import.starts_with("noura:plugin/network")),
-        "{imports:?}"
-    );
+        assert!(
+            imports
+                .iter()
+                .any(|import| import == "noura:plugin/ai@0.1.0"),
+            "{library}: {imports:?}"
+        );
+        assert!(
+            imports
+                .iter()
+                .all(|import| !import.starts_with("wasi:sockets/")
+                    && !import.starts_with("wasi:http/")),
+            "{library}: {imports:?}"
+        );
+        assert!(
+            !imports
+                .iter()
+                .any(|import| import.starts_with("noura:plugin/network")),
+            "{library}: {imports:?}"
+        );
+    }
 }
 
 #[test]
@@ -560,15 +564,25 @@ fn a_plugin_holding_ai_with_no_service_hears_that_noura_cant_reach_providers() {
     );
 }
 
-/// The AI plugin, started with what its manifest declares.
-fn ai_plugin(types: &ObjectTypes) -> Option<(Arc<RunningPlugin>, [tempfile::TempDir; 2])> {
-    let component = plugins::built("ai_plugin")?;
+/// A shipped AI plugin (`chat` or `orbs`), started with what its manifest declares.
+fn start_plugin(
+    id: &str,
+    library_name: &str,
+    manifest: &str,
+    types: &ObjectTypes,
+) -> Option<(Arc<RunningPlugin>, [tempfile::TempDir; 2])> {
+    let component = plugins::built(library_name)?;
     let folder = tempfile::tempdir().unwrap();
     let library = tempfile::tempdir().unwrap();
-    plugins::write_folder(folder.path(), MANIFEST, "ai_plugin.wasm", &component);
+    plugins::write_folder(
+        folder.path(),
+        manifest,
+        &format!("{library_name}.wasm"),
+        &component,
+    );
     let host = plugins::host(library.path());
     host.install(&host.inspect(folder.path()).unwrap()).unwrap();
-    let loaded = host.load("ai").unwrap();
+    let loaded = host.load(id).unwrap();
     let objects: Arc<dyn plugin_host::WorkspaceObjects> = Arc::new(FakeObjects::default());
     let plugin = host.start(
         &loaded,
@@ -583,47 +597,61 @@ fn ai_plugin(types: &ObjectTypes) -> Option<(Arc<RunningPlugin>, [tempfile::Temp
 }
 
 #[test]
-fn the_ai_plugin_declares_the_chat_types_its_page_and_the_ai_capability() {
-    let manifest = read_manifest(Path::new(concat!(
+fn the_chat_and_orbs_plugins_declare_their_types_pages_and_ai_capability() {
+    let expected_caps = [
+        Capability::ObjectTypes,
+        Capability::Views,
+        Capability::Ai,
+        Capability::Commands { targets: vec![] },
+    ];
+    let chat_manifest = read_manifest(Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../plugins/ai"
+        "/../plugins/chat"
     )))
-    .expect("the manifest reads");
-    assert_eq!(manifest.id, "ai");
-    assert_eq!(
-        manifest.capabilities,
-        [
-            Capability::ObjectTypes,
-            Capability::Views,
-            Capability::Ai,
-            Capability::Commands { targets: vec![] },
-        ]
-    );
+    .expect("the chat manifest reads");
+    assert_eq!(chat_manifest.id, "chat");
+    assert_eq!(chat_manifest.capabilities, expected_caps);
+
+    let orbs_manifest = read_manifest(Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../plugins/orbs"
+    )))
+    .expect("the orbs manifest reads");
+    assert_eq!(orbs_manifest.id, "orbs");
+    assert_eq!(orbs_manifest.capabilities, expected_caps);
+
     let types = ObjectTypes::new();
-    let Some((plugin, _folders)) = ai_plugin(&types) else {
+    let Some((chat_plugin, _chat_folders)) =
+        start_plugin("chat", "chat_plugin", CHAT_MANIFEST, &types)
+    else {
+        return;
+    };
+    let Some((orbs_plugin, _orbs_folders)) =
+        start_plugin("orbs", "orbs_plugin", ORBS_MANIFEST, &types)
+    else {
         return;
     };
 
-    let registered = plugin.register_object_types().unwrap();
-
     assert_eq!(
-        registered,
+        chat_plugin.register_object_types().unwrap(),
         [
             ("chat".to_owned(), Ok(())),
             ("chat-message".to_owned(), Ok(())),
-            ("orb".to_owned(), Ok(())),
-            ("orb-run".to_owned(), Ok(())),
         ]
+    );
+    assert_eq!(
+        orbs_plugin.register_object_types().unwrap(),
+        [("orb".to_owned(), Ok(())), ("orb-run".to_owned(), Ok(())),]
     );
     let fixtures: Value = serde_json::from_str(SCHEMAS).unwrap();
     let orbs: Value = serde_json::from_str(ORBS).unwrap();
-    for (object_type, fixtures) in [
-        ("chat", &fixtures),
-        ("chat-message", &fixtures),
-        ("orb", &orbs),
-        ("orb-run", &orbs),
+    for (object_type, owner, fixtures) in [
+        ("chat", "chat", &fixtures),
+        ("chat-message", "chat", &fixtures),
+        ("orb", "orbs", &orbs),
+        ("orb-run", "orbs", &orbs),
     ] {
-        assert_eq!(types.owner(object_type).as_deref(), Some("ai"));
+        assert_eq!(types.owner(object_type).as_deref(), Some(owner));
         let expected: PropertySchema =
             serde_json::from_value(fixtures["schemas"][object_type].clone()).unwrap();
         assert_eq!(
@@ -632,23 +660,29 @@ fn the_ai_plugin_declares_the_chat_types_its_page_and_the_ai_capability() {
             "{object_type}"
         );
     }
-    let pages: Vec<(String, String)> = plugin
+    let chat_pages: Vec<(String, String)> = chat_plugin
         .pages()
         .unwrap()
         .into_iter()
         .map(|page| (page.id, page.title))
         .collect();
-    assert_eq!(pages, [("ai".to_owned(), "Orbs".to_owned())]);
+    assert_eq!(chat_pages, [("chat".to_owned(), "Chat".to_owned())]);
+    let orbs_pages: Vec<(String, String)> = orbs_plugin
+        .pages()
+        .unwrap()
+        .into_iter()
+        .map(|page| (page.id, page.title))
+        .collect();
+    assert_eq!(orbs_pages, [("orbs".to_owned(), "Orbs".to_owned())]);
 }
 
 /// Every chat and chat-message conformance fixture that the chat rules
-/// accept fits the AI plugin's schemas. The chat rules refuse the others:
-/// the AI service checks them on each chat it writes, and no plugin writes
-/// a chat through the objects interface.
+/// accept fits the Chat plugin's schemas.
 #[test]
-fn every_valid_chat_conformance_fixture_fits_the_ai_plugins_schemas() {
+fn every_valid_chat_conformance_fixture_fits_the_chat_plugins_schemas() {
     let types = ObjectTypes::new();
-    let Some((plugin, _folders)) = ai_plugin(&types) else {
+    let Some((plugin, _folders)) = start_plugin("chat", "chat_plugin", CHAT_MANIFEST, &types)
+    else {
         return;
     };
     plugin.register_object_types().unwrap();
