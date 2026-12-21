@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM ceremonies WHERE account = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "2aaad9b12e2d0541e2641d5adf4827c33556e4e6ae52ec7eee47a52cec7f2881"
+}

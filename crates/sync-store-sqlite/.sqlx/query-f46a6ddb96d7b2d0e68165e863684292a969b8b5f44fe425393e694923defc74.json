@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM approval_offers\n                 WHERE commit_digest IN (SELECT commit_digest FROM approval_requests WHERE workspace = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "f46a6ddb96d7b2d0e68165e863684292a969b8b5f44fe425393e694923defc74"
+}

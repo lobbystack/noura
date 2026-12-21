@@ -123,7 +123,7 @@ use sync_protocol::records::{
     RecoveryProof, Ref, Signed,
 };
 
-pub use accounts::{SIGN_IN_TOKEN_LEN, SignInToken};
+pub use accounts::{DeletedAccount, SIGN_IN_TOKEN_LEN, SignInToken};
 pub use blobs::{BlobCreation, BlobUpload, Recorded};
 pub use chains::SIGN_IN_TTL;
 pub use invitations::{INVITATION_TTL, InvitationCreation, MAX_INVITATIONS};
@@ -2394,6 +2394,15 @@ pub trait WriteTxn: ReadTxn {
         account: Id,
         lang: &str,
     ) -> impl Future<Output = Result<()>> + Send;
+    /// Deletes an account's personal rows, credentials, sessions, cards,
+    /// billing records, memberships, and owned workspaces, returning the blob
+    /// segments to remove from object storage. Immutable `account_links` and
+    /// `recorded_accounts` rows still referenced by another owner's surviving
+    /// workspace stay so that workspace's policy chain keeps verifying.
+    fn delete_account(
+        &mut self,
+        account: Id,
+    ) -> impl Future<Output = Result<DeletedAccount>> + Send;
 }
 
 /// A job that runs in one read transaction.

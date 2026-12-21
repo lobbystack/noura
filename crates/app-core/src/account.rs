@@ -68,6 +68,9 @@ fn refused_text(code: &str) -> &'static str {
         "member_limit" => "This workspace has as many members as its owner's plan allows.",
         "workspace_limit" => "Your account has reached its limit of workspaces.",
         "recipient_limit" => "This workspace has reached its limit of 512 devices.",
+        "billing_unavailable" => {
+            "Couldn\u{2019}t cancel your subscription, so your account wasn\u{2019}t deleted; try again in a moment."
+        }
         _ => "The sync server refused that. Try again in a moment.",
     }
 }
@@ -581,6 +584,8 @@ pub enum AccountAction {
     ConfirmSignOut,
     /// Stay signed in.
     CancelSignOut,
+    /// Delete the cloud account and detach local sync bindings.
+    DeleteAccount,
     /// Open the account page in the browser, where you pick a plan.
     Upgrade,
     /// Open the payment provider's portal in the browser.
@@ -646,6 +651,7 @@ impl std::fmt::Debug for AccountAction {
             AccountAction::SignOut => f.write_str("SignOut"),
             AccountAction::ConfirmSignOut => f.write_str("ConfirmSignOut"),
             AccountAction::CancelSignOut => f.write_str("CancelSignOut"),
+            AccountAction::DeleteAccount => f.write_str("DeleteAccount"),
             AccountAction::Upgrade => f.write_str("Upgrade"),
             AccountAction::ManageBilling => f.write_str("ManageBilling"),
             AccountAction::KeepSynced(id) => f.debug_tuple("KeepSynced").field(id).finish(),

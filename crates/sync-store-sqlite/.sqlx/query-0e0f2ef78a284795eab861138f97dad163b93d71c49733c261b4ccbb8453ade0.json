@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.workspace, s.blob, s.idx, s.hash\n             FROM run_blob_segments AS s\n             JOIN run_blobs AS b ON b.workspace = s.workspace AND b.blob = s.blob\n             WHERE b.account = ?1\n             ORDER BY s.workspace, s.blob, s.idx",
+  "describe": {
+    "columns": [
+      {
+        "name": "workspace",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "run_blob_segments",
+            "name": "workspace"
+          }
+        }
+      },
+      {
+        "name": "blob",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "run_blob_segments",
+            "name": "blob"
+          }
+        }
+      },
+      {
+        "name": "idx",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "run_blob_segments",
+            "name": "idx"
+          }
+        }
+      },
+      {
+        "name": "hash",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "run_blob_segments",
+            "name": "hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0e0f2ef78a284795eab861138f97dad163b93d71c49733c261b4ccbb8453ade0"
+}

@@ -22,6 +22,13 @@ impl App {
         self.session.account().act(action);
     }
 
+    /// Deletes the signed-in sync account on the server, clears local
+    /// credentials, and detaches synced workspace bindings while leaving
+    /// workspace files untouched on disk.
+    pub fn delete_account(&self) {
+        self.account_action(AccountAction::DeleteAccount);
+    }
+
     /// Downloads the workspace you joined into `folder` once the windows
     /// show it (§11).
     pub fn download_invited(&mut self, folder: PathBuf) {

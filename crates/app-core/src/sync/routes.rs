@@ -105,6 +105,13 @@ impl SyncClient {
             .await
     }
 
+    /// `DELETE /v2/account`: deletes the account and its synced copies on the
+    /// server.
+    pub async fn delete_account(&mut self) -> Result<(), SyncError> {
+        self.call_empty(reqwest::Method::DELETE, "/v2/account", None)
+            .await
+    }
+
     /// `DELETE /v2/workspaces/{w}`: closes a workspace (§14).
     pub async fn close_workspace(&mut self, workspace: Id) -> Result<(), SyncError> {
         let path = format!("/v2/workspaces/{}", id_text(&workspace));

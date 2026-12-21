@@ -1015,6 +1015,62 @@ async fn account_reset<B: Backend>(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
+/// `DELETE /v2/account`: revokes any active subscription, deletes the account's
+/// personal records, credentials, sessions, cards, memberships, and owned
+/// workspaces, and removes orphaned blob segments from object storage.
+async fn delete_account<B: Backend>(
+    State(state): State<AppState<B>>,
+    Auth(session): Auth,
+) -> Result<Response, ApiError> {
+    if let Some(plan) = state.store.account_plan(session.account).await?
+        && plan.state.grants()
+    {
+        let Some(provider) = state.accounts.billing() else {
+            tracing::error!("no billing provider is configured to cancel an active subscription");
+            return Err(refused(
+                "billing_unavailable",
+                "Couldn't cancel your subscription, so your account wasn't deleted; try again in a moment.",
+            ));
+        };
+        if provider.name() != plan.provider {
+            tracing::error!(
+                stored = %plan.provider,
+                configured = %provider.name(),
+                "stored subscription provider does not match configured provider"
+            );
+            return Err(refused(
+                "billing_unavailable",
+                "Couldn't cancel your subscription, so your account wasn't deleted; try again in a moment.",
+            ));
+        }
+        if let Err(error) = provider.revoke(&plan.subscription).await {
+            tracing::error!(
+                cause = %error,
+                "couldn't cancel subscription before account deletion"
+            );
+            return Err(refused(
+                "billing_unavailable",
+                "Couldn't cancel your subscription, so your account wasn't deleted; try again in a moment.",
+            ));
+        }
+    }
+    let deleted = state.store.delete_account(session.account).await?;
+    state.accounts.forget_activity(session.account);
+    for (workspace, blob, index, hash) in deleted.blob_segments {
+        let key = crate::blobs::segment_key(&workspace, &blob, index, &hash);
+        if let Err(error) = state.blobs.delete(&key).await {
+            tracing::error!(cause = %error, "couldn't delete a segment after account deletion");
+        }
+    }
+    for (workspace, blob, index, hash) in deleted.run_blob_segments {
+        let key = crate::blobs::run_segment_key(&workspace, &blob, index, &hash);
+        if let Err(error) = state.blobs.delete(&key).await {
+            tracing::error!(cause = %error, "couldn't delete a run segment after account deletion");
+        }
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
 async fn not_found() -> ApiError {
     refused("not_found", "no such route")
 }
@@ -1087,7 +1143,7 @@ pub fn router<B: Backend>(state: AppState<B>) -> Router {
             axum::routing::delete(close_workspace::<B>),
         )
         .route("/v2/account/reset", post(account_reset::<B>))
-        .route("/v2/account", get(account::<B>))
+        .route("/v2/account", get(account::<B>).delete(delete_account::<B>))
         .route(
             "/v2/account/active-workspaces",
             post(active_workspaces::<B>),

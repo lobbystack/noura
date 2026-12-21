@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM ended_invitations\n                 WHERE invitation IN (SELECT invitation FROM invitations WHERE workspace = $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "98c8fe5c6c5199bc57b3b7d3285a1eeb92f50503695ac273ea76d2c942016d94"
+}

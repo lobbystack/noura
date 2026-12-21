@@ -22,6 +22,18 @@ pub const SIGN_IN_TOKEN_LEN: usize = 32;
 /// holds; the store keeps their hash.
 pub type SignInToken = [u8; SIGN_IN_TOKEN_LEN];
 
+/// Blob segments orphaned when deleting an account, for the caller to remove
+/// from object storage once the database transaction commits.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DeletedAccount {
+    /// Attachment segments to remove: `(workspace, blob, index, hash)`.
+    pub blob_segments: Vec<(Id, Id, u64, Digest)>,
+    /// Run blob segments to remove: `(workspace, blob, index, hash)`.
+    pub run_blob_segments: Vec<(Id, Id, u64, Digest)>,
+    /// Owned workspaces removed by the deletion.
+    pub workspaces: Vec<Id>,
+}
+
 fn new_token() -> Result<SignInToken> {
     random_array().map_err(Error::internal)
 }
@@ -234,6 +246,31 @@ impl<B: Backend> Store<B> {
         let now = self.clock().now();
         let deleted = write_txn!(self, |txn| txn.delete_expired(now).await).await?;
         Ok(deleted + self.delete_expired_shares(now).await?)
+    }
+
+    /// Deletes an account's personal records, credentials, sessions, cards,
+    /// billing records, memberships, and owned workspaces in one transaction,
+    /// clears its cached chains and owned workspace policies, and returns the
+    /// blob segments to remove from object storage.
+    pub async fn delete_account(&self, account: Id) -> Result<DeletedAccount> {
+        let deleted = write_txn!(self, |txn| {
+            txn.lock_account(account).await?;
+            txn.delete_account(account).await
+        })
+        .await?;
+        self.chains.remove(&account);
+        for workspace in &deleted.workspaces {
+            self.policies.remove(workspace);
+            self.hub.notify(*workspace);
+        }
+        Ok(deleted)
+    }
+
+    /// Drops `workspace` from the verified policy cache so a test can verify
+    /// cold reload after a restart.
+    #[cfg(feature = "conformance")]
+    pub fn drop_policy_cache(&self, workspace: Id) {
+        self.policies.remove(&workspace);
     }
 
     fn secret_for_ids(&self) -> Result<sync_protocol::types::SecretKey> {

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM rewrap_answers WHERE device = $1 OR wrapper = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1e033bbacbfb092953dc44768709bcb1f5062272f43ae84f855ba74e429ec2cc"
+}

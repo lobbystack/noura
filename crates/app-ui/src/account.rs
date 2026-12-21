@@ -12,10 +12,10 @@ use app_core::account::{
     SIGN_IN_AGAIN, SignedInView,
 };
 use app_core::sync::recovery::KIT_WARNING;
-use egui::{RichText, TextEdit, Ui};
+use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
 
 use crate::FolderPicker;
-use crate::common::{Btn, Size, Variant, description, field_label, primary_button};
+use crate::common::{Btn, NodeBounds, Size, Variant, description, field_label, primary_button};
 use crate::theme::LARGE_TITLE_SIZE;
 use crate::theme::SPACE_8;
 
@@ -863,4 +863,57 @@ fn signed_in_section(
             }
         }
     });
+    let delete_confirm_id = ui.make_persistent_id("account-delete-account-confirm");
+    let was_confirming = ui.data(|data| data.get_temp::<bool>(delete_confirm_id).unwrap_or(false));
+    let mut delete_confirm = was_confirming;
+    group(ui, "Delete account", |ui| {
+        if btn(ui, "Delete account", Variant::Destructive, !screen.busy) {
+            delete_confirm = true;
+        }
+    });
+    if delete_confirm {
+        let modal = crate::common::dialog(ui.ctx(), egui::Id::unique("account-delete-account"))
+            .show(ui.ctx(), |ui| {
+                let builder = UiBuilder::new()
+                    .accessibility_role(Role::Dialog)
+                    .accessibility_label("Delete account");
+                ui.bounded_scope(builder, |ui| {
+                    ui.set_width(380.0);
+                    crate::common::dialog_title(ui, "Delete account?");
+                    description(
+                        ui,
+                        "This permanently deletes your cloud account and synced copies, while files on this computer stay intact.",
+                    );
+                    let pressed = crate::common::dialog_footer(
+                        ui,
+                        vec![
+                            Btn::new("Cancel"),
+                            Btn::new("Delete account")
+                                .variant(Variant::Destructive)
+                                .enabled(!screen.busy),
+                        ],
+                    );
+                    if !was_confirming {
+                        pressed[0].request_focus();
+                    }
+                    if pressed[1].clicked() {
+                        actions.push(AccountAction::DeleteAccount);
+                        delete_confirm = false;
+                    }
+                    if pressed[0].clicked() {
+                        delete_confirm = false;
+                    }
+                });
+            });
+        // Escape closes this dialog rather than the Settings window behind it.
+        crate::escape::keep(ui.ctx(), modal.response.layer_id);
+        if modal.should_close() {
+            delete_confirm = false;
+        }
+    }
+    if delete_confirm {
+        ui.data_mut(|data| data.insert_temp(delete_confirm_id, true));
+    } else {
+        ui.data_mut(|data| data.remove::<bool>(delete_confirm_id));
+    }
 }

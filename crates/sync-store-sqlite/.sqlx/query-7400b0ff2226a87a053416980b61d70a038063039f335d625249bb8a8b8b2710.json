@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM magic_links WHERE LOWER(email) = LOWER(?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "7400b0ff2226a87a053416980b61d70a038063039f335d625249bb8a8b8b2710"
+}

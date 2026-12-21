@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM pending_passkeys WHERE LOWER(email) = LOWER($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "545d6931bb0d68b6258e1e444e79eea05f947d144fa65977769ee56a88a758c5"
+}

@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT blob, idx, hash FROM blob_segments WHERE workspace = ?1 ORDER BY blob, idx",
+  "describe": {
+    "columns": [
+      {
+        "name": "blob",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "blob_segments",
+            "name": "blob"
+          }
+        }
+      },
+      {
+        "name": "idx",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "blob_segments",
+            "name": "idx"
+          }
+        }
+      },
+      {
+        "name": "hash",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "blob_segments",
+            "name": "hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "13c56152d423032a739b5dad4a5f85284e15f15b619f02009d32ffe728e29c95"
+}

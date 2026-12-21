@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM approval_offers\n             WHERE account = ?1\n                OR commit_digest IN (SELECT commit_digest FROM approval_requests WHERE account = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "05774ac8534ca2ea95898af6c9a337703bcb4705598281db9163146cf0675b10"
+}
