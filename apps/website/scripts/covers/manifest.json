@@ -129,6 +129,13 @@
 			"right": { "logo": "clickup", "label": "ClickUp" }
 		},
 		{
+			"id": "noura-vs-craft",
+			"type": "comparison",
+			"variant": 0,
+			"left": { "logo": "noura", "label": "Noura" },
+			"right": { "logo": "craft", "label": "Craft" }
+		},
+		{
 			"id": "interoperable-context-needs-more-than-local-notes",
 			"type": "scene",
 			"variant": 0,

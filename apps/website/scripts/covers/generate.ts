@@ -33,7 +33,8 @@ type LogoId =
 	| 'joplin'
 	| 'logseq'
 	| 'trilium'
-	| 'clickup';
+	| 'clickup'
+	| 'craft';
 
 interface BrandSide {
 	logo: LogoId;
@@ -78,6 +79,7 @@ const LOGO_COLORS: Record<Exclude<LogoId, 'noura'>, string> = {
 	logseq: '#4EA3A3',
 	trilium: '#16161A',
 	clickup: '#7B68EE',
+	craft: '#030302',
 };
 
 const LOGO_SCALES: Record<LogoId, number> = {
@@ -88,6 +90,7 @@ const LOGO_SCALES: Record<LogoId, number> = {
 	logseq: 48,
 	trilium: 50,
 	clickup: 48,
+	craft: 46,
 };
 
 function escapeHtml(text: string): string {
@@ -412,6 +415,7 @@ async function main(): Promise<void> {
 		'logseq',
 		'trilium',
 		'clickup',
+		'craft',
 	];
 
 	const nouraDataUrl = `data:image/png;base64,${nouraB64}`;
@@ -424,16 +428,22 @@ async function main(): Promise<void> {
 		logseq: '',
 		trilium: '',
 		clickup: '',
+		craft: '',
 	};
 
 	for (const id of logoIds) {
 		const rawSvg = await readFile(join(LOGOS_DIR, `${id}.svg`), 'utf8');
 		const size = LOGO_SCALES[id];
 		const color = LOGO_COLORS[id];
-		logoMarkup[id] = rawSvg.replace(
-			'<svg ',
-			`<svg width="${size}" height="${size}" fill="${color}" `,
-		);
+		logoMarkup[id] = rawSvg.replace(/<svg\b([^>]*)>/, (_match, attrs: string) => {
+			const hasWidth = /\bwidth=/.test(attrs);
+			const updated = hasWidth
+				? attrs
+						.replace(/\bwidth="[^"]*"/, `width="${size}"`)
+						.replace(/\bheight="[^"]*"/, `height="${size}"`)
+				: ` width="${size}" height="${size}" fill="${color}"${attrs}`;
+			return `<svg${updated}>`;
+		});
 	}
 
 	await mkdir(OUT_DIR, { recursive: true });

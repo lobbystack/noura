@@ -7,6 +7,7 @@ import { post as bestTriliumAlternativesPost } from './blog-posts/best-trilium-n
 import { post as mcpPost } from './blog-posts/connect-claude-cursor-local-llms-to-markdown-via-mcp';
 import { post as meetingTranscriptionPost } from './blog-posts/free-offline-meeting-transcription-macos-windows-linux';
 import { post as notionVsTriliumPost } from './blog-posts/notion-vs-trilium';
+import { post as nouraVsCraftPost } from './blog-posts/noura-vs-craft';
 import { post as nouraVsJoplinPost } from './blog-posts/noura-vs-joplin';
 import { post as nouraVsLogseqPost } from './blog-posts/noura-vs-logseq';
 import { post as nouraVsTriliumPost } from './blog-posts/noura-vs-trilium';
@@ -19,6 +20,7 @@ import { post as teamCostsPost } from './blog-posts/what-a-10-person-team-pays-f
 import { post as wasmPluginPost } from './blog-posts/why-every-feature-is-a-webassembly-plugin';
 
 export const blogSlugs = [
+	'noura-vs-craft',
 	'obsidian-vs-trilium',
 	'notion-vs-trilium',
 	'noura-vs-trilium',
@@ -136,6 +138,7 @@ export const blogIndexCopy: Record<Locale, BlogIndexCopy> = {
 };
 
 export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
+	'noura-vs-craft': nouraVsCraftPost,
 	'obsidian-vs-trilium': obsidianVsTriliumPost,
 	'notion-vs-trilium': notionVsTriliumPost,
 	'noura-vs-trilium': nouraVsTriliumPost,

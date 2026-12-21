@@ -39,9 +39,20 @@ The SVG files are copied unmodified. When rendering covers, `apps/website/script
 
 The seventh logo, `apps/website/scripts/covers/logos/noura.png`, is a copy of Noura's own `assets/brand/noura-icon-1024.png`.
 
+## Craft brand mark
+
+- Source page: https://www.craft.do/brand
+- Direct asset URL: https://www.craft.do/images/craft-logo-pack/SVG/craft_logo_black.svg
+- Retrieved: 2026-12-20
+- SHA-256 digest: `9fb4decdf8a3d0847cdd405a9ca1b7b142b67e811b8564a4d256201804a7f1e9`
+- Destination: `apps/website/scripts/covers/logos/craft.svg`
+- License / terms: Proprietary trademark and brand asset of Craft Docs Limited, Inc. (Craft is not listed in Simple Icons `16.41.0`). Craft's brand page prohibits altering the file or implying affiliation or endorsement.
+- Modifications: None. `craft.svg` is stored unmodified with its original `#030302` fills. At render time, `apps/website/scripts/covers/generate.ts` updates only the root `width` and `height` attributes so the `299x300` viewBox displays at `46px` inside the comparison tile without altering colors or geometry.
+- Notice: Used only to identify Craft in the `noura-vs-craft` comparison blog cover.
+
 ## Notices
 
-CC0 1.0 Universal carries no attribution obligation for the SVG files themselves. Each logo remains a trademark of its owner (Obsidian, Notion Labs, Laurent Cozic / Joplin, Logseq, Trilium / TriliumNext, and ClickUp). These covers use the marks only to identify the products compared in Noura's blog posts.
+CC0 1.0 Universal carries no attribution obligation for the Simple Icons SVG files themselves. Each logo remains a trademark of its owner (Obsidian, Notion Labs, Laurent Cozic / Joplin, Logseq, Trilium / TriliumNext, ClickUp, and Craft Docs Limited, Inc.). These covers use the marks only to identify the products compared in Noura's blog posts.
 
 ## Review
 
