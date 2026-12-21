@@ -9,12 +9,13 @@
 <LegalPage
 	locale="es"
 	title="Política de cookies"
-	description="Cómo noura.app evita las cookies y el almacenamiento del navegador, cuenta las visitas sin cookies y cómo gestionar las cookies en tu navegador."
+	description="Cómo noura.app evita las cookies y el almacenamiento del navegador, cuenta las visitas y los clics de descarga sin cookies y cómo gestionar las cookies en tu navegador."
 	path="es/cookies/"
 >
 	<p class="note">
-		noura.app no usa cookies. Cuenta las páginas vistas sin cookies y no guarda
-		ningún identificador de analítica en tu navegador.
+		noura.app no usa cookies. Cuenta las páginas vistas y los clics en botones
+		de descarga sin cookies y no guarda ningún identificador de analítica en tu
+		navegador.
 	</p>
 
 	<h2>Qué son las cookies</h2>
@@ -29,8 +30,9 @@
 		El sitio no instala cookies ni utiliza almacenamiento local. SvelteKit, el
 		framework que genera el sitio, guarda la posición de desplazamiento y el
 		estado de la página en el almacenamiento de sesión de la pestaña actual, y
-		el navegador lo borra al cerrarla. Contamos las páginas vistas con
-		{legal.analyticsProvider} en modo sin cookies, que no guarda cookies ni
+		el navegador lo borra al cerrarla. Contamos las páginas vistas y los clics
+		en botones de descarga con {legal.analyticsProvider} en modo sin cookies,
+		que no guarda cookies, no crea perfiles de persona ni conserva
 		identificadores en tu navegador. La
 		<a href={resolve('/es/privacy/')}>política de privacidad</a> describe qué
 		datos recibe {legal.analyticsProvider}.

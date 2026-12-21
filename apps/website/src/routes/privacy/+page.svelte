@@ -53,14 +53,18 @@
 		The site sets no cookies and stores no analytics identifier in your browser.
 		SvelteKit, the framework behind the site, keeps scroll position and page
 		state in session storage for the current tab; the browser clears it when you
-		close the tab. We count page views with {legal.analyticsProvider} in cookieless
-		mode. Your browser sends {legal.analyticsProvider} the page address, the referring
-		site, and your browser and device details. {legal.analyticsProvider} hashes your
-		IP address with a daily salt to count visits without a persistent identifier,
-		does not store the address, and adds no location data in this mode. We use these
-		counts to see which pages people visit. The site does not record sessions, capture
-		clicks or form entries, run surveys, or evaluate feature flags. No workspace or
-		account data is involved.
+		close the tab. We count page views and desktop download button clicks with
+		{legal.analyticsProvider} in cookieless mode, without cookies, person
+		profiles, or stored IP addresses. Your browser sends
+		{legal.analyticsProvider} the page address, the referring site, and your
+		browser and device details. When you click a desktop download button, it
+		also sends the operating system, installer format, and button placement.
+		{legal.analyticsProvider} hashes your IP address with a daily salt to count
+		visits without a persistent identifier, does not store the address, and adds
+		no location data in this mode. We use these counts to see which pages people
+		visit and which installers they download. The site does not record sessions,
+		capture form entries or general clicks, run surveys, or evaluate feature
+		flags. No workspace or account data is involved.
 	</p>
 	<p>
 		Our hosting provider, {legal.websiteHost}, records standard server logs:
@@ -394,9 +398,9 @@
 					backups.
 				</li>
 				<li>
-					{legal.analyticsProvider} counts visits to noura.app for us. It receives
-					the pageview data described above and stores it in {legal.analyticsRegion},
-					under its
+					{legal.analyticsProvider} counts visits and desktop download button clicks
+					on noura.app for us. It receives the pageview and download-click data
+					described above and stores it in {legal.analyticsRegion}, under its
 					<a href={legal.analyticsProviderPrivacyUrl}>privacy policy</a>.
 				</li>
 				<li>
@@ -446,7 +450,7 @@
 			</tr>
 			<tr>
 				<td>{legal.analyticsProvider}</td>
-				<td>Cookieless website visit counts</td>
+				<td>Cookieless website visit and download-button click counts</td>
 				<td>{legal.analyticsRegion}</td>
 			</tr>
 			<tr>
@@ -509,7 +513,8 @@
 	<ul>
 		<li>Website server logs: 30 days</li>
 		<li>
-			Website pageview events in {legal.analyticsProvider}: up to 7 years, the
+			Website pageview and download-button click events in {legal.analyticsProvider}:
+			up to 7 years, the
 			current events retention period that applies to our project. {legal.analyticsProvider}
 			deletes expired events in a monthly cleanup, so they can remain up to about
 			two months longer, and its event backups expire in about two weeks.

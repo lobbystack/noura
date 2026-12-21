@@ -12,6 +12,7 @@
 	import ProductShowcase from '$lib/components/ProductShowcase.svelte';
 	import SeoHead from '$lib/components/SeoHead.svelte';
 	import WorkspaceConvergence from '$lib/components/WorkspaceConvergence.svelte';
+	import { trackDownload, type DownloadPlatform } from '$lib/analytics';
 	import { homeCopy } from '$lib/home-copy';
 	import type { Locale } from '$lib/i18n';
 	import {
@@ -83,6 +84,17 @@ cargo run -p desktop`;
 
 	const installAnchor = (name: Platform) => `download-${name.toLowerCase()}`;
 
+	function toDownloadPlatform(name: Platform): DownloadPlatform {
+		switch (name) {
+			case 'macOS':
+				return 'macos';
+			case 'Windows':
+				return 'windows';
+			case 'Linux':
+				return 'linux';
+		}
+	}
+
 	let platform = $state<Platform | null>(null);
 	const primaryDownload = $derived(
 		siteConfig.downloads.find((download) => download.platform === platform),
@@ -142,6 +154,12 @@ cargo run -p desktop`;
 						<Button
 							size="lg"
 							href={primaryDownload.url}
+							onclick={() =>
+								trackDownload({
+									platform: toDownloadPlatform(primaryDownload.platform),
+									format: primaryDownload.format,
+									placement: 'hero',
+								})}
 							class="h-12 rounded-full px-6 text-base font-bold"
 						>
 							{copy.downloadFor(primaryDownload.platform)}
@@ -462,6 +480,12 @@ cargo run -p desktop`;
 											<a
 												class="font-semibold text-brand underline underline-offset-4"
 												href={download.alternate.url}
+												onclick={() =>
+													trackDownload({
+														platform: toDownloadPlatform(download.platform),
+														format: download.alternate!.format,
+														placement: 'download_section',
+													})}
 												>{download.alternate.label}</a
 											>
 										{/if}
@@ -476,6 +500,12 @@ cargo run -p desktop`;
 								</div>
 								<Button
 									href={download.url}
+									onclick={() =>
+										trackDownload({
+											platform: toDownloadPlatform(download.platform),
+											format: download.format,
+											placement: 'download_section',
+										})}
 									size="lg"
 									class="shrink-0 rounded-full px-5 font-bold"
 								>

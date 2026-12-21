@@ -55,15 +55,19 @@
 		navegador. SvelteKit, el framework que genera el sitio, guarda la posición
 		de desplazamiento y el estado de la página en el almacenamiento de sesión de
 		la pestaña actual, que el navegador borra al cerrarla. Contamos las páginas
-		vistas con {legal.analyticsProvider} en modo sin cookies. Tu navegador envía
-		a {legal.analyticsProvider} la dirección de la página, el sitio de origen y
-		datos básicos sobre tu navegador y dispositivo. {legal.analyticsProvider}
-		calcula un hash de tu dirección IP con una sal que rota cada día para contar
-		visitas sin un identificador persistente; no guarda la IP ni añade datos de
-		ubicación en este modo. Esos conteos nos dicen qué páginas se visitan. El
-		sitio no graba sesiones, no captura clics ni campos de formulario, no
-		muestra encuestas y no evalúa indicadores de funciones. No interviene ningún
-		dato de cuenta ni de tu espacio de trabajo.
+		vistas y los clics en los botones de descarga de la aplicación de escritorio
+		con {legal.analyticsProvider} en modo sin cookies, sin perfiles de persona
+		ni almacenamiento de direcciones IP. Tu navegador envía a
+		{legal.analyticsProvider} la dirección de la página, el sitio de origen y
+		datos básicos sobre tu navegador y dispositivo. Cuando pulsas un botón de
+		descarga, también envía el sistema operativo, el formato del instalador y la
+		ubicación del botón. {legal.analyticsProvider} calcula un hash de tu
+		dirección IP con una sal que rota cada día para contar visitas sin un
+		identificador persistente; no guarda la IP ni añade datos de ubicación en
+		este modo. Esos conteos nos dicen qué páginas se visitan y qué instaladores
+		se descargan. El sitio no graba sesiones, no captura campos de formulario ni
+		clics generales, no muestra encuestas y no evalúa indicadores de funciones.
+		No interviene ningún dato de cuenta ni de tu espacio de trabajo.
 	</p>
 	<p>
 		Nuestro proveedor de alojamiento, {legal.websiteHost}, mantiene registros de
@@ -428,9 +432,10 @@
 					respaldos cifrados.
 				</li>
 				<li>
-					{legal.analyticsProvider} cuenta las visitas de noura.app para
-					nosotros. Recibe los datos de página descritos arriba y los guarda en
-					{legal.analyticsRegionEs}, según su
+					{legal.analyticsProvider} cuenta las visitas y los clics de descarga
+					de noura.app para nosotros. Recibe los datos de página y de clic de
+					descarga descritos arriba y los guarda en {legal.analyticsRegionEs},
+					según su
 					<a href={legal.analyticsProviderPrivacyUrl}
 						>política de privacidad</a
 					>
@@ -486,7 +491,7 @@
 			</tr>
 			<tr>
 				<td>{legal.analyticsProvider}</td>
-				<td>Conteos de páginas vistas sin cookies</td>
+				<td>Conteos de páginas vistas y clics de descarga sin cookies</td>
 				<td>{legal.analyticsRegionEs}</td>
 			</tr>
 			<tr>
@@ -553,7 +558,8 @@
 	<ul>
 		<li>Registros del servidor web: 30 días</li>
 		<li>
-			Eventos de páginas vistas en {legal.analyticsProvider}: hasta 7 años, el
+			Eventos de páginas vistas y clics de descarga en
+			{legal.analyticsProvider}: hasta 7 años, el
 			periodo de retención aplicable actualmente a nuestro proyecto.
 			{legal.analyticsProvider} borra los eventos vencidos en una limpieza
 			mensual, por lo que pueden durar hasta unos dos meses adicionales, y sus

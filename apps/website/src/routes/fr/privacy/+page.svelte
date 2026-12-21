@@ -57,16 +57,21 @@
 		dans votre navigateur. SvelteKit, l’infrastructure qui génère le site,
 		conserve la position de défilement et l’état de la page dans le stockage de
 		session de l’onglet courant; le navigateur l’efface à sa fermeture. Nous
-		comptons les pages vues avec {legal.analyticsProvider} en mode sans témoin. Votre
-		navigateur transmet à {legal.analyticsProvider} l’adresse de la page, le site
-		d’origine, ainsi que des renseignements sur votre navigateur et votre appareil.
+		comptons les pages vues et les clics sur les boutons de téléchargement de
+		l’application de bureau avec {legal.analyticsProvider} en mode sans témoin,
+		sans profil de personne ni conservation d’adresse IP. Votre navigateur
+		transmet à {legal.analyticsProvider} l’adresse de la page, le site d’origine,
+		ainsi que des renseignements sur votre navigateur et votre appareil. Quand
+		vous cliquez sur un bouton de téléchargement, il transmet aussi le système
+		d’exploitation, le format de l’installateur et l’emplacement du bouton.
 		{legal.analyticsProvider} calcule une empreinte de votre adresse IP avec un sel
 		renouvelé chaque jour pour compter les visites sans identifiant persistant, ne
 		conserve pas l’adresse et n’ajoute aucune donnée de localisation dans ce mode.
-		Ces comptes nous indiquent quelles pages sont consultées. Le site n’enregistre
-		aucune session, ne capture aucun clic ni champ de formulaire, n’affiche aucun
-		sondage et n’évalue aucun indicateur de fonctionnalités. Aucune donnée d’espace
-		de travail ou de compte n’est en cause.
+		Ces comptes nous indiquent quelles pages sont consultées et quels
+		installateurs sont téléchargés. Le site n’enregistre aucune session, ne
+		capture aucun champ de formulaire ni clic général, n’affiche aucun sondage
+		et n’évalue aucun indicateur de fonctionnalités. Aucune donnée d’espace de
+		travail ou de compte n’est en cause.
 	</p>
 	<p>
 		Notre hébergeur, {legal.websiteHost}, tient des journaux de serveur
@@ -457,8 +462,9 @@
 					sauvegardes chiffrées.
 				</li>
 				<li>
-					{legal.analyticsProvider} compte les visites de noura.app pour nous. Il
-					reçoit les données de pages vues décrites ci-dessus et les stocke aux
+					{legal.analyticsProvider} compte les visites et les clics de
+					téléchargement sur noura.app pour nous. Il reçoit les données de pages
+					vues et de clics de téléchargement décrites ci-dessus et les stocke aux
 					{legal.analyticsRegionFr}, selon sa
 					<a href={legal.analyticsProviderPrivacyUrl}
 						>politique de confidentialité</a
@@ -520,7 +526,7 @@
 			</tr>
 			<tr>
 				<td>{legal.analyticsProvider}</td>
-				<td>Comptes de pages vues sans témoins</td>
+				<td>Comptes de pages vues et de clics de téléchargement sans témoins</td>
 				<td>{legal.analyticsRegionFr}</td>
 			</tr>
 			<tr>
@@ -591,7 +597,8 @@
 	<ul>
 		<li>Journaux du serveur du site&nbsp;: 30&nbsp;jours</li>
 		<li>
-			Événements de pages vues dans {legal.analyticsProvider}&nbsp;: jusqu’à
+			Événements de pages vues et de clics de téléchargement dans
+			{legal.analyticsProvider}&nbsp;: jusqu’à
 			7&nbsp;ans, la période de conservation des événements actuellement
 			applicable à notre projet. {legal.analyticsProvider} supprime les événements
 			expirés lors d’un nettoyage mensuel, de sorte qu’ils peuvent rester jusqu’à

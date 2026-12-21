@@ -1,3 +1,5 @@
+import type { DownloadFormat } from '$lib/analytics';
+
 export type Platform = 'macOS' | 'Windows' | 'Linux';
 
 export interface SiteConfig {
@@ -27,7 +29,7 @@ export interface SiteConfig {
 		governingLawFr: string;
 		governingLawEs: string;
 		websiteHost: string;
-		/** Cookieless pageview analytics provider and where it stores events. */
+		/** Cookieless analytics provider and where it stores events. */
 		analyticsProvider: string;
 		analyticsProviderPrivacyUrl: string;
 		analyticsRegion: string;
@@ -61,9 +63,10 @@ export interface SiteConfig {
 	 */
 	downloads: ReadonlyArray<{
 		platform: Platform;
+		format: DownloadFormat;
 		detail: string;
 		url: string;
-		alternate?: { label: string; url: string };
+		alternate?: { label: string; format: DownloadFormat; url: string };
 		/** One short line about a first-launch warning the platform shows. */
 		installNote?: string;
 	}>;
@@ -106,16 +109,18 @@ export const siteConfig: SiteConfig = {
 		syncRegionEs: 'Vint Hill, Virginia',
 		syncHostDpaUrl: 'https://us.ovhcloud.com/legal/data-processing-agreement/',
 		syncHostPrivacyUrl: 'https://us.ovhcloud.com/legal/privacy-policy/',
-		effectiveDate: '2026-12-15',
+		effectiveDate: '2026-12-21',
 	},
 	downloads: [
 		{
 			platform: 'macOS',
+			format: 'dmg',
 			detail: 'Apple silicon and Intel',
 			url: `${latest}/Noura-macOS.dmg`,
 		},
 		{
 			platform: 'Windows',
+			format: 'msi',
 			detail: 'Windows 10 and 11',
 			url: `${latest}/Noura-Windows.msi`,
 			installNote:
@@ -123,9 +128,14 @@ export const siteConfig: SiteConfig = {
 		},
 		{
 			platform: 'Linux',
+			format: 'appimage',
 			detail: 'AppImage for x86_64',
 			url: `${latest}/Noura-Linux.AppImage`,
-			alternate: { label: '.deb', url: `${latest}/Noura-Linux.deb` },
+			alternate: {
+				label: '.deb',
+				format: 'deb',
+				url: `${latest}/Noura-Linux.deb`,
+			},
 		},
 	],
 };
