@@ -214,7 +214,7 @@
 							>
 								{#if isAppScreen}
 									<div
-										class="overflow-hidden rounded-2xl bg-[linear-gradient(145deg,#f0eeff_0%,#e5e5ff_55%,#dedcff_100%)] px-5 pt-5 pb-0 sm:px-8 sm:pt-8 dark:bg-[linear-gradient(145deg,#1b1b20_0%,#1e1e24_50%,#2c2a3a_100%)]"
+										class="app-screen-stage overflow-hidden rounded-2xl px-5 pt-5 pb-0 sm:px-8 sm:pt-8"
 									>
 										<img
 											class="block h-auto w-full rounded-t-xl bg-background shadow-[0_14px_40px_rgba(33,29,29,0.12),0_2px_8px_rgba(33,29,29,0.06)] ring-1 ring-black/5 dark:shadow-[0_16px_44px_rgba(0,0,0,0.45)] dark:ring-white/10"
@@ -424,3 +424,39 @@
 		</div>
 	</section>
 </main>
+
+<style>
+	.app-screen-stage {
+		background:
+			radial-gradient(
+				ellipse 70% 70% at 6% 4%,
+				rgba(255, 255, 255, 0.42) 0%,
+				rgba(255, 255, 255, 0) 56%
+			),
+			radial-gradient(
+				ellipse 68% 72% at 96% 96%,
+				rgba(151, 142, 255, 0.34) 0%,
+				rgba(151, 142, 255, 0) 60%
+			),
+			radial-gradient(
+				ellipse 56% 48% at 94% 6%,
+				rgba(197, 196, 255, 0.42) 0%,
+				rgba(197, 196, 255, 0) 64%
+			),
+			linear-gradient(135deg, #f4f2ff 0%, #e5e5ff 52%, #c5c4ff 100%);
+	}
+	:global(.dark) .app-screen-stage {
+		background:
+			radial-gradient(
+				ellipse 72% 72% at 8% 4%,
+				rgba(147, 145, 254, 0.24) 0%,
+				rgba(147, 145, 254, 0) 56%
+			),
+			radial-gradient(
+				ellipse 68% 72% at 96% 96%,
+				rgba(102, 99, 216, 0.36) 0%,
+				rgba(102, 99, 216, 0) 60%
+			),
+			linear-gradient(135deg, #1b1b20 0%, #1e1e24 46%, #2c2a3a 100%);
+	}
+</style>
