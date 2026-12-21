@@ -208,18 +208,35 @@
 						{/if}
 
 						{#if section.figure}
+							{@const isAppScreen = section.figure.src.startsWith('/screens/')}
 							<figure
 								class="mx-auto mt-2 w-full max-w-[920px] overflow-hidden rounded-3xl border border-border bg-card p-2.5 shadow-[0_12px_36px_rgba(22,22,26,0.06)]"
 							>
-								<img
-									class="block h-auto w-full rounded-2xl"
-									src={asset(section.figure.src)}
-									alt={section.figure.alt}
-									width={section.figure.width}
-									height={section.figure.height}
-									decoding="async"
-									loading="lazy"
-								/>
+								{#if isAppScreen}
+									<div
+										class="overflow-hidden rounded-2xl bg-[linear-gradient(145deg,#f0eeff_0%,#e5e5ff_55%,#dedcff_100%)] px-5 pt-5 pb-0 sm:px-8 sm:pt-8 dark:bg-[linear-gradient(145deg,#1b1b20_0%,#1e1e24_50%,#2c2a3a_100%)]"
+									>
+										<img
+											class="block h-auto w-full rounded-t-xl bg-background shadow-[0_14px_40px_rgba(33,29,29,0.12),0_2px_8px_rgba(33,29,29,0.06)] ring-1 ring-black/5 dark:shadow-[0_16px_44px_rgba(0,0,0,0.45)] dark:ring-white/10"
+											src={asset(section.figure.src)}
+											alt={section.figure.alt}
+											width={section.figure.width}
+											height={section.figure.height}
+											decoding="async"
+											loading="lazy"
+										/>
+									</div>
+								{:else}
+									<img
+										class="block h-auto w-full rounded-2xl"
+										src={asset(section.figure.src)}
+										alt={section.figure.alt}
+										width={section.figure.width}
+										height={section.figure.height}
+										decoding="async"
+										loading="lazy"
+									/>
+								{/if}
 								<figcaption
 									class="px-4 pt-3 pb-1 text-center text-xs leading-relaxed text-muted-foreground"
 								>
