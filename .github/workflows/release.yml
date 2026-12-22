@@ -354,3 +354,38 @@ jobs:
             exit 0
           fi
           curl --fail --silent --show-error -X POST "$WEBSITE_DEPLOY_HOOK" > /dev/null
+
+  # The Microsoft Store package, made from the .msi the release published.
+  # It stays off until a repository variable below is set, and it starts
+  # after the release is public, so it can't delay a release or fail one.
+  # docs/releasing.md explains the variables and the upload.
+  store-package:
+    needs: [create-release, publish]
+    if: vars.STORE_IDENTITY_NAME != '' || vars.STORE_PUBLISHER != '' || vars.STORE_PUBLISHER_DISPLAY_NAME != ''
+    continue-on-error: true
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Package the release for the Microsoft Store
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+          STORE_IDENTITY_NAME: ${{ vars.STORE_IDENTITY_NAME }}
+          STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+          STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.STORE_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p Noura-Windows.msi
+          scripts/package-msix.sh --msi Noura-Windows.msi --version "${TAG#v}" \
+            --out "store/Noura_${TAG#v}_x64.msix"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: microsoft-store-package
+          path: store/*.msix
+          if-no-files-found: error
+          retention-days: 90

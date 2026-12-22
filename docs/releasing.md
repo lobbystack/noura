@@ -74,6 +74,7 @@ The workflow in `.github/workflows/release.yml` runs these jobs in order:
 - **create-release**: creates a draft release for the tag.
 - **build**: waits for approval, then runs `scripts/package-desktop.sh` on each platform with the signing keys and uploads the packages, their updater signatures, and the license list to the draft.
 - **publish**: writes the update feed `latest.json` with `scripts/write-update-feed.sh`, records build provenance for every file, adds the stable file names below, publishes the release, and starts a website build so noura.app shows the new version.
+- **store-package**: builds the [Microsoft Store package](#publish-to-the-microsoft-store) once you've set the Store variables, and skips otherwise.
 
 | File                   | Platform                       |
 | ---------------------- | ------------------------------ |
@@ -83,6 +84,58 @@ The workflow in `.github/workflows/release.yml` runs these jobs in order:
 | `Noura-Linux.deb`      | Debian and Ubuntu              |
 
 The website links to `releases/latest/download/<file>`, so its buttons serve the newest release without a site change.
+
+## Publish to the Microsoft Store
+
+The Store signs the package it distributes, so Windows shows no SmartScreen warning for a copy installed from there. The Store package holds the same `noura.exe`, plugins and license list as the `.msi`, plus the Visual C++ runtime. This section covers the one-time setup, each upload, and the test to run before the first one.
+
+### Turn on the Store package once
+
+1. In [Partner Center](https://partner.microsoft.com/dashboard), reserve the name Noura as an MSIX or PWA app.
+2. Open the app's **Product identity** page and store its three values as repository variables:
+
+   ```bash
+   gh variable set STORE_IDENTITY_NAME --body '<Package/Identity/Name>'
+   gh variable set STORE_PUBLISHER --body '<Package/Identity/Publisher>'
+   gh variable set STORE_PUBLISHER_DISPLAY_NAME --body '<Package/Properties/PublisherDisplayName>'
+   ```
+
+The values aren't secret: every installed copy of the package shows them. While none of them is set, the release workflow skips the `store-package` job.
+
+### Upload a release
+
+The `store-package` job starts after `publish`, so it can't delay a release or fail one. It downloads the release's `Noura-Windows.msi`, repackages its files with `scripts/package-msix.sh`, and attaches the result to the workflow run.
+
+1. Open the release's workflow run and download the `microsoft-store-package` artifact.
+2. In Partner Center, start an update of the app and upload the `.msix` from the artifact. It's unsigned, and the Store signs it after certification.
+3. Fill in **What's new in this version** for each language, then submit.
+
+If the job fails, the release is still complete. Fix the cause and rerun the job.
+
+### Version numbers in the Store
+
+The Store refuses a version that starts with 0 and reserves the fourth number. `scripts/package-msix.sh` adds one to the first number and ends with 0, so Noura 0.7.0 is 1.7.0.0 in the Store and Noura 1.0.0 will be 2.0.0.0. Keep this rule after 1.0, because the Store never accepts a lower version than the last one.
+
+### What differs in a Store copy
+
+One `noura.exe` serves both downloads. It asks Windows at launch whether it runs from a package, and changes these things when it does:
+
+- **Updates**: the Store installs them, and Noura's own updater stays off.
+- **App data**: it goes in `%LOCALAPPDATA%\Packages\<package family name>\LocalCache\Local\noura\Noura\data`. If the `.msi` left an app data folder and the package has none, Noura keeps using the `.msi`'s folder.
+- **MCP**: AI tools start Noura through its `noura.exe` alias, because the package's folder changes with each version.
+- **Open at login**: Noura uses the startup task `NouraAtLogin` in `apps/desktop/packaging/windows/AppxManifest.xml`.
+
+### Test the package
+
+Run the `Windows Store test` workflow by hand before the first submission, and after a change to the manifest, the sandbox or the app data folder:
+
+```bash
+gh workflow run windows-store-test.yml --ref <branch>
+```
+
+GitHub runs a workflow by hand only once its file is on `main`. This one builds the package, signs it with a throwaway certificate, and installs it on Windows 11 for ARM and on Windows Server. It then opens a workspace, runs an Orb's commands in the sandbox, opens a page in an Orb's browser, and starts the MCP server. The run's summary lists each check. Only the Windows 11 runner tests the sandbox, because Windows Server has none.
+
+After you change the brand icon, run `scripts/generate-windows-tiles.sh` to redraw the package's images. It needs ImageMagick.
 
 ## Publish the toolchain manifest
 
@@ -205,7 +258,7 @@ When you quit Noura, it waits up to 30 seconds after its windows close for write
 
 On macOS the update replaces the app bundle. On Windows the `.msi` installer ends the running app as soon as it starts, so Noura keeps the update until its windows have closed and its writes have finished. Noura then starts the installer, which opens the new version when it's done.
 
-On Linux, only the AppImage updates itself. The `.deb` package runs without the updater, so people who use it install each new version from the website. Development builds never update themselves.
+On Linux, only the AppImage updates itself. The `.deb` package runs without the updater, so people who use it install each new version from the website. The Microsoft Store updates the copies it installed. Development builds never update themselves.
 
 ## Release checks in CI
 
