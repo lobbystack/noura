@@ -217,10 +217,20 @@ pub(super) fn board(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut Kit) {
         .accessibility_role(Role::Group)
         .accessibility_label(label);
     ui.bounded_scope(builder, |ui| {
+        let room = ui.available_width();
         ScrollArea::horizontal()
             .id_salt((board_id, "scroll"))
             .auto_shrink([false, true])
-            .show(ui, |ui| draw(ui, node, kit));
+            .show(ui, |ui| {
+                draw(ui, node, kit);
+                // The bar floats over the area's last points, so they stay
+                // empty while the columns are wider than the page.
+                if ui.min_rect().width() > room {
+                    let bar = &ui.spacing().scroll;
+                    let height = bar.bar_width + 2.0 * bar.bar_outer_margin;
+                    ui.add_space(height);
+                }
+            });
     });
 }
 

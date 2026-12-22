@@ -592,3 +592,25 @@ fn sidebar_project_menu_renames_and_opens_delete_confirmation() {
             .is_some()
     });
 }
+
+/// While the columns are wider than the page, the board's scroll bar has
+/// room of its own under them.
+#[test]
+fn the_boards_scroll_bar_stays_clear_of_its_cards() {
+    let Some(Scene { mut harness, .. }) = scenes::build("projects-board") else {
+        return;
+    };
+    let below = |harness: &Ui| {
+        let column = board(harness)
+            .get_all_by_role(Role::List)
+            .map(|column| column.rect().bottom())
+            .fold(0.0, f32::max);
+        board(harness).rect().bottom() - column
+    };
+    harness.set_size(vec2(1700.0, 700.0));
+    settle(&mut harness);
+    assert!(below(&harness) < 1.0, "{}", below(&harness));
+    harness.set_size(vec2(900.0, 700.0));
+    settle(&mut harness);
+    assert!(below(&harness) >= 10.0, "{}", below(&harness));
+}
