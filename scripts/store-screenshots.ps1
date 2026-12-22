@@ -34,6 +34,7 @@ public static class Desktop {
     public static extern int ChangeDisplaySettingsW(ref Mode mode, int flags);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     public static Mode[] Modes() {
@@ -83,11 +84,18 @@ foreach ($language in 'en', 'fr', 'es') {
                     Where-Object MainWindowHandle -NE 0 | Select-Object -First 1
             } until ($window -or (Get-Date) -gt $deadline)
             if (-not $window) { throw 'Noura opened no window.' }
-            [void] [Desktop]::ShowWindow($window.MainWindowHandle, 3)
-            [void] [Desktop]::SetForegroundWindow($window.MainWindowHandle)
             [void] [Desktop]::SetCursorPos($area.Right - 2, $area.Bottom - 2)
-            # The plugins start and the index fills behind the window.
-            Start-Sleep -Seconds 20
+            # The plugins start and the index fills behind the window. Noura
+            # sets its own size while it starts, so maximize it after that.
+            Start-Sleep -Seconds 10
+            for ($try = 0; $try -lt 5; $try++) {
+                [void] [Desktop]::ShowWindow($window.MainWindowHandle, 3)
+                [void] [Desktop]::SetForegroundWindow($window.MainWindowHandle)
+                Start-Sleep -Seconds 3
+                if ([Desktop]::IsZoomed($window.MainWindowHandle)) { break }
+            }
+            if (-not [Desktop]::IsZoomed($window.MainWindowHandle)) { throw 'The window stayed small.' }
+            Start-Sleep -Seconds 8
             $picture = [System.Drawing.Bitmap]::new($area.Width, $area.Height)
             $graphics = [System.Drawing.Graphics]::FromImage($picture)
             $graphics.CopyFromScreen($area.X, $area.Y, 0, 0, $picture.Size)
