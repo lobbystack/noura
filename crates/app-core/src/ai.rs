@@ -232,8 +232,8 @@ pub struct AiProviderModel {
     /// Its context window in tokens, when the catalog knows it.
     pub context_window: Option<u32>,
     /// Whether the plugins' model pickers offer it: as you chose, or
-    /// until you choose, when it is the newest of its family released in
-    /// the last six months, or has no release date.
+    /// as Noura chooses until you do: the newest versions of the models
+    /// that call tools and that many providers offer.
     pub enabled: bool,
     /// Whether it is the provider's own model, which stays on so a picker
     /// always has one.

@@ -769,20 +769,6 @@ Codex's license follows.
 
 Copyright 2025 Vercel Inc.
 
-## OpenCode (how a chat shows a run)
-
-`crates/app-core/src/ai/flow.rs` and `thinking.rs`, and the files in `crates/app-ui/src/plugin_view/conversation/`, adapt rules, timings and formulas from the desktop client in https://github.com/anomalyco/opencode at commit `ead10db6` under the MIT License. [The OpenCode provenance record](docs/provenance/opencode.md) lists each source path and what changed.
-
-MIT License
-
-Copyright (c) 2026 Anomaly
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
 ## componentize-qjs (optional plugin compiler toolchain)
 
 Noura downloads prebuilt `componentize-qjs` v0.6.2 binaries on demand from https://github.com/andreiltd/componentize-qjs/releases/tag/v0.6.2 under the Apache License, Version 2.0 (printed in full under OpenAI Codex above). No source from `componentize-qjs` is copied into this repository or linked into Noura binaries. The repository has no `NOTICE` file and its root `LICENSE` file contains the unfilled Apache License 2.0 appendix template. See [the componentize-qjs provenance record](docs/provenance/componentize-qjs.md).

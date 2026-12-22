@@ -115,14 +115,17 @@ impl Thinking {
 /// Markdown heading, or a line that is bold from end to end, as OpenAI
 /// writes them. A heading still being written doesn't count, so the words
 /// don't grow letter by letter.
-///
-/// The rule is OpenCode's: `docs/provenance/opencode.md`.
 pub(super) fn heading(text: &str) -> Option<String> {
     let whole = text.rfind('\n').map_or("", |end| &text[..end]);
     let last = &text[whole.len()..];
+    // One pair of marks around the whole line, with no space inside them:
+    // two pairs are two bold pieces, and spaced marks aren't bold at all.
     let bold = |line: &str| {
-        let inner = line.trim().strip_prefix("**")?.strip_suffix("**")?;
-        (!inner.contains("**")).then(|| inner.to_owned())
+        let title = line.trim().strip_prefix("**")?.strip_suffix("**")?;
+        let words = title.contains(|letter: char| {
+            !letter.is_whitespace() && !letter.is_control() && !"*`#".contains(letter)
+        });
+        (words && title.trim() == title && !title.contains("**")).then(|| title.to_owned())
     };
     let titled = |line: &str| {
         let line = line.trim();
@@ -171,6 +174,40 @@ mod tests {
     fn the_last_heading_wins() {
         let text = "**Reading the plan**\n\nIt lists beds.\n\n## Picking `seeds`\n\nTomatoes";
         assert_eq!(heading(text).as_deref(), Some("Picking seeds"));
+    }
+
+    #[test]
+    fn a_heading_is_bold_from_end_to_end() {
+        for empty in [
+            "*",
+            "**",
+            "***",
+            "****",
+            "*****",
+            "** **",
+            "**`**",
+            "**\u{a0}**",
+        ] {
+            assert_eq!(heading(empty), None, "{empty}");
+            for end in ["", "\n"] {
+                let text = format!("**Reading the plan**\n\n{empty}{end}");
+                assert_eq!(
+                    heading(&text).as_deref(),
+                    Some("Reading the plan"),
+                    "{text}"
+                );
+            }
+        }
+        for (line, title) in [
+            ("**霜の日を確認する**", "霜の日を確認する"),
+            ("**Vérifier\u{a0}: les dates**", "Vérifier : les dates"),
+            (" \t **Checking the dates** \u{3000}", "Checking the dates"),
+            ("***Checking the dates***", "Checking the dates"),
+        ] {
+            assert_eq!(heading(line).as_deref(), Some(title), "{line}");
+        }
+        assert_eq!(heading("**Checking** the **dates**"), None);
+        assert_eq!(heading("** Checking the dates **"), None);
     }
 
     #[test]

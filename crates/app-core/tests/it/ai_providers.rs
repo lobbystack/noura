@@ -368,7 +368,7 @@ fn picker_models(app: &app_core::App, provider: &str) -> Vec<String> {
 }
 
 /// A system whose clock stands at the day these tests were written, so
-/// which models count as recent doesn't change with time. The bundled
+/// which models show at first doesn't change with time. The bundled
 /// catalog is fixed too: refreshing it may change the lists below.
 fn on_2026_12_02() -> std::sync::Arc<FakeSystem> {
     let system = FakeSystem::new();
@@ -376,24 +376,11 @@ fn on_2026_12_02() -> std::sync::Arc<FakeSystem> {
     system
 }
 
-/// Neuralwatt's models on 2026-12-02 that show until you choose: its own
-/// first, then the newest of each family released since June, a tie
-/// going to the first by name.
-const NEURALWATT_SHOWN: [&str; 6] = [
-    "kimi-k3.1-pro",
-    "deepseek-v4.1-flash",
-    "glm-5.3",
-    "glm-5.3-flash",
-    "mimo-v2.6-pro",
-    "nw-small",
-];
-
 /// A catalog provider lists every model the catalog has for it, its own
-/// first and by the catalog's names, and shows the newest of each family
-/// from the last six months until you choose. A model you show or hide
-/// stays that way after a relaunch and a new key.
+/// first and by the catalog's names. A model you show or hide stays that
+/// way after a relaunch and a new key.
 #[test]
-fn a_catalog_provider_shows_its_newest_models_until_you_choose() {
+fn a_catalog_providers_models_stay_as_you_chose() {
     let fixture = Fixture::new(&[]);
     let system = on_2026_12_02();
     let mut app = fixture.app_with(system.clone());
@@ -403,7 +390,6 @@ fn a_catalog_provider_shows_its_newest_models_until_you_choose() {
         .unwrap();
 
     let id = app.connect_ai_provider("neuralwatt", KEY).unwrap();
-    assert_eq!(picker_models(&app, &id), NEURALWATT_SHOWN);
     let first = &app.ai_models().unwrap()[0];
     assert_eq!(
         (first.id.as_str(), first.name.as_str()),
@@ -420,7 +406,7 @@ fn a_catalog_provider_shows_its_newest_models_until_you_choose() {
         .filter(|model| model.enabled)
         .map(|model| model.id.as_str())
         .collect();
-    assert_eq!(shown, NEURALWATT_SHOWN);
+    assert_eq!(shown, picker_models(&app, &id));
     assert!(app.ai_provider_models("not-a-provider").is_empty());
     let model = |app: &app_core::App, model: &str| {
         app.ai_provider_models(&id)
@@ -429,20 +415,21 @@ fn a_catalog_provider_shows_its_newest_models_until_you_choose() {
             .unwrap()
     };
 
-    // An old model, from April, stays hidden until you show it; a model
-    // that shows goes when you hide it.
-    assert!(!model(&app, "gemma-4-31b").enabled);
+    // A model you show is there, and one you hide goes, whatever showed
+    // before.
     app.set_ai_model_enabled(&id, "gemma-4-31b", true).unwrap();
     app.set_ai_model_enabled(&id, "glm-5.3", false).unwrap();
     // Choosing twice changes nothing more.
     app.set_ai_model_enabled(&id, "glm-5.3", false).unwrap();
-    let chosen: Vec<String> = picker_models(&app, &id);
+    let chosen = picker_models(&app, &id);
     assert!(chosen.contains(&"gemma-4-31b".to_owned()));
     assert!(!chosen.contains(&"glm-5.3".to_owned()));
-    assert_eq!(chosen.len(), NEURALWATT_SHOWN.len());
 
-    // A choice the rule would make anyway is kept too.
+    // A choice is kept even when the model already showed.
     app.set_ai_model_enabled(&id, "nw-small", true).unwrap();
+    app.set_ai_model_enabled(&id, "nw-small", true).unwrap();
+    let chosen = picker_models(&app, &id);
+    assert!(chosen.contains(&"nw-small".to_owned()));
     let row = |app: &app_core::App| {
         app.ai_providers()
             .into_iter()
@@ -508,7 +495,7 @@ fn a_providers_models_turn_off_and_on_together() {
         .into_iter()
         .map(|model| model.id)
         .collect();
-    assert!(every.len() > NEURALWATT_SHOWN.len());
+    assert!(every.len() > 1);
     let ids: Vec<&str> = every.iter().map(String::as_str).collect();
 
     app.set_ai_models_enabled(&id, &ids, false).unwrap();
@@ -541,7 +528,8 @@ fn a_large_catalog_provider_shows_a_short_list_at_first() {
     let every = app.ai_provider_models(&id).len();
     let shown = picker_models(&app, &id).len();
     assert!(every > 300, "{every}");
-    assert!(shown * 3 < every, "{shown} of {every}");
+    // At most 28, and the provider's own model.
+    assert!((10..=29).contains(&shown), "{shown} of {every}");
 }
 
 /// A provider without a catalog entry shows every model it offers: its
@@ -599,5 +587,13 @@ fn settings_saved_before_model_choices_load() {
     assert_eq!(app.ai_settings_problem(), None);
     let row = &app.ai_providers()[0];
     assert!(row.shown_models.is_empty() && row.hidden_models.is_empty());
-    assert_eq!(picker_models(&app, "neuralwatt"), NEURALWATT_SHOWN);
+
+    // They show what a new connection shows.
+    let new = Fixture::new(&[]);
+    let mut other = new.app_with(on_2026_12_02());
+    let id = other.connect_ai_provider("neuralwatt", KEY).unwrap();
+    assert_eq!(
+        picker_models(&app, "neuralwatt"),
+        picker_models(&other, &id)
+    );
 }

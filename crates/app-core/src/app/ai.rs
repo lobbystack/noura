@@ -149,12 +149,14 @@ impl App {
 
     /// Show (`enabled`) or hide the model `model` of the provider
     /// `provider` in the plugins' model pickers. Until you choose, a
-    /// catalog provider shows the newest model of each family released in
-    /// the last six months and every model without a release date; any
-    /// other provider shows every model it offers. The choice is kept even
-    /// where it matches that rule, so a later catalog doesn't change it.
-    /// The provider's own model always shows, so a picker always has one:
-    /// choose another with [`Self::save_ai_provider`] before you hide it.
+    /// provider from the catalog shows the current models that call tools
+    /// and that many providers offer, and a small one all that call tools;
+    /// `shown_at_first` in `ai/models.rs` has the rule. A provider outside
+    /// the catalog shows every model it offers until you choose. The choice
+    /// is kept even where it changes nothing yet, so a later catalog
+    /// doesn't change it. The provider's own model always shows, so a
+    /// picker always has one: choose another with
+    /// [`Self::save_ai_provider`] before you hide it.
     pub fn set_ai_model_enabled(
         &mut self,
         provider: &str,

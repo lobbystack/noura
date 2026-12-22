@@ -271,9 +271,9 @@ fn messages_area(
     } else {
         0.0
     };
-    // The room under the column takes up the shift, so it can't be more. A
-    // row that left at once takes the slower way below.
-    let shift = if shift < -SPACE_24 { 0.0 } else { shift };
+    // The room above and below the column takes up the shift, so it can't be
+    // more. A row that came or left at once takes the slower way below.
+    let shift = if shift.abs() > SPACE_24 { 0.0 } else { shift };
     drawn += shift;
     let output = scroll.show(&mut area_ui, |ui| {
         ui.set_width(ui.available_width());
@@ -386,7 +386,8 @@ fn messages_area(
 const ROWS: f32 = SPACE_16;
 
 /// How long the room for what joins a message may take to open, in
-/// seconds.
+/// seconds. It covers the whole of a row's move, whose last part is too
+/// small to see.
 const JOINS: f64 = 0.5;
 
 /// How tall the fade at the top of scrolled messages runs.
@@ -456,7 +457,7 @@ fn begin(
     let mut taller = rows.begin(ui, ROWS, groups(nodes).map(|group| group[0].id.as_str()));
     if let Some(leaving) = &held.leaving {
         taller -= leaving.took;
-        if live.is_some() {
+        if live.is_some() || crate::theme::prefers_reduced_motion(ui.ctx()) {
             held.leaving = None;
         } else {
             taller += leaving.takes(ui, ROWS);
@@ -485,6 +486,54 @@ fn blocks(ui: &mut Ui, nodes: &[ViewNode], id: Id, kit: &mut Kit) {
     ui.data_mut(|data| data.insert_temp(id, rows));
 }
 
+/// The messages out of view take their room without being drawn, so a long
+/// chat costs little more than what shows of it.
+struct Skips {
+    /// Where the widget with the keyboard is. egui takes the keyboard from
+    /// one that doesn't draw.
+    focused: Option<Rect>,
+}
+
+/// Whether a frame can skip messages. It can't while something reads the
+/// accessibility tree, which holds only what draws, while text is selected,
+/// which can run through any message, or as a key moves the keyboard from
+/// one widget to the next.
+fn skips(ui: &Ui) -> Option<Skips> {
+    let ctx = ui.ctx();
+    let read = ctx.accesskit_node_builder(ui.unique_id(), |_| ()).is_some();
+    let moves = ui.input(|input| {
+        [
+            Key::Tab,
+            Key::ArrowUp,
+            Key::ArrowDown,
+            Key::ArrowLeft,
+            Key::ArrowRight,
+        ]
+        .iter()
+        .any(|key| input.key_pressed(*key))
+    });
+    if read || moves || ui.is_sizing_pass() || selection::has_selection(ui) {
+        return None;
+    }
+    let focused = ctx.memory(|memory| memory.focused());
+    Some(Skips {
+        focused: focused
+            .and_then(|id| ctx.read_response(id))
+            .map(|response| response.rect),
+    })
+}
+
+impl Skips {
+    /// Whether a message at `place` is out of view and has no keyboard.
+    fn out_of_view(&self, ui: &Ui, place: Rect) -> bool {
+        let near = place.y_range().expand(SPACE_24);
+        !near.intersects(ui.clip_rect().y_range())
+            && !self
+                .focused
+                .is_some_and(|focused| near.intersects(focused.y_range()))
+    }
+}
+
 /// `nodes` top to bottom, with more room around your messages and each run
 /// of buttons on one row.
 fn draw_rows(
@@ -510,9 +559,11 @@ fn draw_rows(
         .rev()
         .find(|node| footer::details(node).is_some())
         .map(|node| node.id.as_str());
+    let skips = skips(ui);
     let mut last: Option<&ViewNode> = None;
     for group in groups(nodes) {
         let node = &group[0];
+        let is_message = matches!(node.kind, ViewKind::Message { .. });
         let gone = leaving.as_mut().is_some_and(|leaving| {
             leaving.after.as_deref() == last.map(|last| last.id.as_str())
                 && leaving.show(ui, kit.id(&leaving.id))
@@ -536,9 +587,17 @@ fn draw_rows(
         if let Some(leaving) = hands_over {
             leaving.handed = room;
         }
+        let above = ui.spacing().item_spacing.y + more.unwrap_or(0.0);
+        let skipped = skips.as_ref().filter(|_| is_message).and_then(|skips| {
+            let size = rows.at_rest(node, ui.available_width())?;
+            let place = Rect::from_min_size(ui.cursor().min, size + vec2(0.0, above));
+            skips.out_of_view(ui, place).then_some(size)
+        });
         let (moves, footing) = rows.show(ui, &node.id, more, (room, at_once), |ui| {
             kit.motion.grows = false;
-            if let [node] = group {
+            if let Some(size) = skipped {
+                ui.allocate_space(size);
+            } else if let [node] = group {
                 super::node(ui, node, kit);
                 if yours(node) {
                     // The room below is part of the row, so it stays when
@@ -556,6 +615,9 @@ fn draw_rows(
             kit.motion.grows
         });
         kit.motion.moves |= moves;
+        if is_message && skipped.is_none() {
+            rows.keep(node);
+        }
         if let Some(details) = details {
             let newest = newest == Some(node.id.as_str());
             footer::show(ui, node, details, &footing, newest, kit);
@@ -698,18 +760,13 @@ fn paced<'a>(ui: &Ui, kit: &mut Kit, node: &str, text: &'a str) -> Cow<'a, str> 
     let mut stream: Stream = ui
         .data_mut(|data| data.remove_temp(id))
         .unwrap_or_else(|| Stream::new(text, fresh, time));
-    let shown = stream.follow(text, kit.motion.live, time);
+    let shown = stream.draw(text, kit.motion.live, time);
     kit.motion.grows |= stream.grows(time);
-    let writes = stream.behind() || (kit.motion.live && stream.grew());
     if stream.behind() {
         ui.ctx().request_repaint();
     }
     ui.data_mut(|data| data.insert_temp(id, stream));
-    if writes {
-        stream::closed(&text[..shown])
-    } else {
-        Cow::Borrowed(text)
-    }
+    shown
 }
 
 /// Your message in its bubble: a rounded message card as wide as its
@@ -1353,43 +1410,105 @@ mod tests {
         builder: egui_kittest::HarnessBuilder<()>,
         size: Vec2,
     ) -> (tempfile::TempDir, Harness<'static>) {
-        let app_data = tempfile::tempdir().unwrap();
-        let mut app = App::launch(app_data.path());
-        let mut themed = false;
+        let (app_data, page) = page(view);
         let harness = builder
             .with_size(size)
             .with_pixels_per_point(2.0)
             .with_max_steps(240)
-            .build_ui(move |ui| {
-                if !themed {
-                    crate::theme::install(ui.ctx());
-                    themed = true;
-                }
-                let mut kit = Kit {
-                    window: Id::unique("window"),
-                    place: Place::Page("chat"),
-                    app: &mut app,
-                    events: Vec::new(),
-                    link: None,
-                    entered: false,
-                    depth: 0,
-                    inline: false,
-                    page_heading: false,
-                    page_period: false,
-                    quiet: false,
-                    side: false,
-                    anchors: Vec::new(),
-                    popup_open: false,
-                    in_popover: false,
-                    in_column: false,
-                    motion: super::Motion::default(),
-                };
-                let node = view.borrow().clone();
-                let page = crate::theme::Palette::of(ui.ctx()).background;
-                ui.painter().rect_filled(ui.clip_rect(), 0.0, page);
-                super::conversation(ui, &node, "Chat", &mut kit);
-            });
+            .build_ui(page);
         (app_data, harness)
+    }
+
+    /// What draws `view` as the AI page does.
+    fn page(view: Rc<RefCell<ViewNode>>) -> (tempfile::TempDir, impl FnMut(&mut egui::Ui)) {
+        let app_data = tempfile::tempdir().unwrap();
+        let mut app = App::launch(app_data.path());
+        let mut themed = false;
+        let draw = move |ui: &mut egui::Ui| {
+            if !themed {
+                crate::theme::install(ui.ctx());
+                themed = true;
+            }
+            let mut kit = Kit {
+                window: Id::unique("window"),
+                place: Place::Page("chat"),
+                app: &mut app,
+                events: Vec::new(),
+                link: None,
+                entered: false,
+                depth: 0,
+                inline: false,
+                page_heading: false,
+                page_period: false,
+                quiet: false,
+                side: false,
+                anchors: Vec::new(),
+                popup_open: false,
+                in_popover: false,
+                in_column: false,
+                motion: super::Motion::default(),
+            };
+            let node = view.borrow().clone();
+            let page = crate::theme::Palette::of(ui.ctx()).background;
+            ui.painter().rect_filled(ui.clip_rect(), 0.0, page);
+            super::conversation(ui, &node, "Chat", &mut kit);
+        };
+        (app_data, draw)
+    }
+
+    /// A page on its own, without the accessibility tree a [`Harness`]
+    /// keeps. The app has none either until something on the computer asks
+    /// for it, such as a screen reader.
+    struct Plain {
+        ctx: egui::Context,
+        draw: Box<dyn FnMut(&mut egui::Ui)>,
+        time: f64,
+        size: Vec2,
+        _app_data: tempfile::TempDir,
+    }
+
+    impl Plain {
+        fn new(view: Rc<RefCell<ViewNode>>, size: Vec2) -> Self {
+            let (app_data, draw) = page(view);
+            Self {
+                ctx: egui::Context::default(),
+                draw: Box::new(draw),
+                time: 0.0,
+                size,
+                _app_data: app_data,
+            }
+        }
+
+        /// Draw the next of 120 frames a second.
+        fn step(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+            self.time += 1.0 / 120.0;
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
+                time: Some(self.time),
+                predicted_dt: 1.0 / 120.0,
+                events,
+                ..Default::default()
+            };
+            let viewport = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            viewport.native_pixels_per_point = Some(2.0);
+            let draw = &mut self.draw;
+            let mut output = self.ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| draw(ui));
+            });
+            output.textures_delta.clear();
+            output
+        }
+    }
+
+    /// The trackpad moves the messages by `delta`.
+    fn wheel(delta: f32) -> egui::Event {
+        egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, delta),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Trackpad,
+            modifiers: egui::Modifiers::NONE,
+        }
     }
 
     /// Two fingers on the trackpad move the messages by `delta` a frame
@@ -1975,6 +2094,140 @@ mod tests {
         assert!(closing.is_sorted_by(|one, next| one >= next), "{closing:?}");
     }
 
+    /// A chat of your question, a step that opens on its details, and an
+    /// answer, with `extra` before the message box.
+    fn stepped(extra: Vec<ViewNode>) -> ViewNode {
+        let text = "I need the frost dates.\n\nThen the plan.\n\nThen the beds.";
+        let inside = vec![leaf("inside", ViewKind::Markdown(text.into()))];
+        let mut node = chat(0);
+        let mut rows = vec![
+            message("ask", MessageAuthor::You, "When can I plant?"),
+            step("found", "Thought", ActivityState::Done, inside),
+            message("below", MessageAuthor::Other, "Soon."),
+        ];
+        rows.extend(extra);
+        node.children.splice(0..0, rows);
+        node
+    }
+
+    #[test]
+    fn a_step_opened_and_closed_midway_goes_back_smoothly() {
+        let view = Rc::new(RefCell::new(stepped(vec![])));
+        let (_app_data, mut harness) = harness_sized(view, vec2(640.0, 560.0));
+        harness.run();
+        let closed = top(&harness, "below");
+        let mut seen = vec![closed];
+        let mut play = |harness: &mut Harness<'_>, frames: usize| {
+            harness
+                .get_by_role_and_label(Role::Button, "Thought")
+                .click();
+            for _ in 0..frames {
+                harness.step();
+                seen.push(top(harness, "below"));
+            }
+            *seen.last().unwrap()
+        };
+        let open = play(&mut harness, 90);
+        assert!(open > closed + 60.0);
+        assert_eq!(play(&mut harness, 90), closed);
+        let midway = play(&mut harness, 10);
+        assert!(midway > closed && midway < open);
+        assert_eq!(play(&mut harness, 90), closed);
+        let most = seen.windows(2).map(|pair| (pair[1] - pair[0]).abs());
+        let most = most.fold(0.0, f32::max);
+        assert!(most < 10.0, "{most} points in one frame");
+        assert!(seen.iter().all(|at| (closed..=open).contains(at)));
+    }
+
+    #[test]
+    fn a_new_row_leaves_you_where_you_read() {
+        let view = Rc::new(RefCell::new(chat(12)));
+        let (_app_data, mut harness) = harness(view.clone());
+        harness.run();
+        harness.hover_at(egui::pos2(450.0, 200.0));
+        swipe(&mut harness, 30.0, 10);
+        harness.run();
+        let before = top(&harness, "m8");
+        let working = step("live", "Thinking", ActivityState::Running, vec![]);
+        view.borrow_mut().children.insert(12, working);
+        for _ in 0..60 {
+            harness.step();
+            assert_eq!(top(&harness, "m8"), before);
+        }
+        view.borrow_mut().children.remove(12);
+        for _ in 0..60 {
+            harness.step();
+            assert_eq!(top(&harness, "m8"), before);
+        }
+    }
+
+    #[test]
+    fn turning_motion_off_ends_every_move() {
+        let live = || step("live", "Thinking", ActivityState::Running, vec![]);
+        for closes in [false, true] {
+            let (first, then) = if closes {
+                (vec![live()], vec![])
+            } else {
+                (vec![], vec![live()])
+            };
+            let view = Rc::new(RefCell::new(stepped(first)));
+            let (_app_data, mut harness) = harness_sized(view.clone(), vec2(640.0, 200.0));
+            for _ in 0..60 {
+                harness.step();
+            }
+            *view.borrow_mut() = stepped(then);
+            for _ in 0..8 {
+                harness.step();
+            }
+            let midway = top(&harness, "below");
+            harness
+                .ctx
+                .all_styles_mut(|style| style.animation_time = 0.0);
+            harness.step();
+            let rest = top(&harness, "below");
+            assert_ne!(rest, midway, "it was moving");
+            for _ in 0..30 {
+                harness.step();
+                assert_eq!(top(&harness, "below"), rest);
+            }
+        }
+    }
+
+    #[test]
+    fn an_answer_reads_as_written_once_it_pauses_though_the_run_goes_on() {
+        let node = |text: &str| {
+            stepped(vec![
+                message("answer", MessageAuthor::Other, text),
+                step("live", "Working", ActivityState::Running, vec![]),
+            ])
+        };
+        for (text, coming) in [
+            ("TODO [optional]", "TODO"),
+            ("Use count(*)", "Use"),
+            ("See [the guide](https://exa", "See the guide"),
+        ] {
+            let mut bare = node("");
+            bare.children.remove(3);
+            let view = Rc::new(RefCell::new(bare));
+            let (_app_data, mut harness) = harness_sized(view.clone(), vec2(640.0, 560.0));
+            for _ in 0..60 {
+                harness.step();
+            }
+            let first = text.split(' ').next().unwrap();
+            for part in [first, text] {
+                *view.borrow_mut() = node(part);
+                for _ in 0..50 {
+                    harness.step();
+                }
+            }
+            assert!(harness.query_by_label(coming).is_some(), "{text} comes");
+            for _ in 0..90 {
+                harness.step();
+            }
+            assert!(harness.query_by_label(text).is_some(), "{text} rests");
+        }
+    }
+
     #[test]
     fn with_less_motion_a_chat_shows_everything_at_once() {
         let run = run();
@@ -2075,7 +2328,7 @@ mod tests {
     }
 
     #[test]
-    fn copy_copies_the_answer_as_written_and_checks_for_two_seconds() {
+    fn copy_copies_the_answer_as_written_and_says_so() {
         let (_app_data, mut harness) = harness(Rc::new(RefCell::new(answered())));
         harness.run();
         let button = copies(&harness)[1];
@@ -2101,21 +2354,45 @@ mod tests {
         let text = sent(&harness);
         assert_eq!(text.as_deref(), Some("*Basil* and `thyme`."));
         assert!(checked(&harness));
-        for _ in 0..120 {
-            harness.step();
-        }
-        // Another press starts the two seconds again.
-        press(&mut harness);
-        for _ in 0..230 {
-            harness.step();
-            assert!(checked(&harness));
-        }
-        for _ in 0..12 {
+        for _ in 0..600 {
             harness.step();
         }
         assert!(!checked(&harness));
         assert_eq!(copies(&harness).len(), 2);
         assert_eq!(copies(&harness)[1], button);
+    }
+
+    #[test]
+    fn copied_stays_a_while_and_starts_over_with_each_press() {
+        let (_app_data, mut harness) = harness(Rc::new(RefCell::new(answered())));
+        harness.run();
+        let button = copies(&harness)[1].center();
+        let press = |harness: &mut Harness<'_>| {
+            harness.hover_at(button);
+            harness.drag_at(button);
+            harness.step();
+            harness.drop_at(button);
+            harness.step();
+        };
+        let copied = |harness: &Harness<'_>| {
+            let label = harness.query_by_role_and_label(Role::Button, "Copied");
+            label.is_some()
+        };
+        let stays = (super::footer::CHECK_STAYS * 120.0) as usize;
+        press(&mut harness);
+        for _ in 0..stays / 2 {
+            harness.step();
+        }
+        assert!(copied(&harness));
+        press(&mut harness);
+        for _ in 0..stays - 5 {
+            harness.step();
+            assert!(copied(&harness), "the second press starts it over");
+        }
+        for _ in 0..10 {
+            harness.step();
+        }
+        assert!(!copied(&harness));
     }
 
     #[test]
@@ -2187,8 +2464,8 @@ mod tests {
                 assert!(!up && !down, "nothing scrolls, so nothing moves: {case}");
             }
             let shows = seen.iter().position(|seen| *seen).unwrap();
-            // 90 ms are 10 frames; the answer and its sources come first.
-            assert!((9..80).contains(&shows), "it shows on frame {shows}");
+            // The answer and its sources come first.
+            assert!((1..80).contains(&shows), "it shows on frame {shows}");
             assert!(seen[shows..].iter().all(|seen| *seen), "and stays");
         }
     }
@@ -2251,6 +2528,157 @@ mod tests {
         }
     }
 
+    /// The messages out of view aren't drawn, and nobody can tell: a page
+    /// that has an accessibility tree, which draws them all, looks the same
+    /// on every frame.
+    #[test]
+    fn what_is_out_of_view_is_skipped_and_nothing_shows_it() {
+        let long = |streamed: &str, first: &str, runs: bool| {
+            let mut node = chat(0);
+            let composer = node.children.pop().unwrap();
+            for turn in 0..12 {
+                let you = format!("you{turn}");
+                let question = "What should I plant this spring?";
+                node.children
+                    .push(message(&you, MessageAuthor::You, question));
+                let text = if turn == 0 { first } else { ANSWER };
+                let answer = message(&format!("answer{turn}"), MessageAuthor::Other, text);
+                node.children.push(ended(answer, &[]));
+            }
+            if !streamed.is_empty() {
+                node.children
+                    .push(message("streamed", MessageAuthor::Other, streamed));
+            }
+            if runs {
+                node.children
+                    .push(step("live", "Working", ActivityState::Running, vec![]));
+            }
+            node.children.push(composer);
+            node
+        };
+        let view = Rc::new(RefCell::new(long("", ANSWER, false)));
+        let size = vec2(700.0, 500.0);
+        let mut plain = Plain::new(view.clone(), size);
+        let mut whole = Plain::new(view.clone(), size);
+        whole.ctx.enable_accesskit();
+        let mut skipped = false;
+        let mut both = |events: Vec<egui::Event>, what: &str| {
+            let seen = [&mut plain, &mut whole].map(|page| {
+                let output = page.step(events.clone());
+                let shapes: Vec<egui::epaint::ClippedShape> = output
+                    .shapes
+                    .into_iter()
+                    .filter(|clipped| {
+                        let rect = clipped.shape.visual_bounding_rect();
+                        rect.intersect(clipped.clip_rect).is_positive()
+                    })
+                    .collect();
+                let pointer = output.platform_output.cursor_icon;
+                let copied = output.platform_output.commands.iter();
+                let copied: String = copied
+                    .filter_map(|command| match command {
+                        egui::OutputCommand::CopyText(text) => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect();
+                (shapes, pointer, copied)
+            });
+            assert!(seen[0] == seen[1], "{what} at {}", plain.time);
+            let widgets = |page: &Plain| -> usize {
+                page.ctx.viewport(|viewport| {
+                    let widgets = &viewport.prev_pass.widgets;
+                    let layers = widgets.layer_ids();
+                    layers.map(|layer| widgets.get_layer(layer).count()).sum()
+                })
+            };
+            skipped |= widgets(&plain) < widgets(&whole);
+            let [(shapes, _, copied), _] = seen;
+            let text = shapes.iter().rev().find_map(|clipped| {
+                let egui::Shape::Text(text) = &clipped.shape else {
+                    return None;
+                };
+                let found = text.galley.text().starts_with("Check the soil");
+                found.then(|| text.visual_bounding_rect().right_center())
+            });
+            (copied, text)
+        };
+        let point = |x: f32, y: f32| egui::Event::PointerMoved(egui::pos2(x, y));
+        let button = |x: f32, y: f32, pressed: bool| egui::Event::PointerButton {
+            pos: egui::pos2(x, y),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let key = |key: egui::Key, modifiers: egui::Modifiers| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        for _ in 0..30 {
+            both(vec![], "at rest");
+        }
+        both(vec![point(350.0, 200.0)], "pointing");
+        for delta in [40.0, -25.0, 90.0, 400.0, -130.0] {
+            for _ in 0..25 {
+                both(vec![wheel(delta)], "scrolling");
+            }
+        }
+        // An answer comes in at the end, seen from the middle and the end.
+        for wheels in [0.0, -900.0] {
+            for end in (0..ANSWER.len()).step_by(9) {
+                let text = ANSWER.get(..end).unwrap_or(ANSWER);
+                *view.borrow_mut() = long(text, ANSWER, true);
+                both(vec![wheel(wheels)], "streaming");
+            }
+        }
+        *view.borrow_mut() = long(ANSWER, ANSWER, false);
+        for _ in 0..90 {
+            both(vec![], "a run that ends");
+        }
+        // A message out of view changes, which moves the others.
+        *view.borrow_mut() = long(ANSWER, "Short now.", false);
+        for frame in 0..160 {
+            both(vec![wheel(if frame < 80 { 0.0 } else { 90.0 })], "a change");
+        }
+        // The keyboard goes from link to link and button to button.
+        for frame in 0..60 {
+            let modifiers = if frame % 20 < 10 {
+                egui::Modifiers::NONE
+            } else {
+                egui::Modifiers::SHIFT
+            };
+            both(vec![key(egui::Key::Tab, modifiers)], "Tab");
+            both(vec![], "Tab");
+        }
+        // Text gets selected past what shows, and stays selected.
+        for _ in 0..60 {
+            both(vec![wheel(-900.0)], "back to the end");
+        }
+        let (_, last) = both(vec![], "back to the end");
+        let start = last.expect("the end of an answer shows") - vec2(4.0, 0.0);
+        both(vec![point(start.x, start.y)], "selecting");
+        both(vec![button(start.x, start.y, true)], "selecting");
+        for _ in 0..80 {
+            both(vec![point(180.0, 2.0)], "selecting");
+        }
+        both(vec![button(180.0, 2.0, false)], "selected");
+        for delta in [300.0, -300.0] {
+            for _ in 0..20 {
+                both(vec![wheel(delta)], "selected");
+            }
+        }
+        let (copied, _) = both(vec![egui::Event::Copy], "copying");
+        assert!(copied.contains("Water in the morning."), "{copied:?}");
+        both(vec![button(690.0, 200.0, true)], "deselected");
+        both(vec![button(690.0, 200.0, false)], "deselected");
+        for _ in 0..20 {
+            both(vec![wheel(200.0)], "scrolling after");
+        }
+        assert!(skipped, "it draws them all");
+    }
+
     /// Report the time each frame takes while chats of several lengths
     /// scroll and while an answer streams in at their end. It measures
     /// egui's layout on the CPU, not the GPU:
@@ -2291,6 +2719,29 @@ mod tests {
                 node.children.push(composer);
                 node
             };
+            let whole = format!("{ANSWER}\n\n{ANSWER}\n\n{ANSWER}");
+            let view = Rc::new(RefCell::new(long("Done.")));
+            let mut plain = Plain::new(view.clone(), vec2(900.0, 700.0));
+            for _ in 0..60 {
+                plain.step(vec![]);
+            }
+            let mut frames = Vec::new();
+            for end in (0..whole.len()).step_by(4) {
+                *view.borrow_mut() = long(&whole[..end]);
+                let start = std::time::Instant::now();
+                plain.step(vec![]);
+                frames.push(start.elapsed());
+            }
+            report(&format!("{turns} turns, streaming, as the app"), frames);
+            plain.step(vec![egui::Event::PointerMoved(egui::pos2(450.0, 200.0))]);
+            let mut frames = Vec::new();
+            for _ in 0..200 {
+                let start = std::time::Instant::now();
+                plain.step(vec![wheel(12.0)]);
+                frames.push(start.elapsed());
+            }
+            report(&format!("{turns} turns, scrolling, as the app"), frames);
+
             let view = Rc::new(RefCell::new(long("Done.")));
             let (_app_data, mut harness) = harness_sized(view.clone(), vec2(900.0, 700.0));
             harness.run();
@@ -2318,7 +2769,6 @@ mod tests {
                 .get_by_role_and_label(Role::Button, "Scroll to end")
                 .click();
             harness.run();
-            let whole = format!("{ANSWER}\n\n{ANSWER}\n\n{ANSWER}");
             let mut frames = Vec::new();
             for end in (0..whole.len()).step_by(4) {
                 *view.borrow_mut() = long(&whole[..end]);

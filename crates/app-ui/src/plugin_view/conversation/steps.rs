@@ -8,7 +8,7 @@ use egui::{Id, Pos2, Rect, Sense, Ui, WidgetInfo, accesskit::Role, pos2, vec2};
 
 use super::{
     blocks,
-    motion::{fold, leaving, now, room, snapped},
+    motion::{fold, leaving, now, room, smooth, snapped},
     words::{self, Inks, Line},
 };
 use crate::{
@@ -23,8 +23,13 @@ use crate::{
 /// How tall a step's line is.
 const HEIGHT: f32 = 24.0;
 
-/// How long a step takes to open and close.
-const OPEN: f32 = 0.20;
+/// How long a step takes to open and close, in seconds. You asked for it,
+/// so it's quicker than a row that comes on its own.
+const OPEN: f32 = 0.22;
+
+/// The words of a line that closes are gone once this much of its room is.
+/// What follows has only crossed the space between the two by then.
+const WORDS_GO: f32 = 0.7;
 
 /// How strong a step's details show beside the answer.
 const DETAILS: f32 = 0.78;
@@ -261,16 +266,13 @@ impl Leaving {
             ui.cursor().min
         };
         let words_font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
-        let galley = ui.painter().layout_no_wrap(
-            line.words().to_owned(),
-            words_font,
-            // The words go well before the room they took does.
-            palette
-                .muted_foreground
-                .gamma_multiply((2.0 * share - 1.0).max(0.0)),
-        );
+        let room = ui.available_width();
+        let galley = words::layout(ui, line.words(), &words_font, room);
+        let strength = 1.0 - smooth((1.0 - share) / WORDS_GO);
+        let ink = palette.muted_foreground.gamma_multiply(strength);
         let place = pos2(top.x, top.y + (HEIGHT - galley.size().y) / 2.0);
-        ui.painter().galley(place, galley, palette.muted_foreground);
+        ui.painter()
+            .galley_with_override_text_color(place, galley, ink);
         let takes = if self.handed > 0.0 {
             Rect::from_min_size(end - vec2(0.0, space), vec2(0.0, self.took))
         } else {

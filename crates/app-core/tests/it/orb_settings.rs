@@ -242,31 +242,32 @@ fn the_models_list_each_providers_own_model_first() {
 
     let models = app.ai_models().unwrap();
 
-    let listed: Vec<(&str, &str, &str)> = models
-        .iter()
-        .map(|model| {
-            (
-                model.provider.as_str(),
-                model.id.as_str(),
-                model.name.as_str(),
-            )
-        })
-        .collect();
     assert_eq!(
-        listed,
-        [
-            (claude.as_str(), "claude-opus-5-5", "Claude Opus 5.5"),
-            // Then the catalog's other recent models, by name.
-            (claude.as_str(), "claude-fable-5-2", "Claude Fable 5.2"),
-            (claude.as_str(), "claude-haiku-5-5", "Claude Haiku 5.5"),
-            (claude.as_str(), "claude-sonnet-5-5", "Claude Sonnet 5.5"),
-            (local.as_str(), "llama3", "llama3"),
-        ]
+        (
+            models[0].provider.as_str(),
+            models[0].id.as_str(),
+            models[0].name.as_str()
+        ),
+        (claude.as_str(), "claude-opus-5-5", "Claude Opus 5.5")
     );
+    // Then the provider's other models that show, in the order Settings
+    // lists them, and the next provider's.
+    let listed: Vec<(&str, &str)> = models
+        .iter()
+        .map(|model| (model.provider.as_str(), model.id.as_str()))
+        .collect();
+    let settings = app.ai_provider_models(&claude);
+    let mut expected: Vec<(&str, &str)> = settings
+        .iter()
+        .filter(|model| model.enabled)
+        .map(|model| (claude.as_str(), model.id.as_str()))
+        .collect();
+    expected.push((local.as_str(), "llama3"));
+    assert_eq!(listed, expected);
     assert_eq!(
         models[0].efforts,
         [AiEffort::Low, AiEffort::Medium, AiEffort::High]
     );
     assert_eq!(models[0].default_effort, Some(AiEffort::Medium));
-    assert!(models[4].efforts.is_empty());
+    assert!(models.last().unwrap().efforts.is_empty());
 }

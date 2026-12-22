@@ -1,6 +1,6 @@
 # Sign in with ChatGPT: OpenAI's documentation and Pi as reference
 
-Continue with ChatGPT follows OpenAI's documentation for open-source apps that use a ChatGPT plan. Noura copied no source: `crates/local-core/src/ai/chatgpt.rs`, `chatgpt_page.rs`, `chatgpt_stream.rs`, `chatgpt_fake.rs` and `crates/app-core/src/ai/chatgpt.rs` are new code. This record names what each source contributed, so a later change that does copy code starts from a verified source.
+Continue with ChatGPT follows OpenAI's documentation for open-source apps that use a ChatGPT plan. Noura copied no source: `crates/local-core/src/ai/chatgpt.rs`, `chatgpt_page.rs`, `chatgpt_stream.rs`, `chatgpt_fake.rs` and `crates/app-core/src/ai/chatgpt.rs` are new code. This record names what these sources contributed, so a later change that does copy code starts from a verified source.
 
 ## OpenAI's documentation
 

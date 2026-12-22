@@ -11,7 +11,7 @@ use app_core::{ViewKind, ViewNode};
 use egui::{Popup, PopupKind, Rect, Sense, Ui, WidgetInfo, accesskit::Role, pos2, vec2};
 
 use super::{
-    motion::{Footing, now},
+    motion::{Footing, now, smooth},
     stream::Stream,
     words,
 };
@@ -31,15 +31,16 @@ const GLYPH: f32 = 14.0;
 /// The room a footer takes under its answer, with the gap above it.
 pub(super) const ROOM: f32 = SPACE_8 + BUTTON;
 
-/// How long a new footer waits, in seconds, so the words of the line under
-/// way are gone from its place, and how long it then takes to show.
-const WAIT: f64 = 0.09;
-const APPEARS: f64 = 0.14;
+/// How long a new footer waits, in seconds, and how long it then takes to
+/// show. The words of the run's last line are gone after the wait.
+const WAIT: f64 = 0.1;
+const APPEARS: f64 = 0.18;
 
 /// How long the check stays after a press and how long it takes to grow to
-/// its size, in seconds, and the share of its size it starts at.
-const CHECK_STAYS: f64 = 2.0;
-const CHECK_GROWS: f64 = 0.15;
+/// its size, in seconds, and the share of its size it starts at. It stays
+/// long enough for a screen reader to say `Copied`.
+pub(super) const CHECK_STAYS: f64 = 2.0;
+const CHECK_GROWS: f64 = 0.14;
 const CHECK_START: f32 = 0.7;
 
 /// How strong the details show beside the answer's quiet lines.
@@ -63,9 +64,9 @@ pub(super) fn details(node: &ViewNode) -> Option<&str> {
     }
 }
 
-/// `from` 0 to 1, fast at first and slow at the end.
+/// How far a change that is `from` of the way in time shows, from 0 to 1.
 fn eased(from: f64) -> f32 {
-    1.0 - (1.0 - from.clamp(0.0, 1.0) as f32).powi(3)
+    smooth(from as f32)
 }
 
 /// Draw the footer of the answer `node` in its `footing`. The newest one
@@ -210,5 +211,24 @@ pub(super) fn show(
                 ui.label(label);
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_shows_from_its_start_to_its_end() {
+        for before in [f64::NEG_INFINITY, -3600.0, -0.1, 0.0] {
+            assert_eq!(eased(before), 0.0);
+        }
+        for after in [1.0, 1.1, 3600.0, f64::INFINITY] {
+            assert_eq!(eased(after), 1.0);
+        }
+        let seen: Vec<f32> = (0..=100)
+            .map(|part| eased(f64::from(part) / 100.0))
+            .collect();
+        assert!(seen.is_sorted());
     }
 }
