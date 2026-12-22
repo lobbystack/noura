@@ -20,6 +20,7 @@ use std::path::PathBuf;
 
 use local_core::SyncedExpect;
 use sync_protocol::types::{Digest, Id};
+use workspace_format::orb::RunStatus;
 
 use super::state::{Content as Carried, Local, OpKey};
 use super::{SyncError, WorkspaceSync, core, journal, same_state, stat};
@@ -129,6 +130,39 @@ pub(crate) fn free_name(path: &str, taken: &dyn Fn(&str) -> bool) -> String {
         }
     }
     unreachable!("some name is free")
+}
+
+/// The run record `body` at `path` with a stop asked for, while its run is
+/// live. Every device writes the same bytes, so the resolutions they sign
+/// at once agree.
+fn with_stop(path: &str, body: Body, revision: Digest) -> (Body, Digest) {
+    let bytes = match &body {
+        Body::Bytes(bytes) => bytes.clone(),
+        Body::File(file) => match std::fs::read(file) {
+            Ok(bytes) => bytes,
+            Err(_) => return (body, revision),
+        },
+    };
+    let workspace_format::ParsedMarkdown::Managed(mut object) =
+        workspace_format::parse_markdown(path, &bytes)
+    else {
+        return (body, revision);
+    };
+    let live = workspace_format::orb::read_orb_run(&object)
+        .is_ok_and(|run| matches!(run.status, RunStatus::Queued | RunStatus::Running));
+    if !live {
+        return (body, revision);
+    }
+    object
+        .properties
+        .insert("stop_requested".to_owned(), serde_json::Value::Bool(true));
+    match workspace_format::orb::orb_registry().serialize_over(&bytes, &object) {
+        Ok(stopped) => {
+            let revision = sync_protocol::crypto::hash(&stopped);
+            (Body::Bytes(stopped), revision)
+        }
+        Err(_) => (body, revision),
+    }
 }
 
 impl WorkspaceSync {
@@ -275,7 +309,9 @@ impl WorkspaceSync {
 
     /// When every branch is a valid `orb-run` record and one carries the
     /// highest lease epoch alone, keeps that version without asking and
-    /// moves each other branch to review as a stale step. Returns whether
+    /// moves each other branch to review as a stale step. A stop in one of
+    /// those, such as a phone's cancel that crossed a computer's claim,
+    /// goes into the version kept while its run is live. Returns whether
     /// it resolved the conflict.
     fn resolve_higher_epoch(
         &mut self,
@@ -284,6 +320,7 @@ impl WorkspaceSync {
         contents: &Bodies,
     ) -> Result<bool, SyncError> {
         let mut found: Vec<(OpKey, u64, String, Body, Digest)> = Vec::new();
+        let mut stops: Vec<u64> = Vec::new();
         for branch in branches {
             let Some(path) = branch.path.as_deref() else {
                 return Ok(false);
@@ -309,6 +346,9 @@ impl WorkspaceSync {
             let Ok(run) = workspace_format::orb::read_orb_run(&object) else {
                 return Ok(false);
             };
+            if run.stop_requested || run.status == RunStatus::Cancelled {
+                stops.push(run.epoch);
+            }
             let revision = self.state.objects[rid]
                 .states
                 .get(&branch.key)
@@ -341,6 +381,11 @@ impl WorkspaceSync {
             .into_iter()
             .find(|(_, epoch, ..)| *epoch == max)
             .expect("a highest epoch");
+        let (body, revision) = if stops.iter().any(|epoch| *epoch < max) {
+            with_stop(&path, body, revision)
+        } else {
+            (body, revision)
+        };
         self.place(rid, &path, &body, revision)?;
         let found_on_disk = self.found_on_disk(&path)?;
         let view: BTreeSet<OpKey> = self.live_states(rid).into_iter().collect();

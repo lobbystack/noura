@@ -2645,39 +2645,18 @@ impl Ai {
             .ok()
             .and_then(|object| workspace_format::orb::read_orb_run(&object).ok())
             .ok_or_else(|| ServiceError::NotFound(id.to_owned()))?;
-        match record.status {
-            workspace_format::orb::RunStatus::Queued => {
-                let finished = self.system.now().to_string();
-                orbs::update_record(
-                    &engine,
-                    id,
-                    Some(&record.relative_path),
-                    &[
-                        (
-                            "status",
-                            serde_json::Value::String(
-                                workspace_format::orb::RunStatus::Cancelled
-                                    .as_str()
-                                    .to_owned(),
-                            ),
-                        ),
-                        ("stop_requested", serde_json::Value::Bool(false)),
-                        ("finished", serde_json::Value::String(finished)),
-                    ],
-                )
-                .map_err(service_error)?;
+        // Its file says whether a computer claimed it since that read.
+        let finished = self.system.now().to_string();
+        orbs::decide_record(&engine, id, Some(&record.relative_path), |now| {
+            match now.status {
+                workspace_format::orb::RunStatus::Queued => orbs::stopped_while_queued(finished),
+                workspace_format::orb::RunStatus::Running => {
+                    vec![("stop_requested", serde_json::Value::Bool(true))]
+                }
+                _ => Vec::new(),
             }
-            workspace_format::orb::RunStatus::Running => {
-                orbs::update_record(
-                    &engine,
-                    id,
-                    Some(&record.relative_path),
-                    &[("stop_requested", serde_json::Value::Bool(true))],
-                )
-                .map_err(service_error)?;
-            }
-            _ => return Ok(()),
-        }
+        })
+        .map_err(service_error)?;
         self.changed();
         Ok(())
     }

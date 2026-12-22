@@ -2254,6 +2254,37 @@ pub(super) fn update_record(
     Ok(written.relative_path)
 }
 
+/// [`update_record`] with the changes that `decide` picks for the record
+/// as its file holds it now, so a write decided on an older read can't
+/// undo what another device wrote since. A file that no longer holds a
+/// valid record stays as it is.
+pub(super) fn decide_record(
+    engine: &WorkspaceEngine,
+    id: &str,
+    hint: Option<&str>,
+    decide: impl FnOnce(&OrbRun) -> Vec<(&'static str, Value)>,
+) -> Result<(), CoreError> {
+    engine.update_run_record(id, hint, |record| {
+        if let Ok(run) = orb::read_orb_run(record) {
+            let changes = decide(&run);
+            record.properties.extend(record_properties(&changes));
+        }
+    })?;
+    Ok(())
+}
+
+/// What a queued run's record holds once you stop it, at `finished`.
+pub(super) fn stopped_while_queued(finished: String) -> Vec<(&'static str, Value)> {
+    vec![
+        (
+            "status",
+            Value::String(RunStatus::Cancelled.as_str().to_owned()),
+        ),
+        ("stop_requested", Value::Bool(false)),
+        ("finished", Value::String(finished)),
+    ]
+}
+
 /// Rename the Orb `object` to `title`: its folder, when the folder is its
 /// own, and its file.
 fn rename(

@@ -414,3 +414,67 @@ fn state_resumes_on_another_device() {
     }
     first.close_window();
 }
+
+/// A phone cancels a queued run while a computer claims it, so the two
+/// records cross. The claim's higher epoch wins, and the stop goes with it.
+#[test]
+fn a_cancel_that_crosses_the_claim_still_stops_the_run() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let crate::sync_support::Pair {
+            server: _server,
+            proxy: _proxy,
+            laptop: _laptop,
+            mut service,
+            a,
+            mut sync_a,
+            mut desktop,
+            b,
+            mut sync_b,
+        } = crate::sync_support::pair().await;
+        let path = "Orbs/Meetings/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b.md";
+        let record = |status: &str, epoch: u64| {
+            format!(
+                "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\n\
+                 orb_id: orb_00000000000000000000000000\n\
+                 chat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\n\
+                 started_by: you\nstatus: {status}\nstep: 0\nexecutor: null\n\
+                 epoch: {epoch}\nfinished: null\n---\n"
+            )
+        };
+        a.write(path, record("queued", 0).as_bytes());
+        sync_a.round(&mut service, 0).await.expect("a round");
+        sync_b
+            .round(&mut desktop.service, 0)
+            .await
+            .expect("a round");
+
+        a.write(path, record("cancelled", 0).as_bytes());
+        b.write(path, record("running", 1).as_bytes());
+        for _ in 0..4 {
+            sync_a.round(&mut service, 0).await.expect("a round");
+            sync_b
+                .round(&mut desktop.service, 0)
+                .await
+                .expect("a round");
+        }
+
+        assert_eq!(a.files()[path], b.files()[path], "both agree");
+        let bytes = b.files()[path].clone();
+        let workspace_format::ParsedMarkdown::Managed(object) =
+            workspace_format::parse_markdown(path, &bytes)
+        else {
+            panic!("the record still parses");
+        };
+        let run = workspace_format::orb::read_orb_run(&object).unwrap();
+        assert_eq!(run.status, workspace_format::orb::RunStatus::Running);
+        assert_eq!(run.epoch, 1, "the claim wins");
+        assert!(run.stop_requested, "the stop goes with it");
+        assert_eq!(sync_a.status().conflicts, 0);
+        assert_eq!(sync_b.status().conflicts, 0);
+    });
+}
