@@ -8,10 +8,10 @@ use crate::support;
 use plugin_host::{
     Activity, ActivityState, Avatar, CalendarMode, Check, Choice, Color, ColumnPress, Composer,
     DatePicker, Editable, EditableStyle, EmptyState, Event, Field, Form, GroupedPicker,
-    GroupedPickerOption, Heading, HeadingLevel, Icon, Input, Item, ItemStatus, LinkRow, Message,
-    MessageAuthor, Move, Naming, Node, NodeKind, PickerOption, PickerSection, Pill, PluginError,
-    Popover, RunningPlugin, Section, Services, SidePanel, Submission, Target, Value, View,
-    ViewKind, ViewNode, VirtualRow, check_rows,
+    GroupedPickerOption, Heading, HeadingLevel, HostKind, Icon, Input, Item, ItemStatus, LinkRow,
+    Message, MessageAuthor, Move, Naming, Node, NodeKind, PickerOption, PickerSection, Pill,
+    PluginError, Popover, RunningPlugin, Section, Services, SidePanel, Submission, Target, Value,
+    View, ViewKind, ViewNode, VirtualRow, check_rows,
 };
 use support::plugins;
 
@@ -1974,6 +1974,33 @@ fn a_composer_holds_a_grouped_picker_with_one_choice_in_it() {
         ]),
         "The input effort holds no other nodes."
     );
+}
+
+#[test]
+fn a_composer_holds_the_access_menu_and_no_other_part_of_a_page() {
+    let holds = |host: HostKind| {
+        View::from_nodes(vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node("next", composer("Message", None), vec![2]),
+            node("part", NodeKind::Host(host), vec![]),
+        ])
+    };
+    let orb = "orb_00000000000000000000000000";
+    let view = holds(HostKind::OrbCapabilities(orb.into())).expect("the access menu");
+    assert_eq!(
+        view.root().children[0].children[0].kind,
+        ViewKind::Host(HostKind::OrbCapabilities(orb.into()))
+    );
+    holds(HostKind::ComposerLocation).expect("the location chip");
+    // It names its Orb there as anywhere else.
+    holds(HostKind::OrbCapabilities(" ".into())).unwrap_err();
+    for other in [
+        HostKind::Waiting,
+        HostKind::BrowserPane("run".into()),
+        HostKind::RunLocation("run".into()),
+    ] {
+        holds(other).unwrap_err();
+    }
 }
 
 #[test]

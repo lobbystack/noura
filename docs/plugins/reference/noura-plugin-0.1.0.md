@@ -3624,7 +3624,9 @@ How prominent a heading is.
   <p>The page's title, at the top of the page.
 
 - <a id="heading_level.section"></a>`section`
-  <p>A section's title.
+  <p>A section's title. One with no icon, detail or buttons that comes
+  first on a page with a conversation names the conversation: it shows
+  centered at the top in place of the page's title.
 
 - <a id="heading_level.period"></a>`period`
   <p>The title of a page that shows a period, such as a calendar's
@@ -4017,7 +4019,8 @@ no plugin can fake or press what it holds.
 - <a id="host_kind.orb_capabilities"></a>`orb-capabilities`: `string`
   <p>The part of an Orb's panel that widens what it may do: Runs on,
   Ask before changes and Full access, for the Orb with this ID. The
-  default Orb shows Ask before changes alone.
+  default Orb has no Runs on. In a composer it's one button instead,
+  which opens a menu of three levels: Ask first, Auto and Full access.
 
 - <a id="host_kind.browser_pane"></a>`browser-pane`: `string`
   <p>The run's browser: its live view, Take over and the sign-in or
@@ -4199,7 +4202,8 @@ no plugin can fake or press what it holds.
 - <a id="node_kind.composer"></a>`composer`: [`composer`](#composer)
   <p>A box to write a message in: a text input of several lines with a
   send button at its end, and its children, choice inputs, grouped
-  pickers and buttons, in a row under the text. Each choice shows as
+  pickers, buttons and the host parts composer-location and
+  orb-capabilities, in a row under the text. Each choice shows as
   a menu of its options. Enter or the send button sends `submitted`
   naming the composer, once the box holds more than spaces, with what
   it holds as a multiline value under the composer's own node ID,
@@ -4207,7 +4211,8 @@ no plugin can fake or press what it holds.
   included, in view order. Shift-Enter starts a new line. The box
   empties once it sends. Where the box is narrow, as in a side panel,
   its choices and buttons fold into one menu, and its grouped
-  pickers stay buttons of their own. It can't sit in a form.
+  pickers and orb-capabilities stay buttons of their own. It can't
+  sit in a form.
 
 - <a id="node_kind.popover"></a>`popover`: [`popover`](#popover)
   <p>A box beside another node, floating over the page. It can't sit in
@@ -4249,7 +4254,8 @@ no plugin can fake or press what it holds.
   items, headings their buttons and choices, empty states their
   buttons, splits their two panels, side panels, conversations,
   activities, popovers, columns and sections the nodes they lay out,
-  and composers their choices, grouped pickers and buttons; a row,
+  and composers their choices, grouped pickers, buttons and the host
+  parts a composer takes; a row,
   a card or a button may hold one menu, an item one menu or one name
   field, and a grouped picker in a composer one choice input.
 

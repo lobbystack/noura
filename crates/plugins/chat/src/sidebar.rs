@@ -113,7 +113,6 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
         Event::Pressed(node) if node == NEW_CHAT => {
             state.chat = None;
             state.new_chat = true;
-            state.panel = false;
             state.notice = None;
             state.sidebar_notice = None;
             state.renaming = None;

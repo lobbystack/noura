@@ -1331,23 +1331,6 @@ impl Ai {
         lock(&self.default_orb).current().full_access()
     }
 
-    /// Turn Full access on or off for the default Orb on this device.
-    pub(crate) fn set_default_orb_full_access(&self, on: bool) -> Result<(), AppError> {
-        let mut settings = lock(&self.default_orb);
-        let mut next = settings.current().clone();
-        next.set_full_access(on);
-        settings.save(next).map_err(|error| {
-            tracing::warn!(%error, "the AI chat full access setting wasn't saved");
-            AppError::new(
-                "ai_settings_unsaved",
-                "Noura couldn't save this setting. Try again.",
-            )
-        })?;
-        drop(settings);
-        self.changed();
-        Ok(())
-    }
-
     fn weak_self(&self) -> std::sync::Weak<Self> {
         self.weak.get().cloned().unwrap_or_default()
     }
@@ -1557,18 +1540,35 @@ impl Ai {
     /// Make the default Orb ask before each change it could undo, or
     /// not. Turned off, the calls the prompt waits on run.
     pub(crate) fn set_asks_before_changes(&self, on: bool) -> Result<(), AppError> {
+        self.set_default_orb_access(Some(on), None)
+    }
+
+    /// Set whether the default Orb asks before each change it could undo
+    /// and whether it has Full access, each left as it is when `None`, in
+    /// one save. Once it doesn't ask, the calls that waited only for that
+    /// run.
+    pub(crate) fn set_default_orb_access(
+        &self,
+        ask: Option<bool>,
+        full_access: Option<bool>,
+    ) -> Result<(), AppError> {
         let mut settings = lock(&self.default_orb);
         let mut next = settings.current().clone();
-        next.set_asks_before_changes(on);
+        if let Some(ask) = ask {
+            next.set_asks_before_changes(ask);
+        }
+        if let Some(full_access) = full_access {
+            next.set_full_access(full_access);
+        }
         settings.save(next).map_err(|error| {
-            tracing::warn!(%error, "the AI chat setting wasn't saved");
+            tracing::warn!(%error, "what plain chats may do wasn't saved");
             AppError::new(
                 "ai_settings_unsaved",
                 "Noura couldn't save this setting. Try again.",
             )
         })?;
         drop(settings);
-        if !on {
+        if ask == Some(false) {
             // A plain chat's change that waited only because you asked
             // before changes runs now; any other ask stays.
             let waiting: Vec<(String, String)> = lock(&self.state)

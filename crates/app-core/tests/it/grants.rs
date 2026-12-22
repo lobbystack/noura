@@ -889,6 +889,95 @@ fn the_default_orbs_panel_holds_ask_before_changes() {
     assert!(!app.orb_capabilities(default).unwrap().full_access);
 }
 
+/// A composer's level sets both switches of the default Orb in one save.
+#[test]
+fn a_level_sets_both_of_the_default_orbs_switches() {
+    use app_core::{AccessLevel, CapabilityChoice};
+    let fixture = fixture_with(&[]);
+    let mut app = launch(&fixture);
+    let default = "orb_00000000000000000000000000";
+    let set = |app: &mut App, level| {
+        app.choose_orb_capability(default, &CapabilityChoice::Access(level))
+            .unwrap();
+        let now = app.orb_capabilities(default).unwrap();
+        assert_eq!(now.access(), level);
+        (now.ask_before_changes, now.full_access)
+    };
+    assert_eq!(
+        app.orb_capabilities(default).unwrap().access(),
+        AccessLevel::Auto
+    );
+    assert_eq!(set(&mut app, AccessLevel::Ask), (true, false));
+    // Full access leaves the approval mode as it was.
+    assert_eq!(set(&mut app, AccessLevel::Full), (true, true));
+    assert_eq!(set(&mut app, AccessLevel::Auto), (false, false));
+    assert_eq!(set(&mut app, AccessLevel::Full), (false, true));
+    assert_eq!(set(&mut app, AccessLevel::Ask), (true, false));
+    drop(app);
+
+    // The next launch keeps it.
+    let mut app = launch(&fixture);
+    assert_eq!(
+        app.orb_capabilities(default).unwrap().access(),
+        AccessLevel::Ask
+    );
+
+    // A save that fails changes neither switch.
+    app.choose_orb_capability(default, &CapabilityChoice::Access(AccessLevel::Full))
+        .unwrap();
+    let file = fixture.app_data.path().join("ai/default-orb.json");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir_all(file.join("held")).unwrap();
+    app.choose_orb_capability(default, &CapabilityChoice::Access(AccessLevel::Auto))
+        .unwrap_err();
+    let kept = app.orb_capabilities(default).unwrap();
+    assert!(kept.ask_before_changes && kept.full_access, "{kept:?}");
+}
+
+/// A level writes an Orb's file once and signs for it, and a level whose
+/// grant can't be signed leaves the file as it was.
+#[test]
+fn a_level_changes_an_orbs_file_and_grant_together() {
+    use app_core::{AccessLevel, CapabilityChoice};
+    let fixture = fixture_with(&orbs::meetings(
+        &["tasks__create"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
+    let mut app = launch(&fixture);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    let text = || String::from_utf8(fixture.read(MEETINGS_FILE)).unwrap();
+    let granted = grant_files(&fixture, MEETINGS).len();
+    let set = |app: &mut App, level| {
+        app.choose_orb_capability(MEETINGS, &CapabilityChoice::Access(level))
+    };
+    set(&mut app, AccessLevel::Ask).unwrap();
+    assert!(text().contains("approval: ask") && text().contains("full_access: false"));
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = fixture.root.join(grant_folder(MEETINGS));
+        let lock = |mode| {
+            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        lock(0o555);
+        let refused = set(&mut app, AccessLevel::Full);
+        lock(0o755);
+        refused.unwrap_err();
+        assert!(text().contains("approval: ask") && text().contains("full_access: false"));
+        assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    }
+
+    set(&mut app, AccessLevel::Full).unwrap();
+    assert!(text().contains("approval: ask") && text().contains("full_access: true"));
+    assert_eq!(grant_files(&fixture, MEETINGS).len(), granted + 1);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    set(&mut app, AccessLevel::Auto).unwrap();
+    assert!(text().contains("approval: auto") && text().contains("full_access: false"));
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+}
+
 /// The newest grant record of the Orb `id`.
 fn newest_grant(fixture: &Fixture, id: &str) -> Record {
     let folder = fixture.root.join(grant_folder(id));

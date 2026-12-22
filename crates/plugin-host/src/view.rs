@@ -1015,16 +1015,19 @@ fn check_children(parent: &Node, nodes: &[Node]) -> Result<(), ViewError> {
             Ok(())
         }
         // A composer holds the choices, grouped pickers and buttons under
-        // its text, and a button may open a menu.
+        // its text, and a button may open a menu. Of the parts Noura draws
+        // it holds the location chip and the access menu.
         NodeKind::Composer(_) => {
             for child in children {
-                let composer_location =
-                    matches!(child.kind, NodeKind::Host(HostKind::ComposerLocation));
+                let host = matches!(
+                    child.kind,
+                    NodeKind::Host(HostKind::ComposerLocation | HostKind::OrbCapabilities(_))
+                );
                 let picker = matches!(child.kind, NodeKind::GroupedPicker(_));
                 if !matches!(child.kind, NodeKind::Button(_))
                     && !is_choice(child)
                     && !picker
-                    && !composer_location
+                    && !host
                 {
                     return misplaced(format!(
                         "The {kind} {id} holds {}, which isn't a button, a choice or a grouped picker.",

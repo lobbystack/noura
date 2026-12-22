@@ -1770,7 +1770,8 @@ impl View {
 
     /// Place the switches that widen what the Orb `orb` may do: Runs on,
     /// Ask before changes and Full access, which Noura draws and answers
-    /// itself. The plugin hears nothing of what you do in them.
+    /// itself. In a composer they show as one button with a menu of three
+    /// levels. The plugin hears nothing of what you do in them.
     pub fn orb_capabilities(&mut self, parent: u32, id: &str, orb: &str) -> u32 {
         self.add(
             parent,

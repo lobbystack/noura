@@ -253,7 +253,7 @@ fn new_orb_names_an_orb_and_the_sidebar_lists_each_with_how_it_stands() {
 }
 
 #[test]
-fn the_pill_with_the_orbs_name_opens_and_closes_its_side_panel() {
+fn chat_names_the_chat_at_its_top_and_has_no_side_panel() {
     let Some(mut opened) = opened() else {
         return;
     };
@@ -261,44 +261,39 @@ fn the_pill_with_the_orbs_name_opens_and_closes_its_side_panel() {
     support::kit::open_page(harness, "Chat");
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Button, "Chat")
+            .query_by_role_and_label(Role::Form, "Ask anything")
             .is_some()
     });
-    assert_eq!(expanded(harness, "Chat"), Some(false));
+    // The name is text in the middle of the page, and the only title.
+    let headings: Vec<_> = harness
+        .query_all(By::new().role(Role::Heading))
+        .map(|heading| (heading.accesskit_node().label(), heading.rect()))
+        .collect();
+    let [(name, title)] = headings.as_slice() else {
+        panic!("one title: {headings:?}");
+    };
+    assert_eq!(name.as_deref(), Some("Chat"));
+    let form = harness.get_by_role_and_label(Role::Form, "Ask anything");
+    assert!((title.center().x - form.rect().center().x).abs() < 2.0);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Chat")
+            .is_none()
+    );
+    harness.get_by_role(Role::Heading).click();
+    settle(harness);
     assert!(harness.query_by_role(Role::Complementary).is_none());
 
-    harness.get_by_role_and_label(Role::Button, "Chat").click();
-    settle(harness);
-    wait_until(harness, |harness| {
-        harness
-            .query_by_role_and_label(Role::Complementary, "Chat")
-            .is_some()
-    });
-    assert_eq!(expanded(harness, "Chat"), Some(true));
-    // The model is in the message box, not in the panel. Chat asks your
-    // first provider's own model, which takes no effort.
-    let panel = harness.get_by_role_and_label(Role::Complementary, "Chat");
-    assert!(
-        panel
-            .query_by_role_and_label(Role::ComboBox, "Model")
-            .is_none()
-    );
-    assert!(
-        panel
-            .query_by_role_and_label(Role::ComboBox, "Effort")
-            .is_none()
-    );
+    // What the panel held is in the message box: the access menu first,
+    // then the model. Chat asks your first provider's own model.
     let form = harness.get_by_role_and_label(Role::Form, "Ask anything");
+    let access = form.get_by_role_and_label(Role::ComboBox, "Access");
     let model = form.get_by_role_and_label(Role::ComboBox, "Model");
+    assert_eq!(access.value().as_deref(), Some("Auto"));
     assert_eq!(model.value().as_deref(), Some("Local / llama3"));
+    assert!(access.rect().right() < model.rect().left());
+    assert!(form.query_by_role(Role::Switch).is_none());
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
-
-    harness.get_by_role_and_label(Role::Button, "Chat").click();
-    settle(harness);
-    wait_until(harness, |harness| {
-        harness.query_by_role(Role::Complementary).is_none()
-    });
-    assert_eq!(expanded(harness, "Chat"), Some(false));
 }
 
 #[test]
@@ -851,7 +846,7 @@ fn chat_files(root: &std::path::Path) -> Vec<String> {
 }
 
 #[test]
-fn an_orbs_message_box_holds_no_model_and_its_chat_shows_a_bare_one_in_chat() {
+fn an_orbs_message_box_holds_no_model_or_access_and_its_chat_shows_a_bare_one_in_chat() {
     let Some(mut opened) = opened() else {
         return;
     };
@@ -871,8 +866,8 @@ fn an_orbs_message_box_holds_no_model_and_its_chat_shows_a_bare_one_in_chat() {
         .get_by_role_and_label(Role::ListBoxOption, "Meetings")
         .click();
     settle(harness);
-    // The Orb keeps its model in its panel, and its message box holds no
-    // picker.
+    // The Orb keeps its model and its switches in its panel, and its
+    // message box holds neither.
     let form = harness.get_by_role_and_label(Role::Form, "Message Meetings");
     assert!(form.query_by_role(Role::ComboBox).is_none());
     harness
@@ -888,6 +883,9 @@ fn an_orbs_message_box_holds_no_model_and_its_chat_shows_a_bare_one_in_chat() {
                     .is_some()
             })
     });
+    let panel = harness.get_by_role_and_label(Role::Complementary, "Meetings");
+    panel.get_by_role_and_label(Role::Switch, "Ask before changes");
+    panel.get_by_role_and_label(Role::Switch, "Full access");
 
     harness
         .get_by_role_and_label(Role::MultilineTextInput, "Message Meetings")

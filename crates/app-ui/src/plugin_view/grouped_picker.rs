@@ -156,6 +156,9 @@ pub(super) struct Composed {
     /// The widest the button may grow, so the send button keeps its
     /// place.
     pub(super) room: f32,
+    /// The access menu beside it shrank to its icon, so the button shows
+    /// the model alone.
+    pub(super) terse: bool,
 }
 
 /// A grouped picker. In a side panel, its label starts the line and the
@@ -306,8 +309,7 @@ fn picker(ui: &mut Ui, node: &ViewNode, parts: &Parts, kit: &mut Kit, composed: 
                 model: current.map_or(parts.label, |(option, _)| option.label),
                 extra: parts.extra_label(),
             };
-            let (response, shortened) =
-                composer_trigger(ui, &words, composed.room, state.is_some());
+            let (response, shortened) = composer_trigger(ui, &words, composed, state.is_some());
             let whole = words.whole();
             let value = current.is_some().then(|| whole.clone());
             speak(ui, &response, parts.label, value, state.is_some());
@@ -551,7 +553,11 @@ struct Fitted {
 
 /// The composer button's side paddings, the gap before the caret, and
 /// the caret.
-const FRAME: f32 = SPACE_12 + SPACE_4 + ICON_XS + SPACE_8;
+pub(super) const FRAME: f32 = SPACE_12 + SPACE_4 + ICON_XS + SPACE_8;
+
+/// How far the model's name shortens before the access menu beside it
+/// gives up its own words.
+const SHORT_MODEL: f32 = 80.0;
 
 /// The room on each side of the slash after the provider.
 const SLASH_GAP: f32 = SPACE_6; // half-step: room around the slash
@@ -559,9 +565,35 @@ const SLASH_GAP: f32 = SPACE_6; // half-step: room around the slash
 /// The room between the model and the choice after it.
 const EXTRA_GAP: f32 = SPACE_6; // half-step: the choice sits close to its model
 
-/// Lay `words` out in at most `room` points: the provider goes first
-/// when they don't fit, then the choice, and then the model is cut short.
-fn fit(ui: &Ui, words: &Words, room: f32) -> Fitted {
+/// The least room the grouped picker `node` takes in a composer before
+/// the access menu beside it shrinks to its icon.
+pub(super) fn least(ui: &Ui, node: &ViewNode) -> f32 {
+    let ViewKind::GroupedPicker {
+        label,
+        sections,
+        chosen,
+        ..
+    } = &node.kind
+    else {
+        return 0.0;
+    };
+    let model = sections
+        .iter()
+        .flat_map(|section| &section.options)
+        .find(|option| Some(&option.id) == chosen.as_ref())
+        .map_or(label.as_str(), |option| option.label.as_str());
+    let bright = font(ui.ctx(), BODY_SIZE, Weight::Medium);
+    FRAME
+        + line(ui, model, bright, f32::INFINITY)
+            .size()
+            .x
+            .min(SHORT_MODEL)
+}
+
+/// Lay `words` out in the room there is: the provider goes first when
+/// they don't fit, then the choice, and then the model is cut short.
+fn fit(ui: &Ui, words: &Words, composed: &Composed) -> Fitted {
+    let room = composed.room;
     let quiet = font(ui.ctx(), BODY_SIZE, Weight::Regular);
     let bright = font(ui.ctx(), BODY_SIZE, Weight::Medium);
     let wide = |text: &str, font: &FontId| line(ui, text, font.clone(), f32::INFINITY);
@@ -579,10 +611,10 @@ fn fit(ui: &Ui, words: &Words, room: f32) -> Fitted {
     let model_width = model.size().x;
     let mut shown_provider = provider_width;
     let mut shown_extra = extra_width;
-    if FRAME + shown_provider + model_width + shown_extra > room {
+    if composed.terse || FRAME + shown_provider + model_width + shown_extra > room {
         shown_provider = 0.0;
     }
-    if FRAME + model_width + shown_extra > room {
+    if composed.terse || FRAME + model_width + shown_extra > room {
         shown_extra = 0.0;
     }
     let model_room = (room - FRAME - shown_provider - shown_extra).max(SPACE_16);
@@ -606,32 +638,47 @@ fn fit(ui: &Ui, words: &Words, room: f32) -> Fitted {
     }
 }
 
-/// The composer's ghost button: the provider dim, a dimmer slash, the
-/// model bright and the choice muted, then a caret. It fills on hover,
-/// and while its popup is open as when pressed.
-/// Returns its response and whether some of the words don't show.
-fn composer_trigger(ui: &mut Ui, words: &Words, room: f32, open: bool) -> (Response, bool) {
+/// A ghost button `width` wide in a composer's row. It fills on hover, and
+/// while its popup is `open` as when pressed.
+pub(super) fn composer_button(ui: &mut Ui, width: f32, open: bool) -> (Rect, Response) {
     let palette = Palette::of(ui.ctx());
-    let fitted = fit(ui, words, room);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        if open || response.is_pointer_button_down_on() {
+            painter.rect_filled(
+                rect,
+                control_sm_radius(),
+                mix(palette.accent, palette.foreground, 0.05),
+            );
+        } else if response.hovered() {
+            painter.rect_filled(rect, control_sm_radius(), palette.accent);
+        }
+        if response.has_focus() {
+            common::focus_ring(painter, rect, control_sm_radius(), &palette);
+        }
+    }
+    (rect, response)
+}
+
+/// The composer's model button: the provider dim, a dimmer slash, the
+/// model bright and the choice muted, then a caret.
+/// Returns its response and whether some of the words don't show.
+fn composer_trigger(
+    ui: &mut Ui,
+    words: &Words,
+    composed: &Composed,
+    open: bool,
+) -> (Response, bool) {
+    let palette = Palette::of(ui.ctx());
+    let fitted = fit(ui, words, composed);
     let shortened = fitted.shortened;
-    let (rect, response) = ui.allocate_exact_size(vec2(fitted.width, ROW_HEIGHT), Sense::click());
+    let (rect, response) = composer_button(ui, fitted.width, open);
     response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, words.model));
     if !ui.is_rect_visible(rect) {
         return (response, shortened);
     }
     let painter = ui.painter();
-    if open || response.is_pointer_button_down_on() {
-        painter.rect_filled(
-            rect,
-            control_sm_radius(),
-            mix(palette.accent, palette.foreground, 0.05),
-        );
-    } else if response.hovered() {
-        painter.rect_filled(rect, control_sm_radius(), palette.accent);
-    }
-    if response.has_focus() {
-        common::focus_ring(painter, rect, control_sm_radius(), &palette);
-    }
     let middle = rect.center().y;
     let mut x = rect.left() + SPACE_12;
     let mut put = |galley: Arc<Galley>, color: Color32, after: f32| {
@@ -1139,7 +1186,7 @@ fn option_row(ui: &mut Ui, picker: Id, row: &Row, at: (usize, usize)) -> Respons
 }
 
 /// `text` on one line in `font`, cut short with an ellipsis past `width`.
-fn line(ui: &Ui, text: &str, font: egui::FontId, width: f32) -> Arc<Galley> {
+pub(super) fn line(ui: &Ui, text: &str, font: egui::FontId, width: f32) -> Arc<Galley> {
     WidgetText::from(egui::RichText::new(text).font(font)).into_galley(
         ui,
         Some(TextWrapMode::Truncate),
@@ -1154,4 +1201,4 @@ fn paint(ui: &Ui, galley: Arc<Galley>, at: Pos2, align: Align2, color: Color32) 
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

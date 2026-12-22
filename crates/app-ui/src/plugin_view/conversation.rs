@@ -784,34 +784,24 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                     });
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_4;
-                    // A grouped picker stays a button of its own where the
-                    // rest folds, and leaves the send button its room.
-                    let picker =
-                        |child: &ViewNode| matches!(child.kind, ViewKind::GroupedPicker { .. });
+                    // Grouped pickers and the access menu stay buttons of
+                    // their own where the rest folds, and leave the send
+                    // button its room.
                     let fold = ui.available_width() < FOLD_ROOM
-                        && node.children.iter().any(|child| !picker(child));
-                    let send_room = crate::theme::CONTROL_HEIGHT + ui.spacing().item_spacing.x;
-                    let draw_picker = |ui: &mut Ui, child: &ViewNode, kit: &mut Kit| {
-                        let composed = super::grouped_picker::Composed {
-                            text: text_id,
-                            typing: focused,
-                            room: ui.available_width() - send_room,
-                        };
-                        ui.push_id(&child.id, |ui| {
-                            super::grouped_picker::in_composer(ui, child, kit, &composed);
-                        });
+                        && node.children.iter().any(|child| !stands(child));
+                    let mut row = Row {
+                        text: text_id,
+                        typing: focused,
+                        send: crate::theme::CONTROL_HEIGHT + ui.spacing().item_spacing.x,
+                        terse: false,
                     };
                     if fold {
                         folded(ui, node, kit);
-                        for child in node.children.iter().filter(|child| picker(child)) {
-                            draw_picker(ui, child, kit);
-                        }
-                    } else {
-                        for child in &node.children {
-                            if picker(child) {
-                                draw_picker(ui, child, kit);
-                                continue;
-                            }
+                    }
+                    for (index, child) in node.children.iter().enumerate() {
+                        if stands(child) {
+                            row.draw(ui, child, &node.children[index + 1..], kit);
+                        } else if !fold {
                             ui.push_id(&child.id, |ui| match &child.kind {
                                 ViewKind::Input { .. } => form::chip(ui, child, kit),
                                 ViewKind::Button { label } if !child.children.is_empty() => {
@@ -882,12 +872,68 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
     ui.data_mut(|data| data.insert_temp(id, draft));
 }
 
+/// Whether `child` stays a button of its own in a composer whose other
+/// children fold into one menu.
+fn stands(child: &ViewNode) -> bool {
+    matches!(
+        child.kind,
+        ViewKind::GroupedPicker { .. } | ViewKind::Host(app_core::HostKind::OrbCapabilities(_))
+    )
+}
+
+/// The row under a composer's text, as its buttons share it.
+struct Row {
+    /// The message box.
+    text: egui::Id,
+    /// The message box had the keyboard as the frame began.
+    typing: bool,
+    /// The room the send button takes at the row's end.
+    send: f32,
+    /// The access menu shrank to its icon.
+    terse: bool,
+}
+
+impl Row {
+    /// Draw `child`, which [`stands`], before `after`. The pickers in
+    /// `after` keep room for a short name each, so the access menu gives
+    /// up its words before they give up more of theirs.
+    fn draw(&mut self, ui: &mut Ui, child: &ViewNode, after: &[ViewNode], kit: &mut Kit) {
+        let room = ui.available_width() - self.send;
+        ui.push_id(&child.id, |ui| match &child.kind {
+            ViewKind::Host(app_core::HostKind::OrbCapabilities(orb)) => {
+                let kept: f32 = after
+                    .iter()
+                    .filter(|child| matches!(child.kind, ViewKind::GroupedPicker { .. }))
+                    .map(|child| {
+                        super::grouped_picker::least(ui, child) + ui.spacing().item_spacing.x
+                    })
+                    .sum();
+                let composed = super::access::Composed {
+                    text: self.text,
+                    typing: self.typing,
+                    room: room - kept,
+                };
+                self.terse |= super::access::in_composer(ui, &child.id, orb, kit, &composed);
+            }
+            _ => {
+                let composed = super::grouped_picker::Composed {
+                    text: self.text,
+                    typing: self.typing,
+                    room,
+                    terse: self.terse,
+                };
+                super::grouped_picker::in_composer(ui, child, kit, &composed);
+            }
+        });
+    }
+}
+
 /// A composer narrower than this folds its choices and buttons into one
 /// menu, as in a side panel.
 const FOLD_ROOM: f32 = 400.0;
 
-/// A composer's choices and buttons, but not its grouped pickers, folded
-/// into one menu, named More:
+/// A composer's choices and buttons, but not the ones that [`stands`]
+/// names, folded into one menu, named More:
 /// each choice's options under its name, with a check on the chosen one,
 /// each button's menu under its name, and each other button as an item.
 fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
@@ -906,10 +952,7 @@ fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         .show(|ui| {
             ui.set_min_width(220.0);
             ui.spacing_mut().item_spacing.y = 0.0;
-            let children = node
-                .children
-                .iter()
-                .filter(|child| !matches!(child.kind, ViewKind::GroupedPicker { .. }));
+            let children = node.children.iter().filter(|child| !stands(child));
             for (index, child) in children.enumerate() {
                 if index > 0 {
                     crate::common::menu_separator(ui);

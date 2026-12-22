@@ -370,7 +370,6 @@ pub fn with_ai(app: &mut App, provider: &Arc<FakeProvider>) -> Option<PluginFold
     if let Some(Err(problem)) = app.plugin_frame().page(ORBS_PAGE).cloned() {
         panic!("the Orbs page doesn't draw: {problem}");
     }
-    open_panel(app);
     Some(chat)
 }
 
@@ -378,29 +377,10 @@ pub fn with_ai(app: &mut App, provider: &Arc<FakeProvider>) -> Option<PluginFold
 /// directly on plain chats now.
 pub fn leave_home(_app: &mut App) {}
 
-/// Open the open chat's side panel when it isn't open.
-pub fn open_panel(app: &mut App) {
-    let open = app
-        .plugin_frame()
-        .page(PAGE)
-        .cloned()
-        .and_then(Result::ok)
-        .is_some_and(|view| find(view.root(), "chat-panel").is_some());
-    if !open {
-        press(app, "chat-pill");
-    }
-}
-
 /// The Chat plugin's sidebar view, if it draws.
 fn sidebar(app: &App) -> Option<ViewNode> {
     let view = app.plugin_frame().sidebar(PAGE).cloned()?.ok()?;
     Some(view.root().clone())
-}
-
-/// The open chat's side panel, which must show.
-fn side_panel(app: &App) -> Option<ViewNode> {
-    let view = app.plugin_frame().page(PAGE).cloned()?.ok()?;
-    find(view.root(), "chat-panel").cloned()
 }
 
 /// The node with `id` under `node`.
@@ -635,7 +615,7 @@ pub fn press(app: &mut App, node: &str) {
     super::settle(app);
 }
 
-/// Open the chat `id` from the default Orb's panel.
+/// Open the chat `id` from the sidebar.
 pub fn open_chat(app: &mut App, id: &str) {
     app.send_plugin_event(
         &PluginPlace::Page(PAGE.to_owned()),
@@ -647,7 +627,7 @@ pub fn open_chat(app: &mut App, id: &str) {
     super::settle(app);
 }
 
-/// Start a new chat from the default Orb's panel.
+/// Start a new chat from the sidebar.
 pub fn new_chat(app: &mut App) {
     app.send_plugin_event(
         &PluginPlace::Page(PAGE.to_owned()),
@@ -695,27 +675,12 @@ fn walk(folder: &std::path::Path, root: &std::path::Path, found: &mut Vec<(Strin
     }
 }
 
-/// Poll until `done` holds, for up to 120 seconds, opening the side
-/// panel once the page draws, as after a relaunch: the default Orb lists
-/// its chats there.
+/// Poll until `done` holds, for up to 120 seconds.
 pub fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
     let deadline =
         std::time::Instant::now() + app_core::patience(std::time::Duration::from_secs(120));
     loop {
         super::settle(app);
-        let closed = app
-            .plugin_frame()
-            .page(PAGE)
-            .cloned()
-            .and_then(Result::ok)
-            .is_some_and(|view| {
-                find(view.root(), "chat-pill").is_some()
-                    && find(view.root(), "chat-panel").is_none()
-                    && find(view.root(), "run-panel").is_none()
-            });
-        if closed {
-            press(app, "chat-pill");
-        }
         if done(app) {
             return;
         }
@@ -791,13 +756,10 @@ pub fn tool_result(app: &mut App, root: &std::path::Path, call: &str) -> serde_j
     serde_json::from_str(body(&text).trim()).unwrap_or_else(|_| panic!("not JSON: {text}"))
 }
 
-/// The ID of the menu item in the AI sidebar (or side panel) whose ID starts
-/// with `prefix`, such as `rename:` and a chat's ID, and whether it's
+/// The ID of the menu item in the AI sidebar whose ID starts with `prefix`, such as `rename:` and a chat's ID, and whether it's
 /// enabled.
 pub fn menu_item(app: &App, prefix: &str) -> Option<(String, bool)> {
-    sidebar(app)
-        .and_then(|sb| find_menu_item(&sb, prefix))
-        .or_else(|| find_menu_item(&side_panel(app)?, prefix))
+    find_menu_item(&sidebar(app)?, prefix)
 }
 
 fn find_menu_item(node: &ViewNode, prefix: &str) -> Option<(String, bool)> {
@@ -811,7 +773,7 @@ fn find_menu_item(node: &ViewNode, prefix: &str) -> Option<(String, bool)> {
         .find_map(|child| find_menu_item(child, prefix))
 }
 
-/// Choose the panel's menu item whose ID starts with `prefix`.
+/// Choose the sidebar's menu item whose ID starts with `prefix`.
 pub fn choose(app: &mut App, prefix: &str) {
     let (item, enabled) = menu_item(app, prefix).unwrap_or_else(|| panic!("no menu item {prefix}"));
     assert!(enabled, "{prefix} is enabled");
@@ -824,16 +786,14 @@ pub fn choose(app: &mut App, prefix: &str) {
 
 /// The name field shown to rename a chat, with what it holds.
 pub fn name_field(app: &App) -> Option<String> {
-    let node = sidebar(app)
-        .and_then(|sb| find(&sb, "chat-name").cloned())
-        .or_else(|| find(&side_panel(app)?, "chat-name").cloned())?;
+    let node = find(&sidebar(app)?, "chat-name").cloned()?;
     match node.kind {
         ViewKind::NameField { value, .. } => Some(value),
         _ => None,
     }
 }
 
-/// Name the chat whose item in the panel shows the name field `name`, as
+/// Name the chat whose item in the sidebar shows the name field `name`, as
 /// Enter in the field does.
 pub fn name_chat(app: &mut App, name: &str) {
     app.send_plugin_event(

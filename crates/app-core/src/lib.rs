@@ -100,7 +100,7 @@ pub use ai::commands::{
 pub use ai::mcp::{McpServerConfig, McpToolSummary, McpTransport};
 pub use ai::notices::{FinishedRun, NoticeTarget, OrbNotice, finished_notice, waiting_notice};
 pub use ai::orbs::panel::{
-    ANYWHERE as RUNS_ANYWHERE, CapabilityChoice, OrbCapabilities, RunsOnPlace,
+    ANYWHERE as RUNS_ANYWHERE, AccessLevel, CapabilityChoice, OrbCapabilities, RunsOnPlace,
 };
 pub use ai::plugin_proposals::PluginProposal;
 pub use ai::prompt::{RULES as AI_PROMPT_RULES, Rule as AiPromptRule};

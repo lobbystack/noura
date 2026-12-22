@@ -12,9 +12,10 @@ use plugin_sdk::{
     navigation::{self, SettingsSection},
 };
 
-use crate::{State, failures, look, model, panel, reason, sources, steps};
+use crate::{State, failures, look, model, reason, sources, steps};
 
-pub(crate) const PILL: &str = "chat-pill";
+const TITLE: &str = "chat-title";
+const ACCESS: &str = "chat-access";
 const CHATGPT: &str = "chat-chatgpt";
 const OTHER_PROVIDERS: &str = "chat-other-providers";
 const CONVERSATION: &str = "conversation";
@@ -109,7 +110,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     } else {
         chat.as_ref().map_or("Chat", |chat| chat.title.as_str())
     };
-    view.pill(View::ROOT, PILL, chat_title, None, state.panel);
+    view.section_heading(View::ROOT, TITLE, chat_title, None);
     if let Some(active) = run.as_ref().filter(|run| self::busy(run)) {
         view.run_location(View::ROOT, "run-location", &active.id);
     }
@@ -251,13 +252,11 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         if busy {
             view.stop(composer, lang.pick("Stop", "Arrêter", "Detener"));
         }
-        // An Orb's chat keeps its Orb's model, set in Orbs.
+        // An Orb's chat keeps its Orb's access and model, set in Orbs.
         if chat.as_ref().is_none_or(|chat| chat.orb.is_none()) {
+            view.orb_capabilities(composer, ACCESS, look::DEFAULT_ORB);
             model::draw(&mut view, composer, &handle);
         }
-    }
-    if state.panel {
-        panel::draw(&mut view, chat_title);
     }
     view.into_nodes()
 }
@@ -598,7 +597,6 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         return;
     }
     match event {
-        Event::Pressed(node) if node == PILL => state.panel = !state.panel,
         Event::Pressed(node) if node == CHATGPT => {
             state.notice = ai::sign_in_with_chatgpt().err().map(|error| reason(&error));
         }

@@ -123,7 +123,6 @@ fn install_chat_and_orbs(app: &mut App) -> (PluginFolder, PluginFolder) {
         app.plugin_frame().page(ai::PAGE).cloned().is_some()
             && app.plugin_frame().page(ai::ORBS_PAGE).cloned().is_some()
     });
-    ai::open_panel(app);
     (chat, orbs)
 }
 

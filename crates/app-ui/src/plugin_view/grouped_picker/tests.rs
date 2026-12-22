@@ -11,7 +11,7 @@ use egui_kittest::{
 
 use super::super::{Kit, Place};
 
-fn leaf(id: &str, kind: ViewKind) -> ViewNode {
+pub(in super::super) fn leaf(id: &str, kind: ViewKind) -> ViewNode {
     ViewNode {
         id: id.to_owned(),
         kind,
@@ -29,7 +29,7 @@ fn option(id: &str, label: &str, detail: Option<&str>) -> GroupedPickerOption {
 
 /// The model picker as Chat draws it, with an effort for the models
 /// that have one.
-fn picker(chosen: &str, effort: Option<&str>) -> ViewNode {
+pub(in super::super) fn picker(chosen: &str, effort: Option<&str>) -> ViewNode {
     let named = |id: &str| match id {
         "agent/haiku" => "Claude Haiku 4.5",
         "openai/gpt" => "GPT-5.5",
@@ -82,7 +82,7 @@ fn picker(chosen: &str, effort: Option<&str>) -> ViewNode {
 
 /// A chat with one message and a composer holding `picker`, and the
 /// other children of the composer after it.
-fn chat(draft: &str, picker: ViewNode, others: Vec<ViewNode>) -> ViewNode {
+pub(in super::super) fn chat(draft: &str, picker: ViewNode, others: Vec<ViewNode>) -> ViewNode {
     let mut composer = leaf(
         "composer",
         ViewKind::Composer {
@@ -116,14 +116,18 @@ fn chat(draft: &str, picker: ViewNode, others: Vec<ViewNode>) -> ViewNode {
 }
 
 /// What the harness draws and what came back from it.
-struct Shown {
-    view: ViewNode,
-    events: Vec<PluginEvent>,
+pub(in super::super) struct Shown {
+    pub(in super::super) view: ViewNode,
+    pub(in super::super) events: Vec<PluginEvent>,
+    pub(in super::super) app: App,
 }
 
-fn harness(view: ViewNode, size: Vec2) -> (tempfile::TempDir, Harness<'static, Shown>) {
+pub(in super::super) fn harness(
+    view: ViewNode,
+    size: Vec2,
+) -> (tempfile::TempDir, Harness<'static, Shown>) {
     let app_data = tempfile::tempdir().unwrap();
-    let mut app = App::launch(app_data.path());
+    let app = App::launch(app_data.path());
     let mut themed = false;
     let window = Id::unique("window");
     let harness = Harness::builder()
@@ -139,7 +143,7 @@ fn harness(view: ViewNode, size: Vec2) -> (tempfile::TempDir, Harness<'static, S
                 let mut kit = Kit {
                     window,
                     place: Place::Page("chat"),
-                    app: &mut app,
+                    app: &mut shown.app,
                     events: Vec::new(),
                     link: None,
                     entered: false,
@@ -164,6 +168,7 @@ fn harness(view: ViewNode, size: Vec2) -> (tempfile::TempDir, Harness<'static, S
             Shown {
                 view,
                 events: Vec::new(),
+                app,
             },
         );
     (app_data, harness)
@@ -239,7 +244,13 @@ fn a_short_room_drops_the_provider_then_the_effort_then_cuts_the_model() {
             extra: Some("High"),
         };
         for room in [400.0, 200.0, 150.0, 80.0] {
-            let fitted = super::fit(ui, &words, room);
+            let composed = super::Composed {
+                text: Id::NULL,
+                typing: false,
+                room,
+                terse: false,
+            };
+            let fitted = super::fit(ui, &words, &composed);
             fits.push((
                 fitted.provider.is_some(),
                 fitted.extra.is_some(),

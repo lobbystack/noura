@@ -12,6 +12,7 @@
 //! its own: every window draws with one egui context and shares its
 //! memory.
 
+mod access;
 mod avatar;
 mod board;
 mod calendar;
@@ -304,8 +305,8 @@ pub(crate) fn show_sidebar(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str
 }
 
 /// Whether the plugin page `page_id` starts with a page heading of its
-/// own, or a pill or a large avatar that stands in for one, at its top or
-/// at the top of a column there.
+/// own, or a pill, a large avatar or a conversation's name that stands in
+/// for one, at its top or at the top of a column there.
 pub(crate) fn has_page_heading(frame: &PluginFrame, page_id: &str) -> bool {
     fn titles(node: &ViewNode) -> bool {
         match &node.kind {
@@ -322,7 +323,29 @@ pub(crate) fn has_page_heading(frame: &PluginFrame, page_id: &str) -> bool {
     frame
         .page(page_id)
         .and_then(|view| view.as_ref().ok())
-        .is_some_and(|view| view.root().children.first().is_some_and(titles))
+        .is_some_and(|view| {
+            let children = &view.root().children;
+            conversation_name(children).is_some() || children.first().is_some_and(titles)
+        })
+}
+
+/// The name of the conversation that fills a page: a plain section
+/// heading that comes first on a page that holds a conversation.
+fn conversation_name(nodes: &[ViewNode]) -> Option<&str> {
+    let (first, rest) = nodes.split_first()?;
+    let ViewKind::Heading {
+        text,
+        level: app_core::HeadingLevel::Section,
+        detail: None,
+        icon: None,
+    } = &first.kind
+    else {
+        return None;
+    };
+    let talks = rest
+        .iter()
+        .any(|node| matches!(node.kind, ViewKind::Conversation { .. }));
+    (first.children.is_empty() && talks).then_some(text)
 }
 
 /// Whether the plugin page `page_id` lays out a full-height split view that
@@ -576,9 +599,16 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
     }
 }
 
-/// The children of the view's own panel, but a side panel: a pill first
-/// stands centered at the top in place of the page's title.
+/// The children of the view's own panel, but a side panel: a pill or a
+/// conversation's name first stands centered at the top in place of the
+/// page's title.
 fn page_children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
+    if let Some(name) = conversation_name(nodes) {
+        ui.vertical_centered(|ui| avatar::name(ui, name));
+        ui.add_space(crate::theme::spacing(ui.ctx()).gap_stack);
+        children(ui, &nodes[1..], kit);
+        return;
+    }
     match nodes.split_first() {
         Some((first, rest)) if matches!(first.kind, ViewKind::Pill { .. }) => {
             ui.vertical_centered(|ui| node(ui, first, kit));

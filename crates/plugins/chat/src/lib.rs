@@ -12,7 +12,6 @@ mod failures;
 mod look;
 mod model;
 mod page;
-mod panel;
 mod run;
 mod schemas;
 mod sidebar;
@@ -38,8 +37,6 @@ struct State {
     /// chat when `new_chat` is true (created on first send).
     chat: Option<String>,
     new_chat: bool,
-    /// Whether the chat's side panel is open.
-    panel: bool,
     /// The run of the last message sent in each chat, by chat ID.
     runs: BTreeMap<String, String>,
     /// Text restored to the message box after a send didn't go out.
@@ -62,7 +59,6 @@ struct State {
 static STATE: Mutex<State> = Mutex::new(State {
     chat: None,
     new_chat: false,
-    panel: false,
     runs: BTreeMap::new(),
     draft: String::new(),
     unsent: BTreeMap::new(),
@@ -131,7 +127,6 @@ impl Plugin for ChatPlugin {
                     let mut state = state();
                     state.chat = None;
                     state.new_chat = true;
-                    state.panel = false;
                     state.notice = None;
                     state.renaming = None;
                     state.run = None;

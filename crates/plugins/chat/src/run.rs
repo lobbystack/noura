@@ -11,6 +11,8 @@ use plugin_sdk::{
 
 use crate::{State, page, reason};
 
+/// Goes back to the chat.
+const PILL: &str = "chat-pill";
 const THREAD: &str = "run-thread";
 const COMPOSER: &str = "run-composer";
 const STOP: &str = "run-stop";
@@ -32,7 +34,7 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
     };
     state.chat = Some(shown.row.thread.clone());
     state.new_chat = false;
-    view.pill(View::ROOT, page::PILL, "Chat", None, true);
+    view.pill(View::ROOT, PILL, "Chat", None, true);
     view.text(View::ROOT, "run-title", &shown.row.title);
     view.text(View::ROOT, "run-status", &shown.row.status_label);
     view.run_location(View::ROOT, "run-location", run);
@@ -223,9 +225,8 @@ fn code(text: &str) -> String {
 
 pub(crate) fn handle(state: &mut State, event: Event) {
     match event {
-        Event::Pressed(node) if node == page::PILL => {
+        Event::Pressed(node) if node == PILL => {
             state.run = None;
-            state.panel = true;
             state.notice = None;
         }
         Event::Pressed(node) if node == STOP => {
