@@ -706,6 +706,40 @@
 				"path": null
 			}
 		],
+		"types": {
+			"event": ["Garden.md"],
+			"project": ["Projects/Garden/Garden.md"]
+		},
+		"resolve_typed": [
+			{
+				"name": "a property that expects a project passes a nearer event of the same title",
+				"source": "Tasks/Weed.md",
+				"target": "Garden",
+				"type": "project",
+				"path": "Projects/Garden/Garden.md"
+			},
+			{
+				"name": "a property that expects an event finds it by the same link",
+				"source": "Projects/Garden/Soil.md",
+				"target": "Garden",
+				"type": "event",
+				"path": "Garden.md"
+			},
+			{
+				"name": "a path to an object of another type leads nowhere",
+				"source": "Tasks/Weed.md",
+				"target": "Notes/Plan",
+				"type": "project",
+				"path": null
+			},
+			{
+				"name": "a title no object of the type has leads nowhere",
+				"source": "Tasks/Weed.md",
+				"target": "Plan",
+				"type": "project",
+				"path": null
+			}
+		],
 		"link_for": [
 			{
 				"name": "a unique title links by title",

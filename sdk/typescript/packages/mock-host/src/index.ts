@@ -624,6 +624,11 @@ export class MockHost {
 				linkTo: (id: string) => workspace().linkTo(id),
 				resolveLink: (link: string, from?: string) =>
 					workspace().resolveLink(link, from),
+				resolveTypedLink: (
+					link: string,
+					from: string | undefined,
+					objectType: string,
+				) => workspace().resolveTypedLink(link, from, objectType),
 			},
 			'noura:plugin/objects': {
 				create: (object: Parameters<MockWorkspace['create']>[0]) =>

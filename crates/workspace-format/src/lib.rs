@@ -30,7 +30,7 @@ pub mod text_note;
 
 pub use object_type::{
     ANY_TYPE, DeclaredLink, ObjectTypeRegistry, PropertyDeclaration, PropertyError, PropertyKind,
-    PropertySchema, RegistrationError,
+    PropertySchema, ReferenceTypes, RegistrationError,
 };
 pub use plugin_settings::{
     PLUGIN_SETTINGS_EXTENSION, PLUGIN_SETTINGS_FOLDER, PLUGIN_SETTINGS_MAX_BYTES,

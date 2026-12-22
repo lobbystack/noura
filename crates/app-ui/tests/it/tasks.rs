@@ -1070,3 +1070,46 @@ fn a_value_a_task_cant_have_names_its_field_and_what_to_do() {
             .is_some()
     });
 }
+
+#[test]
+fn a_task_keeps_its_project_when_an_event_takes_the_same_name() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("tasks-page")
+    else {
+        return;
+    };
+    // The event sits nearer the top than the project, so a plain
+    // `[[Garden]]` leads to it.
+    support::files::write(
+        &folder,
+        "Garden.md",
+        "---\nid: event_01jbcdefghjkmnpqrstvwxyz0e\ntype: event\nstart: 2026-11-01\n\
+         created: 2026-11-01T10:00:00Z\nupdated: 2026-11-01T10:00:00Z\n---\n",
+    );
+    support::files::write(
+        &folder,
+        "tasks/Prune the roses.md",
+        &task("d", "status: todo\nproject: '[[Garden]]'\n", ""),
+    );
+    harness
+        .get_by_role_and_label(Role::ListBox, "Views")
+        .get_by_role_and_label(Role::ListBoxOption, "All")
+        .click();
+    wait_until(&mut harness, |harness| {
+        task_list(harness).contains(&"Prune the roses".to_owned())
+    });
+    let row = harness.get_by_role_and_label(Role::ListBoxOption, "Prune the roses");
+    assert_eq!(
+        row.accesskit_node().description().as_deref(),
+        Some("Garden")
+    );
+    row.click();
+    wait_until(&mut harness, |harness| {
+        title_value(harness).as_deref() == Some("Prune the roses")
+    });
+    let picker = harness.get_by_role_and_label(Role::Button, "Project");
+    assert_eq!(picker.accesskit_node().value().as_deref(), Some("Garden"));
+}

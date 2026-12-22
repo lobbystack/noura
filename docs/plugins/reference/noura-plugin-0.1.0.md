@@ -283,6 +283,24 @@ folder and then the shortest path.
 
 - <a id="resolve_link.0"></a> result<option<[`object`](#object)>, [`error`](#error)>
 
+#### <a id="resolve_typed_link"></a>`resolve-typed-link: func`
+
+The object of the type `object-type` a link leads to, or none when no
+object of that type matches. Use it for a property that expects one
+type, such as a task's `project`: it resolves as `resolve-link` does,
+but among that type's objects alone, so an event that shares the
+project's title doesn't take the link over.
+
+##### Params
+
+- <a id="resolve_typed_link.link"></a>`link`: `string`
+- <a id="resolve_typed_link.from"></a>`from`: option<`string`>
+- <a id="resolve_typed_link.object_type"></a>`object-type`: `string`
+
+##### Return values
+
+- <a id="resolve_typed_link.0"></a> result<option<[`object`](#object)>, [`error`](#error)>
+
 ## <a id="noura_plugin_objects_0_1_0"></a>Import interface noura:plugin/objects@0.1.0
 
 Objects of the types the plugin registered: Markdown files in the

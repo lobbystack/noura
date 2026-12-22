@@ -60,6 +60,19 @@ impl LinkTargets {
     /// `|` belongs to the target: only a link in a table row writes `\|`
     /// before its label, and [`body_links`] leaves that `\` out.
     pub fn resolve(&self, source: &str, target: &str) -> Option<String> {
+        self.resolve_among(source, target, |_| true)
+    }
+
+    /// The file a link leads to in a property that expects certain files,
+    /// as a task's `project` expects a project: the first file
+    /// [`resolve`](Self::resolve) would try that `fits`. An event that
+    /// shares the project's title never takes the link over.
+    pub fn resolve_among(
+        &self,
+        source: &str,
+        target: &str,
+        fits: impl Fn(&str) -> bool,
+    ) -> Option<String> {
         let path = link_path(target);
         if path.is_empty() || has_scheme(&path) {
             return None;
@@ -73,7 +86,7 @@ impl LinkTargets {
         for candidate in direct.into_iter().flatten() {
             if let Some(found) = variants(&candidate)
                 .into_iter()
-                .find(|variant| self.paths.contains(variant))
+                .find(|variant| self.paths.contains(variant) && fits(variant))
             {
                 return Some(found);
             }
@@ -83,6 +96,7 @@ impl LinkTargets {
             .iter()
             .filter_map(|variant| self.by_name.get(file_name(variant)))
             .flatten()
+            .filter(|file| fits(file))
             .filter(|file| {
                 let lower = file.to_lowercase();
                 wanted
@@ -286,12 +300,22 @@ pub fn rewrite_body_links(
     text: &str,
     mut rename: impl FnMut(&str) -> Option<String>,
 ) -> Option<String> {
+    rewrite_links_at(text, |_, target| rename(target))
+}
+
+/// [`rewrite_body_links`], with `rename` also taking the byte where the
+/// target starts, so a link in the frontmatter can lead elsewhere than the
+/// same link in the body.
+pub fn rewrite_links_at(
+    text: &str,
+    mut rename: impl FnMut(usize, &str) -> Option<String>,
+) -> Option<String> {
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;
     let mut changed = false;
     for link in body_links(text) {
         let target = &text[link.target.clone()];
-        let Some(new) = rename(target) else {
+        let Some(new) = rename(link.target.start, target) else {
             continue;
         };
         if new == target {
@@ -1388,6 +1412,17 @@ mod tests {
         for case in links["resolve"].as_array().unwrap() {
             assert_eq!(
                 targets.resolve(&text(case, "source"), &text(case, "target")),
+                case["path"].as_str().map(str::to_owned),
+                "{}",
+                case["name"]
+            );
+        }
+        for case in links["resolve_typed"].as_array().unwrap() {
+            let of_type = &links["types"][text(case, "type")];
+            assert_eq!(
+                targets.resolve_among(&text(case, "source"), &text(case, "target"), |path| {
+                    of_type.as_array().unwrap().contains(&path.into())
+                }),
                 case["path"].as_str().map(str::to_owned),
                 "{}",
                 case["name"]

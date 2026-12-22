@@ -10,6 +10,7 @@ The `workspace` interface reads the files, folders and objects in the open works
 - `readObjectAt(path)`: the object that the file at `path` holds, even when another file holds the same ID. A missing file, or one that holds no object, throws `not-found` with the path.
 - `linkTo(id)`: the link Noura writes for the object with this stable ID, such as `[[Garden]]`, or `[[Projects/Garden/Garden]]` when another file shares its title. Put it in a reference property, such as a task's `project`. Noura rewrites the link when the file moves or gets a new title.
 - `resolveLink(link, from)`: the object a link leads to, or `undefined` when it leads to a plain note or nowhere. Pass the path of the file that holds the link as `from`, or `undefined` to resolve from the top of the workspace. The link may keep its brackets, a heading after `#` or a label after `|`.
+- `resolveTypedLink(link, from, objectType)`: the object of the type `objectType` a link leads to, or `undefined` when no object of that type matches. Use it for a property that expects one type, such as a task's `project`. An event that shares the project's title doesn't count.
 
 ## Example
 

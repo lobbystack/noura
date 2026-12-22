@@ -2053,6 +2053,10 @@ impl Plugins {
         // plugins show from its commands, as a project's tasks from Tasks,
         // may change.
         if started {
+            if let Some(workspace) = &self.workspace {
+                let schemas = self.types.schemas();
+                workspace.engine().remember_reference_types(&schemas);
+            }
             self.draw_again(Some(&outcome.id));
         }
         self.changed();

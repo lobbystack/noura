@@ -1079,6 +1079,22 @@ impl IndexStore {
             .map_err(|error| CoreError::index(error, "links_read"))
     }
 
+    /// The files that hold an object of the type `object_type`.
+    pub(crate) fn paths_of_type(&self, object_type: &str) -> Result<Vec<String>> {
+        let mut statement = self
+            .connection
+            .prepare_cached(
+                "SELECT f.relative_path FROM objects o JOIN files f ON f.id=o.file_id \
+                 WHERE o.object_type=?1",
+            )
+            .map_err(|error| CoreError::index(error, "links_read"))?;
+        let rows = statement
+            .query_map([object_type], |row| row.get(0))
+            .map_err(|error| CoreError::index(error, "links_read"))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|error| CoreError::index(error, "links_read"))
+    }
+
     /// Every Markdown file the index holds, by path.
     pub fn markdown_paths(&self) -> Result<Vec<String>> {
         let mut statement = self

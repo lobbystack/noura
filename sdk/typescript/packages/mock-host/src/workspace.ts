@@ -438,11 +438,38 @@ export class MockWorkspace {
 
 	/** The object `link` leads to from `from`, or none, as Noura resolves it. */
 	resolveLink(link: string, from?: string): ReadObject | undefined {
+		return this.resolveAmong(link, from, this.paths());
+	}
+
+	/** The object of the type `objectType` that `link` leads to from `from`, or none, as Noura resolves it. */
+	resolveTypedLink(
+		link: string,
+		from: string | undefined,
+		objectType: string,
+	): ReadObject | undefined {
+		const typed = this.paths().filter((path) => {
+			if (!isMarkdown(path)) {
+				return false;
+			}
+			try {
+				return this.readObjectAt(path).objectType === objectType;
+			} catch {
+				return false;
+			}
+		});
+		return this.resolveAmong(link, from, typed);
+	}
+
+	/** The object `link` leads to from `from` among the files at `paths`. */
+	private resolveAmong(
+		link: string,
+		from: string | undefined,
+		paths: string[],
+	): ReadObject | undefined {
 		const target = linkTarget(link);
 		if (target === '') {
 			return undefined;
 		}
-		const paths = this.paths();
 		const wanted = target.toLowerCase().replace(/\.md$/, '');
 		const folder = from === undefined ? '' : folderOf(from);
 		const direct = [folder ? `${folder}/${target}` : target, target].flatMap(

@@ -22,7 +22,7 @@ use std::ops::Range;
 
 use workspace_format::links::{
     LinkTargets, aliases, body_links, link, link_path, link_title, mention_ranges, names_of,
-    property_link, rewrite_body_links, rewrite_property_links,
+    property_link, rewrite_body_links, rewrite_links_at, rewrite_property_links,
 };
 
 use super::*;
@@ -177,7 +177,7 @@ pub(crate) struct StaleLink {
 impl WorkspaceEngine {
     /// `path` in canonical sync terms. A local alias becomes its canonical
     /// path; a canonical path already is one. Identity on POSIX.
-    fn canonical_link_path(&self, path: &str) -> String {
+    pub(super) fn canonical_link_path(&self, path: &str) -> String {
         if self.windows_sync_names() {
             self.sync_canonical_path(path)
                 .unwrap_or_else(|| path.to_owned())
@@ -188,7 +188,7 @@ impl WorkspaceEngine {
 
     /// A canonical file path in local terms, for the paths this module
     /// returns to its callers. Identity on POSIX.
-    fn local_link_path(&self, path: &str) -> String {
+    pub(super) fn local_link_path(&self, path: &str) -> String {
         if path.is_empty() {
             return String::new();
         }
@@ -197,7 +197,7 @@ impl WorkspaceEngine {
 
     /// A link target as canonical text, accepting either the canonical
     /// spelling or a Windows local alias. Identity on POSIX.
-    fn canonical_link_target(&self, target: &str) -> String {
+    pub(super) fn canonical_link_target(&self, target: &str) -> String {
         if self.windows_sync_names() {
             self.sync_canonical_path(target)
                 .unwrap_or_else(|| target.to_owned())
@@ -275,16 +275,42 @@ impl WorkspaceEngine {
     pub fn backlinks(&self, path: &str) -> Result<Vec<String>> {
         let targets = self.link_targets()?;
         let wanted = self.canonical_link_path(path);
-        let sources = self
-            .index
-            .lock()
-            .map_err(|_| lock_error("links_read"))?
-            .link_sources(&names_of(&wanted))?;
+        let (sources, typed) = {
+            let index = self.index.lock().map_err(|_| lock_error("links_read"))?;
+            let typed = self.typed_targets(&index)?;
+            let mut sources = Vec::new();
+            for (source, _, links) in index.link_sources(&names_of(&wanted))? {
+                let source_type = index.object_type_at(&source)?;
+                sources.push((source, source_type, links));
+            }
+            (sources, typed)
+        };
         Ok(sources
             .into_iter()
-            .filter(|(source, _, links)| {
+            .filter(|(source, source_type, links)| {
                 source != path && {
                     let source_canonical = self.canonical_link_path(source);
+                    if typed.has(source_type.as_deref()) {
+                        // The index doesn't say which property holds a link.
+                        return self
+                            .read_link_file(source, "links_read")
+                            .is_some_and(|file| {
+                                let (_, links) = file_links(source, &file);
+                                links.iter().any(|link| {
+                                    let target = self.canonical_link_target(&link.target);
+                                    typed
+                                        .resolve(
+                                            &targets,
+                                            &source_canonical,
+                                            source_type.as_deref(),
+                                            &link.place,
+                                            &target,
+                                        )
+                                        .as_deref()
+                                        == Some(wanted.as_str())
+                                })
+                            });
+                    }
                     links.iter().any(|target| {
                         let target = self.canonical_link_target(target);
                         targets.resolve(&source_canonical, &target).as_deref()
@@ -309,11 +335,13 @@ impl WorkspaceEngine {
         const OPERATION: &str = "links_read";
         let targets = self.link_targets_with(path, OPERATION)?;
         let wanted = self.canonical_link_path(path);
-        let sources = self
-            .index
-            .lock()
-            .map_err(|_| lock_error(OPERATION))?
-            .link_sources(&names_of(&wanted))?;
+        let (sources, typed) = {
+            let index = self.index.lock().map_err(|_| lock_error(OPERATION))?;
+            (
+                index.link_sources(&names_of(&wanted))?,
+                self.typed_targets(&index)?,
+            )
+        };
         let mut found = Vec::new();
         for (source, ..) in sources {
             if source == path {
@@ -323,11 +351,21 @@ impl WorkspaceEngine {
                 continue;
             };
             let source_canonical = self.canonical_link_path(&source);
-            let mentions: Vec<LinkMention> = file_links(&source, &file)
+            let (source_type, links) = file_links(&source, &file);
+            let mentions: Vec<LinkMention> = links
                 .into_iter()
                 .filter(|link| {
                     let target = self.canonical_link_target(&link.target);
-                    targets.resolve(&source_canonical, &target).as_deref() == Some(wanted.as_str())
+                    typed
+                        .resolve(
+                            &targets,
+                            &source_canonical,
+                            source_type.as_deref(),
+                            &link.place,
+                            &target,
+                        )
+                        .as_deref()
+                        == Some(wanted.as_str())
                 })
                 .map(|link| LinkMention {
                     place: link.place,
@@ -378,11 +416,21 @@ impl WorkspaceEngine {
             }
         };
         let source_canonical = self.canonical_link_path(path);
-        let mut links = file_links(path, &file);
+        let typed = {
+            let index = self.index.lock().map_err(|_| lock_error(OPERATION))?;
+            self.typed_targets(&index)?
+        };
+        let (source_type, mut links) = file_links(path, &file);
         for link in &mut links {
             let target = self.canonical_link_target(&link.target);
-            link.resolved = targets
-                .resolve(&source_canonical, &target)
+            link.resolved = typed
+                .resolve(
+                    &targets,
+                    &source_canonical,
+                    source_type.as_deref(),
+                    &link.place,
+                    &target,
+                )
                 .map(|found| self.local_link_path(&found))
                 .or_else(|| self.attachment_at(path, &link.target));
         }
@@ -650,10 +698,16 @@ impl WorkspaceEngine {
                 )
             })
             .collect();
-        let (now_paths_local, sources) = {
+        let (now_paths_local, sources, typed_after) = {
             let index = self.index.lock().map_err(|_| lock_error(OPERATION))?;
+            let typed = self.typed_targets(&index)?;
             let names: Vec<String> = moved.keys().flat_map(|from| names_of(from)).collect();
-            (index.markdown_paths()?, index.link_sources(&names)?)
+            let mut sources = Vec::new();
+            for (source, _, links) in index.link_sources(&names)? {
+                let source_type = index.object_type_at(&source)?;
+                sources.push((source, source_type, links));
+            }
+            (index.markdown_paths()?, sources, typed)
         };
         let now_paths: Vec<String> = now_paths_local
             .iter()
@@ -669,34 +723,74 @@ impl WorkspaceEngine {
                 .map(|path| back.get(path.as_str()).copied().unwrap_or(path)),
         );
         let after = LinkTargets::new(now_paths.iter().map(String::as_str));
-        for (source, _, links) in sources {
+        let typed_before =
+            typed_after.moved(|path| back.get(path).copied().unwrap_or(path).to_owned());
+        for (source, source_type, links) in sources {
+            let source_type = source_type.as_deref();
+            // Where each link stands matters only in an object with
+            // properties that expect a type: elsewhere the same link leads
+            // to the same file wherever it stands.
+            let links: Vec<(LinkPlace, String)> = if typed_after.has(source_type) {
+                let Some(file) = self.read_link_file(&source, OPERATION) else {
+                    continue;
+                };
+                let (_, links) = file_links(&source, &file);
+                links
+                    .into_iter()
+                    .map(|link| (link.place, link.target))
+                    .collect()
+            } else {
+                links
+                    .into_iter()
+                    .map(|target| (LinkPlace::Body, target))
+                    .collect()
+            };
             let source_canonical = self.canonical_link_path(&source);
             let was = back
                 .get(source_canonical.as_str())
                 .copied()
                 .unwrap_or(&source_canonical);
-            let mut renames: HashMap<String, String> = HashMap::new();
-            for target in links {
+            let mut renames = Renames::default();
+            for (place, target) in links {
                 let target_canonical = self.canonical_link_target(&target);
-                let Some(old) = before.resolve(was, &target_canonical) else {
+                let Some(old) =
+                    typed_before.resolve(&before, was, source_type, &place, &target_canonical)
+                else {
                     continue;
                 };
                 let Some(new) = moved.get(&old) else {
                     continue;
                 };
-                if after
-                    .resolve(&source_canonical, &target_canonical)
+                if typed_after
+                    .resolve(
+                        &after,
+                        &source_canonical,
+                        source_type,
+                        &place,
+                        &target_canonical,
+                    )
                     .as_deref()
                     == Some(new.as_str())
                 {
                     continue;
                 }
-                renames.insert(target, after.link_for(&source_canonical, new));
+                let link = after.link_for(&source_canonical, new);
+                match place {
+                    LinkPlace::Property(property)
+                        if typed_after.expects(source_type, &property) =>
+                    {
+                        renames.typed.insert((property, target), link);
+                    }
+                    _ => {
+                        renames.anywhere.insert(target, link);
+                    }
+                }
             }
+            renames.expecting = typed_after.expecting(source_type);
             if renames.is_empty() {
                 continue;
             }
-            let moved_to = renames.values().next().cloned().unwrap_or_default();
+            let (target, moved_to) = renames.first();
             match self.rewrite_file_links(&source, &renames) {
                 Ok(()) => {
                     if let Ok(mut stale) = self.stale_links.lock() {
@@ -706,7 +800,6 @@ impl WorkspaceEngine {
                 Err(error) => {
                     tracing::warn!(code = %error.code, path = %source, "a file's links weren't updated");
                     if let Ok(mut stale) = self.stale_links.lock() {
-                        let target = renames.keys().next().cloned().unwrap_or_default();
                         stale.insert(source.clone(), StaleLink { target, moved_to });
                     }
                 }
@@ -718,7 +811,7 @@ impl WorkspaceEngine {
     /// Give each link in the file at `source` whose target `renames` names
     /// its new target, writing the file only if it still holds the bytes
     /// read here.
-    fn rewrite_file_links(&self, source: &str, renames: &HashMap<String, String>) -> Result<()> {
+    fn rewrite_file_links(&self, source: &str, renames: &Renames) -> Result<()> {
         const OPERATION: &str = "links_rewrite";
         let path = resolve_for_write(&self.root, source, OPERATION)?;
         let _guard = self.write_lock(OPERATION)?;
@@ -804,6 +897,56 @@ impl WorkspaceEngine {
     }
 }
 
+/// The new target of each link to a moved file in one file.
+#[derive(Default)]
+struct Renames {
+    /// By old target, wherever the link stands but in `expecting`.
+    anywhere: HashMap<String, String>,
+    /// By property and old target, in the properties that expect a type:
+    /// `[[Garden]]` there may lead to another file than in the body.
+    typed: HashMap<(String, String), String>,
+    /// The properties that expect a type.
+    expecting: Vec<String>,
+}
+
+impl Renames {
+    fn is_empty(&self) -> bool {
+        self.anywhere.is_empty() && self.typed.is_empty()
+    }
+
+    /// The new target of the link `target` in `property`, or in the body.
+    fn get(&self, property: Option<&str>, target: &str) -> Option<String> {
+        match property {
+            Some(property) if self.expecting.iter().any(|name| name == property) => self
+                .typed
+                .get(&(property.to_owned(), target.to_owned()))
+                .cloned(),
+            _ => self.anywhere.get(target).cloned(),
+        }
+    }
+
+    /// One old target and its new one, to name in a problem.
+    fn first(&self) -> (String, String) {
+        self.anywhere
+            .iter()
+            .chain(self.typed.iter().map(|((_, target), link)| (target, link)))
+            .next()
+            .map(|(target, link)| (target.clone(), link.clone()))
+            .unwrap_or_default()
+    }
+}
+
+/// The top-level property whose value holds the byte `at` of a file's
+/// frontmatter, read line by line.
+fn property_at(text: &str, at: usize) -> Option<&str> {
+    let line_end = text[at..].find('\n').map_or(text.len(), |end| at + end);
+    text[..line_end].lines().rev().find_map(|line| {
+        let key = line.split_once(':')?.0;
+        let indented = line.starts_with([' ', '\t', '-', '#']);
+        (!indented).then(|| key.trim().trim_matches(['"', '\'']))
+    })
+}
+
 fn is_markdown_path(path: &str) -> bool {
     path.rsplit('/')
         .next()
@@ -814,8 +957,9 @@ fn is_markdown_path(path: &str) -> bool {
 /// The links in the Markdown `file` at `source`: those in its body in
 /// order, with their ranges in its text, then those in its properties by
 /// property name. A file whose frontmatter Noura can't read has body links
-/// only, as the index reads it.
-fn file_links(source: &str, file: &LinkFile) -> Vec<OutgoingLink> {
+/// only, as the index reads it. The type of the object the file holds, if
+/// it holds one, comes first.
+fn file_links(source: &str, file: &LinkFile) -> (Option<String>, Vec<OutgoingLink>) {
     let text = &file.text;
     let start = workspace_format::body_start(text);
     let body = &text[start..];
@@ -830,10 +974,10 @@ fn file_links(source: &str, file: &LinkFile) -> Vec<OutgoingLink> {
             range: Some(start + link.whole.start..start + link.whole.end),
         })
         .collect();
-    let properties = match markdown::parse_markdown(source, &file.bytes) {
-        ParsedMarkdown::Managed(object) => Some(object.properties),
-        ParsedMarkdown::Unmanaged { frontmatter, .. } => frontmatter,
-        ParsedMarkdown::Malformed { .. } => None,
+    let (source_type, properties) = match markdown::parse_markdown(source, &file.bytes) {
+        ParsedMarkdown::Managed(object) => (Some(object.object_type), Some(object.properties)),
+        ParsedMarkdown::Unmanaged { frontmatter, .. } => (None, frontmatter),
+        ParsedMarkdown::Malformed { .. } => (None, None),
     };
     for (name, value) in properties.iter().flatten() {
         let items: Vec<&str> = match value {
@@ -863,7 +1007,7 @@ fn file_links(source: &str, file: &LinkFile) -> Vec<OutgoingLink> {
             });
         }
     }
-    links
+    (source_type, links)
 }
 
 /// The bytes of the Markdown file at `source`, holding `bytes` now, with
@@ -876,15 +1020,19 @@ fn file_links(source: &str, file: &LinkFile) -> Vec<OutgoingLink> {
 fn rewritten_links(
     source: &str,
     bytes: &[u8],
-    renames: &HashMap<String, String>,
+    renames: &Renames,
 ) -> std::result::Result<Option<Vec<u8>>, ()> {
-    let rename = |target: &str| renames.get(target).cloned();
     let text = std::str::from_utf8(bytes).map_err(|_| ())?;
-    let Some(next) = rewrite_body_links(text, rename) else {
+    let body = workspace_format::body_start(text);
+    let next = rewrite_links_at(text, |at, target| {
+        let property = (at < body).then(|| property_at(text, at)).flatten();
+        renames.get(property, target)
+    });
+    let Some(next) = next else {
         return Ok(None);
     };
     let parsed = markdown::parse_markdown(source, bytes);
-    let expected = expected_after(&parsed, &rename);
+    let expected = expected_after(&parsed, renames);
     let reparsed = markdown::parse_markdown(source, next.as_bytes());
     if same_content(&expected, &reparsed) {
         return Ok(Some(next.into_bytes()));
@@ -899,16 +1047,17 @@ fn rewritten_links(
 
 /// What `parsed` holds once each link `rename` renames takes its new
 /// target.
-fn expected_after(
-    parsed: &ParsedMarkdown,
-    rename: &impl Fn(&str) -> Option<String>,
-) -> ParsedMarkdown {
-    let body = |text: &str| rewrite_body_links(text, rename).unwrap_or_else(|| text.to_owned());
+fn expected_after(parsed: &ParsedMarkdown, renames: &Renames) -> ParsedMarkdown {
+    let body = |text: &str| {
+        rewrite_body_links(text, |target| renames.get(None, target))
+            .unwrap_or_else(|| text.to_owned())
+    };
     let properties = |values: &BTreeMap<String, serde_json::Value>| {
         values
             .iter()
             .map(|(key, value)| {
-                let next = rewrite_property_links(value, &mut |target| rename(target));
+                let next =
+                    rewrite_property_links(value, &mut |target| renames.get(Some(key), target));
                 (key.clone(), next.unwrap_or_else(|| value.clone()))
             })
             .collect::<BTreeMap<_, _>>()
