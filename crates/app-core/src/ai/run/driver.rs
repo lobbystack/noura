@@ -69,8 +69,8 @@ struct CallInfo {
 struct Local {
     chat: String,
     calls: HashMap<String, CallInfo>,
-    /// Held while a result or the record is written, so calls that finish
-    /// together write one at a time.
+    /// The chat's lock, held while a result or the record is written, so
+    /// calls that finish together, and you, write one at a time.
     writes: Arc<Mutex<()>>,
     sender: Sender<Event>,
     /// How many answers the run's chat holds.
@@ -283,10 +283,11 @@ impl Ai {
             (run.chat.clone(), run.limits)
         };
         let (machine, seeds) = resumed.unwrap_or_else(|| (RunState::new(id, limits), Vec::new()));
+        let writes = self.chat_writes(&chat);
         let mut local = Local {
             chat,
             calls: HashMap::new(),
-            writes: Arc::new(Mutex::new(())),
+            writes,
             sender,
             answers: machine.step(),
             stopped: Arc::new(AtomicBool::new(false)),
@@ -579,6 +580,7 @@ impl Ai {
             }
             Effect::End(ending) => {
                 self.end_run(id, &ending);
+                self.follow_up(id, &ending);
                 None
             }
             Effect::Release { step } => {
@@ -818,6 +820,10 @@ impl Ai {
             // The prompt's files load before the answer begins, so the
             // chat shows them above it.
             let (prompt, fresh) = self.run_prompt(id, engine, &provider.model);
+            // Every call of the answer before has its result: what you sent
+            // meanwhile goes here, after them.
+            self.give_pending(id, engine, &chat)?;
+            let _writing = lock(&local.writes);
             if fresh {
                 self.note_instructions(id, engine, &chat, &prompt.project)?;
                 if let Err(error) = self.note_prompt_taint(id, engine, &prompt) {
@@ -1153,6 +1159,7 @@ impl Ai {
         let chat = answer.chat.clone();
         let calls = answer.calls.clone();
         let mut holder = None;
+        let writing = lock(&local.writes);
         let written =
             finish_answer(engine, id, &answer, status, error.as_deref()).and_then(|message| {
                 holder = Some(message);
@@ -1175,6 +1182,7 @@ impl Ai {
                 }
                 Ok(messages)
             });
+        drop(writing);
         let (offered, names) = self.offered();
         // Each call's gate, from what the run's Orb may do and what its
         // chat holds now, before the run's state locks.
@@ -1855,6 +1863,7 @@ impl Ai {
             run.operation = None;
             run.asking = None;
             run.stop_requested = false;
+            run.ending = true;
             match ending {
                 Ending::Waiting(limit) => {
                     // The `ai` interface has no waiting run: it reads as
@@ -1948,6 +1957,7 @@ impl Ai {
             let limit = run.waiting;
             let text = run.text.clone();
             let orb = run.orb.is_some();
+            let answered = run.written.iter().any(|mine| mine.given().is_some());
             let failure = run.failure.as_ref().map(|failure| failure.code.clone());
             let Some(record) = run.record.as_mut() else {
                 return;
@@ -1956,11 +1966,12 @@ impl Ai {
                 return;
             }
             record.settling = true;
-            (ended, text, orb, failure, record.clone(), limit)
+            (ended, text, (orb, answered), failure, record.clone(), limit)
         };
-        let (ended, text, orb, failure, record, limit) = settled;
+        let (ended, text, (orb, answered), failure, record, limit) = settled;
         let spent = record.spent;
-        let quiet = orb && ended == RunStatus::Succeeded && orb::is_quiet(&text);
+        // A run that took a message of yours answered you, whatever it says.
+        let quiet = orb && !answered && ended == RunStatus::Succeeded && orb::is_quiet(&text);
         let Ok(engine) = self.engine() else {
             return;
         };
@@ -2158,12 +2169,14 @@ impl Ai {
         messages: &[ChatMessage],
         continuing: bool,
     ) -> Result<(), CoreError> {
+        let writes = self.chat_writes(&record.chat_id);
         // An answer the quit cut off stays as it was, interrupted.
         for message in messages.iter().filter(|message| {
             message.run_id == record.id
                 && message.kind == ChatMessageKind::Assistant
                 && message.status == ChatMessageStatus::InProgress
         }) {
+            let _writing = lock(&writes);
             let read = engine.read_chat(&record.chat_id)?;
             engine.finish_chat_assistant(FinishChatAssistantInput {
                 chat_id: record.chat_id.clone(),
@@ -2285,6 +2298,7 @@ impl Ai {
                 && message.status == ChatMessageStatus::InProgress
                 && settled_ids.contains(&message.id)
         }) {
+            let _writing = lock(&writes);
             let read = engine.read_chat(&record.chat_id)?;
             engine.finish_chat_tool_call(local_core::FinishChatToolCallInput {
                 chat_id: record.chat_id.clone(),

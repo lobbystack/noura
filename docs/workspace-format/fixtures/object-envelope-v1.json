@@ -38,7 +38,9 @@
         { "name": "tool_name", "kind": "string", "nullable": true },
         { "name": "error_code", "kind": "string", "nullable": true },
         { "name": "summarizes_through_message_id", "kind": { "id": "chat-message" }, "nullable": true },
-        { "name": "epoch", "kind": "number", "nullable": true }
+        { "name": "epoch", "kind": "number", "nullable": true },
+        { "name": "pending", "kind": "boolean", "nullable": true },
+        { "name": "given", "kind": "string", "nullable": true }
       ]
     }
   },

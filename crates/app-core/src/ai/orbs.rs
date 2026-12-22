@@ -479,7 +479,7 @@ pub(super) struct Start {
     pub(super) key: Option<String>,
     pub(super) object_id: Option<String>,
     pub(super) slot: Option<String>,
-    pub(super) message: String,
+    pub(super) ask: Ask,
     /// The run's title, for a run that your message started.
     pub(super) title: Option<String>,
 }
@@ -876,6 +876,10 @@ impl Ai {
             .filter(|(_, run)| run.orb.is_some() && run.live())
             .map(|(id, _)| id.clone())
             .collect();
+        for run in lock(&self.state).runs.values_mut() {
+            // What waits in their threads starts nothing either.
+            run.held |= run.orb.is_some();
+        }
         for run in running {
             if let Err(error) = self.stop(&run) {
                 tracing::warn!(?error, "an Orb's run didn't stop");
@@ -1161,6 +1165,12 @@ impl Ai {
                     quiet_runs.insert(message.run_id.clone());
                 }
             }
+            // A run that took a message of yours answered you.
+            for message in &raw.messages {
+                if message.given().is_some() {
+                    quiet_runs.remove(&message.run_id);
+                }
+            }
             if !quiet_runs.is_empty() {
                 let quiet_ids: std::collections::HashSet<&str> = raw
                     .messages
@@ -1291,18 +1301,32 @@ impl Ai {
         let date = now.to_zoned(self.system.time_zone()).date().to_string();
         let record_path = orb::run_path(&orb.relative_path, &date, &id);
         self.cancel_waiting(engine, &chat);
+        // A run that works in the thread now, here or on another device,
+        // may take the message before this one starts, unless you said
+        // where to run it.
+        let joins = place.is_none()
+            && runs(engine, Some(&orb.id))
+                .map_err(service_error)?
+                .iter()
+                .any(|run| matches!(run.status, RunStatus::Running | RunStatus::Queued));
+        let writes = self.chat_writes(&chat);
+        let _writing = lock(&writes);
         let read = engine.read_chat(&chat).map_err(service_error)?;
         // Append the user message before writing `status: queued` so an
         // executor picking up the record always sees the prompt.
-        engine
-            .append_chat_user_message(local_core::AppendChatUserMessageInput {
-                chat_id: chat.clone(),
-                run_id: id.clone(),
-                content: message.to_owned(),
-                epoch: Some(0),
-                expected_chat_revision: read.chat.revision,
-            })
-            .map_err(service_error)?;
+        let input = local_core::AppendChatUserMessageInput {
+            chat_id: chat.clone(),
+            run_id: id.clone(),
+            content: message.to_owned(),
+            epoch: Some(0),
+            expected_chat_revision: read.chat.revision,
+        };
+        if joins {
+            engine.append_pending_chat_message(input)
+        } else {
+            engine.append_chat_user_message(input)
+        }
+        .map_err(service_error)?;
         let mut props = record_properties(&[
             ("orb_id", Value::String(orb.id.clone())),
             ("chat_id", Value::String(chat.clone())),
@@ -1386,7 +1410,7 @@ impl Ai {
                 key: None,
                 object_id: None,
                 slot: None,
-                message: message.to_owned(),
+                ask: Ask::Message(message.to_owned()),
                 title: Some(super::chat_title(message)),
             },
         )
@@ -1415,7 +1439,7 @@ impl Ai {
                 key: None,
                 object_id: None,
                 slot: None,
-                message,
+                ask: Ask::Message(message),
                 title: None,
             },
         )
@@ -1540,7 +1564,7 @@ impl Ai {
         if let Some(run) = lock(&self.state).runs.get_mut(&id) {
             run.limits = Limits::run(start.started_by != StartedBy::You);
         }
-        self.launch(&id, engine, Ask::Message(start.message));
+        self.launch(&id, engine, start.ask);
         self.changed();
         self.read_run(id.as_str())
     }

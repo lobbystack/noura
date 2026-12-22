@@ -235,6 +235,8 @@ impl Ai {
             if !self.can_queue_remotely(&engine) {
                 return Err(ServiceError::Failed(orbs::CLIENT_ONLY_ORB_ERROR.to_owned()));
             }
+            let writes = self.chat_writes(&record.chat_id);
+            let _writing = lock(&writes);
             let read = engine.read_chat(&record.chat_id).map_err(service_error)?;
             engine
                 .append_chat_user_message(local_core::AppendChatUserMessageInput {

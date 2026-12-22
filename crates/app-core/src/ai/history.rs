@@ -25,8 +25,8 @@ const TOKENS_PER_MESSAGE: usize = 4;
 /// the tool calls and results of the runs before it, so a resumed run
 /// answers that message again and knows what already ran. A tool call goes
 /// only with its result, and a result only with its call: the same run,
-/// call ID and tool name. Messages in progress, failed or interrupted
-/// answers and empty messages stay out. `yours` writes each message of
+/// call ID and tool name, and nothing goes between the two. Messages in
+/// progress, failed or interrupted answers and empty messages stay out. `yours` writes each message of
 /// yours, with the files it points at.
 pub(super) fn request(
     prompt: &[AiTransportMessage],
@@ -116,6 +116,10 @@ fn messages_for(
             message.kind == ChatMessageKind::Assistant
                 && message.status == ChatMessageStatus::Completed
                 && workspace_format::orb::is_quiet(&message.content)
+                // A run that took a message of yours answered you.
+                && !messages
+                    .iter()
+                    .any(|mine| mine.run_id == message.run_id && mine.given().is_some())
                 && run.is_none_or(|active| message.run_id != active)
         })
         .map(|message| message.run_id.as_str())
@@ -151,12 +155,20 @@ fn messages_for(
     let calls = pairs(ChatMessageKind::ToolCall);
     let results = pairs(ChatMessageKind::ToolResult);
     let mut transport: Vec<AiTransportMessage> = Vec::new();
+    // The calls whose results are still to come, and your messages that
+    // another device wrote between the two: they go after the results.
+    let mut open: Vec<(&str, &str, &str)> = Vec::new();
+    let mut late: Vec<AiTransportMessage> = Vec::new();
     for message in kept {
         match message.kind {
             ChatMessageKind::User
                 if message.status != ChatMessageStatus::Failed && !message.content.is_empty() =>
             {
-                transport.push(yours(message));
+                if open.is_empty() {
+                    transport.push(yours(message));
+                } else {
+                    late.push(yours(message));
+                }
             }
             ChatMessageKind::Assistant
                 if matches!(
@@ -171,9 +183,10 @@ fn messages_for(
                 else {
                     continue;
                 };
-                if !pair_key(message).is_some_and(|key| results.contains(&key)) {
+                let Some(key) = pair_key(message).filter(|key| results.contains(key)) else {
                     continue;
-                }
+                };
+                open.push(key);
                 let arguments =
                     serde_json::from_str(&message.content).unwrap_or(serde_json::Value::Null);
                 let part = AiContentPart::ToolCall {
@@ -206,10 +219,15 @@ fn messages_for(
                         content: message.content.clone(),
                     }],
                 });
+                open.retain(|key| pair_key(message) != Some(*key));
+                if open.is_empty() {
+                    transport.append(&mut late);
+                }
             }
             _ => {}
         }
     }
+    transport.append(&mut late);
     transport
 }
 

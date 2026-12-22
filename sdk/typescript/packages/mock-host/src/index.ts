@@ -964,6 +964,7 @@ export class MockHost {
 					ai();
 				},
 				attachments: () => (ai(), []),
+				pendingMessages: () => (ai(), []),
 				undoRun: (id: string) => (ai(), notFound(id)),
 				sendToOrb: (id: string) => (ai(), notFound(id)),
 				runOrb: (id: string) => (ai(), notFound(id)),

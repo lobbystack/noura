@@ -549,7 +549,7 @@ impl Ai {
                         key: Some(key),
                         object_id: event.object.clone(),
                         slot: None,
-                        message,
+                        ask: crate::ai::Ask::Message(message),
                         title: None,
                     },
                 );
@@ -692,7 +692,7 @@ impl Ai {
                             key: Some(key),
                             object_id: None,
                             slot: None,
-                            message,
+                            ask: crate::ai::Ask::Message(message),
                             title: None,
                         },
                     );
@@ -772,7 +772,7 @@ impl Ai {
                         key: Some(key),
                         object_id: None,
                         slot: Some(slot.to_string()),
-                        message,
+                        ask: crate::ai::Ask::Message(message),
                         title: None,
                     },
                 );
@@ -1009,6 +1009,7 @@ impl Ai {
             self.changed();
         }
         lock(&self.state).recovering.clear();
+        self.answer_left(engine, orbs_enabled);
         self.tend_undo(engine);
     }
 

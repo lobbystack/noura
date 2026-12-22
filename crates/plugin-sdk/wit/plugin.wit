@@ -1252,10 +1252,21 @@ interface ai {
   attach-to: func(composer: string, to: string) -> result<_, error>;
 
   // The files attached to the next message to `to`, in the order they were
-  // added. `send`, `send-to-orb` and `start-run` send them, and take an
+  // added. `send`, `send-along`, `send-to-orb` and `start-run` send them, and take an
   // empty message while there are any. When the message isn't written, they
   // stay.
   attachments: func(to: string) -> result<list<attachment>, error>;
+
+  // Send `request` as `send` does, or, while a run works in the chat, add
+  // the message to that run. Noura writes it to the chat at once, and the
+  // model reads it before the run's next answer, after the results of the
+  // calls it's making. When the run ends first, a new run answers it. The
+  // run returned is the one that works in the chat now.
+  send-along: func(request: request) -> result<run, error>;
+
+  // The IDs of the messages of the chat that the model hasn't read yet,
+  // oldest first. `read-chat` lists them last.
+  pending-messages: func(chat: string) -> result<list<string>, error>;
 
   // All suggestions in `Orbs/Suggested.md`, hidden ones left out, for
   // Show all.

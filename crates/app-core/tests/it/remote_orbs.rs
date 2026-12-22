@@ -451,3 +451,58 @@ fn a_message_a_phone_queues_has_its_files_in_the_thread() {
     // The thread is the Orb's from now on.
     assert_eq!(send(&phone).unwrap().chat, run.chat);
 }
+
+#[test]
+fn a_message_from_the_phone_joins_the_run_the_desktop_works_on() {
+    let fixture = fixture();
+    let server = Arc::new(LeaseServer::default());
+    let provider = reading_secret();
+    let mut phone = phone(&fixture, Some(&server));
+    let mut desktop = desktop(&fixture, provider.clone());
+    desktop.set_lease_site(Some(site(&server, keys(7))));
+
+    let first = phone.send_to_orb(MEETINGS, "Read the secret note.").unwrap();
+    desktop.check_orbs();
+    plugins::wait_until(&mut desktop, "desktop pauses at approval gate", |app| {
+        !app.ai_waiting_approvals().is_empty()
+    });
+    let second = phone.send_to_orb(MEETINGS, "Keep it short.").unwrap();
+    assert_ne!(second.id, first.id);
+    let waits = phone.ai_chats("orbs").pending_messages(&first.chat);
+    assert_eq!(waits.unwrap().len(), 1);
+
+    let prompt = desktop.ai_waiting_approvals().remove(0);
+    desktop
+        .answer_ai_approval(&prompt, Some(ApprovalScope::Once))
+        .unwrap();
+    plugins::wait_until(&mut desktop, "desktop finishes the run", |app| {
+        app.orb_runs(MEETINGS, 10).is_ok_and(|runs| {
+            runs.iter()
+                .any(|run| run.id == first.id && run.status == AiOrbRunStatus::Succeeded)
+        })
+    });
+    // The run took it after the read's result, so nothing answers it twice.
+    let record = read_run_record(&fixture, &second.id);
+    assert_eq!(record.status, RunStatus::Cancelled);
+    desktop.check_orbs();
+    crate::support::settle(&mut desktop);
+    std::thread::sleep(Duration::from_millis(300));
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    let roles: Vec<&str> = requests[1]
+        .messages
+        .iter()
+        .map(|message| message.split(':').next().unwrap())
+        .collect();
+    assert_eq!(roles[roles.len() - 2..], ["tool", "user"]);
+    let engine = desktop.workspace_engine().unwrap();
+    let chat = engine.read_chat(&first.chat).unwrap();
+    let mine: Vec<_> = chat
+        .messages
+        .iter()
+        .filter(|message| message.content.trim() == "Keep it short.")
+        .collect();
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0].run_id, first.id);
+    assert!(mine[0].given().is_some());
+}

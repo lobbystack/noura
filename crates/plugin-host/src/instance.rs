@@ -927,6 +927,14 @@ impl ai::Host for HostState {
         self.with_ai(|ai| ai.send(request))
     }
 
+    fn send_along(&mut self, request: ai::Request) -> Result<ai::Run, types::Error> {
+        self.with_ai(|ai| ai.send_along(request))
+    }
+
+    fn pending_messages(&mut self, chat: String) -> Result<Vec<String>, types::Error> {
+        self.with_ai(|ai| ai.pending_messages(&chat))
+    }
+
     fn answer_tools(
         &mut self,
         run: String,

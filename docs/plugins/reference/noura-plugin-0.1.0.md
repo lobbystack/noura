@@ -2462,7 +2462,7 @@ files attached, and takes dropped and pasted ones.
 #### <a id="attachments"></a>`attachments: func`
 
 The files attached to the next message to `to`, in the order they were
-added. `send`, `send-to-orb` and `start-run` send them, and take an
+added. `send`, `send-along`, `send-to-orb` and `start-run` send them, and take an
 empty message while there are any. When the message isn't written, they
 stay.
 
@@ -2473,6 +2473,35 @@ stay.
 ##### Return values
 
 - <a id="attachments.0"></a> result<list<[`attachment`](#attachment)>, [`error`](#error)>
+
+#### <a id="send_along"></a>`send-along: func`
+
+Send `request` as `send` does, or, while a run works in the chat, add
+the message to that run. Noura writes it to the chat at once, and the
+model reads it before the run's next answer, after the results of the
+calls it's making. When the run ends first, a new run answers it. The
+run returned is the one that works in the chat now.
+
+##### Params
+
+- <a id="send_along.request"></a>`request`: [`request`](#request)
+
+##### Return values
+
+- <a id="send_along.0"></a> result<[`run`](#run), [`error`](#error)>
+
+#### <a id="pending_messages"></a>`pending-messages: func`
+
+The IDs of the messages of the chat that the model hasn't read yet,
+oldest first. `read-chat` lists them last.
+
+##### Params
+
+- <a id="pending_messages.chat"></a>`chat`: `string`
+
+##### Return values
+
+- <a id="pending_messages.0"></a> result<list<`string`>, [`error`](#error)>
 
 #### <a id="suggestions"></a>`suggestions: func`
 

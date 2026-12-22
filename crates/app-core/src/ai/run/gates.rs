@@ -655,6 +655,8 @@ impl Ai {
         }
         for message in &messages {
             match message.kind {
+                // The model can't have taken anything from one that waits.
+                ChatMessageKind::User if message.pending() => {}
                 ChatMessageKind::User => {
                     trusted.push_str(&message.content);
                     trusted.push('\n');

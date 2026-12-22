@@ -301,7 +301,8 @@ impl WorkspaceEngine {
         self.read_chat_message_files(id, paths, "chat_read")
     }
 
-    /// The messages of chat `id` among the files at `paths`, oldest first.
+    /// The messages of chat `id` among the files at `paths`, in the order of
+    /// their places: oldest first, then the ones that wait.
     fn read_chat_message_files(
         &self,
         id: &str,
@@ -325,14 +326,10 @@ impl WorkspaceEngine {
             if message.chat_id != id {
                 continue;
             }
-            messages.push((parse_chat_timestamp(&message.created, operation)?, message));
+            messages.push(message);
         }
-        messages.sort_by(|left, right| {
-            left.0
-                .cmp(&right.0)
-                .then_with(|| left.1.id.cmp(&right.1.id))
-        });
-        Ok(messages.into_iter().map(|(_, message)| message).collect())
+        messages.sort_by(|left, right| left.place().cmp(&right.place()));
+        Ok(messages)
     }
 
     pub fn append_chat_user_message(
@@ -352,8 +349,84 @@ impl WorkspaceEngine {
             None,
             None,
             input.epoch,
+            false,
             "chat:message-appended",
             "chat_append_user_message",
+        )
+    }
+
+    /// Append a message of yours that waits until a run gives it to the
+    /// model, with [`Self::give_chat_message`].
+    pub fn append_pending_chat_message(
+        &self,
+        input: AppendChatUserMessageInput,
+    ) -> Result<MutationResult<ChatMessage>> {
+        self.append_chat_message(
+            &input.chat_id,
+            &input.expected_chat_revision,
+            ChatMessageKind::User,
+            ChatMessageStatus::Completed,
+            input.content,
+            input.run_id,
+            None,
+            None,
+            None,
+            None,
+            None,
+            input.epoch,
+            true,
+            "chat:message-appended",
+            "chat_append_pending_message",
+        )
+    }
+
+    /// The chat and the run of each message that waits in the workspace, as
+    /// the index lists them, for a look at what a quit left.
+    pub fn pending_chat_messages(&self) -> Result<Vec<(String, String)>> {
+        let waiting = self.query_objects_filtered(&crate::ObjectFilter {
+            object_type: Some("chat-message".into()),
+            property: Some(crate::PropertyValue {
+                name: "pending".into(),
+                value: true.into(),
+            }),
+            ..crate::ObjectFilter::default()
+        })?;
+        let text = |object: &WorkspaceObject, name: &str| {
+            object.properties.get(name)?.as_str().map(str::to_owned)
+        };
+        Ok(waiting
+            .iter()
+            .filter_map(|object| Some((text(object, "chat_id")?, text(object, "run_id")?)))
+            .collect())
+    }
+
+    /// Make a message of yours that waits one of the run `input` names,
+    /// placed now in the chat.
+    pub fn give_chat_message(
+        &self,
+        input: GiveChatMessageInput,
+    ) -> Result<MutationResult<ChatMessage>> {
+        let operation = "chat_give_message";
+        let chat = self.read_canonical_chat(&input.chat_id, operation)?;
+        let mut message = self.read_canonical_chat_message(&input.message_id, operation)?;
+        if message.chat_id != chat.id || !message.pending() {
+            return Err(CoreError::validation(
+                "chat_message_not_pending",
+                "Only a chat's pending messages can be given",
+                operation,
+            ));
+        }
+        message.give(now_rfc3339());
+        message.run_id = input.run_id;
+        message.epoch = input.epoch;
+        let revision = message.revision.clone();
+        self.rewrite_chat_message(
+            chat,
+            message,
+            &input.expected_chat_revision,
+            &revision,
+            "chat:message-given",
+            operation,
         )
     }
 
@@ -374,6 +447,7 @@ impl WorkspaceEngine {
             None,
             None,
             input.epoch,
+            false,
             "chat:assistant-began",
             "chat_begin_assistant",
         )
@@ -419,6 +493,7 @@ impl WorkspaceEngine {
             Some(input.tool_name),
             None,
             input.epoch,
+            false,
             "chat:tool-call-began",
             "chat_begin_tool_call",
         )
@@ -464,6 +539,7 @@ impl WorkspaceEngine {
             Some(input.tool_name),
             None,
             input.epoch,
+            false,
             "chat:tool-result-appended",
             "chat_append_tool_result",
         )
@@ -486,6 +562,7 @@ impl WorkspaceEngine {
             None,
             Some(input.summarizes_through_message_id),
             input.epoch,
+            false,
             "chat:context-summary-appended",
             "chat_append_context_summary",
         )
@@ -804,6 +881,7 @@ impl WorkspaceEngine {
         tool_name: Option<String>,
         summarizes_through_message_id: Option<String>,
         epoch: Option<u64>,
+        pending: bool,
         event: &str,
         operation: &str,
     ) -> Result<MutationResult<ChatMessage>> {
@@ -879,6 +957,9 @@ impl WorkspaceEngine {
             epoch,
             properties: BTreeMap::new(),
         };
+        if pending {
+            message.wait();
+        }
         crate::chat::validate_message_shape(&message, operation)?;
         let _guard = self.write_lock(operation)?;
         self.check_chat_revision_unlocked(&chat, expected_chat_revision, operation)?;
@@ -935,7 +1016,7 @@ impl WorkspaceEngine {
         event: &str,
         operation: &str,
     ) -> Result<MutationResult<ChatMessage>> {
-        let mut chat = self.read_canonical_chat(chat_id, operation)?;
+        let chat = self.read_canonical_chat(chat_id, operation)?;
         let mut message = self.read_canonical_chat_message(message_id, operation)?;
         if message.chat_id != chat.id || message.kind != expected_kind {
             return Err(CoreError::validation(
@@ -974,6 +1055,27 @@ impl WorkspaceEngine {
         };
         message.status = status;
         message.error_code = error_code;
+        self.rewrite_chat_message(
+            chat,
+            message,
+            expected_chat_revision,
+            expected_message_revision,
+            event,
+            operation,
+        )
+    }
+
+    /// Write `message` over its file, and `chat` as changed now, while both
+    /// still hold the revisions given.
+    fn rewrite_chat_message(
+        &self,
+        mut chat: Chat,
+        mut message: ChatMessage,
+        expected_chat_revision: &str,
+        expected_message_revision: &str,
+        event: &str,
+        operation: &str,
+    ) -> Result<MutationResult<ChatMessage>> {
         crate::chat::validate_message_shape(&message, operation)?;
         let _guard = self.write_lock(operation)?;
         self.check_chat_revision_unlocked(&chat, expected_chat_revision, operation)?;

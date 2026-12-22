@@ -321,6 +321,21 @@ impl Ai {
         })
     }
 
+    /// [`Self::send_with_files`], to the run that works in the chat when
+    /// one does.
+    pub(super) fn send_along_with_files(
+        self: &Arc<Self>,
+        plugin: &str,
+        mut request: AiRequest,
+    ) -> Result<AiRun, ServiceError> {
+        let drafts = self.drafts_for(plugin, &request.chat)?;
+        let (chat, message) = (request.chat.clone(), request.message.clone());
+        self.with_files(drafts, Chat::Id(&chat), &message, |message| {
+            request.message = message.to_owned();
+            self.send_along(plugin, request)
+        })
+    }
+
     /// Send `message` to the Orb `id`, with the files attached to it.
     pub(super) fn send_to_orb_with_files(
         self: &Arc<Self>,

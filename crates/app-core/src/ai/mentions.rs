@@ -139,9 +139,18 @@ impl Ai {
         {
             return true;
         }
+        // One you sent while a run worked is yours, whatever started the run
+        // that took it.
+        if message.given().is_some() {
+            return true;
+        }
         let first = messages
             .iter()
-            .find(|other| other.kind == ChatMessageKind::User && other.run_id == message.run_id)
+            .find(|other| {
+                other.kind == ChatMessageKind::User
+                    && other.run_id == message.run_id
+                    && other.given().is_none()
+            })
             .is_none_or(|first| first.id == message.id);
         !first
             || engine

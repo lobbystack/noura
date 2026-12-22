@@ -604,6 +604,19 @@ pub trait AiChats: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// Send `request`, or add its message to the run that works in its
+    /// chat. A service that can't add one refuses it as [`Self::send`]
+    /// does.
+    fn send_along(&self, request: AiRequest) -> Result<AiRun, ServiceError> {
+        self.send(request)
+    }
+
+    /// The IDs of the messages of `chat` that the model hasn't read yet,
+    /// oldest first.
+    fn pending_messages(&self, _chat: &str) -> Result<Vec<String>, ServiceError> {
+        Ok(Vec::new())
+    }
+
     /// All suggestions in `Orbs/Suggested.md`.
     fn suggestions(&self) -> Result<Vec<AiSuggestion>, ServiceError> {
         Ok(Vec::new())
