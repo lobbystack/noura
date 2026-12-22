@@ -63,6 +63,7 @@ pub(crate) mod home;
 mod images;
 pub(crate) mod location;
 pub(crate) mod mcp;
+mod mentions;
 pub(crate) mod models;
 mod notes;
 pub(crate) mod notices;
@@ -390,6 +391,9 @@ struct Run {
     /// The images its tool results carry, read once, by call ID and path:
     /// some models give a later turn's call an earlier one's ID.
     images: HashMap<(String, String), Option<images::Picture>>,
+    /// The images attached to your messages, by path, read once. None for
+    /// one that can't be sent.
+    pictures: HashMap<String, Option<images::Picture>>,
     /// The folder a plain chat's run works in, from the note you had
     /// open, or none for the workspace's top.
     folder: Option<String>,
@@ -463,6 +467,7 @@ impl Run {
             events: None,
             prompt: None,
             images: HashMap::new(),
+            pictures: HashMap::new(),
             folder: None,
             limits: run::machine::Limits::run(false),
             waiting: None,
@@ -2313,16 +2318,20 @@ impl Ai {
     }
     /// The request for the answer `answering` of the run `id`, with the
     /// messages of yours it wrote even when the index doesn't list them
-    /// yet.
+    /// yet, and with the files your messages point at. `takes_images` says
+    /// whether the model does.
     fn request(
         &self,
         id: &str,
         engine: &WorkspaceEngine,
         prompt: &[AiTransportMessage],
         answering: &str,
+        takes_images: bool,
     ) -> Result<Vec<AiTransportMessage>, CoreError> {
         let (_, messages) = self.run_messages(id, engine)?;
-        let mut request = history::request(prompt, &messages, answering, id);
+        let mut request = history::request(prompt, &messages, answering, id, &|message| {
+            self.your_message(id, engine, &messages, message, takes_images)
+        });
         if let Some(run) = lock(&self.state).runs.get(id) {
             history::add_thoughts(&mut request, &run.thoughts);
         }
@@ -3323,8 +3332,10 @@ fn answer_again(
 }
 
 /// A chat's title from the first line of its first message, which also
-/// titles a run your message starts.
+/// titles a run your message starts. A link reads as its label or its
+/// file's name.
 pub(crate) fn chat_title(message: &str) -> String {
+    let message = mentions::without_links(message);
     let line = message.trim().lines().next().unwrap_or_default();
     let title = copy::short_title(line, TITLE_CHARS);
     if title.is_empty() {
@@ -3741,6 +3752,20 @@ mod tests {
         assert_eq!(chat_title("\n\n"), NEW_CHAT_TITLE);
         assert_eq!(chat_title(&"a".repeat(100)).chars().count(), TITLE_CHARS);
         assert_eq!(chat_title("Tabs\tgo"), "Tabs go");
+        for (message, title) in [
+            (
+                "Compare [[Garden]] with [[Notes/Yard|the yard]]",
+                "Compare Garden with the yard",
+            ),
+            ("Read [[Papers/soil.pdf#page=2]]", "Read soil.pdf"),
+            ("What is ![[Photos/leaf.jpg]] this?", "What is this?"),
+            ("![[leaf.jpg]]\nWhat is this?", "What is this?"),
+            ("![[Photos/leaf.jpg]]\n![[root.jpg]]", "leaf.jpg"),
+            ("Why does `[[Garden]]` stay?", "Why does `Garden` stay?"),
+            ("![[Garden", "Garden"),
+        ] {
+            assert_eq!(chat_title(message), title, "{message}");
+        }
         // A long line is cut between words, with an ellipsis.
         let long = "Compare the Italian number providers and draft the email to the board about \
                     pricing";

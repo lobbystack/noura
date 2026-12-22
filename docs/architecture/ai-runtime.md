@@ -92,6 +92,17 @@ When a run starts, each valid skill that is on adds one line to the skills secti
 
 The first five sections go in one system message and the last two in a second. With every tool of the plugins that ship with Noura on, identity, tools and rules come to about 500 tokens. The newest context summary follows as a message of yours that starts with Codex's summary prefix, then the conversation. When a request carries tool results that hold an image, the images follow those results in a user message of their own; a model that doesn't take images, by the list in `crates/app-core/src/ai/models.rs`, gets a short note in their place.
 
+### Files in your messages
+
+A message of yours is plain Markdown, and its links name files: `[[Garden]]` mentions one and `![[photo.jpg]]` attaches one. The chat's file keeps only what you wrote. When Noura builds a request, `crates/app-core/src/ai/mentions.rs` finds each link outside code and adds what the model needs to that message:
+
+- An attached PNG, JPEG, GIF or WebP goes with the message as an image, up to 20 per message. A model that doesn't take images gets a line that names it instead.
+- Every other linked file adds its path, never its contents, to one line after your text: `[Files the person mentioned in this message: Notes/Garden.md, Papers/soil.pdf]`. The model opens a file with `noura__read`, so the read follows the run's rules and shows in its record.
+
+A file counts only when `noura__read` would open it without asking: inside the workspace, off symlinks, not ignored, and inside an Orb's `reads`. Other links add nothing, and neither do links in the message a trigger writes, which quotes a note. An attached image that another member last edited, or that a run downloaded, taints the run before the request leaves, as reading it does. Noura keeps each image for the rest of the run, so the run's requests repeat the same bytes. A summary that [compaction](#compaction) writes covers your messages' text alone.
+
+One request carries at most 20 MB of images in base64, the newest ones first, with a note in the place of each older one.
+
 ### Large images
 
 `crates/app-core/src/ai/images.rs` prepares each image for a request, in memory, and never changes the file. An image goes as it is when it's upright, at most 3.75 MB and at most 2,000 pixels on its long side. Otherwise Noura turns it upright by its EXIF orientation and scales it down. A photo becomes a JPEG, and a drawing or anything see-through stays PNG while that fits. A GIF that must shrink becomes its first frame. Noura refuses a file over 50 MB, and one whose header claims over 120 megapixels before it decodes any.

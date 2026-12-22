@@ -1044,14 +1044,17 @@ impl Ai {
         // doesn't fit, in the middle of a turn too.
         let limit = compact::limit(Self::window(provider));
         let offered = history::tools(tools);
-        let mut request = self.request(id, engine, &prompt, &answer.message)?;
+        let takes_images = models::takes_images(&provider.kind, &provider.model);
+        let mut request = self.request(id, engine, &prompt, &answer.message, takes_images)?;
         for _ in 0..compact::MAX_PASSES {
             if !self.too_long(&answer.chat, &request, &offered, limit) {
                 break;
             }
             self.maybe_flush_memory(id, engine, provider, &prompt, tools);
             match self.summarize(id, engine, provider, &prompt, limit)? {
-                Ok(true) => request = self.request(id, engine, &prompt, &answer.message)?,
+                Ok(true) => {
+                    request = self.request(id, engine, &prompt, &answer.message, takes_images)?;
+                }
                 Ok(false) => break,
                 Err(ended) => return Ok(ended),
             }
@@ -1059,7 +1062,7 @@ impl Ai {
         let request = history::attach_images(
             request,
             |call, name, content| self.run_image(id, engine, call, name, content),
-            models::takes_images(&provider.kind, &provider.model),
+            takes_images,
         );
         let answers_tools = request.last().is_some_and(|message| message.role == "tool");
         // The plan goes last, so the model reads it after everything else,
@@ -1687,19 +1690,8 @@ impl Ai {
                                     value.get("path").and_then(Value::as_str).map(str::to_owned)
                                 })
                         });
-                    path.map(|path| {
-                        let label = self.workspace().and_then(|workspace| {
-                            match workspace.last_author(&path) {
-                                crate::authorship::Author::You => {
-                                    workspace.is_download(&path).then(|| "download".to_owned())
-                                }
-                                crate::authorship::Author::Member(_)
-                                | crate::authorship::Author::Unknown => Some("member".to_owned()),
-                            }
-                        });
-                        (label, path)
-                    })
-                    .unwrap_or((None, String::new()))
+                    path.map(|path| (self.read_label(&path), path))
+                        .unwrap_or((None, String::new()))
                 }
                 "search" | "list" if answered => {
                     let result: Value = serde_json::from_str(content).unwrap_or(Value::Null);
@@ -1744,10 +1736,7 @@ impl Ai {
         } else {
             gates::label_result(content, &label)
         };
-        // A fresh taint makes the command proxy ask each host again; a
-        // later untrusted source doesn't undo approvals given under taint.
-        let already_tainted = self.policy(run, engine).context.tainted;
-        if let Err(error) = self.note_untrusted(
+        if let Err(error) = self.take_untrusted(
             run,
             engine,
             workspace_format::orb::UntrustedEntry {
@@ -1758,11 +1747,42 @@ impl Ai {
         ) {
             tracing::warn!(code = %error.code, "a run record missed an untrusted entry");
         }
+        (labelled, Some(label))
+    }
+
+    /// The label of what the file at `path` holds for a run that takes it
+    /// in: `member` when another member last edited it, or may have,
+    /// `download` when a run downloaded it, and none when it's yours.
+    pub(in crate::ai) fn read_label(&self, path: &str) -> Option<String> {
+        let workspace = self.workspace()?;
+        match workspace.last_author(path) {
+            crate::authorship::Author::You => {
+                workspace.is_download(path).then(|| "download".to_owned())
+            }
+            crate::authorship::Author::Member(_) | crate::authorship::Author::Unknown => {
+                Some("member".to_owned())
+            }
+        }
+    }
+
+    /// Note in the record of the run `run` that it takes in the untrusted
+    /// content `entry` names. A fresh taint makes the command proxy ask
+    /// each host again; a later untrusted source doesn't undo approvals
+    /// given under taint.
+    pub(in crate::ai) fn take_untrusted(
+        &self,
+        run: &str,
+        engine: &WorkspaceEngine,
+        entry: workspace_format::orb::UntrustedEntry,
+    ) -> Result<(), CoreError> {
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let already_tainted = self.policy(run, engine).context.tainted;
+        let noted = self.note_untrusted(run, engine, entry);
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         if !already_tainted {
             self.taint_run_commands(run);
         }
-        (labelled, Some(label))
+        noted
     }
 
     /// Write the line of the call `call` to the run's record, `ended` as

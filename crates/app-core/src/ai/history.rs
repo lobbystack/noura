@@ -26,12 +26,14 @@ const TOKENS_PER_MESSAGE: usize = 4;
 /// answers that message again and knows what already ran. A tool call goes
 /// only with its result, and a result only with its call: the same run,
 /// call ID and tool name. Messages in progress, failed or interrupted
-/// answers and empty messages stay out.
+/// answers and empty messages stay out. `yours` writes each message of
+/// yours, with the files it points at.
 pub(super) fn request(
     prompt: &[AiTransportMessage],
     messages: &[ChatMessage],
     answering: &str,
     run: &str,
+    yours: &dyn Fn(&ChatMessage) -> AiTransportMessage,
 ) -> Vec<AiTransportMessage> {
     let mut transport = prompt.to_vec();
     let (summary, rest) = summarized(messages);
@@ -49,11 +51,11 @@ pub(super) fn request(
                 message.status != ChatMessageStatus::Failed && !message.content.is_empty()
             })
         {
-            transport.push(text("user", &last.content));
+            transport.push(yours(last));
         }
         transport.push(summary_message(summary));
     }
-    transport.extend(conversation(rest, answering, Some(run)));
+    transport.extend(messages_for(rest, answering, Some(run), yours));
     transport
 }
 
@@ -90,10 +92,23 @@ pub(super) fn summarized(messages: &[ChatMessage]) -> (Option<&str>, &[ChatMessa
 
 /// `messages` as the provider reads them, by the rules [`request`] lists.
 /// With `run`, only that run's messages count after your last message.
+/// Your messages go as their text alone.
 pub(super) fn conversation(
     messages: &[ChatMessage],
     answering: &str,
     run: Option<&str>,
+) -> Vec<AiTransportMessage> {
+    messages_for(messages, answering, run, &|message| {
+        text("user", &message.content)
+    })
+}
+
+/// [`conversation`], with each message of yours as `yours` writes it.
+fn messages_for(
+    messages: &[ChatMessage],
+    answering: &str,
+    run: Option<&str>,
+    yours: &dyn Fn(&ChatMessage) -> AiTransportMessage,
 ) -> Vec<AiTransportMessage> {
     let quiet_runs: std::collections::HashSet<&str> = messages
         .iter()
@@ -141,7 +156,7 @@ pub(super) fn conversation(
             ChatMessageKind::User
                 if message.status != ChatMessageStatus::Failed && !message.content.is_empty() =>
             {
-                transport.push(text("user", &message.content));
+                transport.push(yours(message));
             }
             ChatMessageKind::Assistant
                 if matches!(
@@ -380,6 +395,18 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+
+    /// [`super::request`], with your messages as their text alone.
+    fn request(
+        prompt: &[AiTransportMessage],
+        messages: &[ChatMessage],
+        answering: &str,
+        run: &str,
+    ) -> Vec<AiTransportMessage> {
+        super::request(prompt, messages, answering, run, &|message| {
+            text("user", &message.content)
+        })
+    }
 
     #[test]
     fn only_the_newest_images_stay_in_a_large_request() {

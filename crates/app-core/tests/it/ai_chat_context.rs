@@ -304,6 +304,132 @@ fn sent(bytes: &[u8]) -> String {
 const SEEING: (&str, &str) = ("anthropic", "claude-sonnet-5-5");
 
 #[test]
+fn a_message_carries_its_photo_and_the_paths_of_the_files_it_mentions() {
+    let photo = png(8);
+    let files: &[(&str, &[u8])] = &[
+        ("Notes/Garden.md", b"The gate code is 4711.\n"),
+        ("Papers/soil.pdf", b"%PDF-1.4"),
+        ("Photos/bed.png", &photo),
+    ];
+    let said = "Does [[Garden|my garden]] suit ![[bed.png]]? See [[soil.pdf#page=2]], not \
+                `[[Garden]]` or [[Nowhere]].";
+    let mentioned =
+        "[Files the person mentioned in this message: Notes/Garden.md, Papers/soil.pdf]";
+
+    let Some(mut chatting) = Chatting::asking(files, None, SEEING.0, SEEING.1) else {
+        return;
+    };
+    chatting.chat_once(said, "It does.");
+    chatting.chat_once("Sure?", "Yes.");
+    let requests = chatting.provider.requests();
+    let first = format!("user: {said}\n\n{mentioned} | {}", sent(&photo));
+    assert_eq!(requests[0].messages, std::slice::from_ref(&first));
+    // The next run builds the same message again.
+    assert_eq!(requests[1].messages[0], first);
+    // What the chat keeps is what you wrote.
+    let kept = ai::message_files(&chatting.fixture.root);
+    assert!(
+        kept.iter()
+            .any(|text| text.ends_with(&format!("\n{said}\n")))
+    );
+    assert!(!kept.iter().any(|text| text.contains("Files the person")));
+
+    // A model that takes no images hears that it misses one.
+    let Some(mut chatting) = Chatting::new(files, None) else {
+        return;
+    };
+    chatting.chat_once(said, "It does.");
+    assert_eq!(
+        chatting.provider.requests()[0].messages,
+        [format!(
+            "user: {said}\n\n{mentioned}\n\n[Images the person attached to this message: \
+             Photos/bed.png. This model doesn't take images.]"
+        )]
+    );
+}
+
+#[test]
+fn a_run_sends_the_same_photo_with_each_request() {
+    let photo = png(8);
+    let Some(mut chatting) = Chatting::asking(
+        &[("bed.png", &photo), ("Garden.md", b"Beds.\n")],
+        None,
+        SEEING.0,
+        SEEING.1,
+    ) else {
+        return;
+    };
+    let provider = chatting.provider.clone();
+    ai::send(
+        &mut chatting.app,
+        "Compare ![[bed.png]] with [[Garden]]",
+        &chatting.id,
+    );
+    ai::wait_until(&mut chatting.app, "the request leaves", |_| {
+        provider.requests().len() == 1
+    });
+    // Another app replaces the photo while the run goes.
+    std::fs::write(chatting.fixture.root.join("bed.png"), png(9)).unwrap();
+    provider.call_tools(
+        0,
+        vec![AiToolCall {
+            call_id: "call_1".into(),
+            name: "read".into(),
+            arguments: serde_json::json!({ "path": "Garden.md" }),
+        }],
+    );
+    ai::wait_until(&mut chatting.app, "the next request leaves", |_| {
+        provider.requests().len() == 2
+    });
+    let requests = provider.requests();
+    assert!(requests[0].messages[0].ends_with(&sent(&photo)));
+    assert_eq!(requests[0].messages[0], requests[1].messages[0]);
+}
+
+#[test]
+fn a_message_sends_nothing_a_chat_may_not_read() {
+    let photo = png(8);
+    let Some(mut chatting) = Chatting::asking(
+        &[
+            ("Private/keys.png", &photo),
+            ("Private/Keys.md", b"secret\n"),
+            (".hidden/dot.png", &photo),
+        ],
+        None,
+        SEEING.0,
+        SEEING.1,
+    ) else {
+        return;
+    };
+    chatting.app.open_ignored_files();
+    assert!(chatting.app.add_ignored("Private/"));
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("out.png"), &photo).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        outside.path().join("out.png"),
+        chatting.fixture.root.join("linked.png"),
+    )
+    .unwrap();
+    // A picture that would break the whole request goes as a path.
+    std::fs::write(chatting.fixture.root.join("broken.png"), b"not a picture").unwrap();
+    support::settle(&mut chatting.app);
+
+    let said = format!(
+        "![[Private/keys.png]] [[Private/Keys]] ![[keys.png]] ![[.hidden/dot.png]] \
+         ![[linked.png]] ![[../../../../../out.png]] ![[{}]] ![[broken.png]]",
+        outside.path().join("out.png").display()
+    );
+    chatting.chat_once(&said, "Nothing there.");
+    assert_eq!(
+        chatting.provider.requests()[0].messages,
+        [format!(
+            "user: {said}\n\n[Files the person mentioned in this message: broken.png]"
+        )]
+    );
+}
+
+#[test]
 fn each_read_keeps_its_own_photo_when_the_model_repeats_a_call_id() {
     let (one, two) = (png(8), png(90));
     let Some(mut chatting) = Chatting::asking(

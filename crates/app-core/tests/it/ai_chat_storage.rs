@@ -797,3 +797,61 @@ fn press(app: &mut App, node: &str) -> Vec<String> {
     support::settle(app);
     plugins::texts(app, events).unwrap()[seen..].to_vec()
 }
+
+#[test]
+fn a_chats_links_follow_a_rename_while_it_answers_and_name_no_backlink() {
+    let mut files = garden();
+    files.push(("Notes/Compost.md".to_owned(), b"Turn it.\n".to_vec()));
+    let fixture = fixture_with(&files);
+    let system = FakeSystem::new();
+    let Some((mut app, provider, id, _plugin)) = open(&fixture, &system) else {
+        return;
+    };
+    ai::send(&mut app, "Explain [[Compost]] and ![[missing.png]]", &id);
+    ai::wait_until(&mut app, "the request leaves", |_| {
+        provider.requests().len() == 1
+    });
+    provider.say(0, "Turn it ");
+    // The chat links the note, and its Backlinks leave the chat out.
+    let workspace = app.workspace().unwrap();
+    assert_eq!(workspace.backlinks("Notes/Compost.md").unwrap(), []);
+    assert_eq!(
+        workspace
+            .unlinked_mentions("Notes/Compost.md")
+            .unwrap()
+            .files,
+        []
+    );
+
+    app.workspace_engine()
+        .unwrap()
+        .move_file("Notes/Compost.md", "Notes/Heap.md")
+        .unwrap();
+    provider.say(0, "weekly.");
+    provider.finish(0);
+    ai::wait_until(&mut app, "the answer shows", |app| {
+        ai::lines(app).contains(&"md: Turn it weekly.".to_owned()) && ai::buttons(app).is_empty()
+    });
+    let texts: Vec<String> = ai::chat_files(&fixture.root)
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect();
+    let holding = |words: &str| texts.iter().filter(|text| text.contains(words)).count();
+    assert_eq!(holding("\nExplain [[Heap]] and ![[missing.png]]\n"), 1);
+    assert_eq!(
+        holding("\nTurn it weekly.\n"),
+        1,
+        "one answer, in its own message"
+    );
+    assert_eq!(holding("status: in-progress"), 0);
+    // The run's title says the note's name without brackets.
+    assert_eq!(holding("title: Explain Compost and\n"), 1, "{texts:?}");
+
+    // The chat's next request names the note where it is now.
+    chat_once(&mut app, &provider, &id, "Thanks", "Any time.");
+    assert!(
+        provider.requests()[1].messages[2].ends_with("mentioned in this message: Notes/Heap.md]"),
+        "{:?}",
+        provider.requests()[1].messages
+    );
+}
