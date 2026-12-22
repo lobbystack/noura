@@ -9,6 +9,7 @@
 mod at_menu;
 mod chips;
 mod pictures;
+pub(super) mod sent;
 mod written;
 
 use std::{

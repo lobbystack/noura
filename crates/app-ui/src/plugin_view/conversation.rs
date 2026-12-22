@@ -9,12 +9,12 @@
 //! Shift-Enter starts a new line.
 
 use app_core::{Field, InputValue, MessageAuthor, PluginEvent, Submission, ViewKind, ViewNode};
-use std::borrow::Cow;
+use std::{borrow::Cow, sync::Arc};
 
 use egui::{
-    Align, Color32, Frame, Id, Key, KeyboardShortcut, Label, Layout, Modifiers, Rect, RichText,
-    ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2,
-    scroll_area, vec2,
+    Align, Color32, Frame, Galley, Id, Key, KeyboardShortcut, Label, Layout, Modifiers, Pos2, Rect,
+    RichText, ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo, accesskit::Role,
+    pos2, scroll_area, text::LayoutJob, vec2,
 };
 
 mod motion;
@@ -575,7 +575,12 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         ui.with_layout(Layout::top_down(align), |ui| {
             ui.spacing_mut().item_spacing.y = SPACE_4;
             match author {
-                MessageAuthor::You => bubble(ui, text, kit.motion.age, &palette),
+                MessageAuthor::You => {
+                    let age = kit.motion.age;
+                    super::composer::sent::message(ui, &node.id, text, kit, |ui, text| {
+                        bubble(ui, text, age, &palette)
+                    });
+                }
                 // A finished answer, one with a line under it, never shows the
                 // dots, even when it has no text.
                 MessageAuthor::Other
@@ -646,13 +651,17 @@ fn paced<'a>(ui: &Ui, kit: &mut Kit, node: &str, text: &'a str) -> Cow<'a, str> 
 
 /// Your message in its bubble: a rounded message card as wide as its
 /// text up to most of the column.
-/// One you sent `age` seconds ago lights up as it lands.
-fn bubble(ui: &mut Ui, text: &str, age: Option<f32>, palette: &Palette) {
+/// One you sent `age` seconds ago lights up as it lands. Returns where its
+/// text drew, laid out as it drew.
+fn bubble(
+    ui: &mut Ui,
+    mut text: LayoutJob,
+    age: Option<f32>,
+    palette: &Palette,
+) -> (Pos2, Arc<Galley>) {
     let room = (ui.available_width() * BUBBLE_SHARE - 32.0).max(48.0);
-    let body = font(ui.ctx(), BODY_SIZE, Weight::Regular);
-    let wrapped = ui
-        .painter()
-        .layout(text.to_owned(), body.clone(), palette.foreground, room);
+    text.wrap.max_width = room;
+    let wrapped = ui.painter().layout_job(text.clone());
     let text_size = vec2(wrapped.size().x.ceil().min(room), wrapped.size().y.ceil());
     let padding = vec2(16.0, 10.0);
     let (rect, _) = ui.allocate_exact_size(text_size + padding * 2.0, Sense::hover());
@@ -674,10 +683,10 @@ fn bubble(ui: &mut Ui, text: &str, age: Option<f32>, palette: &Palette) {
             .max_rect(inner)
             .layout(Layout::top_down(Align::Min)),
         |ui| {
-            let text = RichText::new(text).font(body).color(palette.foreground);
             selection::label(ui, Label::new(text).wrap());
         },
     );
+    (inner.min, wrapped)
 }
 
 /// Three dots that say an answer has started and more is coming, animated

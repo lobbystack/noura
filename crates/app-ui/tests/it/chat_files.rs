@@ -635,3 +635,47 @@ fn an_orbs_box_offers_only_the_files_it_reads() {
     desk.type_in(ORB_BOX, " @garl");
     desk.menu_stays_closed();
 }
+
+#[test]
+fn a_sent_message_shows_its_files_and_opens_them() {
+    let Some(mut desk) = chat() else { return };
+    let photo = desk.outside("photo.png", &png_at(40, 20, None));
+    let report = desk.outside("report.pdf", b"%PDF-1.4");
+    desk.attach(CHAT_BOX, &[photo, report]);
+    desk.type_in(CHAT_BOX, "Compare @garl");
+    desk.menu_shows(&["Garlic, Notes"]);
+    press(&mut desk.harness, Key::Enter);
+    press(&mut desk.harness, Key::Enter);
+    desk.wait_for_answer();
+    let yours = desk.harness.get_by_role_and_label(Role::Article, "You");
+    yours.get_by_role_and_label(Role::Button, "photo.png");
+    yours.get_by_role_and_label(Role::Button, "report.pdf");
+    let shown: Vec<_> = yours
+        .query_all(By::new().role(Role::Label))
+        .filter_map(|label| label.accesskit_node().value())
+        .collect();
+    assert_eq!(shown, ["Compare Garlic"]);
+    assert_eq!(desk.harness.unnamed_widgets(), Vec::<String>::new());
+
+    // The files go, and the message says so.
+    let said = desk.said().remove(0);
+    let folder = said.split("![[").nth(1).unwrap();
+    let folder = folder.rsplit_once('/').unwrap().0.to_owned();
+    std::fs::remove_file(desk.root.join(&folder).join("report.pdf")).unwrap();
+    wait_until(&mut desk.harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Label, "report.pdf, Missing")
+            .is_some()
+    });
+
+    desk.harness
+        .get_by_role_and_label(Role::Article, "You")
+        .get_by_role_and_label(Role::Link, "Garlic")
+        .click();
+    settle(&mut desk.harness);
+    let open = |desk: &Desk| {
+        let tab = desk.harness.state().app().active_tab();
+        tab.and_then(|tab| tab.file().map(|file| file.relative_path.clone()))
+    };
+    assert_eq!(open(&desk).as_deref(), Some("Notes/Garlic.md"));
+}
