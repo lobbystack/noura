@@ -227,8 +227,18 @@ Test-Step 'Noura leaves no app data where only the package sees it' {
 Test-Step 'Another program starts the MCP server' {
     Invoke-Packaged @('mcp', (Join-Path $aliases 'noura.exe'), (Join-Path $scratch 'fresh')) | Out-Null
 }
-Test-Step "An Orb's browser opens a page" { Invoke-Packaged @('browser') 600 | Out-Null }
 Test-Step 'Windows deletes the package with its app data' {
+    Remove-TestPackage
+}
+
+# Noura doesn't start Chrome yet, so only the check program does. Windows on
+# ARM keeps chrome.dll, an x64 file, open after Chrome ends, and then can't
+# delete it with the package.
+Test-Step "An Orb's browser opens a page" {
+    Install-TestPackage
+    Invoke-Packaged @('browser') 600 | Out-Null
+}
+Test-Step 'Windows deletes the package after Chrome ran' -Informative:$arm {
     Remove-TestPackage
 }
 
