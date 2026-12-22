@@ -430,6 +430,7 @@ fn set_up_updates(
         std::env::consts::OS,
         &executable,
         appimage.as_deref(),
+        app_core::package_family_name().is_some(),
     );
     if let Err(reason) = available {
         app.disable_updates(version, reason);

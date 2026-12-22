@@ -282,10 +282,18 @@ mod platform {
     static SHOWN: Mutex<BTreeMap<String, ToastNotification>> = Mutex::new(BTreeMap::new());
     static SETUP: Once = Once::new();
 
+    fn packaged() -> bool {
+        app_core::package_family_name().is_some()
+    }
+
     /// Name the app ID for this user, so toasts show "Noura" and Windows
     /// routes them to this process, which has no Start menu shortcut of
     /// its own while it runs from a build folder.
     fn register() {
+        // A package has an app ID and a name of its own.
+        if packaged() {
+            return;
+        }
         SETUP.call_once(|| {
             use windows::Win32::System::Registry::{
                 HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey,
@@ -402,8 +410,12 @@ mod platform {
                     Ok(())
                 },
             ))?;
-            ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_ID))?
-                .Show(&toast)?;
+            let notifier = if packaged() {
+                ToastNotificationManager::CreateToastNotifier()?
+            } else {
+                ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_ID))?
+            };
+            notifier.Show(&toast)?;
             Ok(toast)
         };
         let toast = shown().map_err(|error| error.message())?;
@@ -420,11 +432,12 @@ mod platform {
             .unwrap_or_else(|error| error.into_inner())
             .remove(key);
         if let Ok(history) = ToastNotificationManager::History() {
-            let _ = history.RemoveGroupedTagWithId(
-                &HSTRING::from(tag(key)),
-                &HSTRING::from(GROUP),
-                &HSTRING::from(APP_ID),
-            );
+            let (tag, group) = (HSTRING::from(tag(key)), HSTRING::from(GROUP));
+            let _ = if packaged() {
+                history.RemoveGroupedTag(&tag, &group)
+            } else {
+                history.RemoveGroupedTagWithId(&tag, &group, &HSTRING::from(APP_ID))
+            };
         }
     }
 

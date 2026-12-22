@@ -27,13 +27,15 @@ pub const RELEASE_PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1Ym
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 
 /// Whether this copy of Noura can replace itself, or why not. `os` is
-/// [`std::env::consts::OS`], and `appimage` is the `APPIMAGE` variable an
-/// AppImage sets.
+/// [`std::env::consts::OS`], `appimage` is the `APPIMAGE` variable an
+/// AppImage sets, and `packaged` says whether Windows runs this copy from
+/// an MSIX package.
 pub fn availability(
     debug_build: bool,
     os: &str,
     executable: &Path,
     appimage: Option<&OsStr>,
+    packaged: bool,
 ) -> Result<(), &'static str> {
     if debug_build {
         return Err("Development builds don't update themselves.");
@@ -44,6 +46,9 @@ pub fn availability(
         "linux" if appimage.is_none() => {
             Err("Package manager builds don't update themselves. Get new versions from noura.app.")
         }
+        // The Store updates its own packages, and the feed's `.msi` would
+        // install a second copy.
+        "windows" if packaged => Err("The Microsoft Store updates this copy."),
         // Outside an app bundle the updater would replace the folder that
         // holds the executable.
         "macos" if !in_app_bundle(executable) => {
@@ -749,13 +754,15 @@ mod tests {
         let linux = Path::new("/usr/bin/noura");
         let appimage = Some(OsStr::new("/home/me/Noura.AppImage"));
 
-        assert!(availability(false, "macos", bundle, None).is_ok());
-        assert!(availability(false, "windows", windows, None).is_ok());
-        assert!(availability(false, "linux", linux, appimage).is_ok());
+        assert!(availability(false, "macos", bundle, None, false).is_ok());
+        assert!(availability(false, "windows", windows, None, false).is_ok());
+        assert!(availability(false, "linux", linux, appimage, false).is_ok());
 
-        assert!(availability(true, "macos", bundle, None).is_err());
-        assert!(availability(false, "macos", loose, None).is_err());
-        let deb = availability(false, "linux", linux, None).unwrap_err();
+        assert!(availability(true, "macos", bundle, None, false).is_err());
+        assert!(availability(false, "macos", loose, None, false).is_err());
+        let deb = availability(false, "linux", linux, None, false).unwrap_err();
         assert!(deb.contains("noura.app"), "{deb}");
+        let store = availability(false, "windows", windows, None, true).unwrap_err();
+        assert!(store.contains("Microsoft Store"), "{store}");
     }
 }

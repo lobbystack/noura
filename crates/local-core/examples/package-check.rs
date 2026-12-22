@@ -1,0 +1,255 @@
+//! What Windows changes for a program that runs from Noura's MSIX package,
+//! checked with the code Noura itself uses. The Windows Store test workflow
+//! ships this program inside a test package and runs it from there.
+//!
+//! - `store-secret` and `read-secret`: whether a packaged copy reads a
+//!   secret that a copy without a package saved.
+//! - `workspace <folder>`: makes a workspace and puts it first in Noura's
+//!   recent list, so Noura opens it at launch.
+//! - `sandbox`: runs commands as an Orb does, with and without the network.
+//! - `browser`: starts an Orb's Chrome and opens a page.
+//! - `mcp <noura> <folder>`: starts Noura's MCP server as an AI tool does.
+
+use std::{
+    error::Error,
+    io::{BufRead, BufReader, Write},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use local_core::{
+    CredentialVault, ServiceKind, SystemVault, WorkspaceEngine,
+    egress_proxy::{EgressProxy, ProxyOptions, ProxyRun, RunNetwork},
+};
+use orb_runtime::{
+    Executor, Output, Policy, RunFolders, Sandbox, StartRequest,
+    browser::{BrowserConfig, BrowserRun, OrbBrowser},
+    toolchains::{ClientOptions, Tool, ToolchainClient},
+};
+
+type Outcome = Result<(), Box<dyn Error>>;
+
+const SECRET_SERVICE: &str = "org.noura.package-check";
+const SECRET: &str = "saved outside the package";
+/// A site made for tests, which answers over plain HTTP too.
+const SITE: &str = "example.com";
+
+fn main() -> Outcome {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let app_data = local_core::default_app_data_dir().ok_or("no app data folder")?;
+    println!("package: {:?}", local_core::package_family_name());
+    println!("app data: {}", app_data.display());
+    // Outside a package, the checks would change your own Noura's files.
+    let packaged = local_core::package_family_name().is_some();
+    ensure(
+        packaged || arguments == ["store-secret"],
+        "run this check from the test package",
+    )?;
+    match arguments.as_slice() {
+        ["store-secret"] => {
+            SystemVault.write(ServiceKind::Ai, SECRET_SERVICE, "check", SECRET)?;
+        }
+        ["read-secret"] => {
+            let found = SystemVault.read(ServiceKind::Ai, SECRET_SERVICE, "check")?;
+            ensure(
+                found.is_some_and(|found| found.as_str() == SECRET),
+                "the secret saved outside the package isn't here",
+            )?;
+        }
+        ["workspace", folder] => workspace(&app_data, Path::new(folder))?,
+        ["sandbox"] => runtime()?.block_on(sandbox(&app_data))?,
+        ["browser"] => runtime()?.block_on(browser(&app_data))?,
+        ["mcp", noura, folder] => mcp(Path::new(noura), folder)?,
+        _ => return Err("unknown check".into()),
+    }
+    println!("passed: {}", arguments[0]);
+    Ok(())
+}
+
+fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+}
+
+fn ensure(condition: bool, problem: impl Into<String>) -> Outcome {
+    if condition {
+        Ok(())
+    } else {
+        Err(problem.into().into())
+    }
+}
+
+/// The index goes in a folder of its own here, so an index in Noura's app
+/// data later proves that Noura opened the workspace.
+fn workspace(app_data: &Path, folder: &Path) -> Outcome {
+    let scratch = tempfile::tempdir()?;
+    std::fs::create_dir_all(folder)?;
+    std::fs::write(folder.join("Welcome.md"), "# Welcome\n")?;
+    let engine = WorkspaceEngine::create_with_app_data(folder, scratch.path())?;
+    let id = engine.manifest().id;
+    drop(engine);
+    let recents = serde_json::json!([{ "workspaceId": id, "path": folder }]);
+    std::fs::create_dir_all(app_data)?;
+    std::fs::write(
+        app_data.join("recent-workspaces.json"),
+        serde_json::to_vec(&recents)?,
+    )?;
+    Ok(())
+}
+
+/// An egress proxy that lets a run reach `SITE` alone.
+fn network() -> std::io::Result<(EgressProxy, ProxyRun)> {
+    let proxy = EgressProxy::new(ProxyOptions::default())?;
+    let run = proxy.open_run(RunNetwork {
+        network: vec![SITE.to_owned()],
+        ask: Arc::new(|_| {}),
+    });
+    Ok((proxy, run))
+}
+
+async fn sandbox(app_data: &Path) -> Outcome {
+    let status = orb_runtime::probe();
+    ensure(status.is_sandboxed(), format!("no sandbox: {status:?}"))?;
+    let folders = RunFolders::create(app_data, "package-check")?;
+    println!("scratch: {}", folders.scratch().display());
+    let written = folders.scratch().join("written.txt");
+    let _ = std::fs::remove_file(&written);
+    let sandbox = orb_runtime::sandboxed(Policy::new(folders));
+
+    let (exit, output) = run(&sandbox, "echo hello> written.txt", None)?;
+    ensure(exit, format!("the command failed: {output}"))?;
+    ensure(
+        std::fs::read_to_string(&written)?.trim() == "hello",
+        "the command's file isn't in the scratch folder",
+    )?;
+
+    let outside = app_data.join("package-check-outside.txt");
+    let line = format!("echo escaped> \"{}\"", outside.display());
+    let (exit, output) = run(&sandbox, &line, None)?;
+    ensure(
+        !exit && !outside.exists(),
+        format!("a command wrote outside its folder: {output}"),
+    )?;
+
+    let (_proxy, network) = network()?;
+    let pass = network.open_command()?;
+    let fetch = |host: &str| format!("curl.exe -fsS -m 30 http://{host}/");
+    let (exit, output) = run(&sandbox, &fetch(SITE), Some(&pass))?;
+    ensure(exit, format!("{SITE} wasn't reached: {output}"))?;
+    ensure(output.contains("Example Domain"), output)?;
+    let (exit, output) = run(&sandbox, &fetch("example.org"), Some(&pass))?;
+    ensure(!exit, format!("a host without a grant answered: {output}"))
+}
+
+/// Runs `line` in cmd.exe in the sandbox, and returns whether it succeeded
+/// and what it printed.
+fn run(
+    sandbox: &Executor,
+    line: &str,
+    pass: Option<&local_core::egress_proxy::ProxyPass>,
+) -> Result<(bool, String), Box<dyn Error>> {
+    // cmd.exe reads its command line by its own rules, so the line goes in
+    // a file.
+    let script = sandbox_folder(sandbox, "check.cmd")?;
+    std::fs::write(&script, format!("@{line}\r\n@exit /b %errorlevel%\r\n"))?;
+    let mut request = StartRequest::new(["cmd.exe", "/d", "/c", "check.cmd"]);
+    request.timeout = Some(Duration::from_secs(60));
+    if let Some(pass) = pass {
+        request.proxy = Some(pass.address());
+        for name in ["HTTP_PROXY", "http_proxy"] {
+            request.env.push((name.to_owned(), pass.proxy_url()));
+        }
+    }
+    let id = sandbox.start(request)?;
+    let (mut after, mut output) = (0, Vec::new());
+    loop {
+        let read = sandbox.read(id, after, usize::MAX, Duration::from_millis(200))?;
+        after = read.next_seq;
+        for chunk in read.chunks {
+            if let Output::Stdout(bytes) | Output::Stderr(bytes) = chunk.output {
+                output.extend(bytes);
+            }
+        }
+        if let Some(exit) = read.exit {
+            let output = String::from_utf8_lossy(&output).into_owned();
+            println!("{line}\n  {exit:?}");
+            return Ok((exit.success(), output));
+        }
+    }
+}
+
+fn sandbox_folder(sandbox: &Executor, name: &str) -> Result<PathBuf, Box<dyn Error>> {
+    Ok(sandbox.policy().folders().scratch().join(name))
+}
+
+async fn browser(app_data: &Path) -> Outcome {
+    let client = ToolchainClient::open(app_data, ClientOptions::default())?;
+    client.refresh().await?;
+    let chrome = client.open_run().ensure(Tool::Chrome).await?;
+    println!("Chrome {}: {}", chrome.version, chrome.executable.display());
+    let folders = RunFolders::create(app_data, "package-check")?;
+    let (_proxy, network) = network()?;
+    let pass = network.open_browser()?;
+    let browser = OrbBrowser::open(BrowserConfig::new(app_data, "package-check"))?;
+    browser
+        .use_run(BrowserRun {
+            run_id: "package-check".to_owned(),
+            chrome: chrome.executable.clone(),
+            proxy_url: pass.proxy_url(),
+            scratch: folders.scratch().to_owned(),
+        })
+        .await?;
+    browser.open_tab(&format!("http://{SITE}/")).await?;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let loaded = loop {
+        let tabs = browser.tabs().await?;
+        if tabs.iter().any(|tab| tab.title.contains("Example Domain")) {
+            break true;
+        }
+        if Instant::now() > deadline {
+            println!("{tabs:?}");
+            break false;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    };
+    browser.close().await;
+    ensure(loaded, "Chrome didn't load the page")
+}
+
+fn mcp(noura: &Path, folder: &str) -> Outcome {
+    let mut server = Command::new(noura)
+        .args(["mcp", "--workspace", folder])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut input = server.stdin.take().ok_or("no input pipe")?;
+    let output = server.stdout.take().ok_or("no output pipe")?;
+    let request = serde_json::json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": { "name": "package-check", "version": "1" }
+        }
+    });
+    writeln!(input, "{request}")?;
+    input.flush()?;
+    let (sender, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let read = BufReader::new(output).read_line(&mut line).map(|_| line);
+        let _ = sender.send(read);
+    });
+    let answer = answer.recv_timeout(Duration::from_secs(60));
+    let _ = server.kill();
+    let _ = server.wait();
+    let answer = answer??;
+    ensure(
+        answer.contains("serverInfo"),
+        format!("answered {answer:?}"),
+    )
+}
