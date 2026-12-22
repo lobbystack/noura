@@ -18,12 +18,14 @@ use comrak::{
     nodes::{AstNode, ListType, NodeValue},
 };
 use egui::{
-    Align, CornerRadius, Frame, Layout, Margin, Rect, RichText, Shape, Stroke, Ui, UiBuilder,
+    Align, CornerRadius, Frame, Label, Layout, Margin, Rect, RichText, Shape, Stroke, Ui,
+    UiBuilder,
     cache::{ComputerMut, FrameCache},
     pos2,
 };
 
 use crate::common::NodeBounds as _;
+use crate::selection;
 use crate::theme::{
     BODY_SIZE, HAIRLINE, LARGE_TITLE_SIZE, Palette, SPACE_4, SPACE_8, SPACE_12, SPACE_24,
     SUBHEADING_SIZE, TITLE_SIZE, card_radius, control_sm_radius, margin, margin_xy, tracking,
@@ -294,10 +296,8 @@ fn draw_block(ui: &mut Ui, block: &Block, first: bool, clicked: &mut Option<Stri
                         .id_salt(ui.next_auto_id())
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
-                            ui.add(
-                                egui::Label::new(RichText::new(code).monospace())
-                                    .wrap_mode(egui::TextWrapMode::Extend),
-                            );
+                            let code = Label::new(RichText::new(code).monospace());
+                            selection::label(ui, code.wrap_mode(egui::TextWrapMode::Extend));
                         });
                 });
         }
@@ -333,7 +333,7 @@ fn draw_block(ui: &mut Ui, block: &Block, first: bool, clicked: &mut Option<Stri
                     None => "\u{2022}".to_owned(),
                 };
                 ui.horizontal_top(|ui| {
-                    ui.label(marker);
+                    selection::label(ui, Label::new(marker));
                     ui.vertical(|ui| draw_blocks(ui, item, clicked));
                 });
             }
@@ -472,12 +472,12 @@ fn draw_runs(
             }
             match &run.link {
                 Some(url) => {
-                    if ui.link(text).on_hover_text(url).clicked() {
+                    if selection::link(ui, text).on_hover_text(url).clicked() {
                         *clicked = Some(url.clone());
                     }
                 }
                 None => {
-                    ui.label(text);
+                    selection::label(ui, Label::new(text));
                 }
             }
         }

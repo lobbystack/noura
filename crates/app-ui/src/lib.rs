@@ -33,6 +33,7 @@ mod platform_metrics;
 mod plugin_view;
 mod plugins;
 mod rail;
+mod selection;
 mod settings;
 mod share;
 mod shortcuts;

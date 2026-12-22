@@ -36,7 +36,7 @@ use crate::theme::{
 };
 use crate::{
     common::{Btn, NodeBounds, Size, Variant, mix},
-    icons, markdown,
+    icons, markdown, selection,
     theme::{BODY_SIZE, ICON_SMALL, Palette, SUPPORTING_SIZE, Weight, font, pill},
 };
 
@@ -275,6 +275,12 @@ fn messages_area(
     drawn += shift;
     let output = scroll.show(&mut area_ui, |ui| {
         ui.set_width(ui.available_width());
+        // Text you select can go on past what shows. The first line at
+        // either end is far enough in that selecting it moves nothing.
+        if let Some(pointer) = selection::dragging_from(ui, area) {
+            let edges = area.expand2(vec2(0.0, SPACE_12));
+            selection::scroll_near_edges(ui, edges, pointer);
+        }
         ui.add_space(SPACE_24);
         let top = ui.cursor().top() - shift;
         // The column has no end of its own: it grows with what it holds.
@@ -532,14 +538,10 @@ fn draw_rows(
 /// A quiet line of text, as a conversation shows its text.
 pub(super) fn quiet_line(ui: &mut Ui, text: &str) {
     let palette = Palette::of(ui.ctx());
-    ui.add(
-        Label::new(
-            RichText::new(text)
-                .size(SUPPORTING_SIZE)
-                .color(palette.muted_foreground),
-        )
-        .wrap(),
-    );
+    let text = RichText::new(text)
+        .size(SUPPORTING_SIZE)
+        .color(palette.muted_foreground);
+    selection::label(ui, Label::new(text).wrap());
 }
 
 /// A message: yours in a bubble at the end of the line, as you wrote it;
@@ -603,14 +605,10 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                         palette.destructive,
                         false,
                     );
-                    ui.add(
-                        Label::new(
-                            RichText::new(warning)
-                                .size(SUPPORTING_SIZE)
-                                .color(palette.destructive),
-                        )
-                        .wrap(),
-                    );
+                    let warning = RichText::new(warning)
+                        .size(SUPPORTING_SIZE)
+                        .color(palette.destructive);
+                    selection::label(ui, Label::new(warning).wrap());
                 });
             }
         });
@@ -672,7 +670,8 @@ fn bubble(ui: &mut Ui, text: &str, age: Option<f32>, palette: &Palette) {
             .max_rect(inner)
             .layout(Layout::top_down(Align::Min)),
         |ui| {
-            ui.add(Label::new(RichText::new(text).font(body).color(palette.foreground)).wrap());
+            let text = RichText::new(text).font(body).color(palette.foreground);
+            selection::label(ui, Label::new(text).wrap());
         },
     );
 }
@@ -1253,6 +1252,223 @@ mod tests {
         }
     }
 
+    /// A chat of `count` numbered messages, scrolled to its end, in a
+    /// window 900 by 600.
+    fn numbered(count: usize) -> (tempfile::TempDir, Harness<'static>) {
+        let mut node = chat(0);
+        for n in 0..count {
+            let text = format!("Answer {n} starts.\n\nAnswer {n} ends.");
+            let answer = message(&format!("m{n}"), MessageAuthor::Other, &text);
+            node.children.insert(n, answer);
+        }
+        let (app_data, mut harness) = harness(Rc::new(RefCell::new(node)));
+        harness.run();
+        (app_data, harness)
+    }
+
+    /// Press the pointer at the end of the label `text`, then drag it to
+    /// `to`.
+    fn drag_from(harness: &mut Harness<'_>, text: &str, to: egui::Pos2) {
+        let label = harness.get_by_role_and_label(Role::Label, text).rect();
+        let from = label.right_center() - vec2(1.0, 0.0);
+        harness.hover_at(from);
+        harness.step();
+        harness.drag_at(from);
+        harness.step();
+        harness.hover_at(from + (to - from) * 0.5);
+        harness.step();
+        harness.hover_at(to);
+        harness.step();
+    }
+
+    /// What Copy copies.
+    fn copied(harness: &mut Harness<'_>) -> String {
+        harness.event(egui::Event::Copy);
+        harness.step();
+        let commands = &harness.output().platform_output.commands;
+        commands
+            .iter()
+            .find_map(|command| match command {
+                egui::OutputCommand::CopyText(text) => Some(text.clone()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_drag_past_the_top_scrolls_up_and_selects_on() {
+        let (_app_data, mut harness) = numbered(30);
+        let start = top(&harness, "m0");
+        assert!(start < -600.0, "the chat opens at its end: {start}");
+        let above = egui::pos2(200.0, -10.0);
+        drag_from(&mut harness, "Answer 28 ends.", above);
+        let mut last = top(&harness, "m0");
+        for frame in 0..600 {
+            harness.step();
+            let now = top(&harness, "m0");
+            assert!(now >= last, "frame {frame} went back: {last} to {now}");
+            last = now;
+        }
+        assert!(last > 0.0, "the first message shows: {last}");
+        harness.drop_at(above);
+        harness.step();
+
+        let copied = copied(&mut harness);
+        assert!(copied.starts_with("Answer 0 starts."), "{copied}");
+        assert!(copied.ends_with("Answer 28 ends."), "{copied}");
+        for n in 0..28 {
+            assert!(copied.contains(&format!("Answer {n} ends.")), "{copied}");
+        }
+    }
+
+    #[test]
+    fn a_drag_past_the_top_selects_no_more_than_it_reached() {
+        let (_app_data, mut harness) = numbered(60);
+        let above = egui::pos2(200.0, -10.0);
+        drag_from(&mut harness, "Answer 58 ends.", above);
+        for _ in 0..60 {
+            harness.step();
+        }
+        harness.drop_at(above);
+        harness.step();
+        let reached = (0..60)
+            .find(|n| top(&harness, &format!("m{n}")) > -40.0)
+            .unwrap();
+        assert!((5..50).contains(&reached), "it stopped midway: {reached}");
+        let copied = copied(&mut harness);
+        assert!(
+            !copied.contains(&format!("Answer {} starts.", reached - 1)),
+            "from {reached}: {copied}"
+        );
+        assert!(copied.contains(&format!("Answer {} ends.", reached + 1)));
+
+        // Letting go ends the scrolling.
+        let rest = top(&harness, "m0");
+        for _ in 0..10 {
+            harness.step();
+        }
+        assert_eq!(top(&harness, "m0"), rest);
+    }
+
+    #[test]
+    fn a_drag_past_the_bottom_scrolls_down_and_selects_on() {
+        let (_app_data, mut harness) = numbered(30);
+        harness.hover_at(egui::pos2(450.0, 200.0));
+        swipe(&mut harness, 60.0, 60);
+        harness.run();
+        assert!(top(&harness, "m0") > 0.0);
+        let below = egui::pos2(200.0, 590.0);
+        drag_from(&mut harness, "Answer 1 starts.", below);
+        for _ in 0..600 {
+            harness.step();
+        }
+        harness.drop_at(below);
+        harness.step();
+        let copied = copied(&mut harness);
+        assert!(copied.contains("Answer 1 ends."), "{copied}");
+        assert!(copied.ends_with("Answer 29 ends."), "{copied}");
+        assert!(!copied.contains("Answer 0"), "{copied}");
+    }
+
+    #[test]
+    fn selected_text_stays_selected_when_it_scrolls_out_of_view() {
+        let (_app_data, mut harness) = numbered(60);
+        let label = harness
+            .get_by_role_and_label(Role::Label, "Answer 57 starts.")
+            .rect();
+        drag_from(&mut harness, "Answer 58 ends.", label.left_center());
+        harness.drop_at(label.left_center());
+        harness.step();
+        harness.hover_at(egui::pos2(450.0, 300.0));
+        swipe(&mut harness, 60.0, 40);
+        harness.run();
+        assert!(top(&harness, "m57") > 700.0, "it's out of view");
+        let copied = copied(&mut harness);
+        assert!(copied.starts_with("Answer 57 starts."), "{copied}");
+        assert!(copied.ends_with("Answer 58 ends."), "{copied}");
+    }
+
+    #[test]
+    fn a_selection_copies_the_same_whether_or_not_it_had_to_scroll() {
+        let copy_all = |height: f32| {
+            let mut node = chat(2);
+            let code = format!("{ANSWER}\n\n```\nlet pots = 2;\n```\n\nThat is all.");
+            for (n, text) in [ANSWER, &code].into_iter().enumerate() {
+                let answer = message(&format!("answer{n}"), MessageAuthor::Other, text);
+                node.children.insert(2 + n, answer);
+            }
+            let view = Rc::new(RefCell::new(node));
+            let (_app_data, mut harness) = harness_sized(view, vec2(460.0, height));
+            harness.run();
+            let above = egui::pos2(60.0, -10.0);
+            drag_from(&mut harness, "That is all.", above);
+            for _ in 0..400 {
+                harness.step();
+            }
+            assert!(top(&harness, "m0") > 0.0, "all of it scrolled by");
+            harness.drop_at(above);
+            harness.step();
+            copied(&mut harness)
+        };
+        let whole = copy_all(3000.0);
+        for part in ["never type", "Thyme", "20 cm", "let pots = 2;", "a guide"] {
+            assert!(whole.contains(part), "{part}: {whole}");
+        }
+        assert_eq!(copy_all(400.0), whole);
+    }
+
+    #[test]
+    fn a_drag_scrolls_up_and_selects_on_while_an_answer_comes_in() {
+        let live = |words: usize| {
+            let mut node = chat(0);
+            for n in 0..30 {
+                let text = format!("Answer {n} starts.\n\nAnswer {n} ends.");
+                let answer = message(&format!("m{n}"), MessageAuthor::Other, &text);
+                node.children.insert(n, answer);
+            }
+            let text = "word ".repeat(words);
+            let answer = message("m30", MessageAuthor::Other, text.trim_end());
+            node.children.insert(30, answer);
+            let working = ViewKind::Activity {
+                title: "Working".into(),
+                state: ActivityState::Running,
+            };
+            node.children.insert(31, leaf("status", working));
+            node
+        };
+        let view = Rc::new(RefCell::new(live(1)));
+        let (_app_data, mut harness) = harness(view.clone());
+        for _ in 0..30 {
+            harness.step();
+        }
+        let above = egui::pos2(200.0, -10.0);
+        drag_from(&mut harness, "Answer 28 ends.", above);
+        for frame in 0..400 {
+            *view.borrow_mut() = live(1 + frame);
+            harness.step();
+        }
+        assert!(top(&harness, "m0") > 0.0, "it scrolled to the start");
+        harness.drop_at(above);
+        harness.step();
+        let copied = copied(&mut harness);
+        assert!(copied.starts_with("Answer 0 starts."), "{copied}");
+        assert!(copied.ends_with("Answer 28 ends."), "{copied}");
+    }
+
+    #[test]
+    fn selecting_a_line_away_from_the_edges_scrolls_nothing() {
+        let (_app_data, mut harness) = numbered(30);
+        let before = top(&harness, "m0");
+        let middle = harness
+            .get_by_role_and_label(Role::Label, "Answer 26 starts.")
+            .rect();
+        drag_from(&mut harness, "Answer 26 starts.", middle.left_center());
+        for _ in 0..30 {
+            harness.step();
+        }
+        assert_eq!(top(&harness, "m0"), before);
+    }
+
     #[test]
     fn scroll_to_end_shows_the_end_at_once_and_then_rests() {
         let view = Rc::new(RefCell::new(chat(12)));
@@ -1620,6 +1836,10 @@ mod tests {
                 frames.push(start.elapsed());
             }
             report(&format!("{turns} turns, scrolling"), frames);
+            // egui smooths the last of the scrolling out first.
+            for _ in 0..60 {
+                harness.step();
+            }
 
             harness
                 .get_by_role_and_label(Role::Button, "Scroll to end")
@@ -1634,6 +1854,39 @@ mod tests {
                 frames.push(start.elapsed());
             }
             report(&format!("{turns} turns, streaming"), frames);
+
+            // Everything selected, most of it out of view.
+            *view.borrow_mut() = long(&whole);
+            harness.run();
+            let above = egui::pos2(200.0, -10.0);
+            let last = "Check the soil, then plant after the last frost.";
+            let label = harness
+                .query_all_by_role_and_label(Role::Label, last)
+                .last()
+                .unwrap()
+                .rect();
+            harness.hover_at(label.right_center() - vec2(1.0, 0.0));
+            harness.step();
+            harness.drag_at(label.right_center() - vec2(1.0, 0.0));
+            harness.step();
+            harness.hover_at(label.center());
+            harness.step();
+            harness.hover_at(above);
+            for _ in 0..turns * 100 {
+                harness.step();
+                if top(&harness, "you0") > 0.0 {
+                    break;
+                }
+            }
+            assert!(top(&harness, "you0") > 0.0, "all of it is selected");
+            let mut frames = Vec::new();
+            for _ in 0..100 {
+                let start = std::time::Instant::now();
+                harness.step();
+                frames.push(start.elapsed());
+            }
+            harness.drop_at(above);
+            report(&format!("{turns} turns, all selected"), frames);
         }
     }
 }

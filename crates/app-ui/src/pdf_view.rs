@@ -30,6 +30,7 @@ use crate::{
         status_callout,
     },
     icons::{self, Icon},
+    selection::scroll_near_edges,
     theme::{
         BODY_SIZE, HAIRLINE, ICON, ICON_SMALL, Palette, ROW_HEIGHT, SIDEBAR_SIZE, SPACE_0, SPACE_4,
         SPACE_8, SPACE_12, SPACE_16, SPACE_24, SUPPORTING_SIZE, TITLE_SIZE, Weight, card_frame,
@@ -1276,31 +1277,6 @@ fn selection_keys(ui: &Ui, pages: Id, selected: bool, actions: &mut Vec<Action>)
             actions.push(Action::ClearSelection);
         }
     });
-}
-
-/// How near the top or bottom of the view a drag that selects text
-/// scrolls the pages, in points, and how fast at most, in points a second.
-const EDGE: f32 = 32.0;
-const EDGE_SPEED: f32 = 1200.0;
-
-/// While a drag that selects text is within [`EDGE`] of the top or bottom
-/// of the view `shown`, or past it, scroll the pages that way, faster the
-/// nearer the edge. `ui` is the scrolling pages'.
-fn scroll_near_edges(ui: &Ui, shown: Rect, pointer: Pos2) {
-    let depth = if pointer.y < shown.top() + EDGE {
-        shown.top() + EDGE - pointer.y
-    } else if pointer.y > shown.bottom() - EDGE {
-        shown.bottom() - EDGE - pointer.y
-    } else {
-        return;
-    };
-    let speed = EDGE_SPEED * (depth.abs() / EDGE).min(1.0);
-    let dt = ui.input(|input| input.stable_dt).min(0.1);
-    ui.scroll_with_delta_animation(
-        vec2(0.0, depth.signum() * speed * dt),
-        egui::style::ScrollAnimation::none(),
-    );
-    ui.ctx().request_repaint();
 }
 
 /// The pages one under the other in a scroll area, as `app-core` lays
