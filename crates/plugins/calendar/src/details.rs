@@ -36,6 +36,10 @@ pub(crate) const END: &str = "event-end";
 pub(crate) const ALL_DAY: &str = "event-all-day";
 pub(crate) const CALENDAR: &str = "event-calendar";
 pub(crate) const NOTES: &str = "event-notes";
+
+/// What an event's details show besides its entry: its file's path and
+/// notes, your own calendars, and the ID of the one it's in.
+pub(crate) type EventParts<'a> = ((&'a str, &'a str), &'a [Own], Option<&'a str>);
 pub(crate) const DELETE: &str = "delete-event";
 pub(crate) const OPEN: &str = "open";
 
@@ -270,7 +274,7 @@ pub(crate) fn render(
     view: &mut View,
     now: &Now,
     entry: &Entry,
-    event: Option<((&str, &str), &[Own], Option<&str>)>,
+    event: Option<EventParts<'_>>,
     notice: Option<&str>,
 ) {
     let popover = view.popover(View::ROOT, POPOVER, &entry.title, &entry.key);
@@ -290,7 +294,7 @@ fn event_details(
     popover: u32,
     now: &Now,
     entry: &Entry,
-    ((path, body), own, calendar): ((&str, &str), &[Own], Option<&str>),
+    ((path, body), own, calendar): EventParts<'_>,
 ) {
     let lang = locale::lang();
     view.editable(

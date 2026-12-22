@@ -87,7 +87,7 @@ fn last_user(request: &app_core::ai_client::ResolvedAiStreamRequest) -> String {
                 .content
                 .iter()
                 .filter_map(|part| match part {
-                    app_core::ai_client::AiContentPart::Text { text } => Some(text.as_str()),
+                    app_core::ai_client::AiContentPart::Text { text } => Some(support::typed(text)),
                     _ => None,
                 })
                 .collect::<Vec<_>>()

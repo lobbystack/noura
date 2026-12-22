@@ -463,3 +463,12 @@ pub fn device_secrets() -> app_core::sync::Secrets {
         })
         .clone()
 }
+
+/// What you typed in a message the model read, without the line before it
+/// that says when you sent it.
+pub fn typed(text: &str) -> &str {
+    match text.split_once("]\n") {
+        Some((sent, typed)) if sent.starts_with("[Sent ") => typed,
+        _ => text,
+    }
+}

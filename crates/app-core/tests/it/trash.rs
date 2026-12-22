@@ -283,7 +283,7 @@ fn a_notice_that_an_action_worked_goes_by_itself() {
     // Its time starts when the window first draws it.
     let left = app.tick_notice(at(100), false).unwrap();
     assert!(left >= at(5) && left <= at(12), "{left:?}");
-    assert_eq!(app.tick_notice(at(103), false), Some(left - at(3)));
+    assert_eq!(app.tick_notice(at(103), false), left.checked_sub(at(3)));
     assert_eq!(app.tick_notice(at(100) + left, false), None);
     assert_eq!(app.notice(), None);
 }
@@ -297,8 +297,8 @@ fn a_held_notice_waits_and_keeps_the_time_it_had_left() {
     // the window may draw nothing.
     assert_eq!(app.tick_notice(at(2), true), None);
     assert!(app.notice().is_some());
-    assert_eq!(app.tick_notice(at(62), false), Some(left - at(2)));
-    assert_eq!(app.tick_notice(at(62) + left - at(2), false), None);
+    assert_eq!(app.tick_notice(at(62), false), left.checked_sub(at(2)));
+    assert_eq!(app.tick_notice(at(60) + left, false), None);
     assert_eq!(app.notice(), None);
 }
 

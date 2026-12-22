@@ -52,6 +52,7 @@ impl AiStreamer for Script {
             .content
             .iter()
             .find_map(said)
+            .map(|text| support::typed(&text).to_owned())
             .unwrap_or_default();
         let results = request.messages[last..]
             .iter()
