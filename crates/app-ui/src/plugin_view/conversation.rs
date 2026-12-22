@@ -13,7 +13,8 @@ use app_core::{
 };
 use egui::{
     Align, Color32, Frame, Key, KeyboardShortcut, Label, Layout, Modifiers, Rect, RichText,
-    ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2, vec2,
+    ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2,
+    scroll_area, vec2,
 };
 
 use super::{Kit, form};
@@ -41,10 +42,12 @@ const BUBBLE_SHARE: f32 = 0.8;
 /// The tallest the composer's text grows before it scrolls.
 const COMPOSER_TEXT_HEIGHT: f32 = 200.0;
 
-/// Taller than any conversation draws, but finite, so the layout's sums
-/// stay numbers: the column's room to grow, and the scroll offset that
-/// takes it to its end once egui clamps it.
-const UNBOUNDED: f32 = 1.0e7;
+/// The room the column has below its top, more than anything in it asks
+/// for. egui lays out in steps of 1/32 of a point, which an `f32` keeps
+/// only up to 524,288: with a taller column, lists and tables snap to
+/// whole points, and a chat whose end falls between two moves on every
+/// frame.
+const COLUMN_ROOM: f32 = 100_000.0;
 
 /// What a conversation remembers between frames.
 #[derive(Clone, Default)]
@@ -57,8 +60,8 @@ struct Held {
     to_end: bool,
     /// How tall its composer drew last frame.
     composer: f32,
-    /// How tall its messages drew last frame.
-    content: f32,
+    /// The scroll offset of its end last frame.
+    end: f32,
 }
 
 /// A conversation: it takes the rest of the page, as a split does, with
@@ -207,14 +210,24 @@ fn messages_area(
             .max_rect(area)
             .layout(Layout::top_down(Align::Min)),
     );
+    let salt = (&node.id, "messages");
+    let id = area_ui.make_persistent_id(egui::IdSalt::new(salt));
     let mut scroll = ScrollArea::vertical()
-        .id_salt((&node.id, "messages"))
+        .id_salt(salt)
         .auto_shrink(false)
         .stick_to_bottom(true);
+    let mut drawn = scroll_area::State::load(ui.ctx(), id)
+        .unwrap_or_default()
+        .unclamped_offset()
+        .y;
     // Another conversation, such as another chat, opens at its end.
     let first = body.first().map(|child| child.id.clone());
     if held.to_end || held.first != first {
-        scroll = scroll.vertical_scroll_offset(UNBOUNDED);
+        // A new scroll state keeps to the end and has no speed left from
+        // the old one. An offset past the end would spring back instead.
+        scroll_area::State::default().store(ui.ctx(), id);
+        drawn = held.end.max(0.0);
+        scroll = scroll.vertical_scroll_offset(drawn);
         held.to_end = false;
     }
     let output = scroll.show(&mut area_ui, |ui| {
@@ -222,7 +235,7 @@ fn messages_area(
         ui.add_space(SPACE_24);
         let top = ui.cursor().top();
         // The column has no end of its own: it grows with what it holds.
-        let rect = Rect::from_min_size(pos2(left, top), vec2(column, UNBOUNDED));
+        let rect = Rect::from_min_size(pos2(left, top), vec2(column, COLUMN_ROOM));
         ui.bounded_scope(
             UiBuilder::new()
                 .max_rect(rect)
@@ -235,6 +248,7 @@ fn messages_area(
         );
         ui.add_space(SPACE_24);
     });
+    debug_assert_eq!(output.id, id, "the scroll state is the messages' own");
     // Messages scrolled up past the top fade out under the page's title,
     // so none looks cut.
     let scrolled = output.state.clamped_offset().y.min(FADE);
@@ -249,16 +263,16 @@ fn messages_area(
     let end = output.content_size.y - output.inner_rect.height();
     // egui draws the messages at the offset the last frame left, then moves
     // a column kept to its end to the new end for the next frame and asks
-    // for none. When the messages changed height, this frame drew them at
-    // the old end, and the column would jump to the new one only when
-    // something next asked for a frame, such as the caret blinking. The
-    // frame starts over instead, at the new end.
-    let kept_to_end = output.state.clamped_offset().y >= end - 0.5;
-    if kept_to_end && (output.content_size.y - held.content).abs() > 0.5 {
+    // for none. When the end moved, this frame drew the messages at the old
+    // one, and they would jump to the new one only when something next
+    // asked for a frame, such as the caret blinking. The frame starts over
+    // instead, at the new end.
+    let kept_to_end = output.state.unclamped_offset().y == end;
+    if kept_to_end && (drawn - end).abs() > 0.1 {
         ui.ctx()
-            .request_discard("the conversation changed height at its end");
+            .request_discard("the end of the conversation moved");
     }
-    held.content = output.content_size.y;
+    held.end = end;
     if output.state.clamped_offset().y < end - 4.0 {
         let button_rect = Rect::from_center_size(
             pos2(area.center().x, area.bottom() - 24.0),
@@ -967,7 +981,7 @@ mod tests {
     use std::rc::Rc;
 
     use app_core::{App, MessageAuthor, ViewKind, ViewNode};
-    use egui::{Id, accesskit::Role};
+    use egui::{Id, Vec2, accesskit::Role, vec2};
     use egui_kittest::{Harness, kittest::Queryable};
 
     use super::super::{Kit, Place};
@@ -1039,11 +1053,28 @@ mod tests {
     /// Draw `view` as the AI page draws a conversation, in a harness
     /// the size of a small window.
     fn harness(view: Rc<RefCell<ViewNode>>) -> (tempfile::TempDir, Harness<'static>) {
+        harness_sized(view, vec2(900.0, 600.0))
+    }
+
+    /// [`harness`] in a window of `size`, on a screen with two pixels to a
+    /// point that draws 120 frames a second.
+    fn harness_sized(
+        view: Rc<RefCell<ViewNode>>,
+        size: Vec2,
+    ) -> (tempfile::TempDir, Harness<'static>) {
         let app_data = tempfile::tempdir().unwrap();
         let mut app = App::launch(app_data.path());
+        let mut themed = false;
         let harness = Harness::builder()
-            .with_size(egui::vec2(900.0, 600.0))
+            .with_size(size)
+            .with_pixels_per_point(2.0)
+            .with_step_dt(1.0 / 120.0)
+            .with_max_steps(240)
             .build_ui(move |ui| {
+                if !themed {
+                    crate::theme::install(ui.ctx());
+                    themed = true;
+                }
                 let mut kit = Kit {
                     window: Id::unique("window"),
                     place: Place::Page("chat"),
@@ -1066,6 +1097,26 @@ mod tests {
                 super::conversation(ui, &node, "Chat", &mut kit);
             });
         (app_data, harness)
+    }
+
+    /// Two fingers on the trackpad move the messages by `delta` a frame
+    /// for `frames` frames, then lift.
+    fn swipe(harness: &mut Harness<'_>, delta: f32, frames: usize) {
+        let mut send = |phase, delta| {
+            harness.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, delta),
+                phase,
+                source: egui::MouseWheelSource::Trackpad,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.step();
+        };
+        send(egui::TouchPhase::Start, 0.0);
+        for _ in 0..frames {
+            send(egui::TouchPhase::Move, delta);
+        }
+        send(egui::TouchPhase::End, 0.0);
     }
 
     /// Where the message `id` sits as egui stops drawing, then over the
@@ -1099,5 +1150,118 @@ mod tests {
             "the column moved up: {before:?} {after:?}"
         );
         assert!(after.windows(2).all(|pair| pair[0] == pair[1]), "{after:?}");
+    }
+
+    /// An answer with each kind of block a list, a quote and a table lay
+    /// out against the room that's left.
+    const ANSWER: &str = "Here is a plan:\n\n\
+        1. **Tomatoes** in a warm spot\n\
+        2. *Basil* beside them, see [a guide](https://example.com/basil)\n\
+        3. `Thyme` in dry soil\n\n\
+        > Water in the morning.\n\n\
+        | Plant | Pot |\n|---|---|\n| Thyme | 15 cm |\n| Basil | 20 cm |\n\n\
+        ## Next steps\n\nCheck the soil, then plant after the last frost.";
+
+    #[test]
+    fn a_finished_chat_stays_still_at_any_window_height() {
+        // A window's height decides whether the end of the chat falls on a
+        // whole point or between two.
+        for height in [500.0, 500.5, 501.0, 501.5] {
+            let mut node = chat(2);
+            node.children
+                .insert(2, message("answer", MessageAuthor::Other, ANSWER));
+            node.children
+                .insert(3, message("last", MessageAuthor::Other, ANSWER));
+            let view = Rc::new(RefCell::new(node));
+            let (_app_data, mut harness) = harness_sized(view, vec2(460.0, height));
+            for _ in 0..3 {
+                harness.step();
+            }
+            let seen: Vec<(f32, f32)> = (0..12)
+                .map(|_| {
+                    harness.step();
+                    (top(&harness, "m0"), top(&harness, "last"))
+                })
+                .collect();
+            assert!(
+                seen.windows(2).all(|pair| pair[0] == pair[1]),
+                "at {height} points the text moves: {seen:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_chat_scrolls_as_one_piece() {
+        let mut node = chat(2);
+        for n in 0..4 {
+            let answer = message(&format!("answer{n}"), MessageAuthor::Other, ANSWER);
+            node.children.insert(2, answer);
+        }
+        let view = Rc::new(RefCell::new(node));
+        let (_app_data, mut harness) = harness_sized(view, vec2(460.0, 500.0));
+        harness.run();
+        harness.hover_at(egui::pos2(230.0, 200.0));
+        // How far each block sits from the one before it.
+        let gaps = |harness: &Harness<'_>| -> Vec<f32> {
+            let mut tops: Vec<f32> = harness
+                .query_all_by_role(Role::Label)
+                .map(|label| label.rect().top())
+                .collect();
+            tops.sort_by(f32::total_cmp);
+            tops.windows(2).map(|pair| pair[1] - pair[0]).collect()
+        };
+        let still = gaps(&harness);
+        for frame in 0..40 {
+            swipe(&mut harness, 1.3, 1);
+            assert_eq!(gaps(&harness), still, "frame {frame}");
+        }
+    }
+
+    #[test]
+    fn scroll_to_end_shows_the_end_at_once_and_then_rests() {
+        let view = Rc::new(RefCell::new(chat(12)));
+        let (_app_data, mut harness) = harness_sized(view, vec2(900.0, 600.0));
+        harness.run();
+        let end = top(&harness, "m11");
+        harness.hover_at(egui::pos2(450.0, 200.0));
+        swipe(&mut harness, 30.0, 20);
+        harness.run();
+        assert!(top(&harness, "m11") > end + 300.0, "scrolled up");
+
+        harness
+            .get_by_role_and_label(Role::Button, "Scroll to end")
+            .click();
+        // The click lands in one frame, and the next draws the end.
+        harness.step();
+        harness.step();
+        assert_eq!(top(&harness, "m11"), end);
+        // Nothing keeps moving under it, so scrolling up from here starts
+        // from the end.
+        for _ in 0..30 {
+            harness.step();
+        }
+        swipe(&mut harness, 10.0, 1);
+        assert_eq!(top(&harness, "m11"), end + 10.0);
+    }
+
+    #[test]
+    fn another_chat_opens_at_its_end() {
+        let view = Rc::new(RefCell::new(chat(12)));
+        let (_app_data, mut harness) = harness_sized(view.clone(), vec2(900.0, 600.0));
+        harness.run();
+        let mut other = chat(30);
+        for child in &mut other.children {
+            child.id = format!("other-{}", child.id);
+        }
+        *view.borrow_mut() = other;
+        harness.step();
+        let first = top(&harness, "m29");
+        assert!((0.0..600.0).contains(&first), "{first}");
+        let rest = settled(&mut harness, "m29");
+        assert!(rest.iter().all(|at| *at == first), "{first} {rest:?}");
+        // Scrolling up right away moves from the end.
+        harness.hover_at(egui::pos2(450.0, 200.0));
+        swipe(&mut harness, 10.0, 1);
+        assert_eq!(top(&harness, "m29"), first + 10.0);
     }
 }
