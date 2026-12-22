@@ -4,12 +4,19 @@
 //! does now. Every client draws this list, so Chat, Orbs and a phone group
 //! and word the steps alike.
 //!
+//! Each turn no run works on anymore ends in its answer, the last message
+//! of the turn with text, which clients draw with Copy and its details.
+//!
 //! The rules follow OpenCode's desktop client: `docs/provenance/opencode.md`.
+
+pub(super) mod answer;
 
 use std::collections::{BTreeSet, HashSet};
 
 use local_core::{ChatMessage, ChatMessageKind, ChatMessageStatus};
-use plugin_host::{AiFlowItem, AiFlowStep, AiFlowSteps, AiRunStatus, AiStepState, ServiceError};
+use plugin_host::{
+    AiFlowAnswer, AiFlowItem, AiFlowStep, AiFlowSteps, AiRunStatus, AiStepState, ServiceError,
+};
 use serde_json::Value;
 
 use super::{
@@ -83,28 +90,34 @@ impl Ai {
                     words: words.as_ref(),
                 })
         };
-        let state = lock(&self.state);
-        let live = state
-            .runs
-            .values()
-            .find(|run| run.chat == id && run.live())
-            .map(|run| Live {
-                id: run.id.clone(),
-                message: run.message.clone(),
-                text: run.text.clone(),
-                asking: run
-                    .asking
-                    .clone()
-                    .filter(|_| run.status == AiRunStatus::WaitingForApproval),
-                asking_inside: !run.inside_asks.is_empty(),
-            });
-        Ok(flow(
-            &messages,
-            &state.thinking,
-            live.as_ref(),
-            &plugin,
-            lang,
-        ))
+        let mut items = {
+            let state = lock(&self.state);
+            let live = state
+                .runs
+                .values()
+                .find(|run| run.chat == id && run.live())
+                .map(|run| Live {
+                    id: run.id.clone(),
+                    message: run.message.clone(),
+                    text: run.text.clone(),
+                    asking: run
+                        .asking
+                        .clone()
+                        .filter(|_| run.status == AiRunStatus::WaitingForApproval),
+                    asking_inside: !run.inside_asks.is_empty(),
+                });
+            flow(&messages, &state.thinking, live.as_ref(), &plugin, lang)
+        };
+        // The details read the run records, so outside the lock.
+        let engine = self.engine()?;
+        for item in &mut items {
+            if let AiFlowItem::Answer(answer) = item
+                && let Some(message) = messages.iter().find(|known| known.id == answer.message)
+            {
+                answer.details = self.answer_details(&engine, message, lang);
+            }
+        }
+        Ok(items)
     }
 }
 
@@ -121,11 +134,14 @@ fn flow<'a>(
     let mut settled: Vec<Step> = Vec::new();
     let mut under_way: Vec<Step> = Vec::new();
     let mut writing = false;
+    // The item of the last message with text in the turn so far.
+    let mut answer: Option<usize> = None;
     for (index, message) in messages.iter().enumerate() {
         let tool = message.tool_name.as_deref().unwrap_or_default();
         match message.kind {
             ChatMessageKind::User | ChatMessageKind::ContextSummary => {
                 close(&mut settled, &mut items, plugin, lang);
+                ends(&mut items, answer.take());
                 items.push(AiFlowItem::Message(message.id.clone()));
             }
             ChatMessageKind::Assistant => {
@@ -150,6 +166,9 @@ fn flow<'a>(
                     continue;
                 }
                 close(&mut settled, &mut items, plugin, lang);
+                if !empty && answering.is_none() {
+                    answer = Some(items.len());
+                }
                 items.push(AiFlowItem::Message(message.id.clone()));
             }
             ChatMessageKind::ToolResult if answered.contains(&index) => {}
@@ -178,10 +197,25 @@ fn flow<'a>(
         }
     }
     close(&mut settled, &mut items, plugin, lang);
-    if let Some(live) = live {
-        items.push(AiFlowItem::Steps(now(live, under_way, writing, lang)));
+    match live {
+        Some(live) => items.push(AiFlowItem::Steps(now(live, under_way, writing, lang))),
+        None => ends(&mut items, answer),
     }
     items
+}
+
+/// The message at `answer` among `items`, if any, ends its turn: it holds
+/// the answer, whose details come later.
+fn ends(items: &mut [AiFlowItem], answer: Option<usize>) {
+    let Some(item) = answer.and_then(|answer| items.get_mut(answer)) else {
+        return;
+    };
+    if let AiFlowItem::Message(id) = item {
+        *item = AiFlowItem::Answer(AiFlowAnswer {
+            message: std::mem::take(id),
+            details: String::new(),
+        });
+    }
 }
 
 /// The result of each tool call in `messages`, by index: the one with its
@@ -755,6 +789,7 @@ mod tests {
             .into_iter()
             .map(|item| match item {
                 AiFlowItem::Message(id) => id,
+                AiFlowItem::Answer(answer) => format!("{} [answer]", answer.message),
                 AiFlowItem::Steps(steps) => {
                     let state = match steps.state {
                         AiStepState::Done => "",
@@ -795,7 +830,7 @@ mod tests {
                 "steps-c1: Edited|Plan.md · Ran|2 commands · Used|Tasks · Read|1 file \
                  [\"Ran|ls\", \"Read|Garden/Beds.md\", \"Read|Garden/Beds.md\", \"Ran|pwd\", \
                  \"Edited|Garden/Plan.md\", \"Used|Tasks: create\"]",
-                "a3",
+                "a3 [answer]",
             ]
         );
     }
@@ -816,7 +851,7 @@ mod tests {
                 "u",
                 "steps-c1: Searched|the web for “frost dates” \
                  [\"Searched|the web for “frost dates”\"]",
-                "a",
+                "a [answer]",
                 "steps-c2: Ran|a command [\"Ran|ls\"]",
             ]
         );
@@ -996,5 +1031,85 @@ mod tests {
                 format!("steps-thought-a1: {words} [\"{words}\"]")
             );
         }
+    }
+
+    fn ended(mut message: ChatMessage, status: ChatMessageStatus) -> ChatMessage {
+        message.status = status;
+        message
+    }
+
+    #[test]
+    fn a_finished_turn_ends_in_its_last_answer_with_text() {
+        let mut messages = vec![you("u1"), answer("a1", "Looking.")];
+        messages.extend(returned(vec![call("c1", "read", r#"{"path":"A.md"}"#)]));
+        messages.push(answer("a2", "Beds 1 and 2."));
+        messages.extend(returned(vec![call("c2", "read", r#"{"path":"B.md"}"#)]));
+        // The last message has no text, so the one before ends the turn.
+        messages.push(answer("a3", ""));
+        messages.push(you("u2"));
+        messages.push(answer("a4", "Done."));
+        let shown = lines(&messages, &Thinking::default(), None, Lang::En);
+        let answers: Vec<&String> = shown
+            .iter()
+            .filter(|line| line.ends_with("[answer]"))
+            .collect();
+        assert_eq!(answers, ["a2 [answer]", "a4 [answer]"], "{shown:?}");
+        assert_eq!(shown[3], "a2 [answer]", "{shown:?}");
+    }
+
+    #[test]
+    fn a_turn_a_run_works_on_has_no_answer_yet() {
+        let mut messages = vec![you("u1"), answer("a1", "Soon."), you("u2")];
+        messages.push(answer("a2", "Looking."));
+        messages.extend(returned(vec![call("c1", "read", r#"{"path":"A.md"}"#)]));
+        messages.push(running(answer("a3", "")));
+        let run = live(Some("a3"), "");
+        let shown = lines(&messages, &Thinking::default(), Some(&run), Lang::En);
+        assert_eq!(shown[1], "a1 [answer]", "the turn before ended: {shown:?}");
+        assert!(
+            !shown[2..].iter().any(|line| line.ends_with("[answer]")),
+            "{shown:?}"
+        );
+        // Once the run ends, its turn ends in what it wrote last.
+        messages.pop();
+        messages.push(answer("a3", "Beds 1 and 2."));
+        let shown = lines(&messages, &Thinking::default(), None, Lang::En);
+        assert_eq!(shown.last().unwrap(), "a3 [answer]", "{shown:?}");
+    }
+
+    #[test]
+    fn a_stopped_or_failed_turn_with_text_ends_in_it() {
+        for status in [
+            ChatMessageStatus::Cancelled,
+            ChatMessageStatus::Failed,
+            ChatMessageStatus::Interrupted,
+        ] {
+            let messages = vec![you("u"), ended(answer("a", "Beds 1"), status.clone())];
+            assert_eq!(
+                lines(&messages, &Thinking::default(), None, Lang::En),
+                ["u", "a [answer]"],
+                "{status:?}"
+            );
+            // With no text, there's nothing to copy.
+            let messages = vec![you("u"), ended(answer("a", " "), status.clone())];
+            assert_eq!(
+                lines(&messages, &Thinking::default(), None, Lang::En),
+                ["u", "a"],
+                "{status:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_turn_resumed_after_a_stop_ends_in_the_answer_that_finished() {
+        let mut stopped = ended(answer("a1", "Beds"), ChatMessageStatus::Cancelled);
+        stopped.run_id = "run_1".to_owned();
+        let mut resumed = answer("a2", "Beds 1 and 2.");
+        resumed.run_id = "run_2".to_owned();
+        let messages = vec![you("u"), stopped, resumed];
+        assert_eq!(
+            lines(&messages, &Thinking::default(), None, Lang::En),
+            ["u", "a1", "a2 [answer]"]
+        );
     }
 }

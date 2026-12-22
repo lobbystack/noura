@@ -112,6 +112,37 @@ pub(super) struct Rows {
     rows: HashMap<String, Row>,
     /// The frame that drew it last.
     frame: u64,
+    /// What's new this frame opens, because the column showed before.
+    opens: bool,
+}
+
+/// The room kept under a row, such as an answer's footer. What the row
+/// holds can grow or shrink above it.
+#[derive(Clone, Copy, Default)]
+struct Tail {
+    from: f32,
+    to: f32,
+    /// When it began to go from one to the other, if it moves.
+    since: Option<f64>,
+    /// When it came, if it came while the column showed.
+    came: Option<f64>,
+}
+
+impl Tail {
+    fn at(&self, time: f64) -> f32 {
+        let share = self.since.map_or(1.0, |since| sprung(time - since, LEAVE));
+        self.from + (self.to - self.from) * share
+    }
+}
+
+/// A row and the room under it, as they drew.
+pub(super) struct Footing {
+    pub answer: Rect,
+    pub room: Rect,
+    /// When the room came, if it came while the column showed.
+    pub came: Option<f64>,
+    /// The row above has its whole height.
+    pub rests: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -130,6 +161,7 @@ struct Row {
     /// The room above it, on top of the space every row gets, or none for
     /// the first row.
     more: Option<f32>,
+    tail: Tail,
     /// How much of the column it took last, with the room above it.
     took: f32,
     seen: u64,
@@ -145,6 +177,7 @@ impl Row {
             eases: false,
             born: None,
             more: None,
+            tail: Tail::default(),
             took: 0.0,
             seen: frame,
         }
@@ -168,7 +201,7 @@ impl Row {
         let room = self
             .more
             .map_or(0.0, |more| space + room(ui, space, more, self.share()));
-        room + snapped(ui, self.height.at)
+        room + snapped(ui, self.height.at) + snapped(ui, self.tail.at(now(ui)))
     }
 }
 
@@ -194,6 +227,7 @@ impl Rows {
         let still = prefers_reduced_motion(ui.ctx());
         let opens = watched && new <= MOST_NEW && !still;
         self.frame = frame;
+        self.opens = opens;
         for id in ids {
             let row = self.rows.entry(id.to_owned()).or_insert_with(|| Row {
                 eases: opens,
@@ -203,6 +237,8 @@ impl Rows {
             row.seen = frame;
             if !watched {
                 row.eases = false;
+                row.tail.since = None;
+                row.tail.came = None;
             }
             if row.eases && !still {
                 row.height.toward(row.goal, time, GROW);
@@ -233,14 +269,17 @@ impl Rows {
     /// Draw the row `id` with `add`, at the height it has opened to, with
     /// `more` room above it than every row gets, or none for the first
     /// row. `add` returns whether what it holds grows on its own, as an
-    /// answer that streams in does. Returns whether the row still moves.
+    /// answer that streams in does. `tail` is the room to keep under the
+    /// row, and whether to take it at once. Returns whether the row still
+    /// moves, and where it and that room are.
     pub fn show(
         &mut self,
         ui: &mut Ui,
         id: &str,
         more: Option<f32>,
+        (tail, at_once): (f32, bool),
         add: impl FnOnce(&mut Ui) -> bool,
-    ) -> bool {
+    ) -> (bool, Footing) {
         let time = now(ui);
         let still = prefers_reduced_motion(ui.ctx());
         let mut row = self
@@ -296,12 +335,40 @@ impl Rows {
         let shown = snapped(ui, row.height.at);
         if row.eases {
             edge(ui, drawn, shown);
+        }
+        if row.tail.to != tail {
+            let moves = self.opens && !still;
+            row.tail = Tail {
+                from: row.tail.at(time),
+                to: tail,
+                since: (moves && !at_once).then_some(time),
+                came: moves.then_some(time),
+            };
+        }
+        if row
+            .tail
+            .since
+            .is_some_and(|since| sprung(time - since, LEAVE) >= 1.0)
+        {
+            row.tail.since = None;
+        }
+        let moves = row.eases || row.tail.since.is_some();
+        if moves {
             ui.ctx().request_repaint();
         }
-        ui.advance_cursor_after_rect(Rect::from_min_size(top, vec2(drawn.width(), shown)));
+        let answer = Rect::from_min_size(top, vec2(row.width, shown));
+        let kept = vec2(row.width, snapped(ui, row.tail.at(time)));
+        let footing = Footing {
+            answer,
+            room: Rect::from_min_size(answer.left_bottom(), kept),
+            came: row.tail.came,
+            rests: row.height.at == row.full,
+        };
+        let taken = vec2(drawn.width(), shown + kept.y);
+        ui.advance_cursor_after_rect(Rect::from_min_size(top, taken));
         row.took = row.takes(ui, space);
         self.rows.insert(id.to_owned(), row);
-        row.eases
+        (moves, footing)
     }
 }
 

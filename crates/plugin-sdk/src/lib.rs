@@ -467,17 +467,18 @@ pub mod navigation {
 pub mod ai {
     pub use crate::noura::plugin::ai::{
         ChangeKind, Chat, ChatRun, Completion, CompletionError, CompletionRequest, Effort, Failure,
-        FileChange, FlowItem, FlowStep, FlowSteps, Message, MessageKind, MessageStatus, Model, Orb,
-        OrbChanges, OrbRun, OrbRunStatus, OrbStart, OrbState, OrbsHome, Place, PlanItem, PlanState,
-        Provider, Request, Retention, Run, RunAuthor, RunMessage, RunRow, RunStatus, RunStep,
-        RunView, ScheduleRow, Source, StepIcon, StepState, Suggestion, ThreadItem, ToolCall,
-        ToolDefinition, ToolResult, WebError, WebPage, WebResult, answer_tools, chat_flow,
-        chat_runs, chats, complete, create_chat, create_orb, create_orb_from_request, delete_orb,
-        hide_suggestion, home, keep_orbs_running, models, orb_runs, orbs, orbs_held, providers,
-        read_chat, read_orb, read_run, read_run_view, rename_chat, resume, review_orb, run_orb,
-        run_tools, send, send_to_orb, set_orb_paused, set_retention, sign_in_with_chatgpt,
-        start_run, start_suggestion, stop, suggestions, suggestions_due, tool_ask, tool_step,
-        undo_run, update_orb, web_fetch, web_ready, web_search, workspace_tools,
+        FileChange, FlowAnswer, FlowItem, FlowStep, FlowSteps, Message, MessageKind, MessageStatus,
+        Model, Orb, OrbChanges, OrbRun, OrbRunStatus, OrbStart, OrbState, OrbsHome, Place,
+        PlanItem, PlanState, Provider, Request, Retention, Run, RunAuthor, RunMessage, RunRow,
+        RunStatus, RunStep, RunView, ScheduleRow, Source, StepIcon, StepState, Suggestion,
+        ThreadItem, ToolCall, ToolDefinition, ToolResult, WebError, WebPage, WebResult,
+        answer_tools, chat_flow, chat_runs, chats, complete, create_chat, create_orb,
+        create_orb_from_request, delete_orb, hide_suggestion, home, keep_orbs_running, models,
+        orb_runs, orbs, orbs_held, providers, read_chat, read_orb, read_run, read_run_view,
+        rename_chat, resume, review_orb, run_orb, run_tools, send, send_to_orb, set_orb_paused,
+        set_retention, sign_in_with_chatgpt, start_run, start_suggestion, stop, suggestions,
+        suggestions_due, tool_ask, tool_step, undo_run, update_orb, web_fetch, web_ready,
+        web_search, workspace_tools,
     };
 }
 
@@ -1179,6 +1180,50 @@ impl View {
             NodeKind::Message(message) => message.detail = Some(note.to_owned()),
             _ => panic!("only a message shows a note"),
         }
+    }
+
+    /// Add Markdown under the text of the message at `message`, as part of
+    /// it, such as the pages an answer drew on.
+    ///
+    /// # Panics
+    ///
+    /// When `message` isn't the index of another author's message already
+    /// added, or when it already shows its details.
+    pub fn message_markdown(&mut self, message: u32, id: &str, markdown: &str) -> u32 {
+        self.check_answer(message, "Markdown");
+        self.add(message, id, NodeKind::Markdown(markdown.to_owned()))
+    }
+
+    /// Show Copy under the message at `message`, which copies its text,
+    /// and `details` beside Copy while you point at the message, such as
+    /// `Claude Opus 5.6 · 42 s · 14:05`. [`ai::FlowItem::Answer`] says
+    /// which message ends a turn and gives its details.
+    ///
+    /// # Panics
+    ///
+    /// When `message` isn't the index of another author's message already
+    /// added, or when it already shows its details.
+    pub fn message_details(&mut self, message: u32, id: &str, details: &str) -> u32 {
+        self.check_answer(message, "details");
+        self.add(message, id, NodeKind::Text(details.to_owned()))
+    }
+
+    /// Panics unless the node at `message` is another author's message
+    /// that doesn't show its details yet, so `what` can go under it.
+    fn check_answer(&self, message: u32, what: &str) {
+        let node = &self.nodes[message as usize];
+        match &node.kind {
+            NodeKind::Message(Message {
+                author: MessageAuthor::Other,
+                ..
+            }) => {}
+            _ => panic!("only another author's message shows {what}"),
+        }
+        let detailed = node
+            .children
+            .last()
+            .is_some_and(|last| matches!(self.nodes[*last as usize].kind, NodeKind::Text(_)));
+        assert!(!detailed, "a message shows its details last");
     }
 
     /// Add a step taken along the way, such as a tool call, in `state`.

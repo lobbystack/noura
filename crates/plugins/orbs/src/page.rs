@@ -331,12 +331,13 @@ fn draw_messages(
         }
     };
     for item in flow {
-        let id = match item {
+        let (id, details) = match item {
             FlowItem::Steps(steps) => {
                 steps::draw(view, talk, steps, messages);
                 continue;
             }
-            FlowItem::Message(id) => id,
+            FlowItem::Message(id) => (id, None),
+            FlowItem::Answer(answer) => (&answer.message, Some(answer.details.as_str())),
         };
         let Some(index) = messages.iter().position(|message| &message.id == id) else {
             continue;
@@ -345,21 +346,27 @@ fn draw_messages(
         if message.kind == MessageKind::User {
             draw_ended(view, index);
         }
-        draw_message(view, talk, message, run, who, providers);
-        draw_sources(view, talk, messages, index);
+        let Some(shown) = draw_message(view, talk, message, run, who, providers) else {
+            continue;
+        };
+        draw_sources(view, shown, messages, index);
+        if let Some(details) = details {
+            view.message_details(shown, &format!("{}-details", message.id), details);
+        }
     }
     draw_ended(view, messages.len());
 }
 
-/// The pages the answer at `index` drew on, under it once it's done.
-fn draw_sources(view: &mut View, talk: u32, messages: &[Message], index: usize) {
+/// The pages the answer at `index` drew on, under its text once it's
+/// done, as part of it: `shown` is its message node.
+fn draw_sources(view: &mut View, shown: u32, messages: &[Message], index: usize) {
     let answer = &messages[index];
     if answer.kind == MessageKind::Assistant
         && answer.status == MessageStatus::Completed
         && let found = steps::sources_for(messages, index)
-        && let Some(shown) = sources::sources_markdown(&found, &answer.content)
+        && let Some(sources) = sources::sources_markdown(&found, &answer.content)
     {
-        view.markdown(talk, &format!("{}-sources", answer.id), &shown);
+        view.message_markdown(shown, &format!("{}-sources", answer.id), &sources);
     }
 }
 
@@ -416,7 +423,7 @@ fn draw_message(
     run: Option<&Run>,
     who: &str,
     providers: &[ai::Provider],
-) {
+) -> Option<u32> {
     let lang = locale::lang();
     match message.kind {
         MessageKind::User => {
@@ -437,7 +444,7 @@ fn draw_message(
             // Until its first word, the line below says what the run does.
             let answers = message.status == MessageStatus::InProgress && streaming.is_some();
             if text.trim().is_empty() && (answers || message.status == MessageStatus::Completed) {
-                return;
+                return None;
             }
             let shown = view.message(talk, &message.id, MessageAuthor::Other, who, text);
             match message.status {
@@ -490,6 +497,7 @@ fn draw_message(
                     }
                 }
             }
+            return Some(shown);
         }
         // The steps' lines show every other call.
         MessageKind::ToolCall => {
@@ -518,6 +526,7 @@ fn draw_message(
             );
         }
     }
+    None
 }
 
 fn summary_text(content: &str) -> &str {

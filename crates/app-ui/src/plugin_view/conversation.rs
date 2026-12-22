@@ -17,6 +17,7 @@ use egui::{
     scroll_area, vec2,
 };
 
+mod footer;
 mod motion;
 mod steps;
 mod stream;
@@ -377,6 +378,10 @@ fn messages_area(
 /// The space between two rows of a conversation.
 const ROWS: f32 = SPACE_16;
 
+/// How long the room for what joins a message may take to open, in
+/// seconds.
+const JOINS: f64 = 0.5;
+
 /// How tall the fade at the top of scrolled messages runs.
 const FADE: f32 = 24.0;
 
@@ -431,6 +436,7 @@ fn begin(
                     after,
                     since: now(ui),
                     took: 0.0,
+                    handed: 0.0,
                 });
             }
             None => {}
@@ -491,6 +497,12 @@ fn draw_rows(
         )
     };
     let time = now(ui);
+    // Copy always shows on the newest answer that ended its turn.
+    let newest = nodes
+        .iter()
+        .rev()
+        .find(|node| footer::details(node).is_some())
+        .map(|node| node.id.as_str());
     let mut last: Option<&ViewNode> = None;
     for group in groups(nodes) {
         let node = &group[0];
@@ -504,7 +516,20 @@ fn draw_rows(
         let apart = yours(node) && !last.is_some_and(yours);
         let more = last.map(|_| if apart { SPACE_8 } else { 0.0 });
         kit.motion.age = rows.age(&node.id, time);
-        let moves = rows.show(ui, &node.id, more, |ui| {
+        let details = footer::details(node);
+        let room = details.map_or(0.0, |_| footer::ROOM);
+        // The footer of a run that just ended takes over the room of the
+        // line that said what it did, so nothing around it moves.
+        let hands_over = leaving.as_mut().filter(|leaving| {
+            details.is_some()
+                && leaving.took == 0.0
+                && leaving.after.as_deref() == Some(node.id.as_str())
+        });
+        let at_once = hands_over.is_some();
+        if let Some(leaving) = hands_over {
+            leaving.handed = room;
+        }
+        let (moves, footing) = rows.show(ui, &node.id, more, (room, at_once), |ui| {
             kit.motion.grows = false;
             if let [node] = group {
                 super::node(ui, node, kit);
@@ -524,6 +549,10 @@ fn draw_rows(
             kit.motion.grows
         });
         kit.motion.moves |= moves;
+        if let Some(details) = details {
+            let newest = newest == Some(node.id.as_str());
+            footer::show(ui, node, details, &footing, newest, kit);
+        }
         last = group.last();
     }
     if let Some(gone) = leaving
@@ -545,8 +574,9 @@ pub(super) fn quiet_line(ui: &mut Ui, text: &str) {
 }
 
 /// A message: yours in a bubble at the end of the line, as you wrote it;
-/// another's as Markdown at the start, with no bubble. A quiet line and a
-/// warning go under it.
+/// another's as Markdown at the start, with no bubble, and what it drew on
+/// under it. A quiet line and a warning go under it, then its footer, which
+/// [`draw_rows`] draws.
 pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     let ViewKind::Message {
         author,
@@ -590,6 +620,12 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                     });
                 }
             }
+            for part in &node.children {
+                if let ViewKind::Markdown(_) = &part.kind {
+                    ui.add_space(ROWS - SPACE_4);
+                    super::node(ui, part, kit);
+                }
+            }
             if let Some(detail) = detail {
                 quiet_line(ui, detail);
             }
@@ -613,6 +649,35 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             }
         });
     });
+    joined(ui, node, kit);
+}
+
+/// Open the room for what joined a message under its text while it
+/// showed, such as the pages an answer drew on once it's done.
+fn joined(ui: &Ui, node: &ViewNode, kit: &mut Kit) {
+    let ViewKind::Message {
+        detail, warning, ..
+    } = &node.kind
+    else {
+        return;
+    };
+    let sources = |part: &&ViewNode| matches!(part.kind, ViewKind::Markdown(_));
+    let parts = node.children.iter().filter(sources).count()
+        + usize::from(detail.is_some())
+        + usize::from(warning.is_some());
+    let id = kit.id(&node.id).with("parts");
+    let time = now(ui);
+    let known: Option<(usize, f64)> = ui.data(|data| data.get_temp(id));
+    let since = match known {
+        Some((before, since)) if before == parts => since,
+        // It showed with fewer parts before.
+        Some(_) => time,
+        None => f64::NEG_INFINITY,
+    };
+    if known != Some((parts, since)) {
+        ui.data_mut(|data| data.insert_temp(id, (parts, since)));
+    }
+    kit.motion.grows |= time - since < JOINS;
 }
 
 /// As much of the answer `text` as shows now, while it streams in.
@@ -1074,7 +1139,10 @@ mod tests {
 
     use app_core::{ActivityState, App, MessageAuthor, ViewKind, ViewNode};
     use egui::{Id, Vec2, accesskit::Role, vec2};
-    use egui_kittest::{Harness, kittest::Queryable};
+    use egui_kittest::{
+        Harness,
+        kittest::{NodeT, Queryable},
+    };
 
     use super::super::{Kit, Place};
 
@@ -1097,6 +1165,103 @@ mod tests {
                 warning: None,
             },
         )
+    }
+
+    const DETAILS: &str = "Claude Opus 5.6 \u{b7} 42 s \u{b7} 14:05";
+
+    /// The answer `message` once its turn ended, with the `sources` it
+    /// drew on.
+    fn ended(mut message: ViewNode, sources: &[&str]) -> ViewNode {
+        for sources in sources {
+            let id = format!("{}-sources", message.id);
+            message
+                .children
+                .push(leaf(&id, ViewKind::Markdown((*sources).to_owned())));
+        }
+        let id = format!("{}-details", message.id);
+        message
+            .children
+            .push(leaf(&id, ViewKind::Text(DETAILS.to_owned())));
+        message
+    }
+
+    /// Two turns that ended, each with an answer in Markdown.
+    fn answered() -> ViewNode {
+        let mut node = chat(0);
+        let rows = vec![
+            message("you1", MessageAuthor::You, "What grows in shade?"),
+            ended(
+                message("first", MessageAuthor::Other, "**Mint** does."),
+                &[],
+            ),
+            message("you2", MessageAuthor::You, "And in the sun?"),
+            ended(
+                message("second", MessageAuthor::Other, "*Basil* and `thyme`."),
+                &["Sources\n\n- [Herbs](https://example.com/herbs)"],
+            ),
+        ];
+        node.children.splice(0..0, rows);
+        node
+    }
+
+    /// The Copy buttons, top to bottom.
+    fn copies(harness: &Harness<'_>) -> Vec<egui::Rect> {
+        harness
+            .query_all_by_role_and_label(Role::Button, "Copy")
+            .map(|button| button.rect())
+            .collect()
+    }
+
+    /// What the last frame painted inside `rect`: each text there, and how
+    /// strong its ink is. A glyph from the icon font is one too.
+    fn painted(harness: &Harness<'_>, rect: egui::Rect) -> Vec<(String, u8)> {
+        fn texts(shape: &egui::Shape, rect: egui::Rect, found: &mut Vec<(String, u8)>) {
+            match shape {
+                egui::Shape::Vec(shapes) => {
+                    shapes.iter().for_each(|shape| texts(shape, rect, found));
+                }
+                egui::Shape::Text(text) => {
+                    let drawn = text.galley.rect.translate(text.pos.to_vec2());
+                    if rect.contains(drawn.center()) {
+                        let ink = text.override_text_color.unwrap_or(text.fallback_color);
+                        let ink = ink.gamma_multiply(text.opacity_factor);
+                        found.push((text.galley.text().to_owned(), ink.a()));
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut found = Vec::new();
+        for clipped in &harness.output().shapes {
+            texts(&clipped.shape, rect, &mut found);
+        }
+        found
+    }
+
+    /// Whether the footer whose button is at `button` paints anything, and
+    /// whether its details show.
+    fn footer(harness: &Harness<'_>, button: egui::Rect) -> (bool, bool) {
+        let strip = button.with_max_x(button.right() + 400.0);
+        let details = painted(harness, strip)
+            .iter()
+            .any(|(text, _)| text == DETAILS);
+        (inked(harness, button), details)
+    }
+
+    /// Whether the last frame painted a glyph inside `button`.
+    fn inked(harness: &Harness<'_>, button: egui::Rect) -> bool {
+        fn any(shape: &egui::Shape, rect: egui::Rect) -> bool {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().any(|shape| any(shape, rect)),
+                egui::Shape::Noop => false,
+                shape => {
+                    let drawn = shape.visual_bounding_rect();
+                    drawn.is_positive() && rect.expand(1.0).contains_rect(drawn)
+                }
+            }
+        }
+        let shapes = &harness.output().shapes;
+        shapes.iter().any(|clipped| any(&clipped.shape, button))
     }
 
     /// A chat long enough to scroll, with a composer under it.
@@ -1357,14 +1522,7 @@ mod tests {
     fn copied(harness: &mut Harness<'_>) -> String {
         harness.event(egui::Event::Copy);
         harness.step();
-        let commands = &harness.output().platform_output.commands;
-        commands
-            .iter()
-            .find_map(|command| match command {
-                egui::OutputCommand::CopyText(text) => Some(text.clone()),
-                _ => None,
-            })
-            .unwrap_or_default()
+        sent(harness).unwrap_or_default()
     }
 
     #[test]
@@ -1702,6 +1860,8 @@ mod tests {
         }
         let mut nodes = run.last().unwrap().1.clone();
         nodes.pop();
+        let written = nodes.pop().unwrap();
+        nodes.push(ended(written, &[]));
         run.push((at + 0.2, nodes));
         run
     }
@@ -1821,6 +1981,226 @@ mod tests {
                 assert_eq!(shown(&harness), first, "at {at}");
             }
         }
+    }
+
+    #[test]
+    fn a_footer_shows_while_you_point_and_moves_nothing() {
+        let (_app_data, mut harness) = harness(Rc::new(RefCell::new(answered())));
+        harness.run();
+        let copy = copies(&harness);
+        assert_eq!(copy.len(), 2, "one under each answer");
+        let places = |harness: &Harness<'_>| {
+            let rows = ["you1", "first", "you2", "second"].map(|id| top(harness, id));
+            (rows, copies(harness))
+        };
+        let rest = places(&harness);
+        assert_eq!(footer(&harness, copy[0]), (false, false));
+        assert_eq!(footer(&harness, copy[1]), (true, false));
+
+        let article = |harness: &Harness<'_>, id: &str| {
+            harness.get_by_role_and_label(Role::Article, id).rect()
+        };
+        let older = article(&harness, "first");
+        // Over its text, in the gap above the button, and far beside it.
+        for point in [
+            older.left_center() + vec2(4.0, 0.0),
+            egui::pos2(copy[0].left() + 8.0, copy[0].top() - 4.0),
+            egui::pos2(700.0, copy[0].center().y),
+        ] {
+            harness.hover_at(point);
+            harness.step();
+            assert_eq!(footer(&harness, copy[0]), (true, true), "at {point}");
+            assert_eq!(footer(&harness, copy[1]), (true, false), "at {point}");
+            assert_eq!(places(&harness), rest, "at {point}");
+        }
+        // Over the newest answer's sources.
+        let sources = harness.get_by_label_contains("Herbs").rect();
+        assert!(copy[1].top() > sources.bottom(), "it's under the sources");
+        harness.hover_at(sources.center());
+        harness.step();
+        assert_eq!(footer(&harness, copy[0]), (false, false));
+        assert_eq!(footer(&harness, copy[1]), (true, true));
+        assert_eq!(places(&harness), rest);
+        // Over your own message.
+        let yours = article(&harness, "you2");
+        harness.hover_at(yours.center());
+        harness.step();
+        assert_eq!(footer(&harness, copy[0]), (false, false));
+        assert_eq!(footer(&harness, copy[1]), (true, false));
+        assert_eq!(places(&harness), rest);
+    }
+
+    #[test]
+    fn a_footer_shows_for_the_keyboard_and_says_its_details() {
+        let (_app_data, mut harness) = harness(Rc::new(RefCell::new(answered())));
+        harness.run();
+        let copy = copies(&harness);
+        let first = |harness: &Harness<'_>| {
+            let mut buttons = harness.query_all_by_role_and_label(Role::Button, "Copy");
+            buttons.next().unwrap().accesskit_node().description()
+        };
+        assert_eq!(first(&harness).as_deref(), Some(DETAILS));
+        harness
+            .query_all_by_role_and_label(Role::Button, "Copy")
+            .next()
+            .unwrap()
+            .focus();
+        harness.step();
+        harness.step();
+        assert_eq!(footer(&harness, copy[0]), (true, true));
+        harness.key_down(egui::Key::Enter);
+        harness.step();
+        assert_eq!(sent(&harness).as_deref(), Some("**Mint** does."));
+    }
+
+    #[test]
+    fn copy_copies_the_answer_as_written_and_checks_for_two_seconds() {
+        let (_app_data, mut harness) = harness(Rc::new(RefCell::new(answered())));
+        harness.run();
+        let button = copies(&harness)[1];
+        let press = |harness: &mut Harness<'_>| {
+            harness.hover_at(button.center());
+            harness.step();
+            for pressed in [true, false] {
+                harness.event(egui::Event::PointerButton {
+                    pos: button.center(),
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+                harness.step();
+            }
+        };
+        let checked = |harness: &Harness<'_>| {
+            harness
+                .query_by_role_and_label(Role::Button, "Copied")
+                .is_some()
+        };
+        press(&mut harness);
+        let text = sent(&harness);
+        assert_eq!(text.as_deref(), Some("*Basil* and `thyme`."));
+        assert!(checked(&harness));
+        for _ in 0..120 {
+            harness.step();
+        }
+        // Another press starts the two seconds again.
+        press(&mut harness);
+        for _ in 0..230 {
+            harness.step();
+            assert!(checked(&harness));
+        }
+        for _ in 0..12 {
+            harness.step();
+        }
+        assert!(!checked(&harness));
+        assert_eq!(copies(&harness).len(), 2);
+        assert_eq!(copies(&harness)[1], button);
+    }
+
+    #[test]
+    fn a_drag_across_a_footer_copies_only_the_messages() {
+        let (_app_data, mut harness) = harness(Rc::new(RefCell::new(answered())));
+        harness.run();
+        let button = copies(&harness)[0];
+        let from = harness.get_by_role_and_label(Role::Label, "Mint").rect();
+        let to = harness.get_by_role_and_label(Role::Label, "thyme").rect();
+        harness.hover_at(from.left_center());
+        harness.step();
+        harness.drag_at(from.left_center());
+        harness.step();
+        harness.hover_at(button.center());
+        harness.step();
+        harness.hover_at(to.right_center());
+        harness.step();
+        let copied = copied(&mut harness);
+        assert!(copied.starts_with("Mint does."), "{copied}");
+        assert!(copied.contains("And in the sun?"), "{copied}");
+        assert!(copied.ends_with("Basil and thyme."), "{copied}");
+        assert!(
+            !copied.contains("Claude") && !copied.contains("Copy"),
+            "{copied}"
+        );
+        assert_eq!(copied.lines().filter(|line| !line.is_empty()).count(), 3);
+    }
+
+    /// The footer comes once the answer is written out, over the room the
+    /// line under way leaves: what's above moves at most toward it.
+    #[test]
+    fn a_turn_that_ends_moves_nothing_and_fades_its_footer_in() {
+        for (height, sources) in [(900.0, false), (420.0, false), (900.0, true), (420.0, true)] {
+            let mut run = run();
+            if sources {
+                let nodes = &mut run.last_mut().unwrap().1;
+                let mut answer = nodes.pop().unwrap();
+                answer.children.clear();
+                nodes.push(ended(
+                    answer,
+                    &["Sources\n\n- [Frost](https://example.com)"],
+                ));
+            }
+            let end = run.last().unwrap().0;
+            let view = Rc::new(RefCell::new(standing(&run, 0.0)));
+            let (_app_data, mut harness) = harness_sized(view.clone(), vec2(640.0, height));
+            for frame in 0..(end * 120.0) as usize {
+                *view.borrow_mut() = standing(&run, frame as f64 / 120.0);
+                harness.step();
+                assert!(copies(&harness).is_empty(), "none while the run works");
+            }
+            let mut last = top(&harness, "answer");
+            let (mut moves, mut seen) = (Vec::new(), Vec::new());
+            *view.borrow_mut() = standing(&run, end + 1.0);
+            for _ in 0..120 {
+                harness.step();
+                let now = top(&harness, "answer");
+                moves.push(now - last);
+                last = now;
+                let button = copies(&harness)[0];
+                seen.push(inked(&harness, button));
+            }
+            let case = format!("{height} tall, sources {sources}: {moves:?}");
+            assert!(moves.iter().all(|moved| moved.abs() <= 6.0), "{case}");
+            let up = moves.iter().any(|moved| *moved < 0.0);
+            let down = moves.iter().any(|moved| *moved > 0.0);
+            assert!(!(up && down), "it goes one way: {case}");
+            if height > 800.0 {
+                assert!(!up && !down, "nothing scrolls, so nothing moves: {case}");
+            }
+            let shows = seen.iter().position(|seen| *seen).unwrap();
+            // 90 ms are 10 frames; the answer and its sources come first.
+            assert!((9..80).contains(&shows), "it shows on frame {shows}");
+            assert!(seen[shows..].iter().all(|seen| *seen), "and stays");
+        }
+    }
+
+    #[test]
+    fn a_new_run_keeps_the_copy_of_the_newest_answer() {
+        let view = Rc::new(RefCell::new(answered()));
+        let (_app_data, mut harness) = harness(view.clone());
+        harness.run();
+        let mut node = answered();
+        let composer = node.children.pop().unwrap();
+        node.children
+            .push(message("you3", MessageAuthor::You, "And by the pond?"));
+        node.children
+            .push(step("live", "Thinking", ActivityState::Running, vec![]));
+        node.children.push(composer);
+        *view.borrow_mut() = node;
+        for _ in 0..90 {
+            harness.step();
+            let copy = copies(&harness);
+            assert_eq!(copy.len(), 2);
+            assert_eq!(footer(&harness, copy[0]), (false, false));
+            assert_eq!(footer(&harness, copy[1]), (true, false));
+        }
+    }
+
+    /// The text the last frame put on the clipboard.
+    fn sent(harness: &Harness<'_>) -> Option<String> {
+        let commands = &harness.output().platform_output.commands;
+        commands.iter().find_map(|command| match command {
+            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            _ => None,
+        })
     }
 
     /// Draw a run to one PNG file per frame in the folder `NOURA_FILM`, 60

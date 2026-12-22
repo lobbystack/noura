@@ -139,6 +139,43 @@ pub fn duration(seconds: u64) -> String {
     }
 }
 
+/// What the footer under a finished answer says beside Copy, each part
+/// left out when unknown: the model that wrote it, how long its run
+/// worked, and when it finished, as `Claude Opus 5.6 · 42 s · 14:05`.
+pub fn answer_details(
+    model: Option<&str>,
+    worked: Option<&str>,
+    finished: Option<Timestamp>,
+    (now, zone): (Timestamp, &TimeZone),
+    lang: Lang,
+) -> String {
+    let finished = finished.map(|at| finished_at(at, now, zone, lang));
+    [model, worked, finished.as_deref()]
+        .into_iter()
+        .flatten()
+        .filter(|part| !part.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join(" \u{b7} ")
+}
+
+/// When something finished: its time if today, as `14:05`, else its date
+/// and time, as `Dec 21, 14:05`.
+pub fn finished_at(at: Timestamp, now: Timestamp, zone: &TimeZone, lang: Lang) -> String {
+    let local = at.to_zoned(zone.clone());
+    let date = local.date();
+    let today = now.to_zoned(zone.clone()).date();
+    let time = local.strftime("%H:%M").to_string();
+    if date == today {
+        return time;
+    }
+    let day = if date.year() == today.year() {
+        lang.format_short_date(date.month(), date.day())
+    } else {
+        lang.format_short_date_year(date.year(), date.month(), date.day())
+    };
+    format!("{day}, {time}")
+}
+
 /// The day `at` falls on relative to `now`, in `zone`, as Schedule rows
 /// show it (English default).
 pub fn day_label(at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
@@ -856,5 +893,34 @@ mod tests {
             crate::grants::Pause::UnknownDevice.reason_in(Lang::Es),
             "Un dispositivo no reconocido aprobó esto."
         );
+    }
+
+    #[test]
+    fn an_answer_says_its_model_how_long_and_when_in_each_language() {
+        let zone = TimeZone::fixed(jiff::tz::offset(-5));
+        let now: Timestamp = "2026-12-22T20:00:00Z".parse().unwrap();
+        let today: Timestamp = "2026-12-22T19:05:00Z".parse().unwrap();
+        let earlier: Timestamp = "2026-12-21T19:05:00Z".parse().unwrap();
+        let last_year: Timestamp = "2025-12-21T19:05:00Z".parse().unwrap();
+        let details = |model, worked, finished, lang| {
+            answer_details(model, worked, finished, (now, &zone), lang)
+        };
+        let opus = Some("Claude Opus 5.6");
+        assert_eq!(
+            details(opus, Some("42 s"), Some(today), Lang::En),
+            "Claude Opus 5.6 \u{b7} 42 s \u{b7} 14:05"
+        );
+        for (lang, day, year) in [
+            (Lang::En, "Dec 21, 14:05", "Dec 21, 2025, 14:05"),
+            (Lang::Fr, "21 déc., 14:05", "21 déc. 2025, 14:05"),
+            (Lang::Es, "21 dic, 14:05", "21 dic 2025, 14:05"),
+        ] {
+            assert_eq!(details(None, None, Some(earlier), lang), day, "{lang:?}");
+            assert_eq!(details(None, None, Some(last_year), lang), year, "{lang:?}");
+        }
+        // What isn't known is left out.
+        assert_eq!(details(opus, None, None, Lang::Fr), "Claude Opus 5.6");
+        assert_eq!(details(None, Some("2 min"), None, Lang::Es), "2 min");
+        assert_eq!(details(Some(" "), None, None, Lang::En), "");
     }
 }

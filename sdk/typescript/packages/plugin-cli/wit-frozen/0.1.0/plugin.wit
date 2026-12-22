@@ -1211,19 +1211,36 @@ interface ai {
     steps: list<flow-step>,
   }
 
+  // The answer that ends a turn no run works on anymore: the last
+  // message with text after one of yours. Draw it as a message whose last
+  // child is a `text` node with its details, and Noura shows Copy and the
+  // details under it.
+  record flow-answer {
+    // The answer's message ID, as `read-chat` returns it.
+    message: string,
+    // What Noura knows of the answer, worded for the locale: the model,
+    // how long its run worked and when it finished, such as
+    // `Claude Opus 5.6 · 42 s · 14:05`. Empty when it knows none of these.
+    details: string,
+  }
+
   // One item of a chat as Noura shows it.
   variant flow-item {
     // The message with this ID, as `read-chat` returns it. A question a
     // run asked you is its tool-call message.
     message(string),
+    // A message that ends a turn, with its details.
+    answer(flow-answer),
     steps(flow-steps),
   }
 
   // The chat `chat` as Noura shows it, oldest first: its messages, and one
-  // line for the thoughts and tool calls between two of them. While a run
-  // works in the chat, the last item is the line that says what it does
-  // now, `running`, or `waiting` when it waits for you. `locale` is the
-  // tag to word the lines for, as `locale.current` gives it.
+  // line for the thoughts and tool calls between two of them. Each turn
+  // no run works on ends in an `answer`, unless no message of it has
+  // text. While a run works in the chat, the last item is the line that
+  // says what it does now, `running`, or `waiting` when it waits for you.
+  // `locale` is the tag to word the lines for, as `locale.current` gives
+  // it.
   chat-flow: func(chat: string, locale: string) -> result<list<flow-item>, error>;
 
   // All suggestions in `Orbs/Suggested.md`, hidden ones left out, for
@@ -2231,7 +2248,12 @@ interface ui {
     // of the page. Text in it shows as a quiet line, and buttons as small
     // ones, such as Resume or a suggested reply.
     conversation(string),
-    // A message, as a conversation shows it.
+    // A message, as a conversation shows it. Another author's may hold
+    // `markdown` nodes, which show under its text as part of it, such as
+    // the pages it drew on, and then one `text` node, last, with its
+    // details. A message that holds a `text` shows Copy under it, which
+    // copies its text, and the details beside Copy while you point at the
+    // message. Your own message holds no nodes.
     message(message),
     // A step taken along the way, such as a tool call: a quiet row with
     // its title and its state. A row with children opens and closes on a
@@ -2281,8 +2303,9 @@ interface ui {
     // items, headings their buttons and choices, empty states their
     // buttons, splits their two panels, side panels, conversations,
     // activities, popovers, columns and sections the nodes they lay out,
-    // and composers their choices, grouped pickers, buttons and the host
-    // parts a composer takes; a row,
+    // composers their choices, grouped pickers, buttons and the host
+    // parts a composer takes, and another author's message its Markdown
+    // and its details; a row,
     // a card or a button may hold one menu, an item one menu or one name
     // field, and a grouped picker in a composer one choice input.
     children: list<u32>,

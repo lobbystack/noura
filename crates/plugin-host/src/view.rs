@@ -1218,9 +1218,36 @@ fn check_children(parent: &Node, nodes: &[Node]) -> Result<(), ViewError> {
             }
             Ok(())
         }
+        // Another author's message holds Markdown under its text, then its
+        // details last.
+        NodeKind::Message(message) => {
+            let last = parent.children.len().saturating_sub(1);
+            for (index, child) in children.enumerate() {
+                let child_id = &child.id;
+                if matches!(message.author, MessageAuthor::You) {
+                    return misplaced(format!(
+                        "The message {id} is yours and holds {child_id}; only another author's message holds nodes."
+                    ));
+                }
+                match child.kind {
+                    NodeKind::Markdown(_) if index < last => {}
+                    NodeKind::Markdown(_) | NodeKind::Text(_) if index == last => {}
+                    NodeKind::Text(_) => {
+                        return misplaced(format!(
+                            "The message {id} holds its details {child_id} before its last node."
+                        ));
+                    }
+                    _ => {
+                        return misplaced(format!(
+                            "The message {id} holds {child_id}, which isn't Markdown or a text."
+                        ));
+                    }
+                }
+            }
+            Ok(())
+        }
         NodeKind::Text(_)
         | NodeKind::Markdown(_)
-        | NodeKind::Message(_)
         | NodeKind::VirtualList(_)
         | NodeKind::Input(_)
         | NodeKind::NameField(_)

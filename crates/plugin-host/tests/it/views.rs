@@ -1835,7 +1835,7 @@ fn a_conversation_holds_messages_steps_and_a_composer_last() {
             node("asked", message(MessageAuthor::You, "You", "Hi"), vec![2]),
             node("line", NodeKind::Text("Hi".into()), vec![]),
         ]),
-        "The message asked holds no other nodes."
+        "The message asked is yours and holds line; only another author's message holds nodes."
     );
     for (kind, reason) in [
         (
@@ -2001,6 +2001,71 @@ fn a_composer_holds_the_access_menu_and_no_other_part_of_a_page() {
     ] {
         holds(other).unwrap_err();
     }
+}
+
+#[test]
+fn an_answer_holds_its_sources_then_its_details() {
+    let sources = || NodeKind::Markdown("Sources\n\n- [Frost dates](https://example.com)".into());
+    let details = || NodeKind::Text("Claude Opus 5.6 · 42 s · 14:05".into());
+    // The answer at node 1 holds the nodes after it, in order.
+    let answer = |author: MessageAuthor, children: Vec<NodeKind>| {
+        let held = (2..2 + children.len()).map(|index| u32::try_from(index).unwrap());
+        let mut nodes = vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node("answer", message(author, "Helper", "Soon."), held.collect()),
+        ];
+        for (index, kind) in children.into_iter().enumerate() {
+            nodes.push(node(&format!("part{index}"), kind, vec![]));
+        }
+        View::from_nodes(nodes)
+    };
+
+    let view = answer(MessageAuthor::Other, vec![sources(), sources(), details()])
+        .expect("an answer with sources and details");
+    let parts: Vec<&ViewKind> = view.root().children[0]
+        .children
+        .iter()
+        .map(|part| &part.kind)
+        .collect();
+    assert_eq!(
+        parts,
+        [
+            &ViewKind::Markdown("Sources\n\n- [Frost dates](https://example.com)".into()),
+            &ViewKind::Markdown("Sources\n\n- [Frost dates](https://example.com)".into()),
+            &ViewKind::Text("Claude Opus 5.6 · 42 s · 14:05".into()),
+        ]
+    );
+    answer(MessageAuthor::Other, vec![details()]).expect("details alone");
+    answer(MessageAuthor::Other, vec![sources()]).expect("sources alone");
+    answer(MessageAuthor::Other, vec![NodeKind::Text(String::new())]).expect("no details known");
+
+    let refused = |author, children| answer(author, children).unwrap_err().to_string();
+    assert_eq!(
+        refused(MessageAuthor::Other, vec![details(), sources()]),
+        "The message answer holds its details part0 before its last node."
+    );
+    assert_eq!(
+        refused(MessageAuthor::Other, vec![details(), details()]),
+        "The message answer holds its details part0 before its last node."
+    );
+    for kind in [
+        NodeKind::Button("Copy".into()),
+        NodeKind::Panel(None),
+        message(MessageAuthor::Other, "Helper", "More."),
+    ] {
+        assert_eq!(
+            refused(MessageAuthor::Other, vec![kind, details()]),
+            "The message answer holds part0, which isn't Markdown or a text."
+        );
+    }
+    assert_eq!(
+        refused(MessageAuthor::You, vec![details()]),
+        "The message answer is yours and holds part0; only another author's message holds nodes."
+    );
+    assert_eq!(
+        refused(MessageAuthor::You, vec![sources()]),
+        "The message answer is yours and holds part0; only another author's message holds nodes."
+    );
 }
 
 #[test]

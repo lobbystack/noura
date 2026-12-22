@@ -170,6 +170,12 @@ fn the_answer_streams_in_as_markdown_and_stop_ends_it() {
     // Stop takes Send's place in the message box while the answer streams.
     let form = harness.get_by_role_and_label(Role::Form, MESSAGE);
     assert!(form.query_by_role_and_label(Role::Button, "Send").is_none());
+    let copies = |harness: &Ui| {
+        harness
+            .query_all_by_role_and_label(Role::Button, "Copy")
+            .count()
+    };
+    assert_eq!(copies(harness), 0, "the answer still comes in");
 
     form.get_by_role_and_label(Role::Button, "Stop").click();
     settle(harness);
@@ -181,8 +187,25 @@ fn the_answer_streams_in_as_markdown_and_stop_ends_it() {
     let form = harness.get_by_role_and_label(Role::Form, MESSAGE);
     assert!(form.query_by_role_and_label(Role::Button, "Stop").is_none());
     form.get_by_role_and_label(Role::Button, "Send");
-    // The partial answer stays.
+    // The partial answer stays, and Copy under it copies it as written.
     assert!(all_labels(harness).contains(&"sprout".to_owned()));
+    assert_eq!(copies(harness), 1);
+    let copy = harness.get_by_role_and_label(Role::Button, "Copy");
+    let details = copy.accesskit_node().description().unwrap_or_default();
+    assert!(details.starts_with("llama3 \u{b7} "), "{details}");
+    copy.click();
+    harness.step();
+    assert!(
+        harness
+            .output()
+            .platform_output
+            .commands
+            .iter()
+            .any(|command| matches!(
+                command,
+                egui::OutputCommand::CopyText(text) if text == "Seeds **sprout** in spring"
+            ))
+    );
 }
 
 #[test]

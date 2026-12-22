@@ -244,6 +244,8 @@ impl Ai {
 
     /// Note where the run `id`'s record is now.
     pub(in crate::ai) fn record_moved(&self, id: &str, path: String) {
+        // The footer of the run's answer reads what the record says now.
+        lock(&self.answers).forget(id);
         if let Some(record) = lock(&self.state)
             .runs
             .get_mut(id)

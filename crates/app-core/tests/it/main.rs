@@ -10,6 +10,7 @@ mod activity;
 mod agent;
 mod agent_plugins;
 mod agents_md;
+mod ai_answer_details;
 mod ai_chat;
 mod ai_chat_change_storage;
 mod ai_chat_context;

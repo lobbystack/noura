@@ -924,6 +924,44 @@ fn an_orbs_message_box_holds_no_model_or_access_and_its_chat_shows_a_bare_one_in
 }
 
 #[test]
+fn an_orbs_answer_ends_in_copy_with_its_details() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let app = harness.state_mut().app_mut();
+    app.set_ai_client(std::sync::Arc::new(Answering));
+    app.create_orb("Meetings").unwrap();
+    wait_until(harness, |harness| orbs(harness).len() == 1);
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, "Meetings")
+        .click();
+    settle(harness);
+    for answers in 1..=2 {
+        harness.get_by_role(Role::MultilineTextInput).focus();
+        settle(harness);
+        harness
+            .get_by_role(Role::MultilineTextInput)
+            .type_text("Plan the week");
+        settle(harness);
+        press(harness, Key::Enter);
+        wait_until(harness, |harness| {
+            harness
+                .query_all_by_role_and_label(Role::Button, "Copy")
+                .count()
+                == answers
+        });
+    }
+    for copy in harness.query_all_by_role_and_label(Role::Button, "Copy") {
+        let details = copy.accesskit_node().description().unwrap_or_default();
+        assert_eq!(details.split(" \u{b7} ").count(), 3, "{details}");
+        assert!(details.starts_with("llama3 \u{b7} "), "{details}");
+    }
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+}
+
+#[test]
 fn new_chat_opens_clean_chat_chrome() {
     let Some(mut opened) = opened() else {
         return;

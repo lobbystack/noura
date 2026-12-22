@@ -1870,6 +1870,24 @@ Steps that came together, as one line that opens on them.
   <p>The steps, oldest first. Empty while a run works between two steps.
 
 
+#### <a id="flow_answer"></a>`record flow-answer`
+
+The answer that ends a turn no run works on anymore: the last
+message with text after one of yours. Draw it as a message whose last
+child is a `text` node with its details, and Noura shows Copy and the
+details under it.
+
+##### Record Fields
+
+- <a id="flow_answer.message"></a>`message`: `string`
+  <p>The answer's message ID, as `read-chat` returns it.
+
+- <a id="flow_answer.details"></a>`details`: `string`
+  <p>What Noura knows of the answer, worded for the locale: the model,
+  how long its run worked and when it finished, such as
+  `Claude Opus 5.6 · 42 s · 14:05`. Empty when it knows none of these.
+
+
 #### <a id="flow_item"></a>`variant flow-item`
 
 One item of a chat as Noura shows it.
@@ -1879,6 +1897,9 @@ One item of a chat as Noura shows it.
 - <a id="flow_item.message"></a>`message`: `string`
   <p>The message with this ID, as `read-chat` returns it. A question a
   run asked you is its tool-call message.
+
+- <a id="flow_item.answer"></a>`answer`: [`flow-answer`](#flow_answer)
+  <p>A message that ends a turn, with its details.
 
 - <a id="flow_item.steps"></a>`steps`: [`flow-steps`](#flow_steps)
 
@@ -2403,10 +2424,12 @@ Plan, Files and Sources.
 #### <a id="chat_flow"></a>`chat-flow: func`
 
 The chat `chat` as Noura shows it, oldest first: its messages, and one
-line for the thoughts and tool calls between two of them. While a run
-works in the chat, the last item is the line that says what it does
-now, `running`, or `waiting` when it waits for you. `locale` is the
-tag to word the lines for, as `locale.current` gives it.
+line for the thoughts and tool calls between two of them. Each turn
+no run works on ends in an `answer`, unless no message of it has
+text. While a run works in the chat, the last item is the line that
+says what it does now, `running`, or `waiting` when it waits for you.
+`locale` is the tag to word the lines for, as `locale.current` gives
+it.
 
 ##### Params
 
@@ -4191,7 +4214,12 @@ no plugin can fake or press what it holds.
   ones, such as Resume or a suggested reply.
 
 - <a id="node_kind.message"></a>`message`: [`message`](#message)
-  <p>A message, as a conversation shows it.
+  <p>A message, as a conversation shows it. Another author's may hold
+  `markdown` nodes, which show under its text as part of it, such as
+  the pages it drew on, and then one `text` node, last, with its
+  details. A message that holds a `text` shows Copy under it, which
+  copies its text, and the details beside Copy while you point at the
+  message. Your own message holds no nodes.
 
 - <a id="node_kind.activity"></a>`activity`: [`activity`](#activity)
   <p>A step taken along the way, such as a tool call: a quiet row with
@@ -4254,8 +4282,9 @@ no plugin can fake or press what it holds.
   items, headings their buttons and choices, empty states their
   buttons, splits their two panels, side panels, conversations,
   activities, popovers, columns and sections the nodes they lay out,
-  and composers their choices, grouped pickers, buttons and the host
-  parts a composer takes; a row,
+  composers their choices, grouped pickers, buttons and the host
+  parts a composer takes, and another author's message its Markdown
+  and its details; a row,
   a card or a button may hold one menu, an item one menu or one name
   field, and a grouped picker in a composer one choice input.
 

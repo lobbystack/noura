@@ -405,6 +405,13 @@ impl App {
         self.session.ai.set_client(client);
     }
 
+    /// How many times the footers under finished answers read a run's
+    /// record.
+    #[cfg(feature = "test-hooks")]
+    pub fn answer_record_reads(&self) -> usize {
+        self.session.ai.answer_record_reads()
+    }
+
     /// Stop AI runs where `stop` says, as a quit would, from now on.
     #[cfg(feature = "test-hooks")]
     pub fn stop_ai_runs_at(&mut self, stop: Option<crate::AiRunStop>) {

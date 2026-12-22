@@ -568,6 +568,9 @@ pub(crate) struct Ai {
     /// Cached provider rows (including keychain key presence), keyed by
     /// `version`, so settings frames don't hit the keychain on every scroll.
     provider_rows_cache: Mutex<Option<(u64, Vec<AiProviderRow>)>>,
+    /// What the footers under finished answers know of their runs and
+    /// models, so a chat that redraws doesn't read the run records again.
+    answers: Mutex<flow::answer::Known>,
     /// When the open workspace's chats last expired.
     expired: Mutex<Option<Instant>>,
     /// The expiry threads that may still run. Each holds its workspace's
@@ -788,6 +791,7 @@ impl Ai {
             version: AtomicU64::new(0),
             settings_changed: std::sync::atomic::AtomicBool::new(false),
             provider_rows_cache: Mutex::new(None),
+            answers: Mutex::default(),
             expired: Mutex::new(None),
             expiries: Mutex::new(Vec::new()),
             web,
