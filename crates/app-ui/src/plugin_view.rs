@@ -28,6 +28,8 @@ mod popover;
 mod rows;
 mod text_links;
 
+pub(crate) use form::checkbox;
+
 /// An Orb's or a profile's avatar, which the approval sheet draws too.
 pub(crate) use avatar::{SMALL as SMALL_AVATAR, paint as paint_avatar};
 pub(crate) use column::header_with_icon as section_header_with_icon;

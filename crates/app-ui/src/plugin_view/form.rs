@@ -661,7 +661,7 @@ fn name_field_layout(
 }
 
 /// A Noura checkbox with its 16 px rounded box and label.
-fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> egui::Response {
+pub(crate) fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> egui::Response {
     let palette = Palette::of(ui.ctx());
     let enabled = ui.is_enabled();
     let gap = spacing(ui.ctx()).gap_icon;
@@ -752,7 +752,7 @@ fn radio(ui: &mut Ui, chosen: bool, label: &str) -> egui::Response {
             let stroke_color = if pressed || hovered {
                 palette.brand
             } else {
-                palette.border
+                palette.box_edge
             };
             let stroke_width = if pressed || hovered { 1.5 } else { HAIRLINE };
             painter.circle(

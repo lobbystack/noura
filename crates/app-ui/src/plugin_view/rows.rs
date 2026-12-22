@@ -1222,7 +1222,7 @@ fn paint_dragged_row(
                 box_rect,
                 corner,
                 palette.control,
-                Stroke::new(HAIRLINE, color.unwrap_or(palette.border)),
+                Stroke::new(HAIRLINE, color.unwrap_or(palette.box_edge)),
                 StrokeKind::Inside,
             );
         }
@@ -1365,7 +1365,7 @@ pub(super) fn paint_checkbox_box(
         let stroke = match color {
             Some(color) => color,
             None if pressed || hovered => palette.brand,
-            None => palette.border,
+            None => palette.box_edge,
         };
         let stroke_width = if pressed || hovered { 1.5 } else { HAIRLINE };
         painter.rect(

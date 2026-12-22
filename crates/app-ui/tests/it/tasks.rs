@@ -1191,3 +1191,73 @@ fn links_in_a_tasks_description_open_their_notes_and_keep_the_text() {
     assert_eq!(open.relative_path, "tasks/Beds.md");
     assert_eq!(file(&folder, "tasks/Prune the roses.md"), text);
 }
+
+/// The contrast between two colors, as WCAG counts it.
+fn contrast(one: egui::Color32, other: egui::Color32) -> f32 {
+    let luminance = |color: egui::Color32| {
+        let [red, green, blue, _] = egui::Rgba::from(color).to_array();
+        0.2126 * red + 0.7152 * green + 0.0722 * blue
+    };
+    let (one, other) = (luminance(one), luminance(other));
+    (one.max(other) + 0.05) / (one.min(other) + 0.05)
+}
+
+/// The edge of the checkbox painted last at `at`, and what's painted
+/// behind it.
+fn box_edge(harness: &Ui, at: egui::Rect) -> (egui::Color32, egui::Color32) {
+    let mut behind = harness.ctx.global_style().visuals.panel_fill;
+    let mut edge = None;
+    for clipped in &harness.output().shapes {
+        let egui::Shape::Rect(shape) = &clipped.shape else {
+            continue;
+        };
+        let is_box = (shape.rect.width() - 16.0).abs() < 0.1
+            && (shape.rect.height() - 16.0).abs() < 0.1
+            && at.contains_rect(shape.rect);
+        if is_box && !shape.stroke.is_empty() {
+            edge = Some(shape.stroke.color);
+        } else if shape.rect.contains_rect(at) && shape.fill.a() == 255 {
+            behind = shape.fill;
+        }
+    }
+    (edge.expect("the checkbox has an edge"), behind)
+}
+
+#[test]
+fn an_unchecked_box_stands_out_at_rest_hovered_focused_and_selected() {
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let Some(Scene { mut harness, .. }) = scenes::build("tasks-page") else {
+            return;
+        };
+        harness.ctx.set_theme(theme);
+        harness
+            .get_by_role_and_label(Role::ListBox, "Views")
+            .get_by_role_and_label(Role::ListBoxOption, "All")
+            .click();
+        settle(&mut harness);
+        let check = |harness: &Ui, state: &str| {
+            let at = harness
+                .get_by_role_and_label(Role::CheckBox, "Water the beds")
+                .rect();
+            let (edge, behind) = box_edge(harness, at);
+            let ratio = contrast(edge, behind);
+            assert!(ratio >= 3.0, "{theme:?} {state}: {ratio}");
+        };
+        check(&harness, "at rest");
+        harness
+            .get_by_role_and_label(Role::CheckBox, "Water the beds")
+            .hover();
+        harness.run_steps(3);
+        check(&harness, "hovered");
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "Water the beds, Jan 6, 2020")
+            .click();
+        settle(&mut harness);
+        check(&harness, "selected");
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "Water the beds, Jan 6, 2020")
+            .focus();
+        harness.run_steps(3);
+        check(&harness, "focused");
+    }
+}
