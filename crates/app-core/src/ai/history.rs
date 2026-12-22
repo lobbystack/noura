@@ -486,6 +486,35 @@ mod tests {
     }
 
     #[test]
+    fn the_next_answer_sees_what_the_last_one_searched() {
+        let tool = |id: &str, kind: ChatMessageKind| {
+            let mut message = message(id, "run_1", kind, "{}");
+            message.tool_call_id = Some("call_1".to_owned());
+            message.tool_name = Some("web_search".to_owned());
+            message
+        };
+        let messages = [
+            message("u", "run_1", ChatMessageKind::User, "Latest Rust?"),
+            message("a", "run_1", ChatMessageKind::Assistant, "I'll check."),
+            tool("c", ChatMessageKind::ToolCall),
+            tool("r", ChatMessageKind::ToolResult),
+            message("b", "run_1", ChatMessageKind::Assistant, "1.100.1."),
+            message("v", "run_2", ChatMessageKind::User, "Did you search?"),
+        ];
+
+        assert_eq!(
+            lines(&request(&[], &messages, "", "run_2")),
+            [
+                "user: Latest Rust?",
+                "assistant: I'll check. | call call_1",
+                "tool: result call_1",
+                "assistant: 1.100.1.",
+                "user: Did you search?",
+            ]
+        );
+    }
+
+    #[test]
     fn a_resumed_run_answers_your_last_message_again() {
         let mut stopped = message("a", "run_1", ChatMessageKind::Assistant, "Part");
         stopped.status = ChatMessageStatus::Interrupted;
