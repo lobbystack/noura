@@ -146,6 +146,19 @@ pub(crate) fn render(
         true,
     );
 
+    let problem = object.problem.as_ref();
+    let problem_row = problem.map_or(ProblemRow::Bottom, |problem| {
+        ProblemRow::of(&problem.property)
+    });
+    let show_problem = |view: &mut View| {
+        if let Some(problem) = problem {
+            let msg = crate::invalid(&problem.property, lang);
+            view.text(pane, &node("schema-problem"), &msg);
+        }
+    };
+    if problem_row == ProblemRow::Top {
+        show_problem(view);
+    }
     if let Some(notice) = state.panel_notices.get(&task.id) {
         view.text(pane, &node("notice"), notice);
     }
@@ -222,6 +235,9 @@ pub(crate) fn render(
 
     list_picker(view, pane, &task, root, lists);
     project_picker(view, pane, &task, projects);
+    if problem_row == ProblemRow::Middle {
+        show_problem(view);
+    }
     // Who does the task, after a person as the due date sits after a
     // calendar.
     let assignee = Editable {
@@ -235,9 +251,30 @@ pub(crate) fn render(
     };
     view.add(pane, &node("assignee"), NodeKind::Editable(assignee));
 
-    if let Some(problem) = &object.problem {
-        let msg = crate::invalid(&problem.property, lang);
-        view.text(pane, &node("schema-problem"), &msg);
+    if problem_row == ProblemRow::Bottom {
+        show_problem(view);
+    }
+}
+
+/// The row of a task's details that shows its problem: the one under the
+/// control to fix it with.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProblemRow {
+    /// Due date, status and priority.
+    Top,
+    /// List and project.
+    Middle,
+    /// Assignee, and what no control shows.
+    Bottom,
+}
+
+impl ProblemRow {
+    fn of(property: &str) -> Self {
+        match property {
+            "due" | "status" | "priority" => Self::Top,
+            "project" => Self::Middle,
+            _ => Self::Bottom,
+        }
     }
 }
 

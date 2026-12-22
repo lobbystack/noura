@@ -97,31 +97,32 @@ pub(crate) fn state() -> std::sync::MutexGuard<'static, State> {
 /// Why a file's `property` can't be used and how to fix it: with the
 /// control that shows it, or in the file when none does.
 pub(crate) fn invalid(property: &str, lang: Lang) -> String {
-    let control = match property {
-        "project" => Some(lang.pick("Project", "Projet", "Proyecto")),
-        "attendees" => Some(lang.pick("Attendees", "Participants", "Participantes")),
-        _ => None,
-    };
-    match (control, lang) {
-        (Some(control), Lang::En) => {
-            format!("\u{201c}{control}\u{201d} has an invalid value, so change it.")
-        }
-        (Some(control), Lang::Fr) => {
-            format!("«\u{a0}{control}\u{a0}» contient une valeur non valide\u{a0}: modifiez-la.")
-        }
-        (Some(control), Lang::Es) => {
-            format!("«{control}» tiene un valor no válido: cámbialo.")
-        }
-        (None, Lang::En) => {
-            format!("\u{201c}{property}\u{201d} has an invalid value, so fix it in the file.")
-        }
-        (None, Lang::Fr) => format!(
-            "«\u{a0}{property}\u{a0}» contient une valeur non valide\u{a0}: corrigez-la dans le fichier."
+    let said = match property {
+        "project" => lang.pick(
+            "The project can't be read. Pick a new one.",
+            "Le projet est illisible. Choisissez-en un autre.",
+            "No se puede leer el proyecto. Elige otro.",
         ),
-        (None, Lang::Es) => {
-            format!("«{property}» tiene un valor no válido: corrígelo en el archivo.")
+        "attendees" => lang.pick(
+            "The attendees can't be read. Enter them again.",
+            "La liste des participants est illisible. Saisissez-la à nouveau.",
+            "No se puede leer la lista de participantes. Escríbela de nuevo.",
+        ),
+        _ => {
+            return match lang {
+                Lang::En => {
+                    format!("\u{201c}{property}\u{201d} can't be read. Fix it in the file.")
+                }
+                Lang::Fr => format!(
+                    "«\u{a0}{property}\u{a0}» est illisible. Corrigez cette valeur dans le fichier."
+                ),
+                Lang::Es => {
+                    format!("No se puede leer «{property}». Corrígelo en el archivo.")
+                }
+            };
         }
-    }
+    };
+    said.to_owned()
 }
 
 /// What a host error means, in words.
@@ -287,20 +288,20 @@ mod tests {
     fn an_invalid_value_names_its_field_and_what_to_do() {
         assert_eq!(
             invalid("attendees", Lang::En),
-            "\u{201c}Attendees\u{201d} has an invalid value, so change it."
+            "The attendees can't be read. Enter them again."
         );
         assert_eq!(
             invalid("attendees", Lang::Fr),
-            "«\u{a0}Participants\u{a0}» contient une valeur non valide\u{a0}: modifiez-la."
+            "La liste des participants est illisible. Saisissez-la à nouveau."
         );
         assert_eq!(
             invalid("attendees", Lang::Es),
-            "«Participantes» tiene un valor no válido: cámbialo."
+            "No se puede leer la lista de participantes. Escríbela de nuevo."
         );
         // No control shows it, so the file is where to fix it.
         assert_eq!(
             invalid("created", Lang::En),
-            "\u{201c}created\u{201d} has an invalid value, so fix it in the file."
+            "\u{201c}created\u{201d} can't be read. Fix it in the file."
         );
     }
 }

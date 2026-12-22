@@ -314,6 +314,9 @@ enum Mark {
     Flag(Color32),
 }
 
+/// How far a chip's mark or text sits from the chip's own edge.
+pub(super) const CHIP_INSET: f32 = crate::theme::SPACE_8;
+
 /// A small button that shows `text`, muted while it stands for no value,
 /// after `mark`, with a caret when it opens a menu.
 fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) -> Response {
@@ -346,7 +349,7 @@ fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) 
         } else {
             palette.foreground
         };
-        let mut x = rect.left() + 8.0;
+        let mut x = rect.left() + CHIP_INSET;
         if let Some(mark) = mark {
             let square = Rect::from_center_size(
                 pos2(x + ICON_SMALL / 2.0, rect.center().y),

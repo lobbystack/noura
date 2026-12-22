@@ -605,6 +605,20 @@ fn wrapped(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     }
 }
 
+/// Whether `node` ends a row of a value's fields, such as a due date, a
+/// status and the button for the rest, or is a line you type in.
+fn field(node: &ViewNode) -> bool {
+    match &node.kind {
+        ViewKind::DatePicker { .. } | ViewKind::Picker { .. } => true,
+        ViewKind::Button { .. } => node
+            .children
+            .iter()
+            .any(|child| matches!(child.kind, ViewKind::Menu { .. })),
+        ViewKind::Editable { style, .. } => *style == app_core::EditableStyle::Line,
+        _ => false,
+    }
+}
+
 /// Draw a panel's children from top to bottom, with each run of inline
 /// nodes on one row (except on Settings pages, where each setting stacks
 /// cleanly on its own line with its label).
@@ -683,6 +697,17 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
                     if open {
                         self::node(ui, &nodes[index], kit);
                     }
+                }
+                // Text under a row of fields is about them, so it lines up
+                // with what they show.
+                ViewKind::Text(_)
+                    if !settings && !sidebar && index > 0 && field(&nodes[index - 1]) =>
+                {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        ui.add_space(edit::CHIP_INSET);
+                        ui.vertical(|ui| self::node(ui, &nodes[index], kit));
+                    });
                 }
                 // A section stands apart from what comes before it.
                 ViewKind::Section { .. } if index > 0 => {

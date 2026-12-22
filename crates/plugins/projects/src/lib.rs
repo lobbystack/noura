@@ -514,30 +514,27 @@ fn create(name: &str) {
 /// Why a file's `property` can't be used and how to fix it: with the
 /// control that shows it, or in the file when none does.
 pub(crate) fn invalid(property: &str, lang: Lang) -> String {
-    let control = match property {
-        "status" => Some(lang.pick("Status", "Statut", "Estado")),
-        _ => None,
-    };
-    match (control, lang) {
-        (Some(control), Lang::En) => {
-            format!("\u{201c}{control}\u{201d} has an invalid value, so change it.")
-        }
-        (Some(control), Lang::Fr) => {
-            format!("«\u{a0}{control}\u{a0}» contient une valeur non valide\u{a0}: modifiez-la.")
-        }
-        (Some(control), Lang::Es) => {
-            format!("«{control}» tiene un valor no válido: cámbialo.")
-        }
-        (None, Lang::En) => {
-            format!("\u{201c}{property}\u{201d} has an invalid value, so fix it in the file.")
-        }
-        (None, Lang::Fr) => format!(
-            "«\u{a0}{property}\u{a0}» contient une valeur non valide\u{a0}: corrigez-la dans le fichier."
+    let said = match property {
+        "status" => lang.pick(
+            "The status can't be read. Pick a new one.",
+            "Le statut est illisible. Choisissez-en un autre.",
+            "No se puede leer el estado. Elige otro.",
         ),
-        (None, Lang::Es) => {
-            format!("«{property}» tiene un valor no válido: corrígelo en el archivo.")
+        _ => {
+            return match lang {
+                Lang::En => {
+                    format!("\u{201c}{property}\u{201d} can't be read. Fix it in the file.")
+                }
+                Lang::Fr => format!(
+                    "«\u{a0}{property}\u{a0}» est illisible. Corrigez cette valeur dans le fichier."
+                ),
+                Lang::Es => {
+                    format!("No se puede leer «{property}». Corrígelo en el archivo.")
+                }
+            };
         }
-    }
+    };
+    said.to_owned()
 }
 
 /// Why a call failed, in words.
@@ -595,20 +592,20 @@ mod tests {
     fn an_invalid_value_names_its_field_and_what_to_do() {
         assert_eq!(
             invalid("status", Lang::En),
-            "\u{201c}Status\u{201d} has an invalid value, so change it."
+            "The status can't be read. Pick a new one."
         );
         assert_eq!(
             invalid("status", Lang::Fr),
-            "«\u{a0}Statut\u{a0}» contient une valeur non valide\u{a0}: modifiez-la."
+            "Le statut est illisible. Choisissez-en un autre."
         );
         assert_eq!(
             invalid("status", Lang::Es),
-            "«Estado» tiene un valor no válido: cámbialo."
+            "No se puede leer el estado. Elige otro."
         );
         // No control shows it, so the file is where to fix it.
         assert_eq!(
             invalid("created", Lang::En),
-            "\u{201c}created\u{201d} has an invalid value, so fix it in the file."
+            "\u{201c}created\u{201d} can't be read. Fix it in the file."
         );
     }
 }

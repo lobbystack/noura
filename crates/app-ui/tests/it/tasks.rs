@@ -1066,9 +1066,23 @@ fn a_value_a_task_cant_have_names_its_field_and_what_to_do() {
         .click();
     wait_until(&mut harness, |harness| {
         harness
-            .query_by_label("\u{201c}Due date\u{201d} has an invalid value, so change it.")
+            .query_by_label("The due date can't be read. Pick a new one.")
             .is_some()
     });
+    settle(&mut harness);
+    // It sits right under the due date, in line with what that shows.
+    let said = harness
+        .get_by_label("The due date can't be read. Pick a new one.")
+        .rect();
+    let due = harness
+        .get_by_role_and_label(Role::Button, "Due date")
+        .rect();
+    assert!(
+        (said.left() - due.left() - 8.0).abs() < 1.0,
+        "{said:?} {due:?}"
+    );
+    assert!(said.top() >= due.bottom(), "{said:?} {due:?}");
+    assert!(said.top() - due.bottom() < 16.0, "{said:?} {due:?}");
 }
 
 #[test]
