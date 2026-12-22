@@ -95,6 +95,17 @@ impl Thinking {
         self.thoughts.get(message)
     }
 
+    /// A copy of the thoughts before the messages `ids`.
+    pub fn before<'a>(&self, ids: impl Iterator<Item = &'a str>) -> Self {
+        let thoughts = ids
+            .filter_map(|id| Some((id.to_owned(), self.thoughts.get(id)?.clone())))
+            .collect();
+        Self {
+            thoughts,
+            order: VecDeque::new(),
+        }
+    }
+
     pub fn clear(&mut self) {
         *self = Self::default();
     }

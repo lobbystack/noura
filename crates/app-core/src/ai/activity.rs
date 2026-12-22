@@ -30,10 +30,8 @@ impl Ai {
         if runs.is_empty() {
             return Ok(Vec::new());
         }
-        let messages = engine
-            .read_chat(chat)
-            .map(|read| read.messages)
-            .unwrap_or_default();
+        let read = self.chat_to_draw(&engine, chat);
+        let messages = read.as_ref().map_or(&[][..], |read| &read.messages);
         Ok(runs
             .iter()
             .map(|run| {

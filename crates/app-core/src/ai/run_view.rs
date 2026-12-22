@@ -29,7 +29,9 @@ impl Ai {
             .find(|known| known.id == run)
             .ok_or_else(|| ServiceError::NotFound(run.to_owned()))?;
         let platform = self.system.platform();
-        let title = self.run_title(&engine, record);
+        let chat = self.chat_to_draw(&engine, &record.chat_id);
+        let chat = chat.as_deref();
+        let title = self.run_title(&engine, chat, record);
         let here = self.executor_value();
         let location = self.run_location(run).or_else(|| {
             let ours = match (&record.executor, here.as_str()) {
@@ -39,7 +41,7 @@ impl Ai {
             };
             ours.then_some(super::location::Location::ThisDevice(platform))
         });
-        let sources = self.sources_of(&engine, record);
+        let sources = self.sources_of(chat, record);
         let step = lock(&self.state)
             .runs
             .get(run)
@@ -62,7 +64,7 @@ impl Ai {
             sources: u32::try_from(sources.len()).unwrap_or(u32::MAX),
             duration: super::home::run_duration(record),
         };
-        let (mut thread, stale_messages) = self.run_thread(&engine, record, &title);
+        let (mut thread, stale_messages) = self.run_thread(chat, record, &title);
         if let Some(line) = &record.moved_line {
             thread.push(AiThreadItem::Line(line.clone()));
         }
@@ -143,7 +145,12 @@ impl Ai {
         })
     }
 
-    fn run_title(&self, engine: &local_core::WorkspaceEngine, record: &OrbRun) -> String {
+    fn run_title(
+        &self,
+        engine: &local_core::WorkspaceEngine,
+        chat: Option<&local_core::ChatRead>,
+        record: &OrbRun,
+    ) -> String {
         if let Some(title) = record
             .title
             .clone()
@@ -152,8 +159,8 @@ impl Ai {
             return title;
         }
         if record.orb_id == orb::DEFAULT_ORB_ID {
-            if let Ok(read) = engine.read_chat(&record.chat_id) {
-                return read.chat.title;
+            if let Some(read) = chat {
+                return read.chat.title.clone();
             }
             return orbs::DEFAULT_ORB_TITLE.to_owned();
         }
@@ -164,16 +171,16 @@ impl Ai {
 
     fn run_thread(
         &self,
-        engine: &local_core::WorkspaceEngine,
+        chat: Option<&local_core::ChatRead>,
         record: &OrbRun,
         who: &str,
     ) -> (Vec<AiThreadItem>, Vec<AiRunMessage>) {
-        let read = engine.read_chat(&record.chat_id).ok();
-        let all: Vec<local_core::ChatMessage> = read
+        let all: Vec<local_core::ChatMessage> = chat
             .map(|read| {
                 read.messages
-                    .into_iter()
+                    .iter()
                     .filter(|message| message.run_id == record.id)
+                    .cloned()
                     .collect()
             })
             .unwrap_or_default();
@@ -398,8 +405,8 @@ impl Ai {
         }
     }
 
-    fn sources_of(&self, engine: &local_core::WorkspaceEngine, record: &OrbRun) -> Vec<AiSource> {
-        let Ok(read) = engine.read_chat(&record.chat_id) else {
+    fn sources_of(&self, chat: Option<&local_core::ChatRead>, record: &OrbRun) -> Vec<AiSource> {
+        let Some(read) = chat else {
             return Vec::new();
         };
         let messages: Vec<&local_core::ChatMessage> = read

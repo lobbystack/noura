@@ -1064,33 +1064,35 @@ impl Ai {
         let Some(thread) = thread else {
             return Ok((public, None, Vec::new()));
         };
-        let (chat, mut messages) = self.read_chat(&thread)?;
-        if let Ok(raw) = engine.read_chat(&thread) {
-            let mut quiet_runs: std::collections::HashSet<String> = runs(&engine, Some(id))
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|run| run.quiet)
-                .map(|run| run.id)
-                .collect();
-            for message in &raw.messages {
-                if message.kind == local_core::ChatMessageKind::Assistant
-                    && message.status == local_core::ChatMessageStatus::Completed
-                    && orb::is_quiet(&message.content)
-                {
-                    quiet_runs.insert(message.run_id.clone());
-                }
-            }
-            if !quiet_runs.is_empty() {
-                let quiet_ids: std::collections::HashSet<&str> = raw
-                    .messages
-                    .iter()
-                    .filter(|message| quiet_runs.contains(&message.run_id))
-                    .map(|message| message.id.as_str())
-                    .collect();
-                messages.retain(|message| !quiet_ids.contains(message.id.as_str()));
+        let Some(read) = self.read_messages(&thread)? else {
+            return Ok((public, Some(super::new_chat(&thread)), Vec::new()));
+        };
+        let mut quiet_runs: std::collections::HashSet<String> = runs(&engine, Some(id))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|run| run.quiet)
+            .map(|run| run.id)
+            .collect();
+        for message in &read.messages {
+            if message.kind == local_core::ChatMessageKind::Assistant
+                && message.status == local_core::ChatMessageStatus::Completed
+                && orb::is_quiet(&message.content)
+            {
+                quiet_runs.insert(message.run_id.clone());
             }
         }
-        Ok((public, Some(chat), messages))
+        let messages = read
+            .messages
+            .iter()
+            .filter(|message| !quiet_runs.contains(&message.run_id))
+            .cloned()
+            .map(super::public_message)
+            .collect();
+        Ok((
+            public,
+            Some(super::public_chat(read.chat.clone())),
+            messages,
+        ))
     }
 
     /// The Orb `id`'s runs, the newest first, at most `limit`.

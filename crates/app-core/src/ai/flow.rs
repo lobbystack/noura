@@ -11,7 +11,10 @@
 
 pub(super) mod answer;
 
-use std::collections::{BTreeSet, HashSet};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    sync::Arc,
+};
 
 use local_core::{ChatMessage, ChatMessageKind, ChatMessageStatus};
 use plugin_host::{
@@ -54,10 +57,71 @@ struct Live {
 }
 
 /// A step, with what its group's line counts.
+#[derive(Clone)]
 struct Step {
     shown: AiFlowStep,
     /// The tool it called and the call's arguments, unless it's a thought.
-    call: Option<(String, Value)>,
+    call: Option<(String, Arc<Value>)>,
+}
+
+/// A tool, and its plugin's name, its own name there and its words.
+type Owned = (String, (String, String, Option<plugin_host::ToolWord>));
+
+/// The steps of a chat's calls that ended, so a chat that draws again
+/// parses and words each one only once.
+#[derive(Default)]
+pub(super) struct Ended {
+    /// What they were worded with.
+    lang: Option<Lang>,
+    owned: Vec<Owned>,
+    calls: HashMap<String, EndedCall>,
+}
+
+struct EndedCall {
+    /// The revisions of the call and of its result.
+    revisions: (String, Option<String>),
+    /// None for a call that shows no step.
+    step: Option<Step>,
+}
+
+impl Ended {
+    /// Forget the steps unless they were worded for `lang` with the words
+    /// of `owned`.
+    fn worded_with(&mut self, lang: Lang, owned: &[Owned]) {
+        if self.lang != Some(lang) || self.owned != owned {
+            *self = Self {
+                lang: Some(lang),
+                owned: owned.to_vec(),
+                calls: HashMap::new(),
+            };
+        }
+    }
+
+    /// The step of `call`, which ended with `result`, or else what `make`
+    /// says it is.
+    fn step(
+        &mut self,
+        call: &ChatMessage,
+        result: Option<&ChatMessage>,
+        make: impl FnOnce() -> Option<Step>,
+    ) -> Option<Step> {
+        let revisions = (
+            call.revision.clone(),
+            result.map(|result| result.revision.clone()),
+        );
+        if let Some(known) = self.calls.get(&call.id)
+            && known.revisions == revisions
+        {
+            return known.step.clone();
+        }
+        let step = make();
+        let known = EndedCall {
+            revisions,
+            step: step.clone(),
+        };
+        self.calls.insert(call.id.clone(), known);
+        step
+    }
 }
 
 impl Ai {
@@ -67,12 +131,21 @@ impl Ai {
         id: &str,
         locale: &str,
     ) -> Result<Vec<AiFlowItem>, ServiceError> {
-        let messages = match self.read_messages(id)? {
-            Some(read) => read.messages,
-            None => return Ok(Vec::new()),
+        #[cfg(feature = "test-hooks")]
+        {
+            lock(&self.drawn).draws += 1;
+        }
+        let engine = self.engine()?;
+        let read = match self.already_read(&engine, id) {
+            Some(read) => read,
+            None => match self.read_messages(id)? {
+                Some(read) => read,
+                None => return Ok(Vec::new()),
+            },
         };
+        let messages = &read.messages;
         let lang = Lang::from_tag(locale);
-        let owned: Vec<(String, _)> = messages
+        let owned: Vec<Owned> = messages
             .iter()
             .filter(|message| message.kind == ChatMessageKind::ToolCall)
             .filter_map(|message| message.tool_name.clone())
@@ -90,7 +163,8 @@ impl Ai {
                     words: words.as_ref(),
                 })
         };
-        let mut items = {
+        // Text that arrives waits for this lock, so only copy here.
+        let (live, thinking) = {
             let state = lock(&self.state);
             let live = state
                 .runs
@@ -106,10 +180,20 @@ impl Ai {
                         .filter(|_| run.status == AiRunStatus::WaitingForApproval),
                     asking_inside: !run.inside_asks.is_empty(),
                 });
-            flow(&messages, &state.thinking, live.as_ref(), &plugin, lang)
+            let ids = messages.iter().map(|message| message.id.as_str());
+            (live, state.thinking.before(ids))
         };
-        // The details read the run records, so outside the lock.
-        let engine = self.engine()?;
+        let mut ended = lock(&self.drawn).take_ended(id);
+        ended.worded_with(lang, &owned);
+        let mut items = flow(
+            messages,
+            &thinking,
+            live.as_ref(),
+            &plugin,
+            lang,
+            &mut ended,
+        );
+        lock(&self.drawn).keep_ended(id, ended);
         for item in &mut items {
             if let AiFlowItem::Answer(answer) = item
                 && let Some(message) = messages.iter().find(|known| known.id == answer.message)
@@ -127,6 +211,7 @@ fn flow<'a>(
     live: Option<&Live>,
     plugin: &dyn Fn(&str) -> Option<copy::PluginWords<'a>>,
     lang: Lang,
+    ended: &mut Ended,
 ) -> Vec<AiFlowItem> {
     let results = results(messages);
     let answered: HashSet<usize> = results.iter().flatten().copied().collect();
@@ -187,17 +272,31 @@ fn flow<'a>(
                     continue;
                 }
                 let result = results[index].map(|result| &messages[result]);
-                if tool == run::driver::INSTRUCTIONS_TOOL {
-                    settled.extend(result.and_then(|result| instructions(message, result, lang)));
+                let make = || {
+                    if tool == run::driver::INSTRUCTIONS_TOOL {
+                        return instructions(message, result?, lang);
+                    }
+                    let state = call_state(message, result, live);
+                    let words = plugin(tool);
+                    Some(call_step(message, result, state, words.as_ref(), lang))
+                };
+                // Nothing the run does changes a call that ended.
+                let step = if result.is_some() || message.status != ChatMessageStatus::InProgress {
+                    ended.step(message, result, make)
+                } else {
+                    make()
+                };
+                let Some(step) = step else {
                     continue;
-                }
-                let state = call_state(message, result, live);
-                let ends = !matches!(state, AiStepState::Running | AiStepState::Waiting);
+                };
+                let ends = !matches!(
+                    step.shown.state,
+                    AiStepState::Running | AiStepState::Waiting
+                );
                 // The command's own step says it all once a poll ends.
                 if tool == COMMAND_POLL && ends {
                     continue;
                 }
-                let step = call_step(message, result, state, plugin(tool).as_ref(), lang);
                 if ends {
                     settled.push(step);
                 } else {
@@ -366,7 +465,7 @@ fn call_step(
         },
         call: Some((
             tool.to_owned(),
-            serde_json::from_str(arguments).unwrap_or_default(),
+            Arc::new(serde_json::from_str(arguments).unwrap_or_default()),
         )),
     }
 }
@@ -422,7 +521,7 @@ fn instructions(message: &ChatMessage, result: &ChatMessage, lang: Lang) -> Opti
         },
         call: Some((
             super::notes::READ.to_owned(),
-            serde_json::json!({ "path": names }),
+            Arc::new(serde_json::json!({ "path": names })),
         )),
     })
 }
@@ -810,7 +909,14 @@ mod tests {
                 words: None,
             })
         };
-        let items = flow(messages, thinking, live, &plugin, lang);
+        let items = flow(
+            messages,
+            thinking,
+            live,
+            &plugin,
+            lang,
+            &mut Ended::default(),
+        );
         let mut ids = HashSet::new();
         for item in &items {
             let id = match item {
@@ -1122,6 +1228,31 @@ mod tests {
             lines(&messages, &Thinking::default(), None, Lang::En)[1..],
             [ran]
         );
+    }
+
+    #[test]
+    fn a_call_that_ended_is_worded_again_only_once_it_changes() {
+        let read = call("c1", "read", r#"{"path":"A.md"}"#);
+        let mut messages = vec![read.clone(), result(&read, "{}")];
+        messages[1].revision = "1".to_owned();
+        let mut ended = Ended::default();
+        let mut words = |messages: &[ChatMessage]| {
+            let thinking = Thinking::default();
+            let items = flow(messages, &thinking, None, &|_| None, Lang::En, &mut ended);
+            let [AiFlowItem::Steps(steps)] = items.as_slice() else {
+                panic!("{items:?}");
+            };
+            (steps.words.replace(PART, "|"), steps.state)
+        };
+        assert_eq!(
+            words(&messages),
+            ("Read|A.md".to_owned(), AiStepState::Done)
+        );
+        // Its result has the same revision, so nothing reads it again.
+        messages[1].content = r#"{"error":"gone"}"#.to_owned();
+        assert_eq!(words(&messages).1, AiStepState::Done);
+        messages[1].revision = "2".to_owned();
+        assert_eq!(words(&messages).1, AiStepState::Failed);
     }
 
     #[test]

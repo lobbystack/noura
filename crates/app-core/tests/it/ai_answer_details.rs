@@ -264,6 +264,39 @@ fn a_runs_record_is_read_once_until_its_file_changes() {
 }
 
 #[test]
+fn a_chat_that_draws_again_reads_its_files_once() {
+    let Some(mut chat) = chatting() else {
+        return;
+    };
+    let provider = chat.provider.clone();
+    let id = chat.id.clone();
+    ai::send(&mut chat.app, "Count to twenty", &id);
+    chat.wait("the request leaves", |_| provider.requests().len() == 1);
+    let (draws, reads) = chat.app.chat_draws();
+    let mut text = String::new();
+    for number in 1..=20 {
+        let word = format!("{number}, ");
+        provider.say(0, &word);
+        text.push_str(&word);
+        let line = format!("md: {}", text.trim_end());
+        chat.wait("the number shows", |app| {
+            ai::lines(app).iter().any(|shown| shown.trim_end() == line)
+        });
+    }
+    let (now_drawn, now_read) = chat.app.chat_draws();
+    let (draws, reads) = (now_drawn - draws, now_read - reads);
+    assert!(draws >= 20, "{draws}");
+    // A file that changes between two reads of one redraw, as the run's
+    // record can, has it read again.
+    assert!(
+        reads >= draws && reads * 2 < draws * 3,
+        "{reads} for {draws}"
+    );
+    provider.finish(0);
+    chat.wait("the footer shows", |app| footers(app).len() == 1);
+}
+
+#[test]
 fn what_isnt_known_is_left_out() {
     let Some(mut chat) = chatting() else {
         return;

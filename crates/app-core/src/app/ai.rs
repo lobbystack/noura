@@ -412,6 +412,12 @@ impl App {
         self.session.ai.answer_record_reads()
     }
 
+    /// How many times chats drew, and how many times that read their files.
+    #[cfg(feature = "test-hooks")]
+    pub fn chat_draws(&self) -> (usize, usize) {
+        self.session.ai.chat_draws()
+    }
+
     /// Stop AI runs where `stop` says, as a quit would, from now on.
     #[cfg(feature = "test-hooks")]
     pub fn stop_ai_runs_at(&mut self, stop: Option<crate::AiRunStop>) {

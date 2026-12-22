@@ -56,6 +56,7 @@ mod compact;
 mod complete;
 pub mod copy;
 pub(crate) mod docs;
+mod drawn;
 mod files;
 mod flow;
 mod history;
@@ -571,6 +572,8 @@ pub(crate) struct Ai {
     /// What the footers under finished answers know of their runs and
     /// models, so a chat that redraws doesn't read the run records again.
     answers: Mutex<flow::answer::Known>,
+    /// What drawing a chat again needn't read or parse again.
+    drawn: Mutex<drawn::Drawn>,
     /// When the open workspace's chats last expired.
     expired: Mutex<Option<Instant>>,
     /// The expiry threads that may still run. Each holds its workspace's
@@ -792,6 +795,7 @@ impl Ai {
             settings_changed: std::sync::atomic::AtomicBool::new(false),
             provider_rows_cache: Mutex::new(None),
             answers: Mutex::default(),
+            drawn: Mutex::default(),
             expired: Mutex::new(None),
             expiries: Mutex::new(Vec::new()),
             web,
@@ -1064,6 +1068,7 @@ impl Ai {
             .unwrap_or_default();
         state.workspace = workspace;
         drop(state);
+        *lock(&self.drawn) = drawn::Drawn::default();
         if let Ok(store) = self.store() {
             for operation in operations {
                 let _ = store.cancel_stream(&operation);
@@ -2737,17 +2742,17 @@ impl Ai {
     /// result the chat holds.
     fn read_chat(&self, id: &str) -> Result<(AiChat, Vec<AiMessage>), ServiceError> {
         Ok(match self.read_messages(id)? {
-            Some(ChatRead { chat, messages }) => (
-                public_chat(chat),
-                messages.into_iter().map(public_message).collect(),
+            Some(read) => (
+                public_chat(read.chat.clone()),
+                read.messages.iter().cloned().map(public_message).collect(),
             ),
             None => (new_chat(id), Vec::new()),
         })
     }
 
     /// The chat `id` and its messages, or none for a new chat whose files
-    /// Noura hasn't written yet.
-    fn read_messages(&self, id: &str) -> Result<Option<ChatRead>, ServiceError> {
+    /// Noura hasn't written yet. The rest of the redraw shares this read.
+    fn read_messages(&self, id: &str) -> Result<Option<Arc<ChatRead>>, ServiceError> {
         let engine = self.engine()?;
         let live = {
             let state = lock(&self.state);
@@ -2757,9 +2762,10 @@ impl Ai {
             state.runs.values().any(|run| run.chat == id && run.live())
                 || state.recovering.contains(id)
         };
-        let read = if live {
-            engine.read_chat(id)
-        } else {
+        let read = self.read_to_draw(&engine, || {
+            if live {
+                return engine.read_chat(id);
+            }
             engine.recover_interrupted_chat(id).or_else(|error| {
                 if matches!(
                     error.code.as_str(),
@@ -2771,7 +2777,7 @@ impl Ai {
                 tracing::warn!(code = %error.code, "a chat's interrupted messages stayed in progress");
                 engine.read_chat(id)
             })
-        };
+        });
         read.map(Some).map_err(|error| chat_error(error, id))
     }
 
