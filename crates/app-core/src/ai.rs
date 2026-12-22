@@ -45,6 +45,7 @@
 
 mod activity;
 mod agents_md;
+pub mod attachments;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod browser;
 pub mod browser_pane;
@@ -672,6 +673,8 @@ pub(crate) struct Ai {
     hooks: Mutex<run::driver::RunHooks>,
     /// Where Home's composer starts its next run, by stable place ID.
     composer_place: Mutex<String>,
+    /// The files attached to messages you haven't sent.
+    drafts: Mutex<attachments::Drafts>,
     /// Online desktop and runner executors heard via realtime presence.
     executor_presence: Mutex<Vec<location::ExecutorPresence>>,
     /// Places other than this device and Noura Cloud: devices and runners
@@ -842,6 +845,7 @@ impl Ai {
             #[cfg(feature = "test-hooks")]
             hooks: Mutex::new(run::driver::RunHooks::default()),
             composer_place: Mutex::new(copy::THIS_DEVICE.to_owned()),
+            drafts: Mutex::default(),
             executor_presence: Mutex::new(Vec::new()),
             extra_places: Mutex::new(Vec::new()),
             move_facts: Mutex::new(HashMap::new()),
@@ -1081,6 +1085,7 @@ impl Ai {
         *lock(&self.expired) = None;
         self.expire_chats_if_due();
         lock(&self.orb_threads).clear();
+        lock(&self.drafts).clear();
         if self.workspace().is_some() {
             self.start_orb_runner();
         }
@@ -3010,7 +3015,7 @@ impl AiChats for Access {
 
     fn send(&self, request: AiRequest) -> Result<AiRun, ServiceError> {
         self.started("send");
-        self.ai.send(&self.plugin, request)
+        self.ai.send_with_files(&self.plugin, request)
     }
 
     fn answer_tools(
@@ -3107,7 +3112,7 @@ impl AiChats for Access {
 
     fn send_to_orb(&self, id: &str, message: &str) -> Result<AiRun, ServiceError> {
         self.started("send-to-orb");
-        self.ai.send_to_orb(&self.plugin, id, message)
+        self.ai.send_to_orb_with_files(&self.plugin, id, message)
     }
 
     fn run_orb(&self, id: &str) -> Result<AiRun, ServiceError> {
@@ -3162,7 +3167,18 @@ impl AiChats for Access {
 
     fn start_run(&self, orb: &str, message: &str, place: &str) -> Result<AiRun, ServiceError> {
         self.started("start-run");
-        self.ai.start_run(&self.plugin, orb, message, place)
+        self.ai
+            .start_run_with_files(&self.plugin, orb, message, place)
+    }
+
+    fn attach_to(&self, composer: &str, to: &str) -> Result<(), ServiceError> {
+        self.ai.attach_to(&self.plugin, composer, to);
+        Ok(())
+    }
+
+    fn attachments(&self, to: &str) -> Result<Vec<plugin_host::AiAttachment>, ServiceError> {
+        let attached = self.ai.attached(&self.plugin, to)?;
+        Ok(attached.into_iter().map(attachments::public).collect())
     }
 
     fn sign_in_with_chatgpt(&self) -> Result<(), ServiceError> {

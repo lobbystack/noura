@@ -36,6 +36,7 @@ mod calendar_entries;
 mod calendar_grid;
 mod calendar_inbox;
 mod calendar_views;
+mod chat_attachments;
 mod commands;
 mod compaction;
 mod credentials;

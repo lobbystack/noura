@@ -417,3 +417,37 @@ fn executor_presence_surfaces_online_places() {
             .any(|place| matches!(place, RunLocation::Device { id, .. } if id == &studio_id))
     );
 }
+
+/// A phone queues a message for the desktop with its files beside the
+/// thread it starts, and one it can't queue leaves nothing.
+#[test]
+fn a_message_a_phone_queues_has_its_files_in_the_thread() {
+    let fixture = fixture();
+    let path = fixture.outside().join("a.txt");
+    std::fs::write(&path, b"a").unwrap();
+    let mut alone = phone(&fixture, None);
+    alone.attach_file("orbs", MEETINGS, &path).unwrap();
+    let send = |app: &App| app.ai_chats("orbs").send_to_orb(MEETINGS, "Go");
+    send(&alone).unwrap_err();
+    let files = crate::support::files_recursive(&fixture.root);
+    assert!(!files.iter().any(|(path, _)| path.starts_with("Chats/")));
+    assert_eq!(alone.attachments("orbs", MEETINGS).len(), 1);
+    drop(alone);
+
+    let server = Arc::new(LeaseServer::default());
+    let mut phone = phone(&fixture, Some(&server));
+    phone.attach_file("orbs", MEETINGS, &path).unwrap();
+    let run = send(&phone).unwrap();
+    assert!(phone.attachments("orbs", MEETINGS).is_empty());
+    let engine = phone.workspace_engine().unwrap();
+    let copy = format!("{}/files/a.txt", engine.chat_folder(&run.chat).unwrap());
+    assert_eq!(fixture.read(&copy), b"a");
+    let read = engine.read_chat(&run.chat).unwrap();
+    assert_eq!(read.chat.orb_id.as_deref(), Some(MEETINGS));
+    assert_eq!(
+        read.messages[0].content.trim(),
+        format!("Go\n\n![[{copy}]]")
+    );
+    // The thread is the Orb's from now on.
+    assert_eq!(send(&phone).unwrap().chat, run.chat);
+}

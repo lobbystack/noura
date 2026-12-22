@@ -99,9 +99,17 @@ A message of yours is plain Markdown, and its links name files: `[[Garden]]` men
 - An attached PNG, JPEG, GIF or WebP goes with the message as an image, up to 20 per message. A model that doesn't take images gets a line that names it instead.
 - Every other linked file adds its path, never its contents, to one line after your text: `[Files the person mentioned in this message: Notes/Garden.md, Papers/soil.pdf]`. The model opens a file with `noura__read`, so the read follows the run's rules and shows in its record.
 
-A file counts only when `noura__read` would open it without asking: inside the workspace, off symlinks, not ignored, and inside an Orb's `reads`. Other links add nothing, and neither do links in the message a trigger writes, which quotes a note. An attached image that another member last edited, or that a run downloaded, taints the run before the request leaves, as reading it does. Noura keeps each image for the rest of the run, so the run's requests repeat the same bytes. A summary that [compaction](#compaction) writes covers your messages' text alone.
+A file counts only when `noura__read` would open it without asking: inside the workspace, off symlinks, not ignored, and inside an Orb's `reads`. Other links add nothing, and neither do links in the message a trigger writes, which quotes a note. An attached image that another member last edited, that a run downloaded or that came from outside the workspace taints the run before the request leaves, as reading it does. Noura keeps each image for the rest of the run, so the run's requests repeat the same bytes. A summary that [compaction](#compaction) writes covers your messages' text alone.
 
 One request carries at most 20 MB of images in base64, the newest ones first, with a note in the place of each older one.
+
+### Files you attach
+
+`crates/app-core/src/ai/attachments.rs` holds the files attached to a message you haven't sent, in memory: a path, or the bytes you pasted. Sending copies each outside file to the chat's `files` folder ([v1.md](../workspace-format/v1.md#attached-files)) through `WorkspaceEngine::attach_chat_file`, then writes the message with its links. A message that doesn't go out takes its copies back and keeps the files attached. A crash between the two leaves copies that no message links, which your next try reuses in a chat that exists already.
+
+Only runs in the chat that holds an attached file may read it. `RunReads` allows it there however narrow an Orb's `reads` are, and refuses it everywhere else, however wide they are, without asking you. A sandboxed command never sees one, because its stage leaves chats out. Its content came from outside the workspace, so reading it taints the run as a download does, and so does an attached image that goes with a message.
+
+The interface asks `App` for the rest, in `crates/app-core/src/app/attachments.rs`: `chat_mentions` ranks files for `@` with the search that `[[` uses, and `message_files` and `chat_file_preview` give it what a sent message's files need to draw.
 
 ### Large images
 
