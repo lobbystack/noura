@@ -134,6 +134,9 @@ fn flow<'a>(
     let mut settled: Vec<Step> = Vec::new();
     let mut under_way: Vec<Step> = Vec::new();
     let mut writing = false;
+    // The thought before the answer the run writes shows in a group that
+    // ended.
+    let mut thought_ended = false;
     // The item of the last message with text in the turn so far.
     let mut answer: Option<usize> = None;
     for (index, message) in messages.iter().enumerate() {
@@ -157,6 +160,8 @@ fn flow<'a>(
                         under_way.push(step);
                     } else {
                         settled.push(step);
+                        thought_ended |=
+                            live.is_some_and(|live| live.message.as_deref() == Some(&message.id));
                     }
                 }
                 let empty = text.trim().is_empty();
@@ -198,7 +203,14 @@ fn flow<'a>(
     }
     close(&mut settled, &mut items, plugin, lang);
     match live {
-        Some(live) => items.push(AiFlowItem::Steps(now(live, under_way, writing, lang))),
+        Some(live) => {
+            let awaited = live
+                .message
+                .as_deref()
+                .filter(|_| !writing && !thought_ended);
+            let line = now(live, under_way, (writing, awaited), lang);
+            items.push(AiFlowItem::Steps(line));
+        }
         None => ends(&mut items, answer),
     }
     items
@@ -451,8 +463,14 @@ fn thinking_now(lang: Lang) -> &'static str {
 }
 
 /// The line that says what the run `live` does now. A call that waits for
-/// you comes before one that runs.
-fn now(live: &Live, steps: Vec<Step>, writing: bool, lang: Lang) -> AiFlowSteps {
+/// you comes before one that runs. `writing` says the answer has text, and
+/// `awaited` is the message whose thought the line waits for, if any.
+fn now(
+    live: &Live,
+    steps: Vec<Step>,
+    (writing, awaited): (bool, Option<&str>),
+    lang: Lang,
+) -> AiFlowSteps {
     let shown = steps
         .iter()
         .find(|step| step.shown.state == AiStepState::Waiting)
@@ -467,10 +485,10 @@ fn now(live: &Live, steps: Vec<Step>, writing: bool, lang: Lang) -> AiFlowSteps 
         (words.to_owned(), AiStepState::Running)
     });
     // The line keeps its ID when the thought it waits for arrives.
-    let id = match (steps.first(), &live.message) {
+    let id = match (steps.first(), awaited) {
         (Some(step), _) => step.shown.id.clone(),
-        (None, Some(message)) if !writing => thought_id(message),
-        (None, _) => live.id.clone(),
+        (None, Some(message)) => thought_id(message),
+        (None, None) => live.id.clone(),
     };
     AiFlowSteps {
         id: format!("steps-{id}"),
@@ -785,7 +803,17 @@ mod tests {
                 words: None,
             })
         };
-        flow(messages, thinking, live, &plugin, lang)
+        let items = flow(messages, thinking, live, &plugin, lang);
+        let mut ids = HashSet::new();
+        for item in &items {
+            let id = match item {
+                AiFlowItem::Message(id) => id,
+                AiFlowItem::Answer(answer) => &answer.message,
+                AiFlowItem::Steps(steps) => &steps.id,
+            };
+            assert!(ids.insert(id), "two items are {id}: {items:?}");
+        }
+        items
             .into_iter()
             .map(|item| match item {
                 AiFlowItem::Message(id) => id,
@@ -937,6 +965,57 @@ mod tests {
         );
         messages[1] = answer("a1", "May 9.");
         assert_eq!(lines(&messages, &thinking, None, Lang::En).len(), 3);
+    }
+
+    /// What follows your message while a run works on the answer `a1`,
+    /// whose thought ended, with `text` so far. That thought opens its
+    /// group and keeps its ID there, so the live line needs another.
+    fn after_a_thought(messages: Vec<ChatMessage>, text: &str) -> Vec<String> {
+        let mut thinking = Thinking::default();
+        thinking.push("a1", Instant::now(), "I need the plan.");
+        thinking.settle("a1");
+        lines(
+            &messages,
+            &thinking,
+            Some(&live(Some("a1"), text)),
+            Lang::En,
+        )
+    }
+
+    #[test]
+    fn an_answer_of_only_whitespace_leaves_the_thought_its_id() {
+        assert_eq!(
+            after_a_thought(vec![running(answer("a1", ""))], "\n\n"),
+            [
+                "steps-thought-a1: Thought [\"Thought\"]",
+                "steps-run_1: Thinking [Running] []",
+            ]
+        );
+    }
+
+    #[test]
+    fn calls_that_all_returned_leave_the_thought_its_id() {
+        let mut messages = vec![answer("a1", "")];
+        messages.extend(returned(vec![call("c1", "read", r#"{"path":"A.md"}"#)]));
+        assert_eq!(
+            after_a_thought(messages, ""),
+            [
+                "steps-thought-a1: Read|A.md [\"Thought\", \"Read|A.md\"]",
+                "steps-run_1: Thinking [Running] []",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_call_that_shows_as_the_plan_leaves_the_thought_its_id() {
+        let plan = running(call("c1", "noura__plan", "{}"));
+        assert_eq!(
+            after_a_thought(vec![answer("a1", ""), plan], ""),
+            [
+                "steps-thought-a1: Thought [\"Thought\"]",
+                "steps-run_1: Thinking [Running] []",
+            ]
+        );
     }
 
     #[test]
