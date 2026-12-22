@@ -122,6 +122,7 @@ One `noura.exe` serves both downloads. It asks Windows at launch whether it runs
 
 - **Updates**: the Store installs them, and Noura's own updater stays off.
 - **App data**: it goes in `%LOCALAPPDATA%\Packages\<package family name>\LocalCache\Noura`, which Windows deletes with the package. On its first launch, a Store copy copies the `.msi`'s folder, `%LOCALAPPDATA%\noura\Noura\data`, and keeps its settings and sign-in. The `.msi` keeps its own settings but asks for sign-in again if you go back to it, because two copies can't share one sync device.
+- **Orbs' sandbox**: Windows makes a packaged app's sandbox a child of its package, so commands could read and write everything in the package's folder. `crates/orb-runtime/src/policy.rs` denies that folder and grants only the run's own folders inside it.
 - **MCP**: AI tools start Noura through its `noura.exe` alias, because the package's folder changes with each version.
 - **Open at login**: Noura uses the startup task `NouraAtLogin` in `apps/desktop/packaging/windows/AppxManifest.xml`.
 

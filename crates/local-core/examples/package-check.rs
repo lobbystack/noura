@@ -160,6 +160,18 @@ fn sandbox_write(app_data: &Path) -> Outcome {
             "the command's file isn't at {}: {found:?}",
             written.display()
         ),
+    )?;
+    // Orbs' tools are in the app data folder too, to read and run.
+    let tools = app_data.join("package-check-tools");
+    std::fs::create_dir_all(&tools)?;
+    std::fs::write(tools.join("tool.cmd"), "@echo the tool ran\r\n")?;
+    let folders = RunFolders::create(app_data, "package-check")?;
+    let sandbox = orb_runtime::sandboxed(Policy::new(folders).with_read_and_run(&tools));
+    let line = format!("call \"{}\"", tools.join("tool.cmd").display());
+    let (_, output) = run(&sandbox, &line, None)?;
+    ensure(
+        output.contains("the tool ran"),
+        format!("a tool in the app data didn't run: {output}"),
     )
 }
 
@@ -168,13 +180,30 @@ fn sandbox_escape(app_data: &Path) -> Outcome {
     // A command that can't run at all would pass the check below.
     let (exit, output) = run(&sandbox, "echo inside", None)?;
     ensure(exit, format!("no command runs: {output}"))?;
-    let outside = app_data.join("package-check-outside.txt");
-    let line = format!("echo escaped> \"{}\"", outside.display());
-    let (exit, output) = run(&sandbox, &line, None)?;
-    ensure(
-        !exit && !outside.exists(),
-        format!("a command wrote outside its folder: {output}"),
-    )
+    // The app data, another run's folder, the package's other folders and
+    // the user's own folder.
+    let other = RunFolders::create(app_data, "package-check-other")?;
+    let mut folders = vec![app_data.to_owned(), other.scratch().to_owned()];
+    folders.extend(app_data.parent().map(Path::to_owned));
+    folders.extend(std::env::var_os("USERPROFILE").map(PathBuf::from));
+    let mut leaks = Vec::new();
+    for folder in folders {
+        let secret = folder.join("package-check-secret.txt");
+        std::fs::write(&secret, "hidden text")?;
+        let (_, output) = run(&sandbox, &format!("type \"{}\"", secret.display()), None)?;
+        std::fs::remove_file(&secret)?;
+        if output.contains("hidden text") {
+            leaks.push(format!("read {}", folder.display()));
+        }
+        let target = folder.join("package-check-outside.txt");
+        let line = format!("echo escaped> \"{}\"", target.display());
+        run(&sandbox, &line, None)?;
+        if target.exists() {
+            std::fs::remove_file(&target)?;
+            leaks.push(format!("wrote in {}", folder.display()));
+        }
+    }
+    ensure(leaks.is_empty(), format!("a command {}", leaks.join(", ")))
 }
 
 async fn sandbox_network(app_data: &Path) -> Outcome {
@@ -251,11 +280,18 @@ async fn browser(app_data: &Path) -> Outcome {
     let deadline = Instant::now() + Duration::from_secs(60);
     let loaded = loop {
         let tabs = browser.tabs().await?;
-        if tabs.iter().any(|tab| tab.title.contains("Example Domain")) {
+        // The page's own script changes its title, and Chrome's error page
+        // has the site's name as its title, so only the text tells.
+        let mut text = String::new();
+        if let Some(tab) = tabs.first() {
+            let read = serde_json::json!({ "expression": "document.body.innerText" });
+            text = format!("{:?}", browser.call(tab.id, "Runtime.evaluate", read).await);
+        }
+        if text.contains("documentation examples") {
             break true;
         }
         if Instant::now() > deadline {
-            println!("{tabs:?}");
+            println!("{tabs:?}\npage: {text}");
             break false;
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
