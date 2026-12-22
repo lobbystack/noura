@@ -771,3 +771,44 @@ fn turning_off_a_plugin_while_its_call_waits_interrupts_the_call_and_never_runs_
     assert!(!fixture.exists(NOTE_PATH));
     assert_eq!(provider.requests().len(), 1, "no request follows");
 }
+
+/// Chat has no tool of the Tasks plugin. It makes a task by writing its
+/// Markdown file, as the bundled format guide tells it to, and Undo run
+/// takes the task away again.
+#[test]
+fn a_plain_chat_makes_a_task_by_writing_its_file() {
+    const TASK_PATH: &str = "Tasks/Water the tomatoes.md";
+    let Some(mut tooled) = Tooled::without_asking() else {
+        return;
+    };
+    tooled.send("Add a task to water the tomatoes", 0);
+    tooled.call(
+        0,
+        "call_1",
+        "write",
+        serde_json::json!({
+            "path": TASK_PATH,
+            "content": "---\ntype: task\nstatus: todo\ndue: 2026-12-26\n---\n",
+        }),
+    );
+    let created = tooled.result("call_1");
+    assert_eq!(created["created"], true, "{created}");
+    tooled.wait_for_request(1);
+    tooled.provider.say(1, "I added Water the tomatoes.");
+    tooled.provider.finish(1);
+    ai::wait_until(&mut tooled.app, "the answer ends", |app| {
+        ai::buttons(app) == ["Undo run"]
+    });
+    assert_eq!(
+        ai::activities(&tooled.app),
+        [(format!("Created {TASK_PATH}"), ActivityState::Done)]
+    );
+    let bytes = tooled.fixture.read(TASK_PATH);
+    let workspace_format::ParsedMarkdown::Managed(task) =
+        workspace_format::parse_markdown(TASK_PATH, &bytes)
+    else {
+        panic!("the file isn't a task");
+    };
+    assert_eq!(task.object_type, "task");
+    assert!(task.id.starts_with("task_"), "{}", task.id);
+}
