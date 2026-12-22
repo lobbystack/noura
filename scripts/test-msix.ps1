@@ -78,10 +78,20 @@ function Install-TestPackage {
 
 function Remove-TestPackage {
     Save-Logs
+    # A program Noura left running would keep its files.
+    $left = @(Get-CimInstance Win32_Process | Where-Object { "$($_.ExecutablePath)".StartsWith($own) })
+    $left | Select-Object ProcessId, ParentProcessId, CommandLine | Format-List | Out-String | Write-Host
     Get-AppxPackage -Name 'Noura.StoreTest' | Remove-AppxPackage
-    # Windows can still be deleting the package's folder.
-    for ($wait = 0; $wait -lt 30 -and (Test-Path $own); $wait++) { Start-Sleep -Seconds 1 }
-    if (Test-Path $own) { throw "$own is still there." }
+    # Windows reports success before it has deleted the package's folder. On
+    # ARM, it can hold an x64 program's files for a while after it exits.
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    while ((Test-Path $own) -and $clock.Elapsed.TotalSeconds -lt 240) { Start-Sleep -Seconds 1 }
+    if (Test-Path $own) {
+        Show-Folder $own
+        throw "$own is still there."
+    }
+    Write-Host "The folder went after $([int] $clock.Elapsed.TotalSeconds) seconds."
+    if ($left.Count -gt 0) { throw "Noura left $($left.Count) programs running: $($left.ExecutablePath -join ', ')." }
 }
 
 function Invoke-Installer([string] $Action, [string] $Log) {

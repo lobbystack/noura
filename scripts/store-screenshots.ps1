@@ -88,14 +88,16 @@ foreach ($language in 'en', 'fr', 'es') {
             # The plugins start and the index fills behind the window. Noura
             # sets its own size while it starts, so maximize it after that.
             Start-Sleep -Seconds 10
-            for ($try = 0; $try -lt 5; $try++) {
+            for ($try = 0; $try -lt 10; $try++) {
+                $window.Refresh()
                 [void] [Desktop]::ShowWindow($window.MainWindowHandle, 3)
                 [void] [Desktop]::SetForegroundWindow($window.MainWindowHandle)
-                Start-Sleep -Seconds 3
+                Start-Sleep -Seconds 8
+                $window.Refresh()
                 if ([Desktop]::IsZoomed($window.MainWindowHandle)) { break }
+                Write-Host "$language ${screen}: the window went back to its own size"
             }
             if (-not [Desktop]::IsZoomed($window.MainWindowHandle)) { throw 'The window stayed small.' }
-            Start-Sleep -Seconds 8
             $picture = [System.Drawing.Bitmap]::new($area.Width, $area.Height)
             $graphics = [System.Drawing.Graphics]::FromImage($picture)
             $graphics.CopyFromScreen($area.X, $area.Y, 0, 0, $picture.Size)
