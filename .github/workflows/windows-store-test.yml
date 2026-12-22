@@ -5,9 +5,14 @@ name: Windows Store test
 # goes, whether Orbs' commands run in the sandbox, whether Chrome starts,
 # whether other apps can start the MCP server, and what happens to people who
 # had the .msi. It also takes the Store listing's screenshots. Start it by
-# hand.
+# hand. With the number of an earlier run, it only takes the screenshots, of
+# that run's package.
 on:
   workflow_dispatch:
+    inputs:
+      package_run:
+        description: An earlier run's number, to only take screenshots of its package (kept 7 days).
+        type: string
   # Remove before merging: GitHub starts a workflow by hand only once its
   # file is on main.
   push:
@@ -23,6 +28,7 @@ concurrency:
 jobs:
   # The .msi a release would build, and the check program for x64.
   build:
+    if: ${{ !inputs.package_run }}
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -65,6 +71,7 @@ jobs:
   # GitHub's only Windows 11 runners have ARM processors, and Windows Server
   # has no command sandbox. This copy tests the sandbox without emulation.
   build-check-arm64:
+    if: ${{ !inputs.package_run }}
     runs-on: windows-11-arm
     timeout-minutes: 60
     steps:
@@ -174,6 +181,10 @@ jobs:
   # listing. They say nothing about the package, so they never fail the run.
   screenshots:
     needs: package
+    if: ${{ !cancelled() && (needs.package.result == 'success' || inputs.package_run) }}
+    permissions:
+      actions: read
+      contents: read
     runs-on: windows-latest
     timeout-minutes: 30
     continue-on-error: true
@@ -185,6 +196,8 @@ jobs:
         with:
           name: test-package
           path: test
+          run-id: ${{ inputs.package_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Photograph each screen
         shell: pwsh
         run: scripts/store-screenshots.ps1 -Folder test -Out screenshots

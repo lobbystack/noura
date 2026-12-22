@@ -529,8 +529,9 @@ impl Files<'_> {
         Ok(())
     }
 
-    /// A chat with one question and its answer, and the run that added a
-    /// task, which Noura can undo.
+    /// A chat as a real run leaves it: the question, the calls that read
+    /// the tasks and the note and wrote the new task's file, the answer,
+    /// and the record that lets Noura undo the run.
     fn chat(&self, words: &Words, language: &str, today: Date) -> Outcome {
         let (chat, run) = (id("chat", 0), id("orb-run", 0));
         let folder = format!("Chats/bakery--{}", &chat[chat.len() - 6..]);
@@ -544,51 +545,78 @@ impl Files<'_> {
             ),
             "",
         )?;
-        for (index, (kind, model, text)) in [
+        let note = format!("{}/{}.md", words.folder, words.note.0);
+        let task = format!("Tasks/{}.md", added(language));
+        let written = fs::read_to_string(self.folder.join(&task))?;
+        let revision = workspace_format::revision(written.as_bytes());
+        let calls = [
             (
-                "user",
-                "provider_id: null\nmodel_id: null\n",
-                words.question,
+                "bash",
+                json!({ "command": "cat Tasks/*.md" }),
+                json!({ "output": "", "exit_code": 0 }),
             ),
+            ("read", json!({ "path": note }), json!({ "path": note })),
             (
-                "assistant",
-                "provider_id: local\nmodel_id: llama3\n",
-                words.answer,
+                "write",
+                json!({ "path": task, "content": written }),
+                json!({ "path": task, "revision": revision, "created": true }),
             ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        ];
+        let mut messages = vec![("user", String::new(), words.question.to_owned())];
+        for (index, (tool, arguments, result)) in calls.iter().enumerate() {
+            let call = format!("tool_call_id: call_{index}\ntool_name: {tool}\n");
+            messages.push(("tool-call", call.clone(), arguments.to_string()));
+            messages.push(("tool-result", call, result.to_string()));
+        }
+        messages.push(("assistant", String::new(), words.answer.to_owned()));
+        for (index, (kind, call, text)) in messages.iter().enumerate() {
+            let content = if call.is_empty() {
+                "text/markdown"
+            } else {
+                "application/json"
+            };
+            let model = if *kind == "assistant" {
+                "provider_id: local\nmodel_id: llama3\n"
+            } else {
+                "provider_id: null\nmodel_id: null\n"
+            };
+            let call = if call.is_empty() {
+                "tool_call_id: null\ntool_name: null\n"
+            } else {
+                call
+            };
             let properties = format!(
                 "chat_id: {chat}\nrun_id: {run}\nkind: {kind}\nstatus: completed\n\
-                 content_type: text/markdown\n{model}tool_call_id: null\ntool_name: null\n\
-                 error_code: null\nsummarizes_through_message_id: null\n"
+                 content_type: {content}\n{model}{call}error_code: null\n\
+                 summarizes_through_message_id: null\n"
             );
-            let path = format!("{folder}/messages/{today}/{}.md", id("chat-message", index));
             self.object(
-                &path,
+                &format!("{folder}/messages/{today}/{}.md", id("chat-message", index)),
                 "chat-message",
                 index,
                 &properties,
                 &format!("\n{text}"),
             )?;
         }
-        let task = format!("Tasks/{}.md", added(language));
-        let revision = workspace_format::revision(&fs::read(self.folder.join(&task))?);
-        let key = "0".repeat(64);
+        let key = |index: usize| index.to_string().repeat(64);
+        let mut record = String::new();
+        for (index, (tool, ..)) in calls.iter().enumerate() {
+            record.push_str(&format!("- `{tool}` · completed · key {}\n", key(index)));
+        }
+        record.push_str(&format!(
+            "- created `{task}` · id {} · to {revision} · key {}\n",
+            id("task", words.tasks.len()),
+            key(2)
+        ));
         self.object(
             &format!("{folder}/Runs/{today}/{run}.md"),
             "orb-run",
             0,
             &format!(
                 "orb_id: orb_00000000000000000000000000\nchat_id: {chat}\nstarted_by: you\n\
-                 status: succeeded\ntool_calls: 1\nfinished: {CREATED}\n"
+                 status: succeeded\ntool_calls: 3\nfinished: {CREATED}\n"
             ),
-            &format!(
-                "- `tasks__create` · completed · key {key}\n\
-                 - created `{task}` · id {} · to {revision} · key {key}\n",
-                id("task", words.tasks.len())
-            ),
+            &record,
         )?;
         fs::create_dir_all(self.folder.join(".noura/undo").join(run))?;
         Ok(())
