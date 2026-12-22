@@ -126,14 +126,14 @@ fn admin_screen() -> MembersScreen {
 }
 
 #[test]
-fn a_signed_out_computer_says_members_need_an_account() {
+fn a_signed_out_computer_says_members_need_an_account_and_leads_to_it() {
     let app_data = tempfile::tempdir().unwrap();
     let members = Arc::new(FakeMembers::default());
     members.show(MembersScreen {
         unavailable: Some(NEEDS_ACCOUNT.into()),
         ..MembersScreen::default()
     });
-    let harness = harness(app_data.path(), members.clone());
+    let mut harness = harness(app_data.path(), members.clone());
     harness.get_by_label(NEEDS_ACCOUNT);
     assert!(
         harness
@@ -141,6 +141,14 @@ fn a_signed_out_computer_says_members_need_an_account() {
             .is_none()
     );
     assert_eq!(members.taken(), vec![MembersAction::Refresh]);
+
+    harness
+        .get_by_role_and_label(accesskit::Role::Group, "People")
+        .get_by_role_and_label(accesskit::Role::Button, "Sign in")
+        .click();
+    harness.run();
+    let settings = harness.state().app().settings().unwrap();
+    assert_eq!(settings.section, settings_section::SYNC_ACCOUNT);
 }
 
 #[test]

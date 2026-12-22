@@ -1918,3 +1918,73 @@ fn orbs_next_screens_render_in_light_and_dark() {
         );
     }
 }
+
+/// The Tasks page in a narrow window, with and without a task open, a
+/// notice, and Settings' Sync section signed out.
+#[test]
+#[ignore = "draws PNG files through wgpu; see the module docs"]
+fn narrow_tasks_a_notice_and_sync_signed_out_render() {
+    for theme in [Theme::Light, Theme::Dark] {
+        let Some(Scene {
+            mut harness,
+            folder,
+        }) = render("tasks-page", theme)
+        else {
+            return;
+        };
+        for (id, name, due) in [
+            (
+                "d",
+                "Write alt text for the catalogue photos",
+                "due: 2030-01-02\n",
+            ),
+            ("e", "Order compost", ""),
+            ("f", "Prune the roses", "due: someday\n"),
+            ("g", "Sharpen the shears", ""),
+            ("h", "Clean the greenhouse", ""),
+            ("j", "Label the seed trays", ""),
+        ] {
+            let text = support::files::task(
+                id,
+                &format!("status: todo\npriority: high\nassignee: Theo\n{due}"),
+                "",
+            );
+            std::fs::write(folder.join(format!("tasks/{name}.md")), text).unwrap();
+        }
+        open_rail_page(&mut harness, "Tasks", Role::ListBox, "Views");
+        harness
+            .get_by_role_and_label(Role::ListBox, "Views")
+            .get_by_role_and_label(Role::ListBoxOption, "All")
+            .click();
+        harness.set_size(egui::vec2(680.0, 760.0));
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::ListBoxOption, "Prune the roses")
+                .is_some()
+        });
+        save(&mut harness, "narrow-tasks-list", theme);
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "Prune the roses")
+            .click();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::TextInput, "Title")
+                .is_some()
+        });
+        settle(&mut harness);
+        save(&mut harness, "narrow-tasks-details", theme);
+
+        harness.set_size(SIZE.into());
+        let app = harness.state_mut().app_mut();
+        app.trash("tasks/Order compost.md");
+        settle(&mut harness);
+        save(&mut harness, "notice", theme);
+        harness.state_mut().app_mut().dismiss_notice();
+        harness
+            .state_mut()
+            .app_mut()
+            .open_settings_at(app_core::settings_section::SYNC);
+        settle(&mut harness);
+        save(&mut harness, "sync-signed-out", theme);
+    }
+}
