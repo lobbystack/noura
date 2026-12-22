@@ -127,6 +127,8 @@ pub struct WorkspaceEngine {
     ignores: Mutex<Option<(Vec<String>, Arc<ignore::gitignore::Gitignore>)>>,
     /// The link targets the index last listed, with its change stamp then.
     link_targets: Mutex<Option<(IndexStamp, Arc<workspace_format::links::LinkTargets>)>>,
+    /// The same for the workspace's files of every kind.
+    file_targets: Mutex<Option<(IndexStamp, Arc<workspace_format::links::LinkTargets>)>>,
     /// Held while files and their index entries change: by every write
     /// through [`Self::write_lock`], from its disk change to its index
     /// update and event, and by every walk that lists the workspace or
@@ -345,6 +347,7 @@ impl WorkspaceEngine {
             scan_state: Mutex::new(ScanState::default()),
             ignores: Mutex::new(None),
             link_targets: Mutex::new(None),
+            file_targets: Mutex::new(None),
             change_gate: parking_lot::ReentrantMutex::new(()),
             stuck_chat_mutations: Mutex::new(Vec::new()),
             failed_chat_recoveries: Mutex::new(HashMap::new()),

@@ -1079,6 +1079,19 @@ impl IndexStore {
             .map_err(|error| CoreError::index(error, "links_read"))
     }
 
+    /// Every file the index holds, of any kind, by path.
+    pub(crate) fn file_paths(&self) -> Result<Vec<String>> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT relative_path FROM files ORDER BY relative_path")
+            .map_err(|error| CoreError::index(error, "links_read"))?;
+        let rows = statement
+            .query_map([], |row| row.get(0))
+            .map_err(|error| CoreError::index(error, "links_read"))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|error| CoreError::index(error, "links_read"))
+    }
+
     /// Every Markdown file the index holds, by path.
     pub fn markdown_paths(&self) -> Result<Vec<String>> {
         let mut statement = self
@@ -1153,10 +1166,10 @@ impl IndexStore {
             .map_err(|error| CoreError::index(error, "links_read"))
     }
 
-    /// The Markdown files other than `except` whose body holds the words
-    /// of one of `names`, one after another, and whether that's all of
-    /// them. Files without a link whose file name
-    /// is one of `linked`, as [`workspace_format::links::link_name`] gives
+    /// The Markdown files other than `except` and those in the Chats
+    /// folder whose body holds the words of one of `names`, one after
+    /// another, and whether that's all of them. Files without a link whose
+    /// file name is one of `linked`, as [`workspace_format::links::link_name`] gives
     /// it, come first, then the rest, each part in path order, at most
     /// `limit` files in all. Search reads each name as plain text, so no
     /// character in it acts as query syntax. A file found here may still
@@ -1181,6 +1194,7 @@ impl IndexStore {
             .prepare_cached(
                 "SELECT f.relative_path FROM object_fts fts JOIN files f ON f.id=fts.rowid \
                  WHERE object_fts MATCH ?1 AND f.relative_path<>?2 \
+                 AND f.relative_path NOT LIKE 'Chats/%' \
                  ORDER BY EXISTS(SELECT 1 FROM file_links l WHERE l.source_file_id=f.id \
                  AND l.name IN (SELECT value FROM json_each(?3))),f.relative_path LIMIT ?4",
             )

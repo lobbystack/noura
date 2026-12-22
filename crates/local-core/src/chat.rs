@@ -336,6 +336,15 @@ pub(crate) fn parse_chat_message(relative_path: &str, bytes: &[u8]) -> Result<Ch
     Ok(message)
 }
 
+/// Whether a link in the chat message `bytes` hold may follow a file that
+/// moved: the message is Markdown, not a tool's JSON, and no run still
+/// writes it.
+pub(crate) fn takes_new_links(relative_path: &str, bytes: &[u8]) -> bool {
+    parse_chat_message(relative_path, bytes).is_ok_and(|message| {
+        message.content_type == "text/markdown" && message.status != ChatMessageStatus::InProgress
+    })
+}
+
 pub(crate) fn serialize_chat(chat: &Chat) -> Result<Vec<u8>> {
     let mut fields = chat.properties.clone();
     fields.insert("id".into(), chat.id.clone().into());

@@ -12,6 +12,12 @@ const CHAT_RECOVERY_RETRY: Duration = Duration::from_secs(5);
 /// in case, such as `chats/`, takes them instead.
 const CHATS_FOLDER: &str = "Chats";
 
+/// Whether the file at `path` is in the folder chats go in.
+pub(super) fn in_chats_folder(path: &str) -> bool {
+    path.split_once('/')
+        .is_some_and(|(top, _)| top.eq_ignore_ascii_case(CHATS_FOLDER))
+}
+
 /// A chat recovery that failed, and how things stood just after.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct FailedChatRecovery {
