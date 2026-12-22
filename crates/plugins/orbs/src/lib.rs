@@ -14,7 +14,10 @@ mod panel;
 mod run;
 mod schemas;
 mod sidebar;
+#[path = "../../chat/src/sources.rs"]
 mod sources;
+#[path = "../../chat/src/steps.rs"]
+mod steps;
 mod triggers;
 
 use std::{collections::BTreeMap, sync::Mutex};

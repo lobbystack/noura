@@ -49,7 +49,8 @@ use bindings::exports::noura::plugin::{
 pub use bindings::noura::plugin::ai::{
     ChangeKind as AiChangeKind, Chat as AiChat, ChatRun as AiChatRun, Completion as AiCompletion,
     CompletionRequest as AiCompletionRequest, Effort as AiEffort, Failure as AiFailure,
-    FileChange as AiFileChange, Message as AiMessage, MessageKind as AiMessageKind,
+    FileChange as AiFileChange, FlowItem as AiFlowItem, FlowStep as AiFlowStep,
+    FlowSteps as AiFlowSteps, Message as AiMessage, MessageKind as AiMessageKind,
     MessageStatus as AiMessageStatus, Model as AiModel, Orb as AiOrb, OrbChanges as AiOrbChanges,
     OrbRun as AiOrbRun, OrbRunStatus as AiOrbRunStatus, OrbStart as AiOrbStart,
     OrbState as AiOrbState, OrbsHome as AiOrbsHome, Place as AiPlace, PlanItem as AiPlanItem,
@@ -1039,6 +1040,14 @@ impl ai::Host for HostState {
 
     fn read_run_view(&mut self, run: String) -> Result<ai::RunView, types::Error> {
         self.with_ai(|ai| ai.read_run_view(&run))
+    }
+
+    fn chat_flow(
+        &mut self,
+        chat: String,
+        locale: String,
+    ) -> Result<Vec<ai::FlowItem>, types::Error> {
+        self.with_ai(|ai| ai.chat_flow(&chat, &locale))
     }
 
     fn suggestions(&mut self) -> Result<Vec<ai::Suggestion>, types::Error> {

@@ -42,9 +42,9 @@ use super::machine::{
     Unrun,
 };
 use crate::ai::{
-    Ai, Answer, CANCELLED, Ended, Record, Run, Target, compact, copy, error_code, failure_of,
-    files, finish_answer, history, incomplete, lock, models, notes, orbs, plugin_disabled,
-    provider_missing, tools, write_result,
+    Ai, Answer, CANCELLED, Ended, Heard, Record, Run, Target, compact, copy, error_code,
+    failure_of, files, finish_answer, history, incomplete, lock, models, notes, orbs,
+    plugin_disabled, provider_missing, tools, write_result,
 };
 
 /// What the run's thread knows of one of the last answer's calls.
@@ -968,7 +968,11 @@ impl Ai {
             return;
         };
         let mut calls = Vec::new();
-        let _ = self.take(id, &chat, frames, None, |_| {}, |call| calls.push(call));
+        let _ = self.take(id, &chat, frames, None, |heard| {
+            if let Heard::Call(call) = heard {
+                calls.push(call);
+            }
+        });
         for call in calls {
             if !matches!(call.name.as_str(), "edit" | "write") {
                 continue;
@@ -1084,22 +1088,28 @@ impl Ai {
             return Ok(Ended::Cancelled);
         };
         let chat = answer.chat.clone();
+        let message = answer.message.clone();
+        let asked = std::time::Instant::now();
         let mut text = String::new();
         let mut calls = Vec::new();
-        let ended = self.take(
-            id,
-            &chat,
-            frames,
-            Some(characters),
-            |delta| {
+        let ended = self.take(id, &chat, frames, Some(characters), |heard| match heard {
+            Heard::Thought(delta) => {
+                lock(&self.state).thinking.push(&message, asked, delta);
+                self.redraw_run(id);
+            }
+            Heard::Text(delta) => {
                 text.push_str(delta);
-                if let Some(run) = lock(&self.state).runs.get_mut(id) {
+                let mut state = lock(&self.state);
+                state.thinking.settle(&message);
+                if let Some(run) = state.runs.get_mut(id) {
                     run.text.push_str(delta);
                 }
+                drop(state);
                 self.redraw_run(id);
-            },
-            |call| calls.push(call),
-        );
+            }
+            Heard::Call(call) => calls.push(call),
+        });
+        lock(&self.state).thinking.settle(&message);
         answer.text = text;
         answer.calls = calls;
         Ok(ended)

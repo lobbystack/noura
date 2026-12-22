@@ -8,24 +8,36 @@
 //! value or you send it, as a form's input does. Enter sends and
 //! Shift-Enter starts a new line.
 
-use app_core::{
-    ActivityState, Field, InputValue, MessageAuthor, PluginEvent, Submission, ViewKind, ViewNode,
-};
+use app_core::{Field, InputValue, MessageAuthor, PluginEvent, Submission, ViewKind, ViewNode};
+use std::borrow::Cow;
+
 use egui::{
-    Align, Color32, Frame, Key, KeyboardShortcut, Label, Layout, Modifiers, Rect, RichText,
+    Align, Color32, Frame, Id, Key, KeyboardShortcut, Label, Layout, Modifiers, Rect, RichText,
     ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2,
     scroll_area, vec2,
 };
 
+mod motion;
+mod steps;
+mod stream;
+mod words;
+
+pub(super) use motion::Motion;
+pub(super) use steps::activity;
+
+use motion::{Rows, now};
+use steps::{Leaving, under_way};
+use stream::Stream;
+
 use super::{Kit, form};
 use crate::theme::{
     HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, TITLE_SIZE, card_radius,
-    control_sm_radius, margin, margin_xy, modal_radius, popover_frame, surface_shadow,
+    margin, margin_xy, modal_radius, popover_frame, surface_shadow,
 };
 use crate::{
     common::{Btn, NodeBounds, Size, Variant, mix},
     icons, markdown,
-    theme::{BODY_SIZE, ICON_SMALL, ICON_XS, Palette, SUPPORTING_SIZE, Weight, font, pill},
+    theme::{BODY_SIZE, ICON_SMALL, Palette, SUPPORTING_SIZE, Weight, font, pill},
 };
 
 /// The widest a conversation's column runs, as in the chat apps it
@@ -52,9 +64,13 @@ const COLUMN_ROOM: f32 = 100_000.0;
 /// What a conversation remembers between frames.
 #[derive(Clone, Default)]
 struct Held {
-    /// The first node it showed, which changes when another conversation
-    /// takes its place, such as another chat.
+    /// The first message it showed, which changes when another
+    /// conversation takes its place, such as another chat.
     first: Option<String>,
+    /// The step under way, and the row before it.
+    under_way: Option<(String, Option<String>)>,
+    /// The last step under way, as it leaves.
+    leaving: Option<Leaving>,
     /// Scroll to the end next frame, as after a press of the button that
     /// goes back down.
     to_end: bool,
@@ -62,6 +78,8 @@ struct Held {
     composer: f32,
     /// The scroll offset of its end last frame.
     end: f32,
+    /// Whether it kept to its end last frame.
+    kept: bool,
 }
 
 /// A conversation: it takes the rest of the page, as a split does, with
@@ -193,8 +211,17 @@ pub(super) fn conversation(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut 
         }
     }
     kit.quiet = quiet;
-    held.first = body.first().map(|child| child.id.clone());
+    held.first = first(body);
     ui.data_mut(|data| data.insert_temp(held_id, held));
+}
+
+/// The node that tells a conversation from another: its first message. A
+/// line above it can read the same in every chat.
+fn first(body: &[ViewNode]) -> Option<String> {
+    body.iter()
+        .find(|child| matches!(child.kind, ViewKind::Message { .. }))
+        .or(body.first())
+        .map(|child| child.id.clone())
 }
 
 /// The conversation's messages in `area`, in the column at `left`
@@ -224,8 +251,8 @@ fn messages_area(
         .unclamped_offset()
         .y;
     // Another conversation, such as another chat, opens at its end.
-    let first = body.first().map(|child| child.id.clone());
-    if held.to_end || held.first != first {
+    let another = held.first != first(body);
+    if held.to_end || another {
         // A new scroll state keeps to the end and has no speed left from
         // the old one. An offset past the end would spring back instead.
         scroll_area::State::default().store(ui.ctx(), id);
@@ -233,10 +260,23 @@ fn messages_area(
         scroll = scroll.vertical_scroll_offset(drawn);
         held.to_end = false;
     }
+    // What grows on its own moves the messages up in the frame that draws
+    // it, so the end stays where it is on screen.
+    let (mut rows, taller) = begin(ui, body, (id, another), held, kit);
+    let kept = held.kept && !another && drawn == held.end.max(0.0);
+    let shift = if kept {
+        (held.end + taller).max(0.0) - held.end.max(0.0)
+    } else {
+        0.0
+    };
+    // The room under the column takes up the shift, so it can't be more. A
+    // row that left at once takes the slower way below.
+    let shift = if shift < -SPACE_24 { 0.0 } else { shift };
+    drawn += shift;
     let output = scroll.show(&mut area_ui, |ui| {
         ui.set_width(ui.available_width());
         ui.add_space(SPACE_24);
-        let top = ui.cursor().top();
+        let top = ui.cursor().top() - shift;
         // The column has no end of its own: it grows with what it holds.
         let rect = Rect::from_min_size(pos2(left, top), vec2(column, COLUMN_ROOM));
         ui.bounded_scope(
@@ -245,11 +285,11 @@ fn messages_area(
                 .layout(Layout::top_down(Align::Min)),
             |ui| {
                 ui.set_width(column);
-                ui.spacing_mut().item_spacing.y = SPACE_12;
-                blocks(ui, body, kit);
+                ui.spacing_mut().item_spacing.y = ROWS;
+                draw_rows(ui, body, &mut rows, &mut held.leaving, kit);
             },
         );
-        ui.add_space(SPACE_24);
+        ui.add_space(SPACE_24 + shift);
     });
     debug_assert_eq!(output.id, id, "the scroll state is the messages' own");
     // Messages scrolled up past the top fade out under the page's title,
@@ -263,6 +303,7 @@ fn messages_area(
             palette.background,
         );
     }
+    ui.data_mut(|data| data.insert_temp(id.with("rows"), rows));
     let end = output.content_size.y - output.inner_rect.height();
     // egui draws the messages at the offset the last frame left, then moves
     // a column kept to its end to the new end for the next frame and asks
@@ -270,11 +311,12 @@ fn messages_area(
     // one, and they would jump to the new one only when something next
     // asked for a frame, such as the caret blinking. The frame starts over
     // instead, at the new end.
-    let kept_to_end = output.state.unclamped_offset().y == end;
-    if kept_to_end && (drawn - end).abs() > 0.1 {
+    let kept_to_end = output.state.unclamped_offset().y == end.max(0.0);
+    if kept_to_end && (drawn - end.max(0.0)).abs() > 0.1 {
         ui.ctx()
             .request_discard("the end of the conversation moved");
     }
+    held.kept = kept_to_end;
     held.end = end;
     if output.state.clamped_offset().y < end - 4.0 {
         let button_rect = Rect::from_center_size(
@@ -326,6 +368,9 @@ fn messages_area(
     }
 }
 
+/// The space between two rows of a conversation.
+const ROWS: f32 = SPACE_16;
+
 /// How tall the fade at the top of scrolled messages runs.
 const FADE: f32 = 24.0;
 
@@ -342,32 +387,146 @@ fn fade(ui: &Ui, rect: Rect, color: Color32) {
     ui.painter().add(egui::Shape::mesh(mesh));
 }
 
-/// The nodes of a conversation or an open activity, top to bottom, with
-/// more room before a message and each run of buttons on one row.
-fn blocks(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
-    let mut index = 0;
-    while index < nodes.len() {
-        let node = &nodes[index];
-        if index > 0 && matches!(node.kind, ViewKind::Message { .. }) {
-            ui.add_space(SPACE_12);
-        }
-        let run = nodes[index..]
-            .iter()
-            .take_while(|node| matches!(node.kind, ViewKind::Button { .. }))
-            .count();
-        if run > 1 {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_inline;
-                for button in &nodes[index..index + run] {
-                    super::node(ui, button, kit);
-                }
-            });
-            index += run;
-        } else {
-            super::node(ui, node, kit);
-            index += 1;
+/// Get a conversation's rows ready to draw its nodes. The step under way
+/// is one line that goes on from each step to the next, and closes once
+/// the run ends. Returns the rows and how much taller they are than they
+/// drew last.
+fn begin(
+    ui: &Ui,
+    nodes: &[ViewNode],
+    (id, another): (Id, bool),
+    held: &mut Held,
+    kit: &mut Kit,
+) -> (Rows, f32) {
+    let mut rows: Rows = ui
+        .data_mut(|data| data.remove_temp(id.with("rows")))
+        .filter(|_| !another)
+        .unwrap_or_default();
+    if another {
+        held.under_way = None;
+        held.leaving = None;
+    }
+    let live = nodes.iter().rposition(under_way);
+    kit.motion = Motion {
+        live: live.is_some(),
+        ..Motion::default()
+    };
+    if let Some((was, after)) = held.under_way.take()
+        && !nodes.iter().any(|node| node.id == was)
+    {
+        match live.map(|live| &nodes[live].id) {
+            Some(now) => {
+                steps::hand_over(ui, kit.id(&was), kit.id(now));
+                rows.hand_over(&was, now);
+            }
+            None if !crate::theme::prefers_reduced_motion(ui.ctx()) => {
+                held.leaving = Some(Leaving {
+                    id: was,
+                    after,
+                    since: now(ui),
+                    took: 0.0,
+                });
+            }
+            None => {}
         }
     }
+    if let Some(live) = live {
+        let before = live.checked_sub(1).map(|before| nodes[before].id.clone());
+        held.under_way = Some((nodes[live].id.clone(), before));
+    }
+    let mut taller = rows.begin(ui, ROWS, groups(nodes).map(|group| group[0].id.as_str()));
+    if let Some(leaving) = &held.leaving {
+        taller -= leaving.took;
+        if live.is_some() {
+            held.leaving = None;
+        } else {
+            taller += leaving.takes(ui, ROWS);
+        }
+    }
+    (rows, taller)
+}
+
+/// The rows of a conversation: each node, and each run of buttons as one.
+fn groups(nodes: &[ViewNode]) -> impl Iterator<Item = &[ViewNode]> + Clone {
+    let is_button = |node: &ViewNode| matches!(node.kind, ViewKind::Button { .. });
+    nodes.chunk_by(move |one, next| is_button(one) && is_button(next))
+}
+
+/// The nodes of an open step.
+fn blocks(ui: &mut Ui, nodes: &[ViewNode], id: Id, kit: &mut Kit) {
+    let mut rows: Rows = ui.data_mut(|data| data.remove_temp(id)).unwrap_or_default();
+    let motion = kit.motion;
+    let space = ui.spacing().item_spacing.y;
+    rows.begin(ui, space, groups(nodes).map(|group| group[0].id.as_str()));
+    draw_rows(ui, nodes, &mut rows, &mut None, kit);
+    kit.motion = Motion {
+        moves: kit.motion.moves,
+        ..motion
+    };
+    ui.data_mut(|data| data.insert_temp(id, rows));
+}
+
+/// `nodes` top to bottom, with more room around your messages and each run
+/// of buttons on one row.
+fn draw_rows(
+    ui: &mut Ui,
+    nodes: &[ViewNode],
+    rows: &mut Rows,
+    leaving: &mut Option<Leaving>,
+    kit: &mut Kit,
+) {
+    let yours = |node: &ViewNode| {
+        matches!(
+            node.kind,
+            ViewKind::Message {
+                author: MessageAuthor::You,
+                ..
+            }
+        )
+    };
+    let time = now(ui);
+    let mut last: Option<&ViewNode> = None;
+    for group in groups(nodes) {
+        let node = &group[0];
+        let gone = leaving.as_mut().is_some_and(|leaving| {
+            leaving.after.as_deref() == last.map(|last| last.id.as_str())
+                && leaving.show(ui, kit.id(&leaving.id))
+        });
+        if gone {
+            *leaving = None;
+        }
+        let apart = yours(node) && !last.is_some_and(yours);
+        let more = last.map(|_| if apart { SPACE_8 } else { 0.0 });
+        kit.motion.age = rows.age(&node.id, time);
+        let moves = rows.show(ui, &node.id, more, |ui| {
+            kit.motion.grows = false;
+            if let [node] = group {
+                super::node(ui, node, kit);
+                if yours(node) {
+                    // The room below is part of the row, so it stays when
+                    // what follows changes.
+                    ui.add_space(SPACE_8 - ui.spacing().item_spacing.y);
+                }
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_inline;
+                    for button in group {
+                        super::node(ui, button, kit);
+                    }
+                });
+            }
+            kit.motion.grows
+        });
+        kit.motion.moves |= moves;
+        last = group.last();
+    }
+    if let Some(gone) = leaving
+        && gone.after.as_deref() == last.map(|last| last.id.as_str())
+        && gone.show(ui, kit.id(&gone.id))
+    {
+        *leaving = None;
+    }
+    kit.motion.moves |= leaving.is_some();
 }
 
 /// A quiet line of text, as a conversation shows its text.
@@ -410,7 +569,7 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         ui.with_layout(Layout::top_down(align), |ui| {
             ui.spacing_mut().item_spacing.y = SPACE_4;
             match author {
-                MessageAuthor::You => bubble(ui, text, &palette),
+                MessageAuthor::You => bubble(ui, text, kit.motion.age, &palette),
                 // A finished answer, one with a line under it, never shows the
                 // dots, even when it has no text.
                 MessageAuthor::Other
@@ -421,8 +580,9 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 // A finished answer with no text shows only its line.
                 MessageAuthor::Other if text.trim().is_empty() => {}
                 MessageAuthor::Other => {
+                    let text = paced(ui, kit, &node.id, text);
                     ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                        if let Some(url) = markdown::show(ui, text) {
+                        if let Some(url) = markdown::show(ui, &text) {
                             kit.link = Some(url);
                         }
                     });
@@ -457,9 +617,35 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     });
 }
 
+/// As much of the answer `text` as shows now, while it streams in.
+fn paced<'a>(ui: &Ui, kit: &mut Kit, node: &str, text: &'a str) -> Cow<'a, str> {
+    if crate::theme::prefers_reduced_motion(ui.ctx()) {
+        return Cow::Borrowed(text);
+    }
+    let id = kit.id(node).with("stream");
+    let time = now(ui);
+    let fresh = kit.motion.live && kit.motion.age.is_some();
+    let mut stream: Stream = ui
+        .data_mut(|data| data.remove_temp(id))
+        .unwrap_or_else(|| Stream::new(text, fresh, time));
+    let shown = stream.follow(text, kit.motion.live, time);
+    kit.motion.grows |= stream.grows(time);
+    let writes = stream.behind() || (kit.motion.live && stream.grew());
+    if stream.behind() {
+        ui.ctx().request_repaint();
+    }
+    ui.data_mut(|data| data.insert_temp(id, stream));
+    if writes {
+        stream::closed(&text[..shown])
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
 /// Your message in its bubble: a rounded message card as wide as its
 /// text up to most of the column.
-fn bubble(ui: &mut Ui, text: &str, palette: &Palette) {
+/// One you sent `age` seconds ago lights up as it lands.
+fn bubble(ui: &mut Ui, text: &str, age: Option<f32>, palette: &Palette) {
     let room = (ui.available_width() * BUBBLE_SHARE - 32.0).max(48.0);
     let body = font(ui.ctx(), BODY_SIZE, Weight::Regular);
     let wrapped = ui
@@ -468,11 +654,16 @@ fn bubble(ui: &mut Ui, text: &str, palette: &Palette) {
     let text_size = vec2(wrapped.size().x.ceil().min(room), wrapped.size().y.ceil());
     let padding = vec2(16.0, 10.0);
     let (rect, _) = ui.allocate_exact_size(text_size + padding * 2.0, Sense::hover());
+    let glow = age.map_or(0.0, motion::glow);
+    if glow > 0.0 {
+        ui.ctx().request_repaint();
+    }
+    let lit = |color| mix(color, palette.foreground, 0.12 * glow);
     ui.painter().rect(
         rect,
         card_radius(),
-        palette.muted,
-        Stroke::new(HAIRLINE, palette.border),
+        lit(palette.muted),
+        Stroke::new(HAIRLINE, lit(palette.border)),
         egui::StrokeKind::Inside,
     );
     let inner = Rect::from_min_size(rect.min + padding, text_size);
@@ -510,179 +701,6 @@ fn coming(ui: &mut Ui) {
         );
         ui.painter()
             .circle_filled(center, 3.0, palette.muted_foreground.gamma_multiply(alpha));
-    }
-}
-
-/// What a step's state reads as, and the icon and color it shows in.
-fn state_look(
-    state: ActivityState,
-    palette: &Palette,
-    lang: app_core::i18n::Lang,
-) -> (&'static str, icons::Icon, Color32) {
-    match state {
-        ActivityState::Waiting => (
-            lang.pick("Waiting", "En attente", "Esperando"),
-            icons::CIRCLE,
-            palette.muted_foreground,
-        ),
-        ActivityState::Running => (
-            lang.pick("Running", "En cours", "En ejecución"),
-            icons::SPINNER,
-            palette.muted_foreground,
-        ),
-        ActivityState::Done => (
-            lang.pick("Done", "Terminé", "Listo"),
-            icons::DONE,
-            palette.muted_foreground,
-        ),
-        ActivityState::Failed => (
-            lang.pick("Failed", "Échec", "Error"),
-            icons::FAILED,
-            palette.destructive,
-        ),
-        ActivityState::Denied => (
-            lang.pick("Denied", "Refusé", "Denegado"),
-            icons::CLOSE,
-            palette.muted_foreground,
-        ),
-        ActivityState::Stopped => (
-            lang.pick("Stopped", "Arrêté", "Detenido"),
-            icons::STOP,
-            palette.muted_foreground,
-        ),
-    }
-}
-
-/// A step taken along the way: a quiet row with its state's icon, its
-/// title and, unless it's done, its state. One with children opens on a
-/// click and shows them in a box under the row.
-pub(super) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
-    let ViewKind::Activity { title, state } = &node.kind else {
-        return;
-    };
-    let palette = Palette::of(ui.ctx());
-    let id = kit.id(&node.id);
-    let opens = !node.children.is_empty();
-    let mut open: bool = opens && ui.data(|data| data.get_temp(id)).unwrap_or(false);
-    let (said, icon, color) = state_look(*state, &palette, kit.app.lang());
-    let height = 28.0;
-    let width = ui.available_width();
-    let text_font = font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular);
-    let badge_font = font(ui.ctx(), SUPPORTING_SIZE, Weight::Medium);
-    let badge = (*state != ActivityState::Done).then(|| {
-        ui.painter()
-            .layout_no_wrap(said.to_owned(), badge_font, color)
-    });
-    let badge_width = badge
-        .as_ref()
-        .map_or(0.0, |galley| galley.size().x + 16.0 + 8.0);
-    let caret_width = if opens { 24.0 } else { 0.0 };
-    let title_room = (width - 8.0 - 22.0 - badge_width - caret_width - 8.0).max(24.0);
-    let title_galley = egui::WidgetText::from(RichText::new(title).font(text_font)).into_galley(
-        ui,
-        Some(egui::TextWrapMode::Truncate),
-        title_room,
-        egui::TextStyle::Small,
-    );
-    let row_width =
-        (8.0 + 22.0 + title_galley.size().x + badge_width + caret_width + 8.0).min(width);
-    let sense = if opens {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let (rect, response) = ui.allocate_exact_size(vec2(row_width, height), sense);
-    let role = if opens { Role::Button } else { Role::Label };
-    response.widget_info(|| WidgetInfo::labeled(role, true, title.as_str()));
-    let spoken = said.to_owned();
-    ui.ctx().accesskit_node_builder(response.id, |builder| {
-        builder.set_description(spoken);
-        if opens {
-            builder.set_expanded(open);
-        }
-    });
-    if ui.is_rect_visible(rect) {
-        let painter = ui.painter();
-        if opens {
-            if response.is_pointer_button_down_on() {
-                painter.rect_filled(
-                    rect,
-                    control_sm_radius(),
-                    mix(palette.accent, palette.foreground, 0.04),
-                );
-            } else if response.hovered() {
-                painter.rect_filled(rect, control_sm_radius(), palette.accent);
-            }
-        }
-        if response.has_focus() {
-            crate::common::focus_ring(painter, rect, control_sm_radius(), &palette);
-        }
-        let mut x = rect.left() + 8.0;
-        let square = Rect::from_center_size(
-            pos2(x + ICON_SMALL / 2.0, rect.center().y),
-            vec2(ICON_SMALL, ICON_SMALL),
-        );
-        if *state == ActivityState::Running {
-            crate::common::paint_spinner(ui, square, color);
-        } else {
-            icons::paint(ui.painter(), icon, square, color, false);
-        }
-        let painter = ui.painter();
-        x += 22.0;
-        let text_color = if *state == ActivityState::Failed {
-            palette.destructive
-        } else {
-            palette.muted_foreground
-        };
-        let y = rect.center().y - title_galley.size().y / 2.0;
-        let title_width = title_galley.size().x;
-        painter.galley(pos2(x, y), title_galley, text_color);
-        x += title_width + 8.0;
-        if let Some(badge) = badge {
-            let pill_rect = Rect::from_min_size(
-                pos2(x, rect.center().y - 10.0),
-                vec2(badge.size().x + 16.0, 20.0),
-            );
-            painter.rect(
-                pill_rect,
-                pill(),
-                palette.muted,
-                Stroke::new(HAIRLINE, palette.border),
-                egui::StrokeKind::Inside,
-            );
-            painter.galley(pill_rect.center() - badge.size() / 2.0, badge, color);
-            x = pill_rect.right() + 8.0;
-        }
-        if opens {
-            let caret = if open {
-                icons::CARET_DOWN
-            } else {
-                icons::CARET_RIGHT
-            };
-            let square =
-                Rect::from_center_size(pos2(x + 6.0, rect.center().y), vec2(ICON_XS, ICON_XS));
-            icons::paint(painter, caret, square, palette.muted_foreground, false);
-        }
-    }
-    if response.clicked() {
-        open = !open;
-    }
-    if opens {
-        ui.data_mut(|data| data.insert_temp(id, open));
-    }
-    if open {
-        let dark = ui.visuals().dark_mode;
-        Frame::new()
-            .fill(palette.surface)
-            .stroke(Stroke::new(HAIRLINE, palette.border))
-            .corner_radius(card_radius())
-            .inner_margin(margin(SPACE_12))
-            .shadow(surface_shadow(dark))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_stack;
-                blocks(ui, &node.children, kit);
-            });
     }
 }
 
@@ -983,7 +1001,7 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use app_core::{App, MessageAuthor, ViewKind, ViewNode};
+    use app_core::{ActivityState, App, MessageAuthor, ViewKind, ViewNode};
     use egui::{Id, Vec2, accesskit::Role, vec2};
     use egui_kittest::{Harness, kittest::Queryable};
 
@@ -1065,13 +1083,26 @@ mod tests {
         view: Rc<RefCell<ViewNode>>,
         size: Vec2,
     ) -> (tempfile::TempDir, Harness<'static>) {
+        harness_with(view, Harness::builder().with_step_dt(1.0 / 120.0), size)
+    }
+
+    /// [`harness_sized`], drawn on the GPU at 60 frames a second.
+    fn filmed(view: Rc<RefCell<ViewNode>>, size: Vec2) -> (tempfile::TempDir, Harness<'static>) {
+        let builder = Harness::builder().with_step_dt(1.0 / 60.0).wgpu();
+        harness_with(view, builder, size)
+    }
+
+    fn harness_with(
+        view: Rc<RefCell<ViewNode>>,
+        builder: egui_kittest::HarnessBuilder<()>,
+        size: Vec2,
+    ) -> (tempfile::TempDir, Harness<'static>) {
         let app_data = tempfile::tempdir().unwrap();
         let mut app = App::launch(app_data.path());
         let mut themed = false;
-        let harness = Harness::builder()
+        let harness = builder
             .with_size(size)
             .with_pixels_per_point(2.0)
-            .with_step_dt(1.0 / 120.0)
             .with_max_steps(240)
             .build_ui(move |ui| {
                 if !themed {
@@ -1095,8 +1126,11 @@ mod tests {
                     popup_open: false,
                     in_popover: false,
                     in_column: false,
+                    motion: super::Motion::default(),
                 };
                 let node = view.borrow().clone();
+                let page = crate::theme::Palette::of(ui.ctx()).background;
+                ui.painter().rect_filled(ui.clip_rect(), 0.0, page);
                 super::conversation(ui, &node, "Chat", &mut kit);
             });
         (app_data, harness)
@@ -1135,7 +1169,7 @@ mod tests {
     }
 
     #[test]
-    fn a_chat_kept_to_its_end_lands_there_in_the_frame_that_grew_it() {
+    fn a_chat_kept_to_its_end_makes_room_for_a_message_and_rests() {
         let view = Rc::new(RefCell::new(chat(12)));
         let (_app_data, mut harness) = harness(view.clone());
         let before = settled(&mut harness, "m11");
@@ -1144,8 +1178,7 @@ mod tests {
             "{before:?}"
         );
 
-        // A new message: the earlier ones move up once, in the frame that
-        // drew it, and stay.
+        // A new message: the earlier ones move up for it, and stay.
         *view.borrow_mut() = chat(13);
         let after = settled(&mut harness, "m11");
         assert!(
@@ -1294,6 +1327,239 @@ mod tests {
         harness.hover_at(egui::pos2(450.0, 200.0));
         swipe(&mut harness, 10.0, 1);
         assert_eq!(top(&harness, "m29"), first + 10.0);
+    }
+
+    fn step(id: &str, words: &str, state: ActivityState, children: Vec<ViewNode>) -> ViewNode {
+        ViewNode {
+            id: id.to_owned(),
+            kind: ViewKind::Activity {
+                title: words.replace('|', "\u{2002}"),
+                state,
+            },
+            children,
+        }
+    }
+
+    /// A run from your message to its answer, as the Chat page draws it:
+    /// when each change comes, in seconds, and what follows the first
+    /// messages from then on.
+    fn run() -> Vec<(f64, Vec<ViewNode>)> {
+        use ActivityState::{Done, Running};
+        let you = || message("ask", MessageAuthor::You, "When can I plant tomatoes?");
+        let thought = || {
+            let text = "I need the frost dates for the garden, then the plan.";
+            vec![leaf("thought-text", ViewKind::Markdown(text.into()))]
+        };
+        let thinking = |words: &str| step("thought", words, Running, thought());
+        let found = |words: &str, more: Vec<ViewNode>| {
+            let mut steps = vec![step("thought-1", "Thought", Done, thought())];
+            steps.extend(more);
+            step("thought", words, Done, steps)
+        };
+        let web = || {
+            step(
+                "c1",
+                "Searched|the web for \u{201c}frost dates\u{201d}",
+                Done,
+                vec![],
+            )
+        };
+        let read = || step("c2", "Read|Garden/Beds.md", Done, vec![]);
+        let answer = |text: &str| message("answer", MessageAuthor::Other, text);
+        let mut run = vec![
+            (0.2, vec![you()]),
+            (
+                0.3,
+                vec![you(), step("thought", "Thinking", Running, vec![])],
+            ),
+            (
+                1.0,
+                vec![you(), thinking("Thinking \u{b7} Checking the dates")],
+            ),
+            (
+                2.0,
+                vec![
+                    you(),
+                    found("Thought \u{b7} Checking the dates", vec![]),
+                    step("live-c1", "Searching the web", Running, vec![]),
+                ],
+            ),
+            (
+                3.2,
+                vec![
+                    you(),
+                    found(
+                        "Searched|the web for \u{201c}frost dates\u{201d}",
+                        vec![web()],
+                    ),
+                    step("live-c2", "Reading Garden/Beds.md", Running, vec![]),
+                ],
+            ),
+            (
+                4.2,
+                vec![
+                    you(),
+                    found("Searched|the web \u{b7} Read|1 file", vec![web(), read()]),
+                    step("live-2", "Thinking", Running, vec![]),
+                ],
+            ),
+        ];
+        let mut at = 5.0;
+        for end in (24..ANSWER.len()).step_by(24).chain([ANSWER.len()]) {
+            let mut nodes = run[5].1.clone();
+            nodes.insert(2, answer(&ANSWER[..end]));
+            nodes[3] = step("live-3", "Working", Running, vec![]);
+            run.push((at, nodes));
+            at += 0.15;
+        }
+        let mut nodes = run.last().unwrap().1.clone();
+        nodes.pop();
+        run.push((at + 0.2, nodes));
+        run
+    }
+
+    /// `run` as it stands `at` seconds in, after two older messages.
+    fn standing(run: &[(f64, Vec<ViewNode>)], at: f64) -> ViewNode {
+        let mut node = chat(2);
+        if let Some((_, nodes)) = run.iter().rev().find(|(from, _)| *from <= at) {
+            let composer = node.children.pop().unwrap();
+            node.children.extend(nodes.iter().cloned());
+            node.children.push(composer);
+        }
+        node
+    }
+
+    /// The step under way stays where it is while the answer above it
+    /// streams in, and what's above glides: nothing steps back or jumps.
+    #[test]
+    fn a_run_moves_the_messages_smoothly() {
+        let run = run();
+        let view = Rc::new(RefCell::new(standing(&run, 0.0)));
+        let (_app_data, mut harness) = harness_sized(view.clone(), vec2(640.0, 560.0));
+        let end = run.last().unwrap().0;
+        let mut last = top(&harness, "m1");
+        let mut working = Vec::new();
+        let mut twice = 0;
+        for frame in 0..((end + 1.0) * 120.0) as usize {
+            let at = frame as f64 / 120.0;
+            *view.borrow_mut() = standing(&run, at);
+            let passes = harness.ctx.cumulative_pass_nr();
+            harness.step();
+            twice += harness.ctx.cumulative_pass_nr() - passes - 1;
+            let now = top(&harness, "m1");
+            let moved = now - last;
+            last = now;
+            assert!(moved.abs() <= 6.0, "{moved} points in one frame at {at}");
+            if at < end {
+                assert!(moved <= 0.0, "{moved} points back at {at}");
+            }
+            // From when the answer reaches the end of the area.
+            if moved != 0.0
+                && let Some(line) = harness.query_by_label("Working")
+            {
+                working.push(line.rect().top());
+            }
+        }
+        assert!(working.len() > 50, "the answer scrolled: {working:?}");
+        assert!(
+            working.windows(2).all(|pair| pair[0] == pair[1]),
+            "{working:?}"
+        );
+        assert!(twice < 10, "{twice} frames drew twice");
+    }
+
+    #[test]
+    fn a_new_step_opens_and_one_that_ends_closes() {
+        let you = || message("ask", MessageAuthor::You, "When can I plant?");
+        let below = || message("below", MessageAuthor::Other, "Soon.");
+        let live = || step("live", "Thinking", ActivityState::Running, vec![]);
+        let node = |rows: Vec<ViewNode>| {
+            let mut node = chat(0);
+            node.children.splice(0..0, rows);
+            node
+        };
+        let view = Rc::new(RefCell::new(node(vec![you(), below()])));
+        let (_app_data, mut harness) = harness_sized(view.clone(), vec2(640.0, 560.0));
+        harness.run();
+        let closed = top(&harness, "below");
+
+        let mut play = |rows: Vec<ViewNode>| -> Vec<f32> {
+            *view.borrow_mut() = node(rows);
+            (0..60)
+                .map(|_| {
+                    harness.step();
+                    top(&harness, "below")
+                })
+                .collect()
+        };
+        let opening = play(vec![you(), live(), below()]);
+        let open = *opening.last().unwrap();
+        assert_eq!(opening[0], closed, "it opens from nothing");
+        assert!(open > closed + 30.0);
+        assert!(opening.is_sorted(), "{opening:?}");
+        let halfway = opening.iter().filter(|at| **at > closed && **at < open);
+        assert!(halfway.count() > 10, "{opening:?}");
+
+        let closing = play(vec![you(), below()]);
+        assert_eq!(closing[0], open, "it closes from where it was");
+        assert_eq!(*closing.last().unwrap(), closed);
+        assert!(closing.is_sorted_by(|one, next| one >= next), "{closing:?}");
+    }
+
+    #[test]
+    fn with_less_motion_a_chat_shows_everything_at_once() {
+        let run = run();
+        let view = Rc::new(RefCell::new(standing(&run, 0.0)));
+        let (_app_data, mut harness) = harness_sized(view.clone(), vec2(640.0, 560.0));
+        harness
+            .ctx
+            .all_styles_mut(|style| style.animation_time = 0.0);
+        harness.run();
+        for (at, _) in &run {
+            *view.borrow_mut() = standing(&run, *at);
+            harness.step();
+            let last = view.borrow().children.iter().rev().nth(1).unwrap().clone();
+            let shown = |harness: &Harness<'_>| match &last.kind {
+                ViewKind::Activity { title, .. } => {
+                    harness.get_by_label(&title.replace('\u{2002}', " ")).rect()
+                }
+                _ => harness
+                    .get_by_role_and_label(Role::Article, &last.id)
+                    .rect(),
+            };
+            let first = shown(&harness);
+            for _ in 0..5 {
+                harness.step();
+                assert_eq!(shown(&harness), first, "at {at}");
+            }
+        }
+    }
+
+    /// Draw a run to one PNG file per frame in the folder `NOURA_FILM`, 60
+    /// a second, dark with `NOURA_THEME=dark`:
+    /// `cargo test -p app-ui --lib film -- --ignored`.
+    #[test]
+    #[ignore = "draws a run's motion to PNG files, which needs a GPU"]
+    fn film() {
+        let folder = std::path::PathBuf::from(std::env::var_os("NOURA_FILM").expect("a folder"));
+        std::fs::create_dir_all(&folder).unwrap();
+        let run = run();
+        let view = Rc::new(RefCell::new(standing(&run, 0.0)));
+        let (_app_data, mut harness) = filmed(view.clone(), vec2(640.0, 560.0));
+        let dark = std::env::var("NOURA_THEME").as_deref() == Ok("dark");
+        let theme = if dark {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        };
+        harness.ctx.set_theme(theme);
+        let end = run.last().unwrap().0 + 1.0;
+        for frame in 0..(end * 60.0) as usize {
+            *view.borrow_mut() = standing(&run, frame as f64 / 60.0);
+            harness.step();
+            let image = harness.render().expect("the window renders");
+            image.save(folder.join(format!("{frame:04}.png"))).unwrap();
+        }
     }
 
     /// Report the time each frame takes while chats of several lengths

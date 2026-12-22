@@ -57,6 +57,7 @@ mod complete;
 pub mod copy;
 pub(crate) mod docs;
 mod files;
+mod flow;
 mod history;
 pub(crate) mod home;
 pub(crate) mod location;
@@ -72,6 +73,7 @@ mod questions;
 pub(crate) mod run;
 pub(crate) mod run_view;
 pub(crate) mod suggestions;
+mod thinking;
 pub(crate) use run::blobs::RunBlobSites;
 pub use run::blobs::{RunBlobError, RunBlobSite, RunBlobTransport};
 pub use run::lease::{LeaseError, LeaseSite, LeaseTransport};
@@ -532,6 +534,8 @@ struct State {
     recovering: HashSet<String>,
     /// The questions runs asked that wait for your answer.
     questions: Vec<AiQuestion>,
+    /// What models thought before their answers, to show in the chats.
+    thinking: thinking::Thinking,
     /// The runs that wait for you to sign in or pay in their browsers,
     /// oldest first.
     browser_waits: Vec<String>,
@@ -1049,6 +1053,7 @@ impl Ai {
         state.questions.clear();
         state.new_chats.clear();
         state.counted.clear();
+        state.thinking.clear();
         state.recovering = workspace
             .as_ref()
             .map(|workspace| orbs::left_running(&workspace.shared_engine()))
@@ -2395,14 +2400,11 @@ impl Ai {
             return Ok(Err(Ended::Cancelled));
         };
         let mut summary = String::new();
-        let ended = self.take(
-            id,
-            &chat,
-            frames,
-            None,
-            |delta| summary.push_str(delta),
-            |_| {},
-        );
+        let ended = self.take(id, &chat, frames, None, |heard| {
+            if let Heard::Text(delta) = heard {
+                summary.push_str(delta);
+            }
+        });
         if !matches!(ended, Ended::Completed) {
             return Ok(Err(ended));
         }
@@ -2487,17 +2489,16 @@ impl Ai {
         std::mem::take(&mut run.stop_requested)
     }
 
-    /// Take a stream's frames until it ends, handing on its text and tool
-    /// calls. With `characters`, the size of the request, the provider's
-    /// count of the request's tokens is kept for the chat's next estimate.
+    /// Take a stream's frames until it ends, handing on what comes. With
+    /// `characters`, the size of the request, the provider's count of the
+    /// request's tokens is kept for the chat's next estimate.
     fn take(
         &self,
         id: &str,
         chat: &str,
         mut frames: tokio::sync::mpsc::Receiver<AiStreamFrame>,
         characters: Option<usize>,
-        mut on_text: impl FnMut(&str),
-        mut on_call: impl FnMut(AiToolCall),
+        mut on: impl FnMut(Heard<'_>),
     ) -> Ended {
         let mut thoughts = history::Thoughts::default();
         let ended = loop {
@@ -2506,15 +2507,16 @@ impl Ai {
             };
             match frame.event {
                 AiStreamEvent::Started { .. } => {}
-                AiStreamEvent::TextDelta { text } => on_text(&text),
+                AiStreamEvent::TextDelta { text } => on(Heard::Text(&text)),
+                AiStreamEvent::ThoughtDelta { text } => on(Heard::Thought(&text)),
                 AiStreamEvent::Thoughts { parts } => thoughts.parts.extend(parts),
                 AiStreamEvent::ToolCall { call } => {
                     thoughts.calls.push(call.call_id.clone());
-                    on_call(AiToolCall {
+                    on(Heard::Call(AiToolCall {
                         id: call.call_id,
                         name: call.name,
                         arguments: call.arguments.to_string(),
-                    });
+                    }));
                 }
                 AiStreamEvent::Completed { summary } => {
                     if !thoughts.parts.is_empty()
@@ -2730,11 +2732,23 @@ impl Ai {
     /// written as interrupted first, or as completed for a tool call whose
     /// result the chat holds.
     fn read_chat(&self, id: &str) -> Result<(AiChat, Vec<AiMessage>), ServiceError> {
+        Ok(match self.read_messages(id)? {
+            Some(ChatRead { chat, messages }) => (
+                public_chat(chat),
+                messages.into_iter().map(public_message).collect(),
+            ),
+            None => (new_chat(id), Vec::new()),
+        })
+    }
+
+    /// The chat `id` and its messages, or none for a new chat whose files
+    /// Noura hasn't written yet.
+    fn read_messages(&self, id: &str) -> Result<Option<ChatRead>, ServiceError> {
         let engine = self.engine()?;
         let live = {
             let state = lock(&self.state);
             if state.new_chats.contains(id) {
-                return Ok((new_chat(id), Vec::new()));
+                return Ok(None);
             }
             state.runs.values().any(|run| run.chat == id && run.live())
                 || state.recovering.contains(id)
@@ -2754,11 +2768,7 @@ impl Ai {
                 engine.read_chat(id)
             })
         };
-        let ChatRead { chat, messages } = read.map_err(|error| chat_error(error, id))?;
-        Ok((
-            public_chat(chat),
-            messages.into_iter().map(public_message).collect(),
-        ))
+        read.map(Some).map_err(|error| chat_error(error, id))
     }
 
     /// A new chat, whose files wait for its first message to go out, so
@@ -2913,6 +2923,14 @@ struct Answer {
     calls: Vec<AiToolCall>,
     /// The lease epoch this answer and its calls are written under.
     epoch: u64,
+}
+
+/// What a provider's answer brings as it streams.
+enum Heard<'a> {
+    /// More of what the model thinks, in words to read.
+    Thought(&'a str),
+    Text(&'a str),
+    Call(AiToolCall),
 }
 
 /// How a provider's answer ended.
@@ -3137,6 +3155,14 @@ impl AiChats for Access {
 
     fn read_run_view(&self, run: &str) -> Result<plugin_host::AiRunView, ServiceError> {
         self.ai.read_run_view(run)
+    }
+
+    fn chat_flow(
+        &self,
+        chat: &str,
+        locale: &str,
+    ) -> Result<Vec<plugin_host::AiFlowItem>, ServiceError> {
+        self.ai.chat_flow(chat, locale)
     }
 
     fn suggestions(&self) -> Result<Vec<plugin_host::AiSuggestion>, ServiceError> {

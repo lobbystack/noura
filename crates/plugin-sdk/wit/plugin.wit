@@ -1182,6 +1182,50 @@ interface ai {
   // Plan, Files and Sources.
   read-run-view: func(run: string) -> result<run-view, error>;
 
+  // One thing a run did between two messages of a chat: what the model
+  // thought, or a tool call.
+  record flow-step {
+    // The tool-call message's ID, or an ID of the thought's own.
+    id: string,
+    // What it is or did, in Noura's words, such as `Thought` or
+    // `Read Garden.md`. Once it's over, an en space parts what it did from
+    // what it did it to, as an `activity` title takes it.
+    words: string,
+    state: step-state,
+    // What the model thought, in Markdown, or none for a tool call. Noura
+    // keeps thoughts in memory only: a chat read after a restart has none.
+    thought: option<string>,
+    // The ID of the message that holds the call's result, once it returned.
+    %result: option<string>,
+  }
+
+  // Steps that came together, as one line that opens on them.
+  record flow-steps {
+    // Stays the same as steps join.
+    id: string,
+    // What they did together, such as `Ran 2 commands · Read 3 files`, with
+    // the same en spaces, or what the run does now, such as `Thinking`.
+    words: string,
+    state: step-state,
+    // The steps, oldest first. Empty while a run works between two steps.
+    steps: list<flow-step>,
+  }
+
+  // One item of a chat as Noura shows it.
+  variant flow-item {
+    // The message with this ID, as `read-chat` returns it. A question a
+    // run asked you is its tool-call message.
+    message(string),
+    steps(flow-steps),
+  }
+
+  // The chat `chat` as Noura shows it, oldest first: its messages, and one
+  // line for the thoughts and tool calls between two of them. While a run
+  // works in the chat, the last item is the line that says what it does
+  // now, `running`, or `waiting` when it waits for you. `locale` is the
+  // tag to word the lines for, as `locale.current` gives it.
+  chat-flow: func(chat: string, locale: string) -> result<list<flow-item>, error>;
+
   // All suggestions in `Orbs/Suggested.md`, hidden ones left out, for
   // Show all.
   suggestions: func() -> result<list<suggestion>, error>;
@@ -1971,7 +2015,10 @@ interface ui {
   // A step taken along the way in a conversation, such as a tool call or a
   // model's reasoning.
   record activity {
-    // What the step is or did, such as `Searched the web for seeds`.
+    // What the step is or did, such as `Searched the web for seeds`. An
+    // en space (U+2002) between what it did and what it did it to, as in
+    // `Read` and `3 files`, shows the rest in a stronger color, up to the
+    // next ` · `.
     title: string,
     state: activity-state,
   }

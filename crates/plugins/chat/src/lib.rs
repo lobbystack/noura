@@ -16,6 +16,7 @@ mod run;
 mod schemas;
 mod sidebar;
 mod sources;
+mod steps;
 
 use std::{collections::BTreeMap, sync::Mutex};
 

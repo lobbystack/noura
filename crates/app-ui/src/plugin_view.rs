@@ -235,6 +235,8 @@ struct Kit<'a> {
     /// The node being drawn sits in a column, whose page heading draws no
     /// line across the page.
     in_column: bool,
+    /// How the conversation being drawn moves.
+    motion: conversation::Motion,
 }
 
 impl Kit<'_> {
@@ -409,6 +411,7 @@ fn draw(
         popup_open: false,
         in_popover: false,
         in_column: false,
+        motion: conversation::Motion::default(),
     };
     let mut popovers = Vec::new();
     popover::find(view.root(), &mut popovers);

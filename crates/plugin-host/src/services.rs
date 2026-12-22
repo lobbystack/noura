@@ -5,11 +5,11 @@
 use std::fmt;
 
 use crate::{
-    AiChat, AiChatRun, AiCompletion, AiCompletionRequest, AiFailure, AiMessage, AiModel, AiOrb,
-    AiOrbChanges, AiOrbRun, AiOrbsHome, AiProvider, AiRequest, AiRetention, AiRun, AiRunView,
-    AiSuggestion, AiToolDefinition, AiToolResult, AiWebPage, AiWebResult, ConfigError, ConfigScope,
-    MenuBarEntry, Notification, PasteMethod, Recording, RecordingOptions, ShortcutState,
-    SpeechMicrophone, SpeechModel, SpeechPreferences,
+    AiChat, AiChatRun, AiCompletion, AiCompletionRequest, AiFailure, AiFlowItem, AiMessage,
+    AiModel, AiOrb, AiOrbChanges, AiOrbRun, AiOrbsHome, AiProvider, AiRequest, AiRetention, AiRun,
+    AiRunView, AiSuggestion, AiToolDefinition, AiToolResult, AiWebPage, AiWebResult, ConfigError,
+    ConfigScope, MenuBarEntry, Notification, PasteMethod, Recording, RecordingOptions,
+    ShortcutState, SpeechMicrophone, SpeechModel, SpeechPreferences,
 };
 
 /// A workspace-relative path that crossed the plugin boundary: not empty,
@@ -584,6 +584,11 @@ pub trait AiChats: Send + Sync {
     /// What the run `run` shows now.
     fn read_run_view(&self, run: &str) -> Result<AiRunView, ServiceError> {
         Err(ServiceError::NotFound(run.to_owned()))
+    }
+
+    /// The chat `chat` as Noura shows it, worded for `locale`.
+    fn chat_flow(&self, _chat: &str, _locale: &str) -> Result<Vec<AiFlowItem>, ServiceError> {
+        Ok(Vec::new())
     }
 
     /// All suggestions in `Orbs/Suggested.md`.

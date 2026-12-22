@@ -154,6 +154,11 @@ pub(super) async fn run_stream<S: AiStreamer + ?Sized>(
                         return;
                     }
                 }
+                Some(Ok(AiProviderStreamEvent::ThoughtDelta(text))) => {
+                    if !send_stream_frame(&sender, &mut operation.cancellation, &operation.operation_id, &mut sequence, AiStreamEvent::ThoughtDelta { text }).await {
+                        return;
+                    }
+                }
                 Some(Ok(AiProviderStreamEvent::Thoughts(parts))) => {
                     if !parts.is_empty() && !send_stream_frame(&sender, &mut operation.cancellation, &operation.operation_id, &mut sequence, AiStreamEvent::Thoughts { parts }).await {
                         return;

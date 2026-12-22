@@ -951,6 +951,14 @@ export class MockHost {
 					}
 					return [];
 				},
+				// It holds no message either, so it has nothing to show.
+				chatFlow: (chat: string) => {
+					ai();
+					if (!this.startedChats.has(chat)) {
+						notFound(chat);
+					}
+					return [];
+				},
 				undoRun: (id: string) => (ai(), notFound(id)),
 				sendToOrb: (id: string) => (ai(), notFound(id)),
 				runOrb: (id: string) => (ai(), notFound(id)),

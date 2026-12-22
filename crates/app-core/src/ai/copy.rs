@@ -352,6 +352,16 @@ pub fn doing(tool: &str, arguments: &str) -> Option<String> {
 /// you denied it: a plugin tool's manifest `ask` words, or `Use Plugin:
 /// tool`, and for Noura's own tools the words its approval names them by.
 pub fn ask_with(tool: &str, arguments: &str, plugin: Option<&PluginWords>) -> String {
+    ask_in(tool, arguments, plugin, Lang::En)
+}
+
+/// [`ask_with`], localized for `lang`.
+pub fn ask_in(tool: &str, arguments: &str, plugin: Option<&PluginWords>, lang: Lang) -> String {
+    let used = |name: &str| match lang {
+        Lang::En => format!("Use {name}"),
+        Lang::Fr => format!("Utiliser {name}"),
+        Lang::Es => format!("Usar {name}"),
+    };
     if let Some(plugin) = plugin {
         if let Some(words) = plugin.words
             && let Some(ask) = words
@@ -361,40 +371,38 @@ pub fn ask_with(tool: &str, arguments: &str, plugin: Option<&PluginWords>) -> St
         {
             return ask;
         }
-        return format!("Use {}: {}", plugin.plugin_name, spaced(plugin.tool));
+        return used(&format!("{}: {}", plugin.plugin_name, spaced(plugin.tool)));
     }
-    let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
-    let field = |name: &str| arguments[name].as_str().map(one_line);
     match tool {
-        "search" => "Searched notes".to_owned(),
-        "list" => "Listed notes".to_owned(),
-        "read" => "Read a note".to_owned(),
-        "write" => match field("path") {
-            Some(path) => format!("Writing {path}"),
-            None => "Writing a file".to_owned(),
-        },
-        "edit" => match field("path") {
-            Some(path) => format!("Editing {path}"),
-            None => "Editing a file".to_owned(),
-        },
-        "propose_change" => match field("path") {
-            Some(path) => format!("Proposing changes to {path}"),
-            None => "Proposing a change".to_owned(),
-        },
-        "web_search" => match field("query") {
-            Some(query) => format!("Searched the web for \u{201c}{query}\u{201d}"),
-            None => "Searched the web".to_owned(),
-        },
-        "web_fetch" => match field("url") {
-            Some(url) => format!("Read {url}"),
-            None => "Read a page".to_owned(),
-        },
-        _ => format!("Use {}", plugin_tool(tool)),
+        "write" | "edit" | "propose_change" => doing_in(tool, arguments, None, lang),
+        "read" => done_in(tool, "{}", None, None, lang),
+        "web_fetch" if lang == Lang::En => {
+            let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
+            Some(match arguments["url"].as_str().map(one_line) {
+                Some(url) => format!("Read {url}"),
+                None => "Read a page".to_owned(),
+            })
+        }
+        "search" | "list" | "web_search" | "web_fetch" => {
+            done_in(tool, arguments, None, None, lang)
+        }
+        _ => None,
     }
+    .unwrap_or_else(|| used(&plugin_tool(tool)))
 }
 
 /// [`doing`], with a plugin tool's manifest words when it has them.
 pub fn doing_with(tool: &str, arguments: &str, plugin: Option<&PluginWords>) -> Option<String> {
+    doing_in(tool, arguments, plugin, Lang::En)
+}
+
+/// [`doing_with`], localized for `lang`.
+pub fn doing_in(
+    tool: &str,
+    arguments: &str,
+    plugin: Option<&PluginWords>,
+    lang: Lang,
+) -> Option<String> {
     // Following a command keeps the step its command showed.
     if tool == "bash_poll" {
         return None;
@@ -408,45 +416,106 @@ pub fn doing_with(tool: &str, arguments: &str, plugin: Option<&PluginWords>) -> 
     {
         return Some(doing);
     }
+    let using = |name: &str| match lang {
+        Lang::En => format!("Using {name}"),
+        Lang::Fr => format!("Utilisation de {name}"),
+        Lang::Es => format!("Usando {name}"),
+    };
     if let Some(plugin) = plugin {
-        return Some(format!(
-            "Using {}: {}",
+        return Some(using(&format!(
+            "{}: {}",
             plugin.plugin_name,
             spaced(plugin.tool)
-        ));
+        )));
     }
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
     let field = |name: &str| arguments[name].as_str().map(one_line);
+    // The words before what a call works on, or the words for a call that
+    // names nothing.
+    let on = |named: Option<String>, with: [&str; 3], without: [&str; 3]| match named {
+        Some(named) => format!("{}{named}", lang.pick(with[0], with[1], with[2])),
+        None => lang.pick(without[0], without[1], without[2]).to_owned(),
+    };
     Some(match tool {
-        "web_search" => "Searching the web".to_owned(),
-        "web_fetch" => match field("url") {
-            Some(url) => format!("Reading {}", page(&url)),
-            None => "Reading a page".to_owned(),
-        },
-        "read" => match field("path") {
-            Some(path) => format!("Reading {path}"),
-            None => "Reading a note".to_owned(),
-        },
-        "write" => match field("path") {
-            Some(path) => format!("Writing {path}"),
-            None => "Writing a file".to_owned(),
-        },
-        "edit" => match field("path") {
-            Some(path) => format!("Editing {path}"),
-            None => "Editing a file".to_owned(),
-        },
-        "propose_change" => match field("path") {
-            Some(path) => format!("Proposing changes to {path}"),
-            None => "Proposing a change".to_owned(),
-        },
-        "search" => "Searching notes".to_owned(),
-        "list" => "Listing notes".to_owned(),
-        "ask" => "Waiting for you".to_owned(),
-        "bash" => match field("command") {
-            Some(command) => format!("Running `{command}`"),
-            None => "Running a command".to_owned(),
-        },
-        _ => format!("Using {}", plugin_tool(tool)),
+        "web_search" => lang
+            .pick(
+                "Searching the web",
+                "Recherche sur le web",
+                "Buscando en la web",
+            )
+            .to_owned(),
+        "web_fetch" => on(
+            field("url").map(|url| page(&url)),
+            ["Reading ", "Lecture de ", "Leyendo "],
+            ["Reading a page", "Lecture d'une page", "Leyendo una página"],
+        ),
+        "read" => on(
+            field("path"),
+            ["Reading ", "Lecture de ", "Leyendo "],
+            ["Reading a note", "Lecture d'une note", "Leyendo una nota"],
+        ),
+        "write" => on(
+            field("path"),
+            ["Writing ", "Écriture de ", "Escribiendo "],
+            [
+                "Writing a file",
+                "Écriture d'un fichier",
+                "Escribiendo un archivo",
+            ],
+        ),
+        "edit" => on(
+            field("path"),
+            ["Editing ", "Modification de ", "Editando "],
+            [
+                "Editing a file",
+                "Modification d'un fichier",
+                "Editando un archivo",
+            ],
+        ),
+        "propose_change" => on(
+            field("path"),
+            [
+                "Proposing changes to ",
+                "Proposition de modifications pour ",
+                "Proponiendo cambios en ",
+            ],
+            [
+                "Proposing a change",
+                "Proposition d'une modification",
+                "Proponiendo un cambio",
+            ],
+        ),
+        "search" => lang
+            .pick(
+                "Searching notes",
+                "Recherche dans les notes",
+                "Buscando en las notas",
+            )
+            .to_owned(),
+        "list" => lang
+            .pick(
+                "Listing notes",
+                "Parcours des notes",
+                "Recorriendo las notas",
+            )
+            .to_owned(),
+        "ask" => lang
+            .pick(
+                "Waiting for you",
+                "En attente de votre réponse",
+                "Esperando tu respuesta",
+            )
+            .to_owned(),
+        "bash" => on(
+            field("command").map(|command| format!("`{command}`")),
+            ["Running ", "Exécution de ", "Ejecutando "],
+            [
+                "Running a command",
+                "Exécution d'une commande",
+                "Ejecutando un comando",
+            ],
+        ),
+        _ => using(&plugin_tool(tool)),
     })
 }
 
@@ -464,6 +533,17 @@ pub fn done_with(
     result: Option<&str>,
     plugin: Option<&PluginWords>,
 ) -> Option<String> {
+    done_in(tool, arguments, result, plugin, Lang::En)
+}
+
+/// [`done_with`], localized for `lang`.
+pub fn done_in(
+    tool: &str,
+    arguments: &str,
+    result: Option<&str>,
+    plugin: Option<&PluginWords>,
+    lang: Lang,
+) -> Option<String> {
     if tool == "bash_poll" {
         return None;
     }
@@ -476,53 +556,97 @@ pub fn done_with(
     {
         return Some(done);
     }
+    let used = |name: &str| match lang {
+        Lang::En => format!("Used {name}"),
+        Lang::Fr => format!("Utilisé : {name}"),
+        Lang::Es => format!("Usado: {name}"),
+    };
     if let Some(plugin) = plugin {
-        return Some(format!(
-            "Used {}: {}",
+        return Some(used(&format!(
+            "{}: {}",
             plugin.plugin_name,
             spaced(plugin.tool)
-        ));
+        )));
     }
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
     let field = |name: &str| arguments[name].as_str().map(one_line);
+    let on = |named: Option<String>, with: [&str; 3], without: [&str; 3]| match named {
+        Some(named) => format!("{}{named}", lang.pick(with[0], with[1], with[2])),
+        None => lang.pick(without[0], without[1], without[2]).to_owned(),
+    };
     Some(match tool {
-        "web_search" => match field("query") {
-            Some(query) => format!("Searched the web for \u{201c}{query}\u{201d}"),
-            None => "Searched the web".to_owned(),
+        "web_search" => match (field("query"), lang) {
+            (Some(query), Lang::En) => {
+                format!("Searched the web for \u{201c}{query}\u{201d}")
+            }
+            (Some(query), Lang::Fr) => {
+                format!("Recherche web : «\u{a0}{query}\u{a0}»")
+            }
+            (Some(query), Lang::Es) => format!("Búsqueda web: «{query}»"),
+            (None, lang) => lang
+                .pick(
+                    "Searched the web",
+                    "Recherche web effectuée",
+                    "Búsqueda web realizada",
+                )
+                .to_owned(),
         },
-        "web_fetch" => match field("url") {
-            Some(url) => format!("Opened {}", page(&url)),
-            None => "Opened a page".to_owned(),
-        },
-        "read" => match field("path") {
-            Some(path) => format!("Read {path}"),
-            None => "Read a note".to_owned(),
-        },
-        "write" => match field("path") {
-            Some(path) => match write_verb(result) {
-                Some("Created") => format!("Created {path}"),
-                Some("Replaced") => format!("Replaced {path}"),
-                Some(verb) => format!("{verb} {path}"),
-                None => format!("Wrote {path}"),
+        "web_fetch" => on(
+            field("url").map(|url| page(&url)),
+            ["Opened ", "Page consultée : ", "Página abierta: "],
+            ["Opened a page", "Page consultée", "Página abierta"],
+        ),
+        "read" => on(
+            field("path"),
+            ["Read ", "Lu : ", "Leído: "],
+            ["Read a note", "Note lue", "Nota leída"],
+        ),
+        "write" => on(
+            field("path"),
+            match write_verb(result) {
+                Some("Created") => ["Created ", "Créé : ", "Creado: "],
+                Some("Replaced") => ["Replaced ", "Remplacé : ", "Reemplazado: "],
+                _ => ["Wrote ", "Écrit : ", "Escrito: "],
             },
-            None => "Wrote a file".to_owned(),
-        },
-        "edit" => match field("path") {
-            Some(path) => format!("Edited {path}"),
-            None => "Edited a file".to_owned(),
-        },
-        "propose_change" => match field("path") {
-            Some(path) => format!("Proposed changes to {path}"),
-            None => "Proposed a change".to_owned(),
-        },
-        "search" => "Searched notes".to_owned(),
-        "list" => "Listed notes".to_owned(),
-        "ask" => "Asked you".to_owned(),
-        "bash" => match field("command") {
-            Some(command) => format!("Ran `{command}`"),
-            None => "Ran a command".to_owned(),
-        },
-        _ => format!("Used {}", plugin_tool(tool)),
+            ["Wrote a file", "Fichier écrit", "Archivo escrito"],
+        ),
+        "edit" => on(
+            field("path"),
+            ["Edited ", "Modifié : ", "Editado: "],
+            ["Edited a file", "Fichier modifié", "Archivo editado"],
+        ),
+        "propose_change" => on(
+            field("path"),
+            [
+                "Proposed changes to ",
+                "Modifications proposées pour ",
+                "Cambios propuestos para ",
+            ],
+            [
+                "Proposed a change",
+                "Modification proposée",
+                "Cambio propuesto",
+            ],
+        ),
+        "search" => lang
+            .pick(
+                "Searched notes",
+                "Recherche effectuée dans les notes",
+                "Búsqueda realizada en las notas",
+            )
+            .to_owned(),
+        "list" => lang
+            .pick("Listed notes", "Notes parcourues", "Notas recorridas")
+            .to_owned(),
+        "ask" => lang
+            .pick("Asked you", "Question posée", "Pregunta enviada")
+            .to_owned(),
+        "bash" => on(
+            field("command").map(|command| format!("`{command}`")),
+            ["Ran ", "Exécuté : ", "Ejecutado: "],
+            ["Ran a command", "Commande exécutée", "Comando ejecutado"],
+        ),
+        _ => used(&plugin_tool(tool)),
     })
 }
 

@@ -95,6 +95,8 @@ pub struct Request {
 /// What the fake provider sends next on one request's stream.
 enum Say {
     Text(String),
+    /// What the model thinks, in words to read.
+    Aloud(String),
     Done(Vec<AiToolCall>),
     Fail,
     /// A failure with this code, as the provider client classifies one.
@@ -146,6 +148,11 @@ impl FakeProvider {
     /// Stream `text` on request `index`.
     pub fn say(&self, index: usize, text: &str) {
         self.send(index, Say::Text(text.to_owned()));
+    }
+
+    /// Stream `text` on request `index` as what the model thinks.
+    pub fn think_aloud(&self, index: usize, text: &str) {
+        self.send(index, Say::Aloud(text.to_owned()));
     }
 
     /// End request `index`'s answer.
@@ -242,6 +249,7 @@ impl AiStreamer for FakeProvider {
                 |(mut receiver, mut guard)| async move {
                     let event = match receiver.recv().await? {
                         Say::Text(text) => Ok(AiProviderStreamEvent::TextDelta(text)),
+                        Say::Aloud(text) => Ok(AiProviderStreamEvent::ThoughtDelta(text)),
                         Say::Done(tool_calls) => {
                             guard.ended = true;
                             Ok(AiProviderStreamEvent::Completed {
@@ -464,7 +472,7 @@ fn collect(node: &ViewNode, lines: &mut Vec<String>) {
             lines.extend(warning.clone());
         }
         // A step's title, then what it shows once open.
-        ViewKind::Activity { title, .. } => lines.push(title.clone()),
+        ViewKind::Activity { title, .. } => lines.push(plain(title)),
         _ => {}
     }
     for child in &node.children {
@@ -531,12 +539,21 @@ pub fn chat_ids(app: &App) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// A step's words with ordinary spaces: an en space parts what it did from
+/// what it did it to.
+fn plain(title: &str) -> String {
+    title.replace('\u{2002}', " ")
+}
+
 /// The steps the page shows, such as tool calls, as their titles and
-/// states, top to bottom.
+/// states, top to bottom. A line over several steps isn't one itself.
 pub fn activities(app: &App) -> Vec<(String, ActivityState)> {
     fn under(node: &ViewNode, found: &mut Vec<(String, ActivityState)>) {
-        if let ViewKind::Activity { title, state } = &node.kind {
-            found.push((title.clone(), *state));
+        let is_step = |node: &ViewNode| matches!(node.kind, ViewKind::Activity { .. });
+        if let ViewKind::Activity { title, state } = &node.kind
+            && !node.children.iter().any(is_step)
+        {
+            found.push((plain(title), *state));
         }
         for child in &node.children {
             under(child, found);

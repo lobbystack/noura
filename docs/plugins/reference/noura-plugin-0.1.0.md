@@ -1828,6 +1828,60 @@ What Orbs Home shows.
   <p>Where the composer's location chip points now.
 
 
+#### <a id="flow_step"></a>`record flow-step`
+
+One thing a run did between two messages of a chat: what the model
+thought, or a tool call.
+
+##### Record Fields
+
+- <a id="flow_step.id"></a>`id`: `string`
+  <p>The tool-call message's ID, or an ID of the thought's own.
+
+- <a id="flow_step.words"></a>`words`: `string`
+  <p>What it is or did, in Noura's words, such as `Thought` or
+  `Read Garden.md`. Once it's over, an en space parts what it did from
+  what it did it to, as an `activity` title takes it.
+
+- <a id="flow_step.state"></a>`state`: [`step-state`](#step_state)
+- <a id="flow_step.thought"></a>`thought`: option<`string`>
+  <p>What the model thought, in Markdown, or none for a tool call. Noura
+  keeps thoughts in memory only: a chat read after a restart has none.
+
+- <a id="flow_step.result"></a>`result`: option<`string`>
+  <p>The ID of the message that holds the call's result, once it returned.
+
+
+#### <a id="flow_steps"></a>`record flow-steps`
+
+Steps that came together, as one line that opens on them.
+
+##### Record Fields
+
+- <a id="flow_steps.id"></a>`id`: `string`
+  <p>Stays the same as steps join.
+
+- <a id="flow_steps.words"></a>`words`: `string`
+  <p>What they did together, such as `Ran 2 commands · Read 3 files`, with
+  the same en spaces, or what the run does now, such as `Thinking`.
+
+- <a id="flow_steps.state"></a>`state`: [`step-state`](#step_state)
+- <a id="flow_steps.steps"></a>`steps`: list<[`flow-step`](#flow_step)>
+  <p>The steps, oldest first. Empty while a run works between two steps.
+
+
+#### <a id="flow_item"></a>`variant flow-item`
+
+One item of a chat as Noura shows it.
+
+##### Variant Cases
+
+- <a id="flow_item.message"></a>`message`: `string`
+  <p>The message with this ID, as `read-chat` returns it. A question a
+  run asked you is its tool-call message.
+
+- <a id="flow_item.steps"></a>`steps`: [`flow-steps`](#flow_steps)
+
 ----
 
 ### Functions
@@ -2345,6 +2399,23 @@ Plan, Files and Sources.
 ##### Return values
 
 - <a id="read_run_view.0"></a> result<[`run-view`](#run_view), [`error`](#error)>
+
+#### <a id="chat_flow"></a>`chat-flow: func`
+
+The chat `chat` as Noura shows it, oldest first: its messages, and one
+line for the thoughts and tool calls between two of them. While a run
+works in the chat, the last item is the line that says what it does
+now, `running`, or `waiting` when it waits for you. `locale` is the
+tag to word the lines for, as `locale.current` gives it.
+
+##### Params
+
+- <a id="chat_flow.chat"></a>`chat`: `string`
+- <a id="chat_flow.locale"></a>`locale`: `string`
+
+##### Return values
+
+- <a id="chat_flow.0"></a> result<list<[`flow-item`](#flow_item)>, [`error`](#error)>
 
 #### <a id="suggestions"></a>`suggestions: func`
 
@@ -3835,7 +3906,10 @@ model's reasoning.
 ##### Record Fields
 
 - <a id="activity.title"></a>`title`: `string`
-  <p>What the step is or did, such as `Searched the web for seeds`.
+  <p>What the step is or did, such as `Searched the web for seeds`. An
+  en space (U+2002) between what it did and what it did it to, as in
+  `Read` and `3 files`, shows the rest in a stronger color, up to the
+  next ` · `.
 
 - <a id="activity.state"></a>`state`: [`activity-state`](#activity_state)
 
