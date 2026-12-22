@@ -227,7 +227,6 @@ pub(crate) fn handle(state: &mut State, event: Event) {
             state.run = None;
             state.panel = true;
             state.notice = None;
-            state.panel_notice = None;
         }
         Event::Pressed(node) if node == STOP => {
             if let Some(run) = state.run.clone()

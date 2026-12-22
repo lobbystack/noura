@@ -215,9 +215,9 @@ fn an_empty_thread_shows_one_line_and_the_message_box_with_no_icon_or_provider()
         ),
         "{empty:?}"
     );
-    // The model lives in the Orb's panel, not in the message box.
+    // The model lives in the message box.
     let form = harness.get_by_role_and_label(Role::Form, MESSAGE);
-    assert!(form.query_by_role(Role::ComboBox).is_none());
+    form.get_by_role_and_label(Role::ComboBox, "Model");
     // Send waits until the box holds more than spaces.
     assert!(
         form.get_by_role_and_label(Role::Button, "Send")

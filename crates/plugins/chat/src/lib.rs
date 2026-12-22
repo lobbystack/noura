@@ -10,6 +10,7 @@
 
 mod failures;
 mod look;
+mod model;
 mod page;
 mod panel;
 mod run;
@@ -48,8 +49,6 @@ struct State {
     unsent: BTreeMap<String, String>,
     /// Why the last action in the thread failed.
     notice: Option<String>,
-    /// Why the last change in the side panel failed.
-    panel_notice: Option<String>,
     /// The chat being renamed in the sidebar and its revision.
     renaming: Option<(String, String)>,
     /// Why the last sidebar action failed.
@@ -68,7 +67,6 @@ static STATE: Mutex<State> = Mutex::new(State {
     draft: String::new(),
     unsent: BTreeMap::new(),
     notice: None,
-    panel_notice: None,
     renaming: None,
     sidebar_notice: None,
     choices: BTreeMap::new(),
@@ -135,7 +133,6 @@ impl Plugin for ChatPlugin {
                     state.new_chat = true;
                     state.panel = false;
                     state.notice = None;
-                    state.panel_notice = None;
                     state.renaming = None;
                     state.run = None;
                 }

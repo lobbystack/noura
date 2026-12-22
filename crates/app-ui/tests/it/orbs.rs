@@ -275,15 +275,22 @@ fn the_pill_with_the_orbs_name_opens_and_closes_its_side_panel() {
             .is_some()
     });
     assert_eq!(expanded(harness, "Chat"), Some(true));
-    // Chat asks your first provider's own model, which takes no effort.
+    // The model is in the message box, not in the panel. Chat asks your
+    // first provider's own model, which takes no effort.
     let panel = harness.get_by_role_and_label(Role::Complementary, "Chat");
-    let model = panel.get_by_role_and_label(Role::ComboBox, "Model");
-    assert_eq!(model.value().as_deref(), Some("llama3"));
+    assert!(
+        panel
+            .query_by_role_and_label(Role::ComboBox, "Model")
+            .is_none()
+    );
     assert!(
         panel
             .query_by_role_and_label(Role::ComboBox, "Effort")
             .is_none()
     );
+    let form = harness.get_by_role_and_label(Role::Form, "Ask anything");
+    let model = form.get_by_role_and_label(Role::ComboBox, "Model");
+    assert_eq!(model.value().as_deref(), Some("Local / llama3"));
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 
     harness.get_by_role_and_label(Role::Button, "Chat").click();
@@ -653,16 +660,7 @@ fn the_model_picker_lists_recent_models_then_each_providers_under_its_name() {
     });
 
     harness
-        .get_by_role_and_label(Role::Button, "Plan the beds")
-        .click();
-    settle(harness);
-    wait_until(harness, |harness| {
-        harness
-            .query_by_role_and_label(Role::Complementary, "Plan the beds")
-            .is_some()
-    });
-    harness
-        .get_by_role_and_label(Role::Complementary, "Plan the beds")
+        .get_by_role_and_label(Role::Form, "Ask anything")
         .get_by_role_and_label(Role::ComboBox, "Model")
         .click();
     settle(harness);
@@ -707,6 +705,224 @@ fn the_model_picker_lists_recent_models_then_each_providers_under_its_name() {
             .query_by_role_and_label(Role::ListBox, "Model")
             .is_none()
     );
+}
+
+/// The default Orb, which holds plain chats' model and effort.
+fn default_orb(harness: &Ui) -> app_core::AiOrb {
+    harness
+        .state()
+        .app()
+        .orbs()
+        .unwrap()
+        .into_iter()
+        .find(|orb| orb.id == "orb_00000000000000000000000000")
+        .expect("the default Orb")
+}
+
+#[test]
+fn a_model_and_an_effort_picked_in_chats_message_box_reach_the_default_orb() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let claude = opened.claude.clone();
+    let harness = &mut opened.harness;
+    support::kit::open_page(harness, "Chat");
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Form, "Ask anything")
+            .is_some()
+    });
+    assert!(harness.query_by_role(Role::Complementary).is_none());
+    harness
+        .get_by_role_and_label(Role::Form, "Ask anything")
+        .get_by_role_and_label(Role::ComboBox, "Model")
+        .click();
+    settle(harness);
+    harness
+        .input_mut()
+        .events
+        .push(Event::Text("opus 5.5".to_owned()));
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::ListBox, "Model")
+        .get_by_role_and_label(Role::Group, "Claude")
+        .get_by_role_and_label(Role::ListBoxOption, "Claude Opus 5.5")
+        .click();
+    // The popup stays open, and the model's efforts show in it.
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::RadioGroup, "Effort")
+            .is_some()
+    });
+    assert_eq!(
+        default_orb(harness).model.as_deref(),
+        Some("claude-opus-5-5")
+    );
+    assert_eq!(
+        default_orb(harness).provider.as_deref(),
+        Some(claude.as_str())
+    );
+    harness
+        .get_by_role_and_label(Role::RadioGroup, "Effort")
+        .get_by_role_and_label(Role::RadioButton, "High")
+        .click();
+    wait_until(harness, |harness| {
+        default_orb(harness).effort == Some(AiEffort::High)
+    });
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ListBox, "Model")
+            .is_some()
+    );
+    press(harness, Key::Escape);
+    settle(harness);
+    let model = harness
+        .get_by_role_and_label(Role::Form, "Ask anything")
+        .get_by_role_and_label(Role::ComboBox, "Model")
+        .value();
+    assert_eq!(model.as_deref(), Some("Claude / Claude Opus 5.5 High"));
+}
+
+#[test]
+fn a_model_noura_cant_save_says_why_and_the_message_box_keeps_the_old_one() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    // A folder where the setting's file goes, so no save replaces it.
+    let settings = opened._folders.0.path().join("ai/default-orb.json");
+    std::fs::create_dir_all(settings.join("held")).unwrap();
+    let harness = &mut opened.harness;
+    support::kit::open_page(harness, "Chat");
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Form, "Ask anything")
+            .is_some()
+    });
+    let model = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::Form, "Ask anything")
+            .get_by_role_and_label(Role::ComboBox, "Model")
+            .value()
+    };
+    assert_eq!(model(harness).as_deref(), Some("Local / llama3"));
+    harness
+        .get_by_role_and_label(Role::Form, "Ask anything")
+        .get_by_role_and_label(Role::ComboBox, "Model")
+        .click();
+    settle(harness);
+    harness
+        .input_mut()
+        .events
+        .push(Event::Text("opus 5.5".to_owned()));
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Claude Opus 5.5")
+        .click();
+    wait_until(harness, |harness| {
+        harness.query_all(By::new().role(Role::Label)).any(|label| {
+            label
+                .accesskit_node()
+                .value()
+                .is_some_and(|text| text.contains("couldn't save"))
+        })
+    });
+    settle(harness);
+    assert_eq!(model(harness).as_deref(), Some("Local / llama3"));
+}
+
+/// The Markdown files under `root` that hold a chat.
+fn chat_files(root: &std::path::Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "md")
+                && std::fs::read_to_string(&path).is_ok_and(|text| text.contains("type: chat\n"))
+            {
+                let relative = path.strip_prefix(root).unwrap();
+                found.push(relative.to_string_lossy().into_owned());
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn an_orbs_message_box_holds_no_model_and_its_chat_shows_a_bare_one_in_chat() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    harness
+        .state_mut()
+        .app_mut()
+        .set_ai_client(std::sync::Arc::new(Answering));
+    harness
+        .state_mut()
+        .app_mut()
+        .create_orb("Meetings")
+        .unwrap();
+    wait_until(harness, |harness| orbs(harness).len() == 1);
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, "Meetings")
+        .click();
+    settle(harness);
+    // The Orb keeps its model in its panel, and its message box holds no
+    // picker.
+    let form = harness.get_by_role_and_label(Role::Form, "Message Meetings");
+    assert!(form.query_by_role(Role::ComboBox).is_none());
+    harness
+        .get_by_role_and_label(Role::Button, "Meetings")
+        .click();
+    settle(harness);
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Complementary, "Meetings")
+            .is_some_and(|panel| {
+                panel
+                    .query_by_role_and_label(Role::ComboBox, "Model")
+                    .is_some()
+            })
+    });
+
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message Meetings")
+        .focus();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message Meetings")
+        .type_text("Plan the week");
+    settle(harness);
+    press(harness, Key::Enter);
+    wait_until(harness, |_| !chat_files(&opened.root).is_empty());
+    let chat = chat_files(&opened.root).remove(0);
+    let harness = &mut opened.harness;
+    harness
+        .state_mut()
+        .app_mut()
+        .open_file(&chat, app_core::OpenAs::Kept);
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Button, "Open chat")
+            .is_some()
+    });
+    harness
+        .get_by_role_and_label(Role::Button, "Open chat")
+        .click();
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Form, "Ask anything")
+            .is_some()
+            && harness
+                .query_all(By::new().role(Role::Label))
+                .any(|label| label.accesskit_node().value().as_deref() == Some("Plan the week"))
+    });
+    let form = harness.get_by_role_and_label(Role::Form, "Ask anything");
+    assert!(form.query_by_role(Role::ComboBox).is_none());
 }
 
 #[test]

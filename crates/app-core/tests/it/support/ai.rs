@@ -571,7 +571,7 @@ pub fn stop(app: &mut App) {
 }
 
 /// Write `text` in the message box and send it to the provider `provider`,
-/// which the default Orb's panel picks first when it asks another.
+/// which the message box's model control picks first when it asks another.
 pub fn send(app: &mut App, text: &str, provider: &str) {
     use_provider(app, provider);
     let view = page(app);
@@ -589,19 +589,16 @@ pub fn send(app: &mut App, text: &str, provider: &str) {
     super::settle(app);
 }
 
-/// Have the open Orb ask the provider `provider`, with its own model, as
-/// a pick from the Model menu of its panel does, unless it asks it now.
+/// Have plain chats ask the provider `provider`, with its own model, as a
+/// pick from the message box's model control does, unless they ask it now.
 pub fn use_provider(app: &mut App, provider: &str) {
-    open_panel(app);
-    let Some(panel) = side_panel(app) else {
-        return;
-    };
-    // The panel's Model control is a grouped picker; a pick sends the
-    // same `changed` event a choice input does.
+    let view = page(app);
+    // The control is a grouped picker; a pick sends the same `changed`
+    // event a choice input does.
     let Some(ViewKind::GroupedPicker {
         chosen: Some(chosen),
         ..
-    }) = find(&panel, "chat-model").map(|node| node.kind.clone())
+    }) = find(view.root(), "chat-model").map(|node| node.kind.clone())
     else {
         return;
     };

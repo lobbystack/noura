@@ -115,7 +115,6 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
             state.new_chat = true;
             state.panel = false;
             state.notice = None;
-            state.panel_notice = None;
             state.sidebar_notice = None;
             state.renaming = None;
             state.run = None;
@@ -129,7 +128,6 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
                 state.new_chat = false;
             }
             state.notice = None;
-            state.panel_notice = None;
             state.renaming = None;
             state.run = None;
         }

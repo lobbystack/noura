@@ -12,7 +12,7 @@ use plugin_sdk::{
     navigation::{self, SettingsSection},
 };
 
-use crate::{State, failures, look, panel, reason, sources, steps};
+use crate::{State, failures, look, model, panel, reason, sources, steps};
 
 pub(crate) const PILL: &str = "chat-pill";
 const CHATGPT: &str = "chat-chatgpt";
@@ -251,9 +251,13 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         if busy {
             view.stop(composer, lang.pick("Stop", "Arrêter", "Detener"));
         }
+        // An Orb's chat keeps its Orb's model, set in Orbs.
+        if chat.as_ref().is_none_or(|chat| chat.orb.is_none()) {
+            model::draw(&mut view, composer, &handle);
+        }
     }
     if state.panel {
-        panel::draw(&mut view, state, &handle, chat_title);
+        panel::draw(&mut view, chat_title);
     }
     view.into_nodes()
 }
@@ -594,10 +598,7 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         return;
     }
     match event {
-        Event::Pressed(node) if node == PILL => {
-            state.panel = !state.panel;
-            state.panel_notice = None;
-        }
+        Event::Pressed(node) if node == PILL => state.panel = !state.panel,
         Event::Pressed(node) if node == CHATGPT => {
             state.notice = ai::sign_in_with_chatgpt().err().map(|error| reason(&error));
         }
@@ -633,7 +634,7 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         }
         event => {
             if !crate::sidebar::handle(state, &event) {
-                panel::handle(state, event);
+                model::handle(state, &event);
             }
         }
     }
