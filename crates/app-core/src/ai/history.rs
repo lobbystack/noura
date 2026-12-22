@@ -545,6 +545,33 @@ mod tests {
     }
 
     #[test]
+    fn your_message_from_another_device_goes_after_the_results_it_landed_among() {
+        let call = |id: &str, kind| {
+            let mut message = message(id, "run_1", kind, "{}");
+            message.tool_call_id = Some(format!("call_{}", &id[1..]));
+            message
+        };
+        let messages = [
+            message("u", "run_1", ChatMessageKind::User, "Plan"),
+            call("c1", ChatMessageKind::ToolCall),
+            call("c2", ChatMessageKind::ToolCall),
+            message("v", "run_2", ChatMessageKind::User, "Hurry"),
+            call("r2", ChatMessageKind::ToolResult),
+            call("r1", ChatMessageKind::ToolResult),
+        ];
+        assert_eq!(
+            lines(&request(&[], &messages, "none", "run_1")),
+            [
+                "user: Plan",
+                "assistant: call call_1 | call call_2",
+                "tool: result call_2",
+                "tool: result call_1",
+                "user: Hurry",
+            ]
+        );
+    }
+
+    #[test]
     fn a_tool_call_goes_only_with_its_result() {
         let mut call = message("a", "run_1", ChatMessageKind::ToolCall, "{}");
         call.tool_call_id = Some("call_1".to_owned());
