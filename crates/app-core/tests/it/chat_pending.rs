@@ -461,6 +461,125 @@ fn one_sent_just_as_the_run_ends_goes_out_once() {
 }
 
 #[test]
+fn one_sent_before_the_ended_run_is_recorded_keeps_its_turn() {
+    let mut desk = desk();
+    for round in 0..5 {
+        let before = desk.model.requests().len();
+        let chat = desk.chats.create_chat().unwrap().id;
+        let run = desk.chats.send(desk.request(&chat, "Plan.")).unwrap();
+        desk.asked(before + 1);
+        desk.add(&chat, "First.");
+        desk.model.say(before, "Done.");
+        desk.model.finish(before);
+        // The run says it ended a moment before its files do.
+        while live(&desk.chats.read_run(&run.id).unwrap()) {
+            std::hint::spin_loop();
+        }
+        desk.add(&chat, "Second.");
+        let model = desk.model.clone();
+        ai::wait_until(&mut desk.app, "a run answers", |_| {
+            model.requests().len() > before + 1
+        });
+        let next = model.requests().len() - 1;
+        model.say(next, "Both.");
+        model.finish(next);
+        let chats = desk.chats.clone();
+        ai::wait_until(&mut desk.app, "nothing waits", |_| {
+            chats.pending_messages(&chat).unwrap().is_empty()
+        });
+        let shown = desk.shown(&chat);
+        let place = |text: &str| shown.iter().position(|line| line == text).unwrap();
+        assert!(
+            place("you: First.") < place("you: Second."),
+            "round {round}: {shown:?}"
+        );
+        for run in desk.runs(&chat) {
+            let _ = desk.chats.stop(&run);
+            desk.ended(&run);
+        }
+        support::settle(&mut desk.app);
+    }
+}
+
+/// A message that waits in `chat` as another device wrote it: for the run
+/// `run`, with `created` from that device's clock.
+fn from_elsewhere(desk: &Desk, chat: &str, run: &str, text: &str, created: &str) {
+    let engine = desk.app.workspace_engine().unwrap();
+    let read = engine.read_chat(chat).unwrap();
+    let written = engine
+        .append_pending_chat_message(local_core::AppendChatUserMessageInput {
+            chat_id: chat.to_owned(),
+            run_id: run.to_owned(),
+            content: text.to_owned(),
+            epoch: None,
+            expected_chat_revision: read.chat.revision,
+        })
+        .unwrap()
+        .value;
+    let file = String::from_utf8(desk.fixture.read(&written.relative_path)).unwrap();
+    let file: String = file
+        .lines()
+        .map(|line| match line.starts_with("created: ") {
+            true => format!("created: {created}\n"),
+            false => format!("{line}\n"),
+        })
+        .collect();
+    support::write(&desk.fixture.root, &written.relative_path, file.as_bytes());
+    engine.rebuild_index().unwrap();
+}
+
+#[test]
+fn one_from_a_device_whose_clock_is_behind_still_goes_last() {
+    let mut desk = desk();
+    let hold = Arc::new(Hold::default());
+    desk.app.set_ai_tool_gate(Some(hold.gate()));
+    let run = desk.start("What's in the garden?");
+    desk.model.call_tools(0, vec![read_call("call_1", GARDEN)]);
+    hold.wait_for(1);
+    let early = "2020-01-01T00:00:00Z";
+    from_elsewhere(&desk, &run.chat, &run.id, "And the shed?", early);
+    hold.release();
+    desk.asked(2);
+    let sent = desk.sent(1);
+    assert_eq!(sent[0], "user: What's in the garden?");
+    assert_eq!(sent[2..], ["result call_1", "user: And the shed?"]);
+}
+
+#[test]
+fn one_another_device_answers_stays_with_it() {
+    let mut desk = desk();
+    let hold = Arc::new(Hold::default());
+    desk.app.set_ai_tool_gate(Some(hold.gate()));
+    let run = desk.start("What's in the garden?");
+    desk.model.call_tools(0, vec![read_call("call_1", GARDEN)]);
+    hold.wait_for(1);
+    // The other device's run, which works in the same chat.
+    let engine = desk.app.workspace_engine().unwrap();
+    let path = engine.read_object(&run.id).unwrap().relative_path;
+    let theirs = local_core::new_object_id("orb-run");
+    let record = String::from_utf8(desk.fixture.read(&path)).unwrap();
+    let mut lines: Vec<String> = record.lines().map(str::to_owned).collect();
+    for line in &mut lines {
+        if line.starts_with("executor: ") {
+            *line = "executor: dev_01arz3ndektsv4rrffq69g5fav".to_owned();
+        }
+    }
+    let record = lines.join("\n").replace(&run.id, &theirs) + "\n";
+    let other = path.replace(&run.id, &theirs);
+    assert_ne!(other, path);
+    support::write(&desk.fixture.root, &other, record.as_bytes());
+    let now = "2026-12-20T14:00:00Z";
+    from_elsewhere(&desk, &run.chat, &theirs, "And the shed?", now);
+    hold.release();
+    desk.asked(2);
+    assert_eq!(desk.sent(1).last().unwrap(), "result call_1");
+    assert_eq!(
+        desk.shown(&run.chat).last().unwrap(),
+        "waits: And the shed?"
+    );
+}
+
+#[test]
 fn a_run_taken_up_after_a_quit_takes_what_waits() {
     let mut desk = desk();
     let hold = Arc::new(Hold::default());
@@ -599,7 +718,17 @@ fn an_orb_takes_what_you_add_and_shows_it_even_when_it_ends_quietly() {
 
 #[test]
 fn stop_all_orbs_starts_nothing_for_what_waits() {
-    let mut desk = desk();
+    let fixture = fixture();
+    // Withdrawing the approval of each takes a while, and the run ends
+    // before that.
+    for index in 0..30 {
+        let id = local_core::new_object_id("orb");
+        let orb = orbs::orb_file(&id, "", "Wait.\n", "2026-11-01T10:00:00Z");
+        let path = MEETINGS_FILE.replace("Meetings", &format!("Aid {index}"));
+        assert_ne!(path, MEETINGS_FILE);
+        support::write(&fixture.root, &path, &orb);
+    }
+    let mut desk = open(fixture);
     let orbs = desk.app.ai_chats("orbs");
     let run = orbs.send_to_orb(MEETINGS, "Check the notes.").unwrap();
     desk.asked(1);
