@@ -30,6 +30,7 @@ use std::{
 
 use plugin_sdk::{
     Command, Error, Event, Icon, Node, ObjectType, Page, Plugin, Tool, View,
+    buttons::Icon as ButtonIcon,
     locale::{self, Lang},
     navigation, objects,
 };
@@ -292,10 +293,11 @@ fn sidebar() -> Vec<Node> {
 
 /// New project in the page heading `heading`.
 pub(crate) fn new_project_button(view: &mut View, heading: u32) {
-    view.button(
+    view.icon_button(
         heading,
         "new-project",
         locale::lang().pick("New project", "Nouveau projet", "Nuevo proyecto"),
+        ButtonIcon::Create,
     );
 }
 

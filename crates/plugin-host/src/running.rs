@@ -18,7 +18,7 @@ use wasmtime::Engine;
 use wasmtime::component::Component;
 
 use crate::{
-    Capability, Command, ConfigScope, Event, InboxSection, KernelEvent, Limits, Node, Page,
+    Capability, Command, ConfigScope, Drawn, Event, InboxSection, KernelEvent, Limits, Node, Page,
     PluginError, PluginManifest, Services, Tool, VirtualRow,
     instance::{CallError, Grants, Lists, Owner, PluginInstance, Registration},
     object_types::next_instance,
@@ -277,8 +277,8 @@ impl RunningPlugin {
 
     /// The nodes of the properties panel of the object `object`, one of
     /// the plugin's types. Needs the `object-types` capability.
-    pub fn render_panel(&self, object: &str) -> Result<Vec<Node>, PluginError> {
-        self.call(|instance| instance.render_panel(object))
+    pub fn render_panel(&self, object: &str) -> Result<Drawn, PluginError> {
+        self.call(|instance| instance.drawn(|instance| instance.render_panel(object)))
     }
 
     /// Tell the plugin about `event` in the properties panel of the object
@@ -297,7 +297,7 @@ impl RunningPlugin {
     /// list the plugin reads answers every view of the pass until the
     /// workspace changes. Each view is a call of its own, with its own
     /// deadline.
-    pub fn render_surfaces(&self, surfaces: &[Surface]) -> Vec<Result<Vec<Node>, PluginError>> {
+    pub fn render_surfaces(&self, surfaces: &[Surface]) -> Vec<Result<Drawn, PluginError>> {
         let mut slot = self.slot.lock();
         let mut lists = Lists::default();
         surfaces
@@ -305,7 +305,7 @@ impl RunningPlugin {
             .map(|surface| {
                 self.run(&mut slot, vec![self.manifest.id.clone()], |instance| {
                     instance.lend_lists(std::mem::take(&mut lists));
-                    let drawn = render_surface(instance, surface);
+                    let drawn = instance.drawn(|instance| render_surface(instance, surface));
                     lists = instance.take_lists();
                     drawn
                 })

@@ -12,6 +12,7 @@
     - interface `noura:plugin/command-calls@0.1.0`
     - interface `noura:plugin/clock@0.1.0`
     - interface `noura:plugin/locale@0.1.0`
+    - interface `noura:plugin/buttons@0.1.0`
     - interface `noura:plugin/navigation@0.1.0`
     - interface `noura:plugin/ai@0.1.0`
     - interface `noura:plugin/speech@0.1.0`
@@ -724,6 +725,59 @@ falling back to `en-US`.
 ##### Return values
 
 - <a id="current.0"></a> `string`
+
+## <a id="noura_plugin_buttons_0_1_0"></a>Import interface noura:plugin/buttons@0.1.0
+
+The icons of a plugin's buttons. Noura draws them, so a plugin says what
+a button is for and never reads it off the label, which changes with the
+language. Needs no capability.
+
+----
+
+### Types
+
+#### <a id="icon"></a>`enum icon`
+
+What a button is for, which picks its icon.
+
+##### Enum Cases
+
+- <a id="icon.create"></a>`create`
+  <p>Creates something: a plus before the label, or alone where a page
+  heading has no room for the label.
+
+- <a id="icon.previous"></a>`previous`
+  <p>Goes to the period before or after: an arrow in a page heading.
+
+- <a id="icon.next"></a>`next`
+- <a id="icon.more"></a>`more`
+  <p>Opens a menu with the actions that have no button of their own: an
+  ellipsis. The button needs a menu.
+
+- <a id="icon.repeat"></a>`repeat`
+  <p>Opens a menu of how often something repeats: a loop of arrows. The
+  button needs a menu.
+
+- <a id="icon.plain"></a>`plain`
+  <p>No icon, whatever the label says.
+
+
+----
+
+### Functions
+
+#### <a id="set_icon"></a>`set-icon: func`
+
+Say which icon the button `node` of the view being drawn has. Call it
+each time you draw the button, from the function that returns the
+view. For a button you say nothing about, Noura guesses from the
+label, as it did before this interface: it knows words such as `New`
+in English, French and Spanish.
+
+##### Params
+
+- <a id="set_icon.node"></a>`node`: `string`
+- <a id="set_icon.icon"></a>`icon`: [`icon`](#icon)
 
 ## <a id="noura_plugin_navigation_0_1_0"></a>Import interface noura:plugin/navigation@0.1.0
 

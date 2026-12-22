@@ -4,6 +4,7 @@
 use plugin_sdk::{
     Event, Node, View,
     ai::{self, Chat, Retention},
+    buttons::Icon as ButtonIcon,
     locale,
 };
 
@@ -63,7 +64,7 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
     if let Some(shown) = shown_chat {
         view.select(list, shown);
     }
-    view.button(View::ROOT, NEW_CHAT, new_chat_label);
+    view.icon_button(View::ROOT, NEW_CHAT, new_chat_label, ButtonIcon::Create);
 
     if let Some(notice) = &state.sidebar_notice {
         view.text(View::ROOT, "chat-notice", notice);

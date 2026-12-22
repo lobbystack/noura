@@ -8,6 +8,7 @@ use plugin_sdk::{
         self, Chat, ChatRun, FlowItem, Message, MessageKind, MessageStatus, Orb, OrbRunStatus,
         OrbState, Run, RunStatus,
     },
+    buttons::Icon as ButtonIcon,
     locale::{self, Lang},
     navigation::{self, SettingsSection},
 };
@@ -98,10 +99,11 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
             )),
             None,
         );
-        view.button(
+        view.icon_button(
             empty,
             NEW_ORB_EMPTY,
             lang.pick("New orb", "Nouvel Orb", "Nuevo Orb"),
+            ButtonIcon::Create,
         );
         if providers.is_empty() {
             let connect = view.empty_state(

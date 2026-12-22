@@ -230,6 +230,36 @@ interface locale {
   current: func() -> string;
 }
 
+// The icons of a plugin's buttons. Noura draws them, so a plugin says what
+// a button is for and never reads it off the label, which changes with the
+// language. Needs no capability.
+interface buttons {
+  // What a button is for, which picks its icon.
+  enum icon {
+    // Creates something: a plus before the label, or alone where a page
+    // heading has no room for the label.
+    create,
+    // Goes to the period before or after: an arrow in a page heading.
+    previous,
+    next,
+    // Opens a menu with the actions that have no button of their own: an
+    // ellipsis. The button needs a menu.
+    more,
+    // Opens a menu of how often something repeats: a loop of arrows. The
+    // button needs a menu.
+    repeat,
+    // No icon, whatever the label says.
+    plain,
+  }
+
+  // Say which icon the button `node` of the view being drawn has. Call it
+  // each time you draw the button, from the function that returns the
+  // view. For a button you say nothing about, Noura guesses from the
+  // label, as it did before this interface: it knows words such as `New`
+  // in English, French and Spanish.
+  set-icon: func(node: string, icon: icon);
+}
+
 // Shows things in the window you acted in, and moves objects to the trash
 // there. Needs the `views` capability. Noura acts once the call returns,
 // and only for a call that answers something you did: an event in one of
@@ -2890,6 +2920,7 @@ world plugin {
   import command-calls;
   import clock;
   import locale;
+  import buttons;
   import navigation;
   import ai;
   import speech;

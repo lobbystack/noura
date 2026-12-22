@@ -14,6 +14,7 @@ use super::super::{Kit, Place};
 pub(in super::super) fn leaf(id: &str, kind: ViewKind) -> ViewNode {
     ViewNode {
         id: id.to_owned(),
+        icon: None,
         kind,
         children: Vec::new(),
     }
@@ -96,6 +97,7 @@ pub(in super::super) fn chat(draft: &str, picker: ViewNode, others: Vec<ViewNode
     composer.children.extend(others);
     ViewNode {
         id: "chat".into(),
+        icon: None,
         kind: ViewKind::Conversation {
             label: "Chat".into(),
         },

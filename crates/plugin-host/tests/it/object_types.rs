@@ -523,9 +523,9 @@ fn the_properties_panel_draws_from_the_objects_file_and_its_button_writes_with_t
     };
     instance.register_object_types().unwrap();
 
-    let nodes = instance.render_panel(RECIPE_ID).unwrap();
+    let drawn = instance.render_panel(RECIPE_ID).unwrap();
     assert_eq!(
-        plugins::texts(&nodes),
+        plugins::texts(&drawn.nodes),
         [
             "Course: brunch",
             "Servings: null",
@@ -557,7 +557,7 @@ fn drawn(instance: &RunningPlugin, pages: &[&str]) -> Vec<Vec<String>> {
     instance
         .render_surfaces(&surfaces)
         .into_iter()
-        .map(|drawn| plugins::texts(&drawn.expect("the view draws")))
+        .map(|drawn| plugins::texts(&drawn.expect("the view draws").nodes))
         .collect()
 }
 

@@ -1167,6 +1167,7 @@ mod tests {
     fn leaf(id: &str, kind: ViewKind) -> ViewNode {
         ViewNode {
             id: id.to_owned(),
+            icon: None,
             kind,
             children: Vec::new(),
         }
@@ -1310,6 +1311,7 @@ mod tests {
         ));
         ViewNode {
             id: "chat".into(),
+            icon: None,
             kind: ViewKind::Conversation {
                 label: "Chat".into(),
             },
@@ -1796,6 +1798,7 @@ mod tests {
     fn step(id: &str, words: &str, state: ActivityState, children: Vec<ViewNode>) -> ViewNode {
         ViewNode {
             id: id.to_owned(),
+            icon: None,
             kind: ViewKind::Activity {
                 title: words.replace('|', "\u{2002}"),
                 state,

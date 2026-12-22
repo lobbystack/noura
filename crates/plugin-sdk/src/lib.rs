@@ -31,7 +31,8 @@
 //! as [`workspace`], [`objects`] and [`network`], and works only when the
 //! plugin holds its capability. [`clock`] needs none: it gives the instant
 //! now and this device's time zone, the plugin's only clock. [`locale`]
-//! needs none either: it returns the active BCP 47 locale tag. Nor does
+//! needs none either: it returns the active BCP 47 locale tag. Nor do
+//! [`buttons`], which gives the plugin's buttons their icons, and
 //! [`config`], which keeps the plugin's own settings.
 
 // The generated bindings and their `export!` macro name this crate as
@@ -387,6 +388,21 @@ pub mod locale {
         {
             Lang::En
         }
+    }
+}
+
+/// The icons of the plugin's buttons. Needs no capability.
+pub mod buttons {
+    pub use crate::noura::plugin::buttons::Icon;
+
+    /// Give the button `node` of the view being drawn its icon, as
+    /// [`View::icon_button`](crate::View::icon_button) does. A build for
+    /// another target than WebAssembly has no host, so it does nothing.
+    pub fn set_icon(node: &str, icon: Icon) {
+        #[cfg(target_family = "wasm")]
+        crate::noura::plugin::buttons::set_icon(node, icon);
+        #[cfg(not(target_family = "wasm"))]
+        let _ = (node, icon);
     }
 }
 
@@ -1054,6 +1070,14 @@ impl View {
     /// unless you give it a [`menu`](Self::menu), which it then opens.
     pub fn button(&mut self, parent: u32, id: &str, label: &str) -> u32 {
         self.add(parent, id, NodeKind::Button(label.to_owned()))
+    }
+
+    /// Add a button with an icon that says what it's for, such as a plus
+    /// for one that creates something. The icon stays the same in every
+    /// language. Call it as you draw the view.
+    pub fn icon_button(&mut self, parent: u32, id: &str, label: &str, icon: buttons::Icon) -> u32 {
+        buttons::set_icon(id, icon);
+        self.button(parent, id, label)
     }
 
     /// Add a page's title, with `detail` under it. The title names what

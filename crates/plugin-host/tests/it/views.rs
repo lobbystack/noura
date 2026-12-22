@@ -20,6 +20,7 @@ const VIEWS: [&str; 1] = ["name = \"views\""];
 fn leaf(id: &str, kind: ViewKind) -> ViewNode {
     ViewNode {
         id: id.into(),
+        icon: None,
         kind,
         children: Vec::new(),
     }
@@ -38,6 +39,7 @@ fn a_flat_node_list_becomes_a_tree_of_panels_text_and_buttons() {
         view.root(),
         &ViewNode {
             id: "root".into(),
+            icon: None,
             kind: ViewKind::Panel {
                 label: Some("Probe".into())
             },

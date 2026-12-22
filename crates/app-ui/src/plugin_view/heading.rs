@@ -1,13 +1,14 @@
 //! Page and section headings, and what an empty page or section shows.
 
 use app_core::{
-    Choice, HeadingLevel, InputValue, PickerOption, PluginEvent, PluginIcon, ViewKind, ViewNode,
+    ButtonIcon, Choice, HeadingLevel, InputValue, PickerOption, PluginEvent, PluginIcon, ViewKind,
+    ViewNode,
 };
 use egui::{Align, Layout, RichText, Sense, Ui, UiBuilder, accesskit::Role, text::LayoutJob, vec2};
 
 use super::{
     Kit,
-    menu::{Look, creates, is_more, measure_button, styled_button, styled_button_with_width},
+    menu::{Look, measure_button, purpose, styled_button, styled_button_with_width},
 };
 use crate::theme::{HAIRLINE, SPACE_4, SPACE_8, SPACE_16};
 use crate::{
@@ -313,13 +314,17 @@ fn tucked(node: &ViewNode, index: usize, fold: Fold) -> bool {
     fold >= Fold::Buttons
         && index > 0
         && node.children[index].children.is_empty()
-        && matches!(&node.children[index].kind, ViewKind::Button { label } if creates(label))
+        && matches!(
+            &node.children[index].kind,
+            ViewKind::Button { label }
+                if purpose(&node.children[index], label) == ButtonIcon::Create
+        )
         && node.children.iter().any(holds_the_rest)
 }
 
 /// Whether `node` is a More button with a menu.
 fn holds_the_rest(node: &ViewNode) -> bool {
-    matches!(&node.kind, ViewKind::Button { label } if is_more(label))
+    matches!(&node.kind, ViewKind::Button { label } if purpose(node, label) == ButtonIcon::More)
         && matches!(
             node.children.first().map(|child| &child.kind),
             Some(ViewKind::Menu { .. })
@@ -337,6 +342,7 @@ fn with_tucked(more: &ViewNode, tucked: &[&ViewNode]) -> ViewNode {
                 label: label.clone(),
                 enabled: true,
             },
+            icon: None,
             children: Vec::new(),
         }),
         _ => None,
@@ -344,6 +350,7 @@ fn with_tucked(more: &ViewNode, tucked: &[&ViewNode]) -> ViewNode {
     let separator = ViewNode {
         id: format!("{}-tucked", more.id),
         kind: ViewKind::Separator,
+        icon: None,
         children: Vec::new(),
     };
     more.children[0]
@@ -508,13 +515,13 @@ pub(super) fn empty(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 let widest = buttons
                     .iter()
                     .enumerate()
-                    .map(|(index, (_, label))| {
+                    .map(|(index, (child, label))| {
                         let look = if index == 0 {
                             Look::Primary
                         } else {
                             Look::Secondary
                         };
-                        measure_button(ui, label, look)
+                        measure_button(ui, child, label, look)
                     })
                     .fold(200.0_f32, f32::max);
                 widest.min(ui.available_width().max(0.0))

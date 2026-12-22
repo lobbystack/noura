@@ -9,6 +9,7 @@
 
 use plugin_sdk::{
     Color, Editable, EditableStyle, Error, Event, Icon, NodeKind, Value, View,
+    buttons::Icon as ButtonIcon,
     locale::{self, Lang},
     navigation::{self, Placement},
     objects::{self, Changes, Object},
@@ -115,7 +116,12 @@ pub(crate) fn render(
             .any(|(id, _)| *id == task.priority)
             .then_some(task.priority.as_str()),
     );
-    let more = view.button(pane, &node("more"), lang.pick("More", "Plus", "Más"));
+    let more = view.icon_button(
+        pane,
+        &node("more"),
+        lang.pick("More", "Plus", "Más"),
+        ButtonIcon::More,
+    );
     let menu = view.menu(
         more,
         &node("more-menu"),

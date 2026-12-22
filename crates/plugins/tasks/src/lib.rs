@@ -36,6 +36,7 @@ use jiff::civil::Date;
 use plugin_sdk::{
     Command, Error, Event, Heading, HeadingLevel, Icon, InboxSection, Node, NodeKind, ObjectType,
     Page, Plugin, Tool, Value, View,
+    buttons::Icon as ButtonIcon,
     locale::{self, Lang},
     navigation,
     objects::{self, Changes, NewObject},
@@ -359,10 +360,11 @@ fn page() -> Vec<Node> {
     let mut state = state();
     let name = view_name(&state.choice, &projects, lang);
     let heading = view.page_heading(View::ROOT, "view", &name, None, Some(Icon::Tasks));
-    view.button(
+    view.icon_button(
         heading,
         "new-task",
         lang.pick("New task", "Nouvelle tâche", "Nueva tarea"),
+        ButtonIcon::Create,
     );
     // Filters that narrow the view stay in sight.
     let shown = state.filters_shown || state.filters.active();
@@ -848,10 +850,11 @@ fn sidebar() -> Vec<Node> {
             "",
         );
     }
-    view.button(
+    view.icon_button(
         View::ROOT,
         NEW_LIST,
         lang.pick("New list", "Nouvelle liste", "Nueva lista"),
+        ButtonIcon::Create,
     );
     if let Some(problem) = &state.list_problem {
         view.text(View::ROOT, "list-problem", problem);

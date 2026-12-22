@@ -13,11 +13,11 @@ use wasmtime::component::{Component, HasSelf, Linker, LinkerInstance, ResourceTy
 use wasmtime::{Engine, Store, UpdateDeadline};
 
 use crate::{
-    AiChats, Capability, ClockReading, DeviceClock, DeviceLocale, EntryKind, Limits, Listed,
-    MenuBarService, Navigation, NewObject, NotificationService, ObjectChanges, ObjectRead,
-    ObjectRecord, ObjectTypes, PasteService, PluginConfig, PluginEvents, PropertyProblem, Router,
-    SERVICE_WRITTEN_TYPES, ServiceError, ShortcutService, SpeechService, TypeError,
-    WorkspaceObjects, WorkspacePath, WorkspaceReads,
+    AiChats, Capability, ClockReading, DeviceClock, DeviceLocale, Drawn, EntryKind, Limits, Listed,
+    MAX_NODES, MenuBarService, Navigation, NewObject, NotificationService, ObjectChanges,
+    ObjectRead, ObjectRecord, ObjectTypes, PasteService, PluginConfig, PluginEvents,
+    PropertyProblem, Router, SERVICE_WRITTEN_TYPES, ServiceError, ShortcutService, SpeechService,
+    TypeError, WorkspaceObjects, WorkspacePath, WorkspaceReads,
     object_types::type_of_id,
     runtime::{EpochTicker, Failure, StoreLimiter, deadline_ticks},
 };
@@ -62,6 +62,7 @@ pub use bindings::noura::plugin::ai::{
     ToolCall as AiToolCall, ToolDefinition as AiToolDefinition, ToolResult as AiToolResult,
     WebPage as AiWebPage, WebResult as AiWebResult,
 };
+pub use bindings::noura::plugin::buttons::Icon as ButtonIcon;
 pub use bindings::noura::plugin::config::{ConfigError, Scope as ConfigScope};
 pub use bindings::noura::plugin::global_shortcuts::Shortcut as ShortcutState;
 pub use bindings::noura::plugin::menu_bar::{Entry as MenuBarEntry, EntryKind as MenuBarEntryKind};
@@ -83,8 +84,8 @@ pub use bindings::noura::plugin::ui::{
     Status as ItemStatus, Submission, Table, Target, Value, VirtualList, VirtualRow,
 };
 use bindings::noura::plugin::{
-    ai, clock, command_calls, config, events, global_shortcuts, locale, menu_bar, navigation,
-    network, notifications, objects, paste, speech, types, workspace,
+    ai, buttons, clock, command_calls, config, events, global_shortcuts, locale, menu_bar,
+    navigation, network, notifications, objects, paste, speech, types, workspace,
 };
 
 /// The capability behind object types, their panels and object writes.
@@ -242,6 +243,9 @@ pub(crate) struct HostState {
     /// The object lists read so far while the plugin draws its views, or
     /// `None` outside a draw.
     lists: Option<Lists>,
+    /// The icons of the buttons in the view the plugin draws now, by node
+    /// ID.
+    icons: HashMap<String, ButtonIcon>,
 }
 
 /// The object lists a plugin read while it draws its views, by type, each
@@ -863,6 +867,15 @@ impl locale::Host for HostState {
         match &self.services.locale {
             Some(locale) => locale.current(),
             None => "en".to_owned(),
+        }
+    }
+}
+
+impl buttons::Host for HostState {
+    fn set_icon(&mut self, node: String, icon: ButtonIcon) {
+        // A view holds no more buttons than nodes.
+        if self.icons.len() < MAX_NODES || self.icons.contains_key(&node) {
+            self.icons.insert(node, icon);
         }
     }
 }
@@ -1536,6 +1549,7 @@ impl PluginInstance {
             plugin: owner.plugin.to_owned(),
             instance: owner.token,
             lists: None,
+            icons: HashMap::new(),
         };
         let mut store = Store::new(engine, state);
         store.limiter(|state| &mut state.limiter);
@@ -1651,6 +1665,18 @@ impl PluginInstance {
     /// read since.
     pub(crate) fn take_lists(&mut self) -> Lists {
         self.store.data_mut().lists.take().unwrap_or_default()
+    }
+
+    /// What `render` draws, with the icons the plugin gives its buttons
+    /// meanwhile.
+    pub(crate) fn drawn(
+        &mut self,
+        render: impl FnOnce(&mut Self) -> Result<Vec<Node>, PluginError>,
+    ) -> Result<Drawn, PluginError> {
+        self.store.data_mut().icons.clear();
+        let nodes = render(self)?;
+        let icons = std::mem::take(&mut self.store.data_mut().icons);
+        Ok(Drawn { nodes, icons })
     }
 
     /// Fails unless the plugin holds `capability`.
