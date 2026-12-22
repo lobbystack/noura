@@ -79,9 +79,14 @@ impl App {
     /// its editor to ask as it draws them.
     pub fn note_links(&self, tab: TabId) -> Option<NoteLinks> {
         let note = self.notes.sessions.get(&tab)?;
+        self.links_from(note.relative_path())
+    }
+
+    /// What links written in the file at `source` lead to.
+    pub(super) fn links_from(&self, source: &str) -> Option<NoteLinks> {
         let workspace = self.workspace.as_ref()?;
         Some(NoteLinks::new(
-            note.relative_path(),
+            source,
             self.session.link_files.clone(),
             workspace.shared_engine(),
             self.session.remote_images.clone(),

@@ -1113,3 +1113,81 @@ fn a_task_keeps_its_project_when_an_event_takes_the_same_name() {
     let picker = harness.get_by_role_and_label(Role::Button, "Project");
     assert_eq!(picker.accesskit_node().value().as_deref(), Some("Garden"));
 }
+
+#[test]
+fn links_in_a_tasks_description_open_their_notes_and_keep_the_text() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("tasks-page")
+    else {
+        return;
+    };
+    let note = |id: &str| support::files::note(id, "Loam.\n");
+    // The task's folder wins over the top of the workspace, as in a note.
+    support::files::write(&folder, "Beds.md", &note("m"));
+    support::files::write(&folder, "tasks/Beds.md", &note("n"));
+    let text = task(
+        "d",
+        "status: todo\n",
+        "Élan: see [[Beds]] and [[Beds|the plan]],\nthen [[Missing note]].\n",
+    );
+    support::files::write(&folder, "tasks/Prune the roses.md", &text);
+    harness
+        .get_by_role_and_label(Role::ListBox, "Views")
+        .get_by_role_and_label(Role::ListBoxOption, "All")
+        .click();
+    wait_until(&mut harness, |harness| {
+        task_list(harness).contains(&"Prune the roses".to_owned())
+    });
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Prune the roses")
+        .click();
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Link, "Beds")
+            .is_some()
+    });
+    let field = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Description")
+            .rect()
+    };
+    let link = harness.get_by_role_and_label(Role::Link, "the plan").rect();
+    assert!(field(&harness).contains_rect(link), "{link:?}");
+
+    // The field shows the text whole while you edit it, and a click in a
+    // link there places the caret.
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Description")
+        .focus();
+    harness.run_steps(3);
+    let whole = harness.get_by_role_and_label(Role::Link, "the plan").rect();
+    assert!(whole.width() > link.width() + 20.0, "{whole:?} {link:?}");
+    harness
+        .get_by_role_and_label(Role::Link, "the plan")
+        .click();
+    harness.run_steps(3);
+    assert_eq!(active_tab(&harness).as_deref(), Some("Tasks"));
+    harness.key_press(Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(file(&folder, "tasks/Prune the roses.md"), text);
+
+    // A link to no file says so and offers the note.
+    harness
+        .get_by_role_and_label(Role::Link, "Missing note")
+        .click();
+    wait_until(&mut harness, |harness| {
+        harness.query_by_label("Couldn't open the link").is_some()
+    });
+    harness
+        .get_by_role_and_label(Role::Link, "the plan")
+        .click();
+    wait_until(&mut harness, |harness| {
+        active_tab(harness).as_deref() == Some("Beds")
+    });
+    let open = harness.state().app().active_tab().unwrap().file().unwrap();
+    assert_eq!(open.relative_path, "tasks/Beds.md");
+    assert_eq!(file(&folder, "tasks/Prune the roses.md"), text);
+}

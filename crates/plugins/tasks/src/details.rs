@@ -167,6 +167,7 @@ pub(crate) fn render(
         EditableStyle::Body,
         false,
     );
+    let _ = plugin_sdk::navigation::links_from(&node("description"), &task.path);
     if !body.subtasks.is_empty() {
         let list = view.list(
             pane,

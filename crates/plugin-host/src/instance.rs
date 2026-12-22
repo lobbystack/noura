@@ -869,6 +869,12 @@ impl navigation::Host for HostState {
             .map_err(wit_error)
     }
 
+    fn links_from(&mut self, node: String, path: String) -> Result<(), types::Error> {
+        self.navigation()?
+            .links_from(&node, &path)
+            .map_err(wit_error)
+    }
+
     fn open_url(&mut self, url: String) -> Result<(), types::Error> {
         self.navigation()?.open_url(&url).map_err(wit_error)
     }

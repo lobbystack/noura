@@ -810,6 +810,24 @@ such as a chat's `Plan.md`.
 
 - <a id="open_path.0"></a> result<_, [`error`](#error)>
 
+#### <a id="links_from"></a>`links-from: func`
+
+Say which file the text of the editable node `node` comes from, by
+its workspace-relative path, so its `[[links]]` lead where they do in
+that file's editor. A body draws its links as links whether or not the
+plugin says so, and finds them from the top of the workspace until it
+does. Call it as you draw the view: it opens nothing, so it answers no
+action of yours. The node ID counts in every view the plugin draws.
+
+##### Params
+
+- <a id="links_from.node"></a>`node`: `string`
+- <a id="links_from.path"></a>`path`: `string`
+
+##### Return values
+
+- <a id="links_from.0"></a> result<_, [`error`](#error)>
+
 #### <a id="open_url"></a>`open-url: func`
 
 Open the `https` address `url` in the computer's default browser.
@@ -3690,7 +3708,9 @@ How an editable text draws, and what Return does in it.
 
 - <a id="editable_style.body"></a>`body`
   <p>Several lines. Return starts a new line, and leaving it sends the
-  text.
+  text. Its `[[links]]` draw as links you can click until you edit it;
+  the text itself keeps every character. `links-from` says which file
+  they stand in.
 
 - <a id="editable_style.add"></a>`add`
   <p>One line in a box, for adding one thing after another: Return sends

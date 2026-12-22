@@ -760,6 +760,12 @@ export class MockHost {
 					navigation();
 					this.openings.push({ kind: 'path', path, placement });
 				},
+				// The mock host draws no links, so there's nothing to keep.
+				linksFrom: () => {
+					if (!this.declares('views')) {
+						refused('views');
+					}
+				},
 				openUrl: (url: string) => {
 					navigation();
 					this.openings.push({ kind: 'url', url });

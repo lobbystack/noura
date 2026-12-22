@@ -396,8 +396,8 @@ pub mod locale {
 /// and works only in answer to something you did.
 pub mod navigation {
     pub use crate::noura::plugin::navigation::{
-        Placement, SettingsSection, open_object, open_page, open_path, open_settings, open_url,
-        trash_object,
+        Placement, SettingsSection, links_from, open_object, open_page, open_path, open_settings,
+        open_url, trash_object,
     };
 }
 

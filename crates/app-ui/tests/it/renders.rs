@@ -1988,3 +1988,50 @@ fn narrow_tasks_a_notice_and_sync_signed_out_render() {
         save(&mut harness, "sync-signed-out", theme);
     }
 }
+
+/// Links in a task's description, at rest and while you edit it.
+#[test]
+#[ignore = "draws PNGs into NOURA_RENDERS"]
+fn links_in_a_tasks_description_render() {
+    for theme in [Theme::Light, Theme::Dark] {
+        let Some(Scene {
+            mut harness,
+            folder,
+        }) = render("tasks-page", theme)
+        else {
+            return;
+        };
+        let text = support::files::task(
+            "d",
+            "status: todo\npriority: high\n",
+            "Follow [[Garden]] and [[projects/Garden/Garden|the garden plan]] before the frost.\n\
+             Compare with [[Last winter]].\n",
+        );
+        std::fs::write(folder.join("tasks/Prune the roses.md"), text).unwrap();
+        open_rail_page(&mut harness, "Tasks", Role::ListBox, "Views");
+        harness
+            .get_by_role_and_label(Role::ListBox, "Views")
+            .get_by_role_and_label(Role::ListBoxOption, "All")
+            .click();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::ListBoxOption, "Prune the roses")
+                .is_some()
+        });
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "Prune the roses")
+            .click();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Link, "Last winter")
+                .is_some()
+        });
+        settle(&mut harness);
+        save(&mut harness, "task-links", theme);
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Description")
+            .focus();
+        settle(&mut harness);
+        save(&mut harness, "task-links-editing", theme);
+    }
+}

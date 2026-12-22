@@ -575,12 +575,12 @@ fn page() -> Vec<Node> {
                 Key::Own(id) => Some(id),
                 Key::Type(_) => None,
             };
-            let notes = details::notes(&entry.source_id);
+            let (path, notes) = details::notes(&entry.source_id);
             details::render(
                 &mut view,
                 &now,
                 entry,
-                Some((&notes, &own, calendar.as_deref())),
+                Some(((&path, &notes), &own, calendar.as_deref())),
                 state.problem.as_deref(),
             );
         } else {

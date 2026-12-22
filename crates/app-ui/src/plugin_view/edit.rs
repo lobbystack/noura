@@ -24,7 +24,10 @@ use egui::{
 };
 use jiff::{ToSpan, civil::Date};
 
-use super::Kit;
+use super::{
+    Kit,
+    text_links::{self, TextLinks},
+};
 use crate::theme::{
     HAIRLINE, SPACE_4, SPACE_6, control_radius, control_sm_radius, margin_xy, pill, popover_frame,
 };
@@ -75,6 +78,19 @@ pub(super) fn editable(
     let field_id = id.with("text");
     // The fill goes under the text, so it takes its place before the field.
     let fill = ui.painter().add(Shape::Noop);
+    // Only a body shows its links as links: a title or a name is one.
+    let links = (style == EditableStyle::Body && draft.text.contains("[[")).then(|| {
+        let targets = kit.app.plugin_links(&kit.place.plugin_place(), &node.id);
+        let editing = ui.memory(|memory| memory.has_focus(field_id));
+        TextLinks::new(&draft.text, targets.as_ref(), editing)
+    });
+    let none = TextLinks::default();
+    let mut layouter = |ui: &Ui, text: &dyn egui::TextBuffer, width: f32| {
+        links
+            .as_ref()
+            .unwrap_or(&none)
+            .layout(ui, text.as_str(), width)
+    };
     let (field, margin) = match style {
         EditableStyle::Title => {
             let edit = TextEdit::singleline(&mut draft.text).font(font(
@@ -120,15 +136,32 @@ pub(super) fn editable(
             },
         ),
     };
-    let response = ui
-        .add(
-            field
-                .id(field_id)
-                .frame(Frame::NONE.inner_margin(margin))
-                .hint_text(label)
-                .desired_width(f32::INFINITY),
-        )
-        .accessible_name(label);
+    let field = field
+        .id(field_id)
+        .frame(Frame::NONE.inner_margin(margin))
+        .hint_text(label)
+        .desired_width(f32::INFINITY);
+    let field = if links.is_some() {
+        field.layouter(&mut layouter)
+    } else {
+        field
+    };
+    let output = field.show(ui);
+    let response = output.response.response.accessible_name(label);
+    if let Some(links) = &links
+        && !response.changed()
+    {
+        let missing = kit.app.lang().pick(
+            "No file matches this link.",
+            "Aucun fichier ne correspond à ce lien.",
+            "Ningún archivo coincide con este enlace.",
+        );
+        let drawn = (&*output.galley, output.galley_pos);
+        if let Some(followed) = links.interact(ui, &response, &draft.text, drawn, missing) {
+            let place = kit.place.plugin_place();
+            text_links::follow(kit.app, &place, &node.id, &followed);
+        }
+    }
     if take_focus {
         response.request_focus();
     }
