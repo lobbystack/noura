@@ -1335,25 +1335,45 @@ fn panel_event(id: &str, event: Event) {
     }
 }
 
+/// Why a file's `property` can't be used and how to fix it: with the
+/// control that shows it, or in the file when none does.
+pub(crate) fn invalid(property: &str, lang: Lang) -> String {
+    let control = match property {
+        "status" => Some(lang.pick("Status", "Statut", "Estado")),
+        "priority" => Some(lang.pick("Priority", "Priorité", "Prioridad")),
+        "due" => Some(lang.pick("Due date", "Échéance", "Fecha límite")),
+        "project" => Some(lang.pick("Project", "Projet", "Proyecto")),
+        "assignee" => Some(lang.pick("Assignee", "Responsable", "Responsable")),
+        _ => None,
+    };
+    match (control, lang) {
+        (Some(control), Lang::En) => {
+            format!("\u{201c}{control}\u{201d} has an invalid value, so change it.")
+        }
+        (Some(control), Lang::Fr) => {
+            format!("«\u{a0}{control}\u{a0}» contient une valeur non valide\u{a0}: modifiez-la.")
+        }
+        (Some(control), Lang::Es) => {
+            format!("«{control}» tiene un valor no válido: cámbialo.")
+        }
+        (None, Lang::En) => {
+            format!("\u{201c}{property}\u{201d} has an invalid value, so fix it in the file.")
+        }
+        (None, Lang::Fr) => format!(
+            "«\u{a0}{property}\u{a0}» contient une valeur non valide\u{a0}: corrigez-la dans le fichier."
+        ),
+        (None, Lang::Es) => {
+            format!("«{property}» tiene un valor no válido: corrígelo en el archivo.")
+        }
+    }
+}
+
 /// Why a call failed, in words.
 fn reason(error: &Error) -> String {
     let lang = locale::lang();
     match error {
         Error::RevisionConflict(_) => changed_elsewhere().to_owned(),
-        Error::InvalidProperty(problem) => match lang {
-            Lang::En => format!(
-                "{} doesn't fit the task fields: {}.",
-                problem.property, problem.code
-            ),
-            Lang::Fr => format!(
-                "{} ne correspond pas aux champs de tâche : {}.",
-                problem.property, problem.code
-            ),
-            Lang::Es => format!(
-                "{} no coincide con los campos de tarea: {}.",
-                problem.property, problem.code
-            ),
-        },
+        Error::InvalidProperty(problem) => invalid(&problem.property, lang),
         Error::AlreadyExists(path) => match lang {
             Lang::En => format!("{path} already exists."),
             Lang::Fr => format!("{path} existe déjà."),
@@ -1385,3 +1405,31 @@ fn reason(error: &Error) -> String {
 }
 
 plugin_sdk::export!(Tasks);
+
+#[cfg(test)]
+mod tests {
+    use plugin_sdk::locale::Lang;
+
+    use super::invalid;
+
+    #[test]
+    fn an_invalid_value_names_its_field_and_what_to_do() {
+        assert_eq!(
+            invalid("due", Lang::En),
+            "\u{201c}Due date\u{201d} has an invalid value, so change it."
+        );
+        assert_eq!(
+            invalid("due", Lang::Fr),
+            "«\u{a0}Échéance\u{a0}» contient une valeur non valide\u{a0}: modifiez-la."
+        );
+        assert_eq!(
+            invalid("due", Lang::Es),
+            "«Fecha límite» tiene un valor no válido: cámbialo."
+        );
+        // No control shows it, so the file is where to fix it.
+        assert_eq!(
+            invalid("created", Lang::En),
+            "\u{201c}created\u{201d} has an invalid value, so fix it in the file."
+        );
+    }
+}

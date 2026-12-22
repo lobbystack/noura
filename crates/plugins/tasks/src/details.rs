@@ -235,20 +235,7 @@ pub(crate) fn render(
     view.add(pane, &node("assignee"), NodeKind::Editable(assignee));
 
     if let Some(problem) = &object.problem {
-        let msg = match lang {
-            Lang::En => format!(
-                "{} doesn't fit the task fields: {}",
-                problem.property, problem.code
-            ),
-            Lang::Fr => format!(
-                "{} ne correspond pas aux champs de tâche : {}",
-                problem.property, problem.code
-            ),
-            Lang::Es => format!(
-                "{} no coincide con los campos de tarea: {}",
-                problem.property, problem.code
-            ),
-        };
+        let msg = crate::invalid(&problem.property, lang);
         view.text(pane, &node("schema-problem"), &msg);
     }
 }

@@ -1038,3 +1038,35 @@ fn in_a_narrow_window_a_tasks_details_go_under_the_list() {
     assert!(title.left() < row.center().x, "{title:?} beside {row:?}");
     assert!(title.right() <= 640.0, "{title:?}");
 }
+
+#[test]
+fn a_value_a_task_cant_have_names_its_field_and_what_to_do() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("tasks-page")
+    else {
+        return;
+    };
+    std::fs::write(
+        folder.join("tasks/Prune the roses.md"),
+        task("d", "status: todo\ndue: someday\n", ""),
+    )
+    .unwrap();
+    harness
+        .get_by_role_and_label(Role::ListBox, "Views")
+        .get_by_role_and_label(Role::ListBoxOption, "All")
+        .click();
+    wait_until(&mut harness, |harness| {
+        task_list(harness).contains(&"Prune the roses".to_owned())
+    });
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Prune the roses")
+        .click();
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_label("\u{201c}Due date\u{201d} has an invalid value, so change it.")
+            .is_some()
+    });
+}

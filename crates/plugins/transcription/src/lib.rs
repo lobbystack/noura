@@ -94,6 +94,36 @@ pub(crate) fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|error| error.into_inner())
 }
 
+/// Why a file's `property` can't be used and how to fix it: with the
+/// control that shows it, or in the file when none does.
+pub(crate) fn invalid(property: &str, lang: Lang) -> String {
+    let control = match property {
+        "project" => Some(lang.pick("Project", "Projet", "Proyecto")),
+        "attendees" => Some(lang.pick("Attendees", "Participants", "Participantes")),
+        _ => None,
+    };
+    match (control, lang) {
+        (Some(control), Lang::En) => {
+            format!("\u{201c}{control}\u{201d} has an invalid value, so change it.")
+        }
+        (Some(control), Lang::Fr) => {
+            format!("«\u{a0}{control}\u{a0}» contient une valeur non valide\u{a0}: modifiez-la.")
+        }
+        (Some(control), Lang::Es) => {
+            format!("«{control}» tiene un valor no válido: cámbialo.")
+        }
+        (None, Lang::En) => {
+            format!("\u{201c}{property}\u{201d} has an invalid value, so fix it in the file.")
+        }
+        (None, Lang::Fr) => format!(
+            "«\u{a0}{property}\u{a0}» contient une valeur non valide\u{a0}: corrigez-la dans le fichier."
+        ),
+        (None, Lang::Es) => {
+            format!("«{property}» tiene un valor no válido: corrígelo en el archivo.")
+        }
+    }
+}
+
 /// What a host error means, in words.
 pub(crate) fn reason(error: &Error) -> String {
     let lang = locale::lang();
@@ -121,11 +151,7 @@ pub(crate) fn reason(error: &Error) -> String {
                 "dos archivos tienen su ID.",
             )
             .to_owned(),
-        Error::InvalidProperty(problem) => match lang {
-            Lang::En => format!("{} doesn't fit ({}).", problem.property, problem.code),
-            Lang::Fr => format!("{} n'est pas valide ({}).", problem.property, problem.code),
-            Lang::Es => format!("{} no es válido ({}).", problem.property, problem.code),
-        },
+        Error::InvalidProperty(problem) => invalid(&problem.property, lang),
         Error::CapabilityNotDeclared(capability) => match lang {
             Lang::En => format!("it needs {capability}."),
             Lang::Fr => format!("l'autorisation {capability} est requise."),
@@ -250,3 +276,31 @@ pub(crate) fn open(id: &str) {
 }
 
 plugin_sdk::export!(Transcription);
+
+#[cfg(test)]
+mod tests {
+    use plugin_sdk::locale::Lang;
+
+    use super::invalid;
+
+    #[test]
+    fn an_invalid_value_names_its_field_and_what_to_do() {
+        assert_eq!(
+            invalid("attendees", Lang::En),
+            "\u{201c}Attendees\u{201d} has an invalid value, so change it."
+        );
+        assert_eq!(
+            invalid("attendees", Lang::Fr),
+            "«\u{a0}Participants\u{a0}» contient une valeur non valide\u{a0}: modifiez-la."
+        );
+        assert_eq!(
+            invalid("attendees", Lang::Es),
+            "«Participantes» tiene un valor no válido: cámbialo."
+        );
+        // No control shows it, so the file is where to fix it.
+        assert_eq!(
+            invalid("created", Lang::En),
+            "\u{201c}created\u{201d} has an invalid value, so fix it in the file."
+        );
+    }
+}
