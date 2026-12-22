@@ -243,10 +243,10 @@ const CURRENT_DAYS: i32 = 183;
 const HEAD_START: u64 = 60;
 
 /// Whether each of a provider's catalog `models` shows until you choose,
-/// at `now`. One made for images, audio or video waits in Settings, unless
-/// the provider has no others. A small provider shows every other model that
-/// calls tools, which chats and Orbs need. For the rest, a model is hidden
-/// when:
+/// at `now`. One made for images, audio or video waits in Settings, and so
+/// does one that [`researches`], unless the provider has no others. A small
+/// provider shows every other model that calls tools, which chats and Orbs
+/// need. For the rest, a model is hidden when:
 ///
 /// - it can't call tools, unless none of the provider's can;
 /// - a newer version of it is there. Models are versions of one another when
@@ -255,13 +255,15 @@ const HEAD_START: u64 = 60;
 ///   trade: same family, and one name is the other's with words added;
 /// - it came out more than half a year before the provider's newest. Age
 ///   counts from there, so the list doesn't shrink as the catalog ages. If
-///   that leaves fewer than [`LEAST`], older ones fill the list;
+///   that leaves fewer than [`LEAST`], older ones fill the list, but never
+///   one that waits in Settings;
 /// - [`MOST`] others come first. The catalog doesn't say what people use, so
 ///   how many of its providers offer some version of a model stands in for
 ///   it, divided by its age, as a new model had less time to spread.
 pub(crate) fn shown_at_first(models: &[AiCatalogModel], now: Timestamp) -> Vec<bool> {
-    let only_media = models.iter().all(|model| model.media);
-    let fits = |model: &AiCatalogModel| only_media || !model.media;
+    let chats = |model: &AiCatalogModel| !model.media && !researches(model);
+    let none_chat = !models.iter().any(chats);
+    let fits = |model: &AiCatalogModel| none_chat || chats(model);
     let any_tools = models.iter().any(|model| fits(model) && model.tool_call);
     let usable = |model: &AiCatalogModel| fits(model) && (model.tool_call || !any_tools);
     if models.len() <= FEW {
@@ -324,6 +326,24 @@ pub(crate) fn shown_at_first(models: &[AiCatalogModel], now: Timestamp) -> Vec<b
         shown[model.index] = true;
     }
     shown
+}
+
+/// Whether `model` is made for deep research: it works on a report for
+/// minutes instead of answering a chat. Google's takes no chat request at
+/// all. The catalog has no field that says so, and gives some of these the
+/// family of a chat model, so the words `deep research` in the ID, the name
+/// or the family decide. `research` alone says nothing: makers and previews
+/// of chat models have it in their names.
+fn researches(model: &AiCatalogModel) -> bool {
+    let family = model.family.as_deref().unwrap_or_default();
+    [model.id.as_str(), &model.name, family].iter().any(|text| {
+        let text = text.to_lowercase();
+        let words: Vec<&str> = text
+            .split(|letter: char| !letter.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .collect();
+        words.windows(2).any(|pair| pair == ["deep", "research"])
+    })
 }
 
 /// How old a model counts as, in days, when only others have a date.
@@ -1113,6 +1133,55 @@ mod tests {
             let shown = first(&catalog(id).models);
             assert!(shown.iter().any(|name| name.contains("GPT")), "{id}");
         }
+    }
+
+    #[test]
+    fn a_model_for_deep_research_waits_until_you_choose_it() {
+        for name in [
+            "Deep Research Max 1",
+            "o3-deep-research",
+            "Q: Deep_Research",
+        ] {
+            assert!(researches(&model(name, None, None)), "{name}");
+        }
+        assert!(researches(&model("Quill", Some("q-deep-research"), None)));
+        for name in [
+            "NousResearch/Hermes 4",
+            "M3 Research Preview",
+            "DeepSeek R1",
+        ] {
+            assert!(!researches(&model(name, None, None)), "{name}");
+        }
+
+        let research = model("Deep Research 1", None, Some("2026-11-30"));
+        let chat = model("Chat 1", None, Some("2020-01-01"));
+        assert_eq!(first(&[chat, research.clone()]), ["Chat 1"]);
+        assert_eq!(first(std::slice::from_ref(&research)), ["Deep Research 1"]);
+
+        // It fills no list, however few others there are.
+        let mut many = others(3, Some("2026-10-01"));
+        many.extend((0..12).map(|at| {
+            let letter = char::from(b'a' + at);
+            model(&format!("{letter} Deep Research"), None, Some("2026-10-01"))
+        }));
+        assert_eq!(first(&many).len(), 3);
+
+        for entry in super::super::ai_provider_catalog() {
+            if entry.models.iter().all(researches) {
+                continue;
+            }
+            let shown = shown_at_first(&entry.models, today());
+            for (model, shown) in entry.models.iter().zip(shown) {
+                assert!(
+                    !(shown && researches(model)),
+                    "{}: {}",
+                    entry.id,
+                    model.name
+                );
+            }
+        }
+        let google = first(&catalog("google").models);
+        assert!(google.iter().any(|name| name.starts_with("Gemini")));
     }
 
     #[test]
