@@ -45,10 +45,40 @@ use crate::{
     theme::{ICON_XS, Palette},
 };
 
+/// The narrowest a split draws its panes side by side: 320 points for a
+/// list and 300 for its details.
+const SIDE_BY_SIDE: f32 = 620.0;
+
+/// The least of a stacked split's height its first pane keeps.
+const STACKED_LEAST: f32 = 96.0;
+
+/// How a split of `size` lays its panes out: the first pane's size along
+/// the split, and whether the panes stack. The first pane takes the whole
+/// split when it's narrow and the second is `empty`. Stacked, the first
+/// pane is as tall as its `content`, up to half the split.
+fn first_pane(size: egui::Vec2, wanted: f32, content: Option<f32>, empty: bool) -> (f32, bool) {
+    if size.x >= SIDE_BY_SIDE {
+        return (wanted.min(size.x / 2.0), false);
+    }
+    if empty {
+        return (size.y, true);
+    }
+    let most = size.y / 2.0;
+    let content = content.unwrap_or(most).max(STACKED_LEAST);
+    (content.min(most), true)
+}
+
+/// Whether the pane being drawn just got shorter, so its list scrolls to
+/// the selected row.
+fn reveal_id() -> Id {
+    Id::unique("split-reveal")
+}
+
 /// Two panes side by side, as the legacy Tasks page's list and detail:
 /// they fill the rest of the page from edge to edge, the first
 /// `first_width` points wide with a line on its right, and each scrolls on
-/// its own. A pane's panel draws no box.
+/// its own. A pane's panel draws no box. In a narrow split the second pane
+/// goes under the first, or away while it holds nothing.
 fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
     let palette = Palette::of(ui.ctx());
     // The page keeps 24 points around its contents; the panes run past
@@ -68,21 +98,55 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
         egui::Rect::from_min_size(available.min, egui::vec2(available.width(), height)),
         egui::Sense::hover(),
     );
-    let first = (first_width as f32).min(rect.width() / 2.0);
-    let line = rect.left() + first;
-    ui.painter()
-        .vline(line, rect.y_range(), Stroke::new(HAIRLINE, palette.border));
-    let panes = [
-        egui::Rect::from_min_max(rect.min, egui::pos2(line, rect.bottom())),
-        egui::Rect::from_min_max(egui::pos2(line + 1.0, rect.top()), rect.max),
-    ];
-    for (index, (pane, child)) in panes.into_iter().zip(&node.children).enumerate() {
+    let empty = node
+        .children
+        .get(1)
+        .is_none_or(|second| second.children.is_empty());
+    let content_id = kit.id(&node.id).with("first-content");
+    let content: Option<f32> = ui.data(|data| data.get_temp(content_id));
+    let (first, stacked) = first_pane(rect.size(), first_width as f32, content, empty);
+    let stroke = Stroke::new(HAIRLINE, palette.border);
+    let panes = if stacked {
+        let line = rect.top() + first;
+        if !empty {
+            ui.painter().hline(rect.x_range(), line, stroke);
+        }
+        [
+            egui::Rect::from_min_max(rect.min, egui::pos2(rect.right(), line)),
+            egui::Rect::from_min_max(egui::pos2(rect.left(), line + 1.0), rect.max),
+        ]
+    } else {
+        let line = rect.left() + first;
+        ui.painter().vline(line, rect.y_range(), stroke);
+        [
+            egui::Rect::from_min_max(rect.min, egui::pos2(line, rect.bottom())),
+            egui::Rect::from_min_max(egui::pos2(line + 1.0, rect.top()), rect.max),
+        ]
+    };
+    // The details that just opened under the list may cover the row you
+    // chose, so the list scrolls to it.
+    let shares = stacked && !empty;
+    let shares_id = kit.id(&node.id).with("shares");
+    let shared = ui.data_mut(|data| {
+        let shared = data.get_temp(shares_id).unwrap_or(false);
+        data.insert_temp(shares_id, shares);
+        shared
+    });
+    let shown = if stacked && empty { 1 } else { 2 };
+    for (index, (pane, child)) in panes
+        .into_iter()
+        .zip(&node.children)
+        .enumerate()
+        .take(shown)
+    {
+        let reveal = index == 0 && shares && !shared;
+        ui.data_mut(|data| data.insert_temp(reveal_id(), reveal));
         let mut pane_ui = ui.new_child(
             UiBuilder::new()
                 .max_rect(pane)
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
-        egui::ScrollArea::vertical()
+        let scrolled = egui::ScrollArea::vertical()
             .id_salt((&node.id, index))
             .auto_shrink(false)
             .show(&mut pane_ui, |ui| {
@@ -105,6 +169,14 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
                     });
                 });
             });
+        ui.data_mut(|data| data.insert_temp(reveal_id(), false));
+        let height = scrolled.content_size.y;
+        if index == 0 && content.is_none_or(|known| (known - height).abs() > 0.5) {
+            ui.data_mut(|data| data.insert_temp(content_id, height));
+            if shares {
+                ui.ctx().request_discard("a stacked list changed height");
+            }
+        }
     }
 }
 
@@ -503,6 +575,33 @@ fn inline(node: &ViewNode) -> bool {
     }
 }
 
+/// Draw `node` in a run that wraps, on the next line when it drew too wide
+/// last frame for what's left of this one. Each node draws in a scope of
+/// its own, which egui's wrapping never moves, so the run wraps here.
+fn wrapped(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
+    let key = kit.id(&node.id).with("inline-width");
+    let known: Option<f32> = ui.data(|data| data.get_temp(key));
+    let starts = ui.cursor().left() <= ui.max_rect().left() + 0.5;
+    let room = ui.available_size_before_wrap().x;
+    if !starts && known.is_some_and(|width| width > room) {
+        ui.end_row();
+    }
+    let width = ui
+        .scope(|ui| self::node(ui, node, kit))
+        .response
+        .rect
+        .width();
+    if known.is_none_or(|known| (known - width).abs() > 0.5) {
+        ui.data_mut(|data| data.insert_temp(key, width));
+        if !starts && width > room {
+            // It belongs on the next line: lay the run out again.
+            ui.ctx().request_discard("a wrapped run measured a node");
+        } else {
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
 /// Draw a panel's children from top to bottom, with each run of inline
 /// nodes on one row (except on Settings pages, where each setting stacks
 /// cleanly on its own line with its label).
@@ -528,7 +627,7 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_inline;
                 for child in &nodes[index..index + run] {
-                    self::node(ui, child, kit);
+                    wrapped(ui, child, kit);
                 }
             });
             index += run;
@@ -799,4 +898,39 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         | ViewKind::MenuItem { .. }
         | ViewKind::Separator => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::vec2;
+
+    use super::first_pane;
+
+    #[test]
+    fn a_narrow_split_stacks_its_panes() {
+        // Wide enough for both, the list keeps its width, up to half.
+        assert_eq!(
+            first_pane(vec2(1000.0, 600.0), 440.0, None, false),
+            (440.0, false)
+        );
+        assert_eq!(
+            first_pane(vec2(700.0, 600.0), 440.0, None, true),
+            (350.0, false)
+        );
+        // Narrower, the details go under the list, which takes half the
+        // height at most and no more than it holds.
+        assert_eq!(
+            first_pane(vec2(420.0, 600.0), 440.0, Some(900.0), false),
+            (300.0, true)
+        );
+        assert_eq!(
+            first_pane(vec2(420.0, 600.0), 440.0, Some(180.0), false),
+            (180.0, true)
+        );
+        // With nothing under it, the list takes the page.
+        assert_eq!(
+            first_pane(vec2(420.0, 600.0), 440.0, Some(180.0), true),
+            (600.0, true)
+        );
+    }
 }

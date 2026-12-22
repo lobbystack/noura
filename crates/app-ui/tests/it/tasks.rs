@@ -1004,3 +1004,37 @@ fn return_on_a_task_edits_its_title_and_escape_puts_it_back() {
     assert_eq!(title_value(&harness).as_deref(), Some("Water the beds"));
     assert!(folder.join("tasks/Water the beds.md").exists());
 }
+
+#[test]
+fn in_a_narrow_window_a_tasks_details_go_under_the_list() {
+    let Some(Scene { mut harness, .. }) = scenes::build("tasks-page") else {
+        return;
+    };
+    harness.set_size(egui::vec2(640.0, 700.0));
+    harness
+        .get_by_role_and_label(Role::ListBox, "Views")
+        .get_by_role_and_label(Role::ListBoxOption, "All")
+        .click();
+    wait_until(&mut harness, |harness| {
+        task_list(harness).contains(&"Read the manual".to_owned())
+    });
+    harness
+        .get_by_role_and_label(Role::ListBox, "No date")
+        .get_by_role_and_label(Role::ListBoxOption, "Read the manual")
+        .click();
+    wait_until(&mut harness, |harness| {
+        title_value(harness).as_deref() == Some("Read the manual")
+    });
+    settle(&mut harness);
+
+    let row = harness
+        .get_by_role_and_label(Role::ListBox, "No date")
+        .get_by_role_and_label(Role::ListBoxOption, "Read the manual")
+        .rect();
+    let title = harness
+        .get_by_role_and_label(Role::TextInput, "Title")
+        .rect();
+    assert!(title.top() >= row.bottom(), "{title:?} beside {row:?}");
+    assert!(title.left() < row.center().x, "{title:?} beside {row:?}");
+    assert!(title.right() <= 640.0, "{title:?}");
+}
