@@ -4,6 +4,7 @@
 //! keys.
 
 use std::{
+    io,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -118,6 +119,17 @@ impl Profile {
         self.local_device.as_deref()
     }
 
+    /// Whether this profile names `folder` as its own. Windows can answer a
+    /// packaged app with the overlay's path for a folder it shares with
+    /// other programs, so the path as given counts too.
+    fn is_at(&self, folder: &Path) -> bool {
+        let plain = |path: &str| path.trim_start_matches(r"\\?\").to_lowercase();
+        let stored = plain(&self.folder);
+        stored == plain(&path_text(folder))
+            || std::fs::canonicalize(folder)
+                .is_ok_and(|folder| stored == plain(&path_text(&folder)))
+    }
+
     pub(crate) fn set_migrated(&mut self, local_device: Option<String>) {
         self.migrated = true;
         if local_device.is_some() {
@@ -139,6 +151,65 @@ impl Profile {
         let path = self.app_data.join(PROFILE_FILE);
         crate::durable_settings::write(&path, &bytes)
             .map_err(|error| CoreError::io(error, "profile_save", path.to_str()))
+    }
+}
+
+/// Let the copy of `from`'s files in `part` keep their profile, once `part`
+/// moves to `to`. A profile that already moved out of `from` stays where it
+/// went, so the copy gets a new one when it opens.
+pub(crate) fn adopt(from: &Path, part: &Path, to: &Path) -> io::Result<()> {
+    let path = part.join(PROFILE_FILE);
+    let Some(mut profile) = read_profile(&path)? else {
+        return Ok(());
+    };
+    if !profile.is_at(from) {
+        return std::fs::remove_file(path);
+    }
+    profile.folder = path_text(&future_canonical(to)?);
+    crate::durable_settings::write(&path, &serde_json::to_vec_pretty(&profile)?)
+}
+
+/// If `from` still has the profile that moved to `to`, name `to` as its
+/// folder. The next program that opens `from` then sees a copied folder and
+/// starts a profile of its own.
+pub(crate) fn retire(from: &Path, to: &Path) -> io::Result<()> {
+    let path = from.join(PROFILE_FILE);
+    let (Some(mut old), Some(new)) = (read_profile(&path)?, read_profile(&to.join(PROFILE_FILE))?)
+    else {
+        return Ok(());
+    };
+    if old.id != new.id || !old.is_at(from) {
+        return Ok(());
+    }
+    old.folder = new.folder;
+    // Windows shows a packaged app's new files to that app alone, so this
+    // writes to the file that exists instead of replacing it.
+    let mut bytes = serde_json::to_vec_pretty(&old)?;
+    let mut file = std::fs::OpenOptions::new().write(true).open(&path)?;
+    let length = file.metadata()?.len();
+    while (bytes.len() as u64) < length {
+        bytes.push(b'\n');
+    }
+    io::Write::write_all(&mut file, &bytes)?;
+    file.sync_all()
+}
+
+/// The profile in the file at `path`, or `None` when there is no valid one.
+fn read_profile(path: &Path) -> io::Result<Option<Profile>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes)
+            .ok()
+            .filter(|profile: &Profile| profile.validate().is_ok())),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// The canonical path of `folder`, which may not exist yet.
+fn future_canonical(folder: &Path) -> io::Result<PathBuf> {
+    match (folder.parent(), folder.file_name()) {
+        (Some(parent), Some(name)) => Ok(std::fs::canonicalize(parent)?.join(name)),
+        _ => std::fs::canonicalize(folder),
     }
 }
 

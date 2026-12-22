@@ -121,7 +121,7 @@ The Store refuses a version that starts with 0 and reserves the fourth number. `
 One `noura.exe` serves both downloads. It asks Windows at launch whether it runs from a package, and changes these things when it does:
 
 - **Updates**: the Store installs them, and Noura's own updater stays off.
-- **App data**: it goes in `%LOCALAPPDATA%\Packages\<package family name>\LocalCache\Local\noura\Noura\data`. If the `.msi` left an app data folder and the package has none, Noura keeps using the `.msi`'s folder.
+- **App data**: it goes in `%LOCALAPPDATA%\Packages\<package family name>\LocalCache\Noura`, which Windows deletes with the package. On its first launch, a Store copy copies the `.msi`'s folder, `%LOCALAPPDATA%\noura\Noura\data`, and keeps its settings and sign-in. The `.msi` keeps its own settings but asks for sign-in again if you go back to it, because two copies can't share one sync device.
 - **MCP**: AI tools start Noura through its `noura.exe` alias, because the package's folder changes with each version.
 - **Open at login**: Noura uses the startup task `NouraAtLogin` in `apps/desktop/packaging/windows/AppxManifest.xml`.
 
