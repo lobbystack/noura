@@ -73,12 +73,18 @@ pub(super) fn definitions() -> Vec<AiToolDefinition> {
         READ,
         "Read a note or object in the workspace by its title or link, such as [[Weekly \
          sync]], or by its path. Returns its title, path, revision, properties and Markdown \
-         body, a text file's text, or the image a PNG, JPEG, GIF or WebP file holds.",
+         body, a text file's text, a PDF's text by page, or the image a PNG, JPEG, GIF \
+         or WebP file holds. A PDF's result says which `page` to read next when more follows.",
         json!({
             "type": "object",
             "properties": {
                 "link": { "type": "string", "minLength": 1 },
-                "path": { "type": "string", "minLength": 1 }
+                "path": { "type": "string", "minLength": 1 },
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The page of a PDF to start at, 1 without it."
+                }
             },
             "additionalProperties": false
         }),
@@ -399,10 +405,11 @@ fn read(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Set
     }
     let image = image_type(&path);
     let text = !is_markdown(&path) && local_core::is_plain_text_path(&path);
-    if !is_markdown(&path) && !text && image.is_none() {
+    let pdf = crate::pdf::is_pdf(&path);
+    if !is_markdown(&path) && !text && image.is_none() && !pdf {
         return failed(
             tools::TOOL_FAILED,
-            "Only Markdown, text and image files can be read.",
+            "Only Markdown, text, PDF and image files can be read.",
         );
     }
     match engine.is_visible_file(&path) {
@@ -425,6 +432,9 @@ fn read(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Set
     }
     if image.is_some() {
         return read_image(engine, reader, &path);
+    }
+    if pdf {
+        return read_pdf(engine, &path, arguments);
     }
     let read = match engine.read_raw_markdown(&path) {
         Ok(read) => read,
@@ -524,6 +534,73 @@ fn read_image(engine: &WorkspaceEngine, reader: &Reader<'_>, path: &str) -> Sett
             "No image in the workspace has that path.",
         ),
     }
+}
+
+/// The text of the PDF at `path` from the page `arguments` name, each page
+/// under a line with its number, up to [`MAX_READ_CHARS`] characters. The
+/// result says how many pages there are, and which comes next.
+fn read_pdf(engine: &WorkspaceEngine, path: &str, arguments: &Value) -> Settled {
+    use crate::pdf::PdfTextError;
+    let from = arguments
+        .get("page")
+        .and_then(Value::as_u64)
+        .map_or(1, |page| usize::try_from(page).unwrap_or(usize::MAX).max(1));
+    let text = match crate::pdf::read_text(engine, path, from, MAX_READ_CHARS) {
+        Ok(text) => text,
+        Err(error) => {
+            let message = match error {
+                PdfTextError::Missing => {
+                    return failed(
+                        tools::TOOL_NOT_FOUND,
+                        "No PDF in the workspace has that path.",
+                    );
+                }
+                PdfTextError::TooLarge => "That PDF is larger than 100 MB, so it can't be read.",
+                PdfTextError::Locked => {
+                    "That PDF is locked with a password, so its text can't be read."
+                }
+                PdfTextError::Damaged => "Noura couldn't read that PDF. It may be damaged.",
+                PdfTextError::Slow => "That PDF took too long to read.",
+                PdfTextError::Busy => "Noura is still reading other PDFs. Try again in a moment.",
+                PdfTextError::NoPage(count) => {
+                    return failed(
+                        tools::TOOL_FAILED,
+                        &format!("That PDF has {count} pages, so it has no page {from}."),
+                    );
+                }
+                PdfTextError::NoText(to) => {
+                    return failed(
+                        tools::TOOL_FAILED,
+                        &format!(
+                            "Pages {from} to {to} of that PDF hold no text. They may be scans, \
+                             which Noura can't read."
+                        ),
+                    );
+                }
+            };
+            return failed(tools::TOOL_FAILED, message);
+        }
+    };
+    let mut body = String::new();
+    for (page, words) in &text.pages {
+        if !body.is_empty() {
+            body.push_str("\n\n");
+        }
+        let words = if words.is_empty() { "(no text)" } else { words };
+        body.push_str(&format!("[Page {page}]\n{words}"));
+    }
+    let long = body.chars().count() > MAX_READ_CHARS;
+    let mut answer = json!({
+        "title": local_core::title_from_path(path),
+        "path": path,
+        "pages": text.count,
+        "body": cut(&body, MAX_READ_CHARS),
+        "truncated": long || text.next.is_some(),
+    });
+    if let Some(next) = text.next {
+        answer["next_page"] = json!(next);
+    }
+    Settled::Answered(answer.to_string())
 }
 
 /// The most bytes of a skill's file `noura__read` reads.

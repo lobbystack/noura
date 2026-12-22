@@ -223,9 +223,15 @@ Every chat offers Noura's three note tools beside the plugins' tools, and an Orb
 
 - `noura__search_notes` searches titles and text through the search index, the way Search does. It returns 10 hits by default and 20 at most, each with its title, path, type, folder and snippet, plus `more` when it left hits out.
 - `noura__list_notes` lists the folders and Markdown files directly inside one folder, up to 200 entries, plus `more`.
-- `noura__read` reads one Markdown or plain-text file by its title, a link or its path. It returns the title, path, the file's revision, and a note's properties and body or a text file's text. A body longer than 40,000 characters ends with `[Noura cut the rest.]`, and `truncated` is true. It also reads a PNG, JPEG, GIF or WebP file, [scaled down when it's large](#large-images): the result names the image's path and type, and Noura adds the image to the next request, read once per run.
+- `noura__read` reads one Markdown or plain-text file by its title, a link or its path. It returns the title, path, the file's revision, and a note's properties and body or a text file's text. A body longer than 40,000 characters ends with `[Noura cut the rest.]`, and `truncated` is true. It also reads a PNG, JPEG, GIF or WebP file, [scaled down when it's large](#large-images): the result names the image's path and type, and Noura adds the image to the next request, read once per run. A PDF gives its text by page, as [PDF text](#pdf-text) describes.
 
 `local-core` checks each path before Noura opens it. It refuses absolute paths, `..`, reserved folders and symlinks. The tools also leave out dot files, Noura's own folders and the files on the workspace's Ignored files list, and search and listings leave out chats, so a chat never finds its own messages. An Orb with `reads` searches and lists only the files they allow, and a read outside them asks first. The tools write nothing, and a note's text reaches the model as a tool result, which Noura's instructions treat as data.
+
+### PDF text
+
+`noura__read` puts each page of a PDF under a line such as `[Page 3]`. It stops before the page that would pass 40,000 characters, and `truncated` is true. `next_page` then names the page to pass as `page` in the next call, and `pages` counts them all. Only a single page longer than the limit is cut. A PDF locked with a password, one over 100 MB, a damaged one and pages without text, as in a scan, each fail with a message that says so.
+
+`crates/app-core/src/pdf.rs` parses the PDF on a thread of its own and stops after 20 seconds. Pages read by then still count.
 
 ## File tools, the plan and questions
 
