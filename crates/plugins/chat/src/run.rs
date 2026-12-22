@@ -99,6 +99,7 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
             ThreadItem::RunCard(_) => {}
         }
     }
+    page::attach(state, COMPOSER);
     view.composer(
         talk,
         COMPOSER,
@@ -290,7 +291,7 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                     _ => None,
                 })
                 .unwrap_or_default();
-            if !message.trim().is_empty() {
+            if page::says_something(state, &message) {
                 page::send(state, message);
                 if let Some(chat) = &state.chat
                     && let Some(run) = state.runs.get(chat).cloned()

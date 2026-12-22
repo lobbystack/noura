@@ -17,6 +17,7 @@ mod avatar;
 mod board;
 mod calendar;
 mod column;
+mod composer;
 mod conversation;
 mod drag;
 mod edit;
@@ -30,6 +31,9 @@ mod rows;
 /// An Orb's or a profile's avatar, which the approval sheet draws too.
 pub(crate) use avatar::{SMALL as SMALL_AVATAR, paint as paint_avatar};
 pub(crate) use column::header_with_icon as section_header_with_icon;
+
+/// The file picker a message box's attach button asks for.
+pub(crate) use composer::answer as answer_attach;
 
 use std::ops::Range;
 

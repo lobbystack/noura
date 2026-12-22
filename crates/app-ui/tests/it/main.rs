@@ -9,6 +9,7 @@ mod ai_tools;
 mod approval_sheet;
 mod browser_pane;
 mod calendar;
+mod chat_files;
 mod chooser;
 mod commands;
 mod conflicts;

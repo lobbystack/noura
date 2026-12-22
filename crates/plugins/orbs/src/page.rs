@@ -257,6 +257,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
             Lang::Fr => format!("Écrire à {}", orb.title),
             Lang::Es => format!("Escribir a {}", orb.title),
         };
+        attach(&orb, COMPOSER);
         let composer = view.composer(
             talk,
             COMPOSER,
@@ -681,10 +682,18 @@ pub(crate) fn go_on(state: &mut State) {
     }
 }
 
+/// Let the composer `composer` attach files to the message to `orb`.
+pub(crate) fn attach(orb: &Orb, composer: &str) {
+    // Without it, the box takes text alone.
+    let _ = ai::attach_to(composer, &orb.id);
+}
+
+/// Whether `message` says something to `orb`, or has files.
+pub(crate) fn says_something(message: &str, orb: &str) -> bool {
+    !message.trim().is_empty() || ai::attachments(orb).is_ok_and(|files| !files.is_empty())
+}
+
 pub(crate) fn send(state: &mut State, message: String) {
-    if message.trim().is_empty() {
-        return;
-    }
     state.notice = None;
     let Ok(orbs) = look::custom_orbs() else {
         state.draft = message;
@@ -694,6 +703,9 @@ pub(crate) fn send(state: &mut State, message: String) {
         state.draft = message;
         return;
     };
+    if !says_something(&message, &orb.id) {
+        return;
+    }
     match ai::send_to_orb(&orb.id, &message) {
         Ok(run) => {
             if !run.message_written {

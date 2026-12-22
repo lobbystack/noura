@@ -238,6 +238,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
             };
             view.markdown(talk, "chatgpt-plan", &plan);
         }
+        attach(state, COMPOSER);
         let composer = view.composer(
             talk,
             COMPOSER,
@@ -683,8 +684,27 @@ pub(crate) fn go_on(state: &mut State) {
     }
 }
 
+/// Where the message you're writing goes, for its files: the open chat, or
+/// the default Orb while there's none.
+fn recipient(state: &State) -> &str {
+    let chat = state.chat.as_deref().filter(|_| !state.new_chat);
+    chat.unwrap_or(look::DEFAULT_ORB)
+}
+
+/// Let the composer `composer` attach files to the message you're writing.
+pub(crate) fn attach(state: &State, composer: &str) {
+    // Without it, the box takes text alone.
+    let _ = ai::attach_to(composer, recipient(state));
+}
+
+/// Whether `message` says something, or has files.
+pub(crate) fn says_something(state: &State, message: &str) -> bool {
+    !message.trim().is_empty()
+        || ai::attachments(recipient(state)).is_ok_and(|files| !files.is_empty())
+}
+
 pub(crate) fn send(state: &mut State, message: String) {
-    if message.trim().is_empty() {
+    if !says_something(state, &message) {
         return;
     }
     state.notice = None;

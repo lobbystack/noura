@@ -298,6 +298,7 @@ pub(crate) struct Btn<'a> {
     centered: bool,
     current: bool,
     fill: Option<Color32>,
+    quiet: bool,
 }
 
 impl<'a> Btn<'a> {
@@ -313,6 +314,7 @@ impl<'a> Btn<'a> {
             centered: false,
             current: false,
             fill: None,
+            quiet: false,
         }
     }
 
@@ -369,6 +371,12 @@ impl<'a> Btn<'a> {
     /// Fill the button with `color` while it isn't hovered.
     pub(crate) fn fill(mut self, color: Color32) -> Self {
         self.fill = Some(color);
+        self
+    }
+
+    /// Draw it muted while it isn't hovered, beside other muted controls.
+    pub(crate) fn quiet(mut self) -> Self {
+        self.quiet = true;
         self
     }
 
@@ -511,6 +519,9 @@ impl<'a> Btn<'a> {
             } else if !hovered {
                 fill = color;
             }
+        }
+        if self.quiet && !hovered && !response.has_focus() {
+            text = palette.muted_foreground;
         }
         let mut stroke = stroke.map(|color| Stroke::new(HAIRLINE, color));
         if !enabled {

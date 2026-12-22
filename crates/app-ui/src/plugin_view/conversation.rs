@@ -29,7 +29,11 @@ use motion::{Rows, now};
 use steps::{Leaving, under_way};
 use stream::Stream;
 
-use super::{Kit, form};
+use super::{
+    Kit,
+    composer::{self, Draft},
+    form,
+};
 use crate::theme::{
     HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, TITLE_SIZE, card_radius,
     margin, margin_xy, modal_radius, popover_frame, surface_shadow,
@@ -703,15 +707,6 @@ fn coming(ui: &mut Ui) {
     }
 }
 
-/// What a composer remembers between frames, in egui's memory under its
-/// ID.
-#[derive(Clone)]
-struct Draft {
-    /// The value the plugin drew last.
-    drawn: String,
-    text: String,
-}
-
 /// A composer's label, its value, its send button's label and its stop
 /// button's label while something is under way.
 pub(super) struct ComposerParts<'a> {
@@ -725,23 +720,18 @@ pub(super) struct ComposerParts<'a> {
 /// under it of its choices and buttons, then the send or stop button.
 pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit: &mut Kit) {
     let palette = Palette::of(ui.ctx());
-    let id = kit.id(&node.id);
-    let text_id = id.with("text");
-    let mut draft = ui
-        .data(|data| data.get_temp::<Draft>(id))
-        .filter(|draft| draft.drawn == parts.value)
-        .unwrap_or_else(|| Draft {
-            drawn: parts.value.to_owned(),
-            text: parts.value.to_owned(),
-        });
+    let text_id = composer::text_id(kit.id(&node.id));
+    let mut draft = Draft::load(ui, &node.id, parts.value, kit);
     let focused = ui.memory(|memory| memory.has_focus(text_id));
-    let entered =
-        focused && ui.input(|input| input.key_pressed(Key::Enter) && input.modifiers.is_none());
+    draft.begin(ui, text_id, focused, kit);
+    let entered = focused
+        && !draft.composing()
+        && ui.input(|input| input.key_pressed(Key::Enter) && input.modifiers.is_none());
     let dark = ui.visuals().dark_mode;
     let stroke = if focused {
         palette.brand
     } else {
-        palette.border
+        mix(palette.border, palette.brand, draft.highlight)
     };
     let mut send = false;
     let mut stop = false;
@@ -750,28 +740,32 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
         .accessibility_label(parts.label);
     ui.bounded_scope(builder, |ui| {
         let frame = Frame::new()
-            .fill(palette.surface)
+            .fill(mix(palette.surface, palette.brand, 0.08 * draft.highlight))
             .stroke(Stroke::new(HAIRLINE, stroke))
             .corner_radius(modal_radius())
             .inner_margin(margin(SPACE_8))
             .shadow(surface_shadow(dark))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                draft.chips(ui, kit);
                 ScrollArea::vertical()
                     .id_salt((&node.id, "text"))
                     .max_height(COMPOSER_TEXT_HEIGHT)
                     .show(ui, |ui| {
-                        let response = ui
-                            .add(
-                                TextEdit::multiline(&mut draft.text)
-                                    .id(text_id)
-                                    .hint_text(parts.label)
-                                    .frame(Frame::NONE.inner_margin(margin_xy(SPACE_12, SPACE_8)))
-                                    .desired_rows(1)
-                                    .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
-                                    .desired_width(f32::INFINITY),
-                            )
-                            .accessible_name(parts.label);
+                        let mut layouter = draft.layouter();
+                        let keys = draft.keys();
+                        let drawn = TextEdit::multiline(draft.text())
+                            .id(text_id)
+                            .hint_text(parts.label)
+                            .frame(Frame::NONE.inner_margin(margin_xy(SPACE_12, SPACE_8)))
+                            .desired_rows(1)
+                            .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
+                            .desired_width(f32::INFINITY)
+                            .layouter(&mut layouter)
+                            .event_filter(keys)
+                            .show(ui);
+                        draft.end(ui, text_id, &drawn, kit);
+                        let response = drawn.response.response.accessible_name(parts.label);
                         // Clicking the card's empty room writes in the box,
                         // and Reply in Waiting for you hands it the keyboard.
                         let replying = match kit.place {
@@ -784,6 +778,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                     });
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_4;
+                    draft.attach_button(ui, kit);
                     // Grouped pickers and the access menu stay buttons of
                     // their own where the rest folds, and leave the send
                     // button its room.
@@ -831,7 +826,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                                     .clicked();
                             }
                             None => {
-                                let ready = !draft.text.trim().is_empty();
+                                let ready = draft.ready();
                                 let pressed = Btn::icon_only(icons::SEND, parts.send)
                                     .variant(Variant::Default)
                                     .enabled(ready)
@@ -858,7 +853,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
     if send {
         let mut fields = vec![Field {
             node: node.id.clone(),
-            value: InputValue::Multiline(draft.text.clone()),
+            value: InputValue::Multiline(draft.send(ui.ctx())),
         }];
         let mut whole = true;
         form::inputs(ui, node, kit, &mut fields, &mut whole);
@@ -866,10 +861,9 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
             node: node.id.clone(),
             fields,
         }));
-        draft.text.clear();
         ui.memory_mut(|memory| memory.request_focus(text_id));
     }
-    ui.data_mut(|data| data.insert_temp(id, draft));
+    draft.store(ui);
 }
 
 /// Whether `child` stays a button of its own in a composer whose other

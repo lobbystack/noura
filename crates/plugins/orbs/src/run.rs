@@ -108,6 +108,9 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
         Lang::Fr => format!("Écrire à {label}"),
         Lang::Es => format!("Escribir a {label}"),
     };
+    if let Some(orb) = orb {
+        page::attach(orb, COMPOSER);
+    }
     view.composer(
         talk,
         COMPOSER,
@@ -305,7 +308,8 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                     _ => None,
                 })
                 .unwrap_or_default();
-            if !message.trim().is_empty() {
+            let orb = state.orb.as_deref().unwrap_or_default();
+            if page::says_something(&message, orb) {
                 page::send(state, message);
                 if let Some(orb) = &state.orb
                     && let Some(run) = state.runs.get(orb).cloned()

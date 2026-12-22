@@ -77,11 +77,14 @@ const SAVE_CHECK: Duration = Duration::from_millis(100);
 /// How many windows this process has made, which numbers the next.
 static WINDOWS: AtomicU64 = AtomicU64::new(0);
 
-/// Asks the person for a folder. The desktop app shows the system dialog;
-/// tests answer with a folder of their own.
+/// Asks the person for a folder or files. The desktop app shows the system
+/// dialog; tests answer with their own.
 pub trait FolderPicker: Send {
     /// The chosen folder, or `None` when the person cancels.
     fn pick_folder(&mut self, title: &str) -> Option<PathBuf>;
+
+    /// The chosen files, none when the person cancels.
+    fn pick_files(&mut self, title: &str) -> Vec<PathBuf>;
 }
 
 /// A window's contents.
