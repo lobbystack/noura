@@ -178,7 +178,7 @@ fn flow<'a>(
             }
             ChatMessageKind::ToolResult if answered.contains(&index) => {}
             ChatMessageKind::ToolCall | ChatMessageKind::ToolResult => {
-                if tool == PLAN || tool == COMMAND_POLL {
+                if tool == PLAN {
                     continue;
                 }
                 if tool == files::ASK {
@@ -192,11 +192,16 @@ fn flow<'a>(
                     continue;
                 }
                 let state = call_state(message, result, live);
+                let ends = !matches!(state, AiStepState::Running | AiStepState::Waiting);
+                // The command's own step says it all once a poll ends.
+                if tool == COMMAND_POLL && ends {
+                    continue;
+                }
                 let step = call_step(message, result, state, plugin(tool).as_ref(), lang);
-                if matches!(state, AiStepState::Running | AiStepState::Waiting) {
-                    under_way.push(step);
-                } else {
+                if ends {
                     settled.push(step);
+                } else {
+                    under_way.push(step);
                 }
             }
         }
@@ -316,8 +321,10 @@ fn call_step(
             lang,
         )
     };
+    // Following a command reads as running it.
+    let command = matches!(tool, COMMAND | COMMAND_POLL);
     let words = match state {
-        AiStepState::Waiting | AiStepState::Denied if tool == COMMAND => Some(
+        AiStepState::Waiting | AiStepState::Denied if command => Some(
             lang.pick(
                 "Run a command",
                 "Exécuter une commande",
@@ -329,7 +336,7 @@ fn call_step(
             Some(copy::ask_in(tool, arguments, plugin, lang))
         }
         // A command can be any length, so the live line never quotes it.
-        AiStepState::Running if tool == COMMAND => copy::doing_in(tool, "{}", plugin, lang),
+        AiStepState::Running if command => copy::doing_in(COMMAND, "{}", plugin, lang),
         // What a call didn't finish never reads as done.
         AiStepState::Running | AiStepState::Failed | AiStepState::Stopped => {
             copy::doing_in(tool, arguments, plugin, lang)
@@ -1068,6 +1075,52 @@ mod tests {
             lines(&messages, &Thinking::default(), None, Lang::En)[1],
             "steps-c1: Searched|the web · 2 stopped \
              [\"Searched|the web for “a”\", \"Running|make all\", \"Using|Tasks: create\"]"
+        );
+    }
+
+    #[test]
+    fn following_a_command_reads_as_running_it() {
+        let started = call("c1", "bash", r#"{"command":"make all"}"#);
+        let poll = call("c2", "bash_poll", r#"{"id":"1"}"#);
+        let mut messages = vec![
+            you("u"),
+            answer("a1", ""),
+            started.clone(),
+            result(&started, "{}"),
+            answer("a2", ""),
+            running(poll.clone()),
+        ];
+        let ran = "steps-c1: Ran|a command [\"Ran|make all\"]";
+        let mut run = live(Some("a2"), "");
+        let shown = |messages: &[ChatMessage], run: &Live| {
+            lines(messages, &Thinking::default(), Some(run), Lang::En).split_off(1)
+        };
+        assert_eq!(
+            shown(&messages, &run),
+            [
+                ran,
+                "steps-c2: Running a command [Running] [\"Running a command\"]",
+            ]
+        );
+        // The command wants a host you haven't allowed.
+        run.asking_inside = true;
+        assert_eq!(
+            shown(&messages, &run)[1],
+            "steps-c2: Run|a command [Waiting] [\"Run|a command\"]"
+        );
+        run.asking_inside = false;
+        // Once it returned, the step the command showed is enough.
+        messages[5] = poll.clone();
+        messages.push(result(&poll, "{}"));
+        assert_eq!(
+            shown(&messages, &run),
+            [ran, "steps-thought-a2: Thinking [Running] []"]
+        );
+        messages.truncate(5);
+        messages.push(running(poll));
+        assert_eq!(
+            lines(&messages, &Thinking::default(), None, Lang::En)[1..],
+            [ran]
         );
     }
 
