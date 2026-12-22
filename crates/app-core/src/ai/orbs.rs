@@ -289,8 +289,12 @@ pub(super) fn cut(text: &str, limit: usize) -> String {
 }
 
 /// What a run may read: every file for a plain chat, and for an Orb the
-/// files its `reads` allow and those outside them that you let it read.
+/// files its `reads` allow and those outside them that you let it read. A
+/// file attached to a chat is for that chat's runs alone, whatever else
+/// they may read.
 pub(super) struct RunReads {
+    /// The folder of the chat the run works in.
+    chat: Option<String>,
     orb: Option<Orb>,
     outside: std::collections::HashSet<String>,
 }
@@ -298,6 +302,9 @@ pub(super) struct RunReads {
 impl RunReads {
     /// Whether the run may read the file at `path`.
     pub(super) fn allow(&self, engine: &WorkspaceEngine, path: &str) -> bool {
+        if let Some(holder) = engine.chat_holding(path) {
+            return self.chat.as_deref() == Some(holder.as_str());
+        }
         self.orb
             .as_ref()
             .is_none_or(|orb| may_read(engine, orb, path) || self.outside.contains(path))
@@ -313,8 +320,12 @@ impl RunReads {
 /// Whether the Orb may read the file at `path`: its `reads` are empty, the
 /// file is one they link to, or it sits in the folder of a linked object
 /// whose file is named after its folder, such as a project's. The Orb's
-/// own folder is always readable.
+/// own folder is always readable, and a file attached to a chat never is
+/// by this rule: [`RunReads`] lets the chat's own runs read it.
 pub(super) fn may_read(engine: &WorkspaceEngine, orb: &Orb, path: &str) -> bool {
+    if engine.chat_holding(path).is_some() {
+        return false;
+    }
     let home = orb::orb_home(&orb.relative_path);
     if orb.reads.is_empty() || (!home.is_empty() && path.starts_with(&format!("{home}/"))) {
         return true;
@@ -885,6 +896,22 @@ impl Ai {
         Ok(self.threads(engine)?.remove(orb))
     }
 
+    /// The thread of `orb`, or for an Orb without one a new chat's ID,
+    /// whose files its first message writes.
+    pub(super) fn thread_for(
+        &self,
+        engine: &WorkspaceEngine,
+        orb: &Orb,
+    ) -> Result<String, ServiceError> {
+        if let Some(chat) = self.thread_of(engine, &orb.id)? {
+            return Ok(chat);
+        }
+        let chat = local_core::new_object_id("chat");
+        lock(&self.state).new_chats.insert(chat.clone());
+        lock(&self.orb_threads).insert(orb.id.clone(), (chat.clone(), orb.title.clone()));
+        Ok(chat)
+    }
+
     /// The Orb whose new thread `chat` is, and its title, when `chat` is
     /// one whose files aren't written yet.
     pub(super) fn new_thread(&self, chat: &str) -> Option<(String, String)> {
@@ -1208,24 +1235,25 @@ impl Ai {
         title: Option<String>,
         place: Option<String>,
     ) -> Result<AiRun, ServiceError> {
-        let chat = match self.thread_of(engine, &orb.id)? {
-            Some(chat) => chat,
-            None => {
-                let chat = local_core::new_object_id("chat");
-                engine
-                    .create_orb_chat_with_id(
-                        &chat,
-                        Some(&orb.id),
-                        local_core::CreateChatInput {
-                            title: orb.title.clone(),
-                            retention: None,
-                            retention_days: None,
-                        },
-                    )
-                    .map_err(service_error)?;
-                chat
-            }
-        };
+        let chat = self.thread_for(engine, orb)?;
+        if lock(&self.state).new_chats.contains(&chat) {
+            let title = self
+                .new_thread(&chat)
+                .map_or_else(|| orb.title.clone(), |(_, title)| title);
+            engine
+                .create_orb_chat_with_id(
+                    &chat,
+                    Some(&orb.id),
+                    local_core::CreateChatInput {
+                        title,
+                        retention: None,
+                        retention_days: None,
+                    },
+                )
+                .map_err(service_error)?;
+            lock(&self.state).new_chats.remove(&chat);
+            self.thread_written(&orb.id);
+        }
         let id = local_core::new_object_id(orb::ORB_RUN_TYPE);
         let now = self.system.now();
         let date = now.to_zoned(self.system.time_zone()).date().to_string();
@@ -1392,18 +1420,7 @@ impl Ai {
             )));
         }
         let provider = self.orb_provider(&start.orb)?;
-        let chat = match self.thread_of(engine, &start.orb.id)? {
-            Some(chat) => chat,
-            None => {
-                let chat = local_core::new_object_id("chat");
-                lock(&self.state).new_chats.insert(chat.clone());
-                lock(&self.orb_threads).insert(
-                    start.orb.id.clone(),
-                    (chat.clone(), start.orb.title.clone()),
-                );
-                chat
-            }
-        };
+        let chat = self.thread_for(engine, &start.orb)?;
         let offered = self
             .toolbox()
             .map(|toolbox| toolbox.tools())
@@ -1750,11 +1767,12 @@ impl Ai {
             code,
             message: message.to_owned(),
         };
-        let (orb_id, outside) = lock(&self.state)
+        let (chat, orb_id, outside) = lock(&self.state)
             .runs
             .get(run)
             .map(|known| {
                 (
+                    Some(known.chat.clone()),
                     known.orb.as_ref().map(|job| job.orb_id.clone()),
                     known.outside_reads.clone(),
                 )
@@ -1771,7 +1789,8 @@ impl Ai {
                 Some(orb)
             }
         };
-        Ok(RunReads { orb, outside })
+        let chat = chat.and_then(|chat| engine.chat_folder(&chat).ok());
+        Ok(RunReads { chat, orb, outside })
     }
 
     /// Run the write, edit or ask tool `tool` of the run `run`, of

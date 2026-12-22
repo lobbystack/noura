@@ -220,15 +220,27 @@ impl WorkspaceEngine {
     /// Whether the file at `path` is attached to a chat, and to which: the
     /// chat's folder. A chat's folder moved out of `Chats` still counts.
     pub fn chat_holding(&self, path: &str) -> Option<String> {
-        if let Some(chat) = chat_of_file(path) {
+        // As the read checks take it, without `.` and doubled slashes. They
+        // refuse a path this fails on.
+        let path = crate::path::validate_relative(path, OPERATION).ok()?;
+        let parts: Option<Vec<&str>> = path.iter().map(|part| part.to_str()).collect();
+        let path = parts?.join("/");
+        if let Some(chat) = chat_of_file(&path) {
             return Some(chat.to_owned());
         }
+        // macOS and Windows open `Files` as `files`.
         let marker = format!("/{CHAT_FILES_FOLDER}/");
-        path.match_indices(&marker)
+        path.to_ascii_lowercase()
+            .match_indices(&marker)
             .map(|(at, _)| &path[..at])
             .find(|folder| {
-                resolve_for_write(&self.root, &format!("{folder}/chat.md"), OPERATION)
-                    .is_ok_and(|chat| chat.is_file())
+                let chat = format!("{folder}/chat.md");
+                self.read_raw_markdown(&chat).is_ok_and(|read| {
+                    matches!(
+                        workspace_format::parse_markdown(&chat, read.body.as_bytes()),
+                        ParsedMarkdown::Managed(object) if object.object_type == "chat"
+                    )
+                })
             })
             .map(str::to_owned)
     }

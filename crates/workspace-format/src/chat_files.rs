@@ -25,7 +25,7 @@ pub fn chat_of_file(path: &str) -> Option<&str> {
     let (chat, rest) = rest.split_once('/')?;
     let (files, name) = rest.split_once('/')?;
     (top.eq_ignore_ascii_case(CHATS_FOLDER)
-        && files == CHAT_FILES_FOLDER
+        && files.eq_ignore_ascii_case(CHAT_FILES_FOLDER)
         && !chat.is_empty()
         && !name.is_empty())
     .then(|| &path[..top.len() + 1 + chat.len()])

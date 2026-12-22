@@ -263,6 +263,15 @@ fn url_in_result(content: &str) -> Option<String> {
     value.get("url").and_then(Value::as_str).map(str::to_owned)
 }
 
+/// Why a run that read `path`, which came from outside, asks.
+fn download_words(path: &str) -> String {
+    if workspace_format::chat_files::chat_of_file(path).is_some() {
+        format!("After reading {path}, a file from outside this workspace.")
+    } else {
+        format!("After reading {path}, a download.")
+    }
+}
+
 /// Whether `path`'s current revision another member wrote, and the name
 /// of that member, from the engine's sync authorship.
 fn member_who(engine: &WorkspaceEngine, path: &str) -> Option<String> {
@@ -322,7 +331,7 @@ fn taint_sentence(
             let path = path_in_result(content)
                 .or_else(|| arguments.and_then(path_in_arguments))
                 .unwrap_or_else(|| "a file".to_owned());
-            format!("After reading {path}, a download.")
+            download_words(&path)
         }
         "web" => {
             if is_web_call(tool) && tool.ends_with("web_fetch") {
@@ -373,7 +382,7 @@ fn taint_from_entry(engine: &WorkspaceEngine, entry: &UntrustedEntry) -> String 
                 }
             }
         }
-        "download" => format!("After reading {}, a download.", entry.source),
+        "download" => download_words(&entry.source),
         "web" => format!("After reading {}.", entry.source),
         "browser" => format!("After reading {}.", entry.source),
         "command" => "After a command's output.".to_owned(),
@@ -875,6 +884,9 @@ impl Ai {
                         text("link"),
                         text("path"),
                     )
+                    // Another chat's attached file can't be allowed, and
+                    // its own needs no asking.
+                    && engine.chat_holding(&path).is_none()
                     && !orbs::may_read(engine, orb, &path)
                 {
                     touches.push(Touch::ReadOutside(path));

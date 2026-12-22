@@ -1755,12 +1755,14 @@ impl Ai {
 
     /// The label of what the file at `path` holds for a run that takes it
     /// in: `member` when another member last edited it, or may have,
-    /// `download` when a run downloaded it, and none when it's yours.
+    /// `download` when a run downloaded it or you attached it to a chat
+    /// from outside the workspace, and none when it's yours.
     pub(in crate::ai) fn read_label(&self, path: &str) -> Option<String> {
         let workspace = self.workspace()?;
         match workspace.last_author(path) {
             crate::authorship::Author::You => {
-                workspace.is_download(path).then(|| "download".to_owned())
+                let outside = workspace.engine().chat_holding(path).is_some();
+                (outside || workspace.is_download(path)).then(|| "download".to_owned())
             }
             crate::authorship::Author::Member(_) | crate::authorship::Author::Unknown => {
                 Some("member".to_owned())

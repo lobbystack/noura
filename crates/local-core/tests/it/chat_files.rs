@@ -6,7 +6,7 @@ use std::path::Path;
 
 use local_core::{
     AppendChatUserMessageInput, Chat, ChatFileSource, ChatRetention, CreateChatInput,
-    MAX_CHAT_FILE_BYTES, SearchInput, WorkspaceEngine,
+    MAX_CHAT_FILE_BYTES, Reach, SearchInput, StageScope, WorkspaceEngine,
 };
 use tempfile::TempDir;
 
@@ -461,4 +461,37 @@ fn an_ignored_kind_of_file_is_refused() {
         .unwrap_err();
     assert_eq!(error.code, "chat_file_ignored");
     assert!(!fixture.root.path().join("Chats").exists());
+}
+
+#[test]
+fn commands_see_no_attached_file_even_in_a_chat_moved_out_of_chats() {
+    let fixture = fixture();
+    let chat = fixture.chat("Garden");
+    fixture.attach(&chat.id, "secret.txt", b"4711");
+    let folder = fixture.engine.chat_folder(&chat.id).unwrap();
+    let root = fixture.root.path();
+    // A note called chat.md makes no chat of its folder.
+    for (path, text) in [("Notes/chat.md", "On chats.\n"), ("Notes/files/a.txt", "a")] {
+        std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+        std::fs::write(root.join(path), text).unwrap();
+    }
+    assert_eq!(fixture.engine.chat_holding("Notes/files/a.txt"), None);
+    for moved in [false, true] {
+        if moved {
+            std::fs::rename(root.join(&folder), root.join("Archive")).unwrap();
+        }
+        fixture.engine.reconcile().unwrap();
+        let sources = fixture
+            .engine
+            .stage_sources(&StageScope {
+                orb: None,
+                reads: Reach::Everything,
+                writes: Reach::Everything,
+                hidden: Vec::new(),
+            })
+            .unwrap();
+        let staged = format!("{sources:?}");
+        assert!(staged.contains("Notes/files/a.txt"), "{staged}");
+        assert!(!staged.contains("secret.txt"), "{staged}");
+    }
 }
