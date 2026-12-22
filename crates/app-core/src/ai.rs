@@ -72,6 +72,7 @@ pub mod proposals;
 mod questions;
 pub(crate) mod run;
 pub(crate) mod run_view;
+mod sent;
 pub(crate) mod suggestions;
 mod thinking;
 pub(crate) use run::blobs::RunBlobSites;
@@ -2328,7 +2329,8 @@ impl Ai {
     }
 
     /// The chat's messages for the run `id`, with the messages of yours it
-    /// wrote even when the index doesn't list them yet.
+    /// wrote even when the index doesn't list them yet, and with when you
+    /// sent each of yours ([`sent`]).
     fn run_messages(
         &self,
         id: &str,
@@ -2344,6 +2346,7 @@ impl Ai {
                 read.messages.push(mine);
             }
         }
+        sent::stamp(&mut read.messages, &self.system.time_zone());
         Ok((chat, read.messages))
     }
 

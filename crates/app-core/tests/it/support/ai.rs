@@ -291,12 +291,22 @@ impl AiStreamer for FakeProvider {
     }
 }
 
+/// `message` as `role: text`, tool calls and results as JSON.
+///
+/// The line that says when you sent a message, which holds the real time,
+/// is left out; `message_times` checks it.
 pub fn message_line(message: &AiTransportMessage) -> String {
     let parts: Vec<String> = message
         .content
         .iter()
         .map(|part| match part {
-            AiContentPart::Text { text } => text.clone(),
+            AiContentPart::Text { text } => match text.strip_prefix("[Sent ") {
+                Some(rest) if message.role == "user" => rest
+                    .split_once("]\n")
+                    .map_or("", |(_, said)| said)
+                    .to_owned(),
+                _ => text.clone(),
+            },
             AiContentPart::ToolCall {
                 call_id,
                 name,
