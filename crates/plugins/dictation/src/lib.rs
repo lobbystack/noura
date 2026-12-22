@@ -13,7 +13,6 @@
 mod activation;
 mod dictation;
 mod host;
-mod languages;
 mod menu;
 mod settings;
 mod words;

@@ -29,16 +29,19 @@ pub(crate) struct Meeting<'a> {
     pub(crate) lines: &'a [Line],
 }
 
-/// The name of the language whose ISO 639-1 code `code` starts, such as
-/// `Korean` for `ko-KR`, or English for none or an unknown code, as
+/// The English name of the language whose ISO 639 code `code` starts, such
+/// as `Korean` for `ko-KR`, or English for none or an unknown code, as
 /// anarlog's `language_name` does.
 pub(crate) fn language_name(code: Option<&str>) -> String {
     let raw = code.unwrap_or("").to_lowercase();
     let code = raw.split(['-', '_']).next().unwrap_or(&raw);
-    isolang::Language::from_639_1(code)
-        .unwrap_or(isolang::Language::Eng)
-        .to_name()
-        .to_owned()
+    let name = language_names::name(code);
+    // A code that names nothing comes back as it is.
+    if name == code {
+        "English".to_owned()
+    } else {
+        name
+    }
 }
 
 /// Why your prompt can't be used.
@@ -200,6 +203,7 @@ mod tests {
         assert_eq!(language_name(Some("ko")), "Korean");
         assert_eq!(language_name(Some("fr-CA")), "French");
         assert_eq!(language_name(None), "English");
+        assert_eq!(language_name(Some("yue")), "Cantonese");
         assert_eq!(language_name(Some("zz")), "English");
         let korean = system(Some("ko"), "2026-11-16", "").unwrap();
         assert!(korean.contains("meeting summaries in Korean"));
