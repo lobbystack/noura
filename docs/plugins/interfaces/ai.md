@@ -30,19 +30,7 @@ Noura keeps the providers and their keys on this device, and no call returns a k
 
 A plugin never picks, reads or copies a file for a message. It names the composer that takes files, and Noura does the rest: it draws the button that attaches files and what's attached, and takes the files you drop or paste.
 
-```ts
-import { attachments, attachTo, send } from 'noura:plugin/ai@0.1.0';
-
-// Each time you draw the composer.
-attachTo('composer', chat);
-
-// When it's submitted.
-if (text.trim() !== '' || attachments(chat).length > 0) {
-	send({ chat, provider, message: text, tools: [] });
-}
-```
-
-- `attachTo(composer, to)`: the composer with this node ID attaches files to the next message to `to`. Pass a chat's or an Orb's ID. For a chat you haven't created yet, and for `startRun` with the default Orb, pass `orb_00000000000000000000000000`. What's attached there stays when `createChat` gives the chat its ID.
+- `attachTo(composer, to)`: the composer with this node ID attaches files to the next message to `to`. Call it each time you draw the composer. Pass a chat's or an Orb's ID. For a chat you haven't created yet, and for `startRun` with the default Orb, pass `orb_00000000000000000000000000`. What's attached there stays when `createChat` gives the chat its ID.
 - `attachments(to)`: the files attached to the next message to `to`, in the order they were added. Each has a `name`, a `kind`, which is `image`, `pdf`, `markdown` or `other`, and a `size` in bytes. Noura draws the plugin's views again when they change. Another plugin's composers have their own.
 
 `send`, `sendAlong`, `sendToOrb` and `startRun` add the attached files to the message as links and accept an empty message while there are any. Noura copies a file from outside the workspace into the chat's folder at that moment, and links a file that's already in the workspace where it is. When a file is gone or can't be copied, the call throws `failed` with a sentence that names it, nothing is written, and the files stay attached. They also stay when the run says `messageWritten` is `false`.
@@ -57,12 +45,7 @@ A message sent while the run waits for an approval doesn't answer the approval. 
 
 - `pendingMessages(chat)`: the IDs of the messages the model hasn't read yet, oldest first. `readChat` lists them last.
 
-A composer you named with `attachTo` sends while its `stop` is set: it shows the send button while it holds text or files, and the stop button while it's empty. Any other composer sends nothing until you clear `stop`. Escape presses the stop button in both. Set `detail` on a message of yours to show a word beside it and dim it:
-
-```ts
-const waits = pendingMessages(chat).includes(message.id);
-const detail = waits ? 'Pending' : undefined;
-```
+A composer you named with `attachTo` sends while its `stop` is set: it shows the send button while it holds text or files, and the stop button while it's empty. Any other composer sends nothing until you clear `stop`. Escape presses the stop button in both. Set `detail` on a `message` node of yours to dim it and show a word beside it, such as Pending for a message `pendingMessages` lists.
 
 ## Reach the workspace's Orbs
 
