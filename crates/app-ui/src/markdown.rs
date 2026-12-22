@@ -97,6 +97,8 @@ pub(crate) fn show(ui: &mut Ui, markdown: &str) -> Option<String> {
         // Each line is as tall as its text, so a list's marker sits on its
         // item's first line and the items stack as closely as paragraphs.
         ui.spacing_mut().interact_size.y = 0.0;
+        // The text keeps together however far apart what's around it is.
+        ui.spacing_mut().item_spacing.y = SPACE_4;
         draw_blocks(ui, &blocks, &mut clicked);
     });
     clicked
@@ -265,6 +267,9 @@ impl Runs {
 
 fn draw_blocks(ui: &mut Ui, blocks: &[Block], clicked: &mut Option<String>) {
     for (index, block) in blocks.iter().enumerate() {
+        if index > 0 {
+            ui.add_space(SPACE_4);
+        }
         draw_block(ui, block, index == 0, clicked);
     }
 }
@@ -328,6 +333,9 @@ fn draw_block(ui: &mut Ui, block: &Block, first: bool, clicked: &mut Option<Stri
         }
         Block::List { start, items } => {
             for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    ui.add_space(crate::theme::spacing(ui.ctx()).gap_tight);
+                }
                 let marker = match start {
                     Some(start) => format!("{}.", start + index),
                     None => "\u{2022}".to_owned(),
@@ -343,7 +351,6 @@ fn draw_block(ui: &mut Ui, block: &Block, first: bool, clicked: &mut Option<Stri
         }
         Block::Table(rows) => draw_table(ui, rows, &palette, clicked),
     }
-    ui.add_space(SPACE_4);
 }
 
 /// Trim leading whitespace from the first run and trailing whitespace from
@@ -620,6 +627,43 @@ mod tests {
                 ("a ripe tomato", None, true),
             ]
         );
+    }
+
+    /// The room between one line and the next in `markdown`, where what's
+    /// around it stands `around` points apart.
+    fn gaps(markdown: &'static str, around: f32) -> Vec<f32> {
+        use egui_kittest::kittest::Queryable;
+
+        let mut themed = false;
+        let mut harness = egui_kittest::Harness::new_ui(move |ui| {
+            if !themed {
+                crate::theme::install(ui.ctx());
+                themed = true;
+            }
+            ui.spacing_mut().item_spacing.y = around;
+            show(ui, markdown);
+            ui.label("After");
+        });
+        harness.run();
+        let mut lines: Vec<Rect> = harness
+            .query_all_by_role(egui::accesskit::Role::Label)
+            .map(|label| label.rect())
+            .collect();
+        lines.sort_by(|one, other| one.top().total_cmp(&other.top()));
+        // A list's marker and its text are on one line.
+        lines.dedup_by(|next, line| next.top() == line.top());
+        lines
+            .windows(2)
+            .map(|pair| pair[1].top() - pair[0].bottom())
+            .collect()
+    }
+
+    #[test]
+    fn a_list_stays_together_wherever_it_shows() {
+        let markdown = "Sources\n\n- One\n- Two\n- Three\n";
+        assert_eq!(gaps(markdown, 4.0), [8.0, 6.0, 6.0, 4.0]);
+        // What follows keeps the distance of what's around the text.
+        assert_eq!(gaps(markdown, 16.0), [8.0, 6.0, 6.0, 16.0]);
     }
 
     /// The header's tint and the lines between rows go by where the rows
