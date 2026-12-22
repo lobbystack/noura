@@ -143,6 +143,75 @@ fn the_main_screens_render_in_light_and_dark() {
     }
 }
 
+/// The main screens in French and Spanish, whose text runs longer than
+/// English, to check that it still fits.
+#[test]
+#[ignore = "draws PNG files through wgpu; see the module docs"]
+fn the_main_screens_render_in_french_and_spanish() {
+    use app_core::{LanguageChoice, settings_section};
+
+    for (language, code) in [(LanguageChoice::Fr, "fr"), (LanguageChoice::Es, "es")] {
+        let Some(Scene { mut harness, .. }) = render("website-note", Theme::Light) else {
+            return;
+        };
+        // Each screen opens by its English names, then changes language.
+        let draw = |harness: &mut Ui, name: &str| {
+            harness.state_mut().app_mut().set_language(language);
+            settle(harness);
+            leave(harness);
+            save(harness, &format!("language-{code}-{name}"), Theme::Light);
+            harness
+                .state_mut()
+                .app_mut()
+                .set_language(LanguageChoice::En);
+            settle(harness);
+        };
+        draw(&mut harness, "note");
+        for (page, role, ready) in [
+            ("Tasks", Role::ListBox, "Views"),
+            ("Projects", Role::Heading, "Spring launch"),
+            ("Calendar", Role::Grid, "Calendar"),
+            ("Chat", Role::Form, MESSAGE),
+        ] {
+            open_rail_page(&mut harness, page, role, ready);
+            if page == "Tasks" {
+                harness
+                    .get_by_role_and_label(Role::ListBox, "Views")
+                    .get_by_role_and_label(Role::ListBoxOption, "All")
+                    .click();
+                settle(&mut harness);
+                harness
+                    .get_by_role_and_label(Role::ListBoxOption, "Prototype the product grid")
+                    .click();
+                settle(&mut harness);
+            }
+            draw(&mut harness, &page.to_lowercase());
+        }
+        support::kit::open_page(&mut harness, "Orbs");
+        draw(&mut harness, "orbs");
+        press_with(&mut harness, Modifiers::COMMAND, Key::K);
+        draw(&mut harness, "palette");
+        press_with(&mut harness, Modifiers::NONE, Key::Escape);
+        for (section, name) in [
+            (settings_section::GENERAL, "general"),
+            (settings_section::INTERFACE, "interface"),
+            (settings_section::EDITOR, "editor"),
+            (settings_section::SHORTCUTS, "shortcuts"),
+            (settings_section::WORKSPACE, "workspace"),
+            (settings_section::PLUGINS, "plugins"),
+            (settings_section::SYNC, "sync"),
+            (settings_section::SYNC_ACCOUNT, "account"),
+            (settings_section::AI, "ai"),
+            (settings_section::AI_TOOLS, "external-tools"),
+            (settings_section::ABOUT, "about"),
+        ] {
+            harness.state_mut().app_mut().open_settings_at(section);
+            settle(&mut harness);
+            draw(&mut harness, &format!("settings-{name}"));
+        }
+    }
+}
+
 /// Save the part of the window `rect` covers, in points, as `name`.
 fn save_part(harness: &mut Ui, name: &str, rect: egui::Rect) {
     let image = harness.render().expect("the window renders");
@@ -836,9 +905,11 @@ fn ask(harness: &mut Ui, question: &str, due: &str) {
         .get_by_role_and_label(Role::Button, "Send")
         .click();
     wait_until(harness, |harness| {
-        let done = harness
-            .query_by_role_and_label(Role::Button, CREATED)
-            .is_some_and(|row| row.accesskit_node().description().as_deref() == Some("Done"));
+        let done = harness.query_all_by_role(Role::Button).any(|row| {
+            let row = row.accesskit_node();
+            row.label().is_some_and(|label| label.starts_with(CREATED))
+                && row.description().as_deref() == Some("Done")
+        });
         let answered = harness
             .query_all(egui_kittest::kittest::By::new().role(Role::Label))
             .any(|label| {
@@ -852,8 +923,8 @@ fn ask(harness: &mut Ui, question: &str, due: &str) {
     settle(harness);
 }
 
-/// The chat's row for the call that created the task.
-const CREATED: &str = "Created a task";
+/// How the chat's row for the call that wrote the task's file starts.
+const CREATED: &str = "Created ";
 
 /// The AI page's message box.
 const MESSAGE: &str = "Ask anything";
@@ -1010,10 +1081,11 @@ fn website_parts() {
             Stage::default().at(studio.path().to_owned()),
             Answers::new(
                 PART_ANSWER,
-                serde_json::json!({
-                    "title": "Decide on the shop redirects",
-                    "properties": { "due": "2026-11-23", "project": "[[Spring launch]]" },
-                }),
+                (
+                    "tasks/Decide on the shop redirects.md",
+                    "---\ntype: task\nstatus: todo\ndue: 2026-11-23\n\
+                     project: '[[Spring launch]]'\n---\n",
+                ),
                 PART_ADDED,
             ),
         )
@@ -1811,7 +1883,7 @@ fn the_polish_screens_render() {
     }
 }
 
-/// Orbs Home with Scheduled and Suggested, a run's view with its location
+/// An Orb's panel with its suggestions, a run's view with its location
 /// chip, and the AI plugin's page with Keep running and Suggestions, in
 /// light and dark.
 #[test]
@@ -1859,7 +1931,7 @@ fn orbs_next_screens_render_in_light_and_dark() {
             .app_mut()
             .create_orb("Meetings")
             .unwrap();
-        support::kit::open_page(&mut harness, "Orbs");
+        crate::suggested::open_orb_panel(&mut harness, "Meetings");
         wait_until(&mut harness, |harness| {
             harness
                 .query_by_role_and_label(Role::Heading, "Suggested")
