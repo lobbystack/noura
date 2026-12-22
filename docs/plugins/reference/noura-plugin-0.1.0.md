@@ -3792,6 +3792,12 @@ search field above the sections, each under its heading. Typing keeps
 the options whose label, detail or section heading holds each word
 you type. Up and Down move among the options, Return picks one, and
 Escape closes the popup. A pick sends `changed` with a `choice` value.
+In a composer, the picker may hold one choice input, such as a
+model's effort: its options show as a row of segments along the
+bottom of the popup, and its chosen option's label shows, dimmed,
+after the chosen option on the button. A pick there sends `changed`
+naming the choice input. In a composer, a click on an option keeps
+the popup open, so you can pick the choice next.
 
 ##### Record Fields
 
@@ -4166,7 +4172,9 @@ no plugin can fake or press what it holds.
 - <a id="node_kind.grouped_picker"></a>`grouped-picker`: [`grouped-picker`](#grouped_picker)
   <p>A button that shows the chosen option and opens a popup with a
   search field and the options in sections. In a side panel, its
-  label shows at the start of its line and the button at the end.
+  label shows at the start of its line and the button at the end. In
+  a composer, its only child may be a choice input, which shows in
+  its popup.
 
 - <a id="node_kind.conversation"></a>`conversation`: `string`
   <p>A conversation, named for screen readers by this label: a column at
@@ -4190,15 +4198,16 @@ no plugin can fake or press what it holds.
 
 - <a id="node_kind.composer"></a>`composer`: [`composer`](#composer)
   <p>A box to write a message in: a text input of several lines with a
-  send button at its end, and its children, choice inputs and
-  buttons, in a row under the text. Each choice shows as a menu of its
-  options. Enter or the send button sends `submitted` naming the
-  composer, once the box holds more than spaces, with what it holds as
-  a multiline value under the composer's own node ID, then the value
-  of each choice input inside it. Shift-Enter starts a new line. The
-  box empties once it sends. Where the box is narrow, as in a side
-  panel, its choices and buttons fold into one menu. It can't sit in
-  a form.
+  send button at its end, and its children, choice inputs, grouped
+  pickers and buttons, in a row under the text. Each choice shows as
+  a menu of its options. Enter or the send button sends `submitted`
+  naming the composer, once the box holds more than spaces, with what
+  it holds as a multiline value under the composer's own node ID,
+  then the value of each choice input inside it, a grouped picker's
+  included, in view order. Shift-Enter starts a new line. The box
+  empties once it sends. Where the box is narrow, as in a side panel,
+  its choices and buttons fold into one menu, and its grouped
+  pickers stay buttons of their own. It can't sit in a form.
 
 - <a id="node_kind.popover"></a>`popover`: [`popover`](#popover)
   <p>A box beside another node, floating over the page. It can't sit in
@@ -4240,9 +4249,9 @@ no plugin can fake or press what it holds.
   items, headings their buttons and choices, empty states their
   buttons, splits their two panels, side panels, conversations,
   activities, popovers, columns and sections the nodes they lay out,
-  and composers their choices and buttons; a row,
-  a card or a button may hold one menu, and an item one menu or one
-  name field.
+  and composers their choices, grouped pickers and buttons; a row,
+  a card or a button may hold one menu, an item one menu or one name
+  field, and a grouped picker in a composer one choice input.
 
 
 #### <a id="target"></a>`record target`
@@ -4317,7 +4326,7 @@ An input's value.
 
 - <a id="submission.fields"></a>`fields`: list<[`field`](#field)>
   <p>Every input inside the form, in view order, or the composer's text
-  and then its choices.
+  and then the choices inside it, in view order.
 
 
 #### <a id="check"></a>`record check`

@@ -1192,10 +1192,11 @@ impl View {
     }
 
     /// Add a box to write a message in, holding `value`, with a send button
-    /// that screen readers read as `send`. Choice inputs and buttons you
-    /// add to it line up under the text. Sending sends
+    /// that screen readers read as `send`. Choice inputs, grouped pickers
+    /// and buttons you add to it line up under the text. Sending sends
     /// [`Event::Submitted`] naming the box, with its text under the box's
-    /// own ID, then its choices, and empties the box.
+    /// own ID, then the choices inside it in view order, and empties the
+    /// box.
     pub fn composer(&mut self, parent: u32, id: &str, label: &str, value: &str, send: &str) -> u32 {
         let composer = Composer {
             label: label.to_owned(),
@@ -1573,6 +1574,13 @@ impl View {
     /// empty, above `sections`, each a heading and its options. An option
     /// may show in more than one section, with the same ID in each. A pick
     /// sends [`Event::Changed`] with [`Value::Choice`].
+    ///
+    /// In a [`composer`](Self::composer), the picker may hold one
+    /// [`choice_input`](Self::choice_input), such as a model's effort. Its
+    /// options show as segments along the bottom of the popup, and its
+    /// chosen option shows, dimmed, after the chosen one on the button.
+    /// There a click on an option keeps the popup open, so you can pick
+    /// the choice next.
     ///
     /// ```
     /// # use plugin_sdk::{GroupedPickerOption, PickerSection, View};

@@ -165,7 +165,7 @@ impl PluginFrame {
     }
 
     /// Whether a running plugin had calls whose answers weren't taken yet.
-    pub(crate) fn is_working(&self) -> bool {
+    pub fn is_working(&self) -> bool {
         self.stamp.working
     }
 

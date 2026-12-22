@@ -1812,7 +1812,7 @@ fn a_conversation_holds_messages_steps_and_a_composer_last() {
             node("next", composer("Message", None), vec![2]),
             node("line", NodeKind::Text("Hi".into()), vec![]),
         ]),
-        "The composer next holds line, which isn't a button or a choice."
+        "The composer next holds line, which isn't a button, a choice or a grouped picker."
     );
     assert_eq!(
         refused(vec![
@@ -1860,6 +1860,120 @@ fn a_conversation_holds_messages_steps_and_a_composer_last() {
             reason
         );
     }
+}
+
+#[test]
+fn a_composer_holds_a_grouped_picker_with_one_choice_in_it() {
+    let models = || {
+        grouped(
+            vec![section("A", vec![grouped_option("a/one", "One", None)])],
+            None,
+        )
+    };
+    let view = View::from_nodes(vec![
+        node("root", NodeKind::Panel(None), vec![1]),
+        node("next", composer("Message", None), vec![2, 4]),
+        node("model", models(), vec![3]),
+        choice("effort"),
+        node("attach", NodeKind::Button("Attach".into()), vec![]),
+    ])
+    .expect("a picker with its effort in a composer");
+    let picker = &view.root().children[0].children[0];
+    assert!(matches!(picker.kind, ViewKind::GroupedPicker { .. }));
+    assert_eq!(picker.children.len(), 1);
+    assert_eq!(picker.children[0].id, "effort");
+    // A grouped picker with nothing in it sits in a composer too.
+    View::from_nodes(vec![
+        node("root", NodeKind::Panel(None), vec![1]),
+        node("next", composer("Message", None), vec![2]),
+        node("model", models(), vec![]),
+    ])
+    .expect("a picker in a composer");
+
+    let refused = |nodes: Vec<Node>| View::from_nodes(nodes).unwrap_err().to_string();
+    assert_eq!(
+        refused(vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node("next", composer("Message", None), vec![2]),
+            node("model", models(), vec![3, 4]),
+            choice("effort"),
+            choice("speed"),
+        ]),
+        "The grouped picker model holds more than one choice."
+    );
+    assert_eq!(
+        refused(vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node("next", composer("Message", None), vec![2]),
+            node("model", models(), vec![3]),
+            node("attach", NodeKind::Button("Attach".into()), vec![]),
+        ]),
+        "The grouped picker model holds attach, which isn't a choice."
+    );
+    assert_eq!(
+        refused(vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node("next", composer("Message", None), vec![2]),
+            node("model", models(), vec![3]),
+            node(
+                "note",
+                NodeKind::Input(Input {
+                    label: "Note".into(),
+                    value: Value::Text(String::new()),
+                    choices: vec![],
+                }),
+                vec![],
+            ),
+        ]),
+        "The grouped picker model holds note, which isn't a choice."
+    );
+    // Outside a composer, a grouped picker still holds nothing.
+    assert_eq!(
+        refused(vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node("model", models(), vec![2]),
+            choice("effort"),
+        ]),
+        "The grouped picker model holds effort outside a composer."
+    );
+    assert_eq!(
+        refused(vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node(
+                "side",
+                NodeKind::SidePanel(SidePanel {
+                    label: "Chat".into(),
+                    width: 320,
+                }),
+                vec![2],
+            ),
+            node("model", models(), vec![3]),
+            choice("effort"),
+        ]),
+        "The grouped picker model holds effort outside a composer."
+    );
+    // A choice in a grouped picker holds nothing either.
+    assert_eq!(
+        refused(vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node("next", composer("Message", None), vec![2]),
+            node("model", models(), vec![3]),
+            node(
+                "effort",
+                NodeKind::Input(Input {
+                    label: "Effort".into(),
+                    value: Value::Choice(None),
+                    choices: vec![Choice {
+                        id: "low".into(),
+                        label: "Low".into(),
+                    }],
+                }),
+                vec![4],
+            ),
+            node("line", NodeKind::Text("Hi".into()), vec![]),
+        ]),
+        "The input effort holds no other nodes."
+    );
 }
 
 #[test]

@@ -784,10 +784,34 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                     });
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_4;
-                    if ui.available_width() < FOLD_ROOM && !node.children.is_empty() {
+                    // A grouped picker stays a button of its own where the
+                    // rest folds, and leaves the send button its room.
+                    let picker =
+                        |child: &ViewNode| matches!(child.kind, ViewKind::GroupedPicker { .. });
+                    let fold = ui.available_width() < FOLD_ROOM
+                        && node.children.iter().any(|child| !picker(child));
+                    let send_room = crate::theme::CONTROL_HEIGHT + ui.spacing().item_spacing.x;
+                    let draw_picker = |ui: &mut Ui, child: &ViewNode, kit: &mut Kit| {
+                        let composed = super::grouped_picker::Composed {
+                            text: text_id,
+                            typing: focused,
+                            room: ui.available_width() - send_room,
+                        };
+                        ui.push_id(&child.id, |ui| {
+                            super::grouped_picker::in_composer(ui, child, kit, &composed);
+                        });
+                    };
+                    if fold {
                         folded(ui, node, kit);
+                        for child in node.children.iter().filter(|child| picker(child)) {
+                            draw_picker(ui, child, kit);
+                        }
                     } else {
                         for child in &node.children {
+                            if picker(child) {
+                                draw_picker(ui, child, kit);
+                                continue;
+                            }
                             ui.push_id(&child.id, |ui| match &child.kind {
                                 ViewKind::Input { .. } => form::chip(ui, child, kit),
                                 ViewKind::Button { label } if !child.children.is_empty() => {
@@ -862,7 +886,8 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
 /// menu, as in a side panel.
 const FOLD_ROOM: f32 = 400.0;
 
-/// A composer's choices and buttons folded into one menu, named More:
+/// A composer's choices and buttons, but not its grouped pickers, folded
+/// into one menu, named More:
 /// each choice's options under its name, with a check on the chosen one,
 /// each button's menu under its name, and each other button as an item.
 fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
@@ -881,7 +906,11 @@ fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         .show(|ui| {
             ui.set_min_width(220.0);
             ui.spacing_mut().item_spacing.y = 0.0;
-            for (index, child) in node.children.iter().enumerate() {
+            let children = node
+                .children
+                .iter()
+                .filter(|child| !matches!(child.kind, ViewKind::GroupedPicker { .. }));
+            for (index, child) in children.enumerate() {
                 if index > 0 {
                     crate::common::menu_separator(ui);
                 }
