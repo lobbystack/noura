@@ -1104,6 +1104,7 @@ impl App {
         self.show_done(
             "Merged changes from another app",
             format!("Kept your typing in \u{201c}{name}\u{201d} and the other app\u{2019}s edits."),
+            false,
         );
     }
 

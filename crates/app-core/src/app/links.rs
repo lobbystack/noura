@@ -74,6 +74,7 @@ impl App {
                     remove_recent: None,
                     create_note,
                     kind: NoticeKind::Problem,
+                    stays: true,
                 });
             }
         }

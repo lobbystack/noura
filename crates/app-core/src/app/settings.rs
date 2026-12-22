@@ -430,6 +430,7 @@ impl App {
             remove_recent: None,
             create_note: None,
             kind,
+            stays: false,
         };
         match &mut self.settings {
             Some(settings) => {
@@ -437,8 +438,7 @@ impl App {
                 self.listeners.emit(Change::Settings);
             }
             None => {
-                self.notice = Some(notice);
-                self.listeners.emit(Change::Notice);
+                self.put_notice(notice);
             }
         }
     }
