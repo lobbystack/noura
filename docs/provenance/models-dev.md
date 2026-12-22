@@ -1,6 +1,6 @@
 # models.dev: AI provider catalog
 
-Settings lists the AI providers you can connect with only a key from the models.dev catalog, the one OpenCode uses. This record names the data taken and the rules Noura applies to it.
+Settings lists the AI providers you can connect with only a key from the models.dev catalog. This record names the data taken and the rules Noura applies to it.
 
 ## Source
 
@@ -15,7 +15,7 @@ Settings lists the AI providers you can connect with only a key from the models.
 |---|---|---|
 | `api.json` | `crates/app-core/catalog/ai-providers.json` | Filtered and reshaped by `scripts/ai-providers.sh`, as listed below. |
 
-`scripts/ai-providers.sh` downloads `api.json` and writes one entry per provider: its models.dev ID, name, the genai client kind, the base address, a default model, that model's context window, whether Settings lists it first, and its models. Each model keeps its ID, name, context window, whether it calls tools, its `family` and its `release_date` as `releaseDate`. Settings uses the family and date to choose which models to show before you choose, as OpenCode does. The script drops pricing, modalities and the other model fields.
+`scripts/ai-providers.sh` downloads `api.json` and writes one entry per provider: its models.dev ID, name, the genai client kind, the base address, a default model, that model's context window, whether Settings lists it first, and its models. Each model keeps its ID, name, context window, whether it calls tools, its `family` and its `release_date` as `releaseDate`. Settings uses the family and date to choose which models to show before you choose. The script drops pricing, modalities and the other model fields.
 
 ## Changes
 

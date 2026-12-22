@@ -24,7 +24,7 @@ Plugin calendar grids name weekdays and months and write times in your locale wi
 
 Orbs find the times of their schedule triggers with `croner` (MIT), a dependency, not copied donor code, whose license text the generated license file carries. Their file conventions follow OpenClaw (MIT) and their scheduler follows designs from IronClaw and ZeroClaw (MIT OR Apache-2.0); noura copied none of their code. See `docs/provenance/orbs-design.md`.
 
-Continue with ChatGPT checks the ID token OpenAI returns with `ring` (Apache-2.0 and ISC), a dependency, not copied donor code. The flow follows OpenAI's Sign in with ChatGPT documentation, and OpenCode (MIT) served as a reference; noura copied none of its code. See `docs/provenance/chatgpt-sign-in.md`.
+Continue with ChatGPT checks the ID token OpenAI returns with `ring` (Apache-2.0 and ISC), a dependency, not copied donor code. The flow follows OpenAI's Sign in with ChatGPT documentation. See `docs/provenance/chatgpt-sign-in.md`.
 
 On macOS, an Orb's commands read this computer's trusted root certificates from a file Noura writes with `rustls-native-certs` (Apache-2.0/ISC/MIT), a dependency, not copied donor code, whose license text the generated license file carries.
 
