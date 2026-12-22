@@ -457,3 +457,136 @@ fn a_copy_that_shares_an_id_is_no_move() {
 
     assert_eq!(fixture.read("Tasks/Weed.md"), weed);
 }
+
+const EVENT: &str = "event_01jbcdefghjkmnpqrstvwxyz0e";
+
+/// A workspace whose event `Calendar/Garden.md` shares the project's title
+/// and sits nearer the top, so a plain `[[Garden]]` leads to it.
+fn shared_title() -> Fixture {
+    let fixture = Fixture::new(&[
+        ("Projects/Garden/Garden.md", &project(GARDEN)),
+        (
+            "Calendar/Garden.md",
+            &format!("---\nid: {EVENT}\ntype: event\nstart: 2026-11-01\n---\n"),
+        ),
+        ("Tasks/Weed.md", &task(TASK, "[[Garden]]")),
+    ]);
+    fixture.engine.remember_reference_types(&tasks_schema());
+    fixture
+}
+
+fn move_file(fixture: &Fixture, id: &str, to: &str) {
+    let revision = fixture.engine.read_object(id).unwrap().revision;
+    fixture.engine.move_object(id, to, &revision).unwrap();
+}
+
+#[test]
+fn a_property_that_expects_a_project_passes_an_event_of_the_same_title() {
+    let fixture = shared_title();
+    let engine = &fixture.engine;
+    assert_eq!(
+        engine
+            .resolve_link(Some("Tasks/Weed.md"), "[[Garden]]")
+            .unwrap()
+            .as_deref(),
+        Some("Calendar/Garden.md")
+    );
+    assert_eq!(
+        engine
+            .resolve_typed_link(Some("Tasks/Weed.md"), "[[Garden]]", "project")
+            .unwrap()
+            .as_deref(),
+        Some("Projects/Garden/Garden.md")
+    );
+    // The property's link and the body's each count for their own file.
+    let resolved: Vec<Option<String>> = engine
+        .outgoing_links("Tasks/Weed.md")
+        .unwrap()
+        .into_iter()
+        .map(|link| link.resolved)
+        .collect();
+    assert_eq!(
+        resolved,
+        [
+            Some("Calendar/Garden.md".to_owned()),
+            Some("Projects/Garden/Garden.md".to_owned())
+        ]
+    );
+    for path in ["Calendar/Garden.md", "Projects/Garden/Garden.md"] {
+        assert_eq!(engine.backlinks(path).unwrap(), ["Tasks/Weed.md"], "{path}");
+        let details = engine.backlink_details(path).unwrap();
+        assert_eq!(details.len(), 1, "{path}");
+        assert_eq!(details[0].mentions.len(), 1, "{path}");
+    }
+}
+
+#[test]
+fn a_write_takes_a_title_the_project_shares_with_an_event() {
+    let fixture = shared_title();
+    let revision = fixture.engine.read_object(TASK).unwrap().revision;
+    let patch = |project: &str| ObjectPatch {
+        title: None,
+        body: None,
+        properties: BTreeMap::from([("project".to_owned(), project.into())]),
+        remove_properties: Vec::new(),
+        expected_revision: revision.clone(),
+    };
+    let error = fixture
+        .engine
+        .update_object_checked(TASK, patch("[[Calendar/Garden]]"), &tasks_schema())
+        .unwrap_err();
+    assert_eq!(error.code, "invalid_property");
+    fixture
+        .engine
+        .update_object_checked(TASK, patch("[[garden]]"), &tasks_schema())
+        .unwrap();
+    // What Noura writes for the project names it alone.
+    assert_eq!(
+        fixture.engine.link_to_object(GARDEN).unwrap(),
+        "[[Projects/Garden/Garden]]"
+    );
+}
+
+#[test]
+fn renaming_either_of_two_files_that_share_a_title_moves_only_its_own_links() {
+    // The project's new title reaches the property and leaves the body.
+    let fixture = shared_title();
+    move_file(&fixture, GARDEN, "Projects/Garden/Orchard.md");
+    let weed = fixture.read("Tasks/Weed.md");
+    assert!(weed.contains("project: '[[Orchard]]'\n# kept"), "{weed}");
+    assert!(weed.contains("See [[Garden]]."), "{weed}");
+
+    // The event's reaches the body and leaves the property.
+    let fixture = shared_title();
+    move_file(&fixture, EVENT, "Calendar/Party.md");
+    let weed = fixture.read("Tasks/Weed.md");
+    assert!(weed.contains("project: '[[Garden]]'\n# kept"), "{weed}");
+    assert!(weed.contains("See [[Party]]."), "{weed}");
+
+    // A move elsewhere keeps the title, which still finds the project.
+    let fixture = shared_title();
+    let before = fixture.read("Tasks/Weed.md");
+    move_file(&fixture, GARDEN, "Archive/2025/Garden/Garden.md");
+    assert_eq!(fixture.read("Tasks/Weed.md"), before);
+}
+
+#[test]
+fn a_project_renamed_before_the_plugins_start_keeps_its_tasks() {
+    let fixture = shared_title();
+    let Fixture {
+        root,
+        _app_data: app_data,
+        engine,
+    } = fixture;
+    drop(engine);
+    std::fs::rename(
+        root.path().join("Projects/Garden/Garden.md"),
+        root.path().join("Projects/Garden/Orchard.md"),
+    )
+    .unwrap();
+    let engine = WorkspaceEngine::open_with_app_data(root.path(), app_data.path()).unwrap();
+    engine.reconcile().unwrap();
+    let weed = std::fs::read_to_string(root.path().join("Tasks/Weed.md")).unwrap();
+    assert!(weed.contains("project: '[[Orchard]]'"), "{weed}");
+    assert!(weed.contains("See [[Garden]]."), "{weed}");
+}

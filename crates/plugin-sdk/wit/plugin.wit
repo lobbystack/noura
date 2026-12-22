@@ -142,6 +142,13 @@ interface workspace {
   // then from the top, then by title anywhere, preferring that file's
   // folder and then the shortest path.
   resolve-link: func(link: string, %from: option<string>) -> result<option<object>, error>;
+
+  // The object of the type `object-type` a link leads to, or none when no
+  // object of that type matches. Use it for a property that expects one
+  // type, such as a task's `project`: it resolves as `resolve-link` does,
+  // but among that type's objects alone, so an event that shares the
+  // project's title doesn't take the link over.
+  resolve-typed-link: func(link: string, %from: option<string>, object-type: string) -> result<option<object>, error>;
 }
 
 // Requests to the HTTPS hosts the manifest's `network` capability lists.
@@ -249,6 +256,14 @@ interface navigation {
   // Open the file at the workspace-relative path `path` in the editor,
   // such as a chat's `Plan.md`.
   open-path: func(path: string, placement: placement) -> result<_, error>;
+
+  // Say which file the text of the editable node `node` comes from, by
+  // its workspace-relative path, so its `[[links]]` lead where they do in
+  // that file's editor. A body draws its links as links whether or not the
+  // plugin says so, and finds them from the top of the workspace until it
+  // does. Call it as you draw the view: it opens nothing, so it answers no
+  // action of yours. The node ID counts in every view the plugin draws.
+  links-from: func(node: string, path: string) -> result<_, error>;
 
   // Open the `https` address `url` in the computer's default browser.
   open-url: func(url: string) -> result<_, error>;
@@ -1868,7 +1883,9 @@ interface ui {
     // One line at a title's size. Return or leaving it sends the text.
     title,
     // Several lines. Return starts a new line, and leaving it sends the
-    // text.
+    // text. Its `[[links]]` draw as links you can click until you edit it;
+    // the text itself keeps every character. `links-from` says which file
+    // they stand in.
     body,
     // One line in a box, for adding one thing after another: Return sends
     // the text, then empties the field and keeps the keyboard in it.

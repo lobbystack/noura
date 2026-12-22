@@ -36,6 +36,10 @@ pub(crate) const END: &str = "event-end";
 pub(crate) const ALL_DAY: &str = "event-all-day";
 pub(crate) const CALENDAR: &str = "event-calendar";
 pub(crate) const NOTES: &str = "event-notes";
+
+/// What an event's details show besides its entry: its file's path and
+/// notes, your own calendars, and the ID of the one it's in.
+pub(crate) type EventParts<'a> = ((&'a str, &'a str), &'a [Own], Option<&'a str>);
 pub(crate) const DELETE: &str = "delete-event";
 pub(crate) const OPEN: &str = "open";
 
@@ -270,7 +274,7 @@ pub(crate) fn render(
     view: &mut View,
     now: &Now,
     entry: &Entry,
-    event: Option<(&str, &[Own], Option<&str>)>,
+    event: Option<EventParts<'_>>,
     notice: Option<&str>,
 ) {
     let popover = view.popover(View::ROOT, POPOVER, &entry.title, &entry.key);
@@ -290,7 +294,7 @@ fn event_details(
     popover: u32,
     now: &Now,
     entry: &Entry,
-    (body, own, calendar): (&str, &[Own], Option<&str>),
+    ((path, body), own, calendar): EventParts<'_>,
 ) {
     let lang = locale::lang();
     view.editable(
@@ -386,6 +390,7 @@ fn event_details(
         EditableStyle::Body,
         false,
     );
+    let _ = plugin_sdk::navigation::links_from(NOTES, path);
     view.button(
         popover,
         DELETE,
@@ -640,10 +645,11 @@ pub(crate) fn create(
     .map_err(|error| problem(&error))
 }
 
-/// The notes of the event `id`, as its file's body holds them.
-pub(crate) fn notes(id: &str) -> String {
+/// The file of the event `id`, by its path, and its notes, as the file's
+/// body holds them.
+pub(crate) fn notes(id: &str) -> (String, String) {
     objects::get(id)
-        .map(|object| object.body)
+        .map(|object| (object.path, object.body))
         .unwrap_or_default()
 }
 

@@ -199,20 +199,7 @@ pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
         view.text(View::ROOT, "notice", notice);
     }
     if let Some(problem) = &object.problem {
-        let msg = match lang {
-            Lang::En => format!(
-                "{} doesn't fit the project fields: {}",
-                problem.property, problem.code
-            ),
-            Lang::Fr => format!(
-                "{} ne correspond pas aux champs de projet : {}",
-                problem.property, problem.code
-            ),
-            Lang::Es => format!(
-                "{} no coincide con los campos de proyecto: {}",
-                problem.property, problem.code
-            ),
-        };
+        let msg = crate::invalid(&problem.property, lang);
         view.text(View::ROOT, "schema-problem", &msg);
     }
     if remembered.confirming {

@@ -21,6 +21,13 @@ fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
         .clicked()
 }
 
+/// The button that leads to Settings' Account section, where you sign in.
+/// Returns whether you pressed it.
+pub(crate) fn sign_in_button(ui: &mut Ui, variant: Variant, lang: Lang) -> bool {
+    let label = lang.pick("Sign in", "Se connecter", "Iniciar sesión");
+    btn(ui, label, variant, true)
+}
+
 fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     crate::settings::card_group(ui, title, add);
 }
@@ -122,6 +129,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
     let mut delete_confirm =
         ui.data(|data| data.get_temp::<bool>(delete_confirm_id).unwrap_or(false));
     let mut focus_delete_cancel = false;
+    let mut sign_in = false;
     if let Some(error) = &screen.last_error {
         alert(ui, error);
     }
@@ -228,6 +236,8 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                         "La synchronisation est chiffrée de bout en bout. Connectez-vous pour l'activer.",
                         "La sincronización está cifrada de extremo a extremo. Inicia sesión para activarla.",
                     ));
+                    ui.add_space(SPACE_8);
+                    sign_in = sign_in_button(ui, Variant::Default, lang);
                 });
             ui.add_space(SPACE_24);
         }
@@ -981,6 +991,9 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
     }
     for action in actions {
         app.folder_sync_action(action);
+    }
+    if sign_in {
+        app.open_settings_at(app_core::settings_section::SYNC_ACCOUNT);
     }
 }
 

@@ -167,8 +167,8 @@ pub use link_report::{
 };
 pub use links::{
     EMBED_PREVIEW_CHARS, IMAGE_EXTENSIONS, ImageVersion, LINK_SUGGESTION_LIMIT, LinkSuggestion,
-    MAX_IMAGE_BYTES, NoteEmbed, NoteEmbedState, NoteImage, NoteLinks, is_external_link, is_image,
-    is_remote_image,
+    MAX_IMAGE_BYTES, NoteEmbed, NoteEmbedState, NoteImage, NoteLinks, body_links, is_external_link,
+    is_image, is_remote_image,
 };
 pub use local_core::LinkPlace;
 #[cfg(feature = "test-hooks")]

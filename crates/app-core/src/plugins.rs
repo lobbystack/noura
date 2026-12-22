@@ -60,7 +60,7 @@ use crate::{
     AppError, Workspace, ai::Ai, plugin_objects::ObjectStore, session::WindowKey, store::JsonStore,
 };
 pub use frame::PluginFrame;
-use navigation::{Navigator, Openings};
+use navigation::{LinkSources, Navigator, Openings};
 pub(crate) use navigation::{Opening, SystemClock, SystemLocale};
 use reload::{Reload, Watcher};
 pub use service::{PluginAction, PluginSource};
@@ -498,6 +498,8 @@ struct Running {
     /// Jobs sent whose answers the service hasn't taken yet.
     outstanding: usize,
     redraw_queued: Arc<AtomicBool>,
+    /// The files the texts it draws come from.
+    link_sources: LinkSources,
     registrations: Registrations,
     /// The views it drew last, which frames share.
     views: BTreeMap<Surface, Arc<PluginView>>,
@@ -1256,6 +1258,7 @@ impl Plugins {
         self.generations += 1;
         let (jobs, received) = channel();
         let redraw_queued = Arc::new(AtomicBool::new(false));
+        let link_sources = navigator.link_sources();
         let worker = Worker {
             id: id.to_owned(),
             generation: self.generations,
@@ -1286,6 +1289,7 @@ impl Plugins {
                 jobs,
                 outstanding: 0,
                 redraw_queued,
+                link_sources,
                 registrations,
                 views,
                 failed: false,
@@ -2053,6 +2057,10 @@ impl Plugins {
         // plugins show from its commands, as a project's tasks from Tasks,
         // may change.
         if started {
+            if let Some(workspace) = &self.workspace {
+                let schemas = self.types.schemas();
+                workspace.engine().remember_reference_types(&schemas);
+            }
             self.draw_again(Some(&outcome.id));
         }
         self.changed();
@@ -2194,6 +2202,25 @@ impl Plugins {
             } => return self.panel_event(object_type, object_id, event, origin),
         };
         self.event_at(&plugin, surface, event, origin)
+    }
+
+    /// The file the plugin that draws the page, section or settings at `at`
+    /// said the text of its node `node` comes from.
+    pub(crate) fn link_source(&self, at: ViewAt<'_>, node: &str) -> Option<String> {
+        let plugin = match at {
+            ViewAt::Page(page_id) | ViewAt::Sidebar(page_id) => split_page_id(page_id)?.0,
+            ViewAt::Settings(section_id) => section_id.strip_prefix(SETTINGS_PREFIX)?,
+            ViewAt::Inbox { plugin, .. } => plugin,
+            // The panel's object is open in its tab, which knows its file.
+            ViewAt::Panel { .. } => return None,
+        };
+        self.running
+            .get(plugin)?
+            .link_sources
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .get(node)
+            .cloned()
     }
 
     /// The rows in `range` of the virtual list `node` in the plugin page

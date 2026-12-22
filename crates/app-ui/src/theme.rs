@@ -31,6 +31,9 @@ pub struct Palette {
     pub destructive: Color32,
     pub border: Color32,
     pub input: Color32,
+    /// The edge of an unchecked checkbox or radio button, which nothing
+    /// else shows: at least 3:1 against every surface one sits on.
+    pub box_edge: Color32,
     pub ring: Color32,
     pub sidebar: Color32,
     pub sidebar_accent: Color32,
@@ -80,6 +83,7 @@ impl Palette {
             destructive: hex_rgb(0xd92d20),
             border: hex_rgba(0x211d1d, 0.08),
             input: hex_rgba(0x211d1d, 0.10),
+            box_edge: hex_rgb(0x7d7b84),
             ring: hex_rgb(0x6663d8),
             sidebar: hex_rgb(0xf8f8fa),
             sidebar_accent: hex_rgb(0xececf2),
@@ -108,6 +112,7 @@ impl Palette {
             destructive: hex_rgb(0xff6b6b),
             border: hex_rgba(0xffffff, 0.08),
             input: hex_rgba(0xffffff, 0.10),
+            box_edge: hex_rgb(0x807e8a),
             ring: hex_rgb(0x9391fe),
             sidebar: hex_rgb(0x101013),
             sidebar_accent: hex_rgb(0x1c1c22),
@@ -918,6 +923,33 @@ mod tests {
         );
         assert_eq!(tracking(BODY_SIZE), 0.0);
         assert!(tracking(LARGE_TITLE_SIZE) < 0.0);
+    }
+
+    #[test]
+    fn an_unchecked_box_stands_out_on_every_surface() {
+        for palette in [Palette::light(), Palette::dark()] {
+            let edge = relative_luminance(palette.box_edge);
+            // A row's fill mixes in up to this much of the text's color
+            // while it's selected and pressed.
+            let pressed = |fill| crate::common::mix(fill, palette.foreground, 0.06);
+            for surface in [
+                palette.background,
+                palette.surface,
+                palette.popover,
+                palette.sidebar,
+                palette.control,
+                palette.control_hover,
+                palette.muted,
+                palette.accent,
+                palette.sidebar_accent,
+                pressed(palette.accent),
+                pressed(palette.sidebar_accent),
+            ] {
+                let behind = relative_luminance(surface);
+                let ratio = (edge.max(behind) + 0.05) / (edge.min(behind) + 0.05);
+                assert!(ratio >= 3.0, "{ratio} on {surface:?}");
+            }
+        }
     }
 
     #[test]

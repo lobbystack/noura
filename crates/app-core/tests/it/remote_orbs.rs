@@ -37,6 +37,8 @@ fn keys(seed: u8) -> DeviceKeys {
 struct LeaseServer {
     held: Mutex<HashMap<Id, Signed<RunLease>>>,
     accepted: Mutex<Vec<Signed<RunLease>>>,
+    /// What happens elsewhere while the next lease is being taken.
+    meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl LeaseServer {
@@ -56,6 +58,9 @@ impl LeaseServer {
 
 impl LeaseTransport for LeaseServer {
     fn put(&self, record: &Signed<RunLease>) -> Result<(), LeaseError> {
+        if let Some(meanwhile) = self.meanwhile.lock().unwrap().take() {
+            meanwhile();
+        }
         let mut held = self.held.lock().unwrap();
         let current = held.get(&record.body.lease);
         if current == Some(record) {
@@ -413,4 +418,48 @@ fn executor_presence_surfaces_online_places() {
             .iter()
             .any(|place| matches!(place, RunLocation::Device { id, .. } if id == &studio_id))
     );
+}
+
+/// A stop that reaches the computer after it listed the queued runs, but
+/// before it claims this one, still stops it.
+#[test]
+fn a_stop_that_lands_while_a_computer_claims_the_run_still_stops_it() {
+    for stop in [
+        vec![("status", json!("cancelled"))],
+        vec![("stop_requested", json!(true))],
+    ] {
+        let fixture = fixture();
+        let server = Arc::new(LeaseServer::default());
+        let mut phone = phone(&fixture, Some(&server));
+        let provider = Scripted::new(|_| Reply::Text("All done.".to_owned()));
+        let mut desktop = desktop(&fixture, provider.clone());
+        desktop.set_lease_site(Some(site(&server, keys(7))));
+        let queued = phone
+            .send_to_orb(MEETINGS, "Never mind.")
+            .expect("phone queues run");
+
+        let engine = phone.workspace_engine().unwrap();
+        let run = queued.id.clone();
+        *server.meanwhile.lock().unwrap() = Some(Box::new(move || {
+            engine
+                .update_run_record(&run, None, |record| {
+                    for (name, value) in stop {
+                        record.properties.insert(name.to_owned(), value);
+                    }
+                })
+                .expect("the stop lands");
+        }));
+        desktop.check_orbs();
+        crate::support::settle(&mut desktop);
+        assert!(server.meanwhile.lock().unwrap().is_none(), "it was claimed");
+
+        let record = read_run_record(&fixture, &queued.id);
+        assert_eq!(record.status, RunStatus::Cancelled);
+        assert!(!record.stop_requested);
+        assert_eq!(record.step, 0, "the model never answered");
+        let lease = server
+            .current(lease_id(&WORKSPACE, &queued.id))
+            .expect("the claim took a lease");
+        assert_eq!(lease.body.state, LeaseState::Closed);
+    }
 }

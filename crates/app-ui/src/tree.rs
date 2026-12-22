@@ -190,13 +190,18 @@ fn header(ui: &mut Ui, app: &mut App) -> bool {
     .inner
 }
 
+/// The name of the workspace's file tree.
+fn files_label(lang: app_core::i18n::Lang) -> &'static str {
+    lang.pick("Files", "Fichiers", "Archivos")
+}
+
 /// Height of the Files section heading, matching plugin sidebar headers.
 const SECTION_HEIGHT: f32 = 24.0;
 
 /// The Files heading: a button that folds and unfolds the section.
 /// Returns whether the section is folded.
 fn section_heading(ui: &mut Ui, app: &mut App, width: f32) -> bool {
-    let title = "Files";
+    let title = files_label(app.lang());
     let collapsed = app.is_section_collapsed(FILES_SECTION);
     let palette = Palette::of(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(vec2(width, SECTION_HEIGHT), Sense::click());
@@ -465,7 +470,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
     };
     let builder = UiBuilder::new()
         .accessibility_role(Role::Tree)
-        .accessibility_label("Files");
+        .accessibility_label(files_label(app.lang()));
     // The tree's bounds are the rows in view.
     let output = ui
         .bounded_scope_by(builder, |ui| {

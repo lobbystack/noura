@@ -157,12 +157,13 @@ pub(crate) struct Shown {
 /// Draw the tab bar's tabs in `ui`'s row, up to `end`. Returns where the
 /// active tab drew, which the row's hairline leaves open.
 pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) -> Option<Rect> {
+    let lang = app.lang();
     let tabs: Vec<Shown> = app
         .tabs()
         .iter()
         .map(|tab| Shown {
             id: tab.id(),
-            title: tab.title().to_owned(),
+            title: crate::common::tab_title(tab, lang),
             preview: tab.is_preview(),
         })
         .collect();
@@ -198,7 +199,12 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
     let pages: Vec<(String, String)> = app
         .all_pages()
         .into_iter()
-        .map(|page| (page.id.clone(), page.title.clone()))
+        .map(|page| {
+            (
+                page.id.clone(),
+                crate::common::page_title(&page.id, &page.title, lang),
+            )
+        })
         .collect();
     if tabs.is_empty() {
         *view = TabBarView::default();

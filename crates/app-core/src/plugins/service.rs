@@ -187,6 +187,12 @@ impl PluginService {
         self.with(Plugins::rows)
     }
 
+    /// The file the text of the node `node`, drawn at `at`, comes from, as
+    /// its plugin said.
+    pub(crate) fn link_source(&self, at: ViewAt<'_>, node: &str) -> Option<String> {
+        self.with(|plugins| plugins.link_source(at, node))
+    }
+
     /// The shortcuts of the plugins installed here. They read the
     /// workspace's manifest and the keys you gave each now.
     pub(crate) fn shortcuts(&self) -> Shortcuts {

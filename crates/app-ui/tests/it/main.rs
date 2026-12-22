@@ -33,6 +33,7 @@ mod note_leaving;
 mod note_links;
 mod note_text_mode;
 mod note_typing;
+mod notices;
 mod orbs;
 mod orbs_home;
 mod orbs_settings;

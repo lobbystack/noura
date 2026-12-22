@@ -1,5 +1,5 @@
-//! English names for the language codes a model hears, for the Language
-//! submenu, as Handy's `src-tauri/src/languages.rs` names them: ISO 639's
+//! Names for the language codes a model hears, for Dictation's Language
+//! submenu and Transcription's Language setting, as Handy's `src-tauri/src/languages.rs` names them: ISO 639's
 //! names through `isolang`, with the names people use where ISO's differ.
 
 use isolang::Language;
@@ -9,6 +9,8 @@ use plugin_sdk::locale::Lang;
 const OVERRIDES: &[(&str, &str)] = &[
     ("el", "Greek"),
     ("ht", "Haitian Creole"),
+    ("iw", "Hebrew"),
+    ("jw", "Javanese"),
     ("nb", "Norwegian"),
     ("no", "Norwegian"),
     ("pa", "Punjabi"),
@@ -18,14 +20,13 @@ const OVERRIDES: &[(&str, &str)] = &[
 
 /// The English name of `code`, an ISO 639-1 or 639-3 code, with any
 /// region after it, as `en-US`. The code itself when it names nothing.
-#[cfg(test)]
-pub(crate) fn name(code: &str) -> String {
+pub fn name(code: &str) -> String {
     name_in(code, Lang::En)
 }
 
 /// The display name of `code` in `lang`, falling back to the English ISO
 /// name (or the raw code when unknown).
-pub(crate) fn name_in(code: &str, lang: Lang) -> String {
+pub fn name_in(code: &str, lang: Lang) -> String {
     let identity = code
         .split(['-', '_'])
         .next()
@@ -69,7 +70,7 @@ fn localized_name(code: &str, lang: Lang) -> Option<&'static str> {
         "es" => lang.pick("Spanish", "Espagnol", "Español"),
         "fi" => lang.pick("Finnish", "Finnois", "Finés"),
         "fr" => lang.pick("French", "Français", "Francés"),
-        "he" => lang.pick("Hebrew", "Hébreu", "Hebreo"),
+        "he" | "iw" => lang.pick("Hebrew", "Hébreu", "Hebreo"),
         "hi" => lang.pick("Hindi", "Hindi", "Hindi"),
         "ht" => lang.pick("Haitian Creole", "Créole haïtien", "Criollo haitiano"),
         "hu" => lang.pick("Hungarian", "Hongrois", "Húngaro"),
@@ -98,7 +99,9 @@ fn localized_name(code: &str, lang: Lang) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::name;
+    use plugin_sdk::locale::Lang;
+
+    use super::{name, name_in};
 
     #[test]
     fn codes_get_the_names_people_use() {
@@ -110,6 +113,18 @@ mod tests {
         assert_eq!(name("el"), "Greek");
         assert_eq!(name("no"), "Norwegian");
         assert_eq!(name("yue"), "Cantonese");
+        assert_eq!(name("haw"), "Hawaiian");
+        // Codes that ISO replaced and Whisper still uses.
+        assert_eq!(name("iw"), "Hebrew");
+        assert_eq!(name("jw"), "Javanese");
         assert_eq!(name("xx"), "xx");
+    }
+
+    #[test]
+    fn names_follow_the_interface() {
+        assert_eq!(name_in("de-DE", Lang::Fr), "Allemand");
+        assert_eq!(name_in("de-DE", Lang::Es), "Alemán");
+        // A language nobody translated yet keeps its English name.
+        assert_eq!(name_in("haw", Lang::Fr), "Hawaiian");
     }
 }

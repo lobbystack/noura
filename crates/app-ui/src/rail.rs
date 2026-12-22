@@ -303,11 +303,7 @@ pub(crate) fn show(ui: &mut Ui, state: &mut NouraUi) {
         .rail()
         .iter()
         .map(|page| {
-            let title = if page.id == app_core::FILES_PAGE {
-                lang.pick("Files", "Fichiers", "Archivos").to_owned()
-            } else {
-                page.title.clone()
-            };
+            let title = crate::common::page_title(&page.id, &page.title, lang);
             (page.id.clone(), title)
         })
         .collect();

@@ -201,6 +201,15 @@ pub(super) fn segmented(value: &InputValue, choices: &[Choice]) -> bool {
             .all(|choice| choice.label.chars().count() <= 14)
 }
 
+/// How wide [`segments`] draws `choices`.
+pub(super) fn segments_width(ui: &Ui, choices: &[Choice]) -> f32 {
+    let options: Vec<((), &str, Option<crate::icons::Icon>)> = choices
+        .iter()
+        .map(|choice| ((), choice.label.as_str(), None))
+        .collect();
+    common::segmented_toggles_width(ui, &options)
+}
+
 /// A row of joined buttons, one per choice. Returns the choice picked.
 fn segments(ui: &mut Ui, choices: &[Choice], chosen: Option<&str>) -> Option<String> {
     let options: Vec<(Option<&str>, &str)> = choices
@@ -661,7 +670,7 @@ fn name_field_layout(
 }
 
 /// A Noura checkbox with its 16 px rounded box and label.
-fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> egui::Response {
+pub(crate) fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> egui::Response {
     let palette = Palette::of(ui.ctx());
     let enabled = ui.is_enabled();
     let gap = spacing(ui.ctx()).gap_icon;
@@ -752,7 +761,7 @@ fn radio(ui: &mut Ui, chosen: bool, label: &str) -> egui::Response {
             let stroke_color = if pressed || hovered {
                 palette.brand
             } else {
-                palette.border
+                palette.box_edge
             };
             let stroke_width = if pressed || hovered { 1.5 } else { HAIRLINE };
             painter.circle(

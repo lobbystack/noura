@@ -1335,25 +1335,58 @@ fn panel_event(id: &str, event: Event) {
     }
 }
 
+/// Why a file's `property` can't be used and how to fix it: with the
+/// control that shows it, or in the file when none does.
+pub(crate) fn invalid(property: &str, lang: Lang) -> String {
+    let said = match property {
+        "due" => lang.pick(
+            "The due date can't be read. Pick a new one.",
+            "L'échéance est illisible. Choisissez-en une autre.",
+            "No se puede leer la fecha límite. Elige otra.",
+        ),
+        "status" => lang.pick(
+            "The status can't be read. Pick a new one.",
+            "Le statut est illisible. Choisissez-en un autre.",
+            "No se puede leer el estado. Elige otro.",
+        ),
+        "priority" => lang.pick(
+            "The priority can't be read. Pick a new one.",
+            "La priorité est illisible. Choisissez-en une autre.",
+            "No se puede leer la prioridad. Elige otra.",
+        ),
+        "project" => lang.pick(
+            "The project can't be read. Pick a new one.",
+            "Le projet est illisible. Choisissez-en un autre.",
+            "No se puede leer el proyecto. Elige otro.",
+        ),
+        "assignee" => lang.pick(
+            "The assignee can't be read. Enter a new one.",
+            "Le nom du responsable est illisible. Saisissez-en un autre.",
+            "No se puede leer el responsable. Escribe otro.",
+        ),
+        _ => {
+            return match lang {
+                Lang::En => {
+                    format!("\u{201c}{property}\u{201d} can't be read. Fix it in the file.")
+                }
+                Lang::Fr => format!(
+                    "«\u{a0}{property}\u{a0}» est illisible. Corrigez cette valeur dans le fichier."
+                ),
+                Lang::Es => {
+                    format!("No se puede leer «{property}». Corrígelo en el archivo.")
+                }
+            };
+        }
+    };
+    said.to_owned()
+}
+
 /// Why a call failed, in words.
 fn reason(error: &Error) -> String {
     let lang = locale::lang();
     match error {
         Error::RevisionConflict(_) => changed_elsewhere().to_owned(),
-        Error::InvalidProperty(problem) => match lang {
-            Lang::En => format!(
-                "{} doesn't fit the task fields: {}.",
-                problem.property, problem.code
-            ),
-            Lang::Fr => format!(
-                "{} ne correspond pas aux champs de tâche : {}.",
-                problem.property, problem.code
-            ),
-            Lang::Es => format!(
-                "{} no coincide con los campos de tarea: {}.",
-                problem.property, problem.code
-            ),
-        },
+        Error::InvalidProperty(problem) => invalid(&problem.property, lang),
         Error::AlreadyExists(path) => match lang {
             Lang::En => format!("{path} already exists."),
             Lang::Fr => format!("{path} existe déjà."),
@@ -1385,3 +1418,31 @@ fn reason(error: &Error) -> String {
 }
 
 plugin_sdk::export!(Tasks);
+
+#[cfg(test)]
+mod tests {
+    use plugin_sdk::locale::Lang;
+
+    use super::invalid;
+
+    #[test]
+    fn an_invalid_value_names_its_field_and_what_to_do() {
+        assert_eq!(
+            invalid("due", Lang::En),
+            "The due date can't be read. Pick a new one."
+        );
+        assert_eq!(
+            invalid("due", Lang::Fr),
+            "L'échéance est illisible. Choisissez-en une autre."
+        );
+        assert_eq!(
+            invalid("due", Lang::Es),
+            "No se puede leer la fecha límite. Elige otra."
+        );
+        // No control shows it, so the file is where to fix it.
+        assert_eq!(
+            invalid("created", Lang::En),
+            "\u{201c}created\u{201d} can't be read. Fix it in the file."
+        );
+    }
+}

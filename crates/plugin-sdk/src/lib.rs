@@ -81,7 +81,7 @@ pub use noura::plugin::ui::{
 pub mod workspace {
     pub use crate::noura::plugin::workspace::{
         Entry, EntryKind, File, Object, link_to, list_entries, read_file, read_object,
-        read_object_at, resolve_link,
+        read_object_at, resolve_link, resolve_typed_link,
     };
 }
 
@@ -396,8 +396,8 @@ pub mod locale {
 /// and works only in answer to something you did.
 pub mod navigation {
     pub use crate::noura::plugin::navigation::{
-        Placement, SettingsSection, open_object, open_page, open_path, open_settings, open_url,
-        trash_object,
+        Placement, SettingsSection, links_from, open_object, open_page, open_path, open_settings,
+        open_url, trash_object,
     };
 }
 

@@ -283,6 +283,24 @@ folder and then the shortest path.
 
 - <a id="resolve_link.0"></a> result<option<[`object`](#object)>, [`error`](#error)>
 
+#### <a id="resolve_typed_link"></a>`resolve-typed-link: func`
+
+The object of the type `object-type` a link leads to, or none when no
+object of that type matches. Use it for a property that expects one
+type, such as a task's `project`: it resolves as `resolve-link` does,
+but among that type's objects alone, so an event that shares the
+project's title doesn't take the link over.
+
+##### Params
+
+- <a id="resolve_typed_link.link"></a>`link`: `string`
+- <a id="resolve_typed_link.from"></a>`from`: option<`string`>
+- <a id="resolve_typed_link.object_type"></a>`object-type`: `string`
+
+##### Return values
+
+- <a id="resolve_typed_link.0"></a> result<option<[`object`](#object)>, [`error`](#error)>
+
 ## <a id="noura_plugin_objects_0_1_0"></a>Import interface noura:plugin/objects@0.1.0
 
 Objects of the types the plugin registered: Markdown files in the
@@ -791,6 +809,24 @@ such as a chat's `Plan.md`.
 ##### Return values
 
 - <a id="open_path.0"></a> result<_, [`error`](#error)>
+
+#### <a id="links_from"></a>`links-from: func`
+
+Say which file the text of the editable node `node` comes from, by
+its workspace-relative path, so its `[[links]]` lead where they do in
+that file's editor. A body draws its links as links whether or not the
+plugin says so, and finds them from the top of the workspace until it
+does. Call it as you draw the view: it opens nothing, so it answers no
+action of yours. The node ID counts in every view the plugin draws.
+
+##### Params
+
+- <a id="links_from.node"></a>`node`: `string`
+- <a id="links_from.path"></a>`path`: `string`
+
+##### Return values
+
+- <a id="links_from.0"></a> result<_, [`error`](#error)>
 
 #### <a id="open_url"></a>`open-url: func`
 
@@ -3695,7 +3731,9 @@ How an editable text draws, and what Return does in it.
 
 - <a id="editable_style.body"></a>`body`
   <p>Several lines. Return starts a new line, and leaving it sends the
-  text.
+  text. Its `[[links]]` draw as links you can click until you edit it;
+  the text itself keeps every character. `links-from` says which file
+  they stand in.
 
 - <a id="editable_style.add"></a>`add`
   <p>One line in a box, for adding one thing after another: Return sends

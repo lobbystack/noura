@@ -51,7 +51,8 @@ pub(crate) fn tasks_of(id: &str) -> Result<Vec<TaskRow>, String> {
             else {
                 return false;
             };
-            meeting::resolve(source, path).is_some_and(|source| source == id)
+            meeting::resolve(source, path, crate::types::TRANSCRIPTION)
+                .is_some_and(|source| source == id)
         })
         .filter_map(|task| {
             Some(TaskRow {

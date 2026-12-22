@@ -970,7 +970,7 @@ fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountActio
                     Lang::Fr => format!("Garder {label}"),
                     Lang::Es => format!("Conservar {label}"),
                 };
-                if ui.checkbox(&mut keep, text).changed() {
+                if crate::plugin_view::checkbox(ui, &mut keep, &text).changed() {
                     actions.push(AccountAction::ToggleKeep(*device));
                 }
             }
@@ -1544,7 +1544,7 @@ fn signed_in_section(
                         Lang::Fr => format!("Garder {label}"),
                         Lang::Es => format!("Conservar {label}"),
                     };
-                    if ui.checkbox(&mut keep, text).changed() {
+                    if crate::plugin_view::checkbox(ui, &mut keep, &text).changed() {
                         actions.push(AccountAction::ToggleKeep(*device));
                     }
                 }

@@ -490,6 +490,23 @@ impl workspace::Host for HostState {
             self.with_workspace(|workspace| workspace.resolve_link(&link, from.as_ref()))?;
         Ok(object.map(object_of))
     }
+
+    fn resolve_typed_link(
+        &mut self,
+        link: String,
+        from: Option<String>,
+        object_type: String,
+    ) -> Result<Option<workspace::Object>, types::Error> {
+        self.workspace()?;
+        let from = from
+            .map(|path| WorkspacePath::new(&path))
+            .transpose()
+            .map_err(wit_error)?;
+        let object = self.with_workspace(|workspace| {
+            workspace.resolve_typed_link(&link, from.as_ref(), &object_type)
+        })?;
+        Ok(object.map(object_of))
+    }
 }
 
 impl speech::Host for HostState {
@@ -849,6 +866,12 @@ impl navigation::Host for HostState {
     ) -> Result<(), types::Error> {
         self.navigation()?
             .open_path(&path, placement)
+            .map_err(wit_error)
+    }
+
+    fn links_from(&mut self, node: String, path: String) -> Result<(), types::Error> {
+        self.navigation()?
+            .links_from(&node, &path)
             .map_err(wit_error)
     }
 

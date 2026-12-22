@@ -108,14 +108,18 @@ fn invite_text(role: Role, lang: Lang) -> &'static str {
     }
 }
 
-/// Draws the Members section.
-pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut MembersView) {
-    let lang = app.lang();
-    let screen = app.members();
+/// Ask for the members the first time Settings shows the Sync page.
+pub(crate) fn refresh_once(app: &mut App, view: &mut MembersView) {
     if !view.refreshed {
         view.refreshed = true;
         app.members_action(MembersAction::Refresh);
     }
+}
+
+/// Draws the Members section, for a workspace that syncs.
+pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut MembersView) {
+    let lang = app.lang();
+    let screen = app.members();
     if let Some(link) = &screen.copy {
         ui.ctx().copy_text(link.0.to_string());
         app.members_action(MembersAction::Copied);
@@ -127,6 +131,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut MembersView) {
     }
 }
 
+/// Draw the section.
 fn draw(
     ui: &mut Ui,
     screen: &MembersScreen,
@@ -135,10 +140,6 @@ fn draw(
     lang: Lang,
 ) {
     ui.spacing_mut().item_spacing.y = SPACE_8;
-    if let Some(why) = &screen.unavailable {
-        description(ui, why);
-        return;
-    }
     if let Some(problem) = &screen.problem {
         alert(ui, problem);
     }

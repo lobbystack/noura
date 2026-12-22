@@ -78,6 +78,7 @@ mod mcp_bridge;
 mod mcp_settings;
 mod members_screens;
 mod menus;
+mod message_times;
 mod moves;
 mod new_items;
 mod note_crash;
