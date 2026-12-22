@@ -1018,9 +1018,14 @@ fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
 fn sync_section(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
     let lang = app.lang();
     crate::folder_sync::section(ui, app);
-    card_group(ui, lang.pick("People", "Membres", "Personas"), |ui| {
-        crate::members::section(ui, app, &mut view.members);
-    });
+    crate::members::refresh_once(app, &mut view.members);
+    // Until this workspace syncs there is nobody to show, and the section
+    // above says how to start.
+    if app.members().unavailable.is_none() {
+        card_group(ui, lang.pick("People", "Membres", "Personas"), |ui| {
+            crate::members::section(ui, app, &mut view.members);
+        });
+    }
 }
 
 /// The External tools section: the MCP configuration for the open workspace

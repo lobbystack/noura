@@ -6,10 +6,7 @@
 
 use app_core::App;
 use app_core::i18n::Lang;
-use app_core::members::{
-    FolderEntry, Id, Level, MembersAction, MembersScreen, NEEDS_ACCOUNT, NEEDS_SYNC, Role,
-    UNREACHABLE, role_name,
-};
+use app_core::members::{FolderEntry, Id, Level, MembersAction, MembersScreen, Role, role_name};
 use egui::{RichText, Sense, Stroke, TextEdit, Ui, UiBuilder, accesskit, vec2};
 
 use crate::common::{Btn, NodeBounds, Size, Variant, description, dialog_title, field_label};
@@ -86,28 +83,6 @@ fn alert(ui: &mut Ui, text: &str) {
     crate::settings::alert_box(ui, text);
 }
 
-/// Why the section has nothing to show, in `lang`.
-fn unavailable_text(why: &str, lang: Lang) -> &str {
-    match why {
-        NEEDS_ACCOUNT => lang.pick(
-            NEEDS_ACCOUNT,
-            "Connectez-vous et activez la synchronisation pour inviter des personnes.",
-            "Inicia sesión y activa la sincronización para invitar a personas.",
-        ),
-        NEEDS_SYNC => lang.pick(
-            NEEDS_SYNC,
-            "Activez la synchronisation pour inviter des personnes.",
-            "Activa la sincronización para invitar a personas.",
-        ),
-        UNREACHABLE => lang.pick(
-            UNREACHABLE,
-            "Impossible de joindre le serveur de synchronisation. Noura réessaie.",
-            "No se puede conectar con el servidor de sincronización. Noura sigue intentando.",
-        ),
-        why => why,
-    }
-}
-
 /// The button that gives a member `role`.
 fn make_text(role: Role, lang: Lang) -> String {
     let lower = role_label(role, lang).to_lowercase();
@@ -133,45 +108,38 @@ fn invite_text(role: Role, lang: Lang) -> &'static str {
     }
 }
 
-/// Draws the Members section.
-pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut MembersView) {
-    let lang = app.lang();
-    let screen = app.members();
+/// Ask for the members the first time Settings shows the Sync page.
+pub(crate) fn refresh_once(app: &mut App, view: &mut MembersView) {
     if !view.refreshed {
         view.refreshed = true;
         app.members_action(MembersAction::Refresh);
     }
+}
+
+/// Draws the Members section, for a workspace that syncs.
+pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut MembersView) {
+    let lang = app.lang();
+    let screen = app.members();
     if let Some(link) = &screen.copy {
         ui.ctx().copy_text(link.0.to_string());
         app.members_action(MembersAction::Copied);
     }
     let mut actions = Vec::new();
-    let sign_in = draw(ui, &screen, view, &mut actions, lang);
+    draw(ui, &screen, view, &mut actions, lang);
     for action in actions {
         app.members_action(action);
     }
-    if sign_in {
-        app.open_settings_at(app_core::settings_section::SYNC_ACCOUNT);
-    }
 }
 
-/// Draw the section, and return whether you pressed Sign in.
+/// Draw the section.
 fn draw(
     ui: &mut Ui,
     screen: &MembersScreen,
     view: &mut MembersView,
     actions: &mut Vec<MembersAction>,
     lang: Lang,
-) -> bool {
+) {
     ui.spacing_mut().item_spacing.y = SPACE_8;
-    if let Some(why) = &screen.unavailable {
-        description(ui, unavailable_text(why, lang));
-        if why != NEEDS_ACCOUNT {
-            return false;
-        }
-        ui.add_space(SPACE_8);
-        return crate::folder_sync::sign_in_button(ui, Variant::Outline, lang);
-    }
     if let Some(problem) = &screen.problem {
         alert(ui, problem);
     }
@@ -552,7 +520,6 @@ fn draw(
             ),
         );
     }
-    false
 }
 
 /// The invited devices that wait for this computer, and the approval in

@@ -138,11 +138,14 @@ fn a_signed_out_computer_leads_to_the_account() {
         ..FolderSyncScreen::default()
     });
     let mut harness = harness(app_data.path(), sync);
-    // The first of the page's two; People has the other.
+    // People waits until it can be used, so this is the page's one button.
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "People")
+            .is_none()
+    );
     harness
-        .get_all_by_role_and_label(Role::Button, "Sign in")
-        .next()
-        .expect("sync offers to sign in")
+        .get_by_role_and_label(Role::Button, "Sign in")
         .click();
     support::idle(&mut harness);
     let settings = harness.state().app().settings().unwrap();
