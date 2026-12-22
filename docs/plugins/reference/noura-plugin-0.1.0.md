@@ -1882,6 +1882,30 @@ One item of a chat as Noura shows it.
 
 - <a id="flow_item.steps"></a>`steps`: [`flow-steps`](#flow_steps)
 
+#### <a id="attachment_kind"></a>`enum attachment-kind`
+
+What kind of file is attached, for its icon.
+
+##### Enum Cases
+
+- <a id="attachment_kind.image"></a>`image`
+- <a id="attachment_kind.pdf"></a>`pdf`
+- <a id="attachment_kind.markdown"></a>`markdown`
+- <a id="attachment_kind.other"></a>`other`
+
+#### <a id="attachment"></a>`record attachment`
+
+A file attached to a message you haven't sent. The plugin never gets
+its bytes or where it came from.
+
+##### Record Fields
+
+- <a id="attachment.name"></a>`name`: `string`
+- <a id="attachment.kind"></a>`kind`: [`attachment-kind`](#attachment_kind)
+- <a id="attachment.size"></a>`size`: `u64`
+  <p>In bytes.
+
+
 ----
 
 ### Functions
@@ -2416,6 +2440,39 @@ tag to word the lines for, as `locale.current` gives it.
 ##### Return values
 
 - <a id="chat_flow.0"></a> result<list<[`flow-item`](#flow_item)>, [`error`](#error)>
+
+#### <a id="attach_to"></a>`attach-to: func`
+
+Let files be attached in the composer with the node ID `composer`:
+they go with the next message to `to`, a chat's or an Orb's ID, or the
+default Orb's, `orb_00000000000000000000000000`, for a chat you
+haven't created and for `start-run`. Call it each time you draw the
+composer. Noura then draws the button that attaches files and the
+files attached, and takes dropped and pasted ones.
+
+##### Params
+
+- <a id="attach_to.composer"></a>`composer`: `string`
+- <a id="attach_to.to"></a>`to`: `string`
+
+##### Return values
+
+- <a id="attach_to.0"></a> result<_, [`error`](#error)>
+
+#### <a id="attachments"></a>`attachments: func`
+
+The files attached to the next message to `to`, in the order they were
+added. `send`, `send-to-orb` and `start-run` send them, and take an
+empty message while there are any. When the message isn't written, they
+stay.
+
+##### Params
+
+- <a id="attachments.to"></a>`to`: `string`
+
+##### Return values
+
+- <a id="attachments.0"></a> result<list<[`attachment`](#attachment)>, [`error`](#error)>
 
 #### <a id="suggestions"></a>`suggestions: func`
 

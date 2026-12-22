@@ -5,11 +5,11 @@
 use std::fmt;
 
 use crate::{
-    AiChat, AiChatRun, AiCompletion, AiCompletionRequest, AiFailure, AiFlowItem, AiMessage,
-    AiModel, AiOrb, AiOrbChanges, AiOrbRun, AiOrbsHome, AiProvider, AiRequest, AiRetention, AiRun,
-    AiRunView, AiSuggestion, AiToolDefinition, AiToolResult, AiWebPage, AiWebResult, ConfigError,
-    ConfigScope, MenuBarEntry, Notification, PasteMethod, Recording, RecordingOptions,
-    ShortcutState, SpeechMicrophone, SpeechModel, SpeechPreferences,
+    AiAttachment, AiChat, AiChatRun, AiCompletion, AiCompletionRequest, AiFailure, AiFlowItem,
+    AiMessage, AiModel, AiOrb, AiOrbChanges, AiOrbRun, AiOrbsHome, AiProvider, AiRequest,
+    AiRetention, AiRun, AiRunView, AiSuggestion, AiToolDefinition, AiToolResult, AiWebPage,
+    AiWebResult, ConfigError, ConfigScope, MenuBarEntry, Notification, PasteMethod, Recording,
+    RecordingOptions, ShortcutState, SpeechMicrophone, SpeechModel, SpeechPreferences,
 };
 
 /// A workspace-relative path that crossed the plugin boundary: not empty,
@@ -588,6 +588,19 @@ pub trait AiChats: Send + Sync {
 
     /// The chat `chat` as Noura shows it, worded for `locale`.
     fn chat_flow(&self, _chat: &str, _locale: &str) -> Result<Vec<AiFlowItem>, ServiceError> {
+        Ok(Vec::new())
+    }
+
+    /// The composer `composer` attaches files to messages to `to`, a chat
+    /// or an Orb.
+    fn attach_to(&self, _composer: &str, _to: &str) -> Result<(), ServiceError> {
+        Err(ServiceError::Failed(
+            "Noura can't attach files here.".to_owned(),
+        ))
+    }
+
+    /// The files attached to the next message to `to`.
+    fn attachments(&self, _to: &str) -> Result<Vec<AiAttachment>, ServiceError> {
         Ok(Vec::new())
     }
 

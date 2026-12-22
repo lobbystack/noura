@@ -1226,6 +1226,37 @@ interface ai {
   // tag to word the lines for, as `locale.current` gives it.
   chat-flow: func(chat: string, locale: string) -> result<list<flow-item>, error>;
 
+  // What kind of file is attached, for its icon.
+  enum attachment-kind {
+    image,
+    pdf,
+    markdown,
+    other,
+  }
+
+  // A file attached to a message you haven't sent. The plugin never gets
+  // its bytes or where it came from.
+  record attachment {
+    name: string,
+    kind: attachment-kind,
+    // In bytes.
+    size: u64,
+  }
+
+  // Let files be attached in the composer with the node ID `composer`:
+  // they go with the next message to `to`, a chat's or an Orb's ID, or the
+  // default Orb's, `orb_00000000000000000000000000`, for a chat you
+  // haven't created and for `start-run`. Call it each time you draw the
+  // composer. Noura then draws the button that attaches files and the
+  // files attached, and takes dropped and pasted ones.
+  attach-to: func(composer: string, to: string) -> result<_, error>;
+
+  // The files attached to the next message to `to`, in the order they were
+  // added. `send`, `send-to-orb` and `start-run` send them, and take an
+  // empty message while there are any. When the message isn't written, they
+  // stay.
+  attachments: func(to: string) -> result<list<attachment>, error>;
+
   // All suggestions in `Orbs/Suggested.md`, hidden ones left out, for
   // Show all.
   suggestions: func() -> result<list<suggestion>, error>;

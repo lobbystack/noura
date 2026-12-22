@@ -959,6 +959,11 @@ export class MockHost {
 					}
 					return [];
 				},
+				// Nothing can be attached here, so a composer takes no files.
+				attachTo: () => {
+					ai();
+				},
+				attachments: () => (ai(), []),
 				undoRun: (id: string) => (ai(), notFound(id)),
 				sendToOrb: (id: string) => (ai(), notFound(id)),
 				runOrb: (id: string) => (ai(), notFound(id)),
