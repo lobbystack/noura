@@ -418,6 +418,13 @@ impl App {
         self.session.ai.set_tool_gate(gate);
     }
 
+    /// While `hold` is on, runs here leave a stop that another device wrote
+    /// to their records where it is.
+    #[cfg(feature = "test-hooks")]
+    pub fn hold_remote_ai_stops(&mut self, hold: bool) {
+        self.session.ai.hold_remote_stops(hold);
+    }
+
     /// Call `answered` with each AI tool call's tool name, on the call's
     /// own thread, once it returns and before Noura writes how it ended.
     #[cfg(feature = "test-hooks")]

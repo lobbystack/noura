@@ -350,13 +350,16 @@ fn phone_stops_queued_and_running_orb_runs_remotely() {
             .exists(),
         "ask file exists while waiting"
     );
+    // The desktop clears the request as it cancels, so it waits until the
+    // record was read.
+    desktop.hold_remote_ai_stops(true);
     phone
         .stop_ai_run(&running.id)
         .expect("phone requests remote stop");
-    assert!(
-        read_run_record(&fixture, &running.id).stop_requested,
-        "stop_requested persisted on orb-run"
-    );
+    let asked = read_run_record(&fixture, &running.id);
+    assert!(asked.stop_requested, "stop_requested persisted on orb-run");
+    assert_eq!(asked.status, RunStatus::Running);
+    desktop.hold_remote_ai_stops(false);
 
     plugins::wait_until(&mut desktop, "desktop cancels on remote stop", |app| {
         app.orb_runs(MEETINGS, 10).is_ok_and(|runs| {

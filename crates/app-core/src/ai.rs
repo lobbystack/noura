@@ -936,6 +936,12 @@ impl Ai {
         lock(&self.hooks).answered = answered;
     }
 
+    /// Whether runs leave a stop another device asked for until later.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn hold_remote_stops(&self, hold: bool) {
+        lock(&self.hooks).hold_remote_stops = hold;
+    }
+
     /// How many runs a test stopped as a quit would.
     #[cfg(feature = "test-hooks")]
     pub(crate) fn stopped_runs(&self) -> usize {

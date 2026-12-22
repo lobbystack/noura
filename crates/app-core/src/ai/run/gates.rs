@@ -1297,6 +1297,10 @@ impl Ai {
 
     /// Whether a remote client set `stop_requested: true` on `run`'s record.
     pub(crate) fn stop_requested_on_disk(&self, run: &str, engine: &WorkspaceEngine) -> bool {
+        #[cfg(feature = "test-hooks")]
+        if lock(&self.hooks).hold_remote_stops {
+            return false;
+        }
         let hint = self.record_path(run);
         let read = hint
             .flatten()

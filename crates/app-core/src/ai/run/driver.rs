@@ -118,6 +118,9 @@ pub(crate) struct RunHooks {
     pub(crate) starts: HashMap<String, Vec<String>>,
     /// The runs a test stopped as a quit would.
     pub(crate) stopped: Vec<String>,
+    /// Runs leave a stop that another device wrote to their records for
+    /// later, so a test can look at the record first.
+    pub(crate) hold_remote_stops: bool,
     /// An approval sheet no run asked for, which shows until you answer
     /// it.
     pub(crate) shown: Option<crate::AiToolPrompt>,
