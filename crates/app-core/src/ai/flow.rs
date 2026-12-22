@@ -403,7 +403,8 @@ fn call_step(
     plugin: Option<&copy::PluginWords>,
     lang: Lang,
 ) -> Step {
-    let tool = message.tool_name.as_deref().unwrap_or("a tool");
+    let unnamed = lang.pick("a tool", "un outil", "una herramienta");
+    let tool = message.tool_name.as_deref().unwrap_or(unnamed);
     // A result whose call the chat doesn't hold has no arguments.
     let arguments = match message.kind {
         ChatMessageKind::ToolResult => "{}",

@@ -288,6 +288,10 @@ fn is_filled_in(text: &str) -> bool {
             .any(|word| word.len() > 1)
 }
 
+/// The file that words a chat's lines, from one word to the parts of a
+/// count, so all its text shows.
+const CHAT_LINES: &str = "crates/app-core/src/ai/flow.rs";
+
 /// Files whose text goes to AI models or developers, or is a key's name or
 /// a word to recognize.
 const NOT_FOR_PEOPLE: &[&str] = &[
@@ -383,8 +387,12 @@ fn missing(folder: &str, known: impl Fn(&str) -> bool) -> String {
         for Text { line, text } in texts(&source) {
             // One word says too little to tell a label from a name, except
             // where screens draw it.
+            let draws = name.starts_with("crates/app-ui/") || name == CHAT_LINES;
             let shows = is_phrase(&text)
-                || name.starts_with("crates/app-ui/") && (is_word(&text) || is_filled_in(&text));
+                || draws && (is_word(&text) || is_filled_in(&text))
+                || name == CHAT_LINES
+                    && text.trim().contains(' ')
+                    && own_words(&text).contains(char::is_alphabetic);
             if shows
                 && !known(text.trim())
                 && !NAMES.contains(&text.as_str())

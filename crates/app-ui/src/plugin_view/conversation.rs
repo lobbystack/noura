@@ -1212,7 +1212,7 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use app_core::{ActivityState, App, MessageAuthor, ViewKind, ViewNode};
+    use app_core::{ActivityState, App, MessageAuthor, ViewKind, ViewNode, i18n::Lang};
     use egui::{Id, Vec2, accesskit::Role, vec2};
     use egui_kittest::{
         Harness,
@@ -1573,6 +1573,15 @@ mod tests {
         | Plant | Pot |\n|---|---|\n| Thyme | 15 cm |\n| Basil | 20 cm |\n\n\
         ## Next steps\n\nCheck the soil, then plant after the last frost.";
 
+    /// [`ANSWER`] in French.
+    const ANSWER_FR: &str = "Voici un plan\u{a0}:\n\n\
+        1. **Tomates** dans un endroit chaud\n\
+        2. *Basilic* à côté, voir [un guide](https://example.com/basil)\n\
+        3. `Thym` en sol sec\n\n\
+        > Arrosez le matin.\n\n\
+        | Plante | Pot |\n|---|---|\n| Thym | 15 cm |\n| Basilic | 20 cm |\n\n\
+        ## Étapes suivantes\n\nVérifiez le sol, puis plantez après le dernier gel.";
+
     #[test]
     fn a_finished_chat_stays_still_at_any_window_height() {
         // A window's height decides whether the end of the chat falls on a
@@ -1930,71 +1939,125 @@ mod tests {
     /// when each change comes, in seconds, and what follows the first
     /// messages from then on.
     fn run() -> Vec<(f64, Vec<ViewNode>)> {
+        run_in(Lang::En)
+    }
+
+    /// [`run`] in `lang`, worded as `app-core` words it.
+    fn run_in(lang: Lang) -> Vec<(f64, Vec<ViewNode>)> {
         use ActivityState::{Done, Running};
-        let you = || message("ask", MessageAuthor::You, "When can I plant tomatoes?");
+        let say = |en: &'static str, fr: &'static str| match lang {
+            Lang::Fr => fr,
+            _ => en,
+        };
+        let question = say(
+            "When can I plant tomatoes?",
+            "Quand planter les tomates\u{a0}?",
+        );
+        let whole = say(ANSWER, ANSWER_FR);
+        let searched = say(
+            "Searched|the web for \u{201c}frost dates\u{201d}",
+            "Recherche web :|«\u{a0}dates de gel\u{a0}»",
+        );
+        let you = || message("ask", MessageAuthor::You, question);
         let thought = || {
-            let text = "I need the frost dates for the garden, then the plan.";
+            let text = say(
+                "I need the frost dates for the garden, then the plan.",
+                "Il me faut les dates de gel pour le jardin, puis le plan.",
+            );
             vec![leaf("thought-text", ViewKind::Markdown(text.into()))]
         };
         let thinking = |words: &str| step("thought", words, Running, thought());
         let found = |words: &str, more: Vec<ViewNode>| {
-            let mut steps = vec![step("thought-1", "Thought", Done, thought())];
+            let mut steps = vec![step(
+                "thought-1",
+                say("Thought", "Réflexion"),
+                Done,
+                thought(),
+            )];
             steps.extend(more);
             step("thought", words, Done, steps)
         };
-        let web = || {
+        let web = || step("c1", searched, Done, vec![]);
+        let read = || {
             step(
-                "c1",
-                "Searched|the web for \u{201c}frost dates\u{201d}",
+                "c2",
+                say("Read|Garden/Beds.md", "Lu :|Jardin/Planches.md"),
                 Done,
                 vec![],
             )
         };
-        let read = || step("c2", "Read|Garden/Beds.md", Done, vec![]);
         let answer = |text: &str| message("answer", MessageAuthor::Other, text);
         let mut run = vec![
             (0.2, vec![you()]),
             (
                 0.3,
-                vec![you(), step("thought", "Thinking", Running, vec![])],
+                vec![
+                    you(),
+                    step("thought", say("Thinking", "Réflexion"), Running, vec![]),
+                ],
             ),
             (
                 1.0,
-                vec![you(), thinking("Thinking \u{b7} Checking the dates")],
+                vec![
+                    you(),
+                    thinking(say(
+                        "Thinking \u{b7} Checking the dates",
+                        "Réflexion \u{b7} Vérification des dates",
+                    )),
+                ],
             ),
             (
                 2.0,
                 vec![
                     you(),
-                    found("Thought \u{b7} Checking the dates", vec![]),
-                    step("live-c1", "Searching the web", Running, vec![]),
+                    found(
+                        say(
+                            "Thought \u{b7} Checking the dates",
+                            "Réflexion \u{b7} Vérification des dates",
+                        ),
+                        vec![],
+                    ),
+                    step(
+                        "live-c1",
+                        say("Searching the web", "Recherche sur le web"),
+                        Running,
+                        vec![],
+                    ),
                 ],
             ),
             (
                 3.2,
                 vec![
                     you(),
-                    found(
-                        "Searched|the web for \u{201c}frost dates\u{201d}",
-                        vec![web()],
+                    found(searched, vec![web()]),
+                    step(
+                        "live-c2",
+                        say("Reading Garden/Beds.md", "Lecture de Jardin/Planches.md"),
+                        Running,
+                        vec![],
                     ),
-                    step("live-c2", "Reading Garden/Beds.md", Running, vec![]),
                 ],
             ),
             (
                 4.2,
                 vec![
                     you(),
-                    found("Searched|the web \u{b7} Read|1 file", vec![web(), read()]),
-                    step("live-2", "Thinking", Running, vec![]),
+                    found(
+                        say(
+                            "Searched|the web \u{b7} Read|1 file",
+                            "Recherche web effectuée \u{b7} Lu :|1 fichier",
+                        ),
+                        vec![web(), read()],
+                    ),
+                    step("live-2", say("Thinking", "Réflexion"), Running, vec![]),
                 ],
             ),
         ];
         let mut at = 5.0;
-        for end in (24..ANSWER.len()).step_by(24).chain([ANSWER.len()]) {
+        for end in (24..whole.len()).step_by(24).chain([whole.len()]) {
             let mut nodes = run[5].1.clone();
-            nodes.insert(2, answer(&ANSWER[..end]));
-            nodes[3] = step("live-3", "Working", Running, vec![]);
+            nodes.insert(2, answer(&whole[..whole.floor_char_boundary(end)]));
+            nodes[3] = step("live-3", say("Working", "En cours"), Running, vec![]);
             run.push((at, nodes));
             at += 0.15;
         }
@@ -2502,15 +2565,40 @@ mod tests {
     }
 
     /// Draw a run to one PNG file per frame in the folder `NOURA_FILM`, 60
-    /// a second, dark with `NOURA_THEME=dark`:
+    /// a second, dark with `NOURA_THEME=dark` and in French with
+    /// `NOURA_FILM_LANGUAGE=fr`:
     /// `cargo test -p app-ui --lib film -- --ignored`.
     #[test]
     #[ignore = "draws a run's motion to PNG files, which needs a GPU"]
     fn film() {
         let folder = std::path::PathBuf::from(std::env::var_os("NOURA_FILM").expect("a folder"));
         std::fs::create_dir_all(&folder).unwrap();
-        let run = run();
-        let view = Rc::new(RefCell::new(standing(&run, 0.0)));
+        let lang = match std::env::var("NOURA_FILM_LANGUAGE").as_deref() {
+            Ok("fr") => Lang::Fr,
+            _ => Lang::En,
+        };
+        let run = run_in(lang);
+        let standing = |at: f64| {
+            let mut node = standing(&run, at);
+            for child in &mut node.children {
+                match &mut child.kind {
+                    ViewKind::Composer { label, .. } if lang == Lang::Fr => {
+                        *label = "Écrire à Noura".into();
+                    }
+                    ViewKind::Message { text, .. } if lang == Lang::Fr => {
+                        *text = text
+                            .replace(
+                                "stabilizes the never type and the core Allocator trait",
+                                "stabilise le type never et le trait Allocator de core",
+                            )
+                            .replace("Announcing", "Annonce de");
+                    }
+                    _ => {}
+                }
+            }
+            node
+        };
+        let view = Rc::new(RefCell::new(standing(0.0)));
         let (_app_data, mut harness) = filmed(view.clone(), vec2(640.0, 560.0));
         let dark = std::env::var("NOURA_THEME").as_deref() == Ok("dark");
         let theme = if dark {
@@ -2521,7 +2609,7 @@ mod tests {
         harness.ctx.set_theme(theme);
         let end = run.last().unwrap().0 + 1.0;
         for frame in 0..(end * 60.0) as usize {
-            *view.borrow_mut() = standing(&run, frame as f64 / 60.0);
+            *view.borrow_mut() = standing(frame as f64 / 60.0);
             harness.step();
             let image = harness.render().expect("the window renders");
             image.save(folder.join(format!("{frame:04}.png"))).unwrap();
