@@ -61,32 +61,64 @@ impl App {
         self.session.ai.remove_attachment(plugin, id);
     }
 
-    /// The encoded bytes of the unsent attachment `id` when it's an image
-    /// of at most [`crate::MAX_IMAGE_BYTES`]. This reads the file, so ask
-    /// once and keep the texture.
-    pub fn attachment_picture(&self, plugin: &str, id: &str) -> Option<Arc<[u8]>> {
-        self.session.ai.attachment_picture(plugin, id)
+    /// Goes up each time a file is attached, removed or sent. Drawing asks
+    /// for [`Self::attachments`] again only then.
+    pub fn attachments_version(&self) -> u64 {
+        self.session.ai.attachments_version()
     }
 
-    /// The files that `@` followed by `typed` offers in a chat, best
-    /// first, at most [`crate::CHAT_MENTION_LIMIT`]: with nothing typed,
-    /// the ones that changed last. Put [`ChatMention::link`] in the
-    /// message in place of `@` and what follows it. Aliases come from a
-    /// read on another thread: until the first ends they're missing, and
-    /// `read` runs when it ends.
-    pub fn chat_mentions(
+    /// Read the encoded bytes of the unsent attachment `id` on another
+    /// thread, which hands them to `done`: none when it isn't an image of
+    /// at most [`crate::MAX_IMAGE_BYTES`].
+    pub fn read_attachment_picture(
         &self,
+        plugin: &str,
+        id: &str,
+        done: impl FnOnce(Option<Arc<[u8]>>) + Send + 'static,
+    ) {
+        let ai = self.session.ai.clone();
+        let (plugin, id) = (plugin.to_owned(), id.to_owned());
+        std::thread::spawn(move || done(ai.attachment_picture(&plugin, &id)));
+    }
+
+    /// Find the files that `@` followed by `typed` offers in a message to
+    /// `to`, a chat or an Orb as [`Self::composer_attaches_to`] names it,
+    /// on another thread, which hands them to `found`: best first, at most
+    /// [`crate::CHAT_MENTION_LIMIT`], and with nothing typed the ones that
+    /// changed last. A file the Orb's `reads` leave out isn't among them.
+    /// Put [`ChatMention::link`] in the message in place of `@` and what
+    /// follows it.
+    ///
+    /// Aliases come from a longer read: until the first ends they're
+    /// missing, and `read` runs when it ends.
+    pub fn find_chat_mentions(
+        &self,
+        to: &str,
         typed: &str,
         read: impl FnOnce() + Send + 'static,
-    ) -> Vec<ChatMention> {
+        found: impl FnOnce(Vec<ChatMention>) + Send + 'static,
+    ) {
         let Some(links) = self.message_links() else {
-            return Vec::new();
+            found(Vec::new());
+            return;
         };
-        if typed.trim().is_empty() {
-            links.mentions_of(self.gallery.iter().map(|file| file.relative_path.as_str()))
+        let recent: Vec<String> = if typed.trim().is_empty() {
+            let gallery = self.gallery.iter();
+            gallery.map(|file| file.relative_path.clone()).collect()
         } else {
-            links.mentions(typed, read)
-        }
+            Vec::new()
+        };
+        let ai = self.session.ai.clone();
+        let (to, typed) = (to.to_owned(), typed.to_owned());
+        std::thread::spawn(move || {
+            let readable = ai.readable(&to);
+            found(if typed.trim().is_empty() {
+                let recent = recent.iter().map(String::as_str);
+                links.mentions_of(recent.filter(|path| readable.allows(path)))
+            } else {
+                links.mentions(&typed, |path| readable.allows(path), read)
+            });
+        });
     }
 
     /// The files `text` names, a message of yours as its file holds it.

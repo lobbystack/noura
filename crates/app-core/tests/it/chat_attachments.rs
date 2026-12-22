@@ -6,8 +6,8 @@
 use std::{path::PathBuf, sync::Arc};
 
 use app_core::{
-    AiProviderInput, App, CHAT_MENTION_LIMIT, FileKind, GalleryPreview, MAX_ATTACHMENTS,
-    PluginAction,
+    AiProviderInput, App, CHAT_MENTION_LIMIT, ChatMention, FileKind, GalleryPreview,
+    MAX_ATTACHMENTS, PluginAction,
 };
 use plugin_host::{AiAttachmentKind, AiRequest, AiRun};
 use serde_json::json;
@@ -203,10 +203,11 @@ fn a_sent_message_links_a_copy_of_each_outside_file() {
     let orbs = app.ai_chats("orbs");
     assert!(orbs.attachments(DEFAULT_ORB_ID).unwrap().is_empty());
     let picture = app.attachments("chat", DEFAULT_ORB_ID)[1].id.clone();
-    assert_eq!(
-        app.attachment_picture("chat", &picture).as_deref(),
-        Some(&photo[..])
-    );
+    let (sender, bytes) = std::sync::mpsc::channel();
+    app.read_attachment_picture("chat", &picture, move |bytes| {
+        sender.send(bytes).unwrap();
+    });
+    assert_eq!(bytes.recv().unwrap().as_deref(), Some(&photo[..]));
     // Nothing is written before you send.
     assert_eq!(desk.fixture.snapshot(), before);
 
@@ -566,6 +567,13 @@ fn a_composer_attaches_where_its_plugin_says() {
     assert_eq!(desk.app.composer_attaches_to("orbs", "composer"), None);
 }
 
+/// The files `@` and `typed` offer in a message to `to`.
+fn offered(app: &App, to: &str, typed: &str) -> Vec<ChatMention> {
+    let (sender, found) = std::sync::mpsc::channel();
+    app.find_chat_mentions(to, typed, || {}, move |files| sender.send(files).unwrap());
+    found.recv().unwrap()
+}
+
 #[test]
 fn mentions_offer_ranked_files_with_their_types_and_no_chats() {
     let mut desk = quiet();
@@ -589,13 +597,11 @@ fn mentions_offer_ranked_files_with_their_types_and_no_chats() {
     desk.app.attach_file("chat", DEFAULT_ORB_ID, &path).unwrap();
     desk.send(None, "Garden").unwrap();
     // Aliases come from a read on another thread.
-    desk.app.chat_mentions("garden", || {});
+    offered(&desk.app, DEFAULT_ORB_ID, "garden");
     ai::wait_until(&mut desk.app, "the aliases are read", |app| {
-        app.chat_mentions("dirt", || {}).len() == 1
+        offered(app, DEFAULT_ORB_ID, "dirt").len() == 1
     });
-    let found: Vec<_> = desk
-        .app
-        .chat_mentions("garden", || {})
+    let found: Vec<_> = offered(&desk.app, DEFAULT_ORB_ID, "garden")
         .into_iter()
         .map(|file| (file.title, file.folder, file.object_type, file.link))
         .collect();
@@ -618,7 +624,7 @@ fn mentions_offer_ranked_files_with_their_types_and_no_chats() {
         ]
     );
     // Every link leads to its file from a message.
-    for file in desk.app.chat_mentions("garden", || {}) {
+    for file in offered(&desk.app, DEFAULT_ORB_ID, "garden") {
         assert_eq!(
             desk.app.message_files(&file.link)[0].path,
             Some(file.path),
@@ -626,7 +632,67 @@ fn mentions_offer_ranked_files_with_their_types_and_no_chats() {
             file.link
         );
     }
-    let recent = desk.app.chat_mentions("", || {});
+    let recent = offered(&desk.app, DEFAULT_ORB_ID, "");
     assert!(!recent.is_empty() && recent.len() <= CHAT_MENTION_LIMIT);
     assert!(recent.iter().all(|file| !file.path.starts_with("Chats/")));
+}
+
+/// An Orb with narrow reads isn't offered what it may not read, in its own
+/// thread or before it starts one.
+#[test]
+fn mentions_leave_out_what_an_orb_may_not_read() {
+    let mut desk = desk("reads:\n- '[[Garden]]'\n", String::new);
+    std::fs::write(desk.fixture.root.join("Notes/Gardens.md"), "Many.\n").unwrap();
+    ai::wait_until(&mut desk.app, "the note is listed", |app| {
+        offered(app, DEFAULT_ORB_ID, "gardens").len() == 1
+    });
+    let paths = |desk: &Desk, to: &str, typed: &str| {
+        let mut paths: Vec<_> = offered(&desk.app, to, typed)
+            .into_iter()
+            .map(|file| file.path)
+            .collect();
+        paths.sort();
+        paths
+    };
+    let every = [GARDEN, "Notes/Gardens.md"];
+    assert_eq!(paths(&desk, DEFAULT_ORB_ID, "garden"), every);
+    assert_eq!(paths(&desk, MEETINGS, "garden"), [GARDEN]);
+    assert!(!paths(&desk, MEETINGS, "").contains(&every[1].to_owned()));
+    let run = desk.send_to_orb("Hello");
+    assert_eq!(paths(&desk, &run.chat, "garden"), [GARDEN]);
+}
+
+/// How long `@` takes to search a workspace of 10,000 notes, each with an
+/// alias. Run it in release:
+///
+/// ```text
+/// cargo test --release -p app-core --test it mention_search_times -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "prints times, which only a release build makes worth reading"]
+fn mention_search_times() {
+    let fixture = Fixture::new(&[]);
+    for at in 0..10_000 {
+        let folder = fixture.root.join(format!("Area {}", at % 100));
+        std::fs::create_dir_all(&folder).unwrap();
+        let text = format!("---\naliases: [Plot {at}]\n---\nBeds.\n");
+        std::fs::write(folder.join(format!("Garden note {at}.md")), text).unwrap();
+    }
+    let mut app = fixture.app();
+    offered(&app, DEFAULT_ORB_ID, "plot");
+    ai::wait_until(&mut app, "the aliases are read", |app| {
+        !offered(app, DEFAULT_ORB_ID, "plot 9999").is_empty()
+    });
+    for typed in ["", "g", "garden", "note 9999", "area 7", "plot 12", "zzz"] {
+        let mut times: Vec<_> = (0..20)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                let found = offered(&app, DEFAULT_ORB_ID, typed);
+                assert!(found.len() <= CHAT_MENTION_LIMIT);
+                started.elapsed()
+            })
+            .collect();
+        times.sort();
+        println!("{typed:?}: median {:?}, slowest {:?}", times[10], times[19]);
+    }
 }

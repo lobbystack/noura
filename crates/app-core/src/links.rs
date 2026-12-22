@@ -654,11 +654,12 @@ impl NoteLinks {
     pub(crate) fn mentions(
         &self,
         typed: &str,
+        allow: impl Fn(&str) -> bool,
         read: impl FnOnce() + Send + 'static,
     ) -> Vec<ChatMention> {
         let index = self.files.get();
         let aliases = self.aliases(&index, read);
-        let keep = |path: &str| offered_in_chats(&index, path);
+        let keep = |path: &str| offered_in_chats(&index, path) && allow(path);
         ranked_files(&index, &aliases, typed, CHAT_MENTION_LIMIT, keep)
             .into_iter()
             .map(|(path, alias)| self.mention(&index, path, alias))

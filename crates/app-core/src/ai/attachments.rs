@@ -69,12 +69,15 @@ pub(super) struct Drafts {
     composers: std::collections::HashMap<(String, String), String>,
     /// How many files were attached so far, for their IDs.
     count: u64,
+    /// Goes up each time `files` changes.
+    version: u64,
 }
 
 impl Drafts {
     pub(super) fn clear(&mut self) {
         self.files.clear();
         self.composers.clear();
+        self.version += 1;
     }
 }
 
@@ -141,6 +144,27 @@ impl Ai {
             .filter(|draft| draft.plugin == plugin && draft.to == key)
             .cloned()
             .collect())
+    }
+
+    /// Goes up each time a file is attached, removed or sent.
+    pub(crate) fn attachments_version(&self) -> u64 {
+        lock(&self.drafts).version
+    }
+
+    /// Whether a run of `to`, a chat or an Orb, may read the file at a
+    /// path: its Orb's `reads`, looked up once, and every file for a plain
+    /// chat. Files attached to chats are left to the caller.
+    pub(crate) fn readable(&self, to: &str) -> orbs::Readable {
+        let orb = self
+            .draft_key(to)
+            .ok()
+            .filter(|key| key != orb::DEFAULT_ORB_ID && key.starts_with("orb_"));
+        orb.and_then(|orb| {
+            let engine = self.engine().ok()?;
+            let orb = orbs::read(&engine, &orb).ok()?;
+            Some(orbs::Readable::of(&engine, &orb))
+        })
+        .unwrap_or_default()
     }
 
     /// The files attached to the message you're writing to `to` in a
@@ -227,6 +251,7 @@ impl Ai {
             ));
         }
         drafts.count += 1;
+        drafts.version += 1;
         let shown = ChatAttachment {
             id: format!("attachment-{}", drafts.count),
             kind: FileKind::from_path(&name),
@@ -247,9 +272,12 @@ impl Ai {
     /// Take the attachment `id` off the message you're writing. The file
     /// itself stays where it is.
     pub(crate) fn remove_attachment(&self, plugin: &str, id: &str) {
-        lock(&self.drafts)
+        let mut drafts = lock(&self.drafts);
+        drafts
             .files
             .retain(|draft| draft.plugin != plugin || draft.shown.id != id);
+        drafts.version += 1;
+        drop(drafts);
         self.redraw(plugin);
     }
 
@@ -387,6 +415,7 @@ impl Ai {
             // The chat may have its files now, without the message.
             if let Ok(key) = self.draft_key(&chat) {
                 let mut held = lock(&self.drafts);
+                held.version += 1;
                 for draft in &mut held.files {
                     if drafts.iter().any(|sent| sent.shown.id == draft.shown.id) {
                         draft.to.clone_from(&key);
@@ -395,9 +424,11 @@ impl Ai {
             }
             return sent;
         }
-        lock(&self.drafts)
-            .files
+        let mut held = lock(&self.drafts);
+        held.version += 1;
+        held.files
             .retain(|draft| !drafts.iter().any(|sent| sent.shown.id == draft.shown.id));
+        drop(held);
         sent
     }
 

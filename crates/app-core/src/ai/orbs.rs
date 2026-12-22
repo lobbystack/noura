@@ -326,24 +326,56 @@ pub(super) fn may_read(engine: &WorkspaceEngine, orb: &Orb, path: &str) -> bool 
     if engine.chat_holding(path).is_some() {
         return false;
     }
-    let home = orb::orb_home(&orb.relative_path);
-    if orb.reads.is_empty() || (!home.is_empty() && path.starts_with(&format!("{home}/"))) {
-        return true;
-    }
-    orb.reads.iter().any(|link| {
-        let Ok(Some(target)) = engine.resolve_link(Some(&orb.relative_path), link) else {
-            return false;
-        };
-        if target == path {
-            return true;
+    Readable::of(engine, orb).allows(path)
+}
+
+/// The files an Orb's `reads` allow, with each link looked up once, to ask
+/// about many paths. The default allows every file.
+#[derive(Default)]
+pub(crate) struct Readable(Option<Narrow>);
+
+struct Narrow {
+    files: Vec<String>,
+    /// Each ends with a slash.
+    folders: Vec<String>,
+}
+
+impl Readable {
+    pub(super) fn of(engine: &WorkspaceEngine, orb: &Orb) -> Self {
+        if orb.reads.is_empty() {
+            return Self(None);
         }
-        let folder = orb::orb_home(&target);
-        let named_after = std::path::Path::new(&target)
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .is_some_and(|stem| folder.rsplit('/').next() == Some(stem));
-        named_after && !folder.is_empty() && path.starts_with(&format!("{folder}/"))
-    })
+        let mut narrow = Narrow {
+            files: Vec::new(),
+            folders: Vec::new(),
+        };
+        let home = orb::orb_home(&orb.relative_path);
+        if !home.is_empty() {
+            narrow.folders.push(format!("{home}/"));
+        }
+        for link in &orb.reads {
+            let Ok(Some(target)) = engine.resolve_link(Some(&orb.relative_path), link) else {
+                continue;
+            };
+            let folder = orb::orb_home(&target);
+            let named_after = std::path::Path::new(&target)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .is_some_and(|stem| folder.rsplit('/').next() == Some(stem));
+            if named_after && !folder.is_empty() {
+                narrow.folders.push(format!("{folder}/"));
+            }
+            narrow.files.push(target);
+        }
+        Self(Some(narrow))
+    }
+
+    pub(crate) fn allows(&self, path: &str) -> bool {
+        self.0.as_ref().is_none_or(|narrow| {
+            narrow.files.iter().any(|file| file == path)
+                || narrow.folders.iter().any(|folder| path.starts_with(folder))
+        })
+    }
 }
 
 /// Noura's own core tools, as the model sees them (Pi minimal set):

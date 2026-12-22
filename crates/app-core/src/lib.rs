@@ -86,8 +86,8 @@ mod workspace;
 mod writes;
 
 pub use agent::AgentWorkspace;
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use ai::attachments::{ChatAttachment, MAX_ATTACHMENTS};
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use ai::browser::{AiBrowserWait, BrowserHost, BrowserNeed, MakePages};
 pub use ai::browser_pane::{
     BrowserControl, BrowserPane, BrowserWait, PaneButton, PaneController, PaneFrame, PaneInput,
