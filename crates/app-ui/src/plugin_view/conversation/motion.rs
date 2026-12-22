@@ -186,13 +186,14 @@ impl Row {
     /// How much of the room above it has opened, from 0 to 1. Its height
     /// decides, not how much of its text shows, which drops when more text
     /// comes. A row's first frame draws nothing: it only measures.
+    /// A row that stays empty never opens it.
     fn share(&self) -> f32 {
-        if self.born.is_none() || !self.eases {
-            1.0
-        } else if self.full > 0.0 {
-            (self.height.at / self.full.min(KEEP)).clamp(0.0, 1.0)
-        } else {
+        if self.born.is_some() && self.full <= 0.0 {
             0.0
+        } else if self.born.is_none() || !self.eases {
+            1.0
+        } else {
+            (self.height.at / self.full.min(KEEP)).clamp(0.0, 1.0)
         }
     }
 
@@ -312,6 +313,16 @@ impl Rows {
         let drawn = child.min_rect();
         let full = drawn.height();
         let same_width = row.width == ui.available_width();
+        // Its first frame measures it, and only the next can tell that it
+        // stays empty.
+        let measured = row.width > 0.0;
+        // A new row that was empty until now opens as it would have.
+        let fills = measured && row.born.is_some() && row.full <= 0.0 && full > 0.0;
+        if fills && !row.eases && !still {
+            row.eases = true;
+            ui.ctx()
+                .request_discard("an empty row got something to show");
+        }
         row.width = ui.available_width();
         if grows && !row.eases && row.full > 0.0 {
             row.eases = true;
@@ -325,7 +336,7 @@ impl Rows {
         if !grows || full > row.goal || row.goal - full > KEEP {
             row.goal = full;
         }
-        let rests = !grows && full > 0.0 && row.height.at == full;
+        let rests = !grows && (full > 0.0 || measured) && row.height.at == full;
         let wider = !same_width && row.height.at > full;
         if !row.eases || still || rests || wider {
             row.eases &= !still && !rests;
@@ -536,6 +547,62 @@ mod tests {
         for pair in moves.windows(2) {
             assert!((pair[1] - pair[0]).abs() < 0.6, "{moves:?}");
         }
+    }
+
+    /// Draw the rows `rows`, each with its height, `frames` times at 60
+    /// frames a second. Returns whether the last frame asked for another,
+    /// and how tall the column was.
+    fn draw(ctx: &egui::Context, rows: &[(&str, f32)], frames: usize) -> (bool, f32) {
+        let id = egui::Id::unique("rows");
+        let mut last = (false, 0.0);
+        for _ in 0..frames {
+            let input = egui::RawInput {
+                time: Some(ctx.input(|input| input.time) + 1.0 / 60.0),
+                ..Default::default()
+            };
+            let mut tall = 0.0;
+            let mut moves = false;
+            let mut output = ctx.run_ui(input, |ui| {
+                let mut column: Rows = ui.data_mut(|data| data.remove_temp(id)).unwrap_or_default();
+                column.begin(ui, SPACE_8, rows.iter().map(|(id, _)| *id));
+                ui.spacing_mut().item_spacing.y = SPACE_8;
+                let shown = ui.scope(|ui| {
+                    for (index, (id, height)) in rows.iter().enumerate() {
+                        let more = (index > 0).then_some(0.0);
+                        moves |= column
+                            .show(ui, id, more, (0.0, false), |ui| {
+                                if *height > 0.0 {
+                                    ui.allocate_space(vec2(10.0, *height));
+                                }
+                                false
+                            })
+                            .0;
+                    }
+                });
+                tall = shown.response.rect.height();
+                ui.data_mut(|data| data.insert_temp(id, column));
+            });
+            output.textures_delta.clear();
+            last = (moves, tall);
+        }
+        last
+    }
+
+    #[test]
+    fn a_new_row_that_stays_empty_comes_to_rest() {
+        let ctx = egui::Context::default();
+        let first = ("first", 20.0);
+        let (_, alone) = draw(&ctx, &[first], 3);
+        let (moves, tall) = draw(&ctx, &[first, ("empty", 0.0)], 5);
+        assert!(!moves, "it still asks for frames");
+        assert_eq!(tall, alone, "it takes no room");
+        // What it holds later opens like a new row, then rests too.
+        let filled = [first, ("empty", 40.0)];
+        let (moves, tall) = draw(&ctx, &filled, 3);
+        assert!(moves && tall < alone + 40.0, "{tall}");
+        let (moves, tall) = draw(&ctx, &filled, 60);
+        assert!(!moves);
+        assert_eq!(tall, alone + SPACE_8 + 40.0);
     }
 
     #[test]
