@@ -671,7 +671,7 @@ impl WorkspaceEngine {
         if moved.is_empty() {
             return Ok(());
         }
-        let moved: BTreeMap<String, String> = moved
+        let mut moved: BTreeMap<String, String> = moved
             .into_iter()
             .map(|(from, to)| {
                 (
@@ -682,8 +682,32 @@ impl WorkspaceEngine {
             .collect();
         let (now_paths_local, sources) = {
             let index = self.index.lock().map_err(|_| lock_error(OPERATION))?;
+            let mut paths = index.markdown_paths()?;
+            // The files attached to a chat move with its folder. They hold
+            // no ID, so its `chat.md` tells where they went.
+            let chats: Vec<(String, String)> = moved
+                .iter()
+                .filter_map(|(from, to)| {
+                    let from = from.strip_suffix("chat.md")?;
+                    let to = to.strip_suffix("chat.md")?;
+                    Some((format!("{from}files/"), format!("{to}files/")))
+                })
+                .collect();
+            if !chats.is_empty() {
+                for path in index.file_paths()? {
+                    let canonical = self.canonical_link_path(&path);
+                    for (from, to) in &chats {
+                        if let Some(rest) = canonical.strip_prefix(to.as_str()) {
+                            moved.insert(format!("{from}{rest}"), canonical.clone());
+                            if !paths.contains(&path) {
+                                paths.push(path.clone());
+                            }
+                        }
+                    }
+                }
+            }
             let names: Vec<String> = moved.keys().flat_map(|from| names_of(from)).collect();
-            (index.markdown_paths()?, index.link_sources(&names)?)
+            (paths, index.link_sources(&names)?)
         };
         let now_paths: Vec<String> = now_paths_local
             .iter()

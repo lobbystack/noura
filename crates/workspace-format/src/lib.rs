@@ -14,6 +14,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub mod chat_files;
 pub mod grants;
 pub mod links;
 pub mod merge;

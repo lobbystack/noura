@@ -2,15 +2,13 @@
 
 use std::time::{Duration, Instant};
 
+use workspace_format::chat_files::{CHAT_FILES_FOLDER, CHATS_FOLDER};
+
 use super::*;
 
 /// How long a chat waits to try recovery again after a failure, when no file
 /// changed. Each try walks the workspace with every file change held off.
 const CHAT_RECOVERY_RETRY: Duration = Duration::from_secs(5);
-
-/// The folder new chats go in. An existing folder whose name differs only
-/// in case, such as `chats/`, takes them instead.
-const CHATS_FOLDER: &str = "Chats";
 
 /// Whether the file at `path` is in the folder chats go in.
 pub(super) fn in_chats_folder(path: &str) -> bool {
@@ -77,18 +75,13 @@ impl WorkspaceEngine {
             ));
         }
         let now = now_rfc3339();
+        let folder = self.new_chat_folder(id, title)?;
         let id = id.to_owned();
-        let slug = slug::slugify(title);
-        let slug = if slug.is_empty() { "untitled" } else { &slug };
-        let short_id = id[id.len() - 6..].to_owned();
         let mut chat = Chat {
             id,
             title: title.into(),
             orb_id: orb_id.map(str::to_owned),
-            relative_path: crate::path::match_existing_folder_case(
-                &self.root,
-                &format!("{CHATS_FOLDER}/{slug}--{short_id}/chat.md"),
-            ),
+            relative_path: format!("{folder}/chat.md"),
             revision: String::new(),
             created: now.clone(),
             updated: now,
@@ -112,6 +105,25 @@ impl WorkspaceEngine {
             warnings,
             chat_revision: None,
         })
+    }
+
+    /// The folder [`Self::create_chat_with_id`] gives a chat titled `title`
+    /// under the stable ID `id`, for the files its first message attaches.
+    pub fn new_chat_folder(&self, id: &str, title: &str) -> Result<String> {
+        if !valid_object_id(id, "chat") {
+            return Err(CoreError::validation(
+                "invalid_chat_id",
+                "The chat stable ID is invalid",
+                "chat_create",
+            ));
+        }
+        let slug = slug::slugify(validate_chat_title(title, "chat_create")?);
+        let slug = if slug.is_empty() { "untitled" } else { &slug };
+        let chat = crate::path::match_existing_folder_case(
+            &self.root,
+            &format!("{CHATS_FOLDER}/{slug}--{}/chat.md", &id[id.len() - 6..]),
+        );
+        Ok(chat.trim_end_matches("/chat.md").to_owned())
     }
 
     pub fn change_chat_retention(
@@ -1088,11 +1100,25 @@ impl WorkspaceEngine {
         if files.is_empty() || !files.iter().any(|path| path == &source.join("chat.md")) {
             return Ok(false);
         }
+        let attached = source.join(CHAT_FILES_FOLDER);
         for path in &files {
             let relative = match path.strip_prefix(&self.root).ok().and_then(Path::to_str) {
                 Some(relative) => relative.replace('\\', "/"),
                 None => return Ok(false),
             };
+            if path.starts_with(&attached) {
+                // What you attached, which only has to be here and as old.
+                if !path
+                    .symlink_metadata()
+                    .is_ok_and(|metadata| metadata.is_file() && !is_dataless(&metadata))
+                {
+                    return Ok(false);
+                }
+                if changed_after(path, expires_at)? {
+                    return Ok(false);
+                }
+                continue;
+            }
             // A file that isn't downloaded keeps the whole chat for now.
             let bytes = match read_downloaded(path, &relative, "chat_expire") {
                 Ok(bytes) => bytes,
@@ -1133,23 +1159,7 @@ impl WorkspaceEngine {
                     return Ok(false);
                 }
             }
-            let modified = path
-                .metadata()
-                .and_then(|metadata| metadata.modified())
-                .ok()
-                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-                .map(|duration| {
-                    jiff::Timestamp::new(duration.as_secs() as i64, duration.subsec_nanos() as i32)
-                })
-                .transpose()
-                .map_err(|_| {
-                    CoreError::validation(
-                        "invalid_timestamp",
-                        "A chat file timestamp is invalid",
-                        "chat_expire",
-                    )
-                })?;
-            if modified.is_some_and(|modified| modified > expires_at) {
+            if changed_after(path, expires_at)? {
                 return Ok(false);
             }
         }
@@ -1218,6 +1228,27 @@ fn tool_result_completes_call(result: &ChatMessage, call: &ChatMessage) -> bool 
         && result.tool_name == call.tool_name
 }
 
+/// Whether the file at `path` changed after `time`.
+fn changed_after(path: &Path, time: jiff::Timestamp) -> Result<bool> {
+    let modified = path
+        .metadata()
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
+        .map(|duration| {
+            jiff::Timestamp::new(duration.as_secs() as i64, duration.subsec_nanos() as i32)
+        })
+        .transpose()
+        .map_err(|_| {
+            CoreError::validation(
+                "invalid_timestamp",
+                "A chat file timestamp is invalid",
+                "chat_expire",
+            )
+        })?;
+    Ok(modified.is_some_and(|modified| modified > time))
+}
+
 /// Retention only moves a directory when it contains the exact canonical chat
 /// layout. Unknown files, symlinks, malformed messages, and hand-created
 /// folders make the chat ineligible rather than risking unrelated data.
@@ -1267,6 +1298,10 @@ fn collect_expiring_chat_files(
                 .file_name()
                 .and_then(|value| value.to_str())
                 .unwrap_or_default();
+            if name == CHAT_FILES_FOLDER && path.join("chat.md").is_file() {
+                collect_attached_files(&child, files, operation)?;
+                continue;
+            }
             if name == "messages"
                 || name == "Runs"
                 || (name.len() == 10
@@ -1282,6 +1317,25 @@ fn collect_expiring_chat_files(
             "Chat retention found an unexpected path",
             operation,
         ));
+    }
+    Ok(())
+}
+
+/// Add the files in a chat's `files` folder, of any name and kind. A
+/// folder or a link there isn't Noura's.
+fn collect_attached_files(folder: &Path, files: &mut Vec<PathBuf>, operation: &str) -> Result<()> {
+    let entries = std::fs::read_dir(folder)
+        .map_err(|error| CoreError::io(error, operation, folder.to_str()))?;
+    for entry in entries {
+        let entry = entry.map_err(|error| CoreError::io(error, operation, folder.to_str()))?;
+        if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            return Err(CoreError::validation(
+                "unsafe_chat_expiry",
+                "Chat retention found an unexpected path",
+                operation,
+            ));
+        }
+        files.push(entry.path());
     }
     Ok(())
 }

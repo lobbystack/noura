@@ -1006,7 +1006,8 @@ impl IndexStore {
     /// Path, index kind, modification time and bounded body excerpt of the
     /// `limit` workspace files that changed last, newest first. Includes
     /// ordinary non-Markdown files and Markdown notes, while leaving out
-    /// managed objects of other types such as tasks and chats.
+    /// managed objects of other types such as tasks and chats, and the
+    /// files attached to chats.
     pub fn recent_file_summaries(&self, limit: usize) -> Result<Vec<RecentFileSummary>> {
         let mut statement = self
             .connection
@@ -1014,7 +1015,8 @@ impl IndexStore {
                 "SELECT f.relative_path,f.kind,f.mtime_ns,COALESCE(substr(fts.body,1,?2),'') \
                  FROM files f LEFT JOIN objects o ON o.file_id=f.id \
                  LEFT JOIN object_fts fts ON fts.rowid=f.id \
-                 WHERE o.object_type IS NULL OR o.object_type='note' \
+                 WHERE (o.object_type IS NULL OR o.object_type='note') \
+                 AND f.relative_path NOT LIKE 'Chats/%/files/%' \
                  ORDER BY f.mtime_ns DESC,f.relative_path LIMIT ?1",
             )
             .map_err(|error| CoreError::index(error, "recent_file_summaries"))?;
@@ -1497,6 +1499,11 @@ fn upsert_markdown_tx(
     parsed: &ParsedMarkdown,
     affected: &mut std::collections::BTreeSet<String>,
 ) -> Result<()> {
+    // Never a note or an object, whatever it holds.
+    if workspace_format::chat_files::chat_of_file(relative_path).is_some() {
+        let size = i64::try_from(bytes.len()).unwrap_or(i64::MAX);
+        return upsert_other_file_tx(tx, relative_path, size, mtime_ns);
+    }
     let run = |sql: &str, values: &[&dyn rusqlite::ToSql]| {
         tx.prepare_cached(sql)
             .and_then(|mut statement| statement.execute(values))
