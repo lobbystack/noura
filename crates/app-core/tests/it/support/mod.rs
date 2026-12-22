@@ -63,6 +63,8 @@ pub struct FakeSystem {
     pub pasted: Arc<Mutex<Vec<String>>>,
     /// Pastes fail, as without Accessibility permission on macOS.
     pub paste_fails: Arc<std::sync::atomic::AtomicBool>,
+    /// No program opens links, as on a computer without a mail app.
+    pub open_fails: std::sync::atomic::AtomicBool,
     /// The speech engine, which answers with the texts a test gives it.
     pub engine: Arc<speech::engine::FakeEngine>,
     /// An engine in place of [`Self::engine`], such as the real one.
@@ -183,6 +185,7 @@ impl FakeSystem {
             notifier: Arc::new(FakeNotifier::default()),
             pasted: Arc::new(Mutex::new(Vec::new())),
             paste_fails: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            open_fails: std::sync::atomic::AtomicBool::new(false),
             engine: Arc::new(speech::engine::FakeEngine::default()),
             real_engine: Mutex::new(None),
             audio: speech::audio::FakeAudio::new(),
@@ -289,6 +292,9 @@ impl System for FakeSystem {
     }
 
     fn open_url(&self, url: &str) -> io::Result<()> {
+        if self.open_fails.load(Ordering::SeqCst) {
+            return Err(io::ErrorKind::NotFound.into());
+        }
         self.record(Call::OpenUrl(url.to_owned()));
         Ok(())
     }

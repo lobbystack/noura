@@ -401,9 +401,21 @@ impl App {
     }
 
     /// Open one of About's links. Third-party licenses opens the list the
-    /// package ships when there is one; every other link goes to the
-    /// browser through [`App::open_link`].
+    /// package ships when there is one, Report by email opens a new message
+    /// in the mail app, and every other link goes to the browser through
+    /// [`App::open_link`].
     pub fn open_about_link(&mut self, link: &AboutLink) {
+        if let Some(address) = link.email() {
+            if let Err(error) = self.system.open_url(link.url) {
+                tracing::warn!(%error, "the mail app didn't open");
+                self.settings_notice(
+                    "Couldn't open your mail app",
+                    &format!("Write to {address} instead."),
+                    NoticeKind::Problem,
+                );
+            }
+            return;
+        }
         let bundled = (*link == THIRD_PARTY_LICENSES)
             .then(|| self.third_party_licenses.clone())
             .flatten();
