@@ -123,10 +123,10 @@ pub(super) fn conversation(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut 
         let composer_top = match composer {
             Some(composer) => {
                 let top = rect.bottom() - GUTTER - held.composer;
-                let area = Rect::from_min_max(
-                    pos2(left, top),
-                    pos2(left + column, rect.bottom() - GUTTER),
-                );
+                // Room for the box at its tallest, so its text grows to its
+                // whole height at once.
+                let area =
+                    Rect::from_min_size(pos2(left, top), vec2(column, 2.0 * COMPOSER_TEXT_HEIGHT));
                 let mut composer_ui = log.new_child(
                     UiBuilder::new()
                         .max_rect(area)
@@ -135,7 +135,10 @@ pub(super) fn conversation(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut 
                 super::node(&mut composer_ui, composer, kit);
                 let drawn = composer_ui.min_rect().height();
                 if (drawn - held.composer).abs() > 0.5 {
+                    // Draw the frame again with the box in its new place.
+                    // The repaint is for a frame that already started over.
                     held.composer = drawn;
+                    ui.ctx().request_discard("the message box changed height");
                     ui.ctx().request_repaint();
                 }
                 top - SPACE_8
@@ -1245,6 +1248,34 @@ mod tests {
     }
 
     #[test]
+    fn the_end_stays_above_the_message_box_as_it_grows() {
+        let view = Rc::new(RefCell::new(chat(12)));
+        let (_app_data, mut harness) = harness_sized(view, vec2(900.0, 600.0));
+        harness.run();
+        let end = top(&harness, "m11");
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Message Noura")
+            .focus();
+        harness.step();
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Message Noura")
+            .type_text("one\ntwo\nthree\nfour\nfive\nsix");
+        let seen: Vec<f32> = (0..12)
+            .map(|_| {
+                harness.step();
+                top(&harness, "m11")
+            })
+            .collect();
+        let last = seen[11];
+        assert!(last < end - 40.0, "the box grew: {end} {seen:?}");
+        // It goes from the old end to the new one, with no frame between.
+        assert!(
+            seen.iter().all(|at| *at == end || *at == last),
+            "{end} {seen:?}"
+        );
+    }
+
+    #[test]
     fn another_chat_opens_at_its_end() {
         let view = Rc::new(RefCell::new(chat(12)));
         let (_app_data, mut harness) = harness_sized(view.clone(), vec2(900.0, 600.0));
@@ -1263,5 +1294,80 @@ mod tests {
         harness.hover_at(egui::pos2(450.0, 200.0));
         swipe(&mut harness, 10.0, 1);
         assert_eq!(top(&harness, "m29"), first + 10.0);
+    }
+
+    /// Report the time each frame takes while chats of several lengths
+    /// scroll and while an answer streams in at their end. It measures
+    /// egui's layout on the CPU, not the GPU:
+    /// `cargo test -p app-ui --release --lib chat_frame_times -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a timing report"]
+    fn chat_frame_times() {
+        let report = |name: &str, mut frames: Vec<std::time::Duration>| {
+            frames.sort();
+            let at = |fraction: f64| {
+                frames[((frames.len() - 1) as f64 * fraction) as usize].as_secs_f64() * 1000.0
+            };
+            println!(
+                "{name}: p50 {:.2} ms, p95 {:.2} ms, max {:.2} ms",
+                at(0.5),
+                at(0.95),
+                at(1.0)
+            );
+        };
+        for turns in [5, 25, 100] {
+            let long = |streamed: &str| {
+                let mut node = chat(0);
+                let composer = node.children.pop().unwrap();
+                for turn in 0..turns {
+                    node.children.push(message(
+                        &format!("you{turn}"),
+                        MessageAuthor::You,
+                        "What should I plant this spring?",
+                    ));
+                    node.children.push(message(
+                        &format!("answer{turn}"),
+                        MessageAuthor::Other,
+                        &format!("{ANSWER}\n\n{ANSWER}"),
+                    ));
+                }
+                node.children
+                    .push(message("streamed", MessageAuthor::Other, streamed));
+                node.children.push(composer);
+                node
+            };
+            let view = Rc::new(RefCell::new(long("Done.")));
+            let (_app_data, mut harness) = harness_sized(view.clone(), vec2(900.0, 700.0));
+            harness.run();
+            harness.hover_at(egui::pos2(450.0, 200.0));
+            let mut frames = Vec::new();
+            for _ in 0..200 {
+                harness.event(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: vec2(0.0, 12.0),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Trackpad,
+                    modifiers: egui::Modifiers::NONE,
+                });
+                let start = std::time::Instant::now();
+                harness.step();
+                frames.push(start.elapsed());
+            }
+            report(&format!("{turns} turns, scrolling"), frames);
+
+            harness
+                .get_by_role_and_label(Role::Button, "Scroll to end")
+                .click();
+            harness.run();
+            let whole = format!("{ANSWER}\n\n{ANSWER}\n\n{ANSWER}");
+            let mut frames = Vec::new();
+            for end in (0..whole.len()).step_by(4) {
+                *view.borrow_mut() = long(&whole[..end]);
+                let start = std::time::Instant::now();
+                harness.step();
+                frames.push(start.elapsed());
+            }
+            report(&format!("{turns} turns, streaming"), frames);
+        }
     }
 }
