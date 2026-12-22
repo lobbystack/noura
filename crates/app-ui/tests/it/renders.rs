@@ -2035,3 +2035,34 @@ fn links_in_a_tasks_description_render() {
         save(&mut harness, "task-links-editing", theme);
     }
 }
+
+/// The project board in a window 1200 points wide with the sidebar and
+/// the side panel open, in each language.
+#[test]
+#[ignore = "draws PNGs into NOURA_RENDERS"]
+fn a_projects_header_beside_the_side_panel_renders() {
+    use app_core::LanguageChoice as Language;
+    for theme in [Theme::Light, Theme::Dark] {
+        let Some(Scene { mut harness, .. }) = render("projects-board", theme) else {
+            return;
+        };
+        harness
+            .get_by_role_and_label(Role::Button, "Show side panel")
+            .click();
+        harness.set_size(egui::vec2(1200.0, 640.0));
+        for (name, language) in [
+            ("en", Language::En),
+            ("fr", Language::Fr),
+            ("es", Language::Es),
+        ] {
+            harness.state_mut().app_mut().set_language(language);
+            for _ in 0..3 {
+                settle(&mut harness);
+            }
+            // Over the board, so its scroll bar shows.
+            harness.hover_at(egui::pos2(600.0, 200.0));
+            harness.run_steps(20);
+            save(&mut harness, &format!("project-header-{name}"), theme);
+        }
+    }
+}

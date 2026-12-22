@@ -747,12 +747,61 @@ fn month_grid(
     picked
 }
 
+/// How wide [`picker`] draws its button, so a row can leave it room.
+pub(super) fn picker_width(
+    ui: &Ui,
+    label: &str,
+    (options, chosen): (&[PickerOption], Option<&str>),
+    flag: bool,
+) -> f32 {
+    let current = options
+        .iter()
+        .find(|option| Some(option.id.as_str()) == chosen);
+    let flagged = current.is_some_and(|option| option.color.is_some());
+    let text = match current {
+        Some(_) if flag && flagged => "",
+        Some(option) => &option.label,
+        None => label,
+    };
+    let text = ui.painter().layout_no_wrap(
+        text.to_owned(),
+        font(ui.ctx(), BODY_SIZE, Weight::Medium),
+        Color32::PLACEHOLDER,
+    );
+    let lead = if flagged { 20.0 } else { 0.0 };
+    // As `chip` lays it out, with its caret.
+    8.0 + lead + text.size().x + 16.0 + 8.0
+}
+
 /// A button that shows the chosen option and opens a menu of `options`.
 pub(super) fn picker(
     ui: &mut Ui,
     node: &ViewNode,
     label: &str,
+    options: (&[PickerOption], Option<&str>),
+    kit: &mut Kit,
+) {
+    draw_picker(ui, node, label, options, false, kit);
+}
+
+/// [`picker`] where a row has no room for its text: an option with a color
+/// shows its flag alone, and its name on hover.
+pub(super) fn picker_flag(
+    ui: &mut Ui,
+    node: &ViewNode,
+    label: &str,
+    options: (&[PickerOption], Option<&str>),
+    kit: &mut Kit,
+) {
+    draw_picker(ui, node, label, options, true, kit);
+}
+
+fn draw_picker(
+    ui: &mut Ui,
+    node: &ViewNode,
+    label: &str,
     (options, chosen): (&[PickerOption], Option<&str>),
+    flag: bool,
     kit: &mut Kit,
 ) {
     let id = kit.id(&node.id);
@@ -765,7 +814,12 @@ pub(super) fn picker(
     let text = current.map_or(label, |option| option.label.as_str());
     let mut open: bool = ui.data(|data| data.get_temp(id)).unwrap_or(false);
     kit.popup_open |= open;
-    let response = chip(ui, mark.as_ref(), text, current.is_none(), true);
+    let flag = flag && mark.is_some();
+    let shown = if flag { "" } else { text };
+    let mut response = chip(ui, mark.as_ref(), shown, current.is_none(), true);
+    if flag {
+        response = response.on_hover_text(text);
+    }
     let opening = response.clicked() && !open;
     if response.clicked() {
         open = !open;

@@ -7,6 +7,7 @@
 use crate::support;
 use std::path::Path;
 
+use app_core::LanguageChoice;
 use egui::{Key, Modifiers, Pos2, accesskit::Role, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use support::{
@@ -406,13 +407,8 @@ fn a_long_project_title_truncates_before_the_header_controls() {
         harness.get_by_role_and_label(Role::Button, "More").rect(),
         harness.get_by_role_and_label(Role::Button, "Status").rect(),
     ];
-    for label in ["Board", "List", "Files"] {
-        controls.push(
-            harness
-                .get_by_role_and_label(Role::RadioButton, label)
-                .rect(),
-        );
-    }
+    // The row of views is a menu here.
+    controls.push(harness.get_by_role_and_label(Role::Button, "View").rect());
     for control in controls {
         assert!(
             !title_rect.intersects(control),
@@ -593,6 +589,98 @@ fn sidebar_project_menu_renames_and_opens_delete_confirmation() {
     });
 }
 
+/// With the sidebar and the side panel open in a window 1200 points wide,
+/// the header's controls fold before the project's title is cut short.
+#[test]
+fn a_projects_title_stays_whole_beside_the_side_panel() {
+    for (language, title, new, view) in [
+        (
+            LanguageChoice::En,
+            "Community garden",
+            "New project",
+            "View",
+        ),
+        (
+            LanguageChoice::Fr,
+            "Jardin partagé",
+            "Nouveau projet",
+            "Vue",
+        ),
+        (
+            LanguageChoice::Es,
+            "Huerto vecinal",
+            "Nuevo proyecto",
+            "Vista",
+        ),
+    ] {
+        let stage = Stage::workspace("Garden");
+        stage.write(
+            &format!("projects/{title}/{title}.md"),
+            &project("h", "Overview.\n"),
+        );
+        if stage.install(&[TASKS, PROJECTS], true).is_none() {
+            return;
+        }
+        let Scene { mut harness, .. } = stage.draw(Draw::Test);
+        open_rail_page(&mut harness, "Projects", Role::Heading, title);
+        harness.set_size(vec2(1200.0, 800.0));
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::Button, "Show side panel")
+            .click();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Complementary, "Side panel")
+                .is_some_and(|panel| panel.rect().width() > 300.0)
+        });
+        harness.state_mut().app_mut().set_language(language);
+        wait_until(&mut harness, |harness| {
+            harness.query_by_role_and_label(Role::Button, new).is_some()
+        });
+        settle(&mut harness);
+
+        let heading = page(&harness)
+            .get_by_role_and_label(Role::Heading, title)
+            .rect();
+        let elided = painted_large(&harness, title);
+        assert_eq!(elided, Some(false), "{language:?} cuts {title} short");
+        let page = page(&harness).rect();
+        assert!(page.width() < 560.0, "{page:?}");
+        let view = harness
+            .query_by_role_and_label(Role::Button, view)
+            .unwrap_or_else(|| harness.get_by_role_and_label(Role::RadioGroup, view));
+        let new = harness.get_by_role_and_label(Role::Button, new);
+        for control in [new.rect(), view.rect()] {
+            assert!(page.contains_rect(control), "{language:?} {control:?}");
+            assert!(!heading.intersects(control), "{language:?} {control:?}");
+        }
+        assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+    }
+}
+
+/// Whether the page title `text` shows cut short, once it's painted.
+fn painted_large(harness: &Ui, text: &str) -> Option<bool> {
+    fn find(shape: &egui::Shape, text: &str) -> Option<bool> {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| find(shape, text)),
+            egui::Shape::Text(shape)
+                if shape.galley.job.text == text
+                    && shape.galley.job.sections.iter().any(|section| {
+                        section.format.font_id.size == app_ui::theme::LARGE_TITLE_SIZE
+                    }) =>
+            {
+                Some(shape.galley.elided)
+            }
+            _ => None,
+        }
+    }
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| find(&clipped.shape, text))
+}
+
 /// While the columns are wider than the page, the board's scroll bar has
 /// room of its own under them.
 #[test]
@@ -613,4 +701,22 @@ fn the_boards_scroll_bar_stays_clear_of_its_cards() {
     harness.set_size(vec2(900.0, 700.0));
     settle(&mut harness);
     assert!(below(&harness) >= 10.0, "{}", below(&harness));
+}
+
+/// The menu the views fold into picks a view as the row does.
+#[test]
+fn the_folded_views_still_switch_the_page() {
+    let Some(Scene { mut harness, .. }) = scenes::build("projects-board") else {
+        return;
+    };
+    harness.set_size(vec2(760.0, 700.0));
+    settle(&mut harness);
+    harness.get_by_role_and_label(Role::Button, "View").click();
+    settle(&mut harness);
+    harness.get_by_label("List").click();
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Group, "Task board")
+            .is_none()
+    });
 }

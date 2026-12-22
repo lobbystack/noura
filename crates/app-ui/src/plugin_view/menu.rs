@@ -163,6 +163,10 @@ pub(super) enum Look {
     Secondary,
     /// No fill until hovered, as a page heading's other buttons.
     Ghost,
+    /// [`Look::Primary`] and [`Look::Ghost`] in a page heading without room
+    /// for them: a button that creates something shows its plus alone.
+    PrimaryShort,
+    GhostShort,
     /// Muted text, as a section heading's buttons.
     Quiet,
     /// A small outline pill, as a conversation's Resume or a suggested
@@ -172,13 +176,53 @@ pub(super) enum Look {
     Sidebar,
 }
 
+/// Whether a button named `label` creates something, in any of Noura's
+/// languages, and so starts with a plus.
+fn creates(label: &str) -> bool {
+    [
+        "New ",
+        "Add ",
+        "Nouveau ",
+        "Nouvel ",
+        "Nouvelle ",
+        "Ajouter ",
+        "Nuevo ",
+        "Nueva ",
+        "Agregar ",
+    ]
+    .iter()
+    .any(|start| label.starts_with(start))
+}
+
+/// Whether a button named `label` stands for the actions that didn't get
+/// a button of their own.
+fn is_more(label: &str) -> bool {
+    matches!(label, "More" | "Plus" | "Más")
+}
+
+/// The arrow a heading's button named `label` shows, when it steps to the
+/// period before or after.
+fn step(label: &str) -> Option<icons::Icon> {
+    if label.starts_with("Previous ") {
+        Some(icons::CARET_LEFT)
+    } else if label.starts_with("Next ") {
+        Some(icons::CARET_RIGHT)
+    } else {
+        None
+    }
+}
+
 /// Measure a button's natural width for `look` and `label`.
 pub(super) fn measure_button(ui: &Ui, label: &str, look: Look) -> f32 {
-    let creates = label.starts_with("New ") || label.starts_with("Add ");
     match look {
-        Look::Primary => {
+        Look::PrimaryShort | Look::GhostShort if creates(label) => {
+            Btn::icon_only(icons::PLUS, label)
+                .size(Size::Sm)
+                .measure(ui)
+        }
+        Look::Primary | Look::PrimaryShort => {
             let button = Btn::new(label).variant(Variant::Default).size(Size::Sm);
-            if creates {
+            if creates(label) {
                 button.icon(icons::PLUS).measure(ui)
             } else {
                 button.measure(ui)
@@ -188,8 +232,25 @@ pub(super) fn measure_button(ui: &Ui, label: &str, look: Look) -> f32 {
             .variant(Variant::Secondary)
             .size(Size::Sm)
             .measure(ui),
+        Look::Ghost | Look::GhostShort => match step(label) {
+            Some(icon) => Btn::icon_only(icon, label).size(Size::Sm).measure(ui),
+            None => Btn::new(label)
+                .variant(Variant::Ghost)
+                .size(Size::Sm)
+                .measure(ui),
+        },
         _ => Btn::new(label).measure(ui),
     }
+}
+
+/// How wide a page heading draws the button `node`, named `label`.
+pub(super) fn measure_heading_button(ui: &Ui, node: &ViewNode, label: &str, look: Look) -> f32 {
+    if (is_more(label) || label == "Repeat") && !node.children.is_empty() {
+        return Btn::icon_only(icons::MORE, label)
+            .size(Size::Sm)
+            .measure(ui);
+    }
+    measure_button(ui, label, look)
 }
 
 /// A plugin's button drawn the way `look` says.
@@ -209,17 +270,11 @@ pub(super) fn styled_button_with_width(
 ) {
     // As in the legacy app, a heading's Previous and Next show as arrows,
     // and a button that creates something starts with a plus.
-    let step = if label.starts_with("Previous ") {
-        Some(icons::CARET_LEFT)
-    } else if label.starts_with("Next ") {
-        Some(icons::CARET_RIGHT)
-    } else {
-        None
-    };
-    let creates = label.starts_with("New ") || label.starts_with("Add ");
+    let step = step(label);
+    let creates = creates(label);
     // A button named More that opens a menu shows as an ellipsis, and one
     // named Repeat as a loop of arrows.
-    let more = label == "More" && !node.children.is_empty();
+    let more = is_more(label) && !node.children.is_empty();
     let repeat = label == "Repeat" && !node.children.is_empty();
     fn sized<'a>(button: Btn<'a>, width: Option<f32>) -> Btn<'a> {
         match width {
@@ -233,9 +288,22 @@ pub(super) fn styled_button_with_width(
             .variant(Variant::Ghost)
             .size(Size::Sm)
             .show(ui),
-        (Look::Ghost, Some(icon)) => Btn::icon_only(icon, label).size(Size::Sm).show(ui),
+        // Its name shows on hover, for two may stand in one row.
+        (Look::PrimaryShort, _) if creates => Btn::icon_only(icons::PLUS, label)
+            .variant(Variant::Default)
+            .size(Size::Sm)
+            .show(ui)
+            .on_hover_text(label),
+        (Look::GhostShort, _) if creates => Btn::icon_only(icons::PLUS, label)
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+            .show(ui)
+            .on_hover_text(label),
+        (Look::Ghost | Look::GhostShort, Some(icon)) => {
+            Btn::icon_only(icon, label).size(Size::Sm).show(ui)
+        }
         (Look::Plain, _) => sized(Btn::new(label), width).show(ui),
-        (Look::Primary, _) => {
+        (Look::Primary | Look::PrimaryShort, _) => {
             let button = sized(
                 Btn::new(label).variant(Variant::Default).size(Size::Sm),
                 width,
@@ -251,7 +319,7 @@ pub(super) fn styled_button_with_width(
             width,
         )
         .show(ui),
-        (Look::Ghost, None) => sized(
+        (Look::Ghost | Look::GhostShort, None) => sized(
             Btn::new(label).variant(Variant::Ghost).size(Size::Sm),
             width,
         )

@@ -201,6 +201,15 @@ pub(super) fn segmented(value: &InputValue, choices: &[Choice]) -> bool {
             .all(|choice| choice.label.chars().count() <= 14)
 }
 
+/// How wide [`segments`] draws `choices`.
+pub(super) fn segments_width(ui: &Ui, choices: &[Choice]) -> f32 {
+    let options: Vec<((), &str, Option<crate::icons::Icon>)> = choices
+        .iter()
+        .map(|choice| ((), choice.label.as_str(), None))
+        .collect();
+    common::segmented_toggles_width(ui, &options)
+}
+
 /// A row of joined buttons, one per choice. Returns the choice picked.
 fn segments(ui: &mut Ui, choices: &[Choice], chosen: Option<&str>) -> Option<String> {
     let options: Vec<(Option<&str>, &str)> = choices

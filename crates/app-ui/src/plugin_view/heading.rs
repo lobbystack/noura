@@ -1,6 +1,6 @@
 //! Page and section headings, and what an empty page or section shows.
 
-use app_core::{HeadingLevel, PluginIcon, ViewKind, ViewNode};
+use app_core::{Choice, HeadingLevel, InputValue, PickerOption, PluginIcon, ViewKind, ViewNode};
 use egui::{Align, Layout, RichText, Sense, Ui, UiBuilder, accesskit::Role, text::LayoutJob, vec2};
 
 use super::{
@@ -120,7 +120,8 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                         .max_rect(row)
                         .layout(Layout::right_to_left(Align::Center)),
                 );
-                controls(&mut end, node, page, kit);
+                let fold = fold(ui, node, row.width() - SPACE_16 - wanted(ui, &title));
+                controls(&mut end, node, page, fold, kit);
                 let room = (row.width() - end.min_rect().width() - SPACE_16).max(0.0);
                 let top_pad = ((row_height - block_height) * 0.5).max(0.0);
                 ui.scope(|ui| {
@@ -174,7 +175,8 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                             .max_rect(row)
                             .layout(Layout::right_to_left(Align::Center)),
                     );
-                    controls(&mut end, node, page, kit);
+                    let fold = fold(ui, node, row.width() - SPACE_16 - wanted(ui, &job));
+                    controls(&mut end, node, page, fold, kit);
                     let room = row.width() - end.min_rect().width() - SPACE_16;
                     ui.scope(|ui| {
                         ui.set_max_width(room.max(0.0));
@@ -195,7 +197,7 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                controls(ui, node, page, kit);
+                controls(ui, node, page, Fold::None, kit);
             });
         });
         if page {
@@ -215,9 +217,125 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     });
 }
 
+/// What a page heading's controls give up so its title stays readable,
+/// each step on top of the one before.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Fold {
+    None,
+    /// The other buttons that create something show their plus alone.
+    Buttons,
+    /// A row of choices becomes a menu too.
+    Choices,
+    /// A picker whose option has a color, as a status has, shows its flag
+    /// alone too.
+    Flags,
+    /// The primary action shows its plus alone too.
+    Primary,
+}
+
+/// The most of a title that a page heading's controls make room for. A
+/// longer one is cut short.
+const TITLE_ROOM: f32 = 280.0;
+
+/// How much room a page heading's `title` asks its controls to leave.
+fn wanted(ui: &Ui, title: &(impl Into<egui::WidgetText> + Clone)) -> f32 {
+    title
+        .clone()
+        .into()
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Body,
+        )
+        .size()
+        .x
+        .ceil()
+        .min(TITLE_ROOM)
+}
+
+/// The least the controls of the page heading `node` fold to fit in `room`.
+fn fold(ui: &Ui, node: &ViewNode, room: f32) -> Fold {
+    [Fold::None, Fold::Buttons, Fold::Choices, Fold::Flags]
+        .into_iter()
+        .find(|fold| controls_width(ui, node, *fold) <= room)
+        .unwrap_or(Fold::Primary)
+}
+
+/// How wide [`controls`] draws the controls of the page heading `node`.
+fn controls_width(ui: &Ui, node: &ViewNode, fold: Fold) -> f32 {
+    let widths: Vec<f32> = node
+        .children
+        .iter()
+        .enumerate()
+        .filter_map(|(index, child)| match &child.kind {
+            ViewKind::Button { label } => Some(super::menu::measure_heading_button(
+                ui,
+                child,
+                label,
+                look(true, index, fold),
+            )),
+            ViewKind::Input {
+                label,
+                value,
+                choices,
+            } if super::form::segmented(value, choices) => Some(if fold >= Fold::Choices {
+                let (options, chosen) = as_picker(value, choices);
+                super::edit::picker_width(ui, label, (&options, chosen), false)
+            } else {
+                super::form::segments_width(ui, choices)
+            }),
+            ViewKind::Picker {
+                label,
+                options,
+                chosen,
+            } => Some(super::edit::picker_width(
+                ui,
+                label,
+                (options, chosen.as_deref()),
+                fold >= Fold::Flags,
+            )),
+            _ => None,
+        })
+        .collect();
+    let gaps = widths.len().saturating_sub(1) as f32 * SPACE_4;
+    widths.iter().sum::<f32>() + gaps
+}
+
+/// How a heading's button at `index` looks.
+fn look(page: bool, index: usize, fold: Fold) -> Look {
+    match (page, index) {
+        (true, 0) if fold >= Fold::Primary => Look::PrimaryShort,
+        (true, 0) => Look::Primary,
+        (true, _) if fold >= Fold::Buttons => Look::GhostShort,
+        (true, _) => Look::Ghost,
+        (false, _) => Look::Quiet,
+    }
+}
+
+/// A choice input's options and its chosen one, as a picker takes them.
+fn as_picker<'a>(
+    value: &'a InputValue,
+    choices: &[Choice],
+) -> (Vec<PickerOption>, Option<&'a str>) {
+    let options = choices
+        .iter()
+        .map(|choice| PickerOption {
+            id: choice.id.clone(),
+            label: choice.label.clone(),
+            color: None,
+        })
+        .collect();
+    let chosen = match value {
+        InputValue::Choice(chosen) => chosen.as_deref(),
+        _ => None,
+    };
+    (options, chosen)
+}
+
 /// A heading's buttons and choice inputs, laid out from the end of a
 /// right-to-left `ui`.
-fn controls(ui: &mut Ui, node: &ViewNode, page: bool, kit: &mut Kit) {
+fn controls(ui: &mut Ui, node: &ViewNode, page: bool, fold: Fold, kit: &mut Kit) {
     ui.spacing_mut().item_spacing.x = SPACE_4;
     // Right to left. A page's first button is its primary action, which
     // goes at the far end, after the filters and the navigation, as macOS
@@ -233,13 +351,19 @@ fn controls(ui: &mut Ui, node: &ViewNode, page: bool, kit: &mut Kit) {
         let child = &node.children[index];
         match &child.kind {
             ViewKind::Button { label } => {
-                let look = match (page, index) {
-                    (true, 0) => Look::Primary,
-                    (true, _) => Look::Ghost,
-                    (false, _) => Look::Quiet,
-                };
+                let look = look(page, index, fold);
                 ui.push_id(&child.id, |ui| {
                     styled_button(ui, child, label, look, kit);
+                });
+            }
+            ViewKind::Input {
+                label,
+                value,
+                choices,
+            } if fold >= Fold::Choices && super::form::segmented(value, choices) => {
+                let (options, chosen) = as_picker(value, choices);
+                ui.push_id(&child.id, |ui| {
+                    super::edit::picker(ui, child, label, (&options, chosen), kit);
                 });
             }
             ViewKind::Input { .. } => {
@@ -251,7 +375,12 @@ fn controls(ui: &mut Ui, node: &ViewNode, page: bool, kit: &mut Kit) {
                 chosen,
             } => {
                 ui.push_id(&child.id, |ui| {
-                    super::edit::picker(ui, child, label, (options, chosen.as_deref()), kit);
+                    let chosen = chosen.as_deref();
+                    if fold >= Fold::Flags {
+                        super::edit::picker_flag(ui, child, label, (options, chosen), kit);
+                    } else {
+                        super::edit::picker(ui, child, label, (options, chosen), kit);
+                    }
                 });
             }
             _ => {}
