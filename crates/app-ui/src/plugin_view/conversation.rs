@@ -847,6 +847,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                     });
                 });
             });
+        draft.menu(ui, text_id, frame.response.rect, kit);
         if focused {
             ui.painter().rect_stroke(
                 frame.response.rect.expand(1.5),

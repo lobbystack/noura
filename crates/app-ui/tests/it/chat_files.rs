@@ -171,6 +171,16 @@ impl Desk {
             .and_then(|option| option.accesskit_node().label())
     }
 
+    fn menu_rect(&self) -> egui::Rect {
+        let menu = self.harness.get_by_role_and_label(Role::ListBox, "Files");
+        menu.rect()
+    }
+
+    fn form(&self) -> egui::Rect {
+        let form = self.harness.get_by_role_and_label(Role::Form, CHAT_BOX);
+        form.rect()
+    }
+
     fn menu_shows(&mut self, files: &[&str]) {
         // A search runs on a thread of its own.
         let wanted: Vec<String> = files.iter().map(|&file| file.to_owned()).collect();
@@ -498,11 +508,7 @@ fn an_at_offers_files_and_its_keys_pick_one() {
     press(&mut desk.harness, Key::ArrowUp);
     assert_eq!(desk.chosen().as_deref(), Some(offered[1]));
     press(&mut desk.harness, Key::ArrowUp);
-    // The menu is in the window, over the box's text.
-    let menu = desk
-        .harness
-        .get_by_role_and_label(Role::ListBox, "Files")
-        .rect();
+    let menu = desk.menu_rect();
     assert!(desk.harness.ctx.viewport_rect().contains_rect(menu));
 
     // Enter picks, and sends nothing.
@@ -678,4 +684,119 @@ fn a_sent_message_shows_its_files_and_opens_them() {
         tab.and_then(|tab| tab.file().map(|file| file.relative_path.clone()))
     };
     assert_eq!(open(&desk).as_deref(), Some("Notes/Garlic.md"));
+}
+
+#[test]
+fn the_menu_opens_over_the_box_and_covers_no_file() {
+    let Some(mut desk) = chat() else { return };
+    let files: Vec<PathBuf> = (0..8)
+        .map(|at| desk.outside(&format!("measurement number {at}.txt"), b"1"))
+        .collect();
+    desk.attach(CHAT_BOX, &files);
+    desk.type_in(CHAT_BOX, "@garde");
+    desk.menu_shows(&["Garden, Notes", "Gardener, Orbs/Gardener"]);
+    let window = desk.harness.ctx.viewport_rect();
+    let (menu, form) = (desk.menu_rect(), desk.form());
+    assert!(window.contains_rect(menu), "{menu:?}");
+    assert!(menu.bottom() <= form.top(), "{menu:?} covers {form:?}");
+    let start = menu.left();
+    press(&mut desk.harness, Key::Escape);
+
+    // It lines up with its "@", not with the box or the caret.
+    desk.type_in(CHAT_BOX, " and a few words, then @garde");
+    desk.menu_shows(&["Garden, Notes", "Gardener, Orbs/Gardener"]);
+    let along = desk.menu_rect().left();
+    assert!(along > start + 80.0, "{along} after {start}");
+    desk.type_in(CHAT_BOX, "n");
+    desk.menu_shows(&["Garden, Notes", "Gardener, Orbs/Gardener"]);
+    assert!((desk.menu_rect().left() - along).abs() < 0.5);
+}
+
+#[test]
+fn a_chips_name_is_whole_while_it_fits() {
+    let Some(mut desk) = chat() else { return };
+    let long = "A very long name for the soil report of the garden 2026.pdf";
+    let endless = format!("{}.pdf", "soil and water ".repeat(11).trim_end());
+    let files = [desk.outside(long, b"1"), desk.outside(&endless, b"2")];
+    desk.attach(CHAT_BOX, &files);
+    let shows = |desk: &Desk, text: &str| {
+        let shapes = &desk.harness.output().shapes;
+        shapes.iter().any(|clipped| holds(&clipped.shape, text))
+    };
+    assert!(shows(&desk, long));
+    assert!(!shows(&desk, &endless));
+    let form = desk.form();
+    let chip = desk
+        .harness
+        .get_by_role_and_label(Role::ListItem, &endless)
+        .rect();
+    assert!(form.contains_rect(chip), "{chip:?} in {form:?}");
+    // The whole name shows on hover.
+    desk.harness
+        .hover_at(chip.left_center() + egui::vec2(60.0, 0.0));
+    desk.harness.run_steps(60);
+    assert!(shows(&desk, &endless));
+
+    desk.send(CHAT_BOX);
+    desk.wait_for_answer();
+    desk.harness.hover_at(Pos2::new(1.0, 1.0));
+    desk.harness.run_steps(60);
+    assert!(shows(&desk, long));
+    assert!(!shows(&desk, &endless));
+    let sent = desk
+        .harness
+        .get_by_role_and_label(Role::Button, &endless)
+        .rect();
+    let yours = desk.harness.get_by_role_and_label(Role::Article, "You");
+    assert!(yours.rect().expand(1.0).contains_rect(sent), "{sent:?}");
+    desk.harness.hover_at(sent.center());
+    desk.harness.run_steps(60);
+    assert!(shows(&desk, &endless));
+}
+
+/// Whether `shape` draws a text that is `text`, wrapped or not.
+fn holds(shape: &egui::Shape, text: &str) -> bool {
+    match shape {
+        egui::Shape::Vec(shapes) => shapes.iter().any(|shape| holds(shape, text)),
+        egui::Shape::Text(drawn) => drawn.galley.text() == text,
+        _ => false,
+    }
+}
+
+#[test]
+fn a_copied_mention_pastes_as_a_mention() {
+    let Some(mut desk) = chat() else { return };
+    desk.type_in(CHAT_BOX, "Read @garl");
+    desk.menu_shows(&["Garlic, Notes"]);
+    press(&mut desk.harness, Key::Enter);
+    press_with(&mut desk.harness, Modifiers::COMMAND, Key::A);
+    desk.harness.event(Event::Copy);
+    desk.harness.run_steps(1);
+    let plain = desk.harness.output().platform_output.commands.clone();
+    let plain = plain.into_iter().find_map(|command| match command {
+        egui::OutputCommand::CopyText(text) => Some(text),
+        _ => None,
+    });
+    assert_eq!(plain.as_deref(), Some("Read Garlic "));
+    press(&mut desk.harness, Key::ArrowRight);
+    desk.harness.event(Event::Paste("Read Garlic ".to_owned()));
+    settle(&mut desk.harness);
+    assert_eq!(desk.text(CHAT_BOX), "Read Garlic Read Garlic ");
+    desk.menu_stays_closed();
+
+    // Cut, and pasted in another box. The same name typed stays text.
+    press_with(&mut desk.harness, Modifiers::COMMAND, Key::A);
+    desk.harness.event(Event::Cut);
+    settle(&mut desk.harness);
+    assert_eq!(desk.text(CHAT_BOX), "");
+    open_orb(&mut desk.harness, "Gardener");
+    desk.type_in(ORB_BOX, "So: ");
+    let cut = "Read Garlic Read Garlic ".to_owned();
+    desk.harness.event(Event::Paste(cut));
+    settle(&mut desk.harness);
+    desk.type_in(ORB_BOX, "and Garlic");
+    desk.send(ORB_BOX);
+    desk.wait_for_answer();
+    let said = desk.said().remove(0);
+    assert_eq!(said, "So: Read [[Garlic]] Read [[Garlic]] and Garlic");
 }

@@ -2049,9 +2049,44 @@ fn files_in_chat_render_in_light_and_dark() {
         for at in 1..=8 {
             let kinds = ["md", "csv", "docx", "zip"];
             let name = format!("Measurements {at}.{}", kinds[at % kinds.len()]);
-            attach(&mut harness, &file(&name, b"1"));
+            attach(&mut harness, &file(&name, name.as_bytes()));
         }
         pictures(&mut harness);
         save(&mut harness, "chat-files-ten", theme);
+
+        let long = "Everything we measured in the back garden with the neighbours, May to \
+                    September 2026, with the lab's notes on soil and water.pdf";
+        for (name, size) in [("narrow", (640.0, 420.0)), ("side", (1280.0, 800.0))] {
+            let page = harness
+                .state()
+                .app()
+                .active_tab()
+                .and_then(|tab| tab.page_id().map(str::to_owned));
+            harness.set_size(egui::vec2(size.0, size.1));
+            settle(&mut harness);
+            if name == "side" {
+                let app = harness.state_mut().app_mut();
+                app.open_page_in_side_panel(page.as_deref().unwrap());
+                let tab = app.active_tab().unwrap().id();
+                app.close_tab(tab);
+            }
+            settle(&mut harness);
+            pictures(&mut harness);
+            if name == "narrow" {
+                harness
+                    .get_by_role_and_label(Role::Button, "New chat")
+                    .click();
+                settle(&mut harness);
+            }
+            attach(&mut harness, &photo);
+            attach(&mut harness, &file(long, b"1"));
+            write(&mut harness, CHAT_BOX, "Compare it with @gard");
+            pictures(&mut harness);
+            save(&mut harness, &format!("chat-files-{name}-at"), theme);
+            support::press(&mut harness, Key::Enter);
+            support::press(&mut harness, Key::Enter);
+            pictures(&mut harness);
+            save(&mut harness, &format!("chat-files-{name}"), theme);
+        }
     }
 }

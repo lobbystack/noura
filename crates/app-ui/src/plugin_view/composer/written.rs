@@ -113,6 +113,51 @@ impl Written {
         end + 1
     }
 
+    /// The bytes `range` with the files they name whole.
+    pub(super) fn part(&self, range: Range<usize>) -> Self {
+        let inside = self
+            .mentions
+            .iter()
+            .filter(|mention| range.start <= mention.range.start && mention.range.end <= range.end);
+        Self {
+            text: self.text[range.clone()].to_owned(),
+            mentions: inside
+                .map(|mention| Mention {
+                    range: mention.range.start - range.start..mention.range.end - range.start,
+                    link: mention.link.clone(),
+                })
+                .collect(),
+            known: VecDeque::new(),
+        }
+    }
+
+    /// Put `part` in place of the bytes `range`. Returns the byte after it.
+    pub(super) fn put(&mut self, range: Range<usize>, part: &Self) -> usize {
+        let before = self.text.clone();
+        self.known
+            .push_back((before.clone(), self.mentions.clone()));
+        self.text.replace_range(range.clone(), &part.text);
+        // Not `moved`: pasting a text beside its like leaves two places
+        // the edit could be.
+        let end = range.start + part.text.len();
+        self.mentions.retain_mut(|mention| {
+            if mention.range.start >= range.end {
+                let shift = |byte: usize| byte - range.end + end;
+                mention.range = shift(mention.range.start)..shift(mention.range.end);
+                return true;
+            }
+            mention.range.end <= range.start
+        });
+        self.mentions
+            .extend(part.mentions.iter().map(|mention| Mention {
+                range: mention.range.start + range.start..mention.range.end + range.start,
+                link: mention.link.clone(),
+            }));
+        self.mentions.sort_by_key(|mention| mention.range.start);
+        self.remember();
+        end
+    }
+
     fn remember(&mut self) {
         if self.mentions.is_empty() && self.known.is_empty() {
             return;

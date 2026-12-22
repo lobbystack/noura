@@ -22,9 +22,6 @@ use crate::{
     },
 };
 
-/// How wide a chip's name runs.
-const NAME: f32 = 160.0;
-
 /// A chip's picture, and the room around it.
 const TILE: f32 = 24.0;
 const INSET: f32 = SPACE_4;
@@ -36,7 +33,7 @@ pub(super) const TILE_PIXELS: u32 = 96;
 /// half of a third, which says there's more.
 const TALLEST: f32 = (CONTROL_HEIGHT + SPACE_8) * 2.5;
 
-/// `name` in at most `width` points, cut in its middle.
+/// `name` in at most `width` points, cut in its middle when it needs more.
 fn fitted(ui: &Ui, name: &str, width: f32) -> (Arc<Galley>, bool) {
     let font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
     let whole = line(ui, name, font.clone(), f32::INFINITY);
@@ -128,9 +125,10 @@ pub(super) fn attached(
 /// One attached file. Returns whether you took it off.
 fn chip(ui: &mut Ui, file: &ChatAttachment, lang: Lang, picture: Option<&Picture>) -> bool {
     let palette = Palette::of(ui.ctx());
-    let (name, cut) = fitted(ui, &file.name, NAME);
     let button = ROW_HEIGHT;
-    let width = INSET + TILE + SPACE_4 + name.size().x + button + SPACE_4;
+    let around = INSET + TILE + SPACE_4 + button + SPACE_4;
+    let (name, cut) = fitted(ui, &file.name, ui.max_rect().width() - around);
+    let width = around + name.size().x;
     let (_, rect) = ui.allocate_space(vec2(width, CONTROL_HEIGHT));
     let response = ui.interact(rect, ui.scope_id().with(&file.id), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::ListItem, true, &file.name));
@@ -178,11 +176,16 @@ pub(super) fn missing(lang: Lang) -> &'static str {
     lang.pick("Missing", "Introuvable", "No encontrado")
 }
 
-/// How wide [`sent`] draws.
-pub(super) fn sent_width(ui: &Ui, name: &str, gone: bool, lang: Lang) -> f32 {
-    let name = fitted(ui, name, NAME).0.size().x;
-    let note = note(ui, gone, lang).map_or(0.0, |note| SPACE_8 + note.size().x);
-    INSET + TILE + SPACE_4 + name + note + SPACE_12
+/// How wide [`sent`] draws in `room`.
+pub(super) fn sent_width(ui: &Ui, name: &str, gone: bool, lang: Lang, room: f32) -> f32 {
+    let around = around_sent(note(ui, gone, lang).as_deref());
+    around + fitted(ui, name, room - around).0.size().x
+}
+
+/// What [`sent`] takes beside the name.
+fn around_sent(note: Option<&Galley>) -> f32 {
+    let note = note.map_or(0.0, |note| SPACE_8 + note.size().x);
+    INSET + TILE + SPACE_4 + note + SPACE_12
 }
 
 /// What a chip says after its name when its file is `gone`.
@@ -195,9 +198,11 @@ fn note(ui: &Ui, gone: bool, lang: Lang) -> Option<Arc<Galley>> {
 /// which it says.
 pub(super) fn sent(ui: &mut Ui, name: &str, kind: FileKind, gone: bool, lang: Lang) -> Response {
     let palette = Palette::of(ui.ctx());
-    let (text, cut) = fitted(ui, name, NAME);
     let note = note(ui, gone, lang);
-    let width = sent_width(ui, name, gone, lang);
+    let around = around_sent(note.as_deref());
+    // A hair more, as the slot is exactly as wide as the name needs.
+    let (text, cut) = fitted(ui, name, ui.available_width() - around + 0.5);
+    let width = around + text.size().x;
     let sense = if gone { Sense::hover() } else { Sense::click() };
     let (rect, response) = ui.allocate_exact_size(vec2(width, CONTROL_HEIGHT), sense);
     response.widget_info(|| {

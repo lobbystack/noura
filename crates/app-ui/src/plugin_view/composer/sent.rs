@@ -133,7 +133,8 @@ pub(in crate::plugin_view) fn message(
             .files
             .iter()
             .map(|file| {
-                let width = chips::sent_width(ui, &file.name, file.path.is_none(), lang);
+                let gone = file.path.is_none();
+                let width = chips::sent_width(ui, &file.name, gone, lang, ui.available_width());
                 vec2(width, CONTROL_HEIGHT)
             })
             .collect();
@@ -233,7 +234,9 @@ fn picture(ui: &mut Ui, file: &MessageFile, picture: &Picture) -> Response {
     if response.has_focus() {
         crate::common::focus_ring(ui.painter(), rect, card_radius(), &palette);
     }
-    response.on_hover_cursor(CursorIcon::PointingHand)
+    response
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text(&file.name)
 }
 
 /// Where the bytes `range` of `text` drew, one rectangle a line, in

@@ -25,7 +25,6 @@ use egui::{
     accesskit::Role,
     text::{CCursor, CCursorRange, CharIndex, LayoutJob},
     text_edit::{TextEditOutput, TextEditState},
-    text_selection::text_cursor_state::cursor_rect,
 };
 
 use self::{
@@ -85,6 +84,8 @@ pub(super) struct Draft {
     read: Option<(Target, u64)>,
     sent: Option<Sent>,
     menu: AtMenu,
+    /// Where the `@` the menu is open for starts.
+    at: f32,
     /// An input method composes a character.
     composing: bool,
     pasted: Arc<Mutex<Pasted>>,
@@ -112,6 +113,7 @@ impl Draft {
                 read: None,
                 sent: None,
                 menu: AtMenu::default(),
+                at: 0.0,
                 composing: false,
                 pasted: Arc::default(),
                 highlight: 0.0,
@@ -214,6 +216,50 @@ impl Draft {
             self.pick(ctx, text, picked);
             self.delete_whole_names(ctx, text);
         }
+        if focused {
+            self.copied_names(ctx, text);
+        }
+    }
+
+    /// Copying or cutting text remembers the files it names, and pasting
+    /// that text in a message box names them again. Other apps get the
+    /// text as it shows.
+    fn copied_names(&mut self, ctx: &Context, text: Id) {
+        let copied_id = Id::unique("copied-mentions");
+        let selected = |written: &Written| {
+            let range = TextEditState::load(ctx, text)?
+                .cursor
+                .char_range()?
+                .as_sorted_char_range();
+            Some(byte_of(&written.text, range.start)..byte_of(&written.text, range.end))
+        };
+        let copies = ctx.input(|input| {
+            let mut events = input.events.iter();
+            events.any(|event| matches!(event, Event::Copy | Event::Cut))
+        });
+        if copies
+            && let Some(range) = selected(&self.written)
+            && !range.is_empty()
+        {
+            let part = self.written.part(range);
+            ctx.data_mut(|data| data.insert_temp(copied_id, part));
+        }
+        let Some(part) = ctx
+            .data(|data| data.get_temp::<Written>(copied_id))
+            .filter(|part| !part.mentions().is_empty())
+        else {
+            return;
+        };
+        let pasted = ctx.input_mut(|input| {
+            let events = &mut input.events;
+            let paste = |event: &Event| matches!(event, Event::Paste(text) if *text == part.text);
+            events.iter().position(paste).map(|at| events.remove(at))
+        });
+        if pasted.is_some()
+            && let Some(range) = selected(&self.written)
+        {
+            self.replace(ctx, text, range.end, |written| written.put(range, &part));
+        }
     }
 
     /// Backspace after a name, or Delete before one, takes the whole name:
@@ -251,19 +297,34 @@ impl Draft {
         let Some((word, file)) = picked.0 else {
             return;
         };
+        self.replace(ctx, text, word.end, |written| {
+            written.mention(word, &file.title, &file.link)
+        });
+        ctx.memory_mut(|memory| memory.request_focus(text));
+        ctx.request_repaint();
+    }
+
+    /// Edit the text with `edit`, which returns the byte the caret goes
+    /// to. Undo brings it back with the caret at the byte `caret`.
+    fn replace(
+        &mut self,
+        ctx: &Context,
+        text: Id,
+        caret: usize,
+        edit: impl FnOnce(&mut Written) -> usize,
+    ) {
         let mut state = TextEditState::load(ctx, text).unwrap_or_default();
         let mut undo = state.undoer();
-        let old = selection(&self.written.text, word.end, word.end);
+        let old = selection(&self.written.text, caret, caret);
         undo.add_undo(&(old, self.written.text.clone()));
-        let end = self.written.mention(word, &file.title, &file.link);
+        let end = edit(&mut self.written);
         let new = selection(&self.written.text, end, end);
         undo.add_undo(&(new, self.written.text.clone()));
         state.set_undoer(undo);
         state.cursor.set_char_range(Some(new));
         state.store(ctx, text);
         self.before.clone_from(&self.written.text);
-        ctx.memory_mut(|memory| memory.request_focus(text));
-        ctx.request_repaint();
+        self.forget_problems(ctx);
     }
 
     /// The keys the text field keeps for itself this frame.
@@ -294,8 +355,7 @@ impl Draft {
         }
     }
 
-    /// After the text field drew: follow what was typed, and draw the menu
-    /// at the caret.
+    /// After the text field drew: follow what was typed.
     pub(super) fn end(&mut self, ui: &Ui, text: Id, drawn: &TextEditOutput, kit: &mut Kit) {
         let ctx = ui.ctx();
         let edited = self.before != self.written.text;
@@ -329,19 +389,18 @@ impl Draft {
         self.menu.search(ctx, kit.app, &target.to);
         let picked = self.menu.picked();
         self.pick(ctx, text, picked);
-        let caret = drawn
-            .state
-            .cursor
-            .char_range()
-            .map_or(Rect::NOTHING, |range| {
-                let height = drawn.galley.rows.first().map_or(0.0, |row| row.height());
-                cursor_rect(&drawn.galley, &range.primary, height)
-                    .translate(drawn.galley_pos.to_vec2())
-            })
-            .intersect(drawn.text_clip_rect.expand(2.0));
+        if let Some(at) = self.menu.at() {
+            let at = CCursor::new(self.written.text[..at].chars().count());
+            let at = drawn.galley.pos_from_cursor(at);
+            self.at = drawn.galley_pos.x + at.left();
+        }
+    }
+
+    /// Once the box drew, at `card`: draw the open menu over it.
+    pub(super) fn menu(&mut self, ui: &Ui, text: Id, card: Rect, kit: &Kit) {
         let name = kit.app.lang().pick("Files", "Fichiers", "Archivos");
-        let picked = self.menu.show(ui, self.id, text, caret, name);
-        self.pick(ctx, text, picked);
+        let picked = self.menu.show(ui, self.id, text, (card, self.at), name);
+        self.pick(ui.ctx(), text, picked);
     }
 
     /// The attached files and what went wrong, over the text.

@@ -1,5 +1,5 @@
-//! The menu of files that typing `@` opens over the caret in a message
-//! box. It narrows as you type; Up and Down move through it, Enter, Tab or
+//! The menu of files that typing `@` opens over a message box, in line
+//! with the `@`. It narrows as you type; Up and Down move through it, Enter, Tab or
 //! a click picks, and Escape closes it. It stays closed for an `@` you
 //! closed it on, and while nothing matches.
 //!
@@ -32,8 +32,10 @@ use crate::{
 /// How wide the menu is, its frame included, when the window has room.
 const WIDTH: f32 = 340.0;
 
-/// How many rows show before it scrolls.
+/// How many rows show before it scrolls, and the fewest it opens over the
+/// box for when there's more room under it.
 const ROWS: f32 = 8.0;
+const FEWEST: f32 = 3.0;
 
 /// What a search leaves for the interface.
 #[derive(Default)]
@@ -246,9 +248,22 @@ impl AtMenu {
         });
     }
 
-    /// Draw it by the caret at `caret`, over it when there's room, for the
-    /// box `text`. Returns the file you clicked.
-    pub(super) fn show(&mut self, ui: &Ui, id: Id, text: Id, caret: Rect, name: &str) -> Picked {
+    /// The byte of the `@` it's open for.
+    pub(super) fn at(&self) -> Option<usize> {
+        self.word.as_ref().map(|word| word.start)
+    }
+
+    /// Draw it over the message box `card`, or under it when there's no
+    /// room over it, from `left` on, for the text field `text`. Returns
+    /// the file you clicked.
+    pub(super) fn show(
+        &mut self,
+        ui: &Ui,
+        id: Id,
+        text: Id,
+        (card, left): (Rect, f32),
+        name: &str,
+    ) -> Picked {
         if !self.is_open() {
             self.rect = None;
             return Picked::default();
@@ -257,17 +272,30 @@ impl AtMenu {
             return Picked::default();
         };
         escape::keep(ui.ctx(), ui.layer_id());
-        let width = WIDTH.min(ui.ctx().content_rect().width() - SPACE_16);
+        let window = ui.ctx().content_rect();
+        let width = WIDTH.min(window.width() - SPACE_16);
+        let rows = MENU_ROW * (files.len() as f32).min(ROWS);
+        // The menu's own frame, the gap and a little air at the edge.
+        let room = |side: f32| side - SPACE_8 - SPACE_4 * 2.0;
+        let over = room(card.top() - window.top());
+        let under = room(window.bottom() - card.bottom());
+        let (side, height) = if over >= rows.min(MENU_ROW * FEWEST) || over >= under {
+            (RectAlign::TOP_START, over)
+        } else {
+            (RectAlign::BOTTOM_START, under)
+        };
+        let left = left.min(window.right() - SPACE_8 - width);
+        let anchor = Rect::from_x_y_ranges(left..=left, card.y_range());
         let moved = ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO);
         let scroll = std::mem::take(&mut self.scroll);
         let mut clicked = None;
-        let shown = Popup::new(id.with("files"), ui.ctx().clone(), caret, ui.layer_id())
+        let shown = Popup::new(id.with("files"), ui.ctx().clone(), anchor, ui.layer_id())
             .kind(PopupKind::Popup)
             .open(true)
             .close_behavior(PopupCloseBehavior::IgnoreClicks)
             .frame(popover_frame(ui.ctx()))
-            .align(RectAlign::TOP_START)
-            .align_alternatives(&[RectAlign::BOTTOM_START, RectAlign::TOP_END])
+            .align(side)
+            .align_alternatives(&[])
             .gap(SPACE_4)
             .width(width)
             .show(|ui| {
@@ -278,7 +306,7 @@ impl AtMenu {
                     .accessibility_label(name);
                 ui.bounded_scope(builder, |ui| {
                     ScrollArea::vertical()
-                        .max_height(MENU_ROW * ROWS)
+                        .max_height(rows.min(height).max(MENU_ROW))
                         .show(ui, |ui| {
                             for (index, file) in files.iter().enumerate() {
                                 let selected = index == self.selected;
