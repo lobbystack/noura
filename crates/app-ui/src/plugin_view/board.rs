@@ -500,6 +500,7 @@ fn drop_on_board(
     dragged: &drag::Dragged,
     target: Option<(usize, usize)>,
 ) {
+    let lang = crate::common::lang(ui.ctx());
     drag::follow_pointer(ui, dragged);
     let Some(from) = find(columns, &dragged.item) else {
         return;
@@ -523,8 +524,11 @@ fn drop_on_board(
         (None, None) => body.top() + PADDING,
     };
     let column = &columns[to];
-    let label = format!(
+    let label = app_core::format_in!(
+        lang,
         "{} goes to {}, position {}",
+        "{0} va dans {1}, position {2}",
+        "{0} va a {1}, posición {2}",
         dragged.label,
         column.label,
         position + 1

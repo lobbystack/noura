@@ -711,13 +711,14 @@ pub(crate) fn alert_text(alert: &DeviceAlert, short: &dyn Fn(&Id) -> String) -> 
             card,
             recovery,
             ..
-        } => format!(
-            "Device {} {}: {}Device {}.",
-            short(signer),
-            link_words(kind),
-            if *recovery { "recovery kit " } else { "" },
-            short_id(&card.device)
-        ),
+        } => {
+            let (signer, did, device) = (short(signer), link_words(kind), short_id(&card.device));
+            if *recovery {
+                format!("Device {signer} {did}: recovery kit Device {device}.")
+            } else {
+                format!("Device {signer} {did}: Device {device}.")
+            }
+        }
         DeviceAlert::PolicyChange {
             workspace,
             revision,

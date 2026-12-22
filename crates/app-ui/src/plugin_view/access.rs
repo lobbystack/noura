@@ -20,7 +20,7 @@ use crate::{
     ai::alert,
     common::mix,
     icons,
-    orb_capabilities::FULL_ACCESS_LINE,
+    orb_capabilities::full_access_line,
     theme::{
         BODY_SIZE, ICON_SMALL, ICON_XS, Palette, ROW_HEIGHT, SPACE_2, SPACE_4, SPACE_6, SPACE_8,
         SPACE_12, SPACE_16, SUPPORTING_SIZE, Weight, control_radius, font, popover_frame,
@@ -43,7 +43,7 @@ fn title(lang: Lang) -> &'static str {
 fn name(level: AccessLevel, lang: Lang) -> &'static str {
     match level {
         AccessLevel::Ask => lang.pick("Ask first", "Demander d'abord", "Preguntar primero"),
-        AccessLevel::Auto => "Auto",
+        AccessLevel::Auto => lang.pick("Auto", "Auto", "Auto"),
         AccessLevel::Full => lang.pick("Full access", "Accès complet", "Acceso total"),
     }
 }
@@ -62,11 +62,7 @@ fn line(level: AccessLevel, lang: Lang) -> &'static str {
             "Demande seulement avant les étapes risquées",
             "Pregunta solo antes de los pasos arriesgados",
         ),
-        AccessLevel::Full => lang.pick(
-            FULL_ACCESS_LINE,
-            "Agit sans demander, même hors de l'espace de travail. Les paiements demandent encore votre accord.",
-            "Actúa sin preguntar, también fuera del espacio de trabajo. Los pagos aún piden tu permiso.",
-        ),
+        AccessLevel::Full => full_access_line(lang),
     }
 }
 
@@ -107,7 +103,7 @@ pub(super) fn in_composer(
         Ok(shown) => shown.access(),
         Err(error) => {
             let palette = Palette::of(ui.ctx());
-            let text = egui::RichText::new(&error.message)
+            let text = egui::RichText::new(crate::common::message(ui.ctx(), &error.message))
                 .size(SUPPORTING_SIZE)
                 .color(palette.destructive);
             ui.scope(|ui| {

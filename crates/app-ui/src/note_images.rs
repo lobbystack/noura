@@ -83,7 +83,13 @@ const LOADING_SIZE: Vec2 = Vec2::new(48.0, 48.0);
 const LOCKED_SIZE: Vec2 = Vec2::new(360.0, 96.0);
 
 /// What an embed of a locked PDF says beside its Open in tab button.
-pub(crate) const LOCKED_PDF: &str = "Locked PDF. Open in a tab to unlock.";
+pub(crate) fn locked_pdf(lang: app_core::i18n::Lang) -> &'static str {
+    lang.pick(
+        "Locked PDF. Open in a tab to unlock.",
+        "PDF verrouillé. Ouvrez-le dans un onglet pour le déverrouiller.",
+        "PDF bloqueado. Ábrelo en una pestaña para desbloquearlo.",
+    )
+}
 
 /// Where a workspace image stands.
 #[derive(Clone, PartialEq, Eq)]
@@ -398,15 +404,17 @@ impl WorkspaceImages {
 
     /// Paint the PDF embed of `url` in `rect`, with its Open in tab button.
     fn show_pdf(&self, ui: &mut Ui, url: &str, rect: Rect, rounding: CornerRadius) {
+        let lang = crate::common::lang(ui.ctx());
         let Some((path, page)) = self.links.pdf_link(url) else {
             return;
         };
         let palette = Palette::of(ui.ctx());
         let dark = ui.visuals().dark_mode;
         let locked = self.locked_pdfs.lock().unwrap().contains(url);
-        let button_widget = Btn::new("Open in tab")
-            .variant(Variant::Outline)
-            .size(Size::Sm);
+        let button_widget =
+            Btn::new(lang.pick("Open in tab", "Ouvrir dans un onglet", "Abrir en pestaña"))
+                .variant(Variant::Outline)
+                .size(Size::Sm);
         let button_size = vec2(button_widget.measure(ui), crate::theme::ROW_HEIGHT);
         if locked {
             ui.painter()
@@ -438,7 +446,7 @@ impl WorkspaceImages {
                         );
                         ui.add(
                             Label::new(
-                                RichText::new(LOCKED_PDF)
+                                RichText::new(locked_pdf(crate::common::lang(ui.ctx())))
                                     .size(BODY_SIZE)
                                     .color(palette.muted_foreground),
                             )
@@ -495,7 +503,12 @@ impl WorkspaceImages {
                 button_widget.show(&mut button_ui)
             })
             .inner
-            .accessible_name(format!("Open {name} in a tab"));
+            .accessible_name(app_core::format_in!(
+                lang,
+                "Open {name} in a tab",
+                "Ouvrir {name} dans un onglet",
+                "Abrir {name} en una pestaña"
+            ));
         let has_focus = response.has_focus();
         if has_focus != had_focus {
             ui.ctx()

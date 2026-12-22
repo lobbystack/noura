@@ -200,7 +200,7 @@ fn a_clean_move_asks_nothing() {
     let run = orbs::runs(&app, MEETINGS)[0].id.clone();
     let menu = app.run_move_menu(&run).unwrap();
     assert_eq!(
-        menu.chip(app.platform()),
+        menu.chip(app.platform(), app_core::i18n::Lang::En),
         app_core::copy::this_device(app.platform())
     );
     assert!(
@@ -215,7 +215,10 @@ fn a_clean_move_asks_nothing() {
     app.pick_run_place(&run, &other.to_hex()).unwrap();
     let menu = app.run_move_menu(&run).unwrap();
     assert_eq!(menu.confirm, None);
-    assert_eq!(menu.chip(app.platform()), "Work Mac");
+    assert_eq!(
+        menu.chip(app.platform(), app_core::i18n::Lang::En),
+        "Work Mac"
+    );
     let record = record_of(&fixture);
     assert_eq!(
         ai::frontmatter(&record, "place").as_deref(),
@@ -340,7 +343,10 @@ fn the_thread_says_where_it_went() {
         app_core::ThreadItem::Line(line) if line == "Moved to Noura Cloud."
     )));
     assert_eq!(
-        other.run_move_menu(&run).unwrap().chip(other.platform()),
+        other
+            .run_move_menu(&run)
+            .unwrap()
+            .chip(other.platform(), app_core::i18n::Lang::En),
         "Noura Cloud"
     );
 }
@@ -468,7 +474,9 @@ fn takeover_says_continued() {
         app_core::ThreadItem::Line(line) if line == "Continued on Noura Cloud."
     )));
     assert_eq!(
-        app.run_move_menu(&run).unwrap().chip(app.platform()),
+        app.run_move_menu(&run)
+            .unwrap()
+            .chip(app.platform(), app_core::i18n::Lang::En),
         "Noura Cloud"
     );
 }

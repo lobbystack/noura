@@ -2445,7 +2445,9 @@ impl MdRender {
                     // Screen readers find the image by what it names.
                     let label = match kind {
                         EmbedKind::Image => url.clone(),
-                        EmbedKind::Missing => format!("Image not found: {url}"),
+                        EmbedKind::Missing => {
+                            format!("{} {url}", crate::words::word(ui.ctx(), "Image not found:"))
+                        }
                     };
                     ui.ctx().accesskit_node_builder(
                         ui.scope_id().with(("md_embed", frag.source_range)),

@@ -4,6 +4,8 @@
 
 use crate::LanguageChoice;
 
+pub mod messages;
+
 /// A display language supported by Noura.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Lang {
@@ -246,6 +248,19 @@ impl Lang {
             Self::Fr | Self::Es => format!("{day} {short} {year}"),
         }
     }
+}
+
+/// Formats the text of the language `$lang`, given as English, French and
+/// Spanish format strings that share the same arguments.
+#[macro_export]
+macro_rules! format_in {
+    ($lang:expr, $en:literal, $fr:literal, $es:literal $(, $argument:expr)* $(,)?) => {
+        match $lang {
+            $crate::i18n::Lang::En => format!($en $(, $argument)*),
+            $crate::i18n::Lang::Fr => format!($fr $(, $argument)*),
+            $crate::i18n::Lang::Es => format!($es $(, $argument)*),
+        }
+    };
 }
 
 /// Capitalizes the first Unicode scalar value of `text`.

@@ -1,7 +1,7 @@
 //! Pieces more than one screen uses: the loading state, notices, buttons
 //! and the New workspace form.
 
-use app_core::NoticeKind;
+use app_core::{NoticeKind, i18n::Lang};
 use editor_egui::node_bounds::set_bounds;
 use egui::{
     Color32, Frame, Id, InnerResponse, Rect, Response, RichText, Sense, Spinner, Stroke, Ui,
@@ -87,12 +87,43 @@ impl NodeBounds for Ui {
     }
 }
 
+fn lang_id() -> Id {
+    Id::unique("display-language")
+}
+
+/// Keep the display language in `ctx`, for what draws without the app.
+pub(crate) fn set_lang(ctx: &egui::Context, lang: Lang) {
+    if self::lang(ctx) != lang {
+        ctx.data_mut(|data| data.insert_temp(lang_id(), lang));
+        editor_egui::words::set_words(ctx, crate::editor_words::words(lang));
+    }
+}
+
+/// The display language of the window `ctx` draws.
+pub(crate) fn lang(ctx: &egui::Context) -> Lang {
+    ctx.data(|data| data.get_temp(lang_id()))
+        .unwrap_or_default()
+}
+
+/// `text`, a message `app-core` worded, in the display language.
+pub(crate) fn message<'a>(ctx: &egui::Context, text: &'a str) -> std::borrow::Cow<'a, str> {
+    lang(ctx).message(text)
+}
+
+/// A label with a message `app-core` worded, in the display language.
+pub(crate) fn message_label(ui: &mut Ui, text: &str) -> Response {
+    let text = message(ui.ctx(), text);
+    ui.label(text.as_ref())
+}
+
 pub(crate) fn loading(ui: &mut Ui) {
+    let lang = crate::common::lang(ui.ctx());
     ui.centered_and_justified(|ui| {
-        Spinner::new()
-            .size(24.0)
-            .ui(ui)
-            .accessible_name("Opening workspace");
+        Spinner::new().size(24.0).ui(ui).accessible_name(lang.pick(
+            "Opening workspace",
+            "Ouverture de l'espace de travail",
+            "Abriendo el espacio de trabajo",
+        ));
     });
 }
 
@@ -150,6 +181,7 @@ pub(crate) fn notice_height(ctx: &egui::Context) -> f32 {
 /// by itself waits while you point at it, while one of its buttons has the
 /// keyboard, and while you're in another window.
 pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
+    let lang = state.app.lang();
     let Some(notice) = state.app.notice().cloned() else {
         ui.ctx()
             .data_mut(|data| data.remove_temp::<f32>(notice_height_id()));
@@ -222,9 +254,13 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
                                 if let Some(workspace_id) = &notice.remove_recent
                                     && pressed(
                                         ui,
-                                        Btn::new("Remove from recents")
-                                            .variant(Variant::Default)
-                                            .enabled(!busy),
+                                        Btn::new(lang.pick(
+                                            "Remove from recents",
+                                            "Retirer des récents",
+                                            "Quitar de recientes",
+                                        ))
+                                        .variant(Variant::Default)
+                                        .enabled(!busy),
                                     )
                                 {
                                     state.app.remove_recent(workspace_id);
@@ -232,12 +268,18 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
                                 if notice.create_note.is_some()
                                     && pressed(
                                         ui,
-                                        Btn::new("Create").variant(Variant::Default).enabled(!busy),
+                                        Btn::new(lang.pick("Create", "Créer", "Crear"))
+                                            .variant(Variant::Default)
+                                            .enabled(!busy),
                                     )
                                 {
                                     state.app.create_linked_note();
                                 }
-                                if pressed(ui, Btn::new("Dismiss").variant(Variant::Ghost)) {
+                                if pressed(
+                                    ui,
+                                    Btn::new(lang.pick("Dismiss", "Ignorer", "Descartar"))
+                                        .variant(Variant::Ghost),
+                                ) {
                                     state.app.dismiss_notice();
                                 }
                             });

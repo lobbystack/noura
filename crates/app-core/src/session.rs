@@ -311,7 +311,12 @@ impl Session {
             // AI runs wake every window as their answers arrive, keep
             // provider keys in the system's credential store, expire chats
             // by its clock, and run the tools of the session's plugins.
-            let ai = Ai::new_with_keys(app_data, system.clone(), profile_keys.clone());
+            let ai = Ai::new_with_keys(
+                app_data,
+                system.clone(),
+                profile_keys.clone(),
+                language.clone(),
+            );
             let devices = system.speech_devices();
             // The first run you start asks for permission to notify you.
             ai.set_notifier(devices.notifier.clone());

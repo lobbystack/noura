@@ -25,6 +25,7 @@ pub(crate) struct IgnoredFilesView {
 /// pattern in a bordered row with its remove button, then the field that
 /// adds one.
 pub(crate) fn page(ui: &mut Ui, app: &mut App, view: &mut IgnoredFilesView) {
+    let lang = app.lang();
     let Some(list) = app.ignored_files().cloned() else {
         return;
     };
@@ -52,11 +53,20 @@ pub(crate) fn page(ui: &mut Ui, app: &mut App, view: &mut IgnoredFilesView) {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    let label = format!("Stop ignoring {pattern}");
+                                    let label = app_core::format_in!(
+                                        lang,
+                                        "Stop ignoring {pattern}",
+                                        "Ne plus ignorer {pattern}",
+                                        "Dejar de ignorar {pattern}"
+                                    );
                                     let remove = Btn::icon_only(icons::CLOSE, &label)
                                         .size(Size::Sm)
                                         .show(ui)
-                                        .on_hover_text("Stop ignoring");
+                                        .on_hover_text(lang.pick(
+                                            "Stop ignoring",
+                                            "Ne plus ignorer",
+                                            "Dejar de ignorar",
+                                        ));
                                     if remove.clicked() {
                                         removed = Some(pattern.clone());
                                     }
@@ -70,14 +80,19 @@ pub(crate) fn page(ui: &mut Ui, app: &mut App, view: &mut IgnoredFilesView) {
     }
     let mut add = false;
     ui.horizontal(|ui| {
-        let button = Btn::new("Add").enabled(!view.pattern.trim().is_empty());
+        let button = Btn::new(lang.pick("Add", "Ajouter", "Agregar"))
+            .enabled(!view.pattern.trim().is_empty());
         let field = ui
             .add(
                 TextEdit::singleline(&mut view.pattern)
                     .hint_text("drafts/")
                     .desired_width(button.room_before(ui)),
             )
-            .accessible_name("Pattern to ignore");
+            .accessible_name(lang.pick(
+                "Pattern to ignore",
+                "Motif à ignorer",
+                "Patrón para ignorar",
+            ));
         if !view.focused {
             view.focused = true;
             field.request_focus();
@@ -88,7 +103,9 @@ pub(crate) fn page(ui: &mut Ui, app: &mut App, view: &mut IgnoredFilesView) {
     if let Some(problem) = &list.problem {
         let builder = UiBuilder::new().accessibility_role(Role::Alert);
         ui.bounded_scope(builder, |ui| {
-            ui.label(RichText::new(problem).color(palette.destructive));
+            ui.label(
+                RichText::new(crate::common::message(ui.ctx(), problem)).color(palette.destructive),
+            );
         });
     }
     if add {

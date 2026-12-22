@@ -518,9 +518,15 @@ pub(super) fn date_control(
             ui.spacing_mut().item_spacing = vec2(SPACE_4, SPACE_4);
             ui.horizontal(|ui| {
                 for (words, day) in [
-                    ("Today", today),
-                    ("Tomorrow", today.tomorrow().unwrap_or(today)),
-                    ("Next week", today.checked_add(7.days()).unwrap_or(today)),
+                    (lang.pick("Today", "Aujourd'hui", "Hoy"), today),
+                    (
+                        lang.pick("Tomorrow", "Demain", "Mañana"),
+                        today.tomorrow().unwrap_or(today),
+                    ),
+                    (
+                        lang.pick("Next week", "Semaine suivante", "Semana siguiente"),
+                        today.checked_add(7.days()).unwrap_or(today),
+                    ),
                 ] {
                     let button = Btn::new(words).variant(Variant::Ghost).size(Size::Sm);
                     if button.show(ui).clicked() {
@@ -529,7 +535,11 @@ pub(super) fn date_control(
                 }
             });
             ui.horizontal(|ui| {
-                let back = Btn::icon_only(icons::CARET_LEFT, "Previous month").size(Size::Sm);
+                let back = Btn::icon_only(
+                    icons::CARET_LEFT,
+                    lang.pick("Previous month", "Mois précédent", "Mes anterior"),
+                )
+                .size(Size::Sm);
                 if back.show(ui).clicked() {
                     month = month.checked_sub(1.month()).unwrap_or(month);
                 }
@@ -544,7 +554,11 @@ pub(super) fn date_control(
                         )));
                     });
                 });
-                let next = Btn::icon_only(icons::CARET_RIGHT, "Next month").size(Size::Sm);
+                let next = Btn::icon_only(
+                    icons::CARET_RIGHT,
+                    lang.pick("Next month", "Mois suivant", "Mes siguiente"),
+                )
+                .size(Size::Sm);
                 if next.show(ui).clicked() {
                     month = month.checked_add(1.month()).unwrap_or(month);
                 }
@@ -553,7 +567,9 @@ pub(super) fn date_control(
                 picked = Some(Some(day));
             }
             if chosen.is_some() {
-                let clear = Btn::new("Clear").variant(Variant::Ghost).size(Size::Sm);
+                let clear = Btn::new(lang.pick("Clear", "Effacer", "Borrar"))
+                    .variant(Variant::Ghost)
+                    .size(Size::Sm);
                 if clear.show(ui).clicked() {
                     picked = Some(None);
                 }

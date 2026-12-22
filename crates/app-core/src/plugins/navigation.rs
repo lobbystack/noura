@@ -249,6 +249,12 @@ impl DeviceLocale for SystemLocale {
             .unwrap_or_else(|error| error.into_inner());
         crate::i18n::effective_locale(choice, self.system.locale().as_deref())
     }
+
+    fn message(&self, english: &str) -> String {
+        crate::i18n::Lang::from_tag(&self.current())
+            .message(english)
+            .into_owned()
+    }
 }
 
 #[cfg(test)]

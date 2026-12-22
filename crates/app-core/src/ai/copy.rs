@@ -217,39 +217,86 @@ pub fn capability_lines(
     capabilities: &Capabilities,
     provider: &dyn Fn(&str) -> String,
     plugin_name: &dyn Fn(&str) -> String,
+    lang: Lang,
 ) -> Vec<String> {
     let mut lines = Vec::new();
     for tool in &capabilities.tools {
         if tool == EVERYTHING {
-            lines.push("Use Noura's tools".to_owned());
+            lines.push(
+                lang.pick(
+                    "Use Noura's tools",
+                    "Utiliser les outils de Noura",
+                    "Usar las herramientas de Noura",
+                )
+                .to_owned(),
+            );
         } else if let Some((plugin, name)) = tool.split_once("__") {
             let plugin = plugin_name(plugin);
             lines.push(if name == "*" {
-                format!("Use {plugin}")
+                crate::format_in!(lang, "Use {plugin}", "Utiliser {plugin}", "Usar {plugin}")
             } else {
-                format!("Use {plugin}: {name}")
+                crate::format_in!(
+                    lang,
+                    "Use {plugin}: {name}",
+                    "Utiliser {plugin} : {name}",
+                    "Usar {plugin}: {name}"
+                )
             });
         } else {
-            lines.push(format!("Use {tool}"));
+            lines.push(crate::format_in!(
+                lang,
+                "Use {tool}",
+                "Utiliser {tool}",
+                "Usar {tool}"
+            ));
         }
     }
     if capabilities.reads.is_empty() {
-        lines.push("Read the whole workspace".to_owned());
+        lines.push(
+            lang.pick(
+                "Read the whole workspace",
+                "Lire tout l'espace de travail",
+                "Leer todo el espacio de trabajo",
+            )
+            .to_owned(),
+        );
     }
     for read in &capabilities.reads {
-        lines.push(format!("Read {}", place_name(read)));
+        lines.push(crate::format_in!(
+            lang,
+            "Read {}",
+            "Lire {}",
+            "Leer {}",
+            place_name(read)
+        ));
     }
     for write in &capabilities.writes {
         lines.push(if write == EVERYTHING {
-            "Change files in the whole workspace".to_owned()
+            lang.pick(
+                "Change files in the whole workspace",
+                "Modifier les fichiers de tout l'espace de travail",
+                "Cambiar archivos en todo el espacio de trabajo",
+            )
+            .to_owned()
         } else {
-            format!("Change files in {}", place_name(write))
+            crate::format_in!(
+                lang,
+                "Change files in {}",
+                "Modifier les fichiers dans {}",
+                "Cambiar archivos en {}",
+                place_name(write)
+            )
         });
     }
     for trigger in &capabilities.triggers {
-        let words = trigger_words(trigger);
+        let words = trigger_words_in(trigger, lang);
         lines.push(if trigger.trim_start().starts_with("schedule ") {
-            format!("Run on a schedule: {words}")
+            crate::format_in!(
+                lang,
+                "Run on a schedule: {words}",
+                "Exécuter selon un horaire : {words}",
+                "Ejecutar según un horario: {words}"
+            )
         } else {
             // `When a meeting ends` reads `Run when a meeting ends`.
             let mut letters = words.chars();
@@ -257,29 +304,65 @@ pub fn capability_lines(
                 .next()
                 .map(|first| first.to_lowercase().chain(letters).collect())
                 .unwrap_or_default();
-            format!("Run {words}")
+            crate::format_in!(lang, "Run {words}", "Exécuter {words}", "Ejecutar {words}")
         });
     }
     for host in &capabilities.network {
-        lines.push(format!("Reach {host}"));
+        lines.push(crate::format_in!(
+            lang,
+            "Reach {host}",
+            "Joindre {host}",
+            "Conectarse con {host}"
+        ));
     }
     for connector in &capabilities.connectors {
-        lines.push(format!("Use {connector}"));
+        lines.push(crate::format_in!(
+            lang,
+            "Use {connector}",
+            "Utiliser {connector}",
+            "Usar {connector}"
+        ));
     }
     if capabilities.code {
-        lines.push("Run code".to_owned());
+        lines.push(
+            lang.pick("Run code", "Exécuter du code", "Ejecutar código")
+                .to_owned(),
+        );
     }
     if capabilities.browser {
-        lines.push("Use a browser".to_owned());
+        lines.push(
+            lang.pick(
+                "Use a browser",
+                "Utiliser un navigateur",
+                "Usar un navegador",
+            )
+            .to_owned(),
+        );
     }
     if capabilities.full_access {
-        lines.push("Full access".to_owned());
+        lines.push(
+            lang.pick("Full access", "Accès complet", "Acceso total")
+                .to_owned(),
+        );
     }
     if capabilities.approval == ApprovalMode::Auto {
-        lines.push("Stop asking before changes".to_owned());
+        lines.push(
+            lang.pick(
+                "Stop asking before changes",
+                "Ne plus demander avant de modifier",
+                "Dejar de preguntar antes de cambiar",
+            )
+            .to_owned(),
+        );
     }
     if let Some(id) = &capabilities.provider {
-        lines.push(format!("Use {}", provider(id)));
+        lines.push(crate::format_in!(
+            lang,
+            "Use {}",
+            "Utiliser {}",
+            "Usar {}",
+            provider(id)
+        ));
     }
     lines
 }

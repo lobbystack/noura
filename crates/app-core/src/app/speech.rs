@@ -10,6 +10,7 @@ use std::time::Instant;
 use plugin_host::{KernelEvent, ShortcutEvent};
 
 use super::App;
+use crate::i18n::Lang;
 use crate::{AppError, GlobalShortcut, Key, KeyPress, MenuBarItems, Platform, Shortcut};
 use crate::{plugins::PluginInput, speech_kernel::SpeechKernel};
 
@@ -160,8 +161,10 @@ fn matches(model: &speech::catalog::CatalogModel, search: &str) -> bool {
         hay.push_str(" translates");
     }
     for code in &model.languages {
-        hay.push(' ');
-        hay.push_str(speech_language_name(code));
+        for lang in Lang::ALL {
+            hay.push(' ');
+            hay.push_str(&lang.message(speech_language_name(code)));
+        }
     }
     let hay = hay.to_lowercase();
     search

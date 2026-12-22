@@ -470,7 +470,7 @@ fn draw_message(
                         shown,
                         lang.pick(
                             "You turned off a plugin this answer used.",
-                            "Vous avez désactivé un module utilisé par cette réponse.",
+                            "Vous avez désactivé une extension utilisée par cette réponse.",
                             "Desactivaste un complemento que usó esta respuesta.",
                         ),
                     );
@@ -579,7 +579,7 @@ fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provi
         RunStatus::Interrupted => Some(
             lang.pick(
                 "You turned off a plugin this answer relied on, so it stopped.",
-                "Vous avez désactivé un module utilisé par cette réponse, elle s'est arrêtée.",
+                "Vous avez désactivé une extension utilisée par cette réponse, elle s'est arrêtée.",
                 "Desactivaste un complemento necesario para esta respuesta y se detuvo.",
             )
             .to_owned(),

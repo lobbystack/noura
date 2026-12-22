@@ -172,7 +172,7 @@ fn weekdays(field: &str, lang: Lang) -> Option<String> {
             .pick("Weekdays", "En semaine", "Entre semana")
             .to_owned(),
         [0, 6] => lang
-            .pick("Weekends", "Le week-end", "Fines de semana")
+            .pick("Weekends", "La fin de semaine", "Fines de semana")
             .to_owned(),
         [0, 1, 2, 3, 4, 5, 6] => lang
             .pick("Every day", "Tous les jours", "Todos los días")

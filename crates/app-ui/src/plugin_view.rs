@@ -439,8 +439,16 @@ pub(crate) fn fills_viewport(frame: &PluginFrame, page_id: &str) -> bool {
 
 /// The plugin page `page_id`.
 pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str) {
+    let lang = app.lang();
     let Some(view) = pass.frame.page(page_id) else {
-        muted(ui, "This plugin is off. Enable it in Settings > Plugins.");
+        muted(
+            ui,
+            lang.pick(
+                "This plugin is off. Enable it in Settings > Plugins.",
+                "Cette extension est désactivée. Activez-la dans Réglages > Extensions.",
+                "Este complemento está desactivado. Actívalo en Ajustes > Complementos.",
+            ),
+        );
         return;
     };
     show_view(ui, app, pass.window, Place::Page(page_id), view);
@@ -456,8 +464,16 @@ pub(crate) fn show_panel(ui: &mut Ui, app: &mut App, window: Id, tab: TabId, vie
 /// A plugin's page in Settings, by its section ID. Events go back to the
 /// plugin by node ID.
 pub(crate) fn show_settings(ui: &mut Ui, app: &mut App, pass: Pass, section_id: &str) {
+    let lang = app.lang();
     let Some(view) = pass.frame.settings(section_id) else {
-        muted(ui, "This plugin is off. Enable it in Settings > Plugins.");
+        muted(
+            ui,
+            lang.pick(
+                "This plugin is off. Enable it in Settings > Plugins.",
+                "Cette extension est désactivée. Activez-la dans Réglages > Extensions.",
+                "Este complemento está desactivado. Actívalo en Ajustes > Complementos.",
+            ),
+        );
         return;
     };
     show_view(ui, app, pass.window, Place::Settings(section_id), view);
@@ -532,21 +548,27 @@ fn draw(
 
 /// The reason a view can't be drawn, where the view would be.
 fn problem(ui: &mut Ui, reason: &str) {
+    let lang = crate::common::lang(ui.ctx());
     let palette = Palette::of(ui.ctx());
+    let reason = lang.message(reason);
     let builder = UiBuilder::new()
         .accessibility_role(Role::Alert)
-        .accessibility_label(reason);
+        .accessibility_label(reason.as_ref());
     ui.bounded_scope(builder, |ui| {
         card_frame(ui.ctx())
             .inner_margin(margin(SPACE_12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(
-                    RichText::new("Noura can\u{2019}t show this")
-                        .strong()
-                        .color(palette.destructive),
+                    RichText::new(lang.pick(
+                        "Noura can\u{2019}t show this",
+                        "Noura ne peut pas afficher ceci",
+                        "Noura no puede mostrar esto",
+                    ))
+                    .strong()
+                    .color(palette.destructive),
                 );
-                ui.label(reason);
+                ui.label(reason.as_ref());
             });
     });
 }

@@ -1422,8 +1422,12 @@ impl Ai {
                         tool: &target.tool,
                         words: target.words.as_ref(),
                     });
-                let doing =
-                    copy::doing_with(&info.call.name, &info.call.arguments, plugin.as_ref());
+                let doing = copy::doing_in(
+                    &info.call.name,
+                    &info.call.arguments,
+                    plugin.as_ref(),
+                    ai.lang(),
+                );
                 if let Some(words) = doing {
                     ai.set_step(&run, words);
                 }
@@ -1468,11 +1472,12 @@ impl Ai {
                     return;
                 }
                 let result = settled.content();
-                let done = copy::done_with(
+                let done = copy::done_in(
                     &info.call.name,
                     &info.call.arguments,
                     Some(&result),
                     plugin.as_ref(),
+                    ai.lang(),
                 );
                 if let Some(words) = done {
                     ai.set_step(&run, words);

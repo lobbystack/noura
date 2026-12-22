@@ -368,6 +368,7 @@ dependencies = [
  "orb-runtime",
  "parking_lot",
  "plugin-host",
+ "proc-macro2",
  "proptest",
  "psl",
  "reqwest 0.13.4",

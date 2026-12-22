@@ -552,6 +552,8 @@ pub(crate) struct Ai {
     store: Result<AiFoundation, AppError>,
     /// The clock that expires chats.
     system: Arc<dyn System>,
+    /// The display language chosen on this device, shared with the session.
+    language: Arc<std::sync::RwLock<crate::LanguageChoice>>,
     /// Drives the provider requests.
     runtime: tokio::runtime::Runtime,
     /// Talks to the providers: `genai`, or a fake in tests.
@@ -742,7 +744,19 @@ impl Ai {
         if let Err(error) = keys.ensure_migrated() {
             tracing::warn!(code = %error.code, "the credential migration didn't finish");
         }
-        Self::new_with_keys(app_data, system, keys)
+        Self::new_with_keys(app_data, system, keys, Arc::default())
+    }
+
+    /// The display language, for what plugins and notifications show as it is.
+    pub(crate) fn lang(&self) -> crate::i18n::Lang {
+        let choice = *self
+            .language
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        crate::i18n::Lang::from_tag(&crate::i18n::effective_locale(
+            choice,
+            self.system.locale().as_deref(),
+        ))
     }
 
     /// [`Self::new`] with the session's profile keys already opened.
@@ -750,6 +764,7 @@ impl Ai {
         app_data: &Path,
         system: Arc<dyn System>,
         profile_keys: Arc<local_core::ProfileKeys>,
+        language: Arc<std::sync::RwLock<crate::LanguageChoice>>,
     ) -> Arc<Self> {
         let credentials = profile_keys.credentials();
         let web = web::Web::new(app_data, credentials.clone());
@@ -786,6 +801,7 @@ impl Ai {
         let ai = Arc::new(Self {
             store,
             system,
+            language,
             runtime,
             client: Mutex::new(Arc::new(GenAiStreamer)),
             toolbox: Mutex::new(None),
@@ -1614,7 +1630,7 @@ impl Ai {
         state
             .approvals
             .iter()
-            .find_map(|id| prompt_of(state.runs.get(id)?))
+            .find_map(|id| prompt_of(state.runs.get(id)?, self.lang()))
     }
 
     /// The call the approval sheet shows, if one does: the one you opened
@@ -1632,7 +1648,7 @@ impl Ai {
             let prompt = state
                 .runs
                 .get(&run)
-                .and_then(prompt_of)
+                .and_then(|run| prompt_of(run, self.lang()))
                 .filter(|prompt| prompt.call == call);
             if prompt.is_some() {
                 return prompt;
@@ -1644,7 +1660,7 @@ impl Ai {
             .iter()
             .filter_map(|id| state.runs.get(id))
             .filter(|run| run.orb.is_none())
-            .find_map(prompt_of)
+            .find_map(|run| prompt_of(run, self.lang()))
     }
 
     /// Show the call `call` of the run `run` on the approval sheet, as
@@ -1655,7 +1671,7 @@ impl Ai {
             state
                 .runs
                 .get(run)
-                .and_then(prompt_of)
+                .and_then(|run| prompt_of(run, self.lang()))
                 .is_some_and(|prompt| prompt.call == call)
         };
         if waits {
@@ -1687,7 +1703,11 @@ impl Ai {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         for id in &state.approvals {
             id.hash(&mut hasher);
-            if let Some(prompt) = state.runs.get(id).and_then(prompt_of) {
+            if let Some(prompt) = state
+                .runs
+                .get(id)
+                .and_then(|run| prompt_of(run, self.lang()))
+            {
                 prompt.call.hash(&mut hasher);
             }
         }
@@ -1719,7 +1739,7 @@ impl Ai {
             state
                 .approvals
                 .iter()
-                .filter_map(|id| prompt_of(state.runs.get(id)?))
+                .filter_map(|id| prompt_of(state.runs.get(id)?, self.lang()))
                 .collect()
         };
         if let Ok(engine) = self.engine() {
@@ -2608,7 +2628,13 @@ impl Ai {
         lock(&self.state)
             .runs
             .get(id)
-            .map(Run::public)
+            .map(|run| {
+                let mut run = run.public();
+                if let Some(failure) = &mut run.failure {
+                    failure.message = self.lang().message(&failure.message).into_owned();
+                }
+                run
+            })
             .ok_or_else(|| ServiceError::NotFound(id.to_owned()))
     }
 
@@ -3036,12 +3062,16 @@ impl AiChats for Access {
         max_results: Option<u32>,
     ) -> Result<Vec<plugin_host::AiWebResult>, AiFailure> {
         self.started("web-search");
-        self.ai.web_search(&self.plugin, query, max_results)
+        self.ai
+            .web_search(&self.plugin, query, max_results)
+            .map_err(|failure| self.worded(failure))
     }
 
     fn web_fetch(&self, url: &str) -> Result<plugin_host::AiWebPage, AiFailure> {
         self.started("web-fetch");
-        self.ai.web_fetch(&self.plugin, url)
+        self.ai
+            .web_fetch(&self.plugin, url)
+            .map_err(|failure| self.worded(failure))
     }
 
     fn complete(
@@ -3049,7 +3079,9 @@ impl AiChats for Access {
         request: plugin_host::AiCompletionRequest,
     ) -> Result<plugin_host::AiCompletion, AiFailure> {
         self.started("complete");
-        self.ai.complete(request)
+        self.ai
+            .complete(request)
+            .map_err(|failure| self.worded(failure))
     }
 
     fn orbs(&self) -> Result<Vec<plugin_host::AiOrb>, ServiceError> {
@@ -3132,7 +3164,7 @@ impl AiChats for Access {
     fn home(&self) -> Result<plugin_host::AiOrbsHome, ServiceError> {
         self.ai
             .orbs_home()
-            .map(|home| home::public_home(home, self.ai.system.platform()))
+            .map(|home| home::public_home(home, self.ai.system.platform(), self.ai.lang()))
     }
 
     fn start_run(&self, orb: &str, message: &str, place: &str) -> Result<AiRun, ServiceError> {
@@ -3206,6 +3238,12 @@ impl AiChats for Access {
 }
 
 impl Access {
+    /// `failure` in the display language.
+    fn worded(&self, mut failure: AiFailure) -> AiFailure {
+        failure.message = self.ai.lang().message(&failure.message).into_owned();
+        failure
+    }
+
     /// Note, for tests, that the plugin made the `ai` call `name`, which
     /// starts work.
     fn started(&self, name: &str) {
@@ -3490,7 +3528,7 @@ fn chat_write_error(error: CoreError, id: &str) -> ServiceError {
 }
 
 /// The approval sheet for the call the run `run` waits on, if one does.
-fn prompt_of(run: &Run) -> Option<AiToolPrompt> {
+fn prompt_of(run: &Run, lang: crate::i18n::Lang) -> Option<AiToolPrompt> {
     let call = run.asking.as_ref()?;
     let ask = run.asks.get(call)?;
     // An approval a running call asked from inside shows that call.
@@ -3544,6 +3582,7 @@ fn prompt_of(run: &Run) -> Option<AiToolPrompt> {
                 &asked.arguments,
                 schema,
                 &heading,
+                lang,
             );
             if target.tool == "browser_upload"
                 && let Some(outgoing) = &ask.outgoing

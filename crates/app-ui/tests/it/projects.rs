@@ -251,9 +251,11 @@ fn a_project_opens_in_the_full_page_workspace_with_board_list_files_and_inspecto
     );
 }
 
-/// The page in the active tab.
+/// The page in the active tab, in any language.
 fn page(harness: &Ui) -> egui_kittest::Node<'_> {
-    harness.get_by_role_and_label(Role::Region, "Document")
+    harness
+        .query_by_role_and_label(Role::Region, "Document")
+        .unwrap_or_else(|| harness.get_by_role_and_label(Role::Region, "Documento"))
 }
 
 /// The page's title.
@@ -703,22 +705,35 @@ fn the_window_around_a_page_is_translated() {
     harness
         .get_by_role_and_label(Role::Button, "Show side panel")
         .click();
-    for (language, search, open, files) in [
-        (LanguageChoice::En, "Search", "Open a page", "Files"),
+    for (language, search, open, panel, files) in [
+        (
+            LanguageChoice::En,
+            "Search",
+            "Open a page",
+            "Side panel",
+            "Files",
+        ),
         (
             LanguageChoice::Fr,
             "Rechercher",
             "Ouvrir une page",
+            "Panneau latéral",
             "Fichiers",
         ),
-        (LanguageChoice::Es, "Buscar", "Abrir una página", "Archivos"),
+        (
+            LanguageChoice::Es,
+            "Buscar",
+            "Abrir una página",
+            "Panel lateral",
+            "Archivos",
+        ),
     ] {
         harness.state_mut().app_mut().set_language(language);
         wait_until(&mut harness, |harness| {
             harness.query_by_label(open).is_some()
         });
         harness.get_by_role_and_label(Role::Button, search);
-        let side = harness.get_by_role_and_label(Role::Complementary, "Side panel");
+        let side = harness.get_by_role_and_label(Role::Complementary, panel);
         side.get_by_role_and_label(Role::Button, files);
     }
 }

@@ -348,6 +348,11 @@ pub trait DeviceClock: Send + Sync {
 /// The active display locale plugins read: the app's, which tests can fix.
 pub trait DeviceLocale: Send + Sync {
     fn current(&self) -> String;
+
+    /// `english`, a message Noura wrote for people, in the display language.
+    fn message(&self, english: &str) -> String {
+        english.to_owned()
+    }
 }
 
 /// Opens objects, a plugin's own pages and Settings in the window you

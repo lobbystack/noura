@@ -932,12 +932,15 @@ impl App {
             return;
         }
         if let Some((tab, name, problem)) = failed {
+            let lang = self.lang();
             if let Some(leaving) = &mut self.leaving {
+                let title = format!("Couldn\u{2019}t save \u{201c}{name}\u{201d}");
+                let message = format!("{} Your changes are still in the note.", problem.reason);
                 leaving.prompt = Some((
                     tab,
                     UnsavedPrompt {
-                        title: format!("Couldn\u{2019}t save \u{201c}{name}\u{201d}"),
-                        message: format!("{} Your changes are still in the note.", problem.reason),
+                        title: lang.message(&title).into_owned(),
+                        message: lang.message(&message).into_owned(),
                     },
                 ));
             }

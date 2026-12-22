@@ -20,7 +20,7 @@ const EPHEMERAL: &str = "ephemeral:";
 
 pub(crate) fn sidebar(state: &State) -> Vec<Node> {
     let lang = locale::lang();
-    let chats_label = lang.pick("Chats", "Chats", "Chats");
+    let chats_label = lang.pick("Chats", "Conversations", "Conversaciones");
     let new_chat_label = lang.pick("New chat", "Nouveau chat", "Nuevo chat");
     let mut view = View::panel("chat-list", Some(chats_label));
     let chats: Vec<Chat> = ai::chats()

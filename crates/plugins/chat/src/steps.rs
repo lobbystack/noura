@@ -92,7 +92,7 @@ fn note(call: Option<&Message>, denied: bool) -> Option<&'static str> {
         {
             Some(lang.pick(
                 "You turned off this tool's plugin, so the call didn't run.",
-                "Vous avez désactivé le module de cet outil, l'appel ne s'est pas exécuté.",
+                "Vous avez désactivé l'extension de cet outil, l'appel ne s'est pas exécuté.",
                 "Desactivaste el complemento de esta herramienta y la llamada no se ejecutó.",
             ))
         }

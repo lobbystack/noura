@@ -378,7 +378,7 @@ fn action_words_come_from_the_kernel() {
     };
     assert_eq!(action, &prompt.title);
     assert!(!item.line().contains("Pay"));
-    let notice = app_core::OrbNotice::from(&item);
+    let notice = app_core::waiting_notice(&item, app_core::i18n::Lang::En);
     assert_eq!(notice.body, "Wants to read Notes/Secret.md");
 }
 

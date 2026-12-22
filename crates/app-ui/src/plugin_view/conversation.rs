@@ -236,6 +236,7 @@ fn messages_area(
     held: &mut Held,
     kit: &mut Kit,
 ) {
+    let lang = crate::common::lang(ui.ctx());
     let mut area_ui = ui.new_child(
         UiBuilder::new()
             .max_rect(area)
@@ -334,7 +335,13 @@ fn messages_area(
         let palette = Palette::of(ui.ctx());
         let dark = ui.visuals().dark_mode;
         let (rect, response) = button_ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Scroll to end"));
+        response.widget_info(|| {
+            WidgetInfo::labeled(
+                Role::Button,
+                true,
+                lang.pick("Scroll to end", "Aller à la fin", "Ir al final"),
+            )
+        });
         if button_ui.is_rect_visible(rect) {
             let painter = button_ui.painter();
             let pressed = response.is_pointer_button_down_on();
@@ -744,9 +751,16 @@ fn bubble(ui: &mut Ui, text: &str, age: Option<f32>, palette: &Palette) {
 /// Three dots that say an answer has started and more is coming, animated
 /// in a wave unless reduced motion is enabled.
 fn coming(ui: &mut Ui) {
+    let lang = crate::common::lang(ui.ctx());
     let palette = Palette::of(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(vec2(32.0, 20.0), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(Role::Status, true, "Thinking"));
+    response.widget_info(|| {
+        WidgetInfo::labeled(
+            Role::Status,
+            true,
+            lang.pick("Thinking", "Réflexion", "Pensando"),
+        )
+    });
     let reduced = crate::theme::prefers_reduced_motion(ui.ctx());
     let time = if reduced {
         0.0
@@ -1002,7 +1016,8 @@ const FOLD_ROOM: f32 = 400.0;
 /// each choice's options under its name, with a check on the chosen one,
 /// each button's menu under its name, and each other button as an item.
 fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
-    let trigger = Btn::icon_only(icons::MORE, "More")
+    let lang = crate::common::lang(ui.ctx());
+    let trigger = Btn::icon_only(icons::MORE, lang.pick("More", "Plus", "Más"))
         .variant(Variant::Ghost)
         .size(Size::Sm)
         .show(ui);
@@ -1057,7 +1072,10 @@ fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                     ViewKind::Host(app_core::HostKind::ComposerLocation) => {
                         let menu = kit.app.composer_move_menu();
                         let platform = kit.app.platform();
-                        crate::common::menu_label(ui, "Run on");
+                        crate::common::menu_label(
+                            ui,
+                            lang.pick("Run on", "Exécuter sur", "Ejecutar en"),
+                        );
                         for place in &menu.places {
                             let checked = place.current;
                             let enabled = match place.unavailable {
@@ -1065,8 +1083,8 @@ fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                                 Some(_) => false,
                                 None => !place.current,
                             };
-                            let detail = place.unavailable.map(|reason| reason.label());
-                            let label = place.location.name(platform);
+                            let detail = place.unavailable.map(|reason| reason.label_in(lang));
+                            let label = place.location.name_in(platform, lang);
                             let item = crate::common::menu_item(
                                 ui, None, &label, detail, checked, enabled,
                             );

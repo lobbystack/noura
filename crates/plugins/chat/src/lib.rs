@@ -209,7 +209,7 @@ fn reason(error: &Error) -> String {
         Error::CapabilityNotDeclared(capability) => match lang {
             Lang::En => format!("The Chat plugin isn't allowed the {capability} capability."),
             Lang::Fr => {
-                format!("Le module Chat ne dispose pas de l'autorisation {capability}.")
+                format!("L'extension Chat ne dispose pas de l'autorisation {capability}.")
             }
             Lang::Es => format!("El complemento Chat no tiene el permiso {capability}."),
         },

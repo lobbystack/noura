@@ -604,11 +604,13 @@ fn invitation_group(
                 ),
                 Lang::Fr => format!(
                     "{inviter} vous a invité à {} en tant que {}.",
-                    invitation.workspace, invitation.role
+                    invitation.workspace,
+                    lang.message(&invitation.role)
                 ),
                 Lang::Es => format!(
                     "{inviter} te invitó a {} como {}.",
-                    invitation.workspace, invitation.role
+                    invitation.workspace,
+                    lang.message(&invitation.role)
                 ),
             };
             ui.label(line);
@@ -911,7 +913,7 @@ fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountActio
                 );
             }
             for change in &review.changes {
-                ui.label(change);
+                crate::common::message_label(ui, change);
             }
         },
     );
@@ -930,7 +932,7 @@ fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountActio
                     "Recupera solo si conoces a todos los miembros:",
                 ));
                 for line in &review.members {
-                    ui.label(line);
+                    crate::common::message_label(ui, line);
                 }
             },
         );
@@ -1498,7 +1500,7 @@ fn signed_in_section(
                     "Sus cambios en el espacio se conservan. Revisa cada uno:",
                 ));
                 for change in &view.removed_changes {
-                    ui.label(change);
+                    crate::common::message_label(ui, change);
                 }
             },
         );
@@ -1518,7 +1520,7 @@ fn signed_in_section(
                     "Se unieron después de exportar el kit. Comprueba que conoces a cada uno:",
                 ));
                 for line in &view.added_members {
-                    ui.label(line);
+                    crate::common::message_label(ui, line);
                 }
             },
         );

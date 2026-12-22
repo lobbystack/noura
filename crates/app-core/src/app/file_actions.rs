@@ -286,14 +286,20 @@ impl App {
         if !self.tree.as_ref()?.is_folder(relative_path) {
             return None;
         }
+        let lang = self.lang();
         let message = if workspace.has_system_trash() {
             "Everything in it goes to your system's trash."
         } else {
             "Everything in it moves to .noura/trash."
         };
         Some(Question {
-            title: format!("Move {} to the trash?", self.quoted(relative_path)),
-            message: message.to_owned(),
+            title: lang
+                .message(&format!(
+                    "Move {} to the trash?",
+                    self.quoted(relative_path)
+                ))
+                .into_owned(),
+            message: lang.message(message).into_owned(),
         })
     }
 

@@ -24,6 +24,7 @@ const HIT_ROW_HEIGHT: f32 = 48.0;
 /// Search's filters: pill chips for each object type the index holds, and
 /// fields for a folder and a tag.
 pub(crate) fn filters(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang();
     let Some(search) = app.palette() else {
         return;
     };
@@ -37,12 +38,19 @@ pub(crate) fn filters(ui: &mut Ui, app: &mut App) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_4;
         ui.label(
-            RichText::new("Type")
+            RichText::new(lang.pick("Type", "Type", "Tipo"))
                 .size(SUPPORTING_SIZE)
                 .color(palette.muted_foreground),
         );
         ui.add_space(SPACE_4);
-        if filter_chip(ui, "All", chosen_type.is_none(), &palette).clicked() {
+        if filter_chip(
+            ui,
+            lang.pick("All", "Toutes", "Todas"),
+            chosen_type.is_none(),
+            &palette,
+        )
+        .clicked()
+        {
             chosen_type = None;
         }
         for object_type in &types {
@@ -59,18 +67,18 @@ pub(crate) fn filters(ui: &mut Ui, app: &mut App) {
         folder_changed = ui
             .add(
                 TextEdit::singleline(&mut folder)
-                    .hint_text("Any folder")
+                    .hint_text(lang.pick("Any folder", "Tous les dossiers", "Cualquier carpeta"))
                     .desired_width(width),
             )
-            .accessible_name("Folder")
+            .accessible_name(lang.pick("Folder", "Dossier", "Carpeta"))
             .changed();
         tag_changed = ui
             .add(
                 TextEdit::singleline(&mut tag)
-                    .hint_text("Any tag")
+                    .hint_text(lang.pick("Any tag", "Toutes les étiquettes", "Cualquier etiqueta"))
                     .desired_width(width),
             )
-            .accessible_name("Tag")
+            .accessible_name(lang.pick("Tag", "Étiquette", "Etiqueta"))
             .changed();
     });
     if chosen_type != before {
@@ -146,9 +154,10 @@ pub(crate) fn failure(ui: &mut Ui, app: &App, theme: &Theme) {
     let Some(SearchState::Failed(error)) = app.palette().map(|palette| &palette.state) else {
         return;
     };
+    let message = crate::common::message(ui.ctx(), &error.message);
     let builder = UiBuilder::new()
         .accessibility_role(Role::Alert)
-        .accessibility_label(&error.message);
+        .accessibility_label(message.as_ref());
     ui.bounded_scope(builder, |ui| {
         Frame::new()
             .fill(theme.destructive.gamma_multiply(0.08))
@@ -158,7 +167,7 @@ pub(crate) fn failure(ui: &mut Ui, app: &App, theme: &Theme) {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(
-                    RichText::new(&error.message)
+                    RichText::new(message.as_ref())
                         .size(SUPPORTING_SIZE)
                         .color(theme.destructive),
                 );

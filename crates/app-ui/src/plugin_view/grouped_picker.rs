@@ -729,6 +729,7 @@ struct Outcome {
 /// the picker's choice under them. `above`, in a composer, is the room
 /// over the button the popup must fit in.
 fn body(ui: &mut Ui, id: Id, search: &mut Search, parts: &Parts, above: Option<f32>) -> Outcome {
+    let lang = crate::common::lang(ui.ctx());
     let palette = Palette::of(ui.ctx());
     let mut outcome = Outcome::default();
     // The keys the list answers to, taken before the field sees them, so
@@ -855,7 +856,7 @@ fn body(ui: &mut Ui, id: Id, search: &mut Search, parts: &Parts, above: Option<f
         ui.horizontal(|ui| {
             ui.add_space(SPACE_8);
             ui.label(
-                egui::RichText::new("No results")
+                egui::RichText::new(lang.pick("No results", "Aucun résultat", "Sin resultados"))
                     .size(SUPPORTING_SIZE)
                     .color(palette.muted_foreground),
             );

@@ -174,7 +174,7 @@ fn reason(error: &Error) -> String {
         Error::CapabilityNotDeclared(capability) => match lang {
             Lang::En => format!("The Orbs plugin isn't allowed the {capability} capability."),
             Lang::Fr => {
-                format!("Le module Orbs ne dispose pas de l'autorisation {capability}.")
+                format!("L'extension Orbs ne dispose pas de l'autorisation {capability}.")
             }
             Lang::Es => format!("El complemento Orbs no tiene el permiso {capability}."),
         },

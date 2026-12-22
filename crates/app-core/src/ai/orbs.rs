@@ -735,6 +735,7 @@ impl Ai {
                 allowed.as_ref(),
                 &provider,
                 &plugin_name,
+                self.lang(),
             ),
         }
     }
@@ -770,11 +771,12 @@ impl Ai {
 
     /// `reason` in one sentence, for this device.
     pub(crate) fn reason_words(&self, reason: &crate::grants::PauseReason) -> String {
-        super::copy::pause_reason(
+        super::copy::pause_reason_in(
             reason,
             self.system.platform(),
             self.system.now(),
             &self.system.time_zone(),
+            self.lang(),
         )
     }
 
@@ -1129,7 +1131,7 @@ impl Ai {
                 let platform = self.system.platform();
                 let place = self
                     .run_location(&run.id)
-                    .map(|location| super::home::public_place(&location, platform))
+                    .map(|location| super::home::public_place(&location, platform, self.lang()))
                     .or_else(|| {
                         let ours = match (&run.executor, here.as_str()) {
                             (None, _) => true,
@@ -1140,12 +1142,14 @@ impl Ai {
                             super::home::public_place(
                                 &super::location::Location::ThisDevice(platform),
                                 platform,
+                                self.lang(),
                             )
                         })
                     });
                 let mut public = public_run(&run);
                 public.title = Some(title);
-                public.status_label = super::copy::run_status(run.status, run.quiet).to_owned();
+                public.status_label =
+                    super::copy::run_status_in(run.status, run.quiet, self.lang()).to_owned();
                 public.duration = super::home::run_duration(&run);
                 public.place = place;
                 public.changed_files = super::home::changed_files(&run);

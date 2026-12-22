@@ -423,7 +423,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     ));
                 }
                 if let Some(line) = &screen.over_plan {
-                    ui.label(line);
+                    crate::common::message_label(ui, line);
                 }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
@@ -479,7 +479,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing.x = SPACE_8;
                             for branch in &conflict.branches {
-                                if btn(ui, &branch.label, Variant::Outline, true) {
+                                if btn(ui, &lang.message(&branch.label), Variant::Outline, true) {
                                     actions.push(FolderSyncAction::Choose {
                                         rid: conflict.rid,
                                         key: branch.key,
@@ -560,7 +560,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     ),
                     |ui| {
                         for line in &screen.text_reviews {
-                            ui.label(line);
+                            crate::common::message_label(ui, line);
                         }
                     },
                 );
@@ -781,7 +781,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     ),
                     |ui| {
                         for line in &screen.unreadable {
-                            ui.label(line);
+                            crate::common::message_label(ui, line);
                         }
                     },
                 );
@@ -796,7 +796,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     ),
                     |ui| {
                         for line in &screen.skipped {
-                            ui.label(line);
+                            crate::common::message_label(ui, line);
                         }
                     },
                 );

@@ -202,6 +202,7 @@ mod task_views;
 mod text_files;
 mod text_storage;
 mod transcription;
+mod translations;
 mod trash;
 mod tray;
 mod tree_keys;

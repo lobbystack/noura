@@ -23,12 +23,6 @@ use crate::{
     },
 };
 
-/// The pane's heading, and the name of Expand's tab.
-pub(crate) const TITLE: &str = "Browser";
-pub(crate) const OPEN_LARGER: &str = "Expand";
-pub(crate) const TAKE_OVER: &str = "Take over";
-pub(crate) const DONE: &str = "Done";
-
 /// The prefix of the page ID of a pane open in its own tab.
 const LARGER_PREFIX: &str = "browser-pane:";
 
@@ -107,6 +101,7 @@ fn frame_texture(ui: &Ui, pane: &BrowserPane) -> Option<(TextureHandle, Vec2)> {
 }
 
 fn draw(ui: &mut Ui, app: &mut App, pane: &BrowserPane, large: bool) {
+    let lang = app.lang();
     let palette = Palette::of(ui.ctx());
     let orb_color = pane.orb_avatar.color.map_or(palette.foreground, |color| {
         crate::theme::plugin_color(ui.ctx(), color)
@@ -121,11 +116,15 @@ fn draw(ui: &mut Ui, app: &mut App, pane: &BrowserPane, large: bool) {
         // or Done at the end.
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new(TITLE)
+                RichText::new(lang.pick("Browser", "Navigateur", "Navegador"))
                     .font(font(ui.ctx(), TITLE_SIZE, Weight::Medium))
                     .color(palette.foreground),
             );
-            let actions = if taking_over { DONE } else { TAKE_OVER };
+            let actions = if taking_over {
+                lang.pick("Done", "Terminé", "Listo")
+            } else {
+                lang.pick("Take over", "Prendre le contrôle", "Tomar el control")
+            };
             let room = ui.available_width();
             ui.allocate_ui_with_layout(
                 vec2(room, ui.min_rect().height()),
@@ -149,7 +148,7 @@ fn draw(ui: &mut Ui, app: &mut App, pane: &BrowserPane, large: bool) {
                             take_over = true;
                         }
                     }
-                    if Btn::new(OPEN_LARGER)
+                    if Btn::new(lang.pick("Expand", "Agrandir", "Ampliar"))
                         .variant(Variant::Ghost)
                         .size(Size::Sm)
                         .show(ui)
@@ -217,7 +216,14 @@ fn draw(ui: &mut Ui, app: &mut App, pane: &BrowserPane, large: bool) {
                 } else {
                     pane.address.clone()
                 };
-                let name = format!("{}'s browser, {}", pane.orb_name, address);
+                let name = app_core::format_in!(
+                    lang,
+                    "{}'s browser, {}",
+                    "Navigateur de {0}, {1}",
+                    "Navegador de {0}, {1}",
+                    pane.orb_name,
+                    address
+                );
                 response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
                 let painter = ui.painter_at(rect);
                 painter.rect_filled(rect, control_sm_radius(), palette.muted);
@@ -276,13 +282,13 @@ fn draw(ui: &mut Ui, app: &mut App, pane: &BrowserPane, large: bool) {
                     );
                     child.add_space((rect.height() / 2.0 - 36.0).max(0.0));
                     child.label(
-                        RichText::new(title)
+                        RichText::new(lang.action(&title))
                             .font(font(ui.ctx(), BODY_SIZE, Weight::Medium))
                             .color(palette.foreground),
                     );
                     child.add_space(SPACE_8);
                     let _ = center;
-                    if Btn::new(action)
+                    if Btn::new(&lang.action(action))
                         .variant(Variant::Default)
                         .size(Size::Sm)
                         .show(&mut child)

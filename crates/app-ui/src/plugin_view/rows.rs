@@ -559,6 +559,7 @@ enum Kind<'a> {
 
 /// The rows of the list or table `list`, drawn at the cursor.
 fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind) {
+    let lang = crate::common::lang(ui.ctx());
     let columns = match kind {
         Kind::Table(columns) => Some(columns),
         Kind::List { .. } | Kind::Reorder => None,
@@ -1048,7 +1049,14 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
             );
         }
         if active.target != active.from {
-            let label = format!("{} goes to position {}", active.label, active.target + 1);
+            let label = app_core::format_in!(
+                lang,
+                "{} goes to position {}",
+                "{0} va à la position {1}",
+                "{0} va a la posición {1}",
+                active.label,
+                active.target + 1
+            );
             let status_rect = Rect::from_min_size(
                 pos2(area.left(), area.top() + active.target as f32 * ROW_HEIGHT),
                 vec2(area.width(), 2.0),
@@ -1251,7 +1259,10 @@ fn unavailable(ui: &mut Ui, area: Rect, reason: &str) {
         .max_rect(rect)
         .accessibility_role(Role::Alert);
     ui.bounded_scope(builder, |ui| {
-        ui.label(egui::RichText::new(reason).color(palette.destructive));
+        ui.label(
+            egui::RichText::new(crate::common::message(ui.ctx(), reason))
+                .color(palette.destructive),
+        );
     });
 }
 
@@ -1415,6 +1426,7 @@ fn more_button(
     sidebar: bool,
     palette: &Palette,
 ) -> Option<Pos2> {
+    let lang = crate::common::lang(ui.ctx());
     let ViewKind::Menu { label } = &menu.kind else {
         return None;
     };
@@ -1424,7 +1436,13 @@ fn more_button(
     // row, so it takes no stop in the Tab order. Its name says what it
     // is; the menu it opens is its description.
     let response = ui.interact(button, row_id.with("more"), Sense::CLICK);
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "More actions"));
+    response.widget_info(|| {
+        WidgetInfo::labeled(
+            Role::Button,
+            true,
+            lang.pick("More actions", "Autres actions", "Más acciones"),
+        )
+    });
     let menu_label = label.clone();
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_has_popup(HasPopup::Menu);

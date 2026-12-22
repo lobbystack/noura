@@ -118,6 +118,12 @@ const NOTICE_LEAST: Duration = Duration::from_secs(5);
 const NOTICE_MOST: Duration = Duration::from_secs(12);
 
 impl Notice {
+    /// Word it in `lang`: actions fail with `app-core`'s English messages.
+    fn translate(&mut self, lang: crate::i18n::Lang) {
+        self.title = lang.message(&self.title).into_owned();
+        self.message = lang.message(&self.message).into_owned();
+    }
+
     /// How long the notice shows before it goes by itself, longer the more
     /// there is to read, or none when it stays until you dismiss it.
     pub fn lasts(&self) -> Option<Duration> {
@@ -873,7 +879,8 @@ impl App {
     }
 
     /// Show `notice` in place of any other, with all its time ahead of it.
-    fn put_notice(&mut self, notice: Notice) {
+    fn put_notice(&mut self, mut notice: Notice) {
+        notice.translate(self.lang());
         self.notice = Some(notice);
         self.notice_clock = None;
         self.listeners.emit(Change::Notice);

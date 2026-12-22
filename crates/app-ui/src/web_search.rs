@@ -10,9 +10,6 @@ use crate::{
     common::{NodeBounds, field_label, section_card, switch},
 };
 
-/// The switch's label.
-const WEB_SEARCH: &str = "Web search";
-
 /// What the Web search section remembers between frames.
 #[derive(Default)]
 pub(crate) struct WebSettingsView {
@@ -29,7 +26,7 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut WebSettingsView) {
     }
     let mut on = app.web_search().enabled;
     let mut flipped = false;
-    let label = lang.pick(WEB_SEARCH, "Recherche web", "Búsqueda web");
+    let label = lang.pick("Web search", "Recherche web", "Búsqueda web");
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label(label);

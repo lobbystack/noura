@@ -94,12 +94,12 @@ const SIZE: f32 = 64.0;
 const ACTION: f32 = 28.0;
 const GAP: f32 = SPACE_8;
 
-fn size(bytes: u64) -> String {
+fn size(bytes: u64, lang: Lang) -> String {
     let mb = bytes as f64 / 1_000_000.0;
     if mb >= 1000.0 {
-        format!("{:.1} GB", mb / 1000.0)
+        app_core::format_in!(lang, "{:.1} GB", "{:.1} Go", "{:.1} GB", mb / 1000.0)
     } else {
-        format!("{mb:.0} MB")
+        app_core::format_in!(lang, "{mb:.0} MB", "{mb:.0} Mo", "{mb:.0} MB")
     }
 }
 
@@ -145,7 +145,7 @@ fn read_as(
 /// A grade chip: filled for an A, toned for a B, outlined below.
 fn grade_chip(ui: &mut Ui, language: &str, grade: Option<&str>, lang: Lang) {
     let palette = Palette::of(ui.ctx());
-    let name = speech_language_name(language);
+    let name = lang.message(speech_language_name(language));
     let read = match grade {
         Some(grade) => format!("{name} {grade}"),
         None => match lang {
@@ -403,7 +403,7 @@ fn model_row(
                             let (line, color) = match (row.downloading, &row.problem) {
                                 (Some((received, total)), _) => {
                                     let percent = (received * 100).checked_div(total).unwrap_or(0);
-                                    let total_size = size(row.size);
+                                    let total_size = size(row.size, lang);
                                     let text = match lang {
                                         Lang::En => {
                                             format!("Downloading {percent}% of {total_size}")
@@ -417,8 +417,13 @@ fn model_row(
                                     };
                                     (text, palette.muted_foreground)
                                 }
-                                (None, Some(problem)) => (problem.clone(), palette.destructive),
-                                (None, None) => (row.description.clone(), palette.muted_foreground),
+                                (None, Some(problem)) => {
+                                    (lang.message(problem).into_owned(), palette.destructive)
+                                }
+                                (None, None) => (
+                                    lang.message(&row.description).into_owned(),
+                                    palette.muted_foreground,
+                                ),
                             };
                             if !line.is_empty() {
                                 let label = ui.add(
@@ -457,7 +462,7 @@ fn model_row(
                     grade_chip(ui, language, *grade, lang);
                 }
                 speed_meter(ui, row.speed, lang);
-                let size_text = size(row.size);
+                let size_text = size(row.size, lang);
                 ui.allocate_ui_with_layout(
                     vec2(SIZE, ROW_HEIGHT),
                     Layout::right_to_left(Align::Center),
@@ -569,7 +574,10 @@ fn section_head(ui: &mut Ui, title: &str, columns: Option<&[String]>, lang: Lang
                     Layout::centered_and_justified(egui::Direction::LeftToRight),
                     |ui| {
                         ui.label(head(&code.to_uppercase()))
-                            .on_hover_text(speech_language_name(code));
+                            .on_hover_text(crate::common::message(
+                                ui.ctx(),
+                                speech_language_name(code),
+                            ));
                     },
                 );
             }
@@ -624,8 +632,8 @@ fn title_row(ui: &mut Ui, app: &mut App) -> Option<Result<(), app_core::AppError
     ui.horizontal(|ui| {
         field_label(ui, lang.pick("Models", "Modèles", "Modelos"));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let current = speech_language_name(&language);
-            let button = Btn::new(current).size(Size::Sm);
+            let current = lang.message(speech_language_name(&language));
+            let button = Btn::new(&current).size(Size::Sm);
             let width = button.measure(ui) + SPACE_16;
             let trigger = button.width(width).show(ui);
             let palette = Palette::of(ui.ctx());
@@ -640,7 +648,7 @@ fn title_row(ui: &mut Ui, app: &mut App) -> Option<Result<(), app_core::AppError
                 palette.muted_foreground,
                 false,
             );
-            let value = current.to_owned();
+            let value = current.clone().into_owned();
             ui.ctx().accesskit_node_builder(trigger.id, |node| {
                 node.set_role(Role::ComboBox);
                 node.set_label(lang.pick("Language", "Langue", "Idioma"));
@@ -660,7 +668,8 @@ fn title_row(ui: &mut Ui, app: &mut App) -> Option<Result<(), app_core::AppError
                         .show(ui, |ui| {
                             for (code, name) in SPEECH_LANGUAGES {
                                 let on = code == language;
-                                if common::menu_item(ui, None, name, None, on, true).clicked() {
+                                let name = lang.message(name);
+                                if common::menu_item(ui, None, &name, None, on, true).clicked() {
                                     chosen = Some(code);
                                     ui.close();
                                 }

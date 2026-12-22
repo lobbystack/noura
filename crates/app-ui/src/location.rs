@@ -77,8 +77,9 @@ fn draw(
     run: Option<&str>,
     composer: bool,
 ) -> bool {
+    let lang = app.lang();
     let platform = app.platform();
-    let chip = menu.chip(platform);
+    let chip = menu.chip(platform, lang);
     let moving = menu.moving();
     let response = if moving {
         moving_chip(ui, &chip)
@@ -89,9 +90,15 @@ fn draw(
             .show(ui)
     };
     let name = if composer {
-        "Run on".to_owned()
+        lang.pick("Run on", "Exécuter sur", "Ejecutar en")
+            .to_owned()
     } else {
-        format!("Run on: {chip}")
+        app_core::format_in!(
+            lang,
+            "Run on: {chip}",
+            "Exécuter sur : {chip}",
+            "Ejecutar en: {chip}"
+        )
     };
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label(&name);
@@ -126,7 +133,7 @@ fn draw(
         ui.spacing_mut().item_spacing.y = 0.0;
         if let Some(stuck) = &menu.stuck {
             for place in &menu.places {
-                let detail = place.unavailable.map(|reason| reason.label());
+                let detail = place.unavailable.map(|reason| reason.label_in(lang));
                 let item = menu_item(
                     ui,
                     None,
@@ -144,7 +151,7 @@ fn draw(
                 .inner_margin(margin_xy(SPACE_8, SPACE_4))
                 .show(ui, |ui| {
                     ui.label(
-                        egui::RichText::new(stuck)
+                        egui::RichText::new(lang.message(stuck))
                             .size(BODY_SIZE)
                             .color(Palette::of(ui.ctx()).muted_foreground),
                     );
@@ -157,16 +164,20 @@ fn draw(
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = SPACE_8;
                     ui.label(
-                        egui::RichText::new(line)
+                        egui::RichText::new(lang.message(line))
                             .size(BODY_SIZE)
                             .color(Palette::of(ui.ctx()).foreground),
                     );
                     ui.horizontal(|ui| {
-                        if Btn::new("Cancel").size(Size::Sm).show(ui).clicked() {
+                        if Btn::new(lang.pick("Cancel", "Annuler", "Cancelar"))
+                            .size(Size::Sm)
+                            .show(ui)
+                            .clicked()
+                        {
                             cancel = true;
                             ui.close();
                         }
-                        if Btn::new("Move")
+                        if Btn::new(lang.pick("Move", "Déplacer", "Mover"))
                             .variant(Variant::Default)
                             .size(Size::Sm)
                             .show(ui)
@@ -180,7 +191,7 @@ fn draw(
             return;
         }
         for place in &menu.places {
-            let detail = place.unavailable.map(|reason| reason.label());
+            let detail = place.unavailable.map(|reason| reason.label_in(lang));
             let enabled = match place.unavailable {
                 Some(PlaceUnavailable::NeedsPlan) => true,
                 Some(_) => false,

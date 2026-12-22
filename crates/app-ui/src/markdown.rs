@@ -60,6 +60,9 @@ struct Run {
     emphasis: bool,
     code: bool,
     strike: bool,
+    /// Stands for an image without a description, so it draws as the word
+    /// Image in the display language.
+    unnamed_image: bool,
     /// Where a link goes.
     link: Option<String>,
 }
@@ -70,6 +73,7 @@ impl Run {
             && self.emphasis == other.emphasis
             && self.code == other.code
             && self.strike == other.strike
+            && self.unnamed_image == other.unnamed_image
             && self.link == other.link
     }
 }
@@ -224,14 +228,22 @@ impl Runs {
                 if self.images == 0 {
                     // The description, never the image itself.
                     let alt = std::mem::take(&mut self.alt);
-                    let text = if alt.trim().is_empty() {
-                        "Image".to_owned()
-                    } else {
-                        alt
-                    };
+                    let unnamed = alt.trim().is_empty();
                     let link = self.links.pop();
                     self.emphasis += 1;
-                    self.push(&text, false);
+                    if unnamed {
+                        self.runs.push(Run {
+                            text: "Image".to_owned(),
+                            strong: self.strong > 0,
+                            emphasis: true,
+                            strike: self.strike > 0,
+                            unnamed_image: true,
+                            link: self.links.last().cloned(),
+                            ..Run::default()
+                        });
+                    } else {
+                        self.push(&alt, false);
+                    }
                     self.emphasis -= 1;
                     self.links.extend(link);
                 }
@@ -253,6 +265,7 @@ impl Runs {
             emphasis: self.emphasis > 0,
             code,
             strike: self.strike > 0,
+            unnamed_image: false,
             link: self.links.last().cloned(),
         };
         match self.runs.last_mut() {
@@ -449,7 +462,12 @@ fn draw_runs(
     let draw = |ui: &mut Ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         for run in runs {
-            let mut text = RichText::new(&run.text).size(size);
+            let shown = if run.unnamed_image {
+                crate::common::lang(ui.ctx()).pick("Image", "Image", "Imagen")
+            } else {
+                run.text.as_str()
+            };
+            let mut text = RichText::new(shown).size(size);
             if (run.strong || heading) && !run.code {
                 // Bold reads as the semibold weight, where the font has one.
                 text = text.font(crate::theme::font(

@@ -374,14 +374,15 @@ fn needs_attention(ui: &mut Ui, inbox: &Inbox, lang: app_core::i18n::Lang) -> Op
                 if index > 0 {
                     ui.separator();
                 }
+                let message = lang.message(&item.message);
                 let row = UiBuilder::new()
                     .accessibility_role(Role::ListItem)
-                    .accessibility_label(item.message.clone());
+                    .accessibility_label(message.as_ref());
                 ui.bounded_scope(row, |ui| {
-                    ui.add(Label::new(RichText::new(&item.message).size(BODY_SIZE)).wrap());
+                    ui.add(Label::new(RichText::new(message.as_ref()).size(BODY_SIZE)).wrap());
                     ui.horizontal_wrapped(|ui| {
                         for link in &item.links {
-                            let response = attention_link(ui, &link.label, &palette);
+                            let response = attention_link(ui, &lang.action(&link.label), &palette);
                             if let Some(how) = opened_as(ui, &response) {
                                 action = Some(Action::Link(link.clone(), how));
                             }

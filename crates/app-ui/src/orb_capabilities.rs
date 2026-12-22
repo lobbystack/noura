@@ -5,7 +5,7 @@
 //! same step, with no screen of its own. The default Orb shows Ask before
 //! changes and Full access.
 
-use app_core::{App, CapabilityChoice, OrbCapabilities};
+use app_core::{App, CapabilityChoice, OrbCapabilities, i18n::Lang};
 use egui::{Layout, RichText, Sense, Stroke, Ui, UiBuilder, accesskit::Role, vec2};
 
 use crate::{
@@ -14,20 +14,21 @@ use crate::{
     theme::{BODY_SIZE, HAIRLINE, ICON_XS, Palette, SPACE_4, SPACE_8, SPACE_12, SUPPORTING_SIZE},
 };
 
-/// The switches' labels, which name them for screen readers.
-pub(crate) const ASK_BEFORE_CHANGES: &str = "Ask before changes";
-pub(crate) const FULL_ACCESS: &str = "Full access";
 /// The one line under Full access, which is also its description.
-pub(crate) const FULL_ACCESS_LINE: &str =
-    "Acts without asking, outside the workspace too. Payments still ask.";
-/// Runs on's label.
-pub(crate) const RUNS_ON: &str = "Runs on";
+pub(crate) fn full_access_line(lang: Lang) -> &'static str {
+    lang.pick(
+        "Acts without asking, outside the workspace too. Payments still ask.",
+        "Agit sans demander, même hors de l'espace de travail. Les paiements demandent encore votre accord.",
+        "Actúa sin preguntar, también fuera del espacio de trabajo. Los pagos aún piden tu permiso.",
+    )
+}
 
 /// The height of a setting's line, as the panel's other settings have.
 const LINE: f32 = 28.0;
 
 /// The controls for the Orb `orb`.
 pub(crate) fn controls(ui: &mut Ui, app: &mut App, orb: &str) {
+    let lang = app.lang();
     let problem_id = egui::Id::unique(("orb-capabilities-problem", orb));
     let shown = match app.orb_capabilities(orb) {
         Ok(shown) => shown,
@@ -54,12 +55,26 @@ pub(crate) fn controls(ui: &mut Ui, app: &mut App, orb: &str) {
                 divider(ui);
             }
             let mut ask = shown.ask_before_changes;
-            if switch_line(ui, ASK_BEFORE_CHANGES, None, &mut ask) {
+            if switch_line(
+                ui,
+                lang.pick(
+                    "Ask before changes",
+                    "Demander avant de modifier",
+                    "Preguntar antes de cambiar",
+                ),
+                None,
+                &mut ask,
+            ) {
                 choice = Some(CapabilityChoice::AskBeforeChanges(ask));
             }
             divider(ui);
             let mut full = shown.full_access;
-            if switch_line(ui, FULL_ACCESS, Some(FULL_ACCESS_LINE), &mut full) {
+            if switch_line(
+                ui,
+                lang.pick("Full access", "Accès complet", "Acceso total"),
+                Some(full_access_line(lang)),
+                &mut full,
+            ) {
                 choice = Some(CapabilityChoice::FullAccess(full));
             }
             choice
@@ -136,14 +151,19 @@ fn switch_line(ui: &mut Ui, label: &str, line: Option<&str>, on: &mut bool) -> b
 /// Runs on: its label, then a button with the place the Orb runs on that
 /// opens a menu of the places it may run on.
 fn runs_on(ui: &mut Ui, shown: &OrbCapabilities) -> Option<CapabilityChoice> {
+    let lang = crate::common::lang(ui.ctx());
     let palette = Palette::of(ui.ctx());
+    let runs_on_label = lang.pick("Runs on", "S'exécute sur", "Se ejecuta en");
     let current = shown.runs_on.iter().find(|place| place.current);
-    let label = current.map_or("Anywhere", |place| place.name.as_str());
+    let label = current.map_or(
+        lang.pick("Anywhere", "Partout", "En todas partes"),
+        |place| place.name.as_str(),
+    );
     let mut picked = None;
     ui.horizontal(|ui| {
         ui.set_min_height(LINE);
         ui.label(
-            RichText::new(RUNS_ON)
+            RichText::new(runs_on_label)
                 .size(BODY_SIZE)
                 .color(palette.foreground),
         );
@@ -165,7 +185,7 @@ fn runs_on(ui: &mut Ui, shown: &OrbCapabilities) -> Option<CapabilityChoice> {
             let value = label.to_owned();
             ui.ctx().accesskit_node_builder(trigger.id, |node| {
                 node.set_role(Role::ComboBox);
-                node.set_label(RUNS_ON);
+                node.set_label(runs_on_label);
                 node.set_value(value);
                 node.set_has_popup(egui::accesskit::HasPopup::Listbox);
             });
