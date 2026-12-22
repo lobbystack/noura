@@ -1019,6 +1019,21 @@ pub(crate) fn description(ui: &mut Ui, text: &str) -> Response {
     )
 }
 
+/// What the app calls the page `id`, which registered as `title`: Files is
+/// the kernel's own page, so Noura translates it here.
+pub(crate) fn page_title(id: &str, title: &str, lang: app_core::i18n::Lang) -> String {
+    if id == app_core::FILES_PAGE {
+        lang.pick("Files", "Fichiers", "Archivos").to_owned()
+    } else {
+        title.to_owned()
+    }
+}
+
+/// What the tab bar and the side panel call `tab`.
+pub(crate) fn tab_title(tab: &app_core::Tab, lang: app_core::i18n::Lang) -> String {
+    page_title(tab.page_id().unwrap_or_default(), tab.title(), lang)
+}
+
 /// A centered empty state: a heading and an optional description, with
 /// room around them.
 pub(crate) fn empty_state(ui: &mut Ui, icon: Option<Icon>, title: &str, text: Option<&str>) {

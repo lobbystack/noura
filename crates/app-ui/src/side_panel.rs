@@ -246,13 +246,14 @@ fn header_bar(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
     }
     common::title_bar_area(ui, title_bar, "side-panel-bar");
 
+    let lang = state.app.lang();
     let tabs: Vec<Shown> = state
         .app
         .side_tabs()
         .iter()
         .map(|tab| Shown {
             id: tab.id(),
-            title: tab.title().to_owned(),
+            title: common::tab_title(tab, lang),
             preview: tab.is_preview(),
         })
         .collect();
@@ -407,10 +408,16 @@ fn add_button(ui: &mut Ui, app: &mut App) {
         false,
     );
     let response = response.on_hover_text("New side tab");
+    let lang = app.lang();
     let pages: Vec<(String, String)> = app
         .all_pages()
         .into_iter()
-        .map(|page| (page.id.clone(), page.title.clone()))
+        .map(|page| {
+            (
+                page.id.clone(),
+                common::page_title(&page.id, &page.title, lang),
+            )
+        })
         .collect();
     let files: Vec<(String, String)> = app
         .tabs()
@@ -561,7 +568,10 @@ fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
         .app
         .workspace()
         .map(|ws| ws.name())
-        .unwrap_or_else(|| "Files".to_owned());
+        .unwrap_or_else(|| {
+            let lang = state.app.lang();
+            lang.pick("Files", "Fichiers", "Archivos").to_owned()
+        });
     Frame::new().inner_margin(margin(SPACE_8)).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = SPACE_6; // half-step: the side panel's stacked rows
         ui.label(
@@ -726,18 +736,24 @@ fn draw_browser_row(
 
 /// Quick-open page buttons when no side tab is open yet.
 fn empty(state: &mut NouraUi, ui: &mut Ui) {
+    let lang = state.app.lang();
     let pages: Vec<(String, String)> = state
         .app
         .rail()
         .into_iter()
-        .map(|page| (page.id.clone(), page.title.clone()))
+        .map(|page| {
+            (
+                page.id.clone(),
+                common::page_title(&page.id, &page.title, lang),
+            )
+        })
         .collect();
     let mut open_page = None;
     Frame::new().inner_margin(margin(SPACE_24)).show(ui, |ui| {
         common::empty_state_with(
             ui,
             Some(icons::FILES),
-            "Open a page",
+            lang.pick("Open a page", "Ouvrir une page", "Abrir una página"),
             None,
             Some(|ui: &mut Ui| {
                 let gap = SPACE_8;

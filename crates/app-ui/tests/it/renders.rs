@@ -1973,6 +1973,17 @@ fn narrow_tasks_a_notice_and_sync_signed_out_render() {
         });
         settle(&mut harness);
         save(&mut harness, "narrow-tasks-details", theme);
+        for (name, language) in [
+            ("fr", app_core::LanguageChoice::Fr),
+            ("es", app_core::LanguageChoice::Es),
+            ("en", app_core::LanguageChoice::En),
+        ] {
+            harness.state_mut().app_mut().set_language(language);
+            for _ in 0..3 {
+                settle(&mut harness);
+            }
+            save(&mut harness, &format!("task-problem-{name}"), theme);
+        }
 
         harness.set_size(SIZE.into());
         let app = harness.state_mut().app_mut();
@@ -2063,6 +2074,16 @@ fn a_projects_header_beside_the_side_panel_renders() {
             harness.hover_at(egui::pos2(600.0, 200.0));
             harness.run_steps(20);
             save(&mut harness, &format!("project-header-{name}"), theme);
+            let more = match language {
+                Language::Fr => "Plus",
+                Language::Es => "Más",
+                _ => "More",
+            };
+            harness.get_by_role_and_label(Role::Button, more).click();
+            settle(&mut harness);
+            save(&mut harness, &format!("project-more-{name}"), theme);
+            harness.key_press(egui::Key::Escape);
+            settle(&mut harness);
         }
     }
 }

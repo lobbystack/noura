@@ -333,8 +333,8 @@ fn the_page_offers_new_project_however_many_projects_there_are() {
     }
 }
 
-/// In a narrow window and a wide one, New project sits in the page's
-/// header beside its other buttons, inside the page.
+/// In a wide window, New project sits in the page's header beside its
+/// other buttons, inside the page. A narrow one keeps it in More's menu.
 #[test]
 fn new_project_fits_the_header_in_narrow_and_wide_windows() {
     let Some(Scene { mut harness, .. }) = scenes::build("projects-board") else {
@@ -344,6 +344,16 @@ fn new_project_fits_the_header_in_narrow_and_wide_windows() {
         harness.set_size(vec2(width, 700.0));
         settle(&mut harness);
         let page = page(&harness).rect();
+        if width == 900.0 {
+            let more = page_node_rect(&harness, "More");
+            assert!(page.contains_rect(more), "{more:?} in {page:?}");
+            harness.get_by_role_and_label(Role::Button, "More").click();
+            settle(&mut harness);
+            harness.get_by_role_and_label(Role::MenuItem, "New project");
+            press(&mut harness, Key::Escape);
+            settle(&mut harness);
+            continue;
+        }
         let new = harness
             .get_by_role_and_label(Role::Button, "New project")
             .rect();
@@ -398,9 +408,6 @@ fn a_long_project_title_truncates_before_the_header_controls() {
         "the title {title_rect:?} should be cut short from its full width {full_width}"
     );
     let mut controls = vec![
-        harness
-            .get_by_role_and_label(Role::Button, "New project")
-            .rect(),
         harness
             .get_by_role_and_label(Role::Button, "Add task")
             .rect(),
@@ -593,24 +600,30 @@ fn sidebar_project_menu_renames_and_opens_delete_confirmation() {
 /// the header's controls fold before the project's title is cut short.
 #[test]
 fn a_projects_title_stays_whole_beside_the_side_panel() {
-    for (language, title, new, view) in [
+    for (language, title, new, view, more, name) in [
         (
             LanguageChoice::En,
             "Community garden",
             "New project",
             "View",
+            "More",
+            "New project name",
         ),
         (
             LanguageChoice::Fr,
             "Jardin partagé",
             "Nouveau projet",
             "Vue",
+            "Plus",
+            "Nom du nouveau projet",
         ),
         (
             LanguageChoice::Es,
             "Huerto vecinal",
             "Nuevo proyecto",
             "Vista",
+            "Más",
+            "Nombre del nuevo proyecto",
         ),
     ] {
         let stage = Stage::workspace("Garden");
@@ -635,7 +648,9 @@ fn a_projects_title_stays_whole_beside_the_side_panel() {
         });
         harness.state_mut().app_mut().set_language(language);
         wait_until(&mut harness, |harness| {
-            harness.query_by_role_and_label(Role::Button, new).is_some()
+            page(harness)
+                .query_by_role_and_label(Role::Button, more)
+                .is_some()
         });
         settle(&mut harness);
 
@@ -649,12 +664,62 @@ fn a_projects_title_stays_whole_beside_the_side_panel() {
         let view = harness
             .query_by_role_and_label(Role::Button, view)
             .unwrap_or_else(|| harness.get_by_role_and_label(Role::RadioGroup, view));
-        let new = harness.get_by_role_and_label(Role::Button, new);
-        for control in [new.rect(), view.rect()] {
+        let rest = page_node_rect(&harness, more);
+        for control in [rest, view.rect()] {
             assert!(page.contains_rect(control), "{language:?} {control:?}");
             assert!(!heading.intersects(control), "{language:?} {control:?}");
         }
+        // A bare plus there would read as "add a view", so New project waits
+        // in the menu for the rest, and still does what it says.
+        assert!(harness.query_by_role_and_label(Role::Button, new).is_none());
+        harness.get_by_role_and_label(Role::Button, more).click();
+        settle(&mut harness);
         assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+        harness.get_by_role_and_label(Role::MenuItem, new).click();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::TextInput, name)
+                .is_some()
+        });
+    }
+}
+
+/// Where the button `name` of the page is.
+fn page_node_rect(harness: &Ui, name: &str) -> egui::Rect {
+    page(harness)
+        .get_by_role_and_label(Role::Button, name)
+        .rect()
+}
+
+/// The app's own words follow its language: the search bar, the Files page
+/// and an empty side panel.
+#[test]
+fn the_window_around_a_page_is_translated() {
+    let Some(Scene { mut harness, .. }) = scenes::build("projects-board") else {
+        return;
+    };
+    harness.set_size(vec2(1200.0, 800.0));
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Button, "Show side panel")
+        .click();
+    for (language, search, open, files) in [
+        (LanguageChoice::En, "Search", "Open a page", "Files"),
+        (
+            LanguageChoice::Fr,
+            "Rechercher",
+            "Ouvrir une page",
+            "Fichiers",
+        ),
+        (LanguageChoice::Es, "Buscar", "Abrir una página", "Archivos"),
+    ] {
+        harness.state_mut().app_mut().set_language(language);
+        wait_until(&mut harness, |harness| {
+            harness.query_by_label(open).is_some()
+        });
+        harness.get_by_role_and_label(Role::Button, search);
+        let side = harness.get_by_role_and_label(Role::Complementary, "Side panel");
+        side.get_by_role_and_label(Role::Button, files);
     }
 }
 

@@ -178,7 +178,7 @@ pub(super) enum Look {
 
 /// Whether a button named `label` creates something, in any of Noura's
 /// languages, and so starts with a plus.
-fn creates(label: &str) -> bool {
+pub(super) fn creates(label: &str) -> bool {
     [
         "New ",
         "Add ",
@@ -196,7 +196,7 @@ fn creates(label: &str) -> bool {
 
 /// Whether a button named `label` stands for the actions that didn't get
 /// a button of their own.
-fn is_more(label: &str) -> bool {
+pub(super) fn is_more(label: &str) -> bool {
     matches!(label, "More" | "Plus" | "Más")
 }
 

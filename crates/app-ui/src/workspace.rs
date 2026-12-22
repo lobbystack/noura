@@ -371,6 +371,7 @@ fn sidebar(state: &mut NouraUi, ui: &mut Ui) {
 /// The full-width search bar at the top of the sidebar, which opens the
 /// command palette.
 fn sidebar_search_bar(ui: &mut Ui, app: &mut app_core::App) {
+    let search = app.lang().pick("Search", "Rechercher", "Buscar");
     let shortcut = app
         .shortcut_of(command_id::COMMAND_PALETTE)
         .map(|shortcut| crate::keys::shortcut_text(&shortcut, app.platform()));
@@ -381,7 +382,7 @@ fn sidebar_search_bar(ui: &mut Ui, app: &mut app_core::App) {
     ui.spacing_mut().item_spacing.y = prev_y;
 
     let response = ui.interact(rect, Id::unique("sidebar-search"), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Search"));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, search));
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_has_popup(egui::accesskit::HasPopup::Dialog);
         if let Some(shortcut) = &shortcut {
@@ -426,7 +427,7 @@ fn sidebar_search_bar(ui: &mut Ui, app: &mut app_core::App) {
         );
         let label_left = icon_rect.right() + roles.gap_icon;
         let label = painter.layout_no_wrap(
-            "Search".to_owned(),
+            search.to_owned(),
             font(ui.ctx(), SIDEBAR_SIZE, Weight::Regular),
             palette.muted_foreground,
         );

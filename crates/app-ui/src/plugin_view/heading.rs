@@ -1,11 +1,13 @@
 //! Page and section headings, and what an empty page or section shows.
 
-use app_core::{Choice, HeadingLevel, InputValue, PickerOption, PluginIcon, ViewKind, ViewNode};
+use app_core::{
+    Choice, HeadingLevel, InputValue, PickerOption, PluginEvent, PluginIcon, ViewKind, ViewNode,
+};
 use egui::{Align, Layout, RichText, Sense, Ui, UiBuilder, accesskit::Role, text::LayoutJob, vec2};
 
 use super::{
     Kit,
-    menu::{Look, measure_button, styled_button, styled_button_with_width},
+    menu::{Look, creates, is_more, measure_button, styled_button, styled_button_with_width},
 };
 use crate::theme::{HAIRLINE, SPACE_4, SPACE_8, SPACE_16};
 use crate::{
@@ -222,7 +224,8 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Fold {
     None,
-    /// The other buttons that create something show their plus alone.
+    /// The other buttons that create something move into the menu of the
+    /// button for the rest, or show their plus alone when there is none.
     Buttons,
     /// A row of choices becomes a menu too.
     Choices,
@@ -269,6 +272,7 @@ fn controls_width(ui: &Ui, node: &ViewNode, fold: Fold) -> f32 {
         .iter()
         .enumerate()
         .filter_map(|(index, child)| match &child.kind {
+            ViewKind::Button { .. } if tucked(node, index, fold) => None,
             ViewKind::Button { label } => Some(super::menu::measure_heading_button(
                 ui,
                 child,
@@ -300,6 +304,52 @@ fn controls_width(ui: &Ui, node: &ViewNode, fold: Fold) -> f32 {
         .collect();
     let gaps = widths.len().saturating_sub(1) as f32 * SPACE_4;
     widths.iter().sum::<f32>() + gaps
+}
+
+/// Whether the page heading `node` keeps its button at `index` in the menu
+/// of its More button: one that creates something, but not the primary
+/// action. A bare plus there would read as one for what stands beside it.
+fn tucked(node: &ViewNode, index: usize, fold: Fold) -> bool {
+    fold >= Fold::Buttons
+        && index > 0
+        && node.children[index].children.is_empty()
+        && matches!(&node.children[index].kind, ViewKind::Button { label } if creates(label))
+        && node.children.iter().any(holds_the_rest)
+}
+
+/// Whether `node` is a More button with a menu.
+fn holds_the_rest(node: &ViewNode) -> bool {
+    matches!(&node.kind, ViewKind::Button { label } if is_more(label))
+        && matches!(
+            node.children.first().map(|child| &child.kind),
+            Some(ViewKind::Menu { .. })
+        )
+}
+
+/// The More button `more` with the buttons `tucked` away first in its
+/// menu.
+fn with_tucked(more: &ViewNode, tucked: &[&ViewNode]) -> ViewNode {
+    let mut more = more.clone();
+    let items = tucked.iter().filter_map(|button| match &button.kind {
+        ViewKind::Button { label } => Some(ViewNode {
+            id: button.id.clone(),
+            kind: ViewKind::MenuItem {
+                label: label.clone(),
+                enabled: true,
+            },
+            children: Vec::new(),
+        }),
+        _ => None,
+    });
+    let separator = ViewNode {
+        id: format!("{}-tucked", more.id),
+        kind: ViewKind::Separator,
+        children: Vec::new(),
+    };
+    more.children[0]
+        .children
+        .splice(0..0, items.chain([separator]));
+    more
 }
 
 /// How a heading's button at `index` looks.
@@ -347,9 +397,35 @@ fn controls(ui: &mut Ui, node: &ViewNode, page: bool, fold: Fold, kit: &mut Kit)
         );
     let rest = usize::from(primary)..node.children.len();
     let order = primary.then_some(0).into_iter().chain(rest.rev());
+    let away: Vec<&ViewNode> = (0..node.children.len())
+        .filter(|index| page && tucked(node, *index, fold))
+        .map(|index| &node.children[index])
+        .collect();
     for index in order {
         let child = &node.children[index];
         match &child.kind {
+            ViewKind::Button { .. } if away.iter().any(|button| button.id == child.id) => {}
+            ViewKind::Button { label } if !away.is_empty() && holds_the_rest(child) => {
+                let more = with_tucked(child, &away);
+                let before = kit.events.len();
+                let rect = ui
+                    .push_id(&child.id, |ui| {
+                        styled_button(ui, &more, label, look(page, index, fold), kit);
+                    })
+                    .response
+                    .rect;
+                for button in &away {
+                    kit.anchor(&button.id, rect, false);
+                }
+                // The plugin hears the press of the button it drew.
+                for event in &mut kit.events[before..] {
+                    if let PluginEvent::Chosen(id) = event
+                        && away.iter().any(|button| button.id == *id)
+                    {
+                        *event = PluginEvent::Pressed(std::mem::take(id));
+                    }
+                }
+            }
             ViewKind::Button { label } => {
                 let look = look(page, index, fold);
                 ui.push_id(&child.id, |ui| {
