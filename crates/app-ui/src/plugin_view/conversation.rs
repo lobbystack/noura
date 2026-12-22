@@ -577,7 +577,8 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             match author {
                 MessageAuthor::You => {
                     let age = kit.motion.age;
-                    super::composer::sent::message(ui, &node.id, text, kit, |ui, text| {
+                    let waits = detail.as_deref();
+                    super::composer::sent::message(ui, &node.id, text, waits, kit, |ui, text| {
                         bubble(ui, text, age, &palette)
                     });
                 }
@@ -599,7 +600,8 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                     });
                 }
             }
-            if let Some(detail) = detail {
+            // Yours has its line beside it already.
+            if let (MessageAuthor::Other, Some(detail)) = (author, detail) {
                 quiet_line(ui, detail);
             }
             if let Some(warning) = warning {
@@ -743,7 +745,10 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
         mix(palette.border, palette.brand, draft.highlight)
     };
     let mut send = false;
-    let mut stop = false;
+    let mut stop = parts.stop.is_some() && draft.escaped(ui, text_id);
+    // While something is under way, the box sends once it holds something
+    // to send, and otherwise stops it.
+    let stop_label = parts.stop.filter(|_| !draft.sends_along());
     let builder = UiBuilder::new()
         .accessibility_role(Role::Form)
         .accessibility_label(parts.label);
@@ -762,7 +767,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                     .max_height(COMPOSER_TEXT_HEIGHT)
                     .show(ui, |ui| {
                         let mut layouter = draft.layouter();
-                        let keys = draft.keys();
+                        let keys = draft.keys(parts.stop.is_some());
                         let drawn = TextEdit::multiline(draft.text())
                             .id(text_id)
                             .hint_text(parts.label)
@@ -827,12 +832,14 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                         }
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        match parts.stop {
+                        match stop_label {
                             Some(label) => {
-                                stop = Btn::icon_only(icons::STOP, label)
+                                let button = Btn::icon_only(icons::STOP, label)
                                     .variant(Variant::Default)
-                                    .show(ui)
-                                    .clicked();
+                                    .show(ui);
+                                // The second click of a double click on Send
+                                // lands here once the box is empty.
+                                stop |= button.clicked() && !button.double_clicked();
                             }
                             None => {
                                 let ready = draft.ready();

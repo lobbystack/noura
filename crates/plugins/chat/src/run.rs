@@ -24,6 +24,7 @@ const SOURCES_LIST: &str = "run-sources-list";
 const PANEL: &str = "run-panel";
 
 pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
+    let run = &follow(state, run);
     let mut view = View::panel("chat", Some("Chat"));
     let shown = match ai::read_run_view(run) {
         Ok(shown) => shown,
@@ -53,6 +54,10 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
         view.text(View::ROOT, "run-notice", notice);
     }
     let talk = view.conversation(View::ROOT, THREAD, "Chat");
+    let pending = ai::pending_messages(&shown.row.thread).unwrap_or_default();
+    if shown.can_stop && !pending.is_empty() {
+        state.follows = Some(run.clone());
+    }
     for (index, item) in shown.thread.iter().enumerate() {
         match item {
             ThreadItem::Message(message) => {
@@ -68,6 +73,8 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
                 let node = view.message(talk, &message.id, author, label, &message.text);
                 if let Some(detail) = &message.detail {
                     view.note(node, detail);
+                } else if pending.contains(&message.id) {
+                    view.note(node, page::pending_note(lang));
                 }
                 if let Some(warning) = &message.warning {
                     view.warn(node, warning);
@@ -113,6 +120,30 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
     );
     run_panel(&mut view, run, &shown);
     view.into_nodes()
+}
+
+/// The run to show in place of `run`: once it ends before it read what you
+/// sent it, the one that answers that.
+fn follow(state: &mut State, run: &str) -> String {
+    let shown = run.to_owned();
+    if state.follows.as_deref() != Some(run) {
+        return shown;
+    }
+    let Ok(view) = ai::read_run_view(run) else {
+        return shown;
+    };
+    let waits = ai::pending_messages(&view.row.thread).is_ok_and(|waiting| !waiting.is_empty());
+    if view.can_stop || waits {
+        return shown;
+    }
+    state.follows = None;
+    let next = ai::chat_runs(&view.row.thread)
+        .ok()
+        .and_then(|runs| runs.into_iter().next_back())
+        .filter(|next| next.status == ai::OrbRunStatus::Running)
+        .map_or(shown, |next| next.id);
+    state.run = Some(next.clone());
+    next
 }
 
 fn run_panel(view: &mut View, run: &str, shown: &ai::RunView) {

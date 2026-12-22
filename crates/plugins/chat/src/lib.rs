@@ -54,6 +54,9 @@ struct State {
     choices: BTreeMap<String, String>,
     /// The run opened in the run view, if any.
     run: Option<String>,
+    /// The run in the run view had messages waiting when it drew last: the
+    /// view moves to the run that answers them.
+    follows: Option<String>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -67,6 +70,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     sidebar_notice: None,
     choices: BTreeMap::new(),
     run: None,
+    follows: None,
 });
 
 fn state() -> std::sync::MutexGuard<'static, State> {

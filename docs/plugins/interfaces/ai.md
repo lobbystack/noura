@@ -12,6 +12,7 @@ Noura keeps the providers and their keys on this device, and no call returns a k
 - `chatFlow(chat, locale)`: the chat as Noura shows it, oldest first. An item is either a `message`, the ID of one `readChat` returns, or `steps`: one line for the thoughts and tool calls between two messages, in Noura's words for `locale`, such as `Ran 2 commands · Read 3 files`. The line's `steps` hold what it opens on. Each has its own words and `state`, the ID of the message with the call's `result`, or the model's `thought` in Markdown. While a run works in the chat, the last item says what it does now, such as `Thinking`, and its `state` is `running`, or `waiting` when it waits for you. Noura keeps thoughts in memory only, so a chat you read after a restart has none.
 - `createChat()`: a new chat titled `New chat`. Noura writes its files when its first message goes out, and `chats` lists it from then on. A chat whose first message never goes out leaves no file.
 - `send(request)`: send a message in a chat to a provider and get back a run. Noura writes your message and an empty answer to the chat before the request leaves this device. The answer then streams into the run, and Noura runs each tool call the model asks for and asks the model again, until it answers without a call. Noura picks the tools, as [Let the model use the workspace's tools](#let-the-model-use-the-workspaces-tools) describes; the request's `tools` must be well formed and are otherwise ignored. A chat answers one message at a time, so a second `send` to it fails while the first runs.
+- `sendAlong(request)` and `pendingMessages(chat)`: send a message while a run works in the chat, and list the ones the model hasn't read yet, as [Send while a run works](#send-while-a-run-works) describes.
 - `attachTo(composer, to)` and `attachments(to)`: let files be attached in a composer, and list them, as [Attach files](#attach-files) describes.
 - `renameChat(id, title, expectedRevision)` and `setRetention(id, retention, expectedRevision)`: change a chat's title or how long Noura keeps it. Pass the `revision` you read. If someone changed `chat.md` since, the call throws `revision-conflict` and leaves the file as it is. A chat whose first message hasn't gone out can't change yet.
 - `workspaceTools()`: the tools of the plugins on in the workspace, named `<plugin>__<tool>`, such as `tasks__create`, then Noura's note tools. `noura__search_notes` searches the workspace's notes, `noura__list_notes` lists a folder and `noura__read` reads a note's Markdown.
@@ -44,9 +45,24 @@ if (text.trim() !== '' || attachments(chat).length > 0) {
 - `attachTo(composer, to)`: the composer with this node ID attaches files to the next message to `to`. Pass a chat's or an Orb's ID. For a chat you haven't created yet, and for `startRun` with the default Orb, pass `orb_00000000000000000000000000`. What's attached there stays when `createChat` gives the chat its ID.
 - `attachments(to)`: the files attached to the next message to `to`, in the order they were added. Each has a `name`, a `kind`, which is `image`, `pdf`, `markdown` or `other`, and a `size` in bytes. Noura draws the plugin's views again when they change. Another plugin's composers have their own.
 
-`send`, `sendToOrb` and `startRun` add the attached files to the message as links and accept an empty message while there are any. Noura copies a file from outside the workspace into the chat's folder at that moment, and links a file that's already in the workspace where it is. When a file is gone or can't be copied, the call throws `failed` with a sentence that names it, nothing is written, and the files stay attached. They also stay when the run says `messageWritten` is `false`.
+`send`, `sendAlong`, `sendToOrb` and `startRun` add the attached files to the message as links and accept an empty message while there are any. Noura copies a file from outside the workspace into the chat's folder at that moment, and links a file that's already in the workspace where it is. When a file is gone or can't be copied, the call throws `failed` with a sentence that names it, nothing is written, and the files stay attached. They also stay when the run says `messageWritten` is `false`.
 
 A sent message holds its files as `![[…]]` links in its Markdown. Draw it as a `message` node, and Noura draws the files.
+
+## Send while a run works
+
+`sendAlong(request)` does what `send` does when no run works in the chat. When one does, Noura adds the message to that run instead of refusing it, and returns the run. The chat's files hold the message at once. The model reads it before the run's next answer, after the results of the calls the run is making, and several messages go together in the order you sent them. When the run ends first, whether it finished, failed or was stopped, Noura starts a new run to answer them.
+
+A message sent while the run waits for an approval doesn't answer the approval. One sent after a run asked a question answers the question.
+
+- `pendingMessages(chat)`: the IDs of the messages the model hasn't read yet, oldest first. `readChat` lists them last.
+
+A composer you named with `attachTo` sends while its `stop` is set: it shows the send button while it holds text or files, and the stop button while it's empty. Any other composer sends nothing until you clear `stop`. Escape presses the stop button in both. Set `detail` on a message of yours to show a word beside it and dim it:
+
+```ts
+const waits = pendingMessages(chat).includes(message.id);
+const detail = waits ? 'Pending' : undefined;
+```
 
 ## Reach the workspace's Orbs
 

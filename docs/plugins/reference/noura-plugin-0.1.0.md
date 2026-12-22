@@ -2450,6 +2450,10 @@ haven't created and for `start-run`. Call it each time you draw the
 composer. Noura then draws the button that attaches files and the
 files attached, and takes dropped and pasted ones.
 
+The composer also sends while its stop button is set, for `send-along`:
+the send button takes the stop button's place while the composer holds
+text or files.
+
 ##### Params
 
 - <a id="attach_to.composer"></a>`composer`: `string`
@@ -2462,8 +2466,8 @@ files attached, and takes dropped and pasted ones.
 #### <a id="attachments"></a>`attachments: func`
 
 The files attached to the next message to `to`, in the order they were
-added. `send`, `send-along`, `send-to-orb` and `start-run` send them, and take an
-empty message while there are any. When the message isn't written, they
+added. `send`, `send-along`, `send-to-orb` and `start-run` send them,
+and take an empty message while there are any. When the message isn't written, they
 stay.
 
 ##### Params
@@ -3966,7 +3970,9 @@ A message in a conversation.
   answer starts, shows that more is coming.
 
 - <a id="message.detail"></a>`detail`: option<`string`>
-  <p>A quiet line under the message, such as `Stopped.`
+  <p>A quiet line under the message, such as `Stopped.` Yours shows it
+  beside the message, which dims, such as `Pending` on one the model
+  hasn't read yet.
 
 - <a id="message.warning"></a>`warning`: option<`string`>
   <p>A short problem under the message, such as why an answer failed,
@@ -4027,7 +4033,8 @@ A box to write a message in.
 - <a id="composer.stop"></a>`stop`: option<`string`>
   <p>While set, something is under way, such as an answer coming in: a
   stop button with this label takes the send button's place, and a
-  press sends `pressed` naming the composer. Nothing sends meanwhile.
+  press, or Escape, sends `pressed` naming the composer. Nothing sends
+  meanwhile, unless `ai.attach-to` named the composer.
 
 
 #### <a id="popover"></a>`record popover`

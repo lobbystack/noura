@@ -1249,11 +1249,15 @@ interface ai {
   // haven't created and for `start-run`. Call it each time you draw the
   // composer. Noura then draws the button that attaches files and the
   // files attached, and takes dropped and pasted ones.
+  //
+  // The composer also sends while its stop button is set, for `send-along`:
+  // the send button takes the stop button's place while the composer holds
+  // text or files.
   attach-to: func(composer: string, to: string) -> result<_, error>;
 
   // The files attached to the next message to `to`, in the order they were
-  // added. `send`, `send-along`, `send-to-orb` and `start-run` send them, and take an
-  // empty message while there are any. When the message isn't written, they
+  // added. `send`, `send-along`, `send-to-orb` and `start-run` send them,
+  // and take an empty message while there are any. When the message isn't written, they
   // stay.
   attachments: func(to: string) -> result<list<attachment>, error>;
 
@@ -2042,7 +2046,9 @@ interface ui {
     // Markdown. A message from someone else with no text yet, as while an
     // answer starts, shows that more is coming.
     text: string,
-    // A quiet line under the message, such as `Stopped.`
+    // A quiet line under the message, such as `Stopped.` Yours shows it
+    // beside the message, which dims, such as `Pending` on one the model
+    // hasn't read yet.
     detail: option<string>,
     // A short problem under the message, such as why an answer failed,
     // in the color Noura shows problems in.
@@ -2085,7 +2091,8 @@ interface ui {
     send: string,
     // While set, something is under way, such as an answer coming in: a
     // stop button with this label takes the send button's place, and a
-    // press sends `pressed` naming the composer. Nothing sends meanwhile.
+    // press, or Escape, sends `pressed` naming the composer. Nothing sends
+    // meanwhile, unless `ai.attach-to` named the composer.
     stop: option<string>,
   }
 

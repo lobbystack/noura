@@ -496,6 +496,7 @@ impl NouraUi {
             window_controls::resize_from_edges(ui);
         }
         self.notes.commit_hidden_drafts(&mut self.app);
+        escape::end_frame(ui.ctx());
         self.close_requested_windows(ui.ctx());
     }
 

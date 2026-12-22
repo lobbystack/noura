@@ -7,8 +7,8 @@ use std::{ops::Range, sync::Arc};
 
 use app_core::{FileKind, MessageFile, OpenAs, i18n::Lang};
 use egui::{
-    CursorIcon, Galley, Id, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
-    WidgetInfo,
+    CursorIcon, Galley, Id, Label, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui,
+    UiBuilder, Vec2, WidgetInfo,
     accesskit::Role,
     text::{CCursor, LayoutJob},
     vec2,
@@ -21,8 +21,8 @@ use super::{
 use crate::{
     plugin_view::Kit,
     theme::{
-        BODY_SIZE, CONTROL_HEIGHT, HAIRLINE, ICON_SMALL, Palette, SPACE_8, Weight, card_radius,
-        font,
+        BODY_SIZE, CONTROL_HEIGHT, HAIRLINE, ICON_SMALL, Palette, SPACE_8, SUPPORTING_SIZE, Weight,
+        anim_time, card_radius, font,
     },
 };
 
@@ -89,9 +89,61 @@ fn read(ui: &Ui, id: Id, text: &str, kit: &Kit) -> Arc<Read> {
     read
 }
 
+/// How much of its color a message keeps while it waits, and how long it
+/// takes to light up once it's read, in seconds.
+const WAITING: f32 = 0.6;
+const LIGHT_UP: f32 = 0.2;
+
+/// How tall a bubble of one line is.
+const LAST_LINE: f32 = 38.0;
+
 /// Your message `text`, from the node `node`. `bubble` draws the text and
-/// returns where, laid out as it drew.
+/// returns where, laid out as it drew. While the model hasn't read it,
+/// `waits` says so beside it, and it dims.
 pub(in crate::plugin_view) fn message(
+    ui: &mut Ui,
+    node: &str,
+    text: &str,
+    waits: Option<&str>,
+    kit: &mut Kit,
+    bubble: impl FnOnce(&mut Ui, LayoutJob) -> (Pos2, Arc<Galley>),
+) {
+    let id = kit.id(node).with("waits");
+    let dim = ui
+        .ctx()
+        .animate_bool_with_time(id, waits.is_some(), anim_time(ui.ctx(), LIGHT_UP));
+    let drawn = ui.scope(|ui| {
+        ui.multiply_opacity(egui::lerp(1.0..=WAITING, dim));
+        sent(ui, node, text, kit, bubble);
+    });
+    if let Some(waits) = waits {
+        beside(ui, waits, drawn.response.rect);
+    }
+}
+
+/// `note` before the message drawn at `message`, on its last line. A column
+/// too narrow for that has it under the message.
+fn beside(ui: &mut Ui, note: &str, message: Rect) {
+    let palette = Palette::of(ui.ctx());
+    let small = font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular);
+    let color = palette.muted_foreground;
+    let size = ui
+        .painter()
+        .layout_no_wrap(note.to_owned(), small.clone(), color)
+        .size();
+    let label = Label::new(RichText::new(note).font(small).color(color)).extend();
+    let end = message.left() - GAP;
+    if end - size.x < ui.max_rect().left() {
+        ui.add(label);
+        return;
+    }
+    let middle = message.bottom() - message.height().min(LAST_LINE) / 2.0;
+    let at = Rect::from_min_size(egui::pos2(end - size.x, middle - size.y / 2.0), size);
+    let mut slot = ui.new_child(UiBuilder::new().id_salt("waits").max_rect(at));
+    slot.add(label);
+}
+
+fn sent(
     ui: &mut Ui,
     node: &str,
     text: &str,

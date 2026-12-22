@@ -161,6 +161,18 @@ impl Ai {
             return Ok(Vec::new());
         }
         let engine = self.engine()?;
+        // Pages ask as they draw, and mostly nothing waits: the index says
+        // so without a look at the chat's files.
+        let known = lock(&self.state)
+            .pending
+            .iter()
+            .any(|message| message.chat_id == chat);
+        if !known
+            && let Ok(listed) = engine.pending_chat_messages()
+            && !listed.iter().any(|(listed, _)| listed == chat)
+        {
+            return Ok(Vec::new());
+        }
         let waiting = self
             .waiting_messages(&engine, chat)
             .map_err(|error| chat_error(error, chat))?;

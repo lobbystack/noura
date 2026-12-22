@@ -1940,6 +1940,72 @@ fn landscape(width: u32, height: u32) -> Vec<u8> {
     png.into_inner()
 }
 
+/// A message sent while the AI works: Stop, then Send once the box holds
+/// text, then the messages that wait.
+#[test]
+#[ignore = "writes screenshots"]
+fn pending_messages_render_in_light_and_dark() {
+    use crate::chat_pending::Held;
+    use support::orbs::{CHAT_BOX, call, write};
+    for theme in [Theme::Light, Theme::Dark] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        let shipped = [support::plugins::CHAT, support::plugins::ORBS];
+        if stage.install(&shipped, true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        stage.write("Notes/Garden plan.md", "Beds.\n");
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        let held = std::sync::Arc::new(Held::default());
+        harness.state_mut().app_mut().set_ai_client(held.clone());
+        support::kit::open_page(&mut harness, "Chat");
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Form, CHAT_BOX)
+                .is_some()
+        });
+        write(&mut harness, CHAT_BOX, "What should I plant this week?");
+        support::press(&mut harness, Key::Enter);
+        let asked = |harness: &mut Ui, count: usize| {
+            let held = held.clone();
+            wait_until(harness, move |_| held.count() >= count);
+        };
+        asked(&mut harness, 1);
+        held.write("I'll look at your plan first.");
+        held.end(call(
+            "read",
+            serde_json::json!({ "path": "Notes/Garden plan.md" }),
+        ));
+        asked(&mut harness, 2);
+        held.write("Your plan has two beds, so start with the one by the fence.");
+        let rest = |harness: &mut Ui| {
+            for _ in 0..20 {
+                std::thread::sleep(Duration::from_millis(20));
+                harness.run_steps(2);
+            }
+        };
+        rest(&mut harness);
+        save(&mut harness, "chat-pending-stop", theme);
+        write(&mut harness, CHAT_BOX, "Only vegetables, please.");
+        rest(&mut harness);
+        save(&mut harness, "chat-pending-send", theme);
+        support::press(&mut harness, Key::Enter);
+        rest(&mut harness);
+        write(
+            &mut harness,
+            CHAT_BOX,
+            "And tell me which of them need water every day, because I'm away from \
+             Thursday to Sunday and nobody else can look after the garden then.",
+        );
+        support::press(&mut harness, Key::Enter);
+        rest(&mut harness);
+        save(&mut harness, "chat-pending-two", theme);
+        harness.set_size(egui::vec2(560.0, 720.0));
+        rest(&mut harness);
+        save(&mut harness, "chat-pending-narrow", theme);
+    }
+}
+
 /// The message box and a sent message with files, for the look of what
 /// attaching and `@` draw.
 #[test]

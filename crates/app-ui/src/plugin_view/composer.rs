@@ -93,6 +93,8 @@ pub(super) struct Draft {
     pub(super) highlight: f32,
     /// The text as the frame began.
     before: String,
+    /// What had the keyboard when the box drew last.
+    focus: Option<Id>,
 }
 
 impl Draft {
@@ -118,6 +120,7 @@ impl Draft {
                 pasted: Arc::default(),
                 highlight: 0.0,
                 before: String::new(),
+                focus: None,
             });
         if draft.sent.is_some()
             && !kit.app.is_plugin_work_pending()
@@ -176,6 +179,31 @@ impl Draft {
     pub(super) fn ready(&self) -> bool {
         let encoding = lock(&self.pasted).encoding > 0;
         !encoding && (!self.written.text.trim().is_empty() || self.shown().next().is_some())
+    }
+
+    /// Whether the box sends while something is under way: its plugin takes
+    /// messages meanwhile, and there's one to send.
+    pub(super) fn sends_along(&self) -> bool {
+        self.target.is_some() && self.ready()
+    }
+
+    /// Whether Escape was pressed for the box, with nothing open that it
+    /// closes first: while you write in the box, or in nothing at all.
+    pub(super) fn escaped(&mut self, ui: &Ui, text: Id) -> bool {
+        let ctx = ui.ctx();
+        // egui takes the keyboard from a widget that Escape reaches before
+        // anything draws, so what had it is what the last frame saw.
+        let focus = ctx.memory(|memory| memory.focused());
+        let before = std::mem::replace(&mut self.focus, focus);
+        let here = focus.or(before).is_none_or(|focus| focus == text);
+        here && !self.composing
+            && !crate::escape::kept(ctx)
+            && ui.is_enabled()
+            && ctx.input_mut(|input| {
+                let pressed = input.events.iter().any(crate::escape::pressed);
+                input.events.retain(|event| !crate::escape::pressed(event));
+                pressed
+            })
     }
 
     /// The text, for the text field to edit.
@@ -328,13 +356,14 @@ impl Draft {
     }
 
     /// The keys the text field keeps for itself this frame.
-    pub(super) fn keys(&self) -> EventFilter {
+    /// Escape is one while it stops what's under way, when `stops`.
+    pub(super) fn keys(&self, stops: bool) -> EventFilter {
         let open = self.menu.is_open();
         EventFilter {
             tab: open,
             horizontal_arrows: true,
             vertical_arrows: true,
-            escape: open,
+            escape: open || stops,
         }
     }
 

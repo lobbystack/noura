@@ -21,8 +21,8 @@ use crate::support::{
     press, press_with, set_up_provider, settle, wait_until,
 };
 
-const CHAT_BOX: &str = "Ask anything";
-const ORB_BOX: &str = "Message Gardener";
+pub const CHAT_BOX: &str = "Ask anything";
+pub const ORB_BOX: &str = "Message Gardener";
 
 const GARDENER_ID: &str = "orb_01jd8x3k9q2m7v4c6b1n0p5r8d";
 
@@ -30,8 +30,8 @@ const GARDENER: &str = "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8d\ntype: orb\ntitl
      provider: Local\nmodel: claude-sonnet-5-5\nreads:\n- '[[Garden]]'\n---\n\
      You look after the garden.\n";
 
-struct Desk {
-    harness: Ui,
+pub struct Desk {
+    pub harness: Ui,
     picker: FakePicker,
     root: PathBuf,
     /// What each request to the model said last.
@@ -41,7 +41,7 @@ struct Desk {
 
 /// A workspace with a few files, opened on a new chat. `None` when the
 /// plugins aren't built.
-fn chat() -> Option<Desk> {
+pub fn chat() -> Option<Desk> {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("Garden");
@@ -92,7 +92,7 @@ fn chat() -> Option<Desk> {
 
 impl Desk {
     /// A file outside the workspace.
-    fn outside(&self, name: &str, bytes: &[u8]) -> PathBuf {
+    pub fn outside(&self, name: &str, bytes: &[u8]) -> PathBuf {
         let folder = self.folders.1.path().join("Outside");
         std::fs::create_dir_all(&folder).unwrap();
         let path = folder.join(name);
@@ -101,7 +101,7 @@ impl Desk {
     }
 
     /// Press the attach button of the box `name` and pick `files`.
-    fn attach(&mut self, name: &str, files: &[PathBuf]) {
+    pub fn attach(&mut self, name: &str, files: &[PathBuf]) {
         self.picker.answer_files(files);
         self.harness
             .get_by_role_and_label(Role::Form, name)
@@ -135,7 +135,7 @@ impl Desk {
         self.harness.run_steps(30);
     }
 
-    fn type_in(&mut self, name: &str, text: &str) {
+    pub fn type_in(&mut self, name: &str, text: &str) {
         self.harness
             .get_by_role_and_label(Role::MultilineTextInput, name)
             .focus();
@@ -146,7 +146,7 @@ impl Desk {
         settle(&mut self.harness);
     }
 
-    fn text(&self, name: &str) -> String {
+    pub fn text(&self, name: &str) -> String {
         self.harness
             .get_by_role_and_label(Role::MultilineTextInput, name)
             .value()
@@ -181,7 +181,7 @@ impl Desk {
         form.rect()
     }
 
-    fn menu_shows(&mut self, files: &[&str]) {
+    pub fn menu_shows(&mut self, files: &[&str]) {
         // A search runs on a thread of its own.
         let wanted: Vec<String> = files.iter().map(|&file| file.to_owned()).collect();
         for _ in 0..500 {
@@ -212,7 +212,7 @@ impl Desk {
             .is_disabled()
     }
 
-    fn send(&mut self, name: &str) {
+    pub fn send(&mut self, name: &str) {
         self.harness
             .get_by_role_and_label(Role::Form, name)
             .get_by_role_and_label(Role::Button, "Send")
@@ -221,7 +221,7 @@ impl Desk {
     }
 
     /// Your messages as their files hold them.
-    fn said(&self) -> Vec<String> {
+    pub fn said(&self) -> Vec<String> {
         let engine = self.harness.state().app().workspace_engine().unwrap();
         let mut said = Vec::new();
         for chat in engine.list_chats().unwrap() {

@@ -10,6 +10,7 @@ mod approval_sheet;
 mod browser_pane;
 mod calendar;
 mod chat_files;
+mod chat_pending;
 mod chooser;
 mod commands;
 mod conflicts;

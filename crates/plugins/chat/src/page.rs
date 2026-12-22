@@ -141,11 +141,12 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         .as_ref()
         .and_then(|chat| ai::chat_flow(&chat.id, &locale::current()).ok())
         .unwrap_or_default();
+    let pending = pending_messages(chat.as_ref());
     state.choices.clear();
     draw_messages(
         &mut view,
         talk,
-        (&messages, &runs),
+        (&messages, &runs, &pending),
         run.as_ref(),
         &flow,
         &providers,
@@ -155,7 +156,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     {
         view.browser_pane(talk, "chat-browser", &active.id);
     }
-    if !busy && let Some((id, choices)) = open_question(&messages) {
+    if !busy && let Some((id, choices)) = open_question(&messages, &pending) {
         for (index, choice) in choices.into_iter().enumerate() {
             let node = format!("{CHOICE}{id}:{index}");
             view.button(talk, &node, &choice);
@@ -217,7 +218,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
                 None,
             );
         }
-        if !busy && stopped_before_answering(&messages) {
+        if !busy && (stopped_before_answering(&messages) || waits(run.as_ref(), &pending)) {
             view.button(talk, RESUME, lang.pick("Resume", "Reprendre", "Reanudar"));
         }
         if look::provider_of(&handle, &providers).is_some_and(|provider| provider.kind == "chatgpt")
@@ -262,13 +263,19 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     view.into_nodes()
 }
 
-fn open_question(messages: &[Message]) -> Option<(String, Vec<String>)> {
+/// Beside a message of yours that the model hasn't read yet.
+pub(crate) fn pending_note(lang: Lang) -> &'static str {
+    lang.pick("Pending", "En attente", "Pendiente")
+}
+
+/// The question that waits for your answer, and its choices.
+fn open_question(messages: &[Message], pending: &[String]) -> Option<(String, Vec<String>)> {
     let at = messages.iter().rposition(|message| {
         message.kind == MessageKind::ToolCall && message.tool_name.as_deref() == Some(ASK_TOOL)
     })?;
     if messages[at + 1..]
         .iter()
-        .any(|message| message.kind == MessageKind::User)
+        .any(|message| message.kind == MessageKind::User && !pending.contains(&message.id))
     {
         return None;
     }
@@ -280,6 +287,18 @@ fn open_question(messages: &[Message]) -> Option<(String, Vec<String>)> {
         .filter_map(|choice| choice.as_str().map(str::to_owned))
         .collect();
     Some((messages[at].id.clone(), choices))
+}
+
+/// The messages of `chat` that the model hasn't read yet.
+fn pending_messages(chat: Option<&Chat>) -> Vec<String> {
+    chat.and_then(|chat| ai::pending_messages(&chat.id).ok())
+        .unwrap_or_default()
+}
+
+/// Whether messages wait that no run is about to take: a run that ends any
+/// other way has another follow it.
+fn waits(run: Option<&Run>, pending: &[String]) -> bool {
+    !pending.is_empty() && run.is_none_or(|run| run.status == RunStatus::Interrupted)
 }
 
 fn busy(run: &Run) -> bool {
@@ -310,7 +329,7 @@ fn stopped_before_answering(messages: &[Message]) -> bool {
 fn draw_messages(
     view: &mut View,
     talk: u32,
-    (messages, runs): (&[Message], &[ChatRun]),
+    (messages, runs, pending): (&[Message], &[ChatRun], &[String]),
     run: Option<&Run>,
     flow: &[FlowItem],
     providers: &[ai::Provider],
@@ -328,7 +347,10 @@ fn draw_messages(
             changed += 1;
         }
     };
-    for item in flow {
+    // What waits goes under all the run does, its line included.
+    let waits = |item: &&FlowItem| matches!(item, FlowItem::Message(id) if pending.contains(id));
+    let (waiting, shown): (Vec<_>, Vec<_>) = flow.iter().partition(waits);
+    for item in shown.into_iter().chain(waiting) {
         let id = match item {
             FlowItem::Steps(steps) => {
                 steps::draw(view, talk, steps, messages);
@@ -343,7 +365,7 @@ fn draw_messages(
         if message.kind == MessageKind::User {
             draw_changed(view, index);
         }
-        draw_message(view, talk, message, run, providers);
+        draw_message(view, talk, message, pending, run, providers);
         draw_sources(view, talk, messages, index);
     }
     draw_changed(view, messages.len());
@@ -420,19 +442,23 @@ fn draw_message(
     view: &mut View,
     talk: u32,
     message: &Message,
+    pending: &[String],
     run: Option<&Run>,
     providers: &[ai::Provider],
 ) {
     let lang = locale::lang();
     match message.kind {
         MessageKind::User => {
-            view.message(
+            let shown = view.message(
                 talk,
                 &message.id,
                 MessageAuthor::You,
                 lang.pick("You", "Vous", "Tú"),
                 &message.content,
             );
+            if pending.contains(&message.id) {
+                view.note(shown, pending_note(lang));
+            }
         }
         MessageKind::Assistant => {
             let streaming = run.filter(|run| run.message.as_deref() == Some(message.id.as_str()));
@@ -733,7 +759,7 @@ pub(crate) fn send(state: &mut State, message: String) {
         message: message.clone(),
         tools: Vec::new(),
     };
-    match ai::send(&request) {
+    match ai::send_along(&request) {
         Ok(run) => {
             if !run.message_written {
                 state.unsent.insert(run.id.clone(), message);

@@ -461,7 +461,9 @@ fn a_message_from_the_phone_joins_the_run_the_desktop_works_on() {
     let mut desktop = desktop(&fixture, provider.clone());
     desktop.set_lease_site(Some(site(&server, keys(7))));
 
-    let first = phone.send_to_orb(MEETINGS, "Read the secret note.").unwrap();
+    let first = phone
+        .send_to_orb(MEETINGS, "Read the secret note.")
+        .unwrap();
     desktop.check_orbs();
     plugins::wait_until(&mut desktop, "desktop pauses at approval gate", |app| {
         !app.ai_waiting_approvals().is_empty()
