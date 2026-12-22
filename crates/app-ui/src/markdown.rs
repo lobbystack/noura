@@ -18,11 +18,12 @@ use comrak::{
     nodes::{AstNode, ListType, NodeValue},
 };
 use egui::{
-    CornerRadius, Frame, Margin, Rect, RichText, Shape, Stroke, Ui,
+    Align, CornerRadius, Frame, Layout, Margin, Rect, RichText, Shape, Stroke, Ui, UiBuilder,
     cache::{ComputerMut, FrameCache},
     pos2,
 };
 
+use crate::common::NodeBounds as _;
 use crate::theme::{
     BODY_SIZE, HAIRLINE, LARGE_TITLE_SIZE, Palette, SPACE_4, SPACE_8, SPACE_12, SPACE_24,
     SUBHEADING_SIZE, TITLE_SIZE, card_radius, control_sm_radius, margin, margin_xy, tracking,
@@ -482,7 +483,12 @@ fn draw_runs(
         }
     };
     if single_line {
-        ui.horizontal(draw);
+        // From the top of the table's row: `horizontal` would center the
+        // text in the height of a button, which the row doesn't have.
+        ui.bounded_scope(
+            UiBuilder::new().layout(Layout::left_to_right(Align::Min)),
+            draw,
+        );
     } else {
         ui.horizontal_wrapped(draw);
     }
@@ -614,5 +620,31 @@ mod tests {
                 ("a ripe tomato", None, true),
             ]
         );
+    }
+
+    /// The header's tint and the lines between rows go by where the rows
+    /// are, so the text has to be there too.
+    #[test]
+    fn a_tables_text_starts_at_the_top_of_its_row() {
+        use egui_kittest::kittest::Queryable;
+
+        let table = "| Plant | Pot |\n|---|---|\n| Thyme | 15 cm |\n";
+        let mut themed = false;
+        let mut harness = egui_kittest::Harness::new_ui(move |ui| {
+            if !themed {
+                crate::theme::install(ui.ctx());
+                themed = true;
+            }
+            ui.label("Above");
+            ui.spacing_mut().item_spacing.y = 0.0;
+            show(ui, table);
+        });
+        harness.run();
+        let bottom = |label| harness.get_by_label(label).rect().bottom();
+        let top = |label| harness.get_by_label(label).rect().top();
+        let row = bottom("Plant") - top("Plant") + SPACE_8;
+        assert!((top("Thyme") - top("Plant") - row).abs() < 1.0);
+        let gap = top("Plant") - bottom("Above");
+        assert!(gap < 2.0 * SPACE_8 + 2.0, "{gap}");
     }
 }
