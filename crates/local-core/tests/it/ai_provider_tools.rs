@@ -17,6 +17,11 @@ const DESCRIPTION: &str = "Search the web from Noura.";
 
 /// A request that offers `web_search`, after a turn that called it.
 fn ask(settings: &Settings) -> AiStreamOperation {
+    ask_after(settings, json!({ "query": "latest Rust" }))
+}
+
+/// The same request, when the earlier call had `arguments`.
+fn ask_after(settings: &Settings, arguments: Value) -> AiStreamOperation {
     let messages = vec![
         text("user", "What's the latest Rust?"),
         AiTransportMessage {
@@ -24,7 +29,7 @@ fn ask(settings: &Settings) -> AiStreamOperation {
             content: vec![AiContentPart::ToolCall {
                 call_id: "call_1".into(),
                 name: "web_search".into(),
-                arguments: json!({ "query": "latest Rust" }),
+                arguments,
             }],
         },
         AiTransportMessage {
@@ -138,4 +143,47 @@ async fn a_provider_s_call_comes_back_by_noura_s_name() {
     assert_eq!(calls.len(), 1, "{calls:?}");
     assert_eq!(calls[0].name, "web_search");
     assert_eq!(calls[0].arguments, json!({ "query": "Rust" }));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_by_the_old_name_still_reaches_noura_s_search() {
+    let anthropic = vec![
+        json!({ "type": "message_start", "message": {
+            "id": "msg_1", "type": "message", "role": "assistant", "model": "test-model",
+            "content": [], "stop_reason": null,
+            "usage": { "input_tokens": 11, "output_tokens": 0 },
+        } }),
+        json!({ "type": "content_block_start", "index": 0, "content_block": {
+            "type": "tool_use", "id": "call_2", "name": "web_search", "input": {},
+        } }),
+        json!({ "type": "content_block_stop", "index": 0 }),
+        json!({ "type": "message_delta",
+                "delta": { "stop_reason": "tool_use", "stop_sequence": null },
+                "usage": { "output_tokens": 30 } }),
+        json!({ "type": "message_stop" }),
+    ];
+    let provider = LocalProvider::start(Answer::Events(anthropic)).await;
+    let settings = settings("anthropic", &provider.endpoint);
+    let calls = tool_calls(&events(ask(&settings)).await);
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0].name, "web_search");
+}
+
+/// An answer that hits its length limit can leave a call with half its
+/// arguments, which the chat keeps as text.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_saved_call_without_whole_arguments_goes_back_with_an_object() {
+    for arguments in [json!(r#"{"query":"lat"#), Value::Null] {
+        for (kind, field) in [("anthropic", "input"), ("gemini", "args")] {
+            let provider = LocalProvider::start(Answer::Status("400 Bad Request", "{}")).await;
+            let settings = settings(kind, &provider.endpoint);
+            events(ask_after(&settings, arguments.clone())).await;
+            let (heard, _) = provider.heard().await;
+            let call = find(&heard.body, &|value| {
+                value["name"] == "noura_web_search" && value.get(field).is_some()
+            })
+            .unwrap_or_else(|| panic!("{kind} lost the call: {}", heard.body));
+            assert_eq!(call[field], json!({}), "{kind}, {arguments}");
+        }
+    }
 }
