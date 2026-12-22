@@ -46,7 +46,7 @@ tracing.workspace = true
 ulid = { workspace = true, features = ["std"] }
 uuid.workspace = true
 url.workspace = true
-workspace-format = { version = "0.7.0", path = "../workspace-format" }
+workspace-format = { version = "0.7.1", path = "../workspace-format" }
 
 [dev-dependencies]
 # The sync file tests record which folders a write syncs.
@@ -57,7 +57,7 @@ tempfile.workspace = true
 trash.workspace = true
 # Each run's staged workspace, whose changes the write-back brings in
 # (ADR 0011).
-orb-runtime = { version = "0.7.0", path = "../orb-runtime" }
+orb-runtime = { version = "0.7.1", path = "../orb-runtime" }
 
 [target.'cfg(windows)'.dependencies]
 atomicwrites = "=0.4.4"

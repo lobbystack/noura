@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Writes crates/app-core/catalog/ai-providers.json, the AI providers
-# Settings offers to connect with only a key, from the models.dev catalog
-# OpenCode uses. Pass a saved copy of api.json to work offline; otherwise
-# it downloads https://models.dev/api.json. Every provider it leaves out
-# goes to stderr with the reason. docs/provenance/models-dev.md describes
-# the rules.
+# Settings offers to connect with only a key, from the models.dev
+# catalog. Pass a saved copy of api.json to work offline; otherwise it
+# downloads https://models.dev/api.json. Every provider it leaves out goes
+# to stderr with the reason. docs/provenance/models-dev.md describes the
+# rules.
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"

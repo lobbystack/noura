@@ -62,7 +62,7 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Securit
 minisign.workspace = true
 tempfile.workspace = true
 # The browser tests send Chrome through the real egress proxy.
-local-core = { version = "0.7.0", path = "../local-core" }
+local-core = { version = "0.7.1", path = "../local-core" }
 # The browser tests read Chrome's process tree and its memory.
 sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 

@@ -146,8 +146,7 @@ const fn efforts(efforts: &'static [AiEffort], default: Option<AiEffort>) -> Eff
     }
 }
 
-/// How far back a model's release counts as recent: six average months,
-/// as OpenCode measures them.
+/// How far back a model's release counts as recent: six average months.
 const RECENT: std::time::Duration = std::time::Duration::from_millis(6 * 2_629_746_000);
 
 /// A model a provider offers, with whether the plugins' pickers show it.
@@ -166,7 +165,7 @@ pub(crate) struct Offered {
 ///
 /// The pickers show the provider's own model, and any other you chose to
 /// show and didn't hide. A model you didn't choose for shows when
-/// [`shown_at_first`] says so, as OpenCode decides.
+/// [`shown_at_first`] says so.
 pub(crate) fn offered(provider: &AiProviderConfig, now: Timestamp) -> Vec<Offered> {
     let kind = provider.kind.as_str();
     let shown = |id: &str, at_first: bool| {
@@ -222,9 +221,9 @@ pub(crate) fn offered(provider: &AiProviderConfig, now: Timestamp) -> Vec<Offere
 }
 
 /// Whether each of a provider's catalog `models` shows until you choose,
-/// at `now`, by OpenCode's rule: the newest release of each family among
-/// the models released within six months of `now`, a tie going to the
-/// first listed, and every model without a release date.
+/// at `now`: the newest release of each family among the models released
+/// within six months of `now`, a tie going to the first listed, and every
+/// model without a release date.
 pub(crate) fn shown_at_first(models: &[AiCatalogModel], now: Timestamp) -> Vec<bool> {
     let released: Vec<Option<Timestamp>> = models
         .iter()
