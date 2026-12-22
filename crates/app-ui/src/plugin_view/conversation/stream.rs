@@ -329,8 +329,8 @@ fn address_len(text: &str) -> Option<usize> {
 struct Lines {
     /// Where the line that holds the place starts.
     line: usize,
-    /// The marks that opened the code block it's in.
-    fence: Option<(char, usize)>,
+    /// The code block it's in.
+    fence: Option<Fence>,
     /// It's in a table's rows, or in the line of dashes under its header.
     table: bool,
     dashes: bool,
@@ -342,8 +342,10 @@ impl Lines {
         while let Some(end) = text[self.line..at].find('\n') {
             let line = &text[self.line..self.line + end];
             self.table &= !line.trim().is_empty() && !starts_block(line);
-            if self.fence.is_some() || opens_fence(line).is_some() {
-                self.fence = fence_after(self.fence, line);
+            let held = self.fence.as_ref().is_some_and(|fence| fence.holds(line));
+            self.fence = fence_after(self.fence.take(), line);
+            if held || self.fence.is_some() {
+                // Code, or the marks around it.
             } else if self.dashes {
                 (self.dashes, self.table) = (false, true);
             } else if !self.table {
@@ -357,7 +359,7 @@ impl Lines {
     /// this read on to. `waits` says that more is coming.
     fn may_stop(&self, text: &str, end: usize, waits: bool) -> bool {
         let line = &text[self.line..end];
-        if self.fence.is_some() {
+        if self.fence.as_ref().is_some_and(|fence| fence.holds(line)) {
             return true;
         }
         let ends_line = text[end..]
@@ -386,35 +388,142 @@ fn unquoted(line: &str) -> &str {
     line.trim_start_matches(['>', ' ', '\t'])
 }
 
-/// The marks that open a code block in `line`, and how many.
-fn opens_fence(line: &str) -> Option<(char, usize)> {
-    let line = unquoted(line);
-    let mark = line
+/// A code block that is open.
+struct Fence {
+    /// The marks that opened it, and how many.
+    mark: char,
+    count: usize,
+    /// The quotes and list items that opened in the same line, outermost
+    /// first. The block ends where one of them does.
+    inside: Vec<Inside>,
+}
+
+#[derive(Clone, Copy)]
+enum Inside {
+    Quote,
+    /// A list item, and how many columns in its text starts.
+    Item(usize),
+}
+
+impl Fence {
+    /// What `line` holds within the quotes and list items the block is in,
+    /// or none when it's no longer in them.
+    fn within<'a>(&self, line: &'a str) -> Option<&'a str> {
+        let mut rest = line;
+        let mut column = 0;
+        for inside in &self.inside {
+            let most = match inside {
+                Inside::Quote => usize::MAX,
+                Inside::Item(width) => *width,
+            };
+            let (text, width) = unindented(rest, column, most);
+            column += width;
+            rest = match inside {
+                Inside::Quote => {
+                    column += 1;
+                    text.strip_prefix('>')?
+                }
+                // An item goes on after an empty line.
+                Inside::Item(_) if text.trim().is_empty() => "",
+                Inside::Item(most) => (width >= *most).then_some(text)?,
+            };
+        }
+        Some(rest)
+    }
+
+    fn holds(&self, line: &str) -> bool {
+        self.within(line).is_some()
+    }
+}
+
+/// `text` without the spaces and tabs it starts with, up to `most` columns
+/// of them, and how many columns those took. It starts at `column`.
+fn unindented(text: &str, column: usize, most: usize) -> (&str, usize) {
+    let mut width = 0;
+    for (at, character) in text.char_indices() {
+        let next = match character {
+            ' ' => 1,
+            '\t' => 4 - (column + width) % 4,
+            _ => 0,
+        };
+        if next == 0 || width >= most {
+            return (&text[at..], width);
+        }
+        width += next;
+    }
+    ("", width)
+}
+
+/// The quotes and list items that open in `line`, and what follows their
+/// marks.
+fn opened(line: &str) -> (Vec<Inside>, &str) {
+    let mut inside = Vec::new();
+    let mut column = 0;
+    let mut rest = line;
+    loop {
+        let (text, lead) = unindented(rest, column, usize::MAX);
+        if let Some(after) = text.strip_prefix('>') {
+            inside.push(Inside::Quote);
+            column += lead + 1;
+            rest = after;
+            continue;
+        }
+        let word = text.split([' ', '\t']).next().unwrap_or_default();
+        let after = &text[word.len()..];
+        if !marks_item(word) || after.is_empty() {
+            return (inside, text);
+        }
+        let start = lead + word.len();
+        let (after, gap) = unindented(after, column + start, usize::MAX);
+        inside.push(Inside::Item(start + gap));
+        column += start + gap;
+        rest = after;
+    }
+}
+
+/// The code block that `line` opens, also after the marks of quotes and
+/// list items.
+fn opens_fence(line: &str) -> Option<Fence> {
+    let (inside, text) = opened(line);
+    let mark = text
         .chars()
         .next()
         .filter(|mark| matches!(mark, '`' | '~'))?;
-    let count = line.chars().take_while(|next| *next == mark).count();
+    let count = text.chars().take_while(|next| *next == mark).count();
     // Three backticks around words on one line are code in a sentence.
-    let block = count >= 3 && !(mark == '`' && line[count..].contains('`'));
-    block.then_some((mark, count))
+    let block = count >= 3 && !(mark == '`' && text[count..].contains('`'));
+    block.then_some(Fence {
+        mark,
+        count,
+        inside,
+    })
 }
 
 /// The code block that is open after `line`, when `open` was before it.
-fn fence_after(open: Option<(char, usize)>, line: &str) -> Option<(char, usize)> {
-    let Some((mark, count)) = open else {
+fn fence_after(open: Option<Fence>, line: &str) -> Option<Fence> {
+    let Some(fence) = open else {
         return opens_fence(line);
     };
-    let marks = unquoted(line).trim_end();
-    let closes = marks.len() >= count && marks.chars().all(|next| next == mark);
-    (!closes).then_some((mark, count))
+    let Some(text) = fence.within(line) else {
+        // The quote or list item ended, and the code with it.
+        return opens_fence(line);
+    };
+    let marks = text.trim();
+    let closes = marks.len() >= fence.count && marks.chars().all(|next| next == fence.mark);
+    (!closes).then_some(fence)
+}
+
+/// Whether `word` starts a list item.
+fn marks_item(word: &str) -> bool {
+    let number = word.strip_suffix(['.', ')']).unwrap_or_default();
+    matches!(word, "-" | "*" | "+")
+        || ((1..=9).contains(&number.len()) && number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 /// Whether `word` starts a list item or a heading.
 fn marks_block(word: &str) -> bool {
-    let number = word.strip_suffix(['.', ')']).unwrap_or_default();
-    matches!(word, "-" | "*" | "+")
+    marks_item(word)
         || (word.len() <= 6 && !word.is_empty() && word.bytes().all(|byte| byte == b'#'))
-        || ((1..=9).contains(&number.len()) && number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 /// Whether `line` can't go on a table: it starts a block of its own.
@@ -602,6 +711,82 @@ mod tests {
         ] {
             let wanted = if shown.is_empty() { half } else { shown };
             assert_eq!(closed(half), wanted, "{half}");
+        }
+    }
+
+    /// Code blocks that start in a list item or a quote, whole, and then one
+    /// each whose item or quote ends before its closing marks.
+    const NESTED: &[&str] = &[
+        "- ```rust\n  let a = 1;\n  ```\n",
+        "* ~~~\n  # x\n  ```\n  ~~~\n",
+        "- Beds\n  - ```sh\n    make **all\n    ```\n",
+        "- - + ```\n      a | b\n      ```\n",
+        "1. ```rust\n   let a = 1;\n\n   let b = 2;\n   ```\n",
+        "12) ````\n    ```\n    ````\n",
+        "1. One\n   - ```\n     - | x\n     ```\n2. Two\n",
+        "> ```rust\n> let a = 1;\n> ```\n",
+        "> - ```\n>   > x\n>   ```\n",
+        "- > ```\n  > ``\n  > ```\n",
+        "> > 1. ```\n> >    x\n> >    ```\n",
+        "-\t```\n\tx\n\t```\n",
+        "- ```rust\n  let a = 1;\n- Two\n",
+        "- ```rust\n  let a = 1;\n\nAfter\n",
+        "> ```\n> x\n\nAfter\n",
+        "> ```\n> x\n- ```\n  y\n  ```\n",
+        "```\n- ```\n> ```\n```\n",
+    ];
+
+    #[test]
+    fn a_code_block_in_a_list_or_a_quote_ends_where_it_does_on_the_page() {
+        for text in NESTED {
+            // What the Markdown parser takes as code, line by line.
+            let arena = comrak::Arena::new();
+            let root = comrak::parse_document(&arena, text, &comrak::Options::default());
+            let mut code = Vec::new();
+            for node in root.descendants() {
+                let node = node.data();
+                if let comrak::nodes::NodeValue::CodeBlock(block) = &node.value {
+                    code.push((node.sourcepos.start.line, block.literal.lines().count()));
+                }
+            }
+            let mut open = None;
+            for (index, line) in text.lines().enumerate() {
+                let number = index + 1;
+                let held = code
+                    .iter()
+                    .any(|(start, lines)| (start + 1..=start + lines).contains(&number));
+                open = fence_after(open, line);
+                let opens = code.iter().any(|(start, _)| *start == number);
+                let blank = line.trim().is_empty();
+                assert!(
+                    blank || open.is_some() == (held || opens),
+                    "{line} in {text}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn text_after_a_code_block_in_a_list_or_a_quote_shows_no_marks() {
+        for text in NESTED {
+            let half = format!("{text}\nUse **warm");
+            assert_eq!(closed(&half), format!("{half}**"), "{text}");
+            // A table that follows never shows as its characters.
+            let table = "\n| Plant | Pot |\n| --- | --- |\n| Thyme | 15 cm |\n\nDone now.";
+            let whole = format!("{text}{table}");
+            let mut stream = Stream::new("", true, 0.0);
+            let mut time = 0.0;
+            for (end, _) in whole.char_indices() {
+                for _ in 0..3 {
+                    let shown = stream.follow(&whole[..end], true, time);
+                    time += 1.0 / 60.0;
+                    let rows = whole[..shown].get(text.len()..).unwrap_or_default();
+                    assert!(
+                        rows.trim().is_empty() || rows.contains("| --- | --- |"),
+                        "a raw table: {rows}"
+                    );
+                }
+            }
         }
     }
 
@@ -862,7 +1047,8 @@ mod tests {
     fn whole_words_and_blocks_show() {
         let text = "Here is a plan:\n\n- **Warm** spot\n- [ ] A task\n\n1. First\n2. Second\n\n\
                     > Water well.\n\n## Next steps\n\n| Plant | Pot |\n| --- | --- |\n\
-                    | Thyme | 15 cm |\n| Basil | 20 cm |\n\n```sh\nmake all\n```\n\nDone now.";
+                    | Thyme | 15 cm |\n| Basil | 20 cm |\n\n```sh\nmake all\n```\n\n\
+                    - ```sh\n  make one\n  ```\n\nDone now.";
         for size in [1, 3, 7, 20] {
             let mut stream = Stream::new("", true, 0.0);
             let mut stops = Vec::new();
@@ -880,7 +1066,9 @@ mod tests {
                 let line = shown.lines().next_back().unwrap_or_default();
                 let next = rest.chars().next().unwrap();
                 assert!(stop == 0 || next.is_whitespace(), "a cut word: {shown}");
-                let marks = ["-", "- [", "- [ ]", "1.", "2.", ">", "##", "```sh"];
+                let marks = [
+                    "-", "- [", "- [ ]", "1.", "2.", ">", "##", "```sh", "- ```", "- ```sh",
+                ];
                 assert!(!marks.contains(&line.trim()), "a mark alone: {shown}");
                 if line.starts_with('|') {
                     assert!(shown.contains("| --- | --- |"), "a raw table: {shown}");
