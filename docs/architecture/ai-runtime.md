@@ -92,6 +92,10 @@ When a run starts, each valid skill that is on adds one line to the skills secti
 
 The first five sections go in one system message and the last two in a second. With every tool of the plugins that ship with Noura on, identity, tools and rules come to about 500 tokens. The newest context summary follows as a message of yours that starts with Codex's summary prefix, then the conversation. When a request carries tool results that hold an image, the images follow those results in a user message of their own; a model that doesn't take images, by the list in `crates/app-core/src/ai/models.rs`, gets a short note in their place.
 
+### Large images
+
+`crates/app-core/src/ai/images.rs` prepares each image for a request, in memory, and never changes the file. An image goes as it is when it's upright, at most 3.75 MB and at most 2,000 pixels on its long side. Otherwise Noura turns it upright by its EXIF orientation and scales it down. A photo becomes a JPEG, and a drawing or anything see-through stays PNG while that fits. A GIF that must shrink becomes its first frame. Noura refuses a file over 50 MB, and one whose header claims over 120 megapixels before it decodes any.
+
 Noura reads the `AGENTS.md` files, the skills, the Orb's instructions and its memory once, at the run's first request, and keeps them for the rest of the run. A line the Orb remembers shows in its next run, not in the rest of the run that remembered it.
 
 The first system message stays the same byte for byte within a run, and across runs until the tools, the `AGENTS.md` files or the skills change. A request to a provider that takes a cache mark, such as Anthropic, carries one, on that message; OpenAI and Gemini cache a stable prefix without one. When a chat grows past the model's context window, Noura writes a summary message and sends that in place of the older messages, as [Compaction](#compaction) describes.
@@ -219,7 +223,7 @@ Every chat offers Noura's three note tools beside the plugins' tools, and an Orb
 
 - `noura__search_notes` searches titles and text through the search index, the way Search does. It returns 10 hits by default and 20 at most, each with its title, path, type, folder and snippet, plus `more` when it left hits out.
 - `noura__list_notes` lists the folders and Markdown files directly inside one folder, up to 200 entries, plus `more`.
-- `noura__read` reads one Markdown or plain-text file by its title, a link or its path. It returns the title, path, the file's revision, and a note's properties and body or a text file's text. A body longer than 40,000 characters ends with `[Noura cut the rest.]`, and `truncated` is true. It also reads a PNG, JPEG, GIF or WebP file of up to 3.75 MB: the result names the image's path and type, and Noura adds the image to the next request, read once per run.
+- `noura__read` reads one Markdown or plain-text file by its title, a link or its path. It returns the title, path, the file's revision, and a note's properties and body or a text file's text. A body longer than 40,000 characters ends with `[Noura cut the rest.]`, and `truncated` is true. It also reads a PNG, JPEG, GIF or WebP file, [scaled down when it's large](#large-images): the result names the image's path and type, and Noura adds the image to the next request, read once per run.
 
 `local-core` checks each path before Noura opens it. It refuses absolute paths, `..`, reserved folders and symlinks. The tools also leave out dot files, Noura's own folders and the files on the workspace's Ignored files list, and search and listings leave out chats, so a chat never finds its own messages. An Orb with `reads` searches and lists only the files they allow, and a read outside them asks first. The tools write nothing, and a note's text reaches the model as a tool result, which Noura's instructions treat as data.
 

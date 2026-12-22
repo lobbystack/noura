@@ -137,13 +137,22 @@ pub(super) struct Reader<'a> {
     pub(super) skills: &'a [String],
     /// Materialized read-only bundled docs folder (`$NOURA_DOCS`), when present.
     pub(super) docs_dir: Option<&'a std::path::Path>,
+    /// Takes the path and the image a `read` opened, ready for the next
+    /// request.
+    pub(super) opened: &'a dyn Fn(&str, super::images::Picture),
+}
+
+/// Whether a reader that may read what `may_read` allows sees the file at
+/// `path`: the file tree shows it too.
+pub(super) fn sees(engine: &WorkspaceEngine, path: &str, may_read: &dyn Fn(&str) -> bool) -> bool {
+    matches!(engine.is_visible_file(path), Ok(true)) && may_read(path)
 }
 
 impl Reader<'_> {
     /// Whether the reader may see the file at `path`: the file tree shows
     /// it and the reader's rule allows it.
     fn sees(&self, engine: &WorkspaceEngine, path: &str) -> bool {
-        matches!(engine.is_visible_file(path), Ok(true)) && (self.may_read)(path)
+        sees(engine, path, self.may_read)
     }
 }
 
@@ -340,7 +349,7 @@ pub(super) fn read_path(
     match (link, path) {
         (Some(link), None) => {
             let link = link.trim_start_matches("[[").trim_end_matches("]]");
-            engine.resolve_link(from, link).ok().flatten()
+            engine.resolve_file(from, link).ok().flatten()
         }
         (None, Some(path)) => Some(path.to_owned()),
         _ => None,
@@ -354,7 +363,7 @@ fn read(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Set
             if super::docs::is_docs_path(trimmed, reader.docs_dir) {
                 trimmed.to_owned()
             } else {
-                match engine.resolve_link(reader.from, trimmed) {
+                match engine.resolve_file(reader.from, trimmed) {
                     Ok(Some(path)) => path,
                     _ => {
                         return failed(
@@ -414,8 +423,8 @@ fn read(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Set
     if !(reader.may_read)(&path) {
         return failed(tools::TOOL_FAILED, "Your reads don't include that file.");
     }
-    if let Some(media_type) = image {
-        return read_image(engine, &path, media_type);
+    if image.is_some() {
+        return read_image(engine, reader, &path);
     }
     let read = match engine.read_raw_markdown(&path) {
         Ok(read) => read,
@@ -470,10 +479,6 @@ fn read(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Set
     Settled::Answered(answer.to_string())
 }
 
-/// The most bytes of an image `noura__read` passes on: its base64 then
-/// stays within the 5 MB a provider such as Anthropic takes per image.
-pub(super) const MAX_IMAGE_BYTES: u64 = 3_750_000;
-
 /// The media type of the image file at `path`, by its extension, when a
 /// model can take it.
 pub(super) fn image_type(path: &str) -> Option<&'static str> {
@@ -491,23 +496,30 @@ pub(super) fn image_type(path: &str) -> Option<&'static str> {
 }
 
 /// The result of reading the image at `path`: its title and path, and the
-/// image's type. Noura adds the image itself to the next request, for a
-/// model that takes images, so the chat's files keep only the path.
-fn read_image(engine: &WorkspaceEngine, path: &str, media_type: &str) -> Settled {
-    match engine.read_file_bytes(path, MAX_IMAGE_BYTES) {
-        Ok(_) => Settled::Answered(
-            json!({
+/// type it goes to the model as. Noura adds the image itself to the next
+/// request, for a model that takes images, so the chat's files keep only
+/// the path.
+fn read_image(engine: &WorkspaceEngine, reader: &Reader<'_>, path: &str) -> Settled {
+    use super::images::{self, Refused};
+    match images::load(engine, path) {
+        Ok(picture) => {
+            let answer = json!({
                 "title": local_core::title_from_path(path),
                 "path": path,
-                "image": { "media_type": media_type },
-            })
-            .to_string(),
-        ),
-        Err(error) if error.code == "file_too_large" => failed(
+                "image": { "media_type": picture.0 },
+            });
+            (reader.opened)(path, picture);
+            Settled::Answered(answer.to_string())
+        }
+        Err(Refused::TooLarge) => failed(
             tools::TOOL_FAILED,
-            "That image is larger than 3.75 MB, so it can't be read.",
+            "That image is too large to read: at most 50 MB and 120 megapixels.",
         ),
-        Err(_) => failed(
+        Err(Refused::Unreadable) => failed(
+            tools::TOOL_FAILED,
+            "That file holds no image Noura can open.",
+        ),
+        Err(Refused::Missing) => failed(
             tools::TOOL_NOT_FOUND,
             "No image in the workspace has that path.",
         ),

@@ -358,6 +358,7 @@ dependencies = [
  "editor-core",
  "futures",
  "hayro",
+ "image",
  "jiff",
  "jsonschema",
  "libc",

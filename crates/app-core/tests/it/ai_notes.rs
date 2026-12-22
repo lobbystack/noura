@@ -400,3 +400,52 @@ fn list_shows_a_folder_s_notes_and_folders_without_ignored_files_or_chats() {
         assert_eq!(error_code(missing), "tool-failed", "{missing}");
     }
 }
+
+/// The Chat with `files`, and the results of reading each of `reads`.
+fn reading(files: &[(&str, &[u8])], reads: &[Value]) -> Option<Vec<Value>> {
+    let mut chat = Chat::with(files)?;
+    chat.send("Read these");
+    let names: Vec<String> = (0..reads.len())
+        .map(|index| format!("call_{index}"))
+        .collect();
+    let calls: Vec<(&str, &str, Value)> = names
+        .iter()
+        .zip(reads)
+        .map(|(name, read)| (name.as_str(), "read", read.clone()))
+        .collect();
+    Some(chat.run(0, &calls))
+}
+
+#[test]
+fn read_opens_a_photo_larger_than_a_provider_takes() {
+    // 4.5 MB of noise, past the 3.75 MB a request carries.
+    let mut seed = 7_u32;
+    let photo = image::RgbImage::from_fn(1_250, 1_250, |_, _| {
+        image::Rgb(std::array::from_fn(|_| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 24) as u8
+        }))
+    });
+    let mut png = std::io::Cursor::new(Vec::new());
+    photo.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let png = png.into_inner();
+    assert!(png.len() > 3_750_000);
+    let Some(results) = reading(
+        &[("Photos/bed.png", &png), ("fake.png", b"no picture")],
+        &[
+            json!({ "path": "Photos/bed.png" }),
+            json!({ "path": "fake.png" }),
+        ],
+    ) else {
+        return;
+    };
+    assert_eq!(
+        results[0]["image"]["media_type"], "image/jpeg",
+        "{}",
+        results[0]
+    );
+    assert_eq!(
+        results[1]["error"]["message"],
+        "That file holds no image Noura can open."
+    );
+}

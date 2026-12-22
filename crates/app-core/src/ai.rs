@@ -60,6 +60,7 @@ mod files;
 mod flow;
 mod history;
 pub(crate) mod home;
+mod images;
 pub(crate) mod location;
 pub(crate) mod mcp;
 pub(crate) mod models;
@@ -386,8 +387,9 @@ struct Run {
     events: Option<std::sync::mpsc::Sender<run::machine::Event>>,
     /// What its requests start with, read at its first request.
     prompt: Option<Arc<prompt::Prompt>>,
-    /// The images its tool results carry, by call ID, read once.
-    images: HashMap<String, Option<(String, String)>>,
+    /// The images its tool results carry, read once, by call ID and path:
+    /// some models give a later turn's call an earlier one's ID.
+    images: HashMap<(String, String), Option<images::Picture>>,
     /// The folder a plain chat's run works in, from the note you had
     /// open, or none for the workspace's top.
     folder: Option<String>,

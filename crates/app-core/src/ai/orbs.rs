@@ -288,6 +288,28 @@ pub(super) fn cut(text: &str, limit: usize) -> String {
     format!("{kept}\n\n[Noura cut the rest.]")
 }
 
+/// What a run may read: every file for a plain chat, and for an Orb the
+/// files its `reads` allow and those outside them that you let it read.
+pub(super) struct RunReads {
+    orb: Option<Orb>,
+    outside: std::collections::HashSet<String>,
+}
+
+impl RunReads {
+    /// Whether the run may read the file at `path`.
+    pub(super) fn allow(&self, engine: &WorkspaceEngine, path: &str) -> bool {
+        self.orb
+            .as_ref()
+            .is_none_or(|orb| may_read(engine, orb, path) || self.outside.contains(path))
+    }
+
+    /// The file the run's links start from: its Orb's, or none for the top
+    /// of the workspace.
+    fn from(&self) -> Option<&str> {
+        self.orb.as_ref().map(|orb| orb.relative_path.as_str())
+    }
+}
+
 /// Whether the Orb may read the file at `path`: its `reads` are empty, the
 /// file is one they link to, or it sits in the folder of a linked object
 /// whose file is named after its folder, such as a project's. The Orb's
@@ -1683,48 +1705,73 @@ impl Ai {
         if super::files::is_own(tool) {
             return self.files_call(run, &engine, orb_id.as_deref(), tool, &arguments);
         }
-        let Some(orb_id) = orb_id else {
-            // A plain chat's run offers the note tools, over every file
-            // the file tree shows, beside the web tools.
-            if !notes::is_note_tool(tool) {
-                return failed(
-                    tools::TOOL_NOT_FOUND,
-                    "This chat offers no tool by this name.",
-                );
+        let reads = match self.run_reads(run, &engine) {
+            Ok(reads) => reads,
+            Err(refused) => return refused,
+        };
+        // A plain chat's run offers the note tools, over every file the
+        // file tree shows, beside the web tools.
+        if !notes::is_note_tool(tool) {
+            return failed(
+                tools::TOOL_NOT_FOUND,
+                if orb_id.is_none() {
+                    "This chat offers no tool by this name."
+                } else {
+                    "Noura has no tool by this name."
+                },
+            );
+        }
+        let reader = notes::Reader {
+            from: reads.from(),
+            may_read: &|path| reads.allow(&engine, path),
+            skills: &skills,
+            docs_dir: self.docs_dir.as_deref(),
+            // The next request takes the image the read opened.
+            opened: &|path, picture| {
+                if let Some(run) = lock(&self.state).runs.get_mut(run) {
+                    run.images
+                        .insert((call.id.clone(), path.to_owned()), Some(picture));
+                }
+            },
+        };
+        notes::call(&workspace, &reader, tool, &arguments)
+    }
+
+    /// What the run `run` may read now, or why it reads nothing: its Orb's
+    /// file can't be read, or asks for more than you granted. The file may
+    /// have grown past its grant since the step's gate, and its wider
+    /// reads or memory never count.
+    pub(super) fn run_reads(
+        &self,
+        run: &str,
+        engine: &WorkspaceEngine,
+    ) -> Result<RunReads, tools::Settled> {
+        let failed = |code: &'static str, message: &str| tools::Settled::Failed {
+            code,
+            message: message.to_owned(),
+        };
+        let (orb_id, outside) = lock(&self.state)
+            .runs
+            .get(run)
+            .map(|known| {
+                (
+                    known.orb.as_ref().map(|job| job.orb_id.clone()),
+                    known.outside_reads.clone(),
+                )
+            })
+            .unwrap_or_default();
+        let orb = match orb_id {
+            None => None,
+            Some(orb_id) => {
+                let orb = read(engine, &orb_id)
+                    .map_err(|_| failed(tools::TOOL_FAILED, "The Orb's file can't be read."))?;
+                if !self.orb_granted(engine, &orb) {
+                    return Err(failed(super::run::REVIEW, super::run::REVIEW_MESSAGE));
+                }
+                Some(orb)
             }
-            let reader = notes::Reader {
-                from: None,
-                may_read: &|_| true,
-                skills: &skills,
-                docs_dir: self.docs_dir.as_deref(),
-            };
-            return notes::call(&workspace, &reader, tool, &arguments);
         };
-        let Ok(orb) = read(&engine, &orb_id) else {
-            return failed(tools::TOOL_FAILED, "The Orb's file can't be read.");
-        };
-        // The file may have grown past its grant since the step's gate:
-        // its wider reads or memory never count.
-        if !self.orb_granted(&engine, &orb) {
-            return failed(super::run::REVIEW, super::run::REVIEW_MESSAGE);
-        }
-        if notes::is_note_tool(tool) {
-            // A file outside its reads that you let it read counts too.
-            let outside = lock(&self.state)
-                .runs
-                .get(run)
-                .map(|known| known.outside_reads.clone())
-                .unwrap_or_default();
-            let reads = |path: &str| may_read(&engine, &orb, path) || outside.contains(path);
-            let reader = notes::Reader {
-                from: Some(&orb.relative_path),
-                may_read: &reads,
-                skills: &skills,
-                docs_dir: self.docs_dir.as_deref(),
-            };
-            return notes::call(&workspace, &reader, tool, &arguments);
-        }
-        failed(tools::TOOL_NOT_FOUND, "Noura has no tool by this name.")
+        Ok(RunReads { orb, outside })
     }
 
     /// Run the write, edit or ask tool `tool` of the run `run`, of

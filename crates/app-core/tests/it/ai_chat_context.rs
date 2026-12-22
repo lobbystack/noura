@@ -41,11 +41,21 @@ struct Chatting {
 
 impl Chatting {
     fn new(files: &[(&str, &[u8])], window: Option<u32>) -> Option<Self> {
+        Self::asking(files, window, "ollama", "llama3")
+    }
+
+    /// As [`Chatting::new`], with a provider of `kind` and `model`.
+    fn asking(
+        files: &[(&str, &[u8])],
+        window: Option<u32>,
+        kind: &str,
+        model: &str,
+    ) -> Option<Self> {
         let fixture = Fixture::new(files);
         let mut app = fixture.app_with(FakeSystem::new());
         let provider = FakeProvider::new();
         let plugin = ai::with_ai(&mut app, &provider)?;
-        let mut input = ai::provider("Local", "ollama", "llama3", None);
+        let mut input = ai::provider("Local", kind, model, None);
         input.context_window = window;
         let id = app.save_ai_provider(input).unwrap();
         support::settle(&mut app);
@@ -274,4 +284,62 @@ fn a_tool_round_after_a_summary_asks_for_no_second_summary() {
     assert_eq!(summaries, 1);
     drop(app);
     drop(probe);
+}
+
+/// A PNG of `side` by `side` pixels.
+fn png(side: u32) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(side, side)
+        .write_to(&mut out, image::ImageFormat::Png)
+        .unwrap();
+    out.into_inner()
+}
+
+/// How a request's line shows the image `bytes` hold, sent as they are.
+fn sent(bytes: &[u8]) -> String {
+    format!("image image/png {} bytes", bytes.len().div_ceil(3) * 4)
+}
+
+/// A model that takes images.
+const SEEING: (&str, &str) = ("anthropic", "claude-sonnet-5-5");
+
+#[test]
+fn each_read_keeps_its_own_photo_when_the_model_repeats_a_call_id() {
+    let (one, two) = (png(8), png(90));
+    let Some(mut chatting) = Chatting::asking(
+        &[("one.png", &one), ("two.png", &two)],
+        None,
+        SEEING.0,
+        SEEING.1,
+    ) else {
+        return;
+    };
+    assert_ne!(sent(&one), sent(&two));
+    let provider = chatting.provider.clone();
+    ai::send(&mut chatting.app, "Compare my photos", &chatting.id);
+    for (index, path) in ["one.png", "two.png"].into_iter().enumerate() {
+        ai::wait_until(&mut chatting.app, "the request leaves", |_| {
+            provider.requests().len() == index + 1
+        });
+        provider.call_tools(
+            index,
+            vec![AiToolCall {
+                call_id: "call#read#0".into(),
+                name: "read".into(),
+                arguments: serde_json::json!({ "path": path }),
+            }],
+        );
+    }
+    ai::wait_until(&mut chatting.app, "the last request leaves", |_| {
+        provider.requests().len() == 3
+    });
+    let shown: Vec<String> = provider.requests()[2]
+        .messages
+        .iter()
+        .filter(|message| message.contains("image image/png"))
+        .cloned()
+        .collect();
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    assert!(shown[0].ends_with(&sent(&one)), "{shown:?}");
+    assert!(shown[1].ends_with(&sent(&two)), "{shown:?}");
 }

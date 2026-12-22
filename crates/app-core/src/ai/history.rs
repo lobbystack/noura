@@ -307,7 +307,34 @@ pub(super) fn attach_images(
     if let Some(shown) = super::prompt::image_message(images, takes_images) {
         attached.push(shown);
     }
+    drop_old_images(&mut attached, MAX_IMAGE_DATA);
     attached
+}
+
+/// The most base64 bytes of images one request carries. Anthropic takes
+/// 32 MB in all.
+const MAX_IMAGE_DATA: usize = 20_000_000;
+
+/// Keep the newest images of `request` up to `most` bytes, and put a note
+/// in the place of each older one: a provider refuses a request that is
+/// too large, and would refuse every later one in the chat too.
+fn drop_old_images(request: &mut [AiTransportMessage], most: usize) {
+    let mut held = 0;
+    for part in request
+        .iter_mut()
+        .rev()
+        .flat_map(|message| message.content.iter_mut().rev())
+    {
+        if let AiContentPart::Image { data, .. } = part {
+            held += data.len();
+            if held > most {
+                *part = AiContentPart::Text {
+                    text: "[Noura left out an older image here to keep the request small.]"
+                        .to_owned(),
+                };
+            }
+        }
+    }
 }
 
 /// The size of `request` in tokens. When the provider counted the tokens
@@ -353,6 +380,24 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+
+    #[test]
+    fn only_the_newest_images_stay_in_a_large_request() {
+        let image = |data: &str| AiContentPart::Image {
+            media_type: "image/png".into(),
+            data: data.into(),
+        };
+        let mut old = text("user", "old");
+        old.content.push(image("aaaa"));
+        let mut new = text("user", "new");
+        new.content.extend([image("bbbb"), image("cccc")]);
+        let mut request = [old, new.clone()];
+        drop_old_images(&mut request, 8);
+        assert!(
+            matches!(&request[0].content[1], AiContentPart::Text { text } if text.contains("left out"))
+        );
+        assert_eq!(request[1], new);
+    }
 
     fn message(id: &str, run: &str, kind: ChatMessageKind, content: &str) -> ChatMessage {
         let tool = matches!(
