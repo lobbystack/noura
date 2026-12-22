@@ -133,7 +133,9 @@ Run the `Windows Store test` workflow by hand before the first submission, and a
 gh workflow run windows-store-test.yml --ref <branch>
 ```
 
-GitHub runs a workflow by hand only once its file is on `main`. This one builds the package, signs it with a throwaway certificate, and installs it on Windows 11 for ARM and on Windows Server. It then opens a workspace, runs an Orb's commands in the sandbox, opens a page in an Orb's browser, and starts the MCP server. The run's summary lists each check. Only the Windows 11 runner tests the sandbox, because Windows Server has none.
+GitHub runs a workflow by hand only once its file is on `main`. This one builds the package, signs it with a throwaway certificate, and installs it on Windows 11 for ARM and on Windows Server. It then opens a workspace, runs an Orb's commands in the sandbox, opens a page in an Orb's browser, and starts the MCP server. It also installs the `.msi`, moves to the Store copy, runs both, and removes each in turn. The run's summary lists each check, and its artifacts hold Noura's logs. Only the Windows 11 runner has to pass the sandbox checks, because Windows Server has no sandbox.
+
+The `screenshots` artifact holds the Store listing's pictures in English, French and Spanish, taken from the installed package on a made-up workspace.
 
 After you change the brand icon, run `scripts/generate-windows-tiles.sh` to redraw the package's images. It needs ImageMagick.
 

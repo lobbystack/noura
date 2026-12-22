@@ -3,7 +3,9 @@ name: Windows Store test
 # Builds the Microsoft Store package with a throwaway certificate, installs
 # it, and checks what Windows changes for a packaged app: where app data
 # goes, whether Orbs' commands run in the sandbox, whether Chrome starts,
-# and whether other apps can start the MCP server. Start it by hand.
+# whether other apps can start the MCP server, and what happens to people who
+# had the .msi. It also takes the Store listing's screenshots. Start it by
+# hand.
 on:
   workflow_dispatch:
 
@@ -40,14 +42,15 @@ jobs:
       - name: Build the .msi
         shell: bash
         run: scripts/package-desktop.sh
-      - name: Build the check program
-        run: cargo build --release --locked -p local-core --example package-check --features package-check
+      - name: Build the check program and the screenshots' workspace
+        run: cargo build --release --locked -p local-core --example package-check --example store-workspace --features package-check
       - name: Collect the files
         shell: bash
         run: |
           mkdir built
           cp target/release/*.msi built/noura.msi
           cp target/release/examples/package-check.exe built/package-check-x64.exe
+          cp target/release/examples/store-workspace.exe built/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: built-x64
@@ -108,7 +111,7 @@ jobs:
           version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
           scripts/package-msix.sh --msi built/noura.msi --version "$version" --out test/noura.msix \
             --test-app built/package-check-x64.exe --test-app built/package-check-arm64.exe
-          cp built/package-check-*.exe test/
+          cp built/package-check-*.exe built/store-workspace.exe built/noura.msi test/
       # The private key never leaves this runner. Only the public half goes
       # to the test runners, which trust it for this package.
       - name: Sign it with a throwaway certificate
@@ -155,4 +158,35 @@ jobs:
         shell: pwsh
         env:
           EXPECT_SANDBOX: ${{ matrix.sandbox }}
-        run: scripts/test-msix.ps1 -Folder test -ExpectSandbox:($env:EXPECT_SANDBOX -eq 'true')
+        run: scripts/test-msix.ps1 -Folder test -Logs logs -ExpectSandbox:($env:EXPECT_SANDBOX -eq 'true')
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: logs-${{ matrix.os }}
+          path: logs/
+          retention-days: 7
+
+  # Pictures of the real package on a made-up workspace, for the Store
+  # listing. They say nothing about the package, so they never fail the run.
+  screenshots:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-package
+          path: test
+      - name: Photograph each screen
+        shell: pwsh
+        run: scripts/store-screenshots.ps1 -Folder test -Out screenshots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots/
+          retention-days: 7

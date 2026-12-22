@@ -2,11 +2,14 @@
 //! checked with the code Noura itself uses. The Windows Store test workflow
 //! ships this program inside a test package and runs it from there.
 //!
-//! - `store-secret` and `read-secret`: whether a packaged copy reads a
-//!   secret that a copy without a package saved.
+//! - `where`: names the app data folder.
+//! - `msi <folder>`: leaves what the `.msi` leaves: a workspace, settings
+//!   and a signed-in profile. It runs outside the package.
+//! - `profile`: names the profile and reads the secrets saved under it.
 //! - `workspace <folder>`: makes a workspace and puts it first in Noura's
 //!   recent list, so Noura opens it at launch.
-//! - `sandbox`: runs commands as an Orb does, with and without the network.
+//! - `sandbox-probe`, `sandbox-write`, `sandbox-escape` and
+//!   `sandbox-network`: run commands as an Orb does.
 //! - `browser`: starts an Orb's Chrome and opens a page.
 //! - `mcp <noura> <folder>`: starts Noura's MCP server as an AI tool does.
 
@@ -20,7 +23,8 @@ use std::{
 };
 
 use local_core::{
-    CredentialVault, ServiceKind, SystemVault, WorkspaceEngine,
+    CredentialVault, Profile, ServiceKind, SystemVault, WorkspaceEngine,
+    credentials::service,
     egress_proxy::{EgressProxy, ProxyOptions, ProxyRun, RunNetwork},
 };
 use orb_runtime::{
@@ -31,7 +35,9 @@ use orb_runtime::{
 
 type Outcome = Result<(), Box<dyn Error>>;
 
-const SECRET_SERVICE: &str = "org.noura.package-check";
+/// Sign-in keys, then AI keys.
+const KINDS: [ServiceKind; 2] = [ServiceKind::Sync, ServiceKind::Ai];
+const PREFERENCES: &str = r#"{ "appearance": "dark" }"#;
 const SECRET: &str = "saved outside the package";
 /// A site made for tests, which answers over plain HTTP too.
 const SITE: &str = "example.com";
@@ -42,30 +48,54 @@ fn main() -> Outcome {
     let app_data = local_core::default_app_data_dir().ok_or("no app data folder")?;
     println!("package: {:?}", local_core::package_family_name());
     println!("app data: {}", app_data.display());
-    // Outside a package, the checks would change your own Noura's files.
-    let packaged = local_core::package_family_name().is_some();
+    // Outside a package, the checks change your own Noura's files.
     ensure(
-        packaged || arguments == ["store-secret"],
+        local_core::package_family_name().is_some() || std::env::var_os("GITHUB_ACTIONS").is_some(),
         "run this check from the test package",
     )?;
     match arguments.as_slice() {
-        ["store-secret"] => {
-            SystemVault.write(ServiceKind::Ai, SECRET_SERVICE, "check", SECRET)?;
+        ["where"] => {}
+        ["msi", folder] => {
+            workspace(&app_data, Path::new(folder))?;
+            std::fs::write(app_data.join("preferences.json"), PREFERENCES)?;
+            let profile = Profile::open(&app_data)?;
+            for kind in KINDS {
+                SystemVault.write(kind, &service(kind, &profile), "check", SECRET)?;
+            }
+            println!("profile: {}", profile.id());
         }
-        ["read-secret"] => {
-            let found = SystemVault.read(ServiceKind::Ai, SECRET_SERVICE, "check")?;
-            ensure(
-                found.is_some_and(|found| found.as_str() == SECRET),
-                "the secret saved outside the package isn't here",
-            )?;
-        }
+        ["profile"] => profile(&app_data)?,
         ["workspace", folder] => workspace(&app_data, Path::new(folder))?,
-        ["sandbox"] => runtime()?.block_on(sandbox(&app_data))?,
+        ["sandbox-probe"] => {
+            let status = orb_runtime::probe();
+            println!("sandbox: {status:?}");
+            ensure(status.is_sandboxed(), format!("no sandbox: {status:?}"))?;
+        }
+        ["sandbox-write"] => sandbox_write(&app_data)?,
+        ["sandbox-escape"] => sandbox_escape(&app_data)?,
+        ["sandbox-network"] => runtime()?.block_on(sandbox_network(&app_data))?,
         ["browser"] => runtime()?.block_on(browser(&app_data))?,
         ["mcp", noura, folder] => mcp(Path::new(noura), folder)?,
         _ => return Err("unknown check".into()),
     }
     println!("passed: {}", arguments[0]);
+    Ok(())
+}
+
+/// Reads the profile, its settings and its secrets of both kinds, and says
+/// what is there. The script compares it with what it expects.
+fn profile(app_data: &Path) -> Outcome {
+    let profile = Profile::open(app_data)?;
+    println!("profile: {}", profile.id());
+    println!("profile folder: {}", profile.folder());
+    let preferences = std::fs::read_to_string(app_data.join("preferences.json"));
+    let kept = preferences.is_ok_and(|text| text.contains("\"dark\""));
+    println!("settings kept: {kept}");
+    for kind in KINDS {
+        let found = SystemVault.read(kind, &service(kind, &profile), "check")?;
+        let found = found.is_some_and(|found| found.as_str() == SECRET);
+        println!("{kind:?} secret found: {found}");
+    }
     Ok(())
 }
 
@@ -111,33 +141,47 @@ fn network() -> std::io::Result<(EgressProxy, ProxyRun)> {
     Ok((proxy, run))
 }
 
-async fn sandbox(app_data: &Path) -> Outcome {
-    let status = orb_runtime::probe();
-    ensure(status.is_sandboxed(), format!("no sandbox: {status:?}"))?;
+fn sandboxed(app_data: &Path) -> Result<Executor, Box<dyn Error>> {
     let folders = RunFolders::create(app_data, "package-check")?;
     println!("scratch: {}", folders.scratch().display());
-    let written = folders.scratch().join("written.txt");
-    let _ = std::fs::remove_file(&written);
-    let sandbox = orb_runtime::sandboxed(Policy::new(folders));
+    Ok(orb_runtime::sandboxed(Policy::new(folders)))
+}
 
+fn sandbox_write(app_data: &Path) -> Outcome {
+    let sandbox = sandboxed(app_data)?;
+    let written = sandbox_folder(&sandbox, "written.txt")?;
+    let _ = std::fs::remove_file(&written);
     let (exit, output) = run(&sandbox, "echo hello> written.txt", None)?;
     ensure(exit, format!("the command failed: {output}"))?;
+    let found = std::fs::read_to_string(&written);
     ensure(
-        std::fs::read_to_string(&written)?.trim() == "hello",
-        "the command's file isn't in the scratch folder",
-    )?;
+        found.as_deref().is_ok_and(|text| text.trim() == "hello"),
+        format!(
+            "the command's file isn't at {}: {found:?}",
+            written.display()
+        ),
+    )
+}
 
+fn sandbox_escape(app_data: &Path) -> Outcome {
+    let sandbox = sandboxed(app_data)?;
+    // A command that can't run at all would pass the check below.
+    let (exit, output) = run(&sandbox, "echo inside", None)?;
+    ensure(exit, format!("no command runs: {output}"))?;
     let outside = app_data.join("package-check-outside.txt");
     let line = format!("echo escaped> \"{}\"", outside.display());
     let (exit, output) = run(&sandbox, &line, None)?;
     ensure(
         !exit && !outside.exists(),
         format!("a command wrote outside its folder: {output}"),
-    )?;
+    )
+}
 
+async fn sandbox_network(app_data: &Path) -> Outcome {
+    let sandbox = sandboxed(app_data)?;
     let (_proxy, network) = network()?;
     let pass = network.open_command()?;
-    let fetch = |host: &str| format!("curl.exe -fsS -m 30 http://{host}/");
+    let fetch = |host: &str| format!("curl.exe -sS -f -m 30 http://{host}/");
     let (exit, output) = run(&sandbox, &fetch(SITE), Some(&pass))?;
     ensure(exit, format!("{SITE} wasn't reached: {output}"))?;
     ensure(output.contains("Example Domain"), output)?;
@@ -176,7 +220,7 @@ fn run(
         }
         if let Some(exit) = read.exit {
             let output = String::from_utf8_lossy(&output).into_owned();
-            println!("{line}\n  {exit:?}");
+            println!("{line}\n  {exit:?}\n  {}", output.trim());
             return Ok((exit.success(), output));
         }
     }
