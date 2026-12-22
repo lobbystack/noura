@@ -233,6 +233,7 @@ pub struct Windows {
     speech: Option<crate::speech_shell::SpeechShell>,
     /// The count of Waiting for you on Noura's icon.
     badge: crate::badge::Badge<crate::badge::SystemBadge>,
+    motion: crate::motion::Motion,
     /// When the Orbs' notifications, the badge and the menu bar's Orbs
     /// next follow Waiting for you.
     orbs_due: Option<Instant>,
@@ -311,6 +312,7 @@ impl Windows {
             spell_checker: None,
             speech: None,
             badge: crate::badge::Badge::new(crate::badge::SystemBadge),
+            motion: crate::motion::Motion::default(),
             orbs_due: None,
             window_controls: None,
         }
@@ -1116,6 +1118,7 @@ impl eframe::App for Windows {
     /// eframe calls this before every `ui`, and also alone while every
     /// window is minimized or covered.
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        self.motion.follow(ctx);
         self.run_menu_choices(ctx);
         self.keep_saving(ctx);
         self.keep_up_waiting(ctx);
