@@ -98,13 +98,16 @@ impl App {
     }
 
     /// The plugin whose page in Plugins holds the Speech settings: Dictation
-    /// while it's installed, on or off, or else the first installed plugin
-    /// that uses speech, such as Transcription.
+    /// while it's on, or else the first plugin that's on and uses speech,
+    /// such as Transcription. With none on, the page is the one that turns
+    /// Dictation, or the first installed speech plugin, on.
     pub fn speech_settings_plugin(&self) -> Option<String> {
         let rows = self.plugins();
         let installed = || rows.iter().filter(|row| row.installed);
-        installed()
-            .find(|row| row.id == DICTATION_PLUGIN)
+        let on = || installed().filter(|row| row.enabled);
+        on().find(|row| row.id == DICTATION_PLUGIN)
+            .or_else(|| on().find(|row| row.uses_speech()))
+            .or_else(|| installed().find(|row| row.id == DICTATION_PLUGIN))
             .or_else(|| installed().find(|row| row.uses_speech()))
             .map(|row| row.id.clone())
     }

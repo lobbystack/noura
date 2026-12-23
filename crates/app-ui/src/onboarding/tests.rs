@@ -32,7 +32,7 @@ fn scene(step: Draw) -> Scene {
         name: copy::default_name(Lang::En).into(),
         plugins: OFFERS
             .each_ref()
-            .map(|offer| offer.sends != copy::Sends::Always),
+            .map(|offer| app_core::DEFAULT_PLUGINS.contains(&offer.id)),
         lang: Lang::En,
         pressed: Vec::new(),
     }

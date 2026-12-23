@@ -20,16 +20,16 @@ pub(super) enum Sends {
     Never,
     /// Once you connect a provider, without asking.
     WithProvider,
-    /// It does nothing else, so it starts off.
+    /// It does nothing else.
     Always,
 }
 
-/// The plugins, the everyday ones first and the ones that send content
-/// last.
+/// The plugins: the two that start on, then the others, with the ones that
+/// send content last.
 pub(crate) const OFFERS: [Offer; 8] = [
     offer("tasks", Clip::Tasks, icons::TASKS, Sends::Never),
-    offer("projects", Clip::Projects, icons::PROJECTS, Sends::Never),
     offer("calendar", Clip::Calendar, icons::CALENDAR, Sends::Never),
+    offer("projects", Clip::Projects, icons::PROJECTS, Sends::Never),
     offer("graph", Clip::Graph, icons::GRAPH, Sends::Never),
     offer(
         "dictation",

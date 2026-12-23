@@ -94,7 +94,40 @@ fn the_dialog_renders_over_a_workspace() {
     }
 }
 
-fn film(words: Words, theme: Theme) {
+/// The first screen of a new workspace, with the plugins that start on and
+/// with every plugin off.
+#[test]
+#[ignore = "draws the window to PNG files, which needs a GPU"]
+fn the_first_screen_renders() {
+    for theme in [Theme::Light, Theme::Dark] {
+        for (off, name) in [(&[][..], "defaults"), (&["Tasks", "Calendar"][..], "none")] {
+            let (mut harness, _) = first_run(ENGLISH, theme);
+            settle(&mut harness);
+            for button in [ENGLISH.start, ENGLISH.next] {
+                harness.get_by_role_and_label(Role::Button, button).click();
+                settle(&mut harness);
+            }
+            for plugin in off {
+                harness.get_by_role_and_label(Role::Switch, plugin).click();
+                settle(&mut harness);
+            }
+            harness
+                .get_by_role_and_label(Role::Button, ENGLISH.create)
+                .click();
+            settle(&mut harness);
+            settle(&mut harness);
+            assert!(harness.state().app().workspace().is_some());
+            let image = harness.render().unwrap();
+            write_png(
+                &image,
+                &format!("first-screen-{name}-{}", theme_name(theme)),
+            );
+        }
+    }
+}
+
+/// Noura before its first workspace, and the Documents folder.
+fn first_run(words: Words, theme: Theme) -> (Ui, PathBuf) {
     let home = tempfile::tempdir().unwrap();
     let documents = home.path().join("Documents");
     std::fs::create_dir(&documents).unwrap();
@@ -109,7 +142,7 @@ fn film(words: Words, theme: Theme) {
     app.set_shipped_plugins(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/packaging/plugins"),
     );
-    let mut harness = scenes::window(
+    let harness = scenes::window(
         app,
         Platform::MacOs,
         theme,
@@ -117,6 +150,11 @@ fn film(words: Words, theme: Theme) {
         1.0 / 60.0,
         (app_data, home),
     );
+    (harness, documents)
+}
+
+fn film(words: Words, theme: Theme) {
+    let (mut harness, documents) = first_run(words, theme);
     harness.set_render_cursor(true);
     let folder = PathBuf::from(std::env::var_os("NOURA_RENDERS").unwrap_or("/tmp/films".into()))
         .join(format!("flow-{}-{}", words.code, theme_name(theme)));
