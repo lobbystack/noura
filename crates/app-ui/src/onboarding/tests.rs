@@ -353,6 +353,7 @@ fn the_steps_render() {
             "Tasks",
             "Projects",
             "Calendar",
+            "Graph",
             "Dictation",
             "Transcription",
             "Chat",
@@ -421,6 +422,30 @@ fn the_steps_render() {
             }
             save(&mut harness, &format!("8-{name}-{code}"));
         }
+    }
+}
+
+/// The Graph clip keeps a graph between frames, unlike the others.
+#[test]
+#[ignore = "draws the dialog to PNG files, which needs a GPU"]
+fn the_graph_clip_holds_still_with_reduce_motion() {
+    for (size, name) in [(WINDOW, "9-still-graph"), (SMALL, "9-still-graph-small")] {
+        let plugins = scene(|| Step::Plugins { for_folder: false });
+        let mut harness = window(plugins, size, Theme::Light, 2.0);
+        arrive(&mut harness);
+        harness
+            .ctx
+            .global_style_mut(|style| style.animation_time = 0.0);
+        let label = "About Graph";
+        harness
+            .get_by_role_and_label(Role::Button, label)
+            .scroll_to_me();
+        arrive(&mut harness);
+        open_card(&mut harness, label, 30);
+        let before = harness.render().unwrap();
+        arrive(&mut harness);
+        assert!(before == harness.render().unwrap(), "{name} moves");
+        save(&mut harness, name);
     }
 }
 

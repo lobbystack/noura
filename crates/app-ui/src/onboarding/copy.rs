@@ -26,10 +26,11 @@ pub(super) enum Sends {
 
 /// The plugins, the everyday ones first and the ones that send content
 /// last.
-pub(crate) const OFFERS: [Offer; 7] = [
+pub(crate) const OFFERS: [Offer; 8] = [
     offer("tasks", Clip::Tasks, icons::TASKS, Sends::Never),
     offer("projects", Clip::Projects, icons::PROJECTS, Sends::Never),
     offer("calendar", Clip::Calendar, icons::CALENDAR, Sends::Never),
+    offer("graph", Clip::Graph, icons::GRAPH, Sends::Never),
     offer(
         "dictation",
         Clip::Dictation,
@@ -60,6 +61,7 @@ pub(super) fn name(clip: Clip, lang: Lang) -> &'static str {
         Clip::Tasks => lang.pick("Tasks", "Tâches", "Tareas"),
         Clip::Projects => lang.pick("Projects", "Projets", "Proyectos"),
         Clip::Calendar => lang.pick("Calendar", "Calendrier", "Calendario"),
+        Clip::Graph => lang.pick("Graph", "Graphe", "Grafo"),
         Clip::Dictation => lang.pick("Dictation", "Dictée", "Dictado"),
         Clip::Transcription => lang.pick("Transcription", "Transcription", "Transcripción"),
         Clip::Chat => lang.pick("Chat", "Chat", "Chat"),
@@ -89,6 +91,11 @@ pub(super) fn line(clip: Clip, lang: Lang) -> &'static str {
             "Events by month, week or day",
             "Vos événements par mois, semaine ou jour",
             "Tus eventos por mes, semana o día",
+        ),
+        Clip::Graph => lang.pick(
+            "See how your notes connect",
+            "Voyez les liens entre vos notes",
+            "Mira cómo se conectan tus notas",
         ),
         Clip::Dictation => lang.pick(
             "Talk instead of typing, in any app",
@@ -157,6 +164,11 @@ pub(super) fn about(clip: Clip, lang: Lang) -> String {
             "Click an event to change its day, time or calendar. Tasks with a due date show up too.",
             "Cliquez sur un événement pour changer son jour, son heure ou son calendrier. Les tâches qui ont une échéance s’y affichent aussi.",
             "Haz clic en un evento para cambiar el día, la hora o el calendario. Las tareas con fecha límite también aparecen aquí.",
+        ),
+        Clip::Graph => lang.pick(
+            "Each line is a link between two notes. Point at a dot to see its links, or click it to open the note. Tasks, projects and events show up too.",
+            "Chaque ligne est un lien entre deux notes. Passez le curseur sur un point pour voir ses liens, ou cliquez dessus pour ouvrir la note. Les tâches, les projets et les événements s’y affichent aussi.",
+            "Cada línea es un enlace entre dos notas. Pasa el cursor sobre un punto para ver sus enlaces, o haz clic para abrir la nota. Las tareas, los proyectos y los eventos también aparecen aquí.",
         ),
         Clip::Dictation => {
             let keys = dictation_keys(lang);

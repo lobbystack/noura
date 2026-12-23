@@ -16,6 +16,27 @@ use crate::{
 /// The stage's size in points, at full scale.
 pub(super) const SIZE: Vec2 = vec2(320.0, 180.0);
 
+/// Let `add` paint something of the app at its own size from `corner`, on
+/// `painter`'s layer and within the rectangle it gets, and then shrink that
+/// by `scale` with the stage.
+pub(super) fn shrunk(
+    ctx: &egui::Context,
+    painter: &Painter,
+    corner: Pos2,
+    scale: f32,
+    add: impl FnOnce(Rect),
+) {
+    let shrink = TSTransform::from_translation(corner.to_vec2())
+        * TSTransform::from_scaling(scale)
+        * TSTransform::from_translation(-corner.to_vec2());
+    let layer = painter.layer_id();
+    let next = || ctx.graphics_mut(|list| list.entry(layer).next_idx());
+    let from = next();
+    add(shrink.inverse() * painter.clip_rect());
+    let to = next();
+    ctx.graphics_mut(|list| list.entry(layer).transform_range(from, to, shrink));
+}
+
 /// A clip's picture at one moment. Positions and sizes are in the stage's
 /// points; the stage scales them, text included, so a smaller card's clip
 /// stays sharp.
@@ -164,20 +185,12 @@ impl<'a> Stage<'a> {
     /// `time` seconds after it began to follow `look`.
     pub(super) fn recording_pill<'l>(&self, at: Pos2, time: f32, look: impl Fn(f32) -> Look<'l>) {
         let corner = self.at(at.x, at.y);
-        // The pill draws at its own size, and then shrinks with the stage.
-        let shrink = TSTransform::from_translation(corner.to_vec2())
-            * TSTransform::from_scaling(self.scale)
-            * TSTransform::from_translation(-corner.to_vec2());
         let mut painter = self.painter.clone();
-        painter.set_clip_rect(shrink.inverse() * self.painter.clip_rect());
         painter.multiply_opacity(self.opacity);
-        let layer = painter.layer_id();
-        let next = |ctx: &egui::Context| ctx.graphics_mut(|list| list.entry(layer).next_idx());
-        let from = next(self.ctx());
-        RecordingPill::replay(&painter, Rect::from_min_size(corner, WINDOW), time, look);
-        let to = next(self.ctx());
-        self.ctx()
-            .graphics_mut(|list| list.entry(layer).transform_range(from, to, shrink));
+        shrunk(self.ctx(), &painter.clone(), corner, self.scale, |clip| {
+            painter.set_clip_rect(clip);
+            RecordingPill::replay(&painter, Rect::from_min_size(corner, WINDOW), time, look);
+        });
     }
 
     /// A turning ring for something at work.

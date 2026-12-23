@@ -22,6 +22,7 @@ pub(crate) enum Clip {
     Tasks,
     Projects,
     Calendar,
+    Graph,
     Dictation,
     Transcription,
     Chat,
@@ -36,6 +37,7 @@ impl Clip {
             Self::Tasks => tasks::LENGTH,
             Self::Projects => projects::LENGTH,
             Self::Calendar => calendar::LENGTH,
+            Self::Graph => graph::LENGTH,
             Self::Dictation => dictation::LENGTH,
             Self::Transcription => transcription::LENGTH,
             Self::Chat => chat::LENGTH,
@@ -49,6 +51,7 @@ impl Clip {
             Self::Tasks => tasks::STILL,
             Self::Projects => projects::STILL,
             Self::Calendar => calendar::STILL,
+            Self::Graph => graph::STILL,
             Self::Dictation => dictation::STILL,
             Self::Transcription => transcription::STILL,
             Self::Chat => chat::STILL,
@@ -59,7 +62,7 @@ impl Clip {
 
 /// Paint `clip` in `rect`, `time` seconds after its card opened, or its
 /// still picture when nothing should move.
-pub(super) fn paint(ui: &Ui, rect: Rect, clip: Clip, time: Option<f32>) {
+pub(super) fn paint(ui: &mut Ui, rect: Rect, clip: Clip, time: Option<f32>) {
     let moving = time.is_some();
     let time = time.map_or(clip.still(), |time| time % clip.length());
     let palette = Palette::of(ui.ctx());
@@ -71,6 +74,12 @@ pub(super) fn paint(ui: &Ui, rect: Rect, clip: Clip, time: Option<f32>) {
         Clip::Tasks => tasks::paint(&mut stage, words, moving),
         Clip::Projects => projects::paint(&mut stage, words, moving),
         Clip::Calendar => calendar::paint(&mut stage, words, moving),
+        Clip::Graph => {
+            graph::paint(ui, rect, words, time);
+            if moving {
+                graph::hand(&mut Stage::new(ui, rect, time));
+            }
+        }
         Clip::Dictation => dictation::paint(&mut stage, words),
         Clip::Transcription => transcription::paint(&mut stage, words),
         Clip::Chat => chat::paint(&mut stage, words),
@@ -512,6 +521,202 @@ mod calendar {
             "Llevar la manta",
         );
         stage.text(110.0, top + 112.0, notes, Text::body(quiet));
+    }
+}
+
+/// Graph: the pointer comes to a dot and its links light up. The picture
+/// grows around it, and the dots linked to it follow as it's pulled. The
+/// Graph page's own code lights, moves and draws them.
+mod graph {
+    use std::sync::Arc;
+
+    use app_core::graph::{Dot, DotKind, GraphPicture, Picture, Point};
+    use egui::{Id, Pos2, UiBuilder, mutex::Mutex};
+
+    use super::{super::stage::shrunk, *};
+    use crate::graph::GraphView;
+
+    const REACHES: f32 = 1.35;
+    const GROWS: f32 = 1.75;
+    const GROWN: f32 = 2.6;
+    const HOLDS: f32 = 3.15;
+    const PULLED: f32 = 4.1;
+    const LETS_GO: f32 = 4.5;
+    pub(super) const LENGTH: f32 = 7.4;
+    pub(super) const STILL: f32 = 4.4;
+
+    /// How close the picture is before and after it grows.
+    const FAR: f32 = 1.0;
+    const NEAR: f32 = 1.2;
+    /// The dot it's about, and how far the pointer pulls it.
+    const GARDEN: usize = 0;
+    const PULL: egui::Vec2 = vec2(28.0, 7.0);
+    /// The longest step the picture moves by at once.
+    const STEP: f32 = 1.0 / 60.0;
+
+    /// The dots: where each is from the middle of the picture, its kind and
+    /// its name.
+    const DOTS: [(Point, u32, [&str; 3]); 10] = [
+        ([-34.0, 8.0], 2, ["Garden", "Jardin", "Jardín"]),
+        (
+            [-88.0, -38.0],
+            1,
+            ["Paint the fence", "Peindre la clôture", "Pintar la cerca"],
+        ),
+        (
+            [-104.0, 26.0],
+            1,
+            ["Order the soil", "Acheter la terre", "Pedir la tierra"],
+        ),
+        ([-50.0, 54.0], 0, ["Garlic", "Ail", "Ajo"]),
+        (
+            [-24.0, -50.0],
+            0,
+            [
+                "Letter to Grandma",
+                "Lettre à grand-maman",
+                "Carta a la abuela",
+            ],
+        ),
+        ([40.0, -8.0], 3, ["Picnic", "Chalet", "Pícnic"]),
+        ([60.0, -58.0], 3, ["Birthday", "Fête", "Cumpleaños"]),
+        (
+            [88.0, 16.0],
+            0,
+            ["Lemon cake", "Gâteau au citron", "Pastel de limón"],
+        ),
+        ([42.0, 54.0], 0, ["Recipes", "Recettes", "Recetas"]),
+        (
+            [106.0, -38.0],
+            1,
+            [
+                "Order the cake",
+                "Commander le gâteau",
+                "Encargar el pastel",
+            ],
+        ),
+    ];
+    const LINES: [(u32, u32); 12] = [
+        (0, 1),
+        (0, 2),
+        (0, 3),
+        (0, 4),
+        (0, 5),
+        (3, 8),
+        (4, 5),
+        (5, 7),
+        (6, 7),
+        (6, 9),
+        (7, 8),
+        (7, 9),
+    ];
+
+    /// The graph between frames, `time` seconds into the clip.
+    struct Run {
+        lang: Lang,
+        time: f32,
+        view: GraphView,
+    }
+
+    fn picture(lang: Lang) -> GraphPicture {
+        // The colors the Graph plugin gives these kinds.
+        let kinds = [
+            None,
+            Some(PluginColor::Orange),
+            Some(PluginColor::Green),
+            Some(PluginColor::Blue),
+        ];
+        let kinds = kinds.into_iter().enumerate().map(|(index, color)| DotKind {
+            id: index.to_string(),
+            label: String::new(),
+            color,
+            shown: true,
+        });
+        let dots = DOTS.iter().map(|(_, kind, [en, fr, es])| Dot {
+            id: (*en).to_owned(),
+            label: lang.pick(en, fr, es).to_owned(),
+            kind: *kind,
+            path: None,
+            faint: false,
+        });
+        GraphPicture::new(Arc::new(Picture {
+            kinds: kinds.collect(),
+            dots: dots.collect(),
+            lines: LINES.to_vec(),
+        }))
+    }
+
+    /// Where the dot it's about is while nothing pulls it, from the
+    /// stage's top left corner. The picture grows around it.
+    fn garden() -> Pos2 {
+        let [x, y] = DOTS[GARDEN].0;
+        (SIZE / 2.0 + vec2(x, y) * FAR).to_pos2()
+    }
+
+    /// The hand on the graph: it comes to the dot, pulls it and leaves.
+    fn path() -> [Leg; 4] {
+        let at = garden() + vec2(1.5, 1.0);
+        let pulled = at + PULL;
+        [
+            leg(0.0, 0.0, 236.0, 164.0),
+            leg(0.55, REACHES - 0.55, at.x, at.y),
+            leg(HOLDS + 0.1, PULLED - HOLDS - 0.1, pulled.x, pulled.y),
+            leg(LETS_GO + 0.75, 0.8, 262.0, 166.0),
+        ]
+    }
+
+    pub(super) fn hand(stage: &mut Stage<'_>) {
+        stage.hand(LENGTH, &path());
+    }
+
+    /// Bring the graph in `rect` to `time` and draw it.
+    pub(super) fn paint(ui: &mut Ui, rect: Rect, lang: Lang, time: f32) {
+        let ctx = ui.ctx().clone();
+        let kept = ctx.data_mut(|data| {
+            data.get_temp_mut_or_default::<Arc<Mutex<Option<Run>>>>(Id::unique("preview-graph"))
+                .clone()
+        });
+        let mut kept = kept.lock();
+        // A new round, or another card's, starts from the beginning.
+        if kept
+            .as_ref()
+            .is_none_or(|run| run.lang != lang || run.time > time)
+        {
+            *kept = None;
+        }
+        let run = kept.get_or_insert_with(|| Run {
+            lang,
+            time: 0.0,
+            view: GraphView::arriving(picture(lang), DOTS.iter().map(|dot| dot.0).collect()),
+        });
+        let page = Rect::from_min_size(rect.min, SIZE);
+        let stage = Stage::new(ui, page, time);
+        let fades = stage.kept(LENGTH);
+        let passed = time - run.time;
+        while run.time < time {
+            let seconds = (time - run.time).min(STEP);
+            run.time = if seconds < STEP {
+                time
+            } else {
+                run.time + STEP
+            };
+            let along = ((run.time - GROWS) / (GROWN - GROWS)).clamp(0.0, 1.0);
+            let zoom = egui::lerp(FAR..=NEAR, along * along * (3.0 - 2.0 * along));
+            let [x, y] = DOTS[GARDEN].0;
+            let center = [x - x * FAR / zoom, y - y * FAR / zoom];
+            let pointer = page.min + stage.pointer_when(&path(), run.time).to_vec2();
+            let holds = (HOLDS..LETS_GO).contains(&run.time);
+            run.view
+                .play(ui, page, (center, zoom), (pointer, holds), seconds);
+        }
+        let painter = ui.painter_at(rect);
+        let scale = rect.width() / SIZE.x;
+        shrunk(&ctx, &painter, rect.min, scale, |clip| {
+            let mut ui = ui.new_child(UiBuilder::new().max_rect(page));
+            ui.set_clip_rect(clip);
+            ui.multiply_opacity(fades);
+            run.view.paint(&mut ui, passed);
+        });
     }
 }
 
