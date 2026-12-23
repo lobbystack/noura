@@ -77,6 +77,14 @@ fn paths_of(event: &CoreEvent, engine: &local_core::WorkspaceEngine) -> Option<V
             .iter()
             .filter_map(|key| payload.get(*key)?.as_str().map(str::to_owned))
             .collect()
+    } else if event.event_type.starts_with("chat:") {
+        // A message names its file and its chat's. What else happens to a
+        // chat, such as a new name, may touch more than the chat's file.
+        let message = payload.get("payload")?.get("messagePath")?.as_str()?;
+        vec![
+            payload.get("path")?.as_str()?.to_owned(),
+            message.to_owned(),
+        ]
     } else {
         return None;
     };
@@ -101,6 +109,7 @@ fn paths_of(event: &CoreEvent, engine: &local_core::WorkspaceEngine) -> Option<V
 fn changes_files(event: &CoreEvent) -> bool {
     event.event_type.starts_with("file:")
         || event.event_type.starts_with("object")
+        || event.event_type.starts_with("chat:")
         || event.event_type == "workspace:manifest-updated"
 }
 
