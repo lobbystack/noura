@@ -498,3 +498,142 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn picture(files: usize, extra: &[(u32, u32)]) -> Arc<Picture> {
+        let mut lines: Vec<(u32, u32)> = (1..files as u32).map(|file| (file, file / 4)).collect();
+        lines.extend_from_slice(extra);
+        Arc::new(Picture {
+            kinds: vec![DotKind {
+                id: "note".into(),
+                label: "Notes".into(),
+                color: None,
+                shown: true,
+            }],
+            dots: (0..files)
+                .map(|file| Dot {
+                    id: format!("{file}.md"),
+                    label: file.to_string(),
+                    kind: 0,
+                    path: Some(format!("{file}.md")),
+                    faint: false,
+                })
+                .collect(),
+            lines,
+        })
+    }
+
+    /// Wait for a picture of `dots` dots that is done.
+    fn placed(work: &GraphWork, dots: usize, after: u64) -> Progress {
+        let start = Instant::now();
+        let mut last = work.now();
+        let mut since = Instant::now();
+        loop {
+            let now = work.now();
+            if now.version != last.version {
+                last = now;
+                since = Instant::now();
+            } else if last.version > after
+                && last.places.len() == dots
+                && since.elapsed() > Duration::from_millis(400)
+            {
+                return last;
+            }
+            assert!(start.elapsed() < Duration::from_secs(30), "never placed");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn work(cache: &Path) -> GraphWork {
+        GraphWork::start(Some(cache.to_owned()), Box::new(|| ()))
+    }
+
+    #[test]
+    fn a_graph_opens_where_it_was_and_survives_a_damaged_cache() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = folder.path().join("graph.cache");
+        let source = picture(60, &[]);
+        let mut first = work(&cache);
+        first.show(&source);
+        let before = placed(&first, 60, 0);
+        drop(first);
+        #[cfg(unix)]
+        {
+            let mode = std::fs::metadata(&cache).unwrap().permissions();
+            let mode = std::os::unix::fs::PermissionsExt::mode(&mode);
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        let bytes = std::fs::read(&cache).unwrap();
+        assert!(!bytes.windows(4).any(|part| part == b"9.md"));
+
+        let mut again = work(&cache);
+        again.show(&source);
+        let after = placed(&again, 60, 0);
+        // One picture, with no layout on the way.
+        assert_eq!(after.version, 1);
+        assert_eq!(after.places, before.places);
+        drop(again);
+
+        for damaged in [
+            &b""[..],
+            b"nonsense",
+            &bytes[..bytes.len() - 3],
+            &[&bytes[..28], &f32::NAN.to_le_bytes()[..], &bytes[32..]].concat(),
+        ] {
+            std::fs::write(&cache, damaged).unwrap();
+            let mut anew = work(&cache);
+            anew.show(&source);
+            assert_eq!(placed(&anew, 60, 0).places, before.places);
+        }
+    }
+
+    #[test]
+    fn a_burst_of_changes_moves_dots_once_and_the_same_picture_never() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut work = work(&folder.path().join("graph.cache"));
+        work.show(&picture(100, &[]));
+        let first = placed(&work, 100, 0);
+        // Drawn again after a change that altered nothing here.
+        work.show(&picture(100, &[]));
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(work.now().version, first.version);
+
+        for burst in 0..5 {
+            work.show(&picture(101 + burst, &[]));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let after = placed(&work, 105, first.version);
+        assert_eq!(after.version, first.version + 1);
+        assert!(!after.whole);
+        let still = first.places.iter().zip(after.places.iter());
+        assert!(still.filter(|(before, now)| before == now).count() > 60);
+    }
+
+    #[test]
+    fn a_dot_you_pulled_stays_until_the_page_opens_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = folder.path().join("graph.cache");
+        let mut open = work(&cache);
+        open.show(&picture(40, &[]));
+        let first = placed(&open, 40, 0);
+        let far = [900.0, -700.0];
+        open.keep([(first.picture.graph.ids[39], far)]);
+        open.show(&picture(41, &[]));
+        let after = placed(&open, 41, first.version);
+        assert_eq!(after.places[39], far);
+        drop(open);
+
+        let mut again = work(&cache);
+        again.show(&picture(41, &[]));
+        assert_eq!(placed(&again, 41, 0).places[39], first.places[39]);
+    }
+
+    #[test]
+    fn letters_match_without_case_or_accents() {
+        assert_eq!(folded("Été"), "ete");
+        assert_eq!(folded("計画"), "計画");
+    }
+}

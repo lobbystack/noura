@@ -462,3 +462,43 @@ fn pages_closed_leave_no_graph_behind() {
         harness.state().graph_dots().is_empty() || tabs(&harness).contains(&"Graph".to_owned())
     );
 }
+
+/// `cargo test --release -p app-ui --test it graph_page::a_large -- --ignored --nocapture`,
+/// with the plugin built for release too.
+#[test]
+#[ignore = "times large workspaces, which means something only in a release build"]
+fn a_large_workspace_opens_and_follows_changes() {
+    for count in [5_000_usize, 20_000] {
+        let stage = Stage::workspace("Large");
+        for note in 0..count {
+            let text = format!(
+                "[[N{}]] [[N{}]] [[N{}]]\n",
+                note / 8,
+                (note * 7 + 1) % count,
+                (note + 11) % count
+            );
+            stage.write(&format!("F{}/N{note}.md", note % 40), &text);
+        }
+        let start = Instant::now();
+        let mut harness = open(stage).expect("the Graph plugin is built");
+        until(&mut harness, "it's placed", |harness| {
+            harness.state().graph_dots().len() == count
+        });
+        println!("{count} files: open after {:?}", start.elapsed());
+        rest(&mut harness);
+        std::thread::sleep(Duration::from_secs(5));
+        rest(&mut harness);
+
+        let start = Instant::now();
+        write(&harness, "New.md", "[[N100]]\n");
+        until(&mut harness, "the new note shows", |harness| {
+            harness.state().graph_dots().len() == count + 1
+        });
+        println!("{count} files: a new note after {:?}", start.elapsed());
+        let start = Instant::now();
+        for _ in 0..20 {
+            harness.step();
+        }
+        println!("{count} files: a still frame {:?}", start.elapsed() / 20);
+    }
+}
