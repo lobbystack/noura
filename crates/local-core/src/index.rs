@@ -758,6 +758,30 @@ impl IndexStore {
         self.connection.query_row("SELECT o.stable_id,o.object_type,o.title,o.body,f.relative_path,f.hash,o.created,o.updated,o.frontmatter_json FROM objects o JOIN files f ON f.id=o.file_id WHERE o.stable_id=?1", [id], row_to_object).optional().map_err(|error| CoreError::index(error,"object_get"))
     }
 
+    /// Every object of `object_type`, each with the size and modification
+    /// time of its file when the index read it.
+    pub(crate) fn objects_with_stamps(
+        &self,
+        object_type: &str,
+    ) -> Result<Vec<(WorkspaceObject, (i64, i64))>> {
+        let mut statement = self
+            .connection
+            .prepare_cached(
+                "SELECT o.stable_id,o.object_type,o.title,o.body,f.relative_path,f.hash,o.created,o.updated,o.frontmatter_json,f.size,f.mtime_ns \
+                 FROM objects o JOIN files f ON f.id=o.file_id \
+                 WHERE o.object_type=?1 AND o.identity_status='unique' \
+                 ORDER BY o.updated DESC,o.title",
+            )
+            .map_err(|error| CoreError::index(error, "object_query"))?;
+        let rows = statement
+            .query_map([object_type], |row| {
+                Ok((row_to_object(row)?, (row.get(9)?, row.get(10)?)))
+            })
+            .map_err(|error| CoreError::index(error, "object_query"))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|error| CoreError::index(error, "object_query"))
+    }
+
     pub fn query_objects(&self, object_type: Option<&str>) -> Result<Vec<WorkspaceObject>> {
         self.query_objects_filtered(&ObjectFilter {
             object_type: object_type.map(str::to_owned),
