@@ -30,6 +30,12 @@ Lancez l’installateur pour votre plateforme :
 2. Sur Windows, exécutez `Noura-Windows.msi`. Si Windows SmartScreen affiche un avertissement, cliquez sur **Informations complémentaires**, puis **Exécuter quand même**.
 3. Sur Linux, installez `Noura-Linux.deb` ou `Noura-Linux.rpm`, ou rendez `Noura-Linux.AppImage` exécutable et lancez-le.
 
+### Installer sur Fedora
+
+```sh
+sudo dnf install https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.rpm
+```
+
 ### Installer sur openSUSE
 
 zypper vérifie le paquet avec la clé de Noura. Ajoutez donc d’abord la clé :

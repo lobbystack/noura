@@ -162,6 +162,18 @@ fi
 publish "$old"
 prepare
 
+if [ "$ID" = fedora ]; then
+  step "The command from the quickstart installs Noura"
+  dnf install -y https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.rpm
+  expect_version "$old" "the quickstart command installs $old"
+  [ -f "$entry" ] || fail "the repository is missing"
+  publish "$new"
+  update
+  expect_version "$new" "dnf upgrade then brings $new"
+  remove
+  publish "$old"
+fi
+
 step "A package without a key adds no repository"
 install_file "$(ls /files/no-key/*."$format")"
 [ ! -e "$entry" ] && [ ! -e "$marker" ] || fail "the package added a repository without a key"

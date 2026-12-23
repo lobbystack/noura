@@ -30,6 +30,12 @@ Run the installer for your platform:
 2. On Windows, run `Noura-Windows.msi`. If Windows SmartScreen shows a warning, select **More info**, then **Run anyway**.
 3. On Linux, install `Noura-Linux.deb` or `Noura-Linux.rpm`, or make `Noura-Linux.AppImage` executable and run it.
 
+### Install on Fedora
+
+```sh
+sudo dnf install https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.rpm
+```
+
 ### Install on openSUSE
 
 zypper checks the package against Noura’s key, so add the key first:
