@@ -51,6 +51,32 @@
 				"nullable": true
 			},
 			{
+				"name": "repeat",
+				"kind": "string",
+				"nullable": true
+			},
+			{
+				"name": "repeat_from",
+				"kind": {
+					"enum": [
+						"due",
+						"completion"
+					]
+				},
+				"nullable": true
+			},
+			{
+				"name": "time_zone",
+				"kind": "string",
+				"nullable": true
+			},
+			{
+				"name": "repeat_log",
+				"kind": {
+					"list": "string"
+				}
+			},
+			{
 				"name": "kanban_order",
 				"kind": "string"
 			}
@@ -291,6 +317,78 @@
 				"code": "wrong_type",
 				"property": "assignee"
 			}
+		},
+		{
+			"name": "a repeating task with its history",
+			"properties": {
+				"status": "todo",
+				"priority": "medium",
+				"due": "2026-12-28T09:00:00-05:00",
+				"repeat": "FREQ=WEEKLY;BYDAY=MO",
+				"repeat_from": "completion",
+				"time_zone": "America/Toronto",
+				"repeat_log": [
+					"2026-12-14 done 2026-12-14T14:03:00Z",
+					"2026-12-21 skipped 2026-12-21T09:12:00Z"
+				]
+			},
+			"expected": {
+				"status": "todo",
+				"priority": "medium",
+				"due": "2026-12-28T09:00:00-05:00",
+				"repeat": "FREQ=WEEKLY;BYDAY=MO",
+				"repeat_from": "completion",
+				"time_zone": "America/Toronto",
+				"repeat_log": [
+					"2026-12-14 done 2026-12-14T14:03:00Z",
+					"2026-12-21 skipped 2026-12-21T09:12:00Z"
+				]
+			}
+		},
+		{
+			"name": "a rule Noura can't follow stays as written",
+			"properties": {
+				"status": "todo",
+				"priority": "medium",
+				"repeat": "every other blue moon"
+			},
+			"expected": {
+				"status": "todo",
+				"priority": "medium",
+				"repeat": "every other blue moon"
+			}
+		},
+		{
+			"name": "a rule that isn't a string",
+			"properties": {
+				"repeat": [
+					"FREQ=DAILY"
+				]
+			},
+			"error": {
+				"code": "wrong_type",
+				"property": "repeat"
+			}
+		},
+		{
+			"name": "a rule that counts from something unknown",
+			"properties": {
+				"repeat_from": "start"
+			},
+			"error": {
+				"code": "not_allowed",
+				"property": "repeat_from"
+			}
+		},
+		{
+			"name": "a history that isn't a list",
+			"properties": {
+				"repeat_log": "2026-12-14 done 2026-12-14T14:03:00Z"
+			},
+			"error": {
+				"code": "wrong_type",
+				"property": "repeat_log"
+			}
 		}
 	],
 	"serialization": [
@@ -323,6 +421,11 @@
 			"name": "assignee comes after priority and before project",
 			"markdown": "---\nid: task_01j00000000000000000000000\ntype: task\nproject: '[[Launch]]'\nassignee: Bob\npriority: high\nstatus: todo\n---\n\n# Write the launch post\n",
 			"canonical": "---\nid: task_01j00000000000000000000000\ntype: task\nstatus: todo\npriority: high\nassignee: Bob\nproject: '[[Launch]]'\n---\n\n# Write the launch post\n"
+		},
+		{
+			"name": "a repeating task in declared order",
+			"markdown": "---\nid: task_01j00000000000000000000000\ntype: task\nrepeat_log:\n- 2026-12-14 done 2026-12-14T14:03:00Z\ntime_zone: America/Toronto\nrepeat: FREQ=WEEKLY;BYDAY=MO\ndue: 2026-12-21T09:00:00-05:00\nkanban_order: a0\nstatus: todo\npriority: medium\n---\nWater them.\n",
+			"canonical": "---\nid: task_01j00000000000000000000000\ntype: task\nstatus: todo\npriority: medium\ndue: 2026-12-21T09:00:00-05:00\nrepeat: FREQ=WEEKLY;BYDAY=MO\ntime_zone: America/Toronto\nrepeat_log:\n- 2026-12-14 done 2026-12-14T14:03:00Z\nkanban_order: a0\n---\nWater them.\n"
 		}
 	]
 }

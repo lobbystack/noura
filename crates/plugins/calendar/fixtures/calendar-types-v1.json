@@ -37,6 +37,22 @@
 					"name": "end",
 					"kind": "date",
 					"nullable": true
+				},
+				{
+					"name": "time_zone",
+					"kind": "string",
+					"nullable": true
+				},
+				{
+					"name": "repeat",
+					"kind": "string",
+					"nullable": true
+				},
+				{
+					"name": "repeat_except",
+					"kind": {
+						"list": "date"
+					}
 				}
 			]
 		}
@@ -195,6 +211,75 @@
 				"code": "wrong_type",
 				"property": "start"
 			}
+		},
+		{
+			"name": "a repeating event with a deleted and a changed date",
+			"type": "event",
+			"properties": {
+				"calendar": "calendar_01j00000000000000000000001",
+				"start": "2026-12-21T09:00:00-05:00",
+				"end": "2026-12-21T10:00:00-05:00",
+				"time_zone": "America/Toronto",
+				"repeat": "FREQ=WEEKLY;BYDAY=MO",
+				"repeat_except": [
+					"2026-12-28"
+				],
+				"repeat_changes": [
+					{
+						"date": "2027-01-04",
+						"start": "2027-01-05T14:00:00-05:00",
+						"end": "2027-01-05T15:00:00-05:00",
+						"title": "Planning with Ada"
+					}
+				]
+			},
+			"expected": {
+				"calendar": "calendar_01j00000000000000000000001",
+				"start": "2026-12-21T09:00:00-05:00",
+				"end": "2026-12-21T10:00:00-05:00",
+				"time_zone": "America/Toronto",
+				"repeat": "FREQ=WEEKLY;BYDAY=MO",
+				"repeat_except": [
+					"2026-12-28"
+				],
+				"repeat_changes": [
+					{
+						"date": "2027-01-04",
+						"start": "2027-01-05T14:00:00-05:00",
+						"end": "2027-01-05T15:00:00-05:00",
+						"title": "Planning with Ada"
+					}
+				]
+			}
+		},
+		{
+			"name": "an event keeps a rule Noura can't follow",
+			"type": "event",
+			"properties": {
+				"calendar": "calendar_01j00000000000000000000001",
+				"start": "2026-12-21",
+				"repeat": "FREQ=HOURLY"
+			},
+			"expected": {
+				"calendar": "calendar_01j00000000000000000000001",
+				"start": "2026-12-21",
+				"repeat": "FREQ=HOURLY"
+			}
+		},
+		{
+			"name": "a deleted date must be a date",
+			"type": "event",
+			"properties": {
+				"calendar": "calendar_01j00000000000000000000001",
+				"start": "2026-12-21",
+				"repeat_except": [
+					"Monday"
+				]
+			},
+			"error": {
+				"code": "invalid_date",
+				"property": "repeat_except"
+			}
 		}
 	],
 	"serialization": [
@@ -215,6 +300,12 @@
 			"path": "Events/Retreat.md",
 			"markdown": "---\nid: event_01j00000000000000000000003\ntype: event\nstart: 2026-11-21\ncalendar: calendar_01j00000000000000000000001\nend: 2026-11-23\n---\n",
 			"canonical": "---\nid: event_01j00000000000000000000003\ntype: event\ncalendar: calendar_01j00000000000000000000001\nstart: 2026-11-21\nend: 2026-11-23\n---\n"
+		},
+		{
+			"name": "a repeating event in schema order",
+			"path": "Events/Planning.md",
+			"markdown": "---\nid: event_01j00000000000000000000004\ntype: event\nrepeat_changes:\n- title: Planning with Ada\n  start: 2027-01-05T14:00:00-05:00\n  end: 2027-01-05T15:00:00-05:00\n  date: 2027-01-04\nrepeat_except:\n- 2026-12-28\nrepeat: FREQ=WEEKLY;BYDAY=MO\ntime_zone: America/Toronto\nstart: 2026-12-21T09:00:00-05:00\nend: 2026-12-21T10:00:00-05:00\ncalendar: calendar_01j00000000000000000000001\n---\n",
+			"canonical": "---\nid: event_01j00000000000000000000004\ntype: event\ncalendar: calendar_01j00000000000000000000001\nstart: 2026-12-21T09:00:00-05:00\nend: 2026-12-21T10:00:00-05:00\ntime_zone: America/Toronto\nrepeat: FREQ=WEEKLY;BYDAY=MO\nrepeat_except:\n- 2026-12-28\nrepeat_changes:\n- date: 2027-01-04\n  end: 2027-01-05T15:00:00-05:00\n  start: 2027-01-05T14:00:00-05:00\n  title: Planning with Ada\n---\n"
 		}
 	],
 	"malformed": [

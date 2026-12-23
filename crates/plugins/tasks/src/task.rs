@@ -21,6 +21,10 @@ pub(crate) const SCHEMA: &str = r#"{"properties":[
   {"name":"project","kind":{"reference":"project"},"nullable":true},
   {"name":"source","kind":{"reference":"*"},"nullable":true},
   {"name":"due","kind":"date","nullable":true},
+  {"name":"repeat","kind":"string","nullable":true},
+  {"name":"repeat_from","kind":{"enum":["due","completion"]},"nullable":true},
+  {"name":"time_zone","kind":"string","nullable":true},
+  {"name":"repeat_log","kind":{"list":"string"}},
   {"name":"kanban_order","kind":"string"}
 ]}"#;
 
