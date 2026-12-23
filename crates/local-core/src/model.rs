@@ -72,6 +72,21 @@ impl ScopedEntries {
     }
 }
 
+/// The workspace paths the payload of an announced file change names, as
+/// often as it names them. Empty when it names none.
+pub fn named_paths(payload: &serde_json::Value) -> Vec<String> {
+    let mut paths = Vec::new();
+    let changes = payload["changes"].as_array().into_iter().flatten();
+    for value in std::iter::once(payload).chain(changes) {
+        for key in ["path", "previousPath", "from", "to"] {
+            paths.extend(value[key].as_str().map(str::to_owned));
+        }
+        let listed = value["paths"].as_array().into_iter().flatten();
+        paths.extend(listed.filter_map(|path| path.as_str().map(str::to_owned)));
+    }
+    paths
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum WorkspacePhase {

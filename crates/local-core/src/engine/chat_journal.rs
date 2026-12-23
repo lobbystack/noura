@@ -113,8 +113,6 @@ type ChatRecoveryHook = Box<dyn FnOnce(&WorkspaceEngine) + Send>;
 #[derive(Default)]
 pub(super) struct ChatRecoveryProbe {
     hooks: Mutex<Vec<(ChatRecoveryPoint, ChatRecoveryHook)>>,
-    pub(super) walks: AtomicU64,
-    pub(super) listings: AtomicU64,
 }
 
 impl WorkspaceEngine {
@@ -153,14 +151,14 @@ impl WorkspaceEngine {
     /// Test hook: how many workspace walks this engine has started.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn workspace_walks_for_testing(&self) -> u64 {
-        self.chat_recovery_probe.walks.load(Ordering::SeqCst)
+        self.work_counts().walks
     }
 
     /// Test hook: how many listings of the whole workspace this engine has
     /// started.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn full_listings_for_testing(&self) -> u64 {
-        self.chat_recovery_probe.listings.load(Ordering::SeqCst)
+        self.work_counts().listings
     }
 
     /// Test hook: whether the next look at the index walks the workspace.
@@ -291,6 +289,7 @@ impl WorkspaceEngine {
             });
         let (message_index_status, message_warnings) = self.index_outcome(message_result);
         warnings.extend(message_warnings);
+        self.note_silent_write(&[&chat.relative_path, &message.relative_path]);
         Ok((chat_index_status, message_index_status, warnings))
     }
 

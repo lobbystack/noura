@@ -216,6 +216,7 @@ impl WorkspaceEngine {
         let mut index = self.index.lock().map_err(|_| lock_error("index_rebuild"))?;
         // A new store, so caches keyed on the store see the change.
         *index = IndexStore::replace_with(&self.index_path, &replacement)?;
+        self.drop_kept_listing();
         // The new index read every file, so it remembers only the files
         // it found malformed, under its lock as every index change does.
         self.keep_malformed_objects(&malformed)?;
@@ -341,7 +342,11 @@ impl WorkspaceEngine {
         forced: &HashSet<String>,
         source: EventSource,
     ) -> Result<()> {
-        self.reconcile_walk(forced, source, false).map(|_| ())
+        // Held until the walk is kept, so no other listing lands between.
+        let _changes = self.hold_changes();
+        let scan = self.reconcile_walk(forced, source, true)?;
+        self.keep_walk(scan);
+        Ok(())
     }
 
     /// One walk that updates the index, records what could not be read, and
@@ -355,14 +360,15 @@ impl WorkspaceEngine {
         // A write of ours never lands mid-walk, so the walk can't index it
         // as another app's.
         let _changes = self.hold_changes();
-        #[cfg(any(test, feature = "test-hooks"))]
-        self.chat_recovery_probe
-            .walks
-            .fetch_add(1, Ordering::SeqCst);
+        self.work.walks.fetch_add(1, Ordering::Relaxed);
         self.recover_pending_chat_mutations()?;
+        self.listing_walk_starts();
         // Clear before walking: a change that lands mid-walk marks it again.
-        self.dirty.store(false, Ordering::SeqCst);
-        self.watched.store(false, Ordering::SeqCst);
+        // Reads wait for the walk only when it found a mark to clear.
+        let catching_up = self.catch_up();
+        let dirty = self.dirty.swap(false, Ordering::SeqCst);
+        let watched = self.watched.swap(false, Ordering::SeqCst);
+        let _catching_up = (dirty || watched).then_some(catching_up);
         let metadata = self
             .index
             .lock()
@@ -728,10 +734,12 @@ impl WorkspaceEngine {
         // journal, so a write caught between its journal entry and its
         // disk change never reads as another app's.
         let _changes = self.hold_changes();
+        let catching_up = self.catch_up();
         // A read waits for the change gate before it trusts the marks, so
         // it never finds this one cleared before the reports behind it are
         // applied. The reports queued since the drain above come along.
-        self.watched.store(false, Ordering::SeqCst);
+        let watched = self.watched.swap(false, Ordering::SeqCst);
+        let _catching_up = watched.then_some(catching_up);
         let applied = self.watcher.drain_queued().and_then(|queued| {
             paths.extend(queued);
             paths.sort();
@@ -750,21 +758,23 @@ impl WorkspaceEngine {
         if self.watcher.take_overflow() {
             // Events were lost, so the paths are incomplete: walk everything.
             self.sync_external_manifest(&[self.root.join(WORKSPACE_MANIFEST_PATH)])?;
-            let scan = self.reconcile_walk(&HashSet::new(), EventSource::External, false)?;
+            let mut scan = self.reconcile_walk(&HashSet::new(), EventSource::External, true)?;
+            let touched = std::mem::take(&mut scan.touched);
+            self.keep_walk(scan);
             // A burst of our own writes is the usual reason events are lost.
             // A walk that finds nothing new then announces nothing, or those
             // writes would read as another app's. The journal stays, for
             // the reports of them that arrive after the walk.
-            if !scan.touched.is_empty() {
+            if !touched.is_empty() {
                 self.emit(
                     "file:changed",
                     EventSource::External,
-                    serde_json::json!({ "paths": scan.touched, "rescanned": true }),
+                    serde_json::json!({ "paths": touched, "rescanned": true }),
                 );
             }
             self.follow_moved_links();
             return Ok(WatchPoll {
-                changed: scan.touched,
+                changed: touched,
                 rescanned: true,
             });
         }

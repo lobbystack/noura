@@ -72,7 +72,7 @@ impl Snapshot {
         engine: &WorkspaceEngine,
         root: &str,
     ) -> Result<(Self, ChangeCounts), AppError> {
-        let (snapshot, counts) = engine.read_settled(|| Self::list(engine, root, None));
+        let (snapshot, counts) = engine.read_settled(|| Self::list(engine, root, None, false));
         Ok((snapshot?, counts))
     }
 
@@ -105,6 +105,7 @@ impl Snapshot {
                 engine,
                 root,
                 changed.as_ref().map(|(changed, _)| (self, changed)),
+                everything,
             )
             .map(|snapshot| (snapshot, now))
         });
@@ -112,11 +113,14 @@ impl Snapshot {
     }
 
     /// List the workspace, or with `since`, only the paths that changed
-    /// since that listing, when the engine can list those alone.
+    /// since that listing, when the engine can list those alone. A full
+    /// listing walks the disk, so it also shows what the watcher missed,
+    /// unless a rescan just walked it.
     fn list(
         engine: &WorkspaceEngine,
         root: &str,
         since: Option<(&Self, &Changed)>,
+        just_walked: bool,
     ) -> Result<Self, AppError> {
         let failed = |error| AppError::from_core(error, root, Access::ReadWorkspace);
         let scoped = match since {
@@ -137,6 +141,12 @@ impl Snapshot {
         };
         let entries: Arc<[WorkspaceEntry]> = match (since, scoped) {
             (Some((before, _)), Some(scoped)) => scoped.applied_to(&before.entries).into(),
+            _ if just_walked => engine
+                .current_entries()
+                .map_err(failed)?
+                .entries
+                .as_slice()
+                .into(),
             _ => engine.list_workspace_entries().map_err(failed)?.into(),
         };
         let problems = problems::collect(engine, root)?;
@@ -207,14 +217,7 @@ fn changed_paths(events: &mut Receiver<CoreEvent>) -> Option<(Changed, u64)> {
             complete = false;
         }
         let before = paths.len();
-        let changes = payload["changes"].as_array().into_iter().flatten();
-        for value in std::iter::once(payload).chain(changes) {
-            for key in ["path", "previousPath", "from", "to"] {
-                paths.extend(value[key].as_str().map(str::to_owned));
-            }
-            let listed = value["paths"].as_array().into_iter().flatten();
-            paths.extend(listed.filter_map(|path| path.as_str().map(str::to_owned)));
-        }
+        paths.extend(local_core::named_paths(payload));
         complete &= paths.len() > before;
         if event.source != EventSource::Application {
             outside.extend_from_slice(&paths[before..]);
@@ -500,6 +503,12 @@ fn origins_between(earlier: ChangeCounts, later: ChangeCounts) -> Vec<Origin> {
 mod tests {
     use super::*;
 
+    /// What the disk shows now, from a walk of the whole workspace.
+    fn walked(engine: &WorkspaceEngine, root: &str) -> Snapshot {
+        engine.list_workspace_entries().unwrap();
+        Snapshot::of(engine, root).unwrap().0
+    }
+
     /// The thread lists the files after another app's change, and the app
     /// lists them again after a change of its own before the thread shows
     /// its listing. The views keep the app's newer listing, and still hear
@@ -627,24 +636,31 @@ mod tests {
                 full,
                 "{what} listed everything"
             );
-            assert_eq!(snapshot, Snapshot::of(&engine, &root).unwrap().0, "{what}");
+            assert_eq!(snapshot, walked(&engine, &root), "{what}");
         }
 
-        // A rescan, or a change whose paths `events` missed, lists everything.
+        // A rescan shows a file the watcher missed. The rescan walked the
+        // workspace, so the listing doesn't again.
+        std::fs::write(engine.root().join("Missed.md"), "# Missed\n").unwrap();
+        engine.reconcile().unwrap();
         let full = engine.full_listings_for_testing();
         (snapshot, counts) = snapshot
             .after(counts, &engine, &root, &mut events, true)
             .unwrap();
-        assert_eq!(engine.full_listings_for_testing(), full + 1);
+        assert_eq!(engine.full_listings_for_testing(), full);
+        assert_eq!(snapshot, walked(&engine, &root));
+
+        // A change whose paths `events` missed walks.
         let mut late = engine.subscribe();
         engine.create_file("Late.md", b"# Late\n").unwrap();
         while late.try_recv().is_ok() {}
         let mut events = late;
         engine.create_file("Later.md", b"# Later\n").unwrap();
+        let full = engine.full_listings_for_testing();
         let (snapshot, _) = snapshot
             .after(counts, &engine, &root, &mut events, false)
             .unwrap();
-        assert_eq!(engine.full_listings_for_testing(), full + 2);
-        assert_eq!(snapshot, Snapshot::of(&engine, &root).unwrap().0);
+        assert_eq!(engine.full_listings_for_testing(), full + 1);
+        assert_eq!(snapshot, walked(&engine, &root));
     }
 }

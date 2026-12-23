@@ -1149,7 +1149,9 @@ impl WorkspaceEngine {
             .and_then(|mut index| {
                 index.upsert_markdown(&chat.relative_path, &bytes, mtime_ns(&destination), &parsed)
             });
-        Ok(self.index_outcome(result))
+        let outcome = self.index_outcome(result);
+        self.note_silent_write(&[&chat.relative_path]);
+        Ok(outcome)
     }
 
     fn check_chat_revision_unlocked(
