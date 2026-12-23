@@ -58,7 +58,7 @@ The run's access level and everything the plugin could do after the install deci
 
 Asking comes before the install, not before the code runs. Noura starts each build once without permissions to check it, at every access level, Ask first included.
 
-An update follows the same table, because it replaces the code behind what you allowed. In Auto, the run that got your yes installs the plugin again without a question while the permissions stay exactly the same and the run has taken in nothing untrusted, before your yes or after it. An attached file, image or note counts as it does for any run: once the run reads it, when it came from outside the workspace or another member last edited it. A command still running that reached the network counts as untrusted, and so does what a build says when it fails with its permissions.
+An update follows the same table, because it replaces the code behind what you allowed. In Auto, the run that got your yes installs the plugin again without a question while the permissions stay exactly the same and the run isn't [tainted](ai-runtime.md#tainted-runs-and-labels), before your yes or after it. What earlier runs in the chat took in counts, and so does a run whose record can't be read. An attached file, image or note counts as it does for any run: once a run reads or sends it, when it came from outside the workspace or another member last edited it. A command still running that reached the network counts as untrusted, and so does what a build says when it fails with its permissions.
 
 Auto also asks when:
 
