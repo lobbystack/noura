@@ -28,23 +28,27 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 
 /// Whether this copy of Noura can replace itself, or why not. `os` is
 /// [`std::env::consts::OS`], `appimage` is the `APPIMAGE` variable an
-/// AppImage sets, and `packaged` says whether Windows runs this copy from
-/// an MSIX package.
+/// AppImage sets, `packaged` says whether Windows runs this copy from an
+/// MSIX package, and `repository` is what [`has_linux_repository`] found.
 pub fn availability(
     debug_build: bool,
     os: &str,
     executable: &Path,
     appimage: Option<&OsStr>,
     packaged: bool,
+    repository: bool,
 ) -> Result<(), &'static str> {
     if debug_build {
         return Err("Development builds don't update themselves.");
     }
     match os {
         // Only an AppImage can replace itself. A .deb, a .rpm or an Arch
-        // package belongs to the package manager, which gets new versions
-        // from Noura's repositories.
-        "linux" if appimage.is_none() => Err("Noura updates with your system."),
+        // package belongs to the package manager, which finds new versions
+        // only in Noura's repository.
+        "linux" if appimage.is_none() && repository => Err("Noura updates with your system."),
+        "linux" if appimage.is_none() => {
+            Err("This copy doesn't update itself. Get updates from noura.app.")
+        }
         // The Store updates its own packages, and the feed's `.msi` would
         // install a second copy.
         "windows" if packaged => Err("The Microsoft Store updates this copy."),
@@ -55,6 +59,41 @@ pub fn availability(
         }
         _ => Ok(()),
     }
+}
+
+/// Whether the package manager gets new versions of Noura. The package must
+/// hold the repository's key, and the system must list the repository and
+/// have it on. The `.deb` and the `.rpm` list it when they're installed, and
+/// people on Arch do so themselves. Anyone can turn it off later. `root` is
+/// `/` outside tests.
+pub fn has_linux_repository(root: &Path) -> bool {
+    let read = |path: &str| std::fs::read_to_string(root.join(path)).unwrap_or_default();
+    if !root.join("usr/lib/noura/repository.asc").is_file() {
+        return false;
+    }
+    let lists = |path: &str, section: &str| read(path).lines().any(|line| line.trim() == section);
+    // The value of the entry's own switch, which both formats let people
+    // leave out while it's on.
+    let on = |path: &str, separator: char| {
+        read(path)
+            .lines()
+            .filter_map(|line| line.split_once(separator))
+            .filter(|(name, _)| name.trim().eq_ignore_ascii_case("enabled"))
+            .all(|(_, value)| {
+                matches!(
+                    value.trim().to_ascii_lowercase().as_str(),
+                    "yes" | "true" | "1" | "on" | "with" | "enable"
+                )
+            })
+    };
+    let apt = "etc/apt/sources.list.d/noura.sources";
+    if lists(apt, "URIs: https://noura.app/linux/") && on(apt, ':') {
+        return true;
+    }
+    ["etc/yum.repos.d/noura.repo", "etc/zypp/repos.d/noura.repo"]
+        .iter()
+        .any(|entry| lists(entry, "[noura]") && on(entry, '='))
+        || lists("etc/pacman.conf", "[noura]")
 }
 
 fn in_app_bundle(executable: &Path) -> bool {
@@ -753,15 +792,61 @@ mod tests {
         let linux = Path::new("/usr/bin/noura");
         let appimage = Some(OsStr::new("/home/me/Noura.AppImage"));
 
-        assert!(availability(false, "macos", bundle, None, false).is_ok());
-        assert!(availability(false, "windows", windows, None, false).is_ok());
-        assert!(availability(false, "linux", linux, appimage, false).is_ok());
+        assert!(availability(false, "macos", bundle, None, false, false).is_ok());
+        assert!(availability(false, "windows", windows, None, false, false).is_ok());
+        assert!(availability(false, "linux", linux, appimage, false, false).is_ok());
 
-        assert!(availability(true, "macos", bundle, None, false).is_err());
-        assert!(availability(false, "macos", loose, None, false).is_err());
-        let package = availability(false, "linux", linux, None, false).unwrap_err();
+        assert!(availability(true, "macos", bundle, None, false, false).is_err());
+        assert!(availability(false, "macos", loose, None, false, false).is_err());
+        let package = availability(false, "linux", linux, None, false, true).unwrap_err();
         assert!(package.contains("your system"), "{package}");
-        let store = availability(false, "windows", windows, None, true).unwrap_err();
+        let package = availability(false, "linux", linux, None, false, false).unwrap_err();
+        assert!(package.contains("noura.app"), "{package}");
+        let store = availability(false, "windows", windows, None, true, false).unwrap_err();
         assert!(store.contains("Microsoft Store"), "{store}");
+    }
+
+    #[test]
+    fn noura_updates_with_the_system_only_while_its_repository_is_on() {
+        const APT: &str = "etc/apt/sources.list.d/noura.sources";
+        const DNF: &str = "etc/yum.repos.d/noura.repo";
+        const ZYPPER: &str = "etc/zypp/repos.d/noura.repo";
+        const PACMAN: &str = "etc/pacman.conf";
+        let apt = "Types: deb\nURIs: https://noura.app/linux/\nSuites: deb/\n";
+        let rpm = "[noura]\nname=Noura\ngpgcheck=1\n";
+        for (path, entry, expected) in [
+            (APT, format!("{apt}Enabled: yes\n"), true),
+            (APT, apt.to_owned(), true),
+            (APT, format!("{apt}Enabled: no\n"), false),
+            // What some software centers leave of a source they turn off.
+            (APT, "# URIs: https://noura.app/linux/\n".into(), false),
+            (DNF, format!("{rpm}enabled=1\n"), true),
+            (DNF, format!("{rpm}enabled=0\n"), false),
+            (ZYPPER, format!("{rpm}enabled = 1\n"), true),
+            (ZYPPER, format!("{rpm}enabled=0\n"), false),
+            (
+                PACMAN,
+                "[core]\n\n[noura]\nSigLevel = Required\n".into(),
+                true,
+            ),
+            (PACMAN, "[core]\n\n#[noura]\n".into(), false),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let file = root.path().join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, &entry).unwrap();
+            // A package made without the key adds no repository.
+            assert!(!has_linux_repository(root.path()), "{path}: {entry}");
+            let key = root.path().join("usr/lib/noura/repository.asc");
+            std::fs::create_dir_all(key.parent().unwrap()).unwrap();
+            std::fs::write(key, "key").unwrap();
+            assert_eq!(
+                has_linux_repository(root.path()),
+                expected,
+                "{path}: {entry}"
+            );
+            std::fs::remove_file(file).unwrap();
+            assert!(!has_linux_repository(root.path()), "{path} deleted");
+        }
     }
 }

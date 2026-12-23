@@ -45,7 +45,7 @@ The updater key signs update bundles, not installers. Windows shows a SmartScree
 
 ### Create the Linux repository key
 
-One OpenPGP key signs Noura's apt, dnf, zypper and pacman repositories, the `.rpm` and the Arch package. Until its public half is in this repository, a release has no Linux repositories. The `build` job says so in a notice and publishes the usual files, and the `.deb` and the `.rpm` add no repository. Create the key before you release a version that says "Noura updates with your system" in **Settings** > **Updates**, or that sentence is wrong for the people who install it.
+One OpenPGP key signs Noura's apt, dnf, zypper and pacman repositories, the `.rpm` and the Arch package. Until its public half is in this repository, a release has no Linux repositories. The `build` job says so in a notice and publishes the usual files, and the `.deb` and the `.rpm` add no repository.
 
 1. Create the key in a new folder outside the repository. It needs `gpg`, which `brew install gnupg` installs:
 
@@ -427,7 +427,7 @@ When you quit Noura, it waits up to 30 seconds after its windows close for write
 
 On macOS the update replaces the app bundle. On Windows the `.msi` installer ends the running app as soon as it starts, so Noura keeps the update until its windows have closed and its writes have finished. Noura then starts the installer, which opens the new version when it's done.
 
-On Linux, only the AppImage updates itself. The `.deb`, the `.rpm` and the Arch package run without the updater and get new versions from the [Linux repositories](#linux-repositories). The Microsoft Store updates the copies it installed. Development builds never update themselves.
+On Linux, only the AppImage updates itself. The `.deb`, the `.rpm` and the Arch package run without the updater and get new versions from the [Linux repositories](#linux-repositories). **Settings** > **Updates** says "Noura updates with your system" only when the package holds the repository key and the system has Noura's repository turned on. Otherwise it sends people to noura.app. The Microsoft Store updates the copies it installed. Development builds never update themselves.
 
 ### AppImage managers
 

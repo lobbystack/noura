@@ -452,6 +452,7 @@ fn set_up_updates(
         &executable,
         appimage.as_deref(),
         app_core::package_family_name().is_some(),
+        updates::has_linux_repository(std::path::Path::new("/")),
     );
     if let Err(reason) = available {
         app.disable_updates(version, reason);
