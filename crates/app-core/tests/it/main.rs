@@ -102,6 +102,7 @@ mod orb_runs;
 mod orb_settings;
 mod orb_storage;
 mod orb_triggers;
+mod orb_watches;
 mod outside_changes;
 mod outside_edit_storage;
 mod outside_edits;

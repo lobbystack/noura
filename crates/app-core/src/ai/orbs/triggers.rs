@@ -17,17 +17,20 @@
 //! its app data.
 
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{BTreeMap, HashSet, VecDeque},
     path::Path,
     sync::{Arc, Condvar, Mutex, Weak},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use jiff::{SignedDuration, Timestamp};
 use plugin_host::{EventDeclaration, PluginEvents, ServiceError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use workspace_format::orb::{self, StartedBy, Trigger};
+use workspace_format::{
+    orb::{self, StartedBy, Trigger},
+    run_log::{ChangeState, RunLog},
+};
 
 use super::{
     INTERRUPTED, Listed, ORBS_PLUGIN, OrbJob, Start, decide_record, list, runs,
@@ -69,6 +72,16 @@ const EVENT_WAIT: SignedDuration = SignedDuration::from_hours(1);
 /// The most events that wait at once.
 const MAX_EVENTS: usize = 64;
 
+/// How long a changed file must hold still before it starts a run, so a
+/// save that lands in pieces counts once.
+const WATCH_SETTLE: Duration = Duration::from_secs(5);
+
+/// The most changed files that wait at once.
+const MAX_WATCHED: usize = 128;
+
+/// What stands for the content of a file that's gone.
+const GONE: &str = "deleted";
+
 /// The file in the app data folder that holds when you last used Noura
 /// and whether Orbs' triggers are held.
 const ACTIVITY_FILE: &str = "ai/orbs.json";
@@ -96,6 +109,27 @@ struct Pending {
     done: HashSet<String>,
 }
 
+/// What the disk shows at a watched path, without reading the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Sight {
+    File(u64, Option<SystemTime>),
+    Gone,
+}
+
+/// A changed file, waiting for the Orbs that watch it.
+#[derive(Debug, Clone)]
+struct WatchedFile {
+    /// When its first report came.
+    at: Timestamp,
+    /// What the last check saw, and since when.
+    sight: Option<(Sight, Timestamp)>,
+    /// The first 16 hex digits of its revision, or [`GONE`], once it held
+    /// still.
+    content: Option<String>,
+    /// The Orbs that had their turn for this content.
+    done: HashSet<String>,
+}
+
 /// What the triggers keep between checks.
 #[derive(Default)]
 pub(crate) struct State {
@@ -105,10 +139,12 @@ pub(crate) struct State {
     started: HashSet<String>,
     /// When triggers started each Orb's runs, for the hourly cap.
     recent: std::collections::HashMap<String, VecDeque<Timestamp>>,
-    /// Workspace file changes awaiting `watch <glob>` evaluation.
-    watch_queue: VecDeque<(String, Timestamp)>,
-    /// Last fire time per `(orb_id, path)` for watch debouncing.
-    watch_last_fired: std::collections::HashMap<(String, String), Timestamp>,
+    /// The changed files that wait for their `watch <glob>` triggers, by
+    /// path.
+    watched: BTreeMap<String, WatchedFile>,
+    /// The files that are gone, each with an Orb that had its turn for
+    /// that, until a file is back at the path.
+    gone: HashSet<(String, String)>,
     /// Subscription to `local-core` `file:changed` watcher events.
     watch_rx: Option<tokio::sync::broadcast::Receiver<local_core::CoreEvent>>,
     /// When the open workspace opened, for the startup grace.
@@ -159,14 +195,14 @@ impl Signal {
         state.generation
     }
 
-    /// Wait until the next tick or a nudge. Returns false once the runner
-    /// of `generation` should stop.
-    fn wait(&self, generation: u64) -> bool {
+    /// Wait `tick` or until a nudge. Returns false once the runner of
+    /// `generation` should stop.
+    fn wait(&self, generation: u64, tick: Duration) -> bool {
         let mut state = lock(&self.state);
         if !state.nudged && !state.stop && state.generation == generation {
             state = self
                 .wake
-                .wait_timeout(state, TICK)
+                .wait_timeout(state, tick)
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .0;
         }
@@ -186,6 +222,37 @@ impl State {
         }
     }
 
+    /// Note that the file at `path` changed.
+    fn watch(&mut self, path: &str, now: Timestamp) {
+        if path.is_empty() || path.starts_with('.') || path.starts_with("Chats/") {
+            return;
+        }
+        if !self.watched.contains_key(path) && self.watched.len() >= MAX_WATCHED {
+            let oldest = self.watched.iter().min_by_key(|(_, file)| file.at);
+            if let Some(oldest) = oldest.map(|(path, _)| path.clone()) {
+                self.watched.remove(&oldest);
+            }
+        }
+        self.watched
+            .entry(path.to_owned())
+            .or_insert_with(|| WatchedFile {
+                at: now,
+                sight: None,
+                content: None,
+                done: HashSet::new(),
+            });
+    }
+
+    /// How long the runner waits for its next check: less while a changed
+    /// file has yet to hold still.
+    fn next_tick(&self) -> Duration {
+        if self.watched.values().any(|file| file.content.is_none()) {
+            WATCH_SETTLE
+        } else {
+            TICK
+        }
+    }
+
     fn save_activity(&self) {
         let Some(store) = &self.store else {
             return;
@@ -194,6 +261,56 @@ impl State {
             tracing::warn!(%error, "when you last used Noura wasn't saved");
         }
     }
+}
+
+/// What the disk shows at `path`, or `None` for what no watch counts: a
+/// folder, a link, or a file that lives only in the cloud. A platform
+/// reports a new folder beside the file in it, which is one change.
+fn look(engine: &local_core::WorkspaceEngine, path: &str) -> Option<Sight> {
+    match engine.validated_file_path(path, u64::MAX) {
+        Ok(file) => {
+            let metadata = std::fs::metadata(file).ok()?;
+            Some(Sight::File(metadata.len(), metadata.modified().ok()))
+        }
+        Err(error) if error.code == "file_not_downloaded" => None,
+        Err(_) => match std::fs::symlink_metadata(engine.root().join(path)) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(Sight::Gone),
+            _ => None,
+        },
+    }
+}
+
+/// The first 16 hex digits of the revision of the file at `path`, read in
+/// pieces, as a watched folder can hold large files.
+fn content_of(engine: &local_core::WorkspaceEngine, path: &str) -> Option<String> {
+    let file = engine.validated_file_path(path, u64::MAX).ok()?;
+    let mut hasher = blake3::Hasher::new();
+    hasher.update_reader(std::fs::File::open(file).ok()?).ok()?;
+    Some(short(hasher.finalize().to_hex().as_str()))
+}
+
+fn short(revision: &str) -> String {
+    revision.chars().take(16).collect()
+}
+
+/// The content of `path` that an Orb knows from its `runs`, the newest
+/// first: what the last run that changed the file left, or what the last
+/// run the file started was for.
+fn known_content(runs: &[orb::OrbRun], path: &str) -> Option<String> {
+    runs.iter().find_map(|run| {
+        let log = RunLog::parse(&run.log);
+        let wrote = log.changes().rev().find(|change| change.path == path);
+        if let Some(change) = wrote {
+            let left = match change.state {
+                ChangeState::Undone => &change.before,
+                ChangeState::Done | ChangeState::Kept => &change.after,
+            };
+            return Some(left.as_deref().map_or_else(|| GONE.to_owned(), short));
+        }
+        let prefix = format!("{}|{}|{path}@", run.orb_id, run.trigger.as_deref()?);
+        let content = run.trigger_key.as_deref()?.strip_prefix(&prefix)?;
+        Some(content.split('#').next().unwrap_or(content).to_owned())
+    })
 }
 
 /// What one plugin's events reach: the Orbs service.
@@ -277,8 +394,8 @@ impl Ai {
             state.events.clear();
             state.started.clear();
             state.recent.clear();
-            state.watch_queue.clear();
-            state.watch_last_fired.clear();
+            state.watched.clear();
+            state.gone.clear();
             state.watch_rx = self.engine().ok().map(|engine| engine.subscribe());
             state.recovered = false;
             state.opened = Some(Instant::now());
@@ -292,7 +409,8 @@ impl Ai {
         let started = std::thread::Builder::new()
             .name("orbs".to_owned())
             .spawn(move || {
-                while signal.wait(generation) {
+                let mut tick = TICK;
+                while signal.wait(generation, tick) {
                     let Some(ai) = ai.upgrade() else {
                         return;
                     };
@@ -300,6 +418,7 @@ impl Ai {
                         .opened
                         .is_some_and(|opened| opened.elapsed() >= STARTUP_GRACE);
                     ai.check_orbs_with(settled);
+                    tick = lock(&ai.orb_triggers).next_tick();
                 }
             });
         match started {
@@ -375,11 +494,11 @@ impl Ai {
         if !held {
             self.drain_watch_events();
             self.fire_events(&engine, &ready, &keys);
-            self.fire_watches(&engine, &ready, &keys);
+            self.fire_watches(&engine, &ready);
         } else {
             let mut state = lock(&self.orb_triggers);
             state.events.clear();
-            state.watch_queue.clear();
+            state.watched.clear();
         }
         if everything {
             self.claim_queued_runs(&engine, &ready, &records);
@@ -589,14 +708,7 @@ impl Ai {
         {
             let mut state = lock(&self.orb_triggers);
             for path in paths {
-                let clean = path.trim().trim_start_matches("./");
-                if clean.is_empty() || clean.starts_with('.') {
-                    continue;
-                }
-                if state.watch_queue.len() >= MAX_EVENTS * 2 {
-                    state.watch_queue.pop_front();
-                }
-                state.watch_queue.push_back((clean.to_owned(), now));
+                state.watch(path, now);
             }
         }
         self.orb_signal.nudge();
@@ -625,69 +737,103 @@ impl Ai {
             }
         }
         for path in found {
-            if state.watch_queue.len() >= MAX_EVENTS * 2 {
-                state.watch_queue.pop_front();
-            }
-            state.watch_queue.push_back((path, now));
+            state.watch(&path, now);
         }
     }
 
-    /// Fire `watch <glob>` triggers for changed files, debounced per
-    /// `(orb, path)` and capped by `RUNS_PER_HOUR`.
+    /// Start the Orbs that watch the changed files, each once per change:
+    /// a file counts once it holds still, by its content, so a report that
+    /// comes late, twice or in pieces starts nothing more. An Orb that
+    /// still works takes the change once its run ends, unless the file is
+    /// gone, as at the old name of a renamed file.
     fn fire_watches(
         self: &Arc<Self>,
         engine: &Arc<local_core::WorkspaceEngine>,
         orbs: &[(&orb::Orb, Option<&str>)],
-        keys: &HashSet<String>,
     ) {
-        const WATCH_DEBOUNCE: SignedDuration = SignedDuration::from_secs(2);
-        let queued: Vec<(String, Timestamp)> = {
-            let mut state = lock(&self.orb_triggers);
-            state.watch_queue.drain(..).collect()
-        };
-        if queued.is_empty() {
-            return;
-        }
         let now = self.system.now();
-        for (path, _at) in queued {
-            if path.starts_with('.') || path.starts_with("Chats/") {
+        let watches = |orb: &orb::Orb, path: &str| {
+            let home = orb::orb_home(&orb.relative_path);
+            let own = !home.is_empty() && path.starts_with(&format!("{home}/"));
+            let trigger = orb
+                .triggers
+                .iter()
+                .find(|trigger| trigger.matches_watch(path));
+            trigger.filter(|_| !own).cloned()
+        };
+        let waiting: Vec<(String, WatchedFile)> = {
+            let mut state = lock(&self.orb_triggers);
+            state.watched.retain(|path, file| {
+                now.duration_since(file.at) < EVENT_WAIT
+                    && orbs.iter().any(|(orb, _)| watches(orb, path).is_some())
+            });
+            let files = state.watched.iter();
+            files
+                .map(|(path, file)| (path.clone(), file.clone()))
+                .collect()
+        };
+        let mut still = Vec::new();
+        for (path, mut file) in waiting {
+            let Some(sight) = look(engine, &path) else {
+                lock(&self.orb_triggers).watched.remove(&path);
                 continue;
-            }
-            let rev16 = engine
-                .read_raw_markdown(&path)
-                .ok()
-                .map(|read| read.revision.chars().take(16).collect::<String>())
-                .unwrap_or_else(|| "changed".to_owned());
-            for (orb, _) in orbs {
-                let home = orb::orb_home(&orb.relative_path);
-                if !home.is_empty() && path.starts_with(&format!("{home}/")) {
-                    continue;
+            };
+            let since = match &file.sight {
+                Some((before, since)) if *before == sight && *since <= now => *since,
+                _ => {
+                    file.content = None;
+                    file.done.clear();
+                    now
                 }
-                for trigger in &orb.triggers {
-                    let Trigger::Watch(_) = trigger else {
+            };
+            if file.content.is_none() && now.duration_since(since).unsigned_abs() >= WATCH_SETTLE {
+                file.content = match &sight {
+                    Sight::Gone => Some(GONE.to_owned()),
+                    Sight::File(..) => content_of(engine, &path),
+                };
+            }
+            if sight != Sight::Gone {
+                lock(&self.orb_triggers)
+                    .gone
+                    .retain(|(_, gone)| *gone != path);
+            }
+            file.sight = Some((sight, since));
+            still.push((path, file));
+        }
+        // The files that are there go first, so a renamed file starts the
+        // Orb for its new name.
+        still.sort_by_key(|(_, file)| file.content.as_deref() == Some(GONE));
+        let mut fired = HashSet::new();
+        for (path, mut file) in still {
+            if let Some(content) = file.content.clone() {
+                for (orb, _) in orbs {
+                    let Some(trigger) = watches(orb, &path) else {
                         continue;
                     };
-                    if !trigger.matches_watch(&path) {
+                    if file.done.contains(&orb.id) {
                         continue;
                     }
-                    if self.orb_busy(&orb.id) {
+                    if content == GONE {
+                        // It has its turn now or never.
+                        file.done.insert(orb.id.clone());
+                        let turn = (orb.id.clone(), path.clone());
+                        if !lock(&self.orb_triggers).gone.insert(turn) {
+                            continue;
+                        }
+                    }
+                    if fired.contains(&orb.id) || self.orb_busy(&orb.id) || self.orb_asks(&orb.id) {
                         continue;
                     }
-                    let debounce_key = (orb.id.clone(), path.clone());
-                    let debounced = lock(&self.orb_triggers)
-                        .watch_last_fired
-                        .get(&debounce_key)
-                        .is_some_and(|last| now.duration_since(*last) < WATCH_DEBOUNCE);
-                    if debounced {
+                    // Read now that no run of the Orb works, so the records
+                    // hold everything its runs wrote.
+                    let Ok(records) = runs(engine, Some(&orb.id)) else {
                         continue;
-                    }
-                    let key = orb::trigger_key(&orb.id, trigger, &format!("{path}@{rev16}"));
-                    if keys.contains(&key) || lock(&self.orb_triggers).started.contains(&key) {
+                    };
+                    file.done.insert(orb.id.clone());
+                    let Some(key) = self.watch_key(orb, &trigger, &path, &content, &records) else {
                         continue;
-                    }
-                    lock(&self.orb_triggers)
-                        .watch_last_fired
-                        .insert(debounce_key, now);
+                    };
+                    fired.insert(orb.id.clone());
                     let message = if super::may_read(engine, orb, &path) {
                         format!("**Watched file changed** · `{path}`")
                     } else {
@@ -709,7 +855,52 @@ impl Ai {
                     );
                 }
             }
+            let everyone = file.content.is_some()
+                && orbs
+                    .iter()
+                    .all(|(orb, _)| file.done.contains(&orb.id) || watches(orb, &path).is_none());
+            let mut state = lock(&self.orb_triggers);
+            if everyone {
+                state.watched.remove(&path);
+            } else if state.watched.contains_key(&path) {
+                state.watched.insert(path, file);
+            }
         }
+    }
+
+    /// The key of the run that `content` at `path` starts for `orb`, or
+    /// `None` when it's nothing new to the Orb, whose `records` are the
+    /// newest first. A file that went back to what an earlier run was for
+    /// did change, so its key gets a number. Where runs take leases, the
+    /// records of another device can be ahead of this one's files, so
+    /// nothing tells such a change from an old report, and it starts none.
+    fn watch_key(
+        &self,
+        orb: &orb::Orb,
+        trigger: &Trigger,
+        path: &str,
+        content: &str,
+        records: &[orb::OrbRun],
+    ) -> Option<String> {
+        if known_content(records, path).as_deref() == Some(content) {
+            return None;
+        }
+        let recorded = |key: &str| {
+            records
+                .iter()
+                .any(|run| run.trigger_key.as_deref() == Some(key))
+        };
+        let first = orb::trigger_key(&orb.id, trigger, &format!("{path}@{content}"));
+        let mut key = first.clone();
+        let mut count = 1;
+        while recorded(&key) {
+            if self.lease_site().is_some() {
+                return None;
+            }
+            count += 1;
+            key = format!("{first}#{count}");
+        }
+        (!lock(&self.orb_triggers).started.contains(&key)).then_some(key)
     }
 
     /// Start the schedules whose time came: each once for its last time
