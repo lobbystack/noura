@@ -7,7 +7,9 @@
 use app_core::{App, MoveMenu, PlaceUnavailable};
 
 use crate::{
-    common::{Btn, Size, Variant, focus_ring, menu_item, menu_separator, mix, paint_spinner},
+    common::{
+        Btn, NodeBounds, Size, Variant, focus_ring, menu_item, menu_separator, mix, paint_spinner,
+    },
     theme::{
         BODY_SIZE, Palette, ROW_HEIGHT, SPACE_4, SPACE_6, SPACE_8, SPACE_12, Weight,
         control_sm_radius, font, margin_xy, popover_frame,
@@ -33,7 +35,7 @@ pub(crate) fn run_chip(ui: &mut egui::Ui, app: &mut App, run: &str) -> bool {
             row.min - egui::vec2(inset, 0.0),
             row.max,
         ));
-    ui.scope_builder(builder, |ui| draw(ui, app, &menu, Some(run), false))
+    ui.bounded_scope(builder, |ui| draw(ui, app, &menu, Some(run), false))
         .inner
 }
 
