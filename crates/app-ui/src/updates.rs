@@ -28,6 +28,12 @@ pub(crate) fn update_settings(ui: &mut Ui, app: &mut App) {
                 "Cette version ne se met pas à jour automatiquement.",
                 "Esta compilación no se actualiza automáticamente.",
             )
+        } else if reason == "The Microsoft Store updates this copy." {
+            lang.pick(
+                "The Microsoft Store updates this copy.",
+                "Le Microsoft Store met cette copie à jour.",
+                "Microsoft Store actualiza esta copia.",
+            )
         } else {
             reason.as_str()
         };

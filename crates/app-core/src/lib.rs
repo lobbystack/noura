@@ -181,6 +181,7 @@ pub use local_core::chatgpt_fake;
 pub use local_core::{
     AI_PROVIDER_KINDS, AiStreamer, CredentialStore, CredentialVault, MemoryCredentials,
     MemorySecrets, MemoryVault, Profile, ProfileKeys, RemoteImage, ServiceKind, SyncCredentials,
+    default_app_data_dir, package_family_name,
 };
 pub use speech_kernel::{
     GlobalShortcut, MenuBarItems, NoNotifier, NoPaste, NotificationChosen, Notifier, SpeechDevices,
@@ -314,13 +315,6 @@ pub use viewers::{IMAGE_ZOOM_STEPS, ImageScroll, ImageState, ImageView, ImageZoo
 pub use watch::Rescans;
 pub use workspace::{Workspace, WorkspaceMark, WorkspaceService, workspace_mark};
 pub use writes::{PendingWork, PendingWrite, PendingWrites, WriteFailure};
-
-/// Where Noura keeps per-device state, such as indexes and the recent
-/// list: the operating system's local app data folder.
-pub fn default_app_data_dir() -> Option<std::path::PathBuf> {
-    directories::ProjectDirs::from("org", "noura", "Noura")
-        .map(|dirs| dirs.data_local_dir().to_owned())
-}
 
 /// Whether this process runs the collaboration sandbox: it compiles the
 /// pinned guest and has it write a note's first document. Each package's

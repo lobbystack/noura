@@ -49,22 +49,36 @@ pub(crate) fn offer(app: &mut App) {
         &executable,
         appimage.as_deref(),
         appdir.as_deref(),
+        package_alias().as_deref(),
     );
     app.set_mcp_server(program, Arc::new(Probe));
+}
+
+/// The command Windows makes for the Store's copy of Noura, which stays the
+/// same when the package's folder changes with each version. The folder
+/// named after the package keeps it apart from another app's `noura.exe`.
+fn package_alias() -> Option<PathBuf> {
+    let family = app_core::package_family_name()?;
+    let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+    let aliases = local.join("Microsoft").join("WindowsApps");
+    Some(aliases.join(family).join("noura.exe"))
 }
 
 /// The program AI tools start for this copy of Noura, whose executable is
 /// `executable`, or why no program would keep working after Noura quits.
 /// `os` is [`std::env::consts::OS`]. `appimage` and `appdir` are the
 /// variables an AppImage sets for the program it runs: the AppImage's own
-/// path, and the folder it mounts for this launch only.
+/// path, and the folder it mounts for this launch only. `alias` is a
+/// Windows package's own command ([`package_alias`]).
 pub(crate) fn installed_program(
     os: &str,
     executable: &Path,
     appimage: Option<&OsStr>,
     appdir: Option<&OsStr>,
+    alias: Option<&Path>,
 ) -> Result<PathBuf, String> {
     match os {
+        "windows" => Ok(alias.unwrap_or(executable).to_owned()),
         // The mount goes away when Noura quits and has a new name on each
         // launch, so AI tools start the AppImage, which passes its
         // arguments on to Noura. A program that only inherited the
@@ -117,7 +131,20 @@ mod tests {
             Path::new(executable),
             appimage.map(OsStr::new),
             appdir.map(OsStr::new),
+            None,
         )
+    }
+
+    #[test]
+    fn a_store_package_names_its_alias() {
+        let executable =
+            Path::new(r"C:\Program Files\WindowsApps\Noura_1.7.0.0_x64__abc\noura.exe");
+        let alias =
+            Path::new(r"C:\Users\me\AppData\Local\Microsoft\WindowsApps\Noura_abc\noura.exe");
+        assert_eq!(
+            installed_program("windows", executable, None, None, Some(alias)),
+            Ok(alias.to_owned())
+        );
     }
 
     #[test]

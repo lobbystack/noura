@@ -65,7 +65,7 @@ atomicwrites = "=0.4.4"
 # machine (`CRED_PERSIST_LOCAL_MACHINE`), which keyring's own entries don't
 # offer; keyring 4 builds on this crate.
 keyring-core = "=1.0.0"
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Security"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx", "Win32_Security"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The data protection keychain (`kSecUseDataProtectionKeychain`) holds the v2

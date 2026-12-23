@@ -53,6 +53,23 @@ pub(crate) mod unix {
 pub(crate) mod windows {
     use std::io;
 
+    /// The family name of the MSIX package this process runs in, if any.
+    pub fn package_family_name() -> Option<String> {
+        use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+        use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFamilyName;
+
+        // Windows allows 64 characters and a null.
+        let mut name = [0u16; 65];
+        let mut length = name.len() as u32;
+        // SAFETY: the buffer holds `length` UTF-16 units.
+        let read = unsafe { GetCurrentPackageFamilyName(&mut length, name.as_mut_ptr()) };
+        if read != ERROR_SUCCESS {
+            return None;
+        }
+        let end = name.iter().position(|&unit| unit == 0)?;
+        String::from_utf16(&name[..end]).ok()
+    }
+
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_JOB_MEMORY,
