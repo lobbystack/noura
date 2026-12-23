@@ -521,23 +521,37 @@ fn a_recording_that_cant_start_says_so() {
         Arc::new(FakeBackend(audio.clone())),
         &stage,
     );
-    let start = || {
+    let start = |choice| {
         speech.start_with_signals(
             "dictation",
             vec![Source::Microphone],
             None,
             None,
             None,
-            BOTH,
+            choice,
         )
     };
-    assert!(start().is_err());
-    assert_eq!(stage.phase(), Some(Phase::Message(Message::NotRecorded)));
+    // The microphone would refuse too, and nothing gets as far as asking.
+    audio.broken.lock().push(Source::Microphone);
+    assert!(start(BOTH).is_err());
+    assert_eq!(stage.phase(), Some(Phase::Message(Message::NoModel)));
     assert_eq!(stage.sounds(), [Sound::Nothing], "no start sound");
+    assert_eq!(*stage.said.lock(), [Some(Message::NoModel)]);
+    // It leaves by itself.
+    std::thread::sleep(REQUEST + Duration::from_millis(100));
+    assert_eq!(stage.phase(), None);
+    // With the indicator off, nothing shows or is read out.
+    let off = Choice {
+        indicator: None,
+        sounds: false,
+    };
+    assert!(start(off).is_err());
+    assert_eq!(stage.phase(), None);
+    assert_eq!(stage.shows.load(Ordering::SeqCst), 1);
+    assert_eq!(stage.said.lock().len(), 1);
     // A microphone that refuses, as without permission.
     downloaded(folder.path());
-    audio.broken.lock().push(Source::Microphone);
-    assert!(start().is_err());
+    assert!(start(BOTH).is_err());
     assert_eq!(stage.phase(), Some(Phase::Message(Message::NotRecorded)));
     assert_eq!(stage.said.lock().len(), 2);
 }

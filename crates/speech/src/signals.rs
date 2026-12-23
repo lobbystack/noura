@@ -29,6 +29,8 @@ pub const SOUND_EVERY: Duration = Duration::from_secs(1);
 pub const BLUETOOTH_HOLD: Duration = Duration::from_millis(250);
 /// How long a message shows.
 const MESSAGE: Duration = Duration::from_millis(1800);
+/// How long one shows that asks for something.
+const REQUEST: Duration = Duration::from_millis(3200);
 /// How long the indicator waits to hear what became of the text.
 const OUTCOME: Duration = Duration::from_secs(2);
 const PREVIEW: Duration = Duration::from_secs(2);
@@ -65,6 +67,8 @@ pub enum Outcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Message {
     NothingHeard,
+    /// No speech model is downloaded yet, so no microphone opened.
+    NoModel,
     NotRecorded,
     NotTranscribed,
     NotPasted,
@@ -444,8 +448,13 @@ impl Signals {
     }
 
     /// The recording `id` couldn't start.
-    pub(crate) fn refused(&self, id: &str) {
-        self.fail(id, Message::NotRecorded);
+    pub(crate) fn refused(&self, id: &str, error: &SpeechError) {
+        let message = if error.code == "model_missing" {
+            Message::NoModel
+        } else {
+            Message::NotRecorded
+        };
+        self.fail(id, message);
     }
 
     fn change<R>(&self, id: &str, change: impl FnOnce(&mut Entry) -> R) -> Option<R> {
@@ -459,7 +468,12 @@ impl Signals {
     fn fail(&self, id: &str, message: Message) {
         let told = self.change(id, |entry| {
             entry.stage = Stage::Message(message);
-            entry.until = Some(Instant::now() + MESSAGE);
+            let long = if message == Message::NoModel {
+                REQUEST
+            } else {
+                MESSAGE
+            };
+            entry.until = Some(Instant::now() + long);
             let next = std::mem::take(&mut entry.next);
             (!next).then(|| (entry.plugin.clone(), entry.choice))
         });

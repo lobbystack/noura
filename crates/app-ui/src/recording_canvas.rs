@@ -312,6 +312,10 @@ mod tests {
                         text: "Transcription impossible",
                         problem: true,
                     },
+                    Phase::Message {
+                        text: "Téléchargez un modèle vocal",
+                        problem: true,
+                    },
                 ] {
                     // A second, in few frames: drawing one is slow in a test.
                     assert!((0..10).fold(false, |_, _| canvas.frame(&look(phase, edge), 0.1)));

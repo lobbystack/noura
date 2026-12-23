@@ -89,6 +89,11 @@ fn language() -> Lang {
 fn words(message: Message, lang: Lang) -> &'static str {
     match message {
         Message::NothingHeard => lang.pick("Nothing heard", "Rien entendu", "No se oyó nada"),
+        Message::NoModel => lang.pick(
+            "Download a speech model",
+            "Téléchargez un modèle vocal",
+            "Descarga un modelo de voz",
+        ),
         Message::NotRecorded => lang.pick(
             "Can't record",
             "Enregistrement impossible",
@@ -524,6 +529,26 @@ mod tests {
         assert_eq!((middle, top), (-1440.0, -188.0));
     }
 
+    /// Raw premultiplied RGBA, 640 by 168 pixels each, in `NOURA_RENDERS`.
+    #[test]
+    #[ignore = "writes pictures of the pill's messages to look at"]
+    fn the_messages_render() {
+        let out = std::path::PathBuf::from(std::env::var_os("NOURA_RENDERS").unwrap());
+        std::fs::create_dir_all(&out).unwrap();
+        for (theme, name) in [(egui::Theme::Light, "light"), (egui::Theme::Dark, "dark")] {
+            for (lang, code) in [(Lang::En, "en"), (Lang::Fr, "fr"), (Lang::Es, "es")] {
+                let message = signals::Phase::Message(Message::NoModel);
+                let look = look(Some(sight(Position::Top, message)), Edge::Top, lang);
+                let mut canvas = RecordingCanvas::new(theme, false, 2.0);
+                for _ in 0..90 {
+                    canvas.frame(&look, 1.0 / 60.0);
+                }
+                let file = out.join(format!("no-model-{code}-{name}.rgba"));
+                std::fs::write(file, &canvas.bitmap().rgba).unwrap();
+            }
+        }
+    }
+
     #[test]
     fn the_pill_says_only_what_the_recording_does() {
         let shown = |phase| look(Some(sight(Position::Top, phase)), Edge::Top, Lang::Fr).phase;
@@ -532,6 +557,13 @@ mod tests {
             shown(signals::Phase::Message(Message::NotTranscribed)),
             Phase::Message {
                 text: "Transcription impossible",
+                problem: true
+            }
+        );
+        assert_eq!(
+            shown(signals::Phase::Message(Message::NoModel)),
+            Phase::Message {
+                text: "Téléchargez un modèle vocal",
                 problem: true
             }
         );

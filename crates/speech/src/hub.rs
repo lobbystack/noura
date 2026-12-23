@@ -637,7 +637,7 @@ impl Speech {
         );
         match &started {
             Ok(_) => self.signals.opened(&id),
-            Err(_) => self.signals.refused(&id),
+            Err(error) => self.signals.refused(&id, error),
         }
         started
     }
