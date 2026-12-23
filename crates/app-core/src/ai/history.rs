@@ -4,6 +4,8 @@
 //! in tokens, which decides when a chat needs a summary
 //! ([`super::compact`]).
 
+use std::collections::HashSet;
+
 use local_core::{
     AiContentPart, AiTransportMessage, ChatMessage, ChatMessageKind, ChatMessageStatus,
 };
@@ -104,14 +106,10 @@ pub(super) fn conversation(
     })
 }
 
-/// [`conversation`], with each message of yours as `yours` writes it.
-fn messages_for(
-    messages: &[ChatMessage],
-    answering: &str,
-    run: Option<&str>,
-    yours: &dyn Fn(&ChatMessage) -> AiTransportMessage,
-) -> Vec<AiTransportMessage> {
-    let quiet_runs: std::collections::HashSet<&str> = messages
+/// The runs in `messages`, other than `active`, that had nothing to report.
+/// Their messages stay out of requests.
+fn quiet_runs<'a>(messages: &'a [ChatMessage], active: Option<&str>) -> HashSet<&'a str> {
+    messages
         .iter()
         .filter(|message| {
             message.kind == ChatMessageKind::Assistant
@@ -121,10 +119,49 @@ fn messages_for(
                 && !messages
                     .iter()
                     .any(|mine| mine.run_id == message.run_id && mine.given().is_some())
-                && run.is_none_or(|active| message.run_id != active)
+                && active.is_none_or(|active| message.run_id != active)
         })
         .map(|message| message.run_id.as_str())
-        .collect();
+        .collect()
+}
+
+/// The runs before `run` whose answers or tool results its requests hold,
+/// as they are or in a summary, oldest first. A summary covers what the
+/// summaries before it did, so a run it covers counts for good. A quiet run
+/// counts only when it wrote a summary, which stays in the chat.
+pub(super) fn runs_before<'a>(messages: &'a [ChatMessage], run: &str) -> Vec<&'a str> {
+    let quiet = quiet_runs(messages, Some(run));
+    let mut runs: Vec<&str> = Vec::new();
+    for message in messages {
+        let id = message.run_id.as_str();
+        let holds = !message.content.trim().is_empty()
+            && match message.kind {
+                // Your words are trusted, and an image that goes with them
+                // is marked again by each run that sends it.
+                ChatMessageKind::User | ChatMessageKind::ToolCall => false,
+                ChatMessageKind::Assistant => !quiet.contains(id),
+                ChatMessageKind::ToolResult => {
+                    !quiet.contains(id)
+                        && message.tool_name.as_deref()
+                            != Some(super::run::driver::INSTRUCTIONS_TOOL)
+                }
+                ChatMessageKind::ContextSummary => message.status == ChatMessageStatus::Completed,
+            };
+        if holds && id != run && !runs.contains(&id) {
+            runs.push(id);
+        }
+    }
+    runs
+}
+
+/// [`conversation`], with each message of yours as `yours` writes it.
+fn messages_for(
+    messages: &[ChatMessage],
+    answering: &str,
+    run: Option<&str>,
+    yours: &dyn Fn(&ChatMessage) -> AiTransportMessage,
+) -> Vec<AiTransportMessage> {
+    let quiet_runs = quiet_runs(messages, run);
     let last_user = messages.iter().rposition(|message| {
         message.kind == ChatMessageKind::User && !quiet_runs.contains(message.run_id.as_str())
     });
@@ -838,5 +875,26 @@ mod tests {
         assert_eq!(estimate(&longer, Some((100, 40))), 110);
         // A request that shrank, as after a summary, is counted afresh.
         assert_eq!(estimate(&short, Some((100, 80))), 14);
+    }
+
+    /// A quiet run's messages stay out of later requests, but a summary it
+    /// wrote doesn't, and one that a summary covers still counts.
+    #[test]
+    fn the_runs_before_are_the_ones_a_request_holds() {
+        let quiet = message("m4", "quiet", ChatMessageKind::Assistant, "HEARTBEAT_OK");
+        let mut messages = vec![
+            message("m1", "first", ChatMessageKind::User, "Look."),
+            message("m2", "first", ChatMessageKind::ToolResult, "{}"),
+            message("m3", "quiet", ChatMessageKind::ToolResult, "{}"),
+            quiet,
+            message("m5", "failed", ChatMessageKind::User, "Hello?"),
+            message("m6", "now", ChatMessageKind::User, "Build."),
+            message("m7", "now", ChatMessageKind::Assistant, "Done."),
+        ];
+        assert_eq!(runs_before(&messages, "now"), ["first"]);
+        let mut summary = message("m8", "quiet", ChatMessageKind::ContextSummary, "Tomatoes.");
+        summary.summarizes_through_message_id = Some("m2".to_owned());
+        messages.insert(4, summary);
+        assert_eq!(runs_before(&messages, "now"), ["first", "quiet"]);
     }
 }

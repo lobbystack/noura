@@ -175,6 +175,7 @@ jobs:
           -E "${{ runner.os == 'Linux' && 'all()' || format('not ({0})', env.LINUX_ONLY_TESTS) }}"
         env:
           NOURA_REQUIRE_PLUGINS: '1'
+          NOURA_TEST_COMPONENTIZE_QJS: ${{ github.workspace }}/sdk/typescript/node_modules/.bin/componentize-qjs
           NOURA_CREDENTIAL_STORE_TEST: '1'
           NOURA_TEST_PATIENCE: ${{ runner.os == 'Windows' && '3' || '1' }}
           NOURA_SANDBOX_EXPECTED: ${{ runner.os == 'Windows' && 'unavailable' || 'sandboxed' }}
@@ -269,6 +270,18 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', 'scripts/dump-hung-tests.ps1'
+      # app-core's a_real_build test compiles a TypeScript plugin with the
+      # author kit's compiler, in the sandbox the AI's commands run in.
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        if: runner.os != 'Windows'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: sdk/typescript/package-lock.json
+      - name: Install the TypeScript author kit
+        if: runner.os != 'Windows'
+        working-directory: sdk/typescript
+        run: npm ci --no-audit --no-fund
       - name: Prepare the system credential store for its tests
         if: inputs.test && !inputs.inline
         shell: bash
@@ -284,6 +297,7 @@ jobs:
           -E "${{ runner.os == 'Linux' && 'all()' || format('not ({0})', env.LINUX_ONLY_TESTS) }}"
         env:
           NOURA_REQUIRE_PLUGINS: '1'
+          NOURA_TEST_COMPONENTIZE_QJS: ${{ github.workspace }}/sdk/typescript/node_modules/.bin/componentize-qjs
           NOURA_CREDENTIAL_STORE_TEST: '1'
           # Windows runners take three to six times as long as Linux ones
           # on the same tests, so the tests' waits for a hang last three

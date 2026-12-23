@@ -443,7 +443,8 @@ fn draw_sources(view: &mut View, shown: u32, messages: &[Message], index: usize)
 
 fn draw_changes(view: &mut View, talk: u32, changed: &ChatRun) {
     let lang = locale::lang();
-    if changed.changes == 0 {
+    // A run that only installed a plugin has something to undo too.
+    if changed.changes == 0 && !changed.can_undo && !changed.undone {
         return;
     }
     if changed.can_undo {

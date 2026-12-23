@@ -5,6 +5,7 @@ mod support;
 
 mod account;
 mod ai;
+mod ai_plugins;
 mod ai_tools;
 mod approval_sheet;
 mod browser_pane;

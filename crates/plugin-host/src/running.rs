@@ -78,6 +78,8 @@ struct Failures {
     /// When each recent failure happened, oldest first.
     at: Vec<Instant>,
     stopped: bool,
+    /// What the last failure was.
+    last: Option<String>,
 }
 
 /// A started plugin. Each call runs its code in the plugin's own store,
@@ -259,6 +261,11 @@ impl RunningPlugin {
         self.call(PluginInstance::register_object_types)
     }
 
+    /// The object types the plugin lists, without registering them.
+    pub(crate) fn listed_object_types(&self) -> Result<Vec<String>, PluginError> {
+        self.call(PluginInstance::listed_object_types)
+    }
+
     /// Give up the object types the plugin holds, as when it turns off.
     /// Another start of it registers them again.
     pub fn release_object_types(&self) {
@@ -324,6 +331,11 @@ impl RunningPlugin {
             Surface::InboxSection(section) => instance.handle_inbox_event(section, event),
             Surface::Settings => instance.handle_settings_event(event),
         })
+    }
+
+    /// What the plugin's last failure was, for whoever wrote it.
+    pub fn last_failure(&self) -> Option<String> {
+        self.failures.lock().last.clone()
     }
 
     /// Start the plugin's store now, when it has none, instead of on its
@@ -408,6 +420,7 @@ impl RunningPlugin {
         let mut failures = self.failures.lock();
         failures.forget_old();
         failures.at.push(Instant::now());
+        failures.last = Some(error.to_string());
         if failures.at.len() >= MAX_FAILURES {
             tracing::warn!(plugin = id, "a plugin kept failing and stopped");
             failures.stopped = true;

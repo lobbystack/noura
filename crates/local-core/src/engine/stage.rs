@@ -183,7 +183,7 @@ struct Orbs {
     /// Other Orbs' folders and files, which no stage holds.
     excluded: Vec<String>,
     /// Memory and heartbeat files: a write there asks.
-    surfaces: HashSet<String>,
+    surfaces: super::trusted_paths::TrustedPaths,
     /// The run's Orb's folder, which it always reads.
     home: Option<String>,
 }
@@ -474,7 +474,7 @@ impl WorkspaceEngine {
         let verdict = match self.judge_name(orbs, &path)? {
             Some((reason, message)) => Verdict::Refuse(reason, message),
             None if approved => Verdict::Apply,
-            None if orbs.surfaces.contains(&path) => Verdict::Hold(if removal {
+            None if orbs.surfaces.holds(&path) => Verdict::Hold(if removal {
                 HoldReason::Delete
             } else {
                 HoldReason::InstructionSurface
@@ -896,30 +896,12 @@ impl WorkspaceEngine {
     fn stage_orbs(&self, scope: &StageScope) -> Result<Orbs> {
         use workspace_format::orb;
         let mut excluded = Vec::new();
-        let mut surfaces = HashSet::new();
         let own = scope.orb.as_deref();
         for object in self.list_objects(orb::ORB_TYPE)? {
             let path = object.relative_path.as_str();
             let is_own = Some(path) == own;
             let home = orb::orb_home(path);
             let own_memory = orb::beside(path, orb::MEMORY_FILE);
-            surfaces.insert(orb::beside(path, orb::HEARTBEAT_FILE));
-            if !is_own {
-                surfaces.insert(own_memory.clone());
-            }
-            if let Ok(read) = orb::read_orb(&object)
-                && let Some(link) = read.memory.as_deref()
-                && let Ok(Some(memory)) = self.resolve_link(Some(path), link)
-            {
-                let inside_own = if home.is_empty() {
-                    memory == own_memory
-                } else {
-                    inside(&memory, home)
-                };
-                if !is_own || !inside_own {
-                    surfaces.insert(memory);
-                }
-            }
             if is_own {
                 continue;
             }
@@ -940,7 +922,7 @@ impl WorkspaceEngine {
             .map(str::to_owned);
         Ok(Orbs {
             excluded,
-            surfaces,
+            surfaces: self.trusted_paths(own)?,
             home,
         })
     }
@@ -1020,7 +1002,7 @@ fn is_chat(relative: &str) -> bool {
     relative
         .split('/')
         .next()
-        .is_some_and(|first| first.eq_ignore_ascii_case("Chats"))
+        .is_some_and(|first| workspace_format::name_key(first) == "chats")
 }
 
 /// The bytes the workspace holds at `path`, or none.

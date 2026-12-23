@@ -31,8 +31,7 @@ mod view;
 
 pub use archive::{ARCHIVE_SUFFIX, Archive};
 pub use error::{InstallError, InstallErrorCode};
-pub use host::{Candidate, CodeSource, LoadedPlugin, PluginHost};
-pub use instance::trap_foreign_imports;
+pub use host::{Candidate, CodeSource, LoadedPlugin, MAX_BUILT_COMPONENT_BYTES, PluginHost};
 pub use instance::{
     Activity, ActivityState, AiAttachment, AiAttachmentKind, AiChangeKind, AiChat, AiChatRun,
     AiEffort, AiFailure, AiFileChange, AiFlowAnswer, AiFlowItem, AiFlowStep, AiFlowSteps,
@@ -56,6 +55,7 @@ pub use instance::{
     ShortcutState, SpeechChannel, SpeechMicrophone, SpeechModel, SpeechPreferences, SpeechSegment,
     SpeechSource,
 };
+pub use instance::{check_openable, trap_foreign_imports};
 pub use manifest::{
     Capability, EventDeclaration, Grant, INTERFACE_VERSIONS, KERNEL_PLUGIN_ID, MANIFEST_FILE,
     MAX_TOOL_WORD_CHARS, MODIFIERS, ManifestLocale, NAMED_KEYS, Platform, PluginManifest,

@@ -13,7 +13,7 @@ use plugin_host::{
 use workspace_format::{
     orb::{self, Limit, OrbRun, RunStatus, UndoState},
     plan,
-    run_log::{ChangeKind, ChangeState, RunLog},
+    run_log::{ChangeKind, RunLog},
 };
 
 use super::{Ai, copy, lock, orbs};
@@ -122,11 +122,7 @@ impl Ai {
             .and_then(|runs| runs.into_iter().find(|known| known.id == run));
         let can_undo = run_info.as_ref().is_some_and(|known| known.can_undo);
         let undone = record.undo == Some(UndoState::Undone);
-        let kept: Vec<String> = log
-            .changes()
-            .filter(|change| change.state == ChangeState::Kept)
-            .map(|change| change.path.clone())
-            .collect();
+        let kept = run_info.map(|known| known.kept).unwrap_or_default();
         Ok(AiRunView {
             row,
             thread,

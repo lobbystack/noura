@@ -55,6 +55,8 @@ thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 ulid = { workspace = true, features = ["std"] }
+# Compares protected paths as a disk that ignores case does.
+unicode-normalization.workspace = true
 uuid.workspace = true
 url.workspace = true
 workspace-format = { version = "0.7.1", path = "../workspace-format" }

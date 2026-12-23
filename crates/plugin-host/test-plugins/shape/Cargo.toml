@@ -1,0 +1,17 @@
+[package]
+name = "shape-plugin"
+description = "A test plugin whose names, object types and speed a test writes into the built component."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+plugin-sdk = { version = "0.7.1", path = "../../../plugin-sdk" }
+
+[lints]
+workspace = true

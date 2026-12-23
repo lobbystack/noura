@@ -447,6 +447,12 @@ impl Capability {
         })
     }
 
+    /// Whether the command targets `one` and `other` share a call: they are
+    /// the same, or one is the whole plugin whose command the other is.
+    pub fn targets_overlap(one: &str, other: &str) -> bool {
+        covers(one, other) || covers(other, one)
+    }
+
     /// What `update` declares that `installed` doesn't: whole
     /// capabilities, and the hosts, command targets and read-only tools
     /// the installed build doesn't list. An update that only removes adds
@@ -467,7 +473,11 @@ impl Capability {
                         (!hosts.is_empty()).then_some(Self::Network { hosts })
                     }
                     (Self::Commands { targets }, Self::Commands { targets: known }) => {
-                        let targets = missing(targets, known);
+                        let targets: Vec<String> = targets
+                            .iter()
+                            .filter(|target| !known.iter().any(|known| covers(known, target)))
+                            .cloned()
+                            .collect();
                         (!targets.is_empty()).then_some(Self::Commands { targets })
                     }
                     // A tool that would run without asking waits for you.
@@ -496,7 +506,8 @@ impl Capability {
 
     /// What a plugin that declares `declared` may use once you approved
     /// `approved`: the capabilities in both, each with the hosts, targets
-    /// and read-only tools in both. A network capability left without
+    /// and read-only tools in both. A plugin covers each of its commands,
+    /// so of `tasks` and `tasks/create` the command is in both. A network capability left without
     /// hosts goes.
     pub fn granted(declared: &[Self], approved: &[Self]) -> Vec<Self> {
         declared
@@ -512,7 +523,7 @@ impl Capability {
                     }
                     (Self::Commands { targets }, Self::Commands { targets: known }) => {
                         Some(Self::Commands {
-                            targets: shared(targets, known),
+                            targets: shared_targets(targets, known),
                         })
                     }
                     (Self::Tools { read_only }, Self::Tools { read_only: known }) => {
@@ -595,6 +606,35 @@ fn missing(values: &[String], known: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// Whether the command target `one` allows every call that `other` does:
+/// it is the same, or the whole plugin whose command `other` is.
+fn covers(one: &str, other: &str) -> bool {
+    one == other
+        || other
+            .split_once('/')
+            .is_some_and(|(plugin, _)| plugin == one)
+}
+
+/// The command targets that `values` and `known` both allow.
+fn shared_targets(values: &[String], known: &[String]) -> Vec<String> {
+    let mut shared: Vec<String> = Vec::new();
+    for value in values {
+        let both = known.iter().filter_map(|known| {
+            if covers(known, value) {
+                Some(value)
+            } else {
+                covers(value, known).then_some(known)
+            }
+        });
+        for target in both {
+            if !shared.contains(target) {
+                shared.push(target.clone());
+            }
+        }
+    }
+    shared
+}
+
 /// The values in both lists, in the order of `values`.
 fn shared(values: &[String], known: &[String]) -> Vec<String> {
     values
@@ -615,9 +655,20 @@ pub fn read_manifest(folder: &Path) -> Result<PluginManifest, InstallError> {
 pub(crate) fn read_manifest_bytes(
     folder: &Path,
 ) -> Result<(PluginManifest, Vec<u8>), InstallError> {
-    let path = folder.join(MANIFEST_FILE);
-    let metadata = match std::fs::metadata(&path) {
-        Ok(metadata) => metadata,
+    let read = folder.canonicalize().and_then(|folder| {
+        let path = folder.join(MANIFEST_FILE).canonicalize()?;
+        // A link that leaves the folder would put another file's text in
+        // what a refusal says.
+        Ok(path.starts_with(&folder).then_some(path))
+    });
+    let path = match read {
+        Ok(Some(path)) => path,
+        Ok(None) => {
+            return Err(InstallError::new(
+                InstallErrorCode::InvalidManifest,
+                format!("{MANIFEST_FILE} is a link to a file outside the plugin's folder."),
+            ));
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Err(InstallError::new(
                 InstallErrorCode::ManifestMissing,
@@ -626,14 +677,14 @@ pub(crate) fn read_manifest_bytes(
         }
         Err(error) => return Err(InstallError::storage("read plugin.toml", &error)),
     };
-    if metadata.len() > MAX_MANIFEST_BYTES {
-        return Err(InstallError::new(
-            InstallErrorCode::InvalidManifest,
-            format!("{MANIFEST_FILE} is larger than 64 KB."),
-        ));
-    }
-    let bytes =
-        std::fs::read(&path).map_err(|error| InstallError::storage("read plugin.toml", &error))?;
+    let bytes = read_regular(&path, MAX_MANIFEST_BYTES)
+        .map_err(|error| InstallError::storage("read plugin.toml", &error))?
+        .ok_or_else(|| {
+            InstallError::new(
+                InstallErrorCode::InvalidManifest,
+                format!("{MANIFEST_FILE} isn't a file, or is larger than 64 KB."),
+            )
+        })?;
     let text = std::str::from_utf8(&bytes).map_err(|_| {
         InstallError::new(
             InstallErrorCode::InvalidManifest,
@@ -642,6 +693,32 @@ pub(crate) fn read_manifest_bytes(
     })?;
     let manifest = PluginManifest::parse(text)?;
     Ok((manifest, bytes))
+}
+
+/// The bytes of the regular file at `path`, a path without links, or none
+/// when it is something else, such as a pipe that never ends, or holds
+/// more than `most` bytes, however it grows while it is read.
+pub(crate) fn read_regular(path: &Path, most: u64) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::Read;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    // Opening a pipe would wait for its writer, and a link could have
+    // taken the file's place since its path was checked.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        libc::O_NONBLOCK | libc::O_NOFOLLOW,
+    );
+    if !std::fs::symlink_metadata(path)?.is_file() {
+        return Ok(None);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    file.take(most + 1).read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= most).then_some(bytes))
 }
 
 impl PluginManifest {
@@ -1520,6 +1597,7 @@ fn located(
         message,
         line,
         column,
+        detail: None,
     }
 }
 

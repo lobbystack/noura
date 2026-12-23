@@ -16,7 +16,8 @@
 //! `external` or `spend`, or when it deletes, reads or writes outside the
 //! Orb's `reads` or `writes`, reaches a host the Orb wasn't granted,
 //! writes an instruction surface, runs a command on a computer without a
-//! sandbox, or takes the first action on a site in the browser. After a
+//! sandbox, takes the first action on a site in the browser, or installs a
+//! plugin the AI built that reaches past the workspace. After a
 //! run read a web page or a web search's results, `noura__remember` is
 //! consequential too, and so is a fetch of an address that appeared
 //! nowhere in the run's chat, or that carries text the run read from the
@@ -26,6 +27,7 @@
 //! [`Facts`] and the run's [`Context`], and the answer it gets is a
 //! [`Decision`].
 
+use crate::i18n::messages::PLUGIN_WANTS;
 use jiff::{Timestamp, ToSpan, tz::TimeZone};
 use workspace_format::{
     grants::{Digest, Record, Scope, Subject},
@@ -57,6 +59,93 @@ pub enum Class {
     Read,
     Reversible,
     Consequential,
+}
+
+/// Where a plugin the AI built reaches past its own pages and objects.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum PluginReach {
+    /// It connects to these hosts.
+    Hosts(Vec<String>),
+    /// It sends content to your AI providers and runs your Orbs.
+    Ai,
+    Speech,
+    Paste,
+    /// It runs commands of these plugins, by their IDs.
+    Commands(Vec<String>),
+    /// It reads the whole workspace, though its Orb reads only a part.
+    Workspace,
+    /// It keeps objects of its own, though its Orb changes only a part.
+    OwnFiles,
+    /// It reads and writes files, in a workspace with folders that
+    /// only some members read.
+    Shares,
+    /// It takes over a type that this many files here have already.
+    Existing(usize),
+}
+
+/// A plugin the AI built and wants to install, as a question names it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PluginBuild {
+    pub id: String,
+    pub name: String,
+    /// The build's digest, so an answer counts for these bytes alone.
+    pub build: String,
+    /// It updates an installed plugin.
+    pub updates: bool,
+    /// It asks unless the Orb has Full access, though an update may reach
+    /// nowhere new.
+    pub asks: bool,
+    /// Where it reaches that the installed version doesn't.
+    pub reaches: Vec<PluginReach>,
+    /// What else it may do that matters for the answer, one line each.
+    pub notes: Vec<String>,
+}
+
+impl PluginBuild {
+    /// What the question says: where the plugin reaches, or only that it
+    /// installs. [`crate::i18n::Lang::action`] translates it.
+    fn action(&self) -> String {
+        // A name can read as a sentence, so it stands in quotation marks,
+        // which no name holds.
+        let name = format!("\u{201c}{}\u{201d}", self.name);
+        if self.reaches.is_empty() {
+            return if self.updates {
+                format!("Update {name}?")
+            } else {
+                format!("Install {name}?")
+            };
+        }
+        let wants: Vec<String> = self
+            .reaches
+            .iter()
+            .map(|reach| match reach {
+                PluginReach::Hosts(hosts) => format!("connect to {}", listed(hosts)),
+                PluginReach::Ai => "use your AI providers and Orbs".to_owned(),
+                PluginReach::Speech => "record your microphone and computer audio".to_owned(),
+                PluginReach::Paste => "paste into other apps".to_owned(),
+                PluginReach::Commands(plugins) => {
+                    format!("run commands of {}", listed(plugins))
+                }
+                PluginReach::Workspace => "read your whole workspace".to_owned(),
+                PluginReach::OwnFiles => "add, change and trash its own files".to_owned(),
+                PluginReach::Shares => "read and write files in this workspace".to_owned(),
+                PluginReach::Existing(1) => "change 1 file that is already here".to_owned(),
+                PluginReach::Existing(count) => {
+                    format!("change {count} files that are already here")
+                }
+            })
+            .collect();
+        format!("{name}{PLUGIN_WANTS}{}", listed(&wants))
+    }
+}
+
+/// `parts` in a sentence: `a`, `a and b`, or `a, b and c`.
+fn listed(parts: &[String]) -> String {
+    match parts {
+        [] => String::new(),
+        [only] => only.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
 }
 
 /// Something a call touches that the kernel knows of before it runs.
@@ -106,6 +195,8 @@ pub enum Touch {
         source: String,
         readers: Vec<String>,
     },
+    /// It installs this plugin, which the AI built.
+    Plugin(Box<PluginBuild>),
 }
 
 /// What the kernel knows of a call before it runs.
@@ -182,6 +273,8 @@ pub enum Reason {
         source: String,
         readers: Vec<String>,
     },
+    /// Installing a plugin the AI built, or giving one more.
+    Plugin(Box<PluginBuild>),
     /// A reversible change, while the Orb asks before changes.
     AskMode,
 }
@@ -202,7 +295,8 @@ pub const KERNEL_TOOLS: &[(&str, Effect)] = &[
     ("edit", Effect::Change),
     // Staging a self-extension proposal writes nothing until you approve it.
     ("propose_change", Effect::Read),
-    ("propose_plugin", Effect::Read),
+    // Undo run removes the plugin a run added.
+    ("install_plugin", Effect::Change),
     // A question only waits for you and changes no workspace file.
     ("ask", Effect::Read),
     ("web_search", Effect::Read),
@@ -308,6 +402,7 @@ pub fn reasons(facts: &Facts, context: Context) -> Vec<Reason> {
                 source: source.clone(),
                 readers: readers.clone(),
             }),
+            Touch::Plugin(build) => build.asks.then(|| Reason::Plugin(build.clone())),
         };
         if let Some(reason) = reason
             && !reasons.contains(&reason)
@@ -386,6 +481,7 @@ pub fn action(reason: &Reason, tool: &ToolWords) -> String {
         Reason::TaintedHost { host, .. } => format!("Reach {host}"),
         Reason::ShareText { path, .. } => format!("Change {path}"),
         Reason::Remember => "Add to its memory".to_owned(),
+        Reason::Plugin(build) => build.action(),
         Reason::Undeclared | Reason::External | Reason::Spend | Reason::AskMode => tool
             .ask
             .clone()
@@ -411,6 +507,9 @@ pub fn host_of(url: &str) -> String {
         .to_owned()
 }
 
+/// How the target of a question about a plugin the AI built starts.
+pub(crate) const PLUGIN_TARGET: &str = "plugin ";
+
 /// What a reason is about, which This run, 1 hour and Today approve for
 /// every call of the same tool: a host, a path, a site, an address, a
 /// command, or the tool itself.
@@ -430,6 +529,7 @@ pub fn target(reason: &Reason) -> String {
         Reason::TaintedHost { host, .. } => format!("tainted host {host}"),
         Reason::ShareText { path, .. } => format!("share {path}"),
         Reason::Remember => "memory".to_owned(),
+        Reason::Plugin(build) => format!("{PLUGIN_TARGET}{} {}", build.id, build.build),
         Reason::Undeclared | Reason::External | Reason::Spend | Reason::AskMode => {
             "tool".to_owned()
         }
@@ -485,6 +585,10 @@ impl ApprovalScope {
 /// and `holds` says the Orb's file can hold it: the Orb has a file, and a
 /// path is an object's, since `reads` and `writes` link to objects.
 pub fn scopes(reason: &Reason, holds: bool) -> Vec<ApprovalScope> {
+    // One answer covers one build of a plugin, so no longer scope helps.
+    if matches!(reason, Reason::Plugin(_)) {
+        return vec![ApprovalScope::Once];
+    }
     let mut scopes = vec![
         ApprovalScope::Once,
         ApprovalScope::Run,

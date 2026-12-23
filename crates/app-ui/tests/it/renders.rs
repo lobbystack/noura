@@ -47,7 +47,7 @@ fn out_dir() -> PathBuf {
     dir
 }
 
-fn save(harness: &mut Ui, screen: &str, theme: Theme) {
+pub(crate) fn save(harness: &mut Ui, screen: &str, theme: Theme) {
     let image = harness.render().expect("the window renders");
     write_png(&image, &format!("{screen}-{}", theme_name(theme)));
 }
@@ -213,7 +213,7 @@ fn the_main_screens_render_in_french_and_spanish() {
 }
 
 /// Save the part of the window `rect` covers, in points, as `name`.
-fn save_part(harness: &mut Ui, name: &str, rect: egui::Rect) {
+pub(crate) fn save_part(harness: &mut Ui, name: &str, rect: egui::Rect) {
     let image = harness.render().expect("the window renders");
     let scale = scale();
     let x = (rect.min.x * scale).max(0.0) as u32;
@@ -2205,6 +2205,7 @@ fn files_in_chat_render_in_light_and_dark() {
         let Scene {
             mut harness,
             folder,
+            ..
         } = stage.draw(Draw::Window { theme, gpu: true });
         let answer = "Plant the tomatoes along the south fence, where the soil drains best.";
         let app = harness.state_mut().app_mut();
@@ -2333,6 +2334,7 @@ fn narrow_tasks_a_notice_and_sync_signed_out_render() {
         let Some(Scene {
             mut harness,
             folder,
+            ..
         }) = render("tasks-page", theme)
         else {
             return;
@@ -2413,6 +2415,7 @@ fn links_in_a_tasks_description_render() {
         let Some(Scene {
             mut harness,
             folder,
+            ..
         }) = render("tasks-page", theme)
         else {
             return;

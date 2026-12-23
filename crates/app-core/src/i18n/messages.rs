@@ -26,7 +26,30 @@ impl Lang {
     /// Plan`, in this language. These are short enough to match other
     /// text, so [`Self::message`] leaves them alone.
     pub fn action(self, text: &str) -> Cow<'_, str> {
+        if self != Self::En
+            && let Some((name, wants)) = text.rsplit_once(PLUGIN_WANTS)
+        {
+            return Cow::Owned(self.plugin_wants(name, wants));
+        }
         self.translated(&[&ACTIONS, &MESSAGES], text)
+    }
+
+    /// What the plugin `name` that the AI built wants, from the phrases
+    /// [`crate::approvals::PluginBuild`] joins. A host or a plugin's ID has
+    /// no spaces, so no phrase matches inside one.
+    fn plugin_wants(self, name: &str, wants: &str) -> String {
+        let mut wants = wants.to_owned();
+        for [english, french, spanish] in PLUGIN_WANTS_ROWS {
+            wants = wants.replace(english, self.pick(english, french, spanish));
+        }
+        let wants = wants.replace(" and ", self.pick(" and ", " et ", " y "));
+        let name = quoted(self, name);
+        crate::format_in!(
+            self,
+            "{name} wants to {wants}",
+            "{name} veut {wants}",
+            "{name} quiere {wants}"
+        )
     }
 
     fn translated<'a>(self, tables: &[&Table], text: &'a str) -> Cow<'a, str> {
@@ -220,9 +243,32 @@ fn fill<'a>(template: &[Piece<'static>], text: &'a str) -> Option<Vec<(&'static 
         .then_some(filled)
 }
 
+/// What stands between a plugin the AI built and what it wants.
+pub(crate) const PLUGIN_WANTS: &str = " wants to ";
+
+/// What a plugin the AI built may want.
+#[rustfmt::skip]
+const PLUGIN_WANTS_ROWS: &[[&str; 3]] = &[
+    ["read and write files in this workspace", "lire et écrire des fichiers dans cet espace de travail", "leer y escribir archivos en este espacio de trabajo"],
+    ["use your AI providers and Orbs", "utiliser vos fournisseurs d'IA et vos Orbs", "usar tus proveedores de IA y tus Orbs"],
+    ["record your microphone and computer audio", "enregistrer votre micro et le son de l'ordinateur", "grabar tu micrófono y el audio del equipo"],
+    ["paste into other apps", "coller du texte dans d'autres applications", "pegar texto en otras aplicaciones"],
+    ["read your whole workspace", "lire tout votre espace de travail", "leer todo tu espacio de trabajo"],
+    ["add, change and trash its own files", "ajouter, modifier et mettre à la corbeille ses propres fichiers", "agregar, cambiar y mover a la papelera sus propios archivos"],
+    ["change 1 file that is already here", "modifier 1 fichier déjà présent ici", "cambiar 1 archivo que ya está aquí"],
+    [" files that are already here", " fichiers déjà présents ici", " archivos que ya están aquí"],
+    ["change ", "modifier ", "cambiar "],
+    ["run commands of ", "exécuter des commandes de ", "ejecutar comandos de "],
+    ["connect to ", "se connecter à ", "conectarse a "],
+];
+
 /// The messages, by the file that words them.
 #[rustfmt::skip]
 const MESSAGE_ROWS: &[[&str; 3]] = &[
+    // ai/plugin_builds.rs
+    ["Add, change and trash its own files.", "Ajouter, modifier et mettre à la corbeille ses propres fichiers.", "Agregar, cambiar y mover a la papelera sus propios archivos."],
+    ["Some folders here are private to a few members, and it could copy their text into files that others can read.", "Certains dossiers ici sont réservés à quelques membres, et elle pourrait copier leur texte dans des fichiers que d'autres peuvent lire.", "Algunas carpetas de aquí son privadas para unos pocos miembros, y podría copiar su texto en archivos que otros pueden leer."],
+    ["Send your messages, chats and this workspace's content to the AI providers you set up.", "Envoyer vos messages, vos conversations et le contenu de cet espace de travail aux fournisseurs d'IA que vous avez configurés.", "Enviar tus mensajes, tus conversaciones y el contenido de este espacio de trabajo a los proveedores de IA que configuraste."],
     // account.rs
     ["Your sync session ended. Sign in again; this device keeps its keys.", "Votre session de synchronisation a pris fin. Reconnectez-vous ; cet appareil garde ses clés.", "Tu sesión de sincronización terminó. Vuelve a iniciar sesión; este dispositivo conserva sus claves."],
     ["Sign in to sync again.", "Connectez-vous pour synchroniser de nouveau.", "Inicia sesión para volver a sincronizar."],
@@ -571,6 +617,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["After reading {path}, a download.", "Après la lecture de {path}, un téléchargement.", "Después de leer {path}, una descarga."],
     ["a web page", "une page web", "una página web"],
     ["After reading {url}.", "Après la lecture de {url}.", "Después de leer {url}."],
+    ["After a run whose record can't be read.", "Après une exécution dont le journal est illisible.", "Después de una ejecución cuyo registro no se puede leer."],
     ["After a web search.", "Après une recherche web.", "Después de una búsqueda web."],
     ["After reading a page.", "Après la lecture d'une page.", "Después de leer una página."],
     ["Stopped.", "Arrêté.", "Detenido."],
@@ -946,6 +993,25 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["This PDF is larger than 512 MB, the most Noura opens.", "Ce PDF dépasse 512 Mo, la taille maximale que Noura ouvre.", "Este PDF supera los 512 MB, lo máximo que abre Noura."],
     ["This PDF is locked in a way Noura can't unlock yet.", "Ce PDF est verrouillé d'une manière que Noura ne prend pas encore en charge.", "Este PDF está bloqueado de una forma que Noura aún no puede desbloquear."],
     ["Noura couldn't read this PDF. It may be damaged.", "Noura n'a pas pu lire ce PDF. Il est peut-être endommagé.", "Noura no pudo leer este PDF. Puede estar dañado."],
+    // plugin-host's manifest.rs: what a plugin may do
+    ["Read the files and folders in your workspace.", "Lire les fichiers et dossiers de votre espace de travail.", "Leer los archivos y carpetas de tu espacio de trabajo."],
+    ["Add pages to the rail and show panels in them.", "Ajouter des pages à la barre latérale et y afficher des panneaux.", "Agregar páginas a la barra lateral y mostrar paneles en ellas."],
+    ["Add its own kinds of objects, show their properties beside them, and create, change, move and delete them.", "Ajouter ses propres types d'objets, afficher leurs propriétés à côté, et les créer, les modifier, les déplacer et les supprimer.", "Agregar sus propios tipos de objetos, mostrar sus propiedades al lado, y crearlos, cambiarlos, moverlos y eliminarlos."],
+    ["Connect to {host}.", "Se connecter à {host}.", "Conectarse a {host}."],
+    ["Add commands to the command palette and offer them to other plugins.", "Ajouter des commandes à la palette et les offrir aux autres extensions.", "Agregar comandos a la paleta y ofrecerlos a otros complementos."],
+    ["Run the {command} command of the {plugin} plugin.", "Exécuter la commande {command} de l'extension {plugin}.", "Ejecutar el comando {command} del complemento {plugin}."],
+    ["Run the commands the {target} plugin offers.", "Exécuter les commandes qu'offre l'extension {target}.", "Ejecutar los comandos que ofrece el complemento {target}."],
+    ["Add sections to the Inbox.", "Ajouter des sections à la boîte de réception.", "Agregar secciones a la bandeja de entrada."],
+    ["Add a page to Settings.", "Ajouter une page aux réglages.", "Agregar una página a Ajustes."],
+    ["Offer tools that AI assistants can use.", "Offrir des outils aux assistants IA.", "Ofrecer herramientas a los asistentes de IA."],
+    ["Run its {tool} tool without asking.", "Exécuter son outil {tool} sans demander.", "Ejecutar su herramienta {tool} sin preguntar."],
+    ["Send your messages, chats and this workspace's content to the AI providers you set up, keep the chats in your workspace, and search the web and read public web pages when the AI asks to.", "Envoyer vos messages, vos conversations et le contenu de cet espace de travail aux fournisseurs d'IA que vous avez configurés, garder les conversations dans votre espace de travail, et chercher sur le web et lire des pages publiques quand l'IA le demande.", "Enviar tus mensajes, tus chats y el contenido de este espacio de trabajo a los proveedores de IA que configuraste, guardar los chats en tu espacio de trabajo, y buscar en la web y leer páginas públicas cuando la IA lo pida."],
+    ["Record your microphone and the sound other apps play, and turn speech into text on this computer.", "Enregistrer votre micro et le son des autres applications, et transcrire la parole sur cet ordinateur.", "Grabar tu micrófono y el sonido de otras aplicaciones, y transcribir la voz en este equipo."],
+    ["Answer keyboard shortcuts in any app, even with Noura's windows closed: {keys}.", "Répondre à des raccourcis clavier dans toutes les applications, même quand les fenêtres de Noura sont fermées : {keys}.", "Responder a atajos de teclado en cualquier aplicación, incluso con las ventanas de Noura cerradas: {keys}."],
+    ["Paste text into the app you're typing in.", "Coller du texte dans l'application où vous écrivez.", "Pegar texto en la aplicación en la que escribes."],
+    ["Add items to Noura's menu bar menu.", "Ajouter des éléments au menu de Noura dans la barre des menus.", "Agregar elementos al menú de Noura en la barra de menús."],
+    ["Show notifications.", "Afficher des notifications.", "Mostrar notificaciones."],
+    ["Tell Noura when these happen, so your Orbs can act on them: {titles}.", "Signaler ces événements à Noura pour que vos Orbs puissent agir : {titles}.", "Avisar a Noura cuando ocurran estos eventos, para que tus Orbs puedan actuar: {titles}."],
     // plugins.rs
     ["The download stopped before it finished. Try again.", "Le téléchargement s'est arrêté avant la fin. Réessayez.", "La descarga se detuvo antes de terminar. Inténtalo de nuevo."],
     ["Couldn't save the plugin approvals.", "Impossible d'enregistrer les approbations d'extensions.", "No se pudieron guardar las aprobaciones de complementos."],
@@ -966,6 +1032,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["The tool's arguments don't match its schema: {0}.", "Les arguments de l'outil ne correspondent pas à son schéma : {0}.", "Los argumentos de la herramienta no coinciden con su esquema: {0}."],
     ["No workspace is open for this tool.", "Aucun espace de travail n'est ouvert pour cet outil.", "No hay ningún espacio de trabajo abierto para esta herramienta."],
     ["You turned {shown} off in this workspace after this connection started, so Noura didn't run its tool. Nothing changed.", "Vous avez désactivé {shown} dans cet espace de travail après le début de cette connexion : Noura n'a pas exécuté son outil. Rien n'a changé.", "Desactivaste {shown} en este espacio de trabajo después de iniciar esta conexión, así que Noura no ejecutó su herramienta. Nada cambió."],
+    ["Noura's AI built {shown}, so its tools work only in Noura.", "L'IA de Noura a créé {shown} : ses outils ne fonctionnent que dans Noura.", "La IA de Noura creó {shown}, así que sus herramientas solo funcionan en Noura."],
     ["{shown} is off in this workspace, so Noura didn't run its tool.", "{shown} est désactivé dans cet espace de travail : Noura n'a pas exécuté son outil.", "{shown} está desactivado en este espacio de trabajo, así que Noura no ejecutó su herramienta."],
     ["{shown} isn't installed on this device anymore, so Noura didn't run its tool. Nothing changed.", "{shown} n'est plus installé sur cet appareil : Noura n'a pas exécuté son outil. Rien n'a changé.", "{shown} ya no está instalado en este dispositivo, así que Noura no ejecutó su herramienta. Nada cambió."],
     ["You took back {shown}'s permission to offer tools on this device, so Noura didn't run its tool. Nothing changed.", "Vous avez retiré à {shown} l'autorisation d'offrir des outils sur cet appareil : Noura n'a pas exécuté son outil. Rien n'a changé.", "Retiraste a {shown} el permiso de ofrecer herramientas en este dispositivo, así que Noura no ejecutó su herramienta. Nada cambió."],
@@ -1281,6 +1348,9 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
 /// The names of actions.
 #[rustfmt::skip]
 const ACTION_ROWS: &[[&str; 3]] = &[
+    // approvals.rs
+    ["Install {name}?", "Installer {name} ?", "¿Instalar {name}?"],
+    ["Update {name}?", "Mettre à jour {name} ?", "¿Actualizar {name}?"],
     // ai/copy.rs
     ["Use Noura's tools", "Utiliser les outils de Noura", "Usar las herramientas de Noura"],
     ["Use {plugin}", "Utiliser {plugin}", "Usar {plugin}"],

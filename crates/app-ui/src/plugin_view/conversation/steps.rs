@@ -1,9 +1,11 @@
 //! The steps taken between a conversation's messages, each a quiet line
 //! that opens on its details. The words of a line change in place as its
 //! step goes on, and a line that ends the conversation says what's under
-//! way.
+//! way. The line of a step that installed a plugin opens the plugin's
+//! page, its caret opens the details, and a second line says what the plugin
+//! can do.
 
-use app_core::{ActivityState, ViewKind, ViewNode};
+use app_core::{ActivityState, OpenAs, ViewKind, ViewNode};
 use egui::{Id, Pos2, Rect, Sense, Ui, WidgetInfo, accesskit::Role, pos2, vec2};
 
 use super::{
@@ -16,7 +18,8 @@ use crate::{
     icons,
     plugin_view::Kit,
     theme::{
-        BODY_SIZE, ICON_XS, Palette, SPACE_4, SPACE_8, SPACE_16, Weight, control_sm_radius, font,
+        BODY_SIZE, ICON_XS, Palette, SPACE_4, SPACE_8, SPACE_16, SUPPORTING_SIZE, Weight,
+        control_sm_radius, font,
     },
 };
 
@@ -84,7 +87,12 @@ pub(in crate::plugin_view) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut K
     let id = kit.id(&node.id);
     let opens = !node.children.is_empty();
     let mut open: bool = opens && ui.data(|data| data.get_temp(id)).unwrap_or(false);
-    let said = said(*state, kit.app.lang());
+    let lang = kit.app.lang();
+    let said = said(*state, lang);
+    // Its words lead to the plugin it installed.
+    let page = (*state == ActivityState::Done)
+        .then(|| kit.app.plugin_of_step(&node.id))
+        .flatten();
     let words_font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
     let ending = (!matches!(state, ActivityState::Done | ActivityState::Running)).then(|| {
         let color = if *state == ActivityState::Failed {
@@ -99,26 +107,56 @@ pub(in crate::plugin_view) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut K
     let caret_width = if opens { CARET } else { 0.0 };
     let room = (ui.available_width() - ending_width - caret_width).max(24.0);
     let words_width = words::width(ui, title, &words_font, room);
-    let sense = if opens {
+    let sense = if opens || page.is_some() {
         Sense::click()
     } else {
         Sense::hover()
     };
     let size = vec2(words_width + ending_width + caret_width, HEIGHT);
     let (_, rect) = ui.allocate_space(size);
-    let response = ui.interact(rect, id.with("line"), sense);
-    let role = if opens { Role::Button } else { Role::Label };
+    let mut line_rect = rect;
+    if page.is_some() {
+        line_rect.max.x -= caret_width;
+    }
+    let mut response = ui.interact(line_rect, id.with("line"), sense);
+    let role = match &page {
+        Some(_) => Role::Link,
+        None if opens => Role::Button,
+        None => Role::Label,
+    };
     response.widget_info(|| WidgetInfo::labeled(role, true, title.replace('\u{2002}', " ")));
     ui.ctx().accesskit_node_builder(response.id, |builder| {
         builder.set_description(said);
-        if opens {
+        if opens && page.is_none() {
             builder.set_expanded(open);
         }
     });
-    let pointed = opens && response.hovered();
-    let near = ui
-        .ctx()
-        .animate_bool_responsive(id.with("near"), pointed || open || response.has_focus());
+    // The caret beside a line that opens a page.
+    let caret_button = (opens && page.is_some()).then(|| {
+        let square = Rect::from_min_max(pos2(line_rect.right(), rect.top()), rect.max);
+        let response = ui.interact(square, id.with("caret"), Sense::click());
+        response.widget_info(|| {
+            WidgetInfo::labeled(
+                Role::Button,
+                true,
+                lang.pick("Details", "Détails", "Detalles"),
+            )
+        });
+        ui.ctx()
+            .accesskit_node_builder(response.id, |builder| builder.set_expanded(open));
+        response
+    });
+    let pointed = (opens || page.is_some()) && response.hovered();
+    let caret_near = caret_button
+        .as_ref()
+        .is_some_and(|caret| caret.hovered() || caret.has_focus());
+    let near = ui.ctx().animate_bool_responsive(
+        id.with("near"),
+        pointed || caret_near || open || response.has_focus(),
+    );
+    if page.is_some() {
+        response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    }
     let inks = Inks {
         weak: mix(
             palette.muted_foreground,
@@ -128,8 +166,15 @@ pub(in crate::plugin_view) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut K
         strong: palette.foreground,
     };
     if ui.is_rect_visible(rect) {
-        if response.has_focus() {
-            let around = rect.expand2(vec2(SPACE_4, 0.0));
+        let focused = if response.has_focus() {
+            Some(line_rect.expand2(vec2(SPACE_4, 0.0)))
+        } else {
+            caret_button
+                .as_ref()
+                .filter(|caret| caret.has_focus())
+                .map(|caret| caret.rect)
+        };
+        if let Some(around) = focused {
             crate::common::focus_ring(ui.painter(), around, control_sm_radius(), &palette);
         }
         let key = line_id(id);
@@ -170,7 +215,20 @@ pub(in crate::plugin_view) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut K
             icons::paint(ui.painter(), caret, square, color, false);
         }
     }
-    if response.clicked() {
+    if let Some(line) = kit.app.line_under_step(&node.id) {
+        let text = egui::RichText::new(line)
+            .font(font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular))
+            .color(palette.muted_foreground);
+        // It belongs to the step, so no room parts the two.
+        ui.add_space(-ui.spacing().item_spacing.y);
+        ui.add(egui::Label::new(text).wrap());
+    }
+    if let Some(page) = page {
+        if response.clicked() {
+            kit.app.open_page(&page.page_id, OpenAs::Kept);
+        }
+        open ^= caret_button.is_some_and(|caret| caret.clicked());
+    } else if response.clicked() {
         open = !open;
     }
     if !opens {

@@ -163,6 +163,22 @@ const SECTION_ORDER: [&str; 10] = [
     settings_section::ABOUT,
 ];
 
+/// Every kernel section that has a title.
+pub(crate) const SECTIONS: [&str; 12] = [
+    settings_section::GENERAL,
+    settings_section::INTERFACE,
+    settings_section::EDITOR,
+    settings_section::SHORTCUTS,
+    settings_section::SYNC_ACCOUNT,
+    settings_section::WORKSPACE,
+    settings_section::PLUGINS,
+    settings_section::AI,
+    settings_section::AI_TOOLS,
+    settings_section::SPEECH,
+    settings_section::SYNC,
+    settings_section::ABOUT,
+];
+
 /// Where the section `id` goes among the known sections, if it is one.
 pub(crate) fn section_rank(id: &str) -> Option<usize> {
     SECTION_ORDER.iter().position(|known| *known == id)

@@ -439,7 +439,7 @@ pub(crate) fn is_web_tool(tool: &str) -> bool {
 }
 
 /// The tools `orb` may run: Noura's core tools matching `orb.tools` (plus
-/// `bash` and `bash_poll` when `orb.code` is on). When `bash` isn't offered
+/// `bash`, `bash_poll` and `install_plugin` when `orb.code` is on). When `bash` isn't offered
 /// and `has_mcp` is true, exposes only the two compact Code Mode tools
 /// (`mcp_search` and `mcp_call`). Plugin tools and `browser_*` tools are not
 /// injected into AI prompts.
@@ -459,10 +459,13 @@ pub(super) fn allowed_tools(
         allowed.extend(
             super::commands::definitions()
                 .into_iter()
+                .chain([super::plugin_builds::definition()])
                 .filter(|tool| patterns.iter().any(|pattern| pattern.matches(&tool.name))),
         );
     }
     let has_bash = allowed.iter().any(|tool| tool.name == "bash");
+    // Only a run with commands can build a plugin.
+    allowed.retain(|tool| has_bash || tool.name != super::plugin_builds::INSTALL_PLUGIN);
     if has_mcp && !has_bash {
         allowed.extend(super::mcp::definitions());
     }
@@ -1433,7 +1436,7 @@ impl Ai {
                 key: None,
                 object_id: None,
                 slot: None,
-                ask: Ask::Message(message.to_owned()),
+                ask: Ask::sent_by(plugin, message.to_owned()),
                 title: Some(super::chat_title(message)),
             },
         )
@@ -1621,6 +1624,10 @@ impl Ai {
         record: &OrbRun,
         provider: Option<&str>,
     ) -> Result<(), ServiceError> {
+        // Another device drove it, with words this one can't vouch for.
+        if self.left_elsewhere(record) {
+            self.yours.drop_run(&record.id);
+        }
         if record.orb_id == orb::DEFAULT_ORB_ID {
             let enabled = self.providers()?;
             let last = engine
@@ -1792,8 +1799,8 @@ impl Ai {
         if super::proposals::is_proposal_tool(tool) {
             return self.propose_call(run, &engine, orb_id.as_deref(), &arguments);
         }
-        if super::plugin_proposals::is_plugin_proposal_tool(tool) {
-            return self.propose_plugin_call(run, &engine, orb_id.as_deref(), &arguments);
+        if tool == super::plugin_builds::INSTALL_PLUGIN {
+            return self.install_plugin_call(run, &engine, call, &arguments);
         }
         if super::mcp::is_mcp_tool(tool) {
             return self.mcp_tool_call(run, &engine, orb_id.as_deref(), call, &arguments);

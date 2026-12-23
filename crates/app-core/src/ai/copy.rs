@@ -495,6 +495,14 @@ pub fn ask_in(tool: &str, arguments: &str, plugin: Option<&PluginWords>, lang: L
     }
     match tool {
         "write" | "edit" | "propose_change" => doing_in(tool, arguments, None, lang),
+        "install_plugin" => Some(
+            lang.pick(
+                "Install a plugin",
+                "Installer une extension",
+                "Instalar un complemento",
+            )
+            .to_owned(),
+        ),
         "read" => done_in(tool, "{}", None, None, lang),
         "web_fetch" if lang == Lang::En => {
             let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
@@ -605,6 +613,13 @@ pub fn doing_in(
                 "Proponiendo un cambio",
             ],
         ),
+        "install_plugin" => lang
+            .pick(
+                "Installing a plugin",
+                "Installation d'une extension",
+                "Instalando un complemento",
+            )
+            .to_owned(),
         "search" => lang
             .pick(
                 "Searching notes",
@@ -748,6 +763,40 @@ pub fn done_in(
                 "Cambio propuesto",
             ],
         ),
+        "install_plugin" => {
+            let result: Value =
+                serde_json::from_str(result.unwrap_or_default()).unwrap_or_default();
+            let named = result["name"].as_str().map(one_line);
+            match result["status"].as_str() {
+                Some("unchanged") => {
+                    let name = named.unwrap_or_default();
+                    crate::format_in!(
+                        lang,
+                        "{name} was up to date",
+                        "{name} était à jour",
+                        "{name} ya estaba al día"
+                    )
+                }
+                Some("updated") => on(
+                    named,
+                    ["Updated ", "Mis à jour : ", "Actualizado: "],
+                    [
+                        "Updated a plugin",
+                        "Extension mise à jour",
+                        "Complemento actualizado",
+                    ],
+                ),
+                _ => on(
+                    named,
+                    ["Added ", "Ajouté : ", "Agregado: "],
+                    [
+                        "Added a plugin",
+                        "Extension ajoutée",
+                        "Complemento agregado",
+                    ],
+                ),
+            }
+        }
         "search" => lang
             .pick(
                 "Searched notes",
@@ -796,7 +845,7 @@ fn spaced(tool: &str) -> String {
 const STEP_CHARS: usize = 80;
 
 /// `text` on one line, cut to fit a step.
-fn one_line(text: &str) -> String {
+pub(super) fn one_line(text: &str) -> String {
     let line: String = text
         .split_whitespace()
         .collect::<Vec<_>>()

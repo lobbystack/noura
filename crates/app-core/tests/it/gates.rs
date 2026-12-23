@@ -175,7 +175,7 @@ fn assert_search_asks(asked: &[Asked], label: &str) {
     );
 }
 
-fn shared_engine(app: &App, member_files: &[&str]) -> Arc<WorkspaceEngine> {
+pub(super) fn shared_engine(app: &App, member_files: &[&str]) -> Arc<WorkspaceEngine> {
     let engine = app.workspace_engine().unwrap();
     engine.set_sync_people(
         true,
@@ -763,4 +763,40 @@ fn an_attached_image_a_member_edited_taints() {
         let (_, record) = orbs::run_files(&fixture.root).remove(0);
         assert_eq!(record.contains("Photos/bed.png"), theirs, "{record}");
     }
+}
+
+/// A later message in the same chat goes by what its own run read: neither
+/// an address nor text of yours from an earlier run asks before it leaves.
+#[test]
+fn a_later_run_goes_by_what_it_read_itself() {
+    const FOUND: &str = "https://garden.example.com/tomatoes";
+    let fixture = gate_fixture("", &[]);
+    let provider = Scripted::new(|request| {
+        let first = !request
+            .messages
+            .iter()
+            .any(|line| line.starts_with("user: Now"));
+        let calls = if first {
+            vec![
+                ("read", json!({ "path": SECRET })),
+                ("web_search", json!({ "query": "tomato care" })),
+            ]
+        } else {
+            vec![
+                ("web_fetch", json!({ "url": FOUND })),
+                ("web_search", json!({ "query": CANARY })),
+            ]
+        };
+        match calls.get(results_since_you(request)) {
+            Some((tool, arguments)) => Reply::Call((*tool).to_owned(), arguments.clone()),
+            None => Reply::Text("Done.".to_owned()),
+        }
+    });
+    let (mut app, _) = launch(&fixture, provider.clone());
+    app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
+    assert!(send(&mut app, "Look up tomatoes.").is_empty());
+    let held = provider.requests().pop().unwrap().messages.join("\n");
+    assert!(held.contains(FOUND), "{held}");
+    let asked = send(&mut app, "Now open the first one.");
+    assert!(asked.is_empty(), "{asked:?}");
 }

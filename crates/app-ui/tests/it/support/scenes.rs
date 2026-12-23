@@ -95,6 +95,8 @@ pub struct Scene {
     pub harness: Ui,
     /// The workspace's folder.
     pub folder: PathBuf,
+    /// What the app asked the computer to do.
+    pub system: Arc<FakeSystem>,
 }
 
 /// How a scene's window draws.
@@ -255,7 +257,7 @@ impl Stage {
         if let Some(url) = self.speech_endpoint {
             *system.speech_endpoint.lock().unwrap() = url;
         }
-        let mut app = App::launch_with(self.app_data.path(), system);
+        let mut app = App::launch_with(self.app_data.path(), system.clone());
         app.set_web_client(Arc::new(app_core::web_client::OfflineWebClient));
         app.set_ai_suggestions_auto(false);
         for change in self.launch {
@@ -270,6 +272,7 @@ impl Stage {
         Scene {
             harness,
             folder: self.folder,
+            system,
         }
     }
 }

@@ -103,7 +103,6 @@ pub use ai::notices::{FinishedRun, NoticeTarget, OrbNotice, finished_notice, wai
 pub use ai::orbs::panel::{
     ANYWHERE as RUNS_ANYWHERE, AccessLevel, CapabilityChoice, OrbCapabilities, RunsOnPlace,
 };
-pub use ai::plugin_proposals::PluginProposal;
 pub use ai::prompt::{RULES as AI_PROMPT_RULES, Rule as AiPromptRule};
 pub use ai::proposals::SelfExtensionProposal;
 #[cfg(feature = "test-hooks")]
@@ -138,7 +137,7 @@ pub use app::{
 };
 pub use app::{
     SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow, SpeechModelSection,
-    SpeechModelsPage, SpeechShortcut, speech_language_name,
+    SpeechModelsPage, SpeechShortcut, StepPlugin, speech_language_name,
 };
 pub use calendar_grid::{GridDay, GridEntry, Segment, Span, grid_days, lay_out};
 pub use commands::{

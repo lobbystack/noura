@@ -17,8 +17,8 @@
 use std::hash::{Hash, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use wasmtime::Engine;
 use wasmtime::component::Component;
@@ -27,7 +27,7 @@ use crate::{
     Archive, Capability, InstallError, InstallErrorCode, PluginError, PluginManifest,
     RunningPlugin, Services,
     archive::MAX_COMPONENT_BYTES,
-    manifest::read_manifest_bytes,
+    manifest::{read_manifest_bytes, read_regular},
     runtime::{self, Backend, EpochTicker, Limits},
 };
 
@@ -39,6 +39,11 @@ const COMPILED_EXTENSION: &str = "cwasm";
 /// Folders being written or replaced start with this, so a crash leaves
 /// nothing that looks installed.
 const WORK_PREFIX: &str = ".work-";
+
+/// The largest entry component of a plugin that Noura's AI built, whose
+/// bytes nobody chose. The TypeScript kit's plugins take 2 MB, and one of
+/// this size compiles in about a second.
+pub const MAX_BUILT_COMPONENT_BYTES: u64 = 16 << 20;
 
 /// Names this process's work folders apart.
 static WORK_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -78,6 +83,16 @@ impl Candidate {
     /// tell a new build from the one installed.
     pub fn digest(&self) -> String {
         digest(&self.manifest_bytes, &self.component_bytes)
+    }
+
+    /// Write the build to the new folder `folder`, which
+    /// [`PluginHost::inspect_update`] reads back.
+    pub fn write_to(&self, folder: &Path) -> Result<(), InstallError> {
+        let entry = folder.join(&self.manifest.entry);
+        std::fs::create_dir_all(entry.parent().unwrap_or(folder))
+            .and_then(|()| write_durably(&entry, &self.component_bytes))
+            .and_then(|()| write_durably(&folder.join(INSTALLED_MANIFEST), &self.manifest_bytes))
+            .map_err(|error| InstallError::storage("keep the plugin's build", &error))
     }
 }
 
@@ -221,13 +236,34 @@ impl PluginHost {
         self.candidate(folder, manifest, manifest_bytes)
     }
 
+    /// Read a build that Noura's AI wrote, as [`Self::inspect_update`]
+    /// does. Nobody waits for it at a dialog, so it takes a smaller
+    /// component, and compiles on some of the cores, one build at a time.
+    pub fn inspect_built(&self, folder: &Path) -> Result<Candidate, InstallError> {
+        let (manifest, manifest_bytes) = read_manifest_bytes(folder)?;
+        let entry = resolve_entry(folder, &manifest.entry)?;
+        let component_bytes = read_component(&entry, &manifest.entry, MAX_BUILT_COMPONENT_BYTES)?;
+        let read = Archive {
+            manifest,
+            manifest_bytes,
+            component_bytes,
+        };
+        static TURN: Mutex<()> = Mutex::new(());
+        let _turn = TURN.lock().unwrap_or_else(|error| error.into_inner());
+        let compile = || self.compiled_candidate(Some(folder), read);
+        match background() {
+            Some(pool) => pool.install(compile),
+            None => compile(),
+        }
+    }
+
     /// Names the build in `folder` as [`Candidate::digest`] does, without
     /// compiling it, so a reload can skip a build that is installed
     /// already.
     pub fn folder_digest(&self, folder: &Path) -> Result<String, InstallError> {
         let (manifest, manifest_bytes) = read_manifest_bytes(folder)?;
         let entry = resolve_entry(folder, &manifest.entry)?;
-        let component_bytes = read_component(&entry, &manifest.entry)?;
+        let component_bytes = read_component(&entry, &manifest.entry, MAX_COMPONENT_BYTES)?;
         Ok(digest(&manifest_bytes, &component_bytes))
     }
 
@@ -236,6 +272,20 @@ impl PluginHost {
     pub fn installed(&self, id: &str) -> Result<(PluginManifest, String), InstallError> {
         let (manifest, manifest_bytes, component_bytes) = self.read_installed(id)?;
         Ok((manifest, digest(&manifest_bytes, &component_bytes)))
+    }
+
+    /// The installed build of the plugin `id`, in memory, so
+    /// [`Self::update`] can put it back after a newer build fails.
+    pub fn installed_build(&self, id: &str) -> Result<Candidate, InstallError> {
+        let loaded = self.load(id)?;
+        let (manifest, manifest_bytes, component_bytes) = self.read_installed(id)?;
+        Ok(Candidate {
+            manifest,
+            folder: None,
+            manifest_bytes,
+            component_bytes,
+            component: loaded.component,
+        })
     }
 
     fn read_installed(&self, id: &str) -> Result<(PluginManifest, Vec<u8>, Vec<u8>), InstallError> {
@@ -265,7 +315,7 @@ impl PluginHost {
         manifest_bytes: Vec<u8>,
     ) -> Result<Candidate, InstallError> {
         let entry = resolve_entry(folder, &manifest.entry)?;
-        let component_bytes = read_component(&entry, &manifest.entry)?;
+        let component_bytes = read_component(&entry, &manifest.entry, MAX_COMPONENT_BYTES)?;
         self.compiled_candidate(
             Some(folder),
             Archive {
@@ -309,11 +359,15 @@ impl PluginHost {
 
     fn compile(&self, bytes: &[u8], entry: &str) -> Result<Component, InstallError> {
         let component = Component::new(&self.engine, bytes).map_err(|error| {
-            tracing::warn!(error = %format!("{error:#}"), "a plugin's component didn't compile");
-            InstallError::new(
-                InstallErrorCode::NotAComponent,
-                format!("{entry} isn't a WebAssembly component that Noura can run."),
-            )
+            let detail = format!("{error:#}");
+            tracing::warn!(error = %detail, "a plugin's component didn't compile");
+            InstallError {
+                detail: Some(detail),
+                ..InstallError::new(
+                    InstallErrorCode::NotAComponent,
+                    format!("{entry} isn't a WebAssembly component that Noura can run."),
+                )
+            }
         })?;
         if let Some(import) = runtime::forbidden_import(&component) {
             return Err(InstallError::new(
@@ -470,7 +524,40 @@ impl PluginHost {
         .start_store()
     }
 
-    fn is_installed(&self, id: &str) -> bool {
+    /// The object types `candidate` lists. It runs with `object-types` and
+    /// no services, so it reads and writes nothing.
+    pub fn declared_types(&self, candidate: &Candidate) -> Result<Vec<String>, PluginError> {
+        self.types_listed(&candidate.manifest, &candidate.component)
+    }
+
+    /// The object types the loaded plugin `plugin` lists, as
+    /// [`Self::declared_types`] does.
+    pub fn loaded_types(&self, plugin: &LoadedPlugin) -> Result<Vec<String>, PluginError> {
+        self.types_listed(&plugin.manifest, &plugin.component)
+    }
+
+    fn types_listed(
+        &self,
+        manifest: &PluginManifest,
+        component: &Component,
+    ) -> Result<Vec<String>, PluginError> {
+        if !Capability::holds(&manifest.capabilities, "object-types") {
+            return Ok(Vec::new());
+        }
+        RunningPlugin::new(
+            manifest.clone(),
+            component.clone(),
+            self.engine.clone(),
+            self.epochs.clone(),
+            self.limits,
+            &[Capability::ObjectTypes],
+            Services::default(),
+        )
+        .listed_object_types()
+    }
+
+    /// Whether the library holds the plugin `id`.
+    pub fn is_installed(&self, id: &str) -> bool {
         crate::valid_plugin_id(id) && self.library.join(id).join(INSTALLED_MANIFEST).is_file()
     }
 
@@ -657,17 +744,32 @@ fn resolve_entry(folder: &Path, entry: &str) -> Result<PathBuf, InstallError> {
     Ok(path)
 }
 
-fn read_component(path: &Path, entry: &str) -> Result<Vec<u8>, InstallError> {
-    let size = std::fs::metadata(path)
-        .map_err(|error| InstallError::storage("read the entry component", &error))?
-        .len();
-    if size > MAX_COMPONENT_BYTES {
-        return Err(InstallError::new(
+fn read_component(path: &Path, entry: &str, most: u64) -> Result<Vec<u8>, InstallError> {
+    let read = read_regular(path, most)
+        .map_err(|error| InstallError::storage("read the entry component", &error))?;
+    read.ok_or_else(|| {
+        InstallError::new(
             InstallErrorCode::NotAComponent,
-            format!("{entry} is larger than 64 MB."),
-        ));
-    }
-    std::fs::read(path).map_err(|error| InstallError::storage("read the entry component", &error))
+            format!("{entry} isn't a file, or is larger than {} MB.", most >> 20),
+        )
+    })
+}
+
+/// The threads that compile the builds Noura's AI makes: half the cores,
+/// so the windows keep theirs. None when they can't start, and then a
+/// build compiles as any other does.
+fn background() -> Option<&'static rayon::ThreadPool> {
+    static POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+    POOL.get_or_init(|| {
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        rayon::ThreadPoolBuilder::new()
+            .num_threads((cores / 2).max(1))
+            .thread_name(|n| format!("plugin-build-{n}"))
+            .build()
+            .map_err(|error| tracing::warn!(%error, "the build threads didn't start"))
+            .ok()
+    })
+    .as_ref()
 }
 
 fn digest(manifest: &[u8], component: &[u8]) -> String {

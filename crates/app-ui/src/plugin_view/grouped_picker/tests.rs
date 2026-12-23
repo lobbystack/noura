@@ -147,7 +147,7 @@ pub(in super::super) fn harness(
                     place: Place::Page("chat"),
                     app: &mut shown.app,
                     events: Vec::new(),
-                    link: None,
+                    link_to_confirm: None,
                     entered: false,
                     depth: 0,
                     inline: false,

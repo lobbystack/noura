@@ -152,7 +152,9 @@ pub(super) fn editable(
         let drawn = (&*output.galley, output.galley_pos);
         if let Some(followed) = links.interact(ui, &response, &draft.text, drawn, missing) {
             let place = kit.place.plugin_place();
-            text_links::follow(kit.app, &place, &node.id, &followed);
+            if let Some(url) = text_links::follow(kit.app, &place, &node.id, &followed) {
+                kit.link_to_confirm = Some(url);
+            }
         }
     }
     if take_focus {

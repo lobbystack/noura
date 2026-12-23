@@ -25,7 +25,7 @@ use workspace_format::orb::{self, Limit, OrbRun, RunStatus, StartedBy};
 use super::{
     Ai, Ask, chat_error, chat_title, check_tools, lock, orbs,
     run::{lease::Taken, machine},
-    service_error,
+    service_error, yours,
 };
 
 /// How often a chat write that found the chat changed elsewhere tries.
@@ -58,7 +58,7 @@ impl Ai {
             tries += 1;
             // A message to a chat whose run asked a question answers it.
             if self.question_in(&request.chat).is_none()
-                && let Some(run) = self.add_pending(&request)?
+                && let Some(run) = self.add_pending(plugin, &request)?
             {
                 self.changed();
                 self.redraw(plugin);
@@ -91,9 +91,13 @@ impl Ai {
         working.or_else(recovers)
     }
 
-    /// Write the message of `request` to its chat for the run that works
-    /// there. None when none does.
-    fn add_pending(&self, request: &AiRequest) -> Result<Option<AiRun>, ServiceError> {
+    /// Write the message of `request`, which `plugin` sent, to its chat for
+    /// the run that works there. None when none does.
+    fn add_pending(
+        &self,
+        plugin: &str,
+        request: &AiRequest,
+    ) -> Result<Option<AiRun>, ServiceError> {
         let chat = &request.chat;
         let writes = self.chat_writes(chat);
         let _writing = lock(&writes);
@@ -127,6 +131,10 @@ impl Ai {
                 Err(error) => return Err(service_error(error)),
             }
         };
+        // While the chat is locked, so no run takes the message before.
+        if yours::types_for_you(plugin) {
+            self.yours.add_message(&written.id);
+        }
         let mut state = lock(&self.state);
         state.pending.push(written);
         if let Some(run) = state.runs.get_mut(&run) {
@@ -292,6 +300,7 @@ impl Ai {
                 given.push(message);
             }
         }
+        self.took_messages(run, &given);
         for record in queued {
             self.close_queued(engine, &record);
         }

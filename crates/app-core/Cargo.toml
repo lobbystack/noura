@@ -70,6 +70,7 @@ url.workspace = true
 # MPL-2.0.
 psl = "2.1"
 unicode-normalization.workspace = true
+unicode-security.workspace = true
 # Names AI runs and the provider requests they make.
 uuid.workspace = true
 # The workspace format's date and date-time rules, which plugin input

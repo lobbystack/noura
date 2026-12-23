@@ -277,7 +277,7 @@ impl WorkspaceEngine {
     /// The object of `object_type` the file at `relative` holds now, or none
     /// when the file can't be read or holds no such object. `known`, the
     /// object as the index read it, stands while the file keeps its bytes.
-    fn object_in_file(
+    pub(super) fn object_in_file(
         &self,
         relative: &str,
         object_type: &str,

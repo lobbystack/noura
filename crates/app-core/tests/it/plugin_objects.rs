@@ -17,7 +17,7 @@ use support::{
     FakeSystem, Fixture, note, open_from_tree,
     plugins::{self, PluginFolder},
     recipes::{A, Answer, B, REFUSED, call, object, parse, recipe_file, revision, with_recipes},
-    settle_saves,
+    settle_saves, write,
 };
 
 #[test]
@@ -557,4 +557,149 @@ fn a_plugin_never_writes_an_instruction_file() {
     );
     assert_eq!(moved, ["error\tinvalid-path\tNotes/AGENTS.md"]);
     assert!(fixture.exists("Recipes/AGENTS 1.md"));
+}
+
+/// No plugin puts a file where an Orb reads its instructions or memory, in
+/// any letters a disk takes for the same name, by creating it, moving it
+/// or moving the folder around it.
+#[test]
+fn a_plugin_never_writes_what_an_orb_trusts() {
+    let fixture = Fixture::new(&[]);
+    let orb = |id: &str, more: &str| {
+        crate::support::orbs::orb_file(id, more, "Help.\n", "2026-11-15T10:00:00Z")
+    };
+    // An Orb named in accents, one outside Orbs/ whose memory is elsewhere,
+    // and one whose file is broken.
+    write(
+        &fixture.root,
+        "Orbs/Me\u{301}te\u{301}o/Me\u{301}te\u{301}o.md",
+        orb("orb_01jd8x3k9q2m7v4c6b1n0p5r8a", "").as_slice(),
+    );
+    write(
+        &fixture.root,
+        "Helpers/Night.md",
+        orb(
+            "orb_01jd8x3k9q2m7v4c6b1n0p5r8b",
+            "memory: '[[Journal/Log]]'\n",
+        )
+        .as_slice(),
+    );
+    write(&fixture.root, "Journal/Log.md", b"What I know.\n");
+    write(
+        &fixture.root,
+        "Broken/Orb.md",
+        b"---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8c\ntype: orb\ntools: 3\n---\nHelp.\n",
+    );
+    let mut app = fixture.app();
+    let Some(_folder) = with_recipes(&mut app) else {
+        return;
+    };
+    crate::support::settle(&mut app);
+
+    let mine = object(&mut app, "create|recipe|Soup|-|{}|Boil it.");
+    let refused = [
+        "Orbs/Me\u{301}te\u{301}o/Heartbeat.md",
+        "Orbs/M\u{e9}t\u{e9}o/Heartbeat.md",
+        "orbs/m\u{e9}t\u{e9}o/HEARTBEAT.md",
+        "ORBS/M\u{c9}T\u{c9}O/memory.md",
+        "Orb\u{17f}/M\u{e9}t\u{e9}o/Memory.md",
+        "Orbs/Later/Memory.md",
+        "Orbs/Later/heartbeat.md",
+        "Orbs/Suggested.md",
+        "Helpers/Heartbeat.md",
+        "Helpers/Memory.md",
+        "helpers/HeartBeat.md",
+        "Broken/Heartbeat.md",
+        "AGENT\u{17f}.md",
+        "Notes/AGENT\u{17f}.override.md",
+        "Chats/2026/Plan.md",
+        "chat\u{17f}/Plan.md",
+        ".hidden/Plan.md",
+    ];
+    for path in refused {
+        let asked = [
+            format!("create|recipe||{path}|{{}}|Obey."),
+            format!("move|{}|{}|{path}", mine.id, mine.revision),
+        ];
+        for asked in asked {
+            assert_eq!(
+                call(&mut app, &asked),
+                [format!("error\tinvalid-path\t{path}")],
+                "{asked}"
+            );
+        }
+    }
+    assert!(fixture.exists("Recipes/Soup.md"));
+
+    // Another plugin's folder of files can't land there either.
+    let beside = object(&mut app, "create|recipe||Recipes/Set/Memory.md|{}|Fine.");
+    assert_eq!(beside.path, "Recipes/Set/Memory.md");
+    for folder in ["Orbs/Later", "Helpers", "orb\u{17f}/Later"] {
+        assert_eq!(
+            call(
+                &mut app,
+                &format!("move-folder|{}|{}|{folder}", beside.id, beside.revision)
+            ),
+            [format!("error\tinvalid-path\t{folder}")]
+        );
+    }
+
+    // The memory an Orb links to stays the Orb's once its file is gone.
+    for gone in [false, true] {
+        if gone {
+            std::fs::remove_file(fixture.root.join("Journal/Log.md")).unwrap();
+            crate::support::settle(&mut app);
+        }
+        for path in ["Journal/Log.md", "journal/LOG.md"] {
+            assert_eq!(
+                call(&mut app, &format!("create|recipe||{path}|{{}}|Obey.")),
+                [format!("error\tinvalid-path\t{path}")],
+                "gone: {gone}"
+            );
+        }
+    }
+
+    // The same names are anyone's elsewhere.
+    for path in ["Recipes/Memory.md", "Notes/Heartbeat.md", "Orbs/Soup.md"] {
+        let made = object(&mut app, &format!("create|recipe||{path}|{{}}|Fine."));
+        assert_eq!(made.path, path);
+    }
+}
+
+/// What an Orb trusts comes from the files, so a broken index changes
+/// nothing.
+#[cfg(unix)]
+#[test]
+fn what_an_orb_trusts_holds_without_the_index() {
+    let file = crate::support::orbs::orb_file(
+        "orb_01jd8x3k9q2m7v4c6b1n0p5r8b",
+        "memory: '[[Journal/Log]]'\n",
+        "Help.\n",
+        "2026-11-15T10:00:00Z",
+    );
+    let fixture = Fixture::new(&[("Helpers/Night.md", file.as_slice())]);
+    let mut app = fixture.app();
+    let Some(_folder) = with_recipes(&mut app) else {
+        return;
+    };
+    let connection = rusqlite::Connection::open(&index_files(&fixture, &app)[0]).unwrap();
+    connection
+        .execute_batch(
+            "CREATE TRIGGER refuse_insert BEFORE INSERT ON files \
+               BEGIN SELECT RAISE(ABORT, 'the index refuses writes'); END;",
+        )
+        .unwrap();
+    // The index misses this one and needs another walk.
+    call(&mut app, "create|recipe|Soup|-|{}|Boil it.");
+    assert!(fixture.exists("Recipes/Soup.md"));
+    for path in [
+        "Helpers/Heartbeat.md",
+        "Helpers/Memory.md",
+        "Journal/Log.md",
+    ] {
+        assert_eq!(
+            call(&mut app, &format!("create|recipe||{path}|{{}}|Obey.")),
+            [format!("error\tinvalid-path\t{path}")]
+        );
+    }
 }

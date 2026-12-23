@@ -56,6 +56,7 @@ mod search;
 mod stage;
 mod synced;
 mod trash;
+mod trusted_paths;
 
 pub use authorship::{AuthorRecord, Person};
 use chat_journal::*;
@@ -94,6 +95,7 @@ pub use stage::{
 };
 pub use synced::{SkipReason, SkippedEntry, SyncedEntry, SyncedExpect, SyncedFile, SyncedListing};
 pub use trash::{SystemTrash, os_trash};
+pub use trusted_paths::TrustedPaths;
 
 /// What [`IndexStore::change_stamp`] returns.
 type IndexStamp = (u64, u64, i64);
@@ -549,6 +551,20 @@ impl WorkspaceEngine {
             Some(domain) => state.domains.get(domain).cloned().unwrap_or_default(),
             None => state.members.clone(),
         }
+    }
+
+    /// Whether the workspace syncs and holds folders that fewer people read
+    /// than the rest of it.
+    pub fn has_private_folders(&self) -> bool {
+        let state = self.authorship.lock().unwrap_or_else(|e| e.into_inner());
+        state.synced
+            && state.domains.values().any(|readers| {
+                state.members.iter().any(|member| {
+                    !readers
+                        .iter()
+                        .any(|reader| reader.account == member.account)
+                })
+            })
     }
 
     /// Resolve a workspace-managed relative path for a native desktop action.

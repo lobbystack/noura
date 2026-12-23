@@ -56,11 +56,63 @@ impl ObjectStore {
             .read_object(id)
             .map_err(|error| service_error(&error, id))
     }
+
+    /// Refuse to put files at `paths` when an Orb, a skill or the AI's
+    /// instructions would trust one of them. It holds for the plugins that
+    /// ship with Noura too, since another plugin runs their commands.
+    /// `shown` is the path the plugin named.
+    fn refuse_trusted<'a>(
+        &self,
+        paths: impl IntoIterator<Item = &'a str>,
+        shown: &str,
+    ) -> Result<(), ServiceError> {
+        let trusted = self
+            .workspace
+            .engine()
+            .trusted_paths(None)
+            .map_err(|error| service_error(&error, shown))?;
+        if paths.into_iter().any(|path| trusted.refuses_plugin(path)) {
+            return Err(ServiceError::InvalidPath(shown.to_owned()));
+        }
+        Ok(())
+    }
+
+    /// Refuse to move the folder `from` to `destination` when one of the
+    /// files in it would land where [`Self::refuse_trusted`] refuses one.
+    fn refuse_trusted_in(
+        &self,
+        entries: &[local_core::WorkspaceEntry],
+        from: &str,
+        destination: &str,
+    ) -> Result<(), ServiceError> {
+        let prefix = format!("{from}/");
+        let landing: Vec<String> = entries
+            .iter()
+            .filter_map(|entry| entry.relative_path.strip_prefix(&prefix))
+            .map(|rest| format!("{destination}/{rest}"))
+            .chain([destination.to_owned()])
+            .collect();
+        self.refuse_trusted(landing.iter().map(String::as_str), destination)
+    }
 }
 
 impl WorkspaceObjects for ObjectStore {
     fn create(&self, object: NewObject) -> Result<ObjectRecord, ServiceError> {
         let path = object.path.as_ref().map(checked_path).transpose()?;
+        match &path {
+            Some(path) => self.refuse_trusted([path.as_str()], path)?,
+            None => {
+                // Without a path, the title and the type choose the file,
+                // which passes over an instruction file's name by itself.
+                let chosen = workspace_format::default_managed_object_path(
+                    &object.object_type,
+                    &workspace_format::normalize_file_name(&object.title),
+                );
+                if !workspace_format::is_instruction_path(&chosen) {
+                    self.refuse_trusted([chosen.as_str()], &chosen)?;
+                }
+            }
+        }
         let shown = path.clone().unwrap_or_else(|| object.title.clone());
         let input = CreateObjectInput {
             object_type: object.object_type,
@@ -138,6 +190,7 @@ impl WorkspaceObjects for ObjectStore {
         path: &WorkspacePath,
     ) -> Result<ObjectRecord, ServiceError> {
         let destination = checked_path(path)?;
+        self.refuse_trusted([destination.as_str()], &destination)?;
         self.locate(id)?;
         let moved = self
             .workspace
@@ -176,21 +229,11 @@ impl WorkspaceObjects for ObjectStore {
             .list_workspace_entries_counting_unsupported()
             .map_err(|error| service_error(&error, from))?;
         let prefix = format!("{from}/");
+        self.refuse_trusted_in(&entries, from, &destination)?;
         for entry in &entries {
             let Some(rest) = entry.relative_path.strip_prefix(&prefix) else {
                 continue;
             };
-            // No file lands where agents look for instructions.
-            if workspace_format::is_instruction_path(&format!("{destination}/{rest}")) {
-                return Err(service_error(
-                    &local_core::CoreError::validation(
-                        "reserved_path",
-                        "AGENTS.md files and the .agents folder hold your instructions",
-                        "folder_move",
-                    ),
-                    &destination,
-                ));
-            }
             if entry.kind == local_core::WorkspaceEntryKind::Folder || rest.contains('/') {
                 return Err(ServiceError::Failed(
                     "The folder holds another folder.".to_owned(),
@@ -221,9 +264,7 @@ impl WorkspaceObjects for ObjectStore {
 
     fn create_folder(&self, folder: &WorkspacePath) -> Result<(), ServiceError> {
         let target = checked_path(folder)?;
-        if workspace_format::is_instruction_path(&target) {
-            return Err(instruction_path_error("folder_create", &target));
-        }
+        self.refuse_trusted([target.as_str()], &target)?;
         let engine = self.workspace.engine();
         let (entries, _) = engine
             .list_workspace_entries_counting_unsupported()
@@ -247,9 +288,6 @@ impl WorkspaceObjects for ObjectStore {
     ) -> Result<(), ServiceError> {
         let source = checked_path(from)?;
         let destination = checked_path(to)?;
-        if workspace_format::is_instruction_path(&destination) {
-            return Err(instruction_path_error("folder_move", &destination));
-        }
         if source == destination {
             return Err(ServiceError::AlreadyExists(destination));
         }
@@ -270,7 +308,8 @@ impl WorkspaceObjects for ObjectStore {
         {
             return Err(ServiceError::AlreadyExists(destination));
         }
-        check_owned_folder_entries(&entries, &source, Some(&destination), may_write)?;
+        self.refuse_trusted_in(&entries, &source, &destination)?;
+        check_owned_folder_entries(&entries, &source, may_write)?;
         engine
             .move_folder(&source, &destination)
             .map_err(|error| service_error(&error, &destination))
@@ -291,7 +330,7 @@ impl WorkspaceObjects for ObjectStore {
         }) {
             return Err(ServiceError::NotFound(target));
         }
-        check_owned_folder_entries(&entries, &target, None, may_write)?;
+        check_owned_folder_entries(&entries, &target, may_write)?;
         engine
             .trash_path(&target)
             .map(|_| ())
@@ -299,24 +338,11 @@ impl WorkspaceObjects for ObjectStore {
     }
 }
 
-fn instruction_path_error(operation: &str, path: &str) -> ServiceError {
-    service_error(
-        &local_core::CoreError::validation(
-            "reserved_path",
-            "AGENTS.md files and the .agents folder hold your instructions",
-            operation,
-        ),
-        path,
-    )
-}
-
 /// Ensure every entry under `folder/` is a file holding an object whose type
-/// `may_write` accepts, with no nested folders and (when moving to
-/// `destination`) no instruction paths.
+/// `may_write` accepts, with no nested folders.
 fn check_owned_folder_entries(
     entries: &[local_core::WorkspaceEntry],
     folder: &str,
-    destination: Option<&str>,
     may_write: &dyn Fn(&str) -> bool,
 ) -> Result<(), ServiceError> {
     let prefix = format!("{folder}/");
@@ -324,11 +350,6 @@ fn check_owned_folder_entries(
         let Some(rest) = entry.relative_path.strip_prefix(&prefix) else {
             continue;
         };
-        if let Some(destination) = destination
-            && workspace_format::is_instruction_path(&format!("{destination}/{rest}"))
-        {
-            return Err(instruction_path_error("folder_move", destination));
-        }
         if entry.kind == local_core::WorkspaceEntryKind::Folder || rest.contains('/') {
             return Err(ServiceError::Failed(
                 "The folder holds another folder.".to_owned(),
@@ -348,10 +369,7 @@ fn check_owned_folder_entries(
 /// Noura keeps to itself in any letter case.
 fn checked_path(path: &WorkspacePath) -> Result<String, ServiceError> {
     let first = path.as_str().split('/').next().unwrap_or_default();
-    if RESERVED_FOLDERS
-        .iter()
-        .any(|reserved| first.eq_ignore_ascii_case(reserved))
-    {
+    if RESERVED_FOLDERS.contains(&workspace_format::name_key(first).as_str()) {
         return Err(ServiceError::InvalidPath(path.as_str().to_owned()));
     }
     Ok(path.as_str().to_owned())

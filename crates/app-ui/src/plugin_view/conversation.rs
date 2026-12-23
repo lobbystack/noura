@@ -710,7 +710,7 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                     let text = paced(ui, kit, &node.id, text);
                     ui.with_layout(Layout::top_down(Align::Min), |ui| {
                         if let Some(url) = markdown::show(ui, &text) {
-                            kit.link = Some(url);
+                            kit.open_link(&url);
                         }
                     });
                 }
@@ -1492,7 +1492,7 @@ mod tests {
                 place: Place::Page("chat"),
                 app: &mut app,
                 events: Vec::new(),
-                link: None,
+                link_to_confirm: None,
                 entered: false,
                 depth: 0,
                 inline: false,

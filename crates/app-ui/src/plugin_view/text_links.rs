@@ -239,12 +239,13 @@ fn rects(galley: &Galley, text: &str, range: &Range<usize>) -> Vec<Rect> {
     rects
 }
 
-/// Open the link `followed` in the text the plugin draws in `node`.
+/// Open the link `followed` in the text the plugin draws in `node`, or
+/// return the web address you should see first.
 pub(super) fn follow(
     app: &mut App,
     place: &app_core::PluginPlace,
     node: &str,
     followed: &Followed,
-) {
-    app.follow_plugin_link(place, node, &followed.target, followed.how);
+) -> Option<String> {
+    app.follow_plugin_link(place, node, &followed.target, followed.how)
 }

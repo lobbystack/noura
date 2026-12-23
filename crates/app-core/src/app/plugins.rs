@@ -53,6 +53,13 @@ pub(crate) struct NameDraft {
     pub sent: bool,
 }
 
+/// A plugin a step in a chat installed, and its first page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepPlugin {
+    pub name: String,
+    pub page_id: String,
+}
+
 impl App {
     /// The Plugins page's rows: every plugin installed on this device or
     /// enabled in the open workspace.
@@ -197,6 +204,29 @@ impl App {
         is_plugin_page(page_id)
     }
 
+    /// The plugin that the step `step` of a chat installed or updated, while
+    /// it has a page here.
+    pub fn plugin_of_step(&self, step: &str) -> Option<StepPlugin> {
+        let installed = self.session.ai.installed_in_step(step)?;
+        let first = format!("plugin:{}:", installed.plugin);
+        let frame = self.plugin_frame();
+        let (page_id, _) = frame
+            .pages()
+            .iter()
+            .find(|(page, _)| page.starts_with(&first))?;
+        Some(StepPlugin {
+            name: installed.name,
+            page_id: page_id.clone(),
+        })
+    }
+
+    /// What the plugin that the step `step` of a chat installed can do, or
+    /// what an update added, to show under the step. None when it keeps to
+    /// itself.
+    pub fn line_under_step(&self, step: &str) -> Option<String> {
+        self.session.ai.installed_in_step(step)?.can_do
+    }
+
     /// The plugin whose page `page_id` is.
     pub fn plugin_of_page(page_id: &str) -> Option<&str> {
         crate::plugins::split_page_id(page_id).map(|(plugin, _)| plugin)
@@ -231,22 +261,9 @@ impl App {
     /// have. A date or a date and time of the wrong form never reaches it.
     pub fn send_plugin_event(&mut self, place: &PluginPlace, event: &Event) {
         self.forget_name_draft(place, event);
-        let object;
-        let at = match place {
-            PluginPlace::Page(page_id) => ViewAt::Page(page_id),
-            PluginPlace::Sidebar(page_id) => ViewAt::Sidebar(page_id),
-            PluginPlace::Settings(section_id) => ViewAt::Settings(section_id),
-            PluginPlace::Inbox { plugin, section } => ViewAt::Inbox { plugin, section },
-            PluginPlace::Panel(tab) => {
-                let Some(open) = self.panel_object(*tab) else {
-                    return;
-                };
-                object = open;
-                ViewAt::Panel {
-                    object_type: &object.0,
-                    object_id: &object.1,
-                }
-            }
+        let object = self.object_at(place);
+        let Some(at) = view_at(place, object.as_ref()) else {
+            return;
         };
         // A chat this event sends works in the folder of the note this
         // window shows.
@@ -262,6 +279,31 @@ impl App {
             window: self.key,
         });
         self.plugins_changed();
+    }
+
+    /// Open the web address `url`, which you clicked in the plugin's view at
+    /// `place`, or return it when you should see the whole of it first: the
+    /// AI built the plugin, which may not reach its host. Every web address
+    /// in a plugin's view opens through here.
+    #[must_use = "an address it returns opens once you confirm it"]
+    pub fn open_plugin_link(&mut self, place: &PluginPlace, url: &str) -> Option<String> {
+        let object = self.object_at(place);
+        // A view that is gone tells nothing about its plugin.
+        let asks = view_at(place, object.as_ref())
+            .is_none_or(|at| self.session.plugins().link_asks(at, url));
+        if asks {
+            return Some(url.to_owned());
+        }
+        self.open_link(url);
+        None
+    }
+
+    /// The type and ID of the object whose properties panel `place` is.
+    fn object_at(&self, place: &PluginPlace) -> Option<(String, String)> {
+        match place {
+            PluginPlace::Panel(tab) => self.panel_object(*tab),
+            _ => None,
+        }
     }
 
     /// The type and ID of the object open in `tab`.
@@ -647,4 +689,21 @@ fn shows_name_field(node: &ViewNode, id: &str, started: &str) -> bool {
     node.children
         .iter()
         .any(|child| shows_name_field(child, id, started))
+}
+
+/// The view at `place`, whose panel shows `object`.
+fn view_at<'a>(place: &'a PluginPlace, object: Option<&'a (String, String)>) -> Option<ViewAt<'a>> {
+    Some(match place {
+        PluginPlace::Page(page_id) => ViewAt::Page(page_id),
+        PluginPlace::Sidebar(page_id) => ViewAt::Sidebar(page_id),
+        PluginPlace::Settings(section_id) => ViewAt::Settings(section_id),
+        PluginPlace::Inbox { plugin, section } => ViewAt::Inbox { plugin, section },
+        PluginPlace::Panel(_) => {
+            let (object_type, object_id) = object?;
+            ViewAt::Panel {
+                object_type,
+                object_id,
+            }
+        }
+    })
 }

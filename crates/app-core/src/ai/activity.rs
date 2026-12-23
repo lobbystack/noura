@@ -15,6 +15,7 @@ use workspace_format::{
 };
 
 use super::{Ai, orbs, service_error};
+use crate::plugins::BuildsToUndo;
 
 impl Ai {
     /// The runs in the chat `chat`, the oldest first, with what each
@@ -40,12 +41,13 @@ impl Ai {
                     .rev()
                     .find(|message| message.run_id == run.id)
                     .map(|message| message.id.clone());
-                chat_run(&engine, run, last)
+                chat_run(&engine, run, last, self.plugins_to_undo(&run.id))
             })
             .collect())
     }
 
-    /// Reverse the files the run `id` changed, and say where it stands.
+    /// Reverse the files the run `id` changed, take back the plugins it
+    /// installed, and say where it stands.
     pub(crate) fn undo_run(&self, id: &str) -> Result<AiChatRun, ServiceError> {
         let engine = self.engine()?;
         if lock_runs_live(self, id) {
@@ -61,6 +63,19 @@ impl Ai {
         engine
             .undo_run(id, Some(&record.relative_path))
             .map_err(undo_error)?;
+        if self.plugins_to_undo(id).any {
+            let undone = self.undo_plugins(id);
+            self.changed();
+            undone.map_err(|error| ServiceError::Failed(error.message))?;
+            // A run that changed no file has nothing else to say so.
+            engine
+                .update_run_record(id, Some(&record.relative_path), |record| {
+                    record
+                        .properties
+                        .insert("undo".to_owned(), UndoState::Undone.as_str().into());
+                })
+                .map_err(undo_error)?;
+        }
         self.changed();
         let chat = record.chat_id.clone();
         self.chat_runs(&chat)?
@@ -78,6 +93,8 @@ impl Ai {
             }
             if let Err(error) = engine.undo_run(&run.id, Some(&run.relative_path)) {
                 tracing::warn!(code = %error.code, "an undo a quit cut short didn't finish");
+            } else if let Err(error) = self.undo_plugins(&run.id) {
+                tracing::warn!(code = %error.code, "a plugin an undo takes back stayed");
             }
         }
         let now = SystemTime::UNIX_EPOCH
@@ -104,7 +121,14 @@ fn lock_runs_live(ai: &Ai, id: &str) -> bool {
 }
 
 /// The run `run` for the plugin, whose last message is `last`.
-fn chat_run(engine: &WorkspaceEngine, run: &OrbRun, last: Option<String>) -> AiChatRun {
+///
+/// `plugins` says what Undo run can do with the plugins it installed.
+fn chat_run(
+    engine: &WorkspaceEngine,
+    run: &OrbRun,
+    last: Option<String>,
+    plugins: BuildsToUndo,
+) -> AiChatRun {
     let log = RunLog::parse(&run.log);
     let changes: Vec<_> = log.changes().collect();
     let open = changes
@@ -112,20 +136,24 @@ fn chat_run(engine: &WorkspaceEngine, run: &OrbRun, last: Option<String>) -> AiC
         .any(|change| change.state == ChangeState::Done);
     let can_undo = !log.is_malformed()
         && run.status != RunStatus::Running
-        && !matches!(run.undo, Some(UndoState::Expired))
-        && (open || run.undo == Some(UndoState::Undoing))
-        && engine.has_undo_folder(&run.id);
+        && if open || run.undo == Some(UndoState::Undoing) {
+            run.undo != Some(UndoState::Expired) && engine.has_undo_folder(&run.id)
+        } else {
+            run.undo.is_none() && plugins.any
+        };
+    let undone = run.undo == Some(UndoState::Undone);
     AiChatRun {
         id: run.id.clone(),
         status: orbs::public_status(run.status),
         last_message: last,
         changes: u32::try_from(changes.len()).unwrap_or(u32::MAX),
         can_undo,
-        undone: run.undo == Some(UndoState::Undone),
+        undone,
         kept: changes
             .iter()
             .filter(|change| change.state == ChangeState::Kept)
             .map(|change| change.path.clone())
+            .chain(plugins.stay.into_iter().filter(|_| undone))
             .collect(),
     }
 }

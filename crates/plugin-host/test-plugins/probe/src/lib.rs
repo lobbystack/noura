@@ -847,6 +847,8 @@ fn open(node: &str) -> Option<String> {
             navigation::Placement::Preview
         };
         navigation::open_object(id, placement)
+    } else if let Some(url) = node.strip_prefix("open-url:") {
+        navigation::open_url(url)
     } else {
         navigation::open_page(node.strip_prefix("open-page:")?)
     };

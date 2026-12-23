@@ -21,7 +21,11 @@ use plugin_host::{
 use serde_json::Value;
 
 use super::{
-    Ai, copy, files, lock, run,
+    Ai,
+    can_do::{self, CanDo},
+    copy,
+    drawn::Installed,
+    files, lock, plugin_builds, run,
     thinking::{self, Thinking, Thought},
 };
 use crate::i18n::Lang;
@@ -192,7 +196,11 @@ impl Ai {
             lang,
             &mut ended,
         );
-        lock(&self.drawn).keep_ended(id, ended);
+        {
+            let mut drawn = lock(&self.drawn);
+            drawn.keep_ended(id, ended);
+            drawn.keep_installs(installs(messages, &items, lang));
+        }
         for item in &mut items {
             if let AiFlowItem::Answer(answer) = item
                 && let Some(message) = messages.iter().find(|known| known.id == answer.message)
@@ -221,6 +229,52 @@ impl Ai {
             asking_inside: false,
         })
     }
+}
+
+/// The steps in `items` that installed a plugin, by their IDs, each with
+/// the plugin. The line over such a step is that step too, and has what the
+/// plugin can do under it.
+fn installs(
+    messages: &[ChatMessage],
+    items: &[AiFlowItem],
+    lang: Lang,
+) -> Vec<(String, Installed)> {
+    let installed: HashMap<&str, Installed> = messages
+        .iter()
+        .filter(|message| {
+            message.kind == ChatMessageKind::ToolResult
+                && message.tool_name.as_deref() == Some(plugin_builds::INSTALL_PLUGIN)
+        })
+        .filter_map(|message| {
+            let result: Value = serde_json::from_str(&message.content).ok()?;
+            let named = |field: &str| Some(result[field].as_str()?.to_owned());
+            let can_do: CanDo =
+                serde_json::from_value(result[can_do::FIELD].clone()).unwrap_or_default();
+            let installed = Installed {
+                plugin: named("plugin")?,
+                name: named("name")?,
+                can_do: can_do.line(result["status"] == "updated", lang),
+            };
+            Some((message.id.as_str(), installed))
+        })
+        .collect();
+    let mut steps = Vec::new();
+    for item in items {
+        let AiFlowItem::Steps(group) = item else {
+            continue;
+        };
+        for step in &group.steps {
+            if let Some(plugin) = step.result.as_deref().and_then(|id| installed.get(id)) {
+                steps.push((group.id.clone(), plugin.clone()));
+                let within = Installed {
+                    can_do: None,
+                    ..plugin.clone()
+                };
+                steps.push((step.id.clone(), within));
+            }
+        }
+    }
+    steps
 }
 
 fn flow<'a>(
@@ -317,7 +371,13 @@ fn flow<'a>(
                 if tool == COMMAND_POLL && ends {
                     continue;
                 }
-                if ends {
+                // A plugin that went in has a line of its own, with what it
+                // can do, so no group hides it.
+                if tool == plugin_builds::INSTALL_PLUGIN && step.shown.state == AiStepState::Done {
+                    close(&mut settled, &mut items, plugin, lang);
+                    settled.push(step);
+                    close(&mut settled, &mut items, plugin, lang);
+                } else if ends {
                     settled.push(step);
                 } else {
                     under_way.push(step);
