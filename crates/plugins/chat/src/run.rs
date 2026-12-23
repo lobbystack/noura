@@ -5,6 +5,7 @@
 use plugin_sdk::{
     ActivityState, Event, MessageAuthor, Node, View,
     ai::{self, RunAuthor, StepState, ThreadItem},
+    buttons::Icon as ButtonIcon,
     locale::{self, Lang},
     navigation::{self, Placement},
 };
@@ -12,7 +13,7 @@ use plugin_sdk::{
 use crate::{State, page, reason};
 
 /// Goes back to the chat.
-const PILL: &str = "chat-pill";
+const BACK: &str = "run-back";
 const THREAD: &str = "run-thread";
 const COMPOSER: &str = "run-composer";
 const STOP: &str = "run-stop";
@@ -35,7 +36,7 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
     };
     state.chat = Some(shown.row.thread.clone());
     state.new_chat = false;
-    view.pill(View::ROOT, PILL, "Chat", None, true);
+    view.icon_button(View::ROOT, BACK, "Chat", ButtonIcon::Previous);
     view.text(View::ROOT, "run-title", &shown.row.title);
     // Where it works, on the line under this, says that it does.
     if !page::away(&shown) || ai::read_run(run).is_err() {
@@ -275,7 +276,7 @@ fn code(text: &str) -> String {
 
 pub(crate) fn handle(state: &mut State, event: Event) {
     match event {
-        Event::Pressed(node) if node == PILL => {
+        Event::Pressed(node) if node == BACK => {
             state.run = None;
             state.notice = None;
         }

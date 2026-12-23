@@ -258,6 +258,9 @@ pub const AWAY: &str = "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b";
 /// The room before a small button's words.
 const CHIP_INSET: f32 = 12.0;
 
+/// The room before a small button's icon.
+const ARROW_INSET: f32 = 8.0;
+
 /// This computer, once its workspace syncs.
 pub const HERE: &str = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd";
 
@@ -390,6 +393,22 @@ fn a_chat_says_where_its_run_works_only_when_that_is_elsewhere() {
         .find(|node| node.accesskit_node().value().as_deref() == Some("Tidy the garden"))
         .unwrap()
         .rect();
+    let back = harness.get_by_role_and_label(Role::Button, "Back to Chat");
+    let back = back.rect();
+    // No title above it names the page again.
+    assert!(
+        !harness.query_all_by_role(Role::Label).any(|node| node
+            .accesskit_node()
+            .value()
+            .as_deref()
+            == Some("Chat"))
+    );
+    // Its arrow starts where the title under it does.
+    assert!(
+        (back.left() + ARROW_INSET - title.left()).abs() < 1.0,
+        "{back:?}"
+    );
+    assert!(back.bottom() <= title.top(), "{back:?} {title:?}");
     let chip = places(harness)[0].1;
     let stop = harness.get_by_role_and_label(Role::Button, "Stop").rect();
     assert!((chip.left() + CHIP_INSET - title.left()).abs() < 1.0);

@@ -1,4 +1,4 @@
-//! The run view: run bar with the Orb's pill, title, status, location chip
+//! The run view: run bar with the way back to the Orb, title, status, location chip
 //! and Stop or Continue; the thread with one line per step and a composer
 //! to reply; and the run panel with Browser, Plan, Files with Undo run,
 //! and Sources.
@@ -6,12 +6,15 @@
 use plugin_sdk::{
     ActivityState, Event, Icon, MessageAuthor, Node, View,
     ai::{self, RunAuthor, StepIcon, StepState, ThreadItem},
+    buttons::Icon as ButtonIcon,
     locale::{self, Lang},
     navigation::{self, Placement},
 };
 
 use crate::{State, look, page, reason};
 
+/// Goes back to the Orb.
+const BACK: &str = "run-back";
 const THREAD: &str = "run-thread";
 const COMPOSER: &str = "run-composer";
 const STOP: &str = "run-stop";
@@ -35,11 +38,10 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
     let orbs = look::custom_orbs().unwrap_or_default();
     let orb = orbs.iter().find(|orb| orb.id == shown.row.orb);
     let label = orb.map_or("Orbs", |orb| orb.title.as_str());
-    let avatar = orb.map(look::avatar);
     if let Some(orb) = orb {
         state.orb = Some(orb.id.clone());
     }
-    view.pill(View::ROOT, page::PILL, label, avatar, true);
+    view.icon_button(View::ROOT, BACK, label, ButtonIcon::Previous);
     view.text(View::ROOT, "run-title", &shown.row.title);
     // Where it works, on the line under this, says that it does.
     if !page::away(&shown) || ai::read_run(run).is_err() {
@@ -289,9 +291,8 @@ fn icon_for(icon: StepIcon) -> Icon {
 
 pub(crate) fn handle(state: &mut State, event: Event) {
     match event {
-        Event::Pressed(node) if node == page::PILL => {
+        Event::Pressed(node) if node == BACK => {
             state.run = None;
-            state.panel = true;
             state.notice = None;
             state.panel_notice = None;
         }

@@ -17,7 +17,7 @@ use crate::{State, failures, look, panel, reason, sources, steps};
 
 /// The ID of this device as a place.
 const THIS_DEVICE: &str = "this-device";
-pub(crate) const PILL: &str = "orb-pill";
+const PILL: &str = "orb-pill";
 const NEW_ORB_EMPTY: &str = "new-orb-empty";
 const CHATGPT: &str = "orb-chatgpt";
 const OTHER_PROVIDERS: &str = "orb-other-providers";
