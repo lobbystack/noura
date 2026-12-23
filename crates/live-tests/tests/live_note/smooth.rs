@@ -85,7 +85,7 @@ pub struct Room {
     _proxy: sync_support::Proxy,
     _devices: (sync_support::Desktop, sync_support::Desktop),
     _folders: (sync_support::Folder, sync_support::Folder),
-    pub runtime: tokio::runtime::Runtime,
+    _runtime: tokio::runtime::Runtime,
 }
 
 /// Whose computers they are.
@@ -145,7 +145,7 @@ impl Room {
             _proxy: proxy,
             _devices: (laptop, desktop),
             _folders: (a, b),
-            runtime,
+            _runtime: runtime,
         };
         room.until("both sync", |a, b| {
             a.signed_in_and_syncing() && b.signed_in_and_syncing()
@@ -325,6 +325,46 @@ fn how_long_a_letter_takes() {
             room.link_a.take_traffic(),
             room.link_b.take_traffic(),
         );
+    }
+}
+
+/// The account's refresh asks the server many things. Letters go out
+/// between them, not after the last one.
+#[test]
+fn letters_never_wait_for_the_accounts_refresh() {
+    let mut room = Room::live(Who::TwoPeople, Quality::round_trip(300));
+    let mut took = delays(&mut room, &"~".repeat(60), Duration::from_millis(500));
+    took.sort();
+    println!(
+        "letters far away: median {:?}, p95 {:?}, longest {:?}",
+        percentile(&took, 50),
+        percentile(&took, 95),
+        took[took.len() - 1]
+    );
+    assert!(
+        took[took.len() - 1] < Duration::from_millis(3_500),
+        "the letters took {took:?}"
+    );
+}
+
+/// What a computer asks the server for while nobody does anything.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn what_a_quiet_computer_asks_for() {
+    let mut room = Room::live(Who::TwoPeople, Quality::round_trip(300));
+    room.rest(Duration::from_secs(5));
+    room.link_a.take_requests();
+    room.link_a.take_traffic();
+    let started = tokio::time::Instant::now();
+    room.rest(Duration::from_secs(40));
+    let requests = room.link_a.take_requests();
+    println!(
+        "{} requests, {:?} bytes",
+        requests.len(),
+        room.link_a.take_traffic()
+    );
+    for (at, line) in requests {
+        println!("{:>7.2?} {line}", at - started);
     }
 }
 

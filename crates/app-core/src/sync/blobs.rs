@@ -59,12 +59,15 @@ impl SyncClient {
             .header("Tus-Resumable", "1.0.0");
         let mut retries = 0;
         loop {
-            let attempt = request.try_clone();
-            let response = attempt
-                .ok_or_else(|| SyncError::Invalid("a tus request has a stream body".into()))?
-                .send()
-                .await
-                .map_err(network)?;
+            let attempt = request
+                .try_clone()
+                .ok_or_else(|| SyncError::Invalid("a tus request has a stream body".into()))?;
+            let sent = attempt
+                .try_clone()
+                .and_then(|request| request.build().ok())
+                .and_then(|request| request.body()?.as_bytes().map(<[u8]>::len))
+                .unwrap_or(0);
+            let mut response = self.answer(attempt, sent, 0).await?;
             if response.status().is_success() {
                 return Ok(response);
             }
@@ -78,7 +81,7 @@ impl SyncClient {
                 continue;
             }
             let status = response.status().as_u16();
-            let bytes = response.bytes().await.map_err(network)?;
+            let bytes = self.body(&mut response).await?;
             // A `HEAD` has no body here either.
             if bytes.is_empty() && status == reqwest::StatusCode::NOT_FOUND.as_u16() {
                 return Err(SyncError::Refused {
@@ -258,7 +261,7 @@ impl SyncClient {
                     let mut hasher = blake3::Hasher::new();
                     let mut got = 0u64;
                     let streamed = async {
-                        while let Some(chunk) = response.chunk().await.map_err(network)? {
+                        while let Some(chunk) = super::next_piece(&mut response).await? {
                             got += chunk.len() as u64;
                             if got > want {
                                 return Err(corrupt("came back in the wrong length"));
@@ -479,7 +482,7 @@ impl SyncClient {
                     let mut hasher = blake3::Hasher::new();
                     let mut got = 0u64;
                     let streamed = async {
-                        while let Some(chunk) = response.chunk().await.map_err(network)? {
+                        while let Some(chunk) = super::next_piece(&mut response).await? {
                             got += chunk.len() as u64;
                             if got > want {
                                 return Err(corrupt("came back in the wrong length"));
@@ -593,7 +596,7 @@ impl SyncClient {
                     let mut hasher = blake3::Hasher::new();
                     let mut got = 0u64;
                     let streamed = async {
-                        while let Some(chunk) = response.chunk().await.map_err(network)? {
+                        while let Some(chunk) = super::next_piece(&mut response).await? {
                             got += chunk.len() as u64;
                             if got > want {
                                 return Err(corrupt("came back in the wrong length"));

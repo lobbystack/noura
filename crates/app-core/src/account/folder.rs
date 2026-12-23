@@ -116,6 +116,8 @@ pub(super) struct Folder {
     account_lost: Option<sync_protocol::types::Id>,
     /// The workspace's realtime channel and its pull schedule.
     live: Live,
+    /// Whether the last round followed the channel, and could again.
+    followed: bool,
     /// A round met the server's `unauthorized`, which the backend answers.
     session_ended: bool,
     /// The workspaces of your account that this computer doesn't keep.
@@ -598,6 +600,25 @@ impl Folder {
         self.sync.as_ref().is_some_and(WorkspaceSync::text_active)
     }
 
+    /// Whether the last round followed the realtime channel, so the next
+    /// one waits by itself for something to do.
+    pub(super) fn followed(&self) -> bool {
+        self.followed
+    }
+
+    /// A request of the account failed for its connection, so the realtime
+    /// channel is most likely gone too.
+    pub(super) fn connection_lost(&mut self) {
+        if self.live.connected() {
+            self.live.disconnect();
+        }
+    }
+
+    /// Whether a change went out or came in within `time`.
+    pub(super) fn busy(&self, time: std::time::Duration) -> bool {
+        self.live.moved_within(time)
+    }
+
     /// Whether the open workspace syncs and isn't paused, so a round's
     /// pull may wait for new records.
     pub(super) fn waits(&self) -> bool {
@@ -621,6 +642,7 @@ impl Folder {
         wake: &tokio::sync::Notify,
         text: &crate::text_bridge::TextBridge,
     ) {
+        self.followed = false;
         let Some(service) = service else {
             text.set_served(false);
             return;
@@ -697,6 +719,7 @@ impl Folder {
         };
         match result {
             Ok(()) => {
+                self.followed = long.is_some() && self.live.connected();
                 self.last_error = self
                     .sync
                     .as_ref()
@@ -705,6 +728,11 @@ impl Folder {
             }
             Err(error) => {
                 tracing::warn!(kind = ?error.code(), "a sync round failed");
+                // The channel most likely went with the connection, though
+                // nothing says so.
+                if matches!(error, SyncError::Network(_)) {
+                    self.connection_lost();
+                }
                 self.session_ended = error.code() == Some("unauthorized");
                 self.last_error = Some(folder_message(&error));
             }

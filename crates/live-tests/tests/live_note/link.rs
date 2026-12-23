@@ -2,8 +2,8 @@
 //! ones do: it takes time, loses packets, uploads slowly, drops, and goes
 //! silent without closing, as after a computer slept or changed networks.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -42,12 +42,16 @@ enum State {
     Silent,
 }
 
+/// The requests a connection carried: when each left, and its first line.
+type Requests = Arc<Mutex<Vec<(Instant, String)>>>;
+
 /// One computer's connection to the server.
 pub struct Link {
     pub base: String,
     state: watch::Sender<(State, u64)>,
     sent: Arc<AtomicU64>,
     received: Arc<AtomicU64>,
+    requests: Requests,
 }
 
 impl Link {
@@ -61,11 +65,13 @@ impl Link {
         let port = listener.local_addr().expect("an address").port();
         let (state, _) = watch::channel((State::Up, 0));
         let (sent, received) = (Arc::<AtomicU64>::default(), Arc::<AtomicU64>::default());
+        let requests = Requests::default();
         let link = Self {
             base: format!("http://localhost:{port}"),
             state: state.clone(),
             sent: sent.clone(),
             received: received.clone(),
+            requests: requests.clone(),
         };
         tokio::spawn(async move {
             while let Ok((near, _)) = listener.accept().await {
@@ -75,6 +81,7 @@ impl Link {
                 }
                 let state = state.clone();
                 let counts = (sent.clone(), received.clone());
+                let requests = requests.clone();
                 tokio::spawn(async move {
                     let Ok(far) = TcpStream::connect(("127.0.0.1", target)).await else {
                         return;
@@ -89,7 +96,7 @@ impl Link {
                         far_out,
                         quality,
                         quality.upload,
-                        counts.0,
+                        (counts.0, Some(requests)),
                         now.1,
                         state.subscribe(),
                     );
@@ -98,7 +105,7 @@ impl Link {
                         near_out,
                         quality,
                         0,
-                        counts.1,
+                        (counts.1, None),
                         now.1,
                         state.subscribe(),
                     );
@@ -128,6 +135,11 @@ impl Link {
         self.state.send_modify(|s| s.0 = State::Up);
     }
 
+    /// The requests since the last call.
+    pub fn take_requests(&self) -> Vec<(Instant, String)> {
+        std::mem::take(&mut self.requests.lock().unwrap())
+    }
+
     /// Bytes sent and received since the last call.
     pub fn take_traffic(&self) -> (u64, u64) {
         (
@@ -150,7 +162,7 @@ async fn carry(
     mut to: tokio::net::tcp::OwnedWriteHalf,
     quality: Quality,
     rate: u64,
-    count: Arc<AtomicU64>,
+    (count, requests): (Arc<AtomicU64>, Option<Requests>),
     era: u64,
     state: watch::Receiver<(State, u64)>,
 ) {
@@ -163,6 +175,15 @@ async fn carry(
         while let Ok(length @ 1..) = from.read(&mut buffer).await {
             count.fetch_add(length as u64, Ordering::Relaxed);
             let now = Instant::now();
+            if let Some(requests) = &requests
+                && [&b"GET /"[..], b"POST /", b"PUT /", b"DELETE /"]
+                    .iter()
+                    .any(|method| buffer[..length].starts_with(method))
+            {
+                let line = buffer[..length].split(|byte| *byte == b'\r').next();
+                let line = String::from_utf8_lossy(line.unwrap_or_default());
+                requests.lock().unwrap().push((now, line.into_owned()));
+            }
             if rate > 0 {
                 free_at = free_at.max(now) + Duration::from_secs_f64(length as f64 / rate as f64);
                 tokio::time::sleep_until(free_at).await;
