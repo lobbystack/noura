@@ -64,6 +64,14 @@ impl System for DesktopSystem {
         opener::open(dunce::simplified(path)).map_err(io::Error::other)
     }
 
+    fn home_folder(&self) -> Option<std::path::PathBuf> {
+        app_core::user_home()
+    }
+
+    fn documents_folder(&self) -> Option<std::path::PathBuf> {
+        app_core::user_documents()
+    }
+
     /// This computer's sandbox and the egress proxy, with the toolchains
     /// Noura's signed manifest pins.
     fn commands(&self) -> app_core::CommandHost {

@@ -218,6 +218,8 @@ pub struct FakeSystem {
     /// Where speech models download from, so no test reaches Hugging
     /// Face. The default refuses every connection.
     pub speech_endpoint: Mutex<String>,
+    /// The account's Documents folder.
+    pub documents: Mutex<Option<PathBuf>>,
 }
 
 impl FakeSystem {
@@ -230,6 +232,7 @@ impl FakeSystem {
             now: Mutex::new(None),
             credentials: Arc::new(app_core::MemoryCredentials::new()),
             speech_endpoint: Mutex::new("http://127.0.0.1:9".to_owned()),
+            documents: Mutex::new(None),
         })
     }
 
@@ -255,6 +258,10 @@ impl FakeSystem {
 impl System for FakeSystem {
     fn platform(&self) -> Platform {
         self.platform
+    }
+
+    fn documents_folder(&self) -> Option<PathBuf> {
+        self.documents.lock().unwrap().clone()
     }
 
     /// A computer that sandboxes commands, without the probe's trial

@@ -30,7 +30,9 @@ fn scene(step: Draw) -> Scene {
         step,
         recents: Vec::new(),
         name: copy::default_name(Lang::En).into(),
-        plugins: OFFERS.each_ref().map(|offer| !offer.sends),
+        plugins: OFFERS
+            .each_ref()
+            .map(|offer| offer.sends != copy::Sends::Always),
         lang: Lang::En,
         pressed: Vec::new(),
     }
@@ -99,7 +101,9 @@ fn build(
                 recents: &scene.recents,
                 name: &mut scene.name,
                 plugins: &mut scene.plugins,
+                problem: None,
                 busy: false,
+                waiting: false,
             };
             let pressed = show(&mut root, scene.lang, &mut view);
             scene.pressed.extend(pressed);
@@ -149,7 +153,7 @@ fn enter_takes_the_defaults_and_escape_goes_back() {
         (|| Step::Start, Action::New, None),
         (create, Action::Continue, Some(Action::Back)),
         (
-            || Step::Plugins { folder: None },
+            || Step::Plugins { for_folder: false },
             Action::Finish,
             Some(Action::Back),
         ),
@@ -195,7 +199,7 @@ fn an_unusable_name_or_place_keeps_continue_off() {
 
 #[test]
 fn a_card_opens_at_once_after_another_and_escape_closes_only_it() {
-    let step = || Step::Plugins { folder: None };
+    let step = || Step::Plugins { for_folder: false };
     let mut harness = build(builder(WINDOW, 1.0), scene(step), Theme::Light);
     arrive(&mut harness);
     let shows = |harness: &Harness<'_, Scene>| preview::shown(&harness.ctx);
@@ -225,7 +229,7 @@ fn a_card_never_covers_its_row_and_stays_in_the_window() {
                     builder(size, 1.0),
                     Scene {
                         lang,
-                        ..scene(|| Step::Plugins { folder: None })
+                        ..scene(|| Step::Plugins { for_folder: false })
                     },
                     Theme::Light,
                 );
@@ -248,6 +252,36 @@ fn a_card_never_covers_its_row_and_stays_in_the_window() {
                 assert!(window.contains_rect(card), "{about} at {size}: {card}");
             }
         }
+    }
+}
+
+#[test]
+fn a_card_over_the_main_button_goes_as_soon_as_the_pointer_heads_there() {
+    let step = || Step::Plugins { for_folder: false };
+    for size in [WINDOW, SMALL] {
+        let mut harness = build(builder(size, 1.0), scene(step), Theme::Light);
+        arrive(&mut harness);
+        open_card(&mut harness, "About Tasks", 30);
+        assert!(preview::shown(&harness.ctx).is_some());
+        let button = harness.get_by_role_and_label(Role::Button, "Create workspace");
+        let at = button.rect().center();
+        harness.event(Event::PointerMoved(at));
+        harness.run_steps(2);
+        assert!(preview::shown(&harness.ctx).is_none(), "at {size}");
+        harness.event(Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.event(Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(3);
+        assert_eq!(harness.state().pressed, [Action::Finish], "at {size}");
     }
 }
 
@@ -278,15 +312,13 @@ fn the_steps_render() {
             ),
             (
                 "4-plugins",
-                scene(|| Step::Plugins { folder: None }),
+                scene(|| Step::Plugins { for_folder: false }),
                 WINDOW,
                 None,
             ),
             (
                 "4-plugins-folder",
-                scene(|| Step::Plugins {
-                    folder: Some("Recipes"),
-                }),
+                scene(|| Step::Plugins { for_folder: true }),
                 WINDOW,
                 None,
             ),
@@ -306,13 +338,13 @@ fn the_steps_render() {
             ("7-small-create", scene(create), SMALL, None),
             (
                 "7-small-plugins",
-                scene(|| Step::Plugins { folder: None }),
+                scene(|| Step::Plugins { for_folder: false }),
                 SMALL,
                 None,
             ),
             (
                 "7-small-plugins-card",
-                scene(|| Step::Plugins { folder: None }),
+                scene(|| Step::Plugins { for_folder: false }),
                 SMALL,
                 Some("About Projects"),
             ),
@@ -331,7 +363,7 @@ fn the_steps_render() {
                 Box::leak(format!("5-card-{}", about.to_lowercase()).into_boxed_str());
             shots.push((
                 name,
-                scene(|| Step::Plugins { folder: None }),
+                scene(|| Step::Plugins { for_folder: false }),
                 WINDOW,
                 Some(label),
             ));
@@ -359,10 +391,10 @@ fn the_steps_render() {
         let steps: [(&str, Draw, Option<&str>); 4] = [
             ("welcome", || Step::Start, None),
             ("create", create, None),
-            ("plugins", || Step::Plugins { folder: None }, None),
+            ("plugins", || Step::Plugins { for_folder: false }, None),
             (
                 "card",
-                || Step::Plugins { folder: None },
+                || Step::Plugins { for_folder: false },
                 Some(match lang {
                     Lang::Fr => "À propos : Transcription",
                     _ => "Acerca de Transcripción",
@@ -405,7 +437,7 @@ fn film(theme: Theme, look: &str) {
     let scale = 2.0;
     let folder = out().join(format!("frames-{look}"));
     std::fs::create_dir_all(&folder).unwrap();
-    let plugins = scene(|| Step::Plugins { folder: None });
+    let plugins = scene(|| Step::Plugins { for_folder: false });
     let mut harness = window(plugins, WINDOW, theme, scale);
     arrive(&mut harness);
     for frame in 0..10 * 60 {

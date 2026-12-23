@@ -6,7 +6,6 @@
 mod account;
 mod ai;
 mod browser_pane;
-mod chooser;
 mod common;
 mod dates;
 mod editor_words;
@@ -26,7 +25,6 @@ mod members;
 mod note;
 mod note_images;
 mod note_links;
-#[allow(dead_code, reason = "the desktop opens it once app-core drives it")]
 mod onboarding;
 mod orb_capabilities;
 mod orbs_settings;
@@ -99,6 +97,7 @@ pub struct NouraUi {
     quitting: bool,
     tree: tree::TreeView,
     settings: settings::SettingsView,
+    onboarding: onboarding::flow::OnboardingView,
     plugin_install: plugins::InstallView,
     /// The prompt that asks before a tool call the model wants runs.
     tool_prompt: ai::ToolPromptView,
@@ -146,6 +145,7 @@ impl NouraUi {
             quitting: false,
             tree: tree::TreeView::default(),
             settings: settings::SettingsView::default(),
+            onboarding: onboarding::flow::OnboardingView::default(),
             plugin_install: plugins::InstallView::default(),
             tool_prompt: ai::ToolPromptView::default(),
             switcher_options: None,
@@ -460,8 +460,11 @@ impl NouraUi {
         let workspace_shown = matches!(screen, Screen::Workspace);
         match screen {
             Screen::Loading => common::loading(ui),
-            Screen::Chooser { problem } => chooser::show(self, ui, problem.as_deref()),
-            Screen::Workspace => workspace::show(self, ui),
+            Screen::Chooser { .. } => onboarding::flow::show(self, ui),
+            Screen::Workspace => {
+                workspace::show(self, ui);
+                onboarding::flow::show_over_workspace(self, ui);
+            }
         }
         // A plain chat's call waits in Waiting for you while a window you
         // work in shows it, and sends no notification.
@@ -617,7 +620,7 @@ impl NouraUi {
             "Ouvrir un dossier",
             "Abrir una carpeta",
         )) {
-            self.app.open_folder(folder);
+            self.app.choose_folder(folder);
         }
     }
 }

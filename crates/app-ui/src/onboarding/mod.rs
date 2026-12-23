@@ -11,6 +11,7 @@
 
 mod backdrop;
 mod copy;
+pub(crate) mod flow;
 
 use app_core::{RecentWorkspace, i18n::Lang};
 use egui::{
@@ -18,7 +19,7 @@ use egui::{
     Sense, Stroke, TextEdit, TextureHandle, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
-pub(crate) use copy::OFFERS;
+pub(crate) use copy::{OFFERS, default_name};
 
 use crate::{
     common::{Btn, NodeBounds, SWITCH, Size, Variant, focus_ring, mix, paint_switch},
@@ -54,8 +55,8 @@ pub(crate) enum Step<'a> {
         path: &'a str,
         place: Place<'a>,
     },
-    /// The plugins, for a new workspace or for the folder `folder`.
-    Plugins { folder: Option<&'a str> },
+    /// The plugins, for a new workspace or for a folder that's there.
+    Plugins { for_folder: bool },
 }
 
 /// Whether the new workspace can go where it's asked to.
@@ -77,7 +78,12 @@ pub(crate) struct View<'a> {
     pub(crate) name: &'a mut String,
     /// Whether each of [`OFFERS`] is on.
     pub(crate) plugins: &'a mut [bool; OFFERS.len()],
+    /// Why the last button's work failed.
+    pub(crate) problem: Option<&'a str>,
+    /// A workspace is opening or being made, so nothing else can start.
     pub(crate) busy: bool,
+    /// A press waits for the disk.
+    pub(crate) waiting: bool,
 }
 
 /// What a press asked for.
@@ -109,7 +115,7 @@ pub(crate) fn show(ui: &mut Ui, lang: Lang, view: &mut View<'_>) -> Option<Actio
         ui.set_panel_bounds();
         let window = ui.max_rect();
         backdrop::paint(ui.painter(), window, ui.visuals().dark_mode);
-        if let Some(pressed) = dialog(ui, window, lang, view) {
+        if let Some(pressed) = dialog(ui, window, lang, view, 1.0) {
             action = Some(pressed);
         }
     });
@@ -117,6 +123,17 @@ pub(crate) fn show(ui: &mut Ui, lang: Lang, view: &mut View<'_>) -> Option<Actio
         preview::close(&ctx);
     }
     action
+}
+
+/// Forget the dialog's step and place, so it arrives anew the next time.
+fn forget(ctx: &egui::Context) {
+    let id = turn_id(ctx);
+    ctx.data_mut(|data| data.remove::<Turn>(id));
+    preview::close(ctx);
+}
+
+fn turn_id(ctx: &egui::Context) -> Id {
+    Id::unique(("onboarding", ctx.viewport_id()))
 }
 
 /// What the dialog remembers between frames.
@@ -142,10 +159,17 @@ fn order(step: &Step<'_>) -> u8 {
     }
 }
 
-fn dialog(ui: &mut Ui, window: Rect, lang: Lang, view: &mut View<'_>) -> Option<Action> {
+/// Draw the dialog in the middle of `window`, `strength` opaque.
+fn dialog(
+    ui: &mut Ui,
+    window: Rect,
+    lang: Lang,
+    view: &mut View<'_>,
+    strength: f32,
+) -> Option<Action> {
     let ctx = ui.ctx().clone();
     let now = ui.input(|input| input.time);
-    let id = Id::unique(("onboarding", ctx.viewport_id()));
+    let id = turn_id(&ctx);
     let step = order(&view.step);
     let mut turn: Turn = ctx.data(|data| data.get_temp(id)).unwrap_or(Turn {
         step,
@@ -206,7 +230,7 @@ fn dialog(ui: &mut Ui, window: Rect, lang: Lang, view: &mut View<'_>) -> Option<
         .accessibility_role(Role::Dialog)
         .accessibility_label(title(&view.step, view.recents, lang));
     ui.bounded_scope(builder, |ui| {
-        ui.set_opacity(if known { arrived } else { 0.0 });
+        ui.set_opacity(if known { arrived * strength } else { 0.0 });
         let dark = ui.visuals().dark_mode;
         let frame = modal_frame(ui.ctx());
         let corner = egui::CornerRadius::same(16);
@@ -237,6 +261,7 @@ fn dialog(ui: &mut Ui, window: Rect, lang: Lang, view: &mut View<'_>) -> Option<
             roomy,
             panel: rect,
             busy: view.busy,
+            waiting: view.waiting,
             focus: !turn.focused && known,
         };
         action = match view.step {
@@ -244,7 +269,9 @@ fn dialog(ui: &mut Ui, window: Rect, lang: Lang, view: &mut View<'_>) -> Option<
             Step::Start => screen.recents(&mut ui, view.recents, None),
             Step::Problem { name, why } => screen.recents(&mut ui, view.recents, Some((name, why))),
             Step::Create { path, place } => screen.create(&mut ui, view.name, path, place),
-            Step::Plugins { folder } => screen.plugins(&mut ui, view.plugins, folder),
+            Step::Plugins { for_folder } => {
+                screen.plugins(&mut ui, view.plugins, for_folder, view.problem)
+            }
         };
         used = (ui.min_rect().height() + inset * 2.0).min(tallest);
     });
@@ -307,6 +334,7 @@ struct Screen {
     /// The dialog's rectangle.
     panel: Rect,
     busy: bool,
+    waiting: bool,
     /// The step just took its place, so its first control takes the
     /// keyboard.
     focus: bool,
@@ -542,15 +570,17 @@ impl Screen {
         &mut self,
         ui: &mut Ui,
         on: &mut [bool; OFFERS.len()],
-        folder: Option<&str>,
+        for_folder: bool,
+        problem: Option<&str>,
     ) -> Option<Action> {
         let lang = self.lang;
+        let palette = Palette::of(ui.ctx());
         let mut action = None;
-        if self.header(ui, &title(&Step::Plugins { folder }, &[], lang)) {
+        if self.header(ui, &title(&Step::Plugins { for_folder }, &[], lang)) {
             action = Some(Action::Back);
         }
         ui.add_space(SPACE_4);
-        let line = if folder.is_some() {
+        let line = if for_folder {
             lang.pick(
                 "Noura adds a .noura folder. Your files stay as they are.",
                 "Noura ajoute un dossier .noura. Vos fichiers restent tels quels.",
@@ -565,23 +595,34 @@ impl Screen {
         };
         centered_text(ui, line);
         ui.add_space(if self.roomy { SPACE_16 } else { SPACE_12 });
-        let below = 40.0 + SPACE_16;
+        let said = problem.map_or(0.0, |why| {
+            let width = ui.available_width() - ICON_SMALL - SPACE_8;
+            let why = galley(ui, why, 13.0, Weight::Regular, width, true);
+            why.size().y.max(ICON_SMALL) + SPACE_12
+        });
+        let below = 40.0 + SPACE_16 + said;
         self.scrolling(ui, below, |screen, ui| {
             group(ui, OFFERS.len(), |ui, index, joins| {
                 plugin_row(ui, &OFFERS[index], &mut on[index], joins, screen);
             });
         });
+        if let Some(why) = problem {
+            ui.add_space(SPACE_12);
+            message(ui, why, palette.destructive, None);
+        }
         ui.add_space(SPACE_16);
-        let label = match folder {
-            None => lang.pick(
+        let label = if for_folder {
+            lang.pick("Open folder", "Ouvrir le dossier", "Abrir carpeta")
+        } else {
+            lang.pick(
                 "Create workspace",
                 "Créer l’espace de travail",
                 "Crear espacio de trabajo",
-            ),
-            Some(_) => lang.pick("Open folder", "Ouvrir le dossier", "Abrir carpeta"),
+            )
         };
         let finish = self.main_button(ui, label, true);
         self.start_on(&finish);
+        preview::yield_to(ui.ctx(), finish.rect);
         if finish.clicked() {
             action = Some(Action::Finish);
         }
@@ -620,8 +661,8 @@ impl Screen {
             .size(Size::Lg)
             .width(ui.available_width())
             .centered()
-            .enabled(ready && !self.busy);
-        if self.busy {
+            .enabled(ready && !self.busy && !self.waiting);
+        if self.busy || self.waiting {
             button.icon(icons::SPINNER).show(ui)
         } else {
             button.show(ui)
@@ -1054,8 +1095,8 @@ fn plugin_row(ui: &mut Ui, offer: &copy::Offer, on: &mut bool, joins: Joins, scr
     let name = copy::name(offer.clip, lang);
     let title = galley(ui, name, BODY_SIZE, Weight::Medium, room - 28.0, false);
     let mut lines = vec![(copy::line(offer.clip, lang), palette.muted_foreground)];
-    if offer.sends {
-        lines.push((copy::sends(lang), palette.muted_foreground));
+    if let Some(line) = copy::sends(offer.sends, lang) {
+        lines.push((line, palette.muted_foreground));
     }
     let said = lines
         .iter()

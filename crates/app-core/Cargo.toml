@@ -131,6 +131,10 @@ wat = "1.262.0"
 # Compresses fixture archives for the run archive tests.
 zstd.workspace = true
 
+# Asks whether a folder can be written to without writing to it.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.4", features = ["fs"] }
+
 # The scale tests read a thread's name without allocating.
 [target.'cfg(unix)'.dev-dependencies]
 libc.workspace = true

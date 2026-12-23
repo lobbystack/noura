@@ -10,29 +10,43 @@ pub(crate) struct Offer {
     pub(crate) id: &'static str,
     pub(crate) clip: Clip,
     pub(super) icon: icons::Icon,
-    /// It sends what it works on to the AI provider you choose, which its
-    /// row says. It starts off.
-    pub(super) sends: bool,
+    pub(super) sends: Sends,
+}
+
+/// Whether a plugin sends what it works on to an AI provider, which its
+/// row says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sends {
+    Never,
+    /// Once you connect a provider, without asking.
+    WithProvider,
+    /// It does nothing else, so it starts off.
+    Always,
 }
 
 /// The plugins, the everyday ones first and the ones that send content
 /// last.
 pub(crate) const OFFERS: [Offer; 7] = [
-    offer("tasks", Clip::Tasks, icons::TASKS, false),
-    offer("projects", Clip::Projects, icons::PROJECTS, false),
-    offer("calendar", Clip::Calendar, icons::CALENDAR, false),
-    offer("dictation", Clip::Dictation, icons::MICROPHONE, false),
+    offer("tasks", Clip::Tasks, icons::TASKS, Sends::Never),
+    offer("projects", Clip::Projects, icons::PROJECTS, Sends::Never),
+    offer("calendar", Clip::Calendar, icons::CALENDAR, Sends::Never),
+    offer(
+        "dictation",
+        Clip::Dictation,
+        icons::MICROPHONE,
+        Sends::Never,
+    ),
     offer(
         "transcription",
         Clip::Transcription,
         icons::BROADCAST,
-        false,
+        Sends::WithProvider,
     ),
-    offer("chat", Clip::Chat, icons::CHAT, true),
-    offer("orbs", Clip::Orbs, icons::AI, true),
+    offer("chat", Clip::Chat, icons::CHAT, Sends::Always),
+    offer("orbs", Clip::Orbs, icons::AI, Sends::Always),
 ];
 
-const fn offer(id: &'static str, clip: Clip, icon: icons::Icon, sends: bool) -> Offer {
+const fn offer(id: &'static str, clip: Clip, icon: icons::Icon, sends: Sends) -> Offer {
     Offer {
         id,
         clip,
@@ -48,8 +62,8 @@ pub(super) fn name(clip: Clip, lang: Lang) -> &'static str {
         Clip::Calendar => lang.pick("Calendar", "Calendrier", "Calendario"),
         Clip::Dictation => lang.pick("Dictation", "Dictée", "Dictado"),
         Clip::Transcription => lang.pick("Transcription", "Transcription", "Transcripción"),
-        Clip::Chat => "Chat",
-        Clip::Orbs => "Orbs",
+        Clip::Chat => lang.pick("Chat", "Chat", "Chat"),
+        Clip::Orbs => lang.pick("Orbs", "Orbs", "Orbs"),
     }
 }
 
@@ -100,12 +114,20 @@ pub(super) fn line(clip: Clip, lang: Lang) -> &'static str {
 }
 
 /// The line under a row whose plugin sends content away.
-pub(super) fn sends(lang: Lang) -> &'static str {
-    lang.pick(
-        "Sends content to the AI provider you choose",
-        "Envoie du contenu au fournisseur d’IA choisi",
-        "Envía contenido al proveedor de IA que elijas",
-    )
+pub(super) fn sends(sends: Sends, lang: Lang) -> Option<&'static str> {
+    match sends {
+        Sends::Never => None,
+        Sends::WithProvider => Some(lang.pick(
+            "Sends text to your AI provider, if you connect one",
+            "Envoie le texte à votre fournisseur d’IA, si vous en connectez un",
+            "Envía el texto a tu proveedor de IA, si conectas uno",
+        )),
+        Sends::Always => Some(lang.pick(
+            "Sends content to the AI provider you choose",
+            "Envoie du contenu au fournisseur d’IA choisi",
+            "Envía contenido al proveedor de IA que elijas",
+        )),
+    }
 }
 
 /// The information button's name.
@@ -140,20 +162,20 @@ pub(super) fn about(clip: Clip, lang: Lang) -> String {
             let keys = dictation_keys(lang);
             return match lang {
                 Lang::En => format!(
-                    "Hold {keys}, talk, then let go. The words land where you were typing. Your voice stays on this computer."
+                    "Download a speech model in Settings first. Then hold {keys}, talk and let go. The words land where you were typing. Your voice stays on this computer."
                 ),
                 Lang::Fr => format!(
-                    "Maintenez {keys}, parlez, puis relâchez. Le texte s’écrit là où se trouve votre curseur. Votre voix reste sur cet ordinateur."
+                    "Téléchargez d’abord un modèle vocal dans les réglages. Ensuite, maintenez {keys}, parlez, puis relâchez. Le texte s’écrit là où se trouve votre curseur. Votre voix reste sur cet ordinateur."
                 ),
                 Lang::Es => format!(
-                    "Mantén {keys}, habla y suelta. El texto aparece donde tienes el cursor. Tu voz se queda en este equipo."
+                    "Primero descarga un modelo de voz en Ajustes. Luego mantén {keys}, habla y suelta. El texto aparece donde tienes el cursor. Tu voz se queda en este equipo."
                 ),
             };
         }
         Clip::Transcription => lang.pick(
-            "Press Start and it records both sides of a call. The audio stays on this computer. If you add an AI provider, it gets the text to write a summary.",
-            "Appuyez sur Démarrer pour enregistrer les deux côtés d’un appel. Le son reste sur cet ordinateur. Si vous ajoutez un fournisseur d’IA, il reçoit le texte pour en faire un résumé.",
-            "Pulsa Iniciar y graba los dos lados de una llamada. El audio se queda en este equipo. Si agregas un proveedor de IA, recibe el texto para hacer un resumen.",
+            "Download a speech model in Settings first. Then press Start to record both sides of a call. The audio stays on this computer. With an AI provider, you also get a summary.",
+            "Téléchargez d’abord un modèle vocal dans les réglages. Appuyez ensuite sur Démarrer pour enregistrer les deux côtés d’un appel. Le son reste sur cet ordinateur. Avec un fournisseur d’IA, vous obtenez aussi un résumé.",
+            "Primero descarga un modelo de voz en Ajustes. Luego pulsa Iniciar para grabar los dos lados de una llamada. El audio se queda en este equipo. Con un proveedor de IA, también obtienes un resumen.",
         ),
         Clip::Chat => lang.pick(
             "Above each answer, you see which notes it read. To start, connect an AI provider or a model that runs on this computer.",

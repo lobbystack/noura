@@ -52,6 +52,7 @@ mod links;
 mod mcp;
 mod notes;
 mod notices;
+mod onboarding;
 mod orbs;
 mod palette;
 mod plugins;
@@ -258,6 +259,13 @@ enum Job {
         workspace_id: String,
         name: String,
     },
+    /// Create a workspace in a `new` folder, or make a plain folder one,
+    /// with these plugins on.
+    SetUp {
+        folder: PathBuf,
+        plugins: Vec<String>,
+        new: bool,
+    },
 }
 
 struct Opened {
@@ -395,6 +403,8 @@ pub struct App {
     pending_trash: Option<(String, Question)>,
     /// The workspace the launch couldn't reopen, which Try again retries.
     failed_restore: Option<String>,
+    /// The dialog that creates a workspace or sets up a folder.
+    onboarding: crate::Onboarding,
     pending: Option<Pending>,
     writes: PendingWrites,
     updates: Updates,
@@ -540,6 +550,7 @@ impl App {
             third_party_licenses: None,
             pending_trash: None,
             failed_restore: None,
+            onboarding: crate::Onboarding::default(),
             pending: None,
             updates: session.updates.clone(),
             writes: session.writes.clone(),
@@ -785,7 +796,7 @@ impl App {
 
     /// Whether a workspace is opening.
     pub fn is_busy(&self) -> bool {
-        self.pending.is_some()
+        self.pending.is_some() || self.onboarding.waits()
     }
 
     /// Recent workspaces, most recent first.
@@ -1087,6 +1098,7 @@ impl App {
         let saved = self.collect_note_writes();
         let updated = self.updates.poll(now);
         let searched = self.take_search_answer();
+        let looked = self.poll_onboarding();
         let opened = self.take_opened();
         let listed = self.poll_listing() | self.poll_relisting();
         let rail = self.poll_rail();
@@ -1102,6 +1114,7 @@ impl App {
             | attention
             | updated
             | searched
+            | looked
             | opened
             | listed
             | rail
@@ -1138,7 +1151,9 @@ impl App {
             Err(error) => Err(error),
         };
         match (result, job) {
+            (Ok(()), Job::SetUp { .. }) => self.onboarded(),
             (Ok(()), _) => {}
+            (Err(error), Job::SetUp { .. }) => self.onboarding_failed(error),
             (Err(error), Job::Restore { workspace_id }) => {
                 self.workspace = None;
                 self.tree = None;
@@ -1268,6 +1283,7 @@ impl App {
         self.rail_seen = adopted.rail;
         self.recents_seen = adopted.recents;
         self.failed_restore = None;
+        self.onboarding = crate::Onboarding::default();
         self.close_palette();
         self.workspace = Some(workspace.clone());
         self.tree = Some(opened.tree);
@@ -1421,6 +1437,11 @@ fn run(
         }
         Job::OpenFolder(folder) => service.open_folder(folder)?,
         Job::Create { folder } => service.create(folder)?,
+        Job::SetUp {
+            folder,
+            plugins,
+            new,
+        } => service.set_up(folder, plugins, *new)?,
     };
     let (snapshot, counts) = Snapshot::of(workspace.engine(), workspace.root())?;
     let tree = FileTree::from_entries(&snapshot.entries);
@@ -1454,7 +1475,7 @@ fn opens_shown(service: &WorkspaceService, job: &Job, shown: &Shown) -> Result<b
         }
         // A new workspace gets its own ID, and a folder that holds a
         // workspace already gets none.
-        Job::Create { .. } => return Ok(false),
+        Job::Create { .. } | Job::SetUp { .. } => return Ok(false),
     };
     // A path Noura can't show opens nothing; the job says why.
     let Some(path) = folder.to_str() else {

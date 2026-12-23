@@ -74,6 +74,8 @@ pub struct FakeSystem {
     /// The credential vault of another computer, in place of the one
     /// every test shares.
     keychain: Mutex<Option<Arc<dyn local_core::CredentialVault>>>,
+    /// The account's home folder, which holds its Documents folder.
+    pub home: Mutex<Option<PathBuf>>,
 }
 
 /// A notification center in memory: what shows now, and a way to choose
@@ -187,6 +189,7 @@ impl FakeSystem {
             real_engine: Mutex::new(None),
             audio: speech::audio::FakeAudio::new(),
             keychain: Mutex::new(None),
+            home: Mutex::new(None),
         })
     }
 
@@ -254,6 +257,14 @@ impl System for FakeSystem {
             notifier: self.notifier.clone(),
             ..app_core::SpeechDevices::fake()
         }
+    }
+
+    fn home_folder(&self) -> Option<PathBuf> {
+        self.home.lock().unwrap().clone()
+    }
+
+    fn documents_folder(&self) -> Option<PathBuf> {
+        Some(self.home_folder()?.join("Documents"))
     }
 
     fn has_trash(&self) -> bool {

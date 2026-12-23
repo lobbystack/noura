@@ -155,6 +155,17 @@ pub trait System: Send + Sync {
         None
     }
 
+    /// This account's home folder, which paths show as `~`.
+    fn home_folder(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+
+    /// Where a new workspace goes until you choose another place: the
+    /// Documents folder. The desktop app passes the real one.
+    fn documents_folder(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+
     /// What this computer runs an Orb's commands with: its sandbox, the
     /// egress proxy and, in the desktop app, the toolchains Noura's
     /// manifest pins. The default has no toolchains.
@@ -162,6 +173,19 @@ pub trait System: Send + Sync {
     fn commands(&self) -> crate::CommandHost {
         crate::CommandHost::system()
     }
+}
+
+/// This account's home folder.
+pub fn user_home() -> Option<std::path::PathBuf> {
+    Some(directories::UserDirs::new()?.home_dir().to_owned())
+}
+
+/// This account's Documents folder, or its home folder without one. This
+/// reads nothing in either, so macOS doesn't ask about it.
+pub fn user_documents() -> Option<std::path::PathBuf> {
+    let folders = directories::UserDirs::new()?;
+    let documents = folders.document_dir().filter(|folder| folder.is_dir());
+    Some(documents.unwrap_or(folders.home_dir()).to_owned())
 }
 
 /// An image's pixels for the clipboard: `size` is its width and height

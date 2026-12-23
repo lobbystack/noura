@@ -699,6 +699,7 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
     let mut open = None;
     let mut remove = None;
     let mut pick = false;
+    let mut new = false;
     let label = app_core::format_in!(
         lang,
         "Workspace: {name}",
@@ -863,6 +864,23 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
             common::menu_separator(ui);
             if common::menu_item(
                 ui,
+                Some(crate::icons::NEW_FOLDER),
+                lang.pick(
+                    "New workspace\u{2026}",
+                    "Nouvel espace de travail\u{2026}",
+                    "Nuevo espacio de trabajo\u{2026}",
+                ),
+                None,
+                false,
+                !busy,
+            )
+            .clicked()
+            {
+                new = true;
+                ui.close();
+            }
+            if common::menu_item(
+                ui,
                 Some(crate::icons::FOLDER_OPEN),
                 lang.pick(
                     "Open folder\u{2026}",
@@ -888,6 +906,10 @@ pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
     }
     if let Some(workspace_id) = remove {
         state.app.remove_recent(&workspace_id);
+    }
+    if new {
+        let name = crate::onboarding::default_name(lang);
+        state.app.start_new_workspace(name);
     }
     if pick {
         state.pick_and_open();

@@ -42,7 +42,7 @@ const BUTTON: f32 = 24.0;
 /// The clip's room beside its text in a window too short for one above
 /// the other, as a share of its full size.
 const SHORT_CLIP: f32 = 0.75;
-const SHORT_TEXT: f32 = 168.0;
+const SHORT_TEXT: f32 = 200.0;
 
 /// Which card shows, kept between frames.
 #[derive(Debug, Clone, Copy, Default)]
@@ -81,6 +81,21 @@ fn keep(ctx: &Context, state: State) {
 /// Close the card at once, as when its screen goes.
 pub(crate) fn close(ctx: &Context) {
     ctx.data_mut(|data| data.remove_temp::<State>(state_id()));
+}
+
+/// Whether a card shows.
+pub(crate) fn is_open(ctx: &Context) -> bool {
+    state(ctx).open.is_some()
+}
+
+fn clear_id() -> Id {
+    Id::unique("preview-card-yields")
+}
+
+/// Close the card as soon as the pointer comes over `button`, which the
+/// card may cover part of in a small window.
+pub(crate) fn yield_to(ctx: &Context, button: Rect) {
+    ctx.data_mut(|data| data.insert_temp(clear_id(), button));
 }
 
 /// The clip whose card shows, and where.
@@ -279,9 +294,14 @@ fn show(ctx: &Context, open: &mut Open, about: &str, row: Rect, panel: Rect, now
     if over {
         open.held = now;
     }
+    let button: Option<Rect> = ctx.data(|data| data.get_temp(clear_id()));
+    let yields = button.is_some_and(|button| {
+        let pointer = ctx.input(|input| input.pointer.hover_pos());
+        pointer.is_some_and(|at| button.contains(at) && !row.contains(at))
+    });
     let pressed_elsewhere =
         ctx.input(|input| input.pointer.any_pressed()) && !over && open.held < now;
-    !pressed_elsewhere && now - open.held <= GRACE
+    !yields && !pressed_elsewhere && now - open.held <= GRACE
 }
 
 /// How far in from the clip's edge its text starts.
