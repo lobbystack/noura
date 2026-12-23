@@ -18,6 +18,7 @@ pub mod chat_files;
 pub mod grants;
 pub mod links;
 pub mod merge;
+pub mod merge_object;
 mod object_type;
 pub mod orb;
 pub mod plan;
