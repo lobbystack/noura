@@ -542,7 +542,7 @@ fn thought_step(message: &str, thought: &Thought, live: bool, lang: Lang) -> Ste
     Step {
         shown: AiFlowStep {
             id: thought_id(message),
-            words: match thinking::heading(&thought.text) {
+            words: match thinking::heading(&thought.text, live) {
                 Some(heading) => format!("{verb} · {heading}"),
                 None => verb,
             },
