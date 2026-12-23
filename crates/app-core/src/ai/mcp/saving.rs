@@ -84,6 +84,31 @@ impl Ai {
         self.mcp.draft(id)
     }
 
+    /// The names of the Orbs that list the ID a new server gets already, as
+    /// one that came from another of your devices may.
+    pub(crate) fn orbs_awaiting_mcp(&self, draft: &McpDraft) -> Vec<String> {
+        let Some(built) = draft
+            .id
+            .is_none()
+            .then(|| self.mcp.build(draft).ok())
+            .flatten()
+        else {
+            return Vec::new();
+        };
+        let Ok(engine) = self.orb_engine() else {
+            return Vec::new();
+        };
+        self.orbs()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|orb| {
+                crate::ai::orbs::read(&engine, &orb.id)
+                    .is_ok_and(|orb| orb.connectors.contains(&built.config.id))
+            })
+            .map(|orb| orb.title)
+            .collect()
+    }
+
     pub(crate) fn mcp_server_tools(&self, id: &str) -> Vec<McpServerTool> {
         self.mcp.server_tools(id)
     }

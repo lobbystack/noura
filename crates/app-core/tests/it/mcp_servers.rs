@@ -643,6 +643,7 @@ fn a_remote_server_says_what_it_needs() {
 fn another_server_never_takes_a_removed_ones_place_in_an_orb() {
     let mut desk = desk("connectors:\n- pages\ncode: true\napproval: auto\n");
     let draft = desk.local("Pages");
+    assert_eq!(desk.app.orbs_awaiting_mcp(&draft), ["Meetings"]);
     assert_eq!(desk.add(&draft), "pages");
     desk.app.remove_mcp_server("pages").unwrap();
     let server = http(|_, body| mcp(body));

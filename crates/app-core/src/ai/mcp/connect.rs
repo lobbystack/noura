@@ -371,7 +371,7 @@ fn passes_on(name: &str) -> bool {
         )
 }
 
-fn home() -> Option<PathBuf> {
+pub(super) fn home() -> Option<PathBuf> {
     Some(directories::UserDirs::new()?.home_dir().to_owned())
 }
 

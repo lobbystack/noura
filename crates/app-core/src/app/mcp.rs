@@ -173,6 +173,12 @@ impl App {
         self.session.ai.mcp_draft(id)
     }
 
+    /// The names of the Orbs that can use the new server `draft` describes
+    /// as soon as you add it, because their files list its ID already.
+    pub fn orbs_awaiting_mcp(&self, draft: &crate::McpDraft) -> Vec<String> {
+        self.session.ai.orbs_awaiting_mcp(draft)
+    }
+
     /// Connect to the server `draft` describes, and keep it when it works,
     /// or without connecting when `anyway`. [`App::mcp_saving`] says how it
     /// goes; an error says what to change in the dialog.

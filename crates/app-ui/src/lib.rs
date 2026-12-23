@@ -8,6 +8,7 @@ mod ai;
 mod browser_pane;
 mod chooser;
 mod common;
+mod connected_tools;
 mod dates;
 mod editor_words;
 mod escape;

@@ -48,6 +48,8 @@ pub(crate) struct SettingsView {
     ai: crate::ai::AiSettingsView,
     /// The Web search section.
     web: crate::web_search::WebSettingsView,
+    /// The Connected tools section.
+    tools: crate::connected_tools::ConnectedToolsView,
     /// The Speech section.
     speech: crate::speech::SpeechSettingsView,
     /// The release address being typed in Plugins.
@@ -416,6 +418,7 @@ fn content(
                 pass,
                 ai: &mut view.ai,
                 web: &mut view.web,
+                tools: &mut view.tools,
                 speech: &mut view.speech,
                 orbs: &mut view.orbs,
             };

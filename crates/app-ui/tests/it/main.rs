@@ -15,6 +15,7 @@ mod chat_pending;
 mod chooser;
 mod commands;
 mod conflicts;
+mod connected_tools;
 mod dictation;
 mod egui_link;
 mod escape;

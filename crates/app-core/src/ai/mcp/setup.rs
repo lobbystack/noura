@@ -186,7 +186,12 @@ impl McpDraft {
         for key in &self.keys {
             let name = key.name.trim();
             let mut value = Zeroizing::new(key.value.trim().to_owned());
-            if name.is_empty() && value.is_empty() {
+            // The usual key left empty asks for nothing: the server says
+            // whether it wants one.
+            if value.is_empty()
+                && !key.saved
+                && (name.is_empty() || (!self.local && name == AUTHORIZATION))
+            {
                 continue;
             }
             if secrets.iter().any(|(known, _)| known == name) {
@@ -361,6 +366,13 @@ fn split(line: &str) -> Result<Vec<String>, String> {
                 }
             }
             (None, _) if ch.is_whitespace() => parts.extend(part.take()),
+            // No shell runs the command, so Noura fills in your home
+            // folder, and the dialog shows it.
+            (None, '~')
+                if part.is_none() && matches!(chars.clone().next(), None | Some('/' | ' ')) =>
+            {
+                part = Some(home().unwrap_or_else(|| "~".to_owned()));
+            }
             _ => part.get_or_insert_default().push(ch),
         }
     }
@@ -371,12 +383,21 @@ fn split(line: &str) -> Result<Vec<String>, String> {
     Ok(parts)
 }
 
+fn home() -> Option<String> {
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    return super::connect::home().map(|home| home.to_string_lossy().into_owned());
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    None
+}
+
 /// `parts` as one line that [`split`] takes apart again.
 fn joined<'a>(parts: impl Iterator<Item = &'a String>) -> String {
     let quoted = |part: &String| {
         let plain = !part.is_empty()
             && !part.chars().any(|ch| {
-                ch.is_whitespace() || matches!(ch, '\'' | '"') || (ch == '\\' && !cfg!(windows))
+                ch.is_whitespace()
+                    || matches!(ch, '\'' | '"' | '~')
+                    || (ch == '\\' && !cfg!(windows))
             });
         if plain {
             return part.clone();
@@ -867,6 +888,11 @@ mod tests {
         }
         assert_eq!(split("run 'one two' \"three four\"").unwrap().len(), 3);
         assert!(split("run 'one").is_err());
+        let home = home().unwrap();
+        assert_eq!(
+            split("run ~/Notes '~/Notes' a~b").unwrap()[1..],
+            [format!("{home}/Notes"), "~/Notes".into(), "a~b".into()]
+        );
     }
 
     #[test]
