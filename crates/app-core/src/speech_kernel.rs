@@ -1,4 +1,5 @@
-//! Speech for plugins (ADR 0006): the `speech`, `global-shortcuts`,
+//! Speech for plugins (ADR 0006): the `speech`, `recording-signals`,
+//! `global-shortcuts`,
 //! `paste` and `menu-bar` interfaces, served from the kernel's speech
 //! service in `crates/speech`, and the kernel events that answer them.
 //!
@@ -19,14 +20,16 @@ use parking_lot::Mutex;
 use plugin_host::{
     Capability, KernelEvent, MenuBarEntry, MenuBarService, MicrophoneUse, Notification,
     NotificationChoice, NotificationService, PasteMethod, PasteService, Recording,
-    RecordingOptions, RecordingState, ServiceError, ShortcutDeclaration, ShortcutService,
-    ShortcutState, SpeechChannel, SpeechMicrophone, SpeechModel, SpeechPreferences, SpeechSegment,
-    SpeechService, SpeechSource, WorkspacePath,
+    RecordingOptions, RecordingOutcome, RecordingSignals, RecordingSignalsService, RecordingState,
+    ServiceError, ShortcutDeclaration, ShortcutService, ShortcutState, SignalPosition,
+    SpeechChannel, SpeechMicrophone, SpeechModel, SpeechPreferences, SpeechSegment, SpeechService,
+    SpeechSource, WorkspacePath,
 };
 use speech::audio::{AudioBackend, FakeAudio, FakeBackend, Source};
 use speech::engine::{Engine, FakeEngine};
 use speech::paste::Paster;
 use speech::recording::{Change, State};
+use speech::signals::{Choice, Indicator, NoIndicator, NoPlayer, Outcome, Player, Position};
 use speech::state::PluginSpeech;
 use speech::{Event, Speech, SpeechConfig, SpeechError};
 
@@ -39,6 +42,10 @@ pub struct SpeechDevices {
     pub engine: Arc<dyn Engine>,
     pub audio: Arc<dyn AudioBackend>,
     pub paster: Arc<dyn Paster>,
+    /// The window above every app that shows a recording.
+    pub indicator: Arc<dyn Indicator>,
+    /// Where a recording's sounds play.
+    pub player: Arc<dyn Player>,
     /// How often to check whether another app turned the microphone on.
     pub microphone_watch: Option<Duration>,
     /// The system's notification center.
@@ -98,6 +105,8 @@ impl SpeechDevices {
             engine: Arc::new(FakeEngine::default()),
             audio: Arc::new(FakeBackend(FakeAudio::new())),
             paster: Arc::new(NoPaste),
+            indicator: Arc::new(NoIndicator),
+            player: Arc::new(NoPlayer),
             microphone_watch: None,
             notifier: Arc::new(NoNotifier),
             download_endpoint: speech::download::HUGGING_FACE.to_owned(),
@@ -171,6 +180,8 @@ impl SpeechKernel {
             engine: devices.engine,
             audio: devices.audio,
             paster: devices.paster,
+            indicator: devices.indicator,
+            player: devices.player,
             catalog: speech::catalog::catalog(),
             download: speech::download::DownloadOptions {
                 endpoint: devices.download_endpoint,
@@ -357,6 +368,7 @@ impl SpeechKernel {
         });
         PluginSpeechServices {
             speech: access.clone(),
+            signals: access.clone(),
             shortcuts: access.clone(),
             paste: access.clone(),
             menu_bar: access.clone(),
@@ -368,6 +380,7 @@ impl SpeechKernel {
 /// The services of one plugin.
 pub(crate) struct PluginSpeechServices {
     pub(crate) speech: Arc<dyn SpeechService>,
+    pub(crate) signals: Arc<dyn RecordingSignalsService>,
     pub(crate) shortcuts: Arc<dyn ShortcutService>,
     pub(crate) paste: Arc<dyn PasteService>,
     pub(crate) menu_bar: Arc<dyn MenuBarService>,
@@ -407,6 +420,31 @@ fn segment(segment: &speech::recording::Segment) -> SpeechSegment {
         start_ms: segment.start_ms,
         end_ms: segment.end_ms,
         text: segment.text.clone(),
+    }
+}
+
+/// What a recording hears, each source once.
+fn sources(options: &RecordingOptions) -> Vec<Source> {
+    let mut sources: Vec<Source> = options
+        .sources
+        .iter()
+        .map(|source| match source {
+            SpeechSource::Microphone => Source::Microphone,
+            SpeechSource::SystemAudio => Source::SystemAudio,
+        })
+        .collect();
+    sources.sort();
+    sources.dedup();
+    sources
+}
+
+fn choice(signals: &RecordingSignals) -> Choice {
+    Choice {
+        indicator: signals.indicator.map(|position| match position {
+            SignalPosition::Top => Position::Top,
+            SignalPosition::Bottom => Position::Bottom,
+        }),
+        sounds: signals.sounds,
     }
 }
 
@@ -474,21 +512,11 @@ impl SpeechService for Access {
     }
 
     fn start(&self, options: RecordingOptions) -> Result<String, ServiceError> {
-        let mut sources: Vec<Source> = options
-            .sources
-            .iter()
-            .map(|source| match source {
-                SpeechSource::Microphone => Source::Microphone,
-                SpeechSource::SystemAudio => Source::SystemAudio,
-            })
-            .collect();
-        sources.sort();
-        sources.dedup();
         self.kernel
             .speech
             .start(
                 &self.plugin,
-                sources,
+                sources(&options),
                 options.model.as_deref(),
                 options.microphone.as_deref(),
                 options.language.as_deref(),
@@ -591,6 +619,69 @@ impl SpeechService for Access {
 
     fn last_dictation(&self) -> Result<Option<String>, ServiceError> {
         Ok(self.kernel.speech.last_dictation(&self.plugin))
+    }
+}
+
+impl RecordingSignalsService for Access {
+    fn indicator_available(&self) -> Result<bool, ServiceError> {
+        Ok(self.kernel.speech.indicator_available())
+    }
+
+    fn start(
+        &self,
+        options: RecordingOptions,
+        signals: RecordingSignals,
+    ) -> Result<String, ServiceError> {
+        self.kernel
+            .speech
+            .start_with_signals(
+                &self.plugin,
+                sources(&options),
+                options.model.as_deref(),
+                options.microphone.as_deref(),
+                options.language.as_deref(),
+                choice(&signals),
+            )
+            .map_err(service_error)
+    }
+
+    fn hands_free(&self, id: &str) -> Result<(), ServiceError> {
+        self.kernel
+            .speech
+            .hands_free(&self.plugin, id)
+            .map_err(service_error)
+    }
+
+    fn set_next_waiting(&self, id: &str, waiting: bool) -> Result<(), ServiceError> {
+        self.kernel
+            .speech
+            .set_next_waiting(&self.plugin, id, waiting)
+            .map_err(service_error)
+    }
+
+    fn finish(&self, id: &str, outcome: RecordingOutcome) -> Result<(), ServiceError> {
+        let outcome = match outcome {
+            RecordingOutcome::Done => Outcome::Done,
+            RecordingOutcome::NothingHeard => Outcome::NothingHeard,
+            RecordingOutcome::NotPasted => Outcome::NotPasted,
+        };
+        self.kernel
+            .speech
+            .finish(&self.plugin, id, outcome)
+            .map_err(service_error)
+    }
+
+    fn preview(&self, signals: RecordingSignals) -> Result<(), ServiceError> {
+        if !self.navigator.answering_settings() {
+            tracing::warn!(plugin = %self.plugin, "a plugin previewed outside its settings page");
+            return Err(ServiceError::Failed(
+                "Noura previews only when you act on the plugin's page in Settings.".to_owned(),
+            ));
+        }
+        self.kernel
+            .speech
+            .preview_signals(&self.plugin, choice(&signals))
+            .map_err(service_error)
     }
 }
 

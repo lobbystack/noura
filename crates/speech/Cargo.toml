@@ -19,6 +19,7 @@ download = ["dep:hf-hub"]
 
 [dependencies]
 atomic-write-file.workspace = true
+cpal.workspace = true
 futures.workspace = true
 handy-recorder.workspace = true
 hf-hub = { workspace = true, optional = true }
@@ -48,6 +49,7 @@ rtrb = "0.4.0"
 # Whether another app records: the sound server's source outputs, over
 # the PulseAudio protocol that PipeWire serves too. MIT OR Apache-2.0.
 [target.'cfg(target_os = "linux")'.dependencies]
+cpal = { workspace = true, features = ["pulseaudio"] }
 libpulse-binding = { version = "2.30", default-features = false }
 
 [target.'cfg(target_os = "windows")'.dependencies]
@@ -57,6 +59,8 @@ wasapi.workspace = true
 windows = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
+# The real recorder over a microphone that plays a file.
+handy-recorder = { workspace = true, features = ["test-backend"] }
 tempfile.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]

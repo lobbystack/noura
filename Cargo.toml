@@ -102,6 +102,9 @@ sha2 = "=0.10.9"
 # microphone through handy-recorder, model files through hf-hub.
 transcribe-cpp = "=0.4.2"
 handy-recorder = "=0.1.1"
+# Plays Noura's recording sounds. handy-recorder records through the same
+# crate and version.
+cpal = { package = "handy-cpal", version = "=0.18.2" }
 hf-hub = { version = "=1.0.0", default-features = false, features = ["rustls-tls"] }
 rubato = "=5.0.0"
 hound = "3.5.1"
@@ -212,6 +215,9 @@ notify = "8"
 nucleo-matcher = "0.3.1"
 block2 = "0.6.2"
 objc2 = "0.6.4"
+objc2-core-foundation = { version = "0.3.2", default-features = false }
+objc2-core-graphics = { version = "0.3.2", default-features = false }
+objc2-quartz-core = { version = "0.3.2", default-features = false }
 objc2-app-kit = { version = "0.3.2", default-features = false }
 objc2-foundation = { version = "0.3.2", default-features = false }
 objc2-user-notifications = { version = "0.3.2", default-features = false }

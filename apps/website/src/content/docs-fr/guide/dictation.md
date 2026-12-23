@@ -49,6 +49,17 @@ Choisissez comment le raccourci pilote l’enregistrement :
 - **Hold** : enregistre uniquement tant que le raccourci reste enfoncé.
 - **Toggle** : un premier appui démarre l’enregistrement et un second l’arrête.
 
+## Choisir l’indicateur et les sons
+
+Pendant que vous dictez, un petit indicateur s’affiche au-dessus de toutes les applications, même en plein écran. Son ruban bouge avec votre voix, puis devient un anneau pendant que Noura écrit votre texte. Des sons doux marquent le début, la fin et un enregistrement où Noura n’a rien entendu.
+
+Changez les deux dans **Settings > Plugins > Dictation** :
+
+- **Indicator** : affichez-le en haut (**Top**, par défaut) ou en bas (**Bottom**) de l’écran où vous travaillez, ou désactivez-le (**Off**).
+- **Sounds** : activés par défaut.
+
+Sur quelques bureaux Wayland, les applications ne peuvent pas afficher de fenêtre au-dessus des autres. La dictée n’a alors que ses sons, et sa page de réglages l’indique.
+
 ## Ajouter des mots personnalisés et choisir le collage
 
 Ajoutez des termes métiers, acronymes ou noms propres à votre liste de mots personnalisés dans **Settings > Plugins > Dictation** pour améliorer l’orthographe du texte transcrit.

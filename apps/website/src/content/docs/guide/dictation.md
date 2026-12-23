@@ -49,6 +49,17 @@ Choose how the shortcut controls recording:
 - **Hold**: Record only while the shortcut is held down.
 - **Toggle**: Press once to start and press again to stop.
 
+## Choose the indicator and sounds
+
+While you dictate, a small indicator shows above every app, full-screen ones too. Its ribbon moves with your voice, then turns into a ring while Noura writes your text. Soft sounds mark the start, the stop, and a recording where Noura heard nothing.
+
+Change both in **Settings > Plugins > Dictation**:
+
+- **Indicator**: Show it at the **Top** (default) or **Bottom** of the screen you’re working on, or turn it **Off**.
+- **Sounds**: On by default.
+
+On a few Wayland desktops, apps can’t show a window above others. Dictation then plays its sounds only, and its settings page says so.
+
 ## Add custom words and pick a paste method
 
 Add domain terms, acronyms, or proper names to your custom words list in **Settings > Plugins > Dictation** to improve spelling accuracy in recognized text.

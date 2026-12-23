@@ -8,6 +8,7 @@ use plugin_sdk::{
     Event, Node, Value, View,
     locale::{self, Lang},
     menu_bar::Entry,
+    recording_signals::{Outcome, Signals},
     speech::{Channel, Recording, RecordingState},
 };
 
@@ -15,7 +16,7 @@ use crate::{
     activation::{Activation, Effect, Mode},
     host::{Host, ReadError, WriteError},
     menu,
-    settings::{Change, PasteMethod, Settings},
+    settings::{Change, Indicator, PasteMethod, Settings},
     words,
 };
 
@@ -33,6 +34,8 @@ const ACTIVATION: &str = "activation";
 /// The button that opens Settings > Speech, where you record the keys.
 const CHANGE_KEYS: &str = "change-keys";
 const PASTE: &str = "paste";
+const INDICATOR: &str = "indicator";
+const SOUNDS: &str = "sounds";
 const ADD_WORD: &str = "add-word";
 const WORD: &str = "word";
 const REMOVE_PREFIX: &str = "remove-";
@@ -42,6 +45,10 @@ pub(crate) struct Dictation {
     activation: Activation,
     /// The recording the shortcut started, until its text is in.
     recording: Option<String>,
+    /// Noura knows this recording goes on with the keys up.
+    told_hands_free: bool,
+    /// Noura knows the next recording waits.
+    told_next: bool,
     /// The menu entries Noura shows now.
     menu: Option<Vec<Entry>>,
     /// The custom words as the settings page drew them, by row.
@@ -61,6 +68,8 @@ impl Dictation {
         Self {
             activation: Activation::new(),
             recording: None,
+            told_hands_free: false,
+            told_next: false,
             menu: None,
             drawn_words: Vec::new(),
             typed: String::new(),
@@ -88,12 +97,29 @@ impl Dictation {
             self.activation.release(mode, now)
         };
         self.run(host, effect);
+        let Some(id) = &self.recording else {
+            return;
+        };
+        if self.activation.is_hands_free() && !self.told_hands_free {
+            host.hands_free(id);
+            self.told_hands_free = true;
+        }
+        let next = self.activation.next_waits();
+        if next != self.told_next {
+            host.next_waiting(id, next);
+            self.told_next = next;
+        }
     }
 
     fn run(&mut self, host: &impl Host, effect: Option<Effect>) {
         match effect {
-            Some(Effect::Start) => match host.start() {
+            Some(Effect::Start) => match host.start(Self::settings(host).signals()) {
                 Ok(id) => {
+                    self.told_next = false;
+                    self.told_hands_free = self.activation.is_hands_free();
+                    if self.told_hands_free {
+                        host.hands_free(&id);
+                    }
                     if std::mem::take(&mut self.notified) {
                         host.withdraw(START_FAILED);
                     }
@@ -104,8 +130,8 @@ impl Dictation {
                 }
                 Err(why) => {
                     let lang = locale::lang();
-                    // Handy shows its overlay; Noura says why in a
-                    // notification, which opens Settings > Speech.
+                    // The indicator says it can't record. A notification
+                    // says why, and opens Settings > Speech.
                     host.notify(
                         START_FAILED,
                         lang.pick(
@@ -159,7 +185,9 @@ impl Dictation {
             RecordingState::Finished => {
                 let settings = Self::settings(host);
                 let text = words::finish(&said(&recording), &settings.words);
+                let mut outcome = Outcome::NothingHeard;
                 if !text.is_empty() {
+                    outcome = Outcome::Done;
                     // Remembered first, so Copy Last Dictation has it
                     // when the paste fails.
                     host.remember(&text);
@@ -170,8 +198,10 @@ impl Dictation {
                             "Dictado no pudo pegar",
                         );
                         self.finish_failed(host, title, &why);
+                        outcome = Outcome::NotPasted;
                     }
                 }
+                host.outcome(id, outcome);
                 self.end(host);
             }
             RecordingState::Failed => {
@@ -302,6 +332,36 @@ impl Dictation {
             &methods,
             Some(settings.paste.value()),
         );
+        let indicator = lang.pick("Indicator", "Indicateur", "Indicador");
+        if host.indicator_available() {
+            let positions: Vec<(&str, &str)> = Indicator::ALL
+                .iter()
+                .map(|indicator| (indicator.value(), indicator.label(lang)))
+                .collect();
+            view.choice_input(
+                View::ROOT,
+                INDICATOR,
+                indicator,
+                &positions,
+                Some(settings.indicator.value()),
+            );
+        } else {
+            view.text(
+                View::ROOT,
+                INDICATOR,
+                lang.pick(
+                    "The indicator can't show on this desktop.",
+                    "L'indicateur ne peut pas s'afficher sur ce bureau.",
+                    "El indicador no se puede mostrar en este escritorio.",
+                ),
+            );
+        }
+        view.input(
+            View::ROOT,
+            SOUNDS,
+            lang.pick("Sounds", "Sons", "Sonidos"),
+            Value::Checkbox(settings.sounds),
+        );
 
         view.section_heading(
             View::ROOT,
@@ -384,6 +444,14 @@ impl Dictation {
                 Value::Choice(Some(value)) => PasteMethod::from_value(&value).map(Change::Paste),
                 _ => None,
             },
+            Event::Changed(field) if field.node == INDICATOR => match field.value {
+                Value::Choice(Some(value)) => Indicator::from_value(&value).map(Change::Indicator),
+                _ => None,
+            },
+            Event::Changed(field) if field.node == SOUNDS => match field.value {
+                Value::Checkbox(on) => Some(Change::Sounds(on)),
+                _ => None,
+            },
             Event::Submitted(submission) if submission.node == ADD_WORD => submission
                 .fields
                 .into_iter()
@@ -409,6 +477,9 @@ impl Dictation {
                 if adding {
                     self.typed.clear();
                 }
+                if let Some(signals) = preview(&change) {
+                    host.preview(signals);
+                }
             }
             Err(problem) => {
                 if let Change::AddWord(word) = change {
@@ -417,6 +488,21 @@ impl Dictation {
                 self.problem = Some(problem);
             }
         }
+    }
+}
+
+/// What to show or play so you see or hear `change`.
+fn preview(change: &Change) -> Option<Signals> {
+    match change {
+        Change::Indicator(indicator) => Some(Signals {
+            indicator: Some(indicator.position()?),
+            sounds: false,
+        }),
+        Change::Sounds(true) => Some(Signals {
+            indicator: None,
+            sounds: true,
+        }),
+        _ => None,
     }
 }
 

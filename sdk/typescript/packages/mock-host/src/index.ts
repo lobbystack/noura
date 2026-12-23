@@ -142,6 +142,7 @@ interface Interfaces {
 	'noura:plugin/navigation': typeof import('noura:plugin/navigation@0.1.0');
 	'noura:plugin/ai': typeof import('noura:plugin/ai@0.1.0');
 	'noura:plugin/speech': typeof import('noura:plugin/speech@0.1.0');
+	'noura:plugin/recording-signals': typeof import('noura:plugin/recording-signals@0.1.0');
 	'noura:plugin/global-shortcuts': typeof import('noura:plugin/global-shortcuts@0.1.0');
 	'noura:plugin/paste': typeof import('noura:plugin/paste@0.1.0');
 	'noura:plugin/menu-bar': typeof import('noura:plugin/menu-bar@0.1.0');
@@ -151,6 +152,7 @@ interface Interfaces {
 }
 
 type MenuEntry = import('noura:plugin/menu-bar@0.1.0').Entry;
+type RecordingSignals = import('noura:plugin/recording-signals@0.1.0').Signals;
 type Notification = import('noura:plugin/notifications@0.1.0').Notification;
 type KernelEvent = import('noura:plugin/kernel-events@0.1.0').KernelEvent;
 
@@ -416,6 +418,8 @@ export class MockHost {
 	private types = new Set<string>();
 	/** Whether the call running answers something you did, so navigation acts. */
 	private acting = false;
+	/** Whether that was on the plugin's page in Settings. */
+	private actingInSettings = false;
 	/**
 	 * The chats the plugin started, by ID. A chat gets its files once its
 	 * first message goes out, which no run here reaches.
@@ -429,6 +433,8 @@ export class MockHost {
 	readonly pastes: string[] = [];
 	/** What the plugin copied, oldest first. */
 	readonly copies: string[] = [];
+	/** The recording signals the plugin previewed, oldest first. */
+	readonly signalPreviews: RecordingSignals[] = [];
 	/** The plugin's menu bar entries now. */
 	menuEntries: MenuEntry[] = [];
 	/** The plugin's notifications that show now, by ID. */
@@ -1162,6 +1168,26 @@ export class MockHost {
 				},
 				lastDictation: () => (speech(), this.lastDictation),
 			},
+			'noura:plugin/recording-signals': {
+				indicatorAvailable: () => (speech(), true),
+				start: () => {
+					speech();
+					throw { tag: 'failed', val: "The model isn't downloaded." };
+				},
+				handsFree: (id: string) => (speech(), notFound(id)),
+				setNextWaiting: (id: string) => (speech(), notFound(id)),
+				finish: (id: string) => (speech(), notFound(id)),
+				preview: (signals: RecordingSignals) => {
+					speech();
+					if (!this.actingInSettings) {
+						throw {
+							tag: 'failed',
+							val: "Noura previews only when you act on the plugin's page in Settings.",
+						};
+					}
+					this.signalPreviews.push({ ...signals });
+				},
+			},
 			'noura:plugin/global-shortcuts': {
 				shortcuts: () => {
 					if (!this.declares('global-shortcuts')) {
@@ -1442,7 +1468,12 @@ export class MockHost {
 
 	async sendSettings(event: { tag: string; val?: unknown }): Promise<void> {
 		this.needs('settings');
-		this.act(() => this.call('settings', 'handleSettingsEvent', event));
+		this.actingInSettings = true;
+		try {
+			this.act(() => this.call('settings', 'handleSettingsEvent', event));
+		} finally {
+			this.actingInSettings = false;
+		}
 	}
 
 	/** The tools the plugin offers: none without the `tools` capability. */

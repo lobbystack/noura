@@ -1239,6 +1239,7 @@ impl Plugins {
             navigation: Some(navigation),
             ai: self.ai.as_ref().map(|ai| ai.access(id)),
             speech: speech.as_ref().map(|services| services.speech.clone()),
+            recording_signals: speech.as_ref().map(|services| services.signals.clone()),
             shortcuts: speech.as_ref().map(|services| services.shortcuts.clone()),
             paste: speech.as_ref().map(|services| services.paste.clone()),
             menu_bar: speech.as_ref().map(|services| services.menu_bar.clone()),

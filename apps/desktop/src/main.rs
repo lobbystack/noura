@@ -33,6 +33,7 @@ mod mcp;
 mod menu;
 mod motion;
 mod notifier;
+mod recording_window;
 mod speech_shell;
 mod spelling;
 mod system;

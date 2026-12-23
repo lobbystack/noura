@@ -114,4 +114,5 @@ export const view: ViewExports = {
 - A model that doesn't stream shows text in chunks, a few seconds behind, as Noura cuts the audio where you pause.
 - A device that changes mid-recording, such as headphones you unplug, doesn't stop the recording: Noura moves to the computer's default.
 - The plugin hears about a recording that changes state, as when it finishes after `stop`, through a [kernel event](kernel-events.md).
+- To show Noura's indicator and play its sounds while you record, start the recording through [`recording-signals`](recording-signals.md).
 - The mock host has no microphone and no model, so `start` fails there.

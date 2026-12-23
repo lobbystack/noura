@@ -5,7 +5,7 @@
 //! changed or the stream stalled, opens again on the system's default
 //! device a few times before the capture fails for good.
 
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -48,7 +48,7 @@ pub(super) fn default_monitor() -> Option<String> {
 }
 
 /// Hands each chunk to the capture's sink.
-struct Forward(AudioSink);
+pub(super) struct Forward(AudioSink);
 
 impl Sink for Forward {
     fn process_chunk(&mut self, chunk: AudioChunk<'_>) {
@@ -73,20 +73,31 @@ impl Drop for MicCapture {
     }
 }
 
+/// Opens a recorder that calls the handler when it fails.
+pub(super) type Opener = Arc<
+    dyn Fn(
+            RecorderConfig,
+            Box<dyn FnOnce(handy_recorder::Error) + Send>,
+        ) -> std::result::Result<Recorder<Forward>, handy_recorder::Error>
+        + Send
+        + Sync,
+>;
+
 fn start(
+    opener: &Opener,
     device: Option<String>,
     sink: &AudioSink,
     events: &mpsc::Sender<Event>,
 ) -> std::result::Result<Recorder<Forward>, handy_recorder::Error> {
     let tell = events.clone();
-    let recorder = Recorder::open_with_failure_handler(
+    let recorder = opener(
         RecorderConfig {
             device,
             ..RecorderConfig::speech()
         },
-        move |error| {
+        Box::new(move |error| {
             let _ = tell.send(Event::Failed(error));
-        },
+        }),
     )?;
     if let Err(failed) = recorder.start(Forward(sink.clone())) {
         return Err(failed.error);
@@ -102,8 +113,21 @@ pub(super) fn open_with(
     sink: AudioSink,
     failed: FailureSink,
 ) -> Result<Box<dyn Capture>> {
+    let system: Opener =
+        Arc::new(|config, handler| Recorder::open_with_failure_handler(config, handler));
+    open_through(system, device, reopen, sink, failed)
+}
+
+/// [`open_with`] through `opener`, which the tests give a fake device.
+pub(super) fn open_through(
+    opener: Opener,
+    device: Option<String>,
+    reopen: fn() -> Option<String>,
+    sink: AudioSink,
+    failed: FailureSink,
+) -> Result<Box<dyn Capture>> {
     let (events, received) = mpsc::channel();
-    let first = start(device, &sink, &events).map_err(|error| refusal(&error))?;
+    let first = start(&opener, device, &sink, &events).map_err(|error| refusal(&error))?;
     let tell = events.clone();
     thread::Builder::new()
         .name("noura-microphone".into())
@@ -125,7 +149,7 @@ pub(super) fn open_with(
                 tracing::info!(kind = ?error.kind(), "the microphone went away; opening the default");
                 for _ in 0..REOPENS {
                     thread::sleep(REOPEN_PAUSE);
-                    if let Ok(next) = start(reopen(), &sink, &tell) {
+                    if let Ok(next) = start(&opener, reopen(), &sink, &tell) {
                         recorder = Some(next);
                         break;
                     }

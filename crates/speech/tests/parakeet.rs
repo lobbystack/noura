@@ -83,6 +83,8 @@ fn record(gain: f32) {
         engine: Arc::new(TranscribeCpp),
         audio: Arc::new(FakeBackend(audio.clone())),
         paster: Arc::new(NoPaste),
+        indicator: Arc::new(speech::signals::NoIndicator),
+        player: Arc::new(speech::signals::NoPlayer),
         catalog: catalog(),
         download: speech::download::DownloadOptions::default(),
         microphone_watch: None,

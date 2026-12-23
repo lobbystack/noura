@@ -541,6 +541,15 @@ pub mod global_shortcuts {
     pub use crate::noura::plugin::global_shortcuts::{Shortcut, shortcuts};
 }
 
+/// Noura's own indicator and sounds for a recording, above every app.
+/// Needs the `speech` capability.
+pub mod recording_signals {
+    pub use crate::noura::plugin::recording_signals::{
+        Outcome, Position, Signals, finish, hands_free, indicator_available, preview,
+        set_next_waiting, start,
+    };
+}
+
 /// Pasting text into the app you're typing in. Needs the `paste`
 /// capability, and works only in answer to something you did.
 pub mod paste {

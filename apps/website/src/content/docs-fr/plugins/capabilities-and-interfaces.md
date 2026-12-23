@@ -25,7 +25,7 @@ Ajoutez une entrée `[[capabilities]]` par capacité appelée ou exportée par v
 | `settings` | aucun | Ajouter une page sous **Settings > Plugins**. | `settings` |
 | `tools` | `read-only`, `words` (facultatifs) | Exposer des outils aux clavardages IA de Noura et aux clients MCP connectés. | `tools` |
 | `ai` | aucun | Clavarder via les fournisseurs configurés, exécuter des invites ponctuelles et gérer les Orbs. | `ai` |
-| `speech` | aucun | Capter le micro ou l’audio système et transcrire localement la parole. | `speech`, `kernel-events` |
+| `speech` | aucun | Capter le micro ou l’audio système et transcrire localement la parole, avec un indicateur et des sons. | `speech`, `recording-signals`, `kernel-events` |
 | `global-shortcuts` | `shortcuts` | Répondre aux raccourcis globaux listés dans n’importe quelle application. | `global-shortcuts`, `kernel-events` |
 | `paste` | aucun | Coller du texte dans l’application active et copier dans le presse-papiers. | `paste` |
 | `menu-bar-items` | aucun | Ajouter des éléments à la barre des menus ou à la zone de notification. | `menu-bar`, `kernel-events` |

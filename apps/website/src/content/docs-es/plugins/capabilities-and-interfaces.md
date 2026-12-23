@@ -25,7 +25,7 @@ Añade una entrada `[[capabilities]]` por cada capacidad que invoque o exporte t
 | `settings` | ninguno | Añadir una página en **Settings > Plugins**. | `settings` |
 | `tools` | `read-only`, `words` opcionales | Exponer herramientas a los chats de IA de Noura y a clientes MCP conectados. | `tools` |
 | `ai` | ninguno | Chatear mediante proveedores configurados, completar prompts sueltos y gestionar Orbs. | `ai` |
-| `speech` | ninguno | Capturar micrófono o audio del sistema y transcribir voz en local. | `speech`, `kernel-events` |
+| `speech` | ninguno | Capturar micrófono o audio del sistema y transcribir voz en local, con un indicador y sonidos. | `speech`, `recording-signals`, `kernel-events` |
 | `global-shortcuts` | `shortcuts` | Responder a atajos globales listados en cualquier aplicación. | `global-shortcuts`, `kernel-events` |
 | `paste` | ninguno | Pegar texto en la aplicación activa y copiar al portapapeles. | `paste` |
 | `menu-bar-items` | ninguno | Añadir elementos a la barra de menús o bandeja del sistema. | `menu-bar`, `kernel-events` |

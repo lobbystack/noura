@@ -55,6 +55,8 @@ fn open_in(folder: tempfile::TempDir, engine: FakeEngine) -> Kit {
         engine: engine.clone(),
         audio: Arc::new(FakeBackend(audio.clone())),
         paster: paste.clone(),
+        indicator: Arc::new(speech::signals::NoIndicator),
+        player: Arc::new(speech::signals::NoPlayer),
         catalog: catalog(),
         download: speech::download::DownloadOptions::default(),
         microphone_watch: None,
