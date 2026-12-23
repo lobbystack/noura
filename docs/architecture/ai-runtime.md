@@ -159,12 +159,13 @@ Noura decides whether a call asks you first, in `app-core`, from what the tool d
 | Class | Calls | Auto | Ask | Full access |
 |---|---|---|---|---|
 | Read | The note tools, the web tools, the browser tools, `noura__plan`, `noura__ask`, and a plugin tool that declares `read` and that you approved as read-only | Runs | Runs | Runs |
-| Reversible change | `noura__remember`, `noura__write` and `noura__edit` inside the Orb's `writes`, a plugin tool that declares `change`, and `noura__run` on a computer that sandboxes commands | Runs | Asks | Runs |
+| Reversible change | `noura__remember`, `noura__write` and `noura__edit` inside the Orb's `writes`, a plugin tool that declares `change`, `noura__run` on a computer that sandboxes commands, and `install_plugin` for a plugin that reaches nothing past the workspace | Runs | Asks | Runs |
 | Consequential | A plugin tool that declares `external`, `spend` or no effect, and any call that touches something on the list below | Asks | Asks | Runs, except spending money, which asks |
 
 A call is consequential, whatever its tool declares, when it:
 
 - deletes a file
+- installs a plugin the AI built that wants the network, your AI providers, the microphone, other apps or other plugins' commands ([Plugins the AI builds](plugin-runtime.md#plugins-the-ai-builds))
 - reads outside the Orb's `reads` or writes outside its `writes`
 - sends data to a host the Orb's `network` doesn't list
 - writes an instruction surface: an Orb's file, its memory or heartbeat, an `AGENTS.md` or a skill. The file tools refuse Orb files, `AGENTS.md` and skills outright, so of these only an Orb's `Memory.md` and `Heartbeat.md` ask
@@ -204,7 +205,7 @@ When a call asks, the run waits and the approval sheet shows it: the Orb's avata
 
 Each scope you allow becomes a record that sync carries ([Grants](../workspace-format/v1.md#grants)):
 
-- **Once**: a call approval for this call, bound to a hash of its arguments
+- **Once**: a call approval for this call, bound to a hash of its arguments. A plugin install offers only this scope, and its target names the build's digest
 - **This run**: every call of the same tool to the same target until the run ends
 - **1 hour** and **Today**: the same, for any run of the Orb, until an hour on or until midnight where you are
 - **Always**: Noura signs a grant that covers the host or path, then adds it to the Orb's `network`, `reads` or `writes`, so the Orb never waits for review over it

@@ -718,7 +718,14 @@ fn summary<'a>(
     lang: Lang,
 ) -> String {
     let [mut wrote, mut edited, mut read, mut opened] = [(); 4].map(|()| Tally::default());
-    let [mut proposed, mut ran, mut web, mut searched, mut listed] = [0; 5];
+    let [
+        mut proposed,
+        mut ran,
+        mut web,
+        mut searched,
+        mut listed,
+        mut installed,
+    ] = [0; 6];
     let [mut failed, mut denied, mut stopped] = [0; 3];
     // The plugins and other tools it used, in the order they came.
     let mut used: Vec<(String, usize)> = Vec::new();
@@ -747,6 +754,7 @@ fn summary<'a>(
             "write" => wrote.add(path),
             "edit" => edited.add(path),
             "propose_change" => proposed += 1,
+            "install_plugin" => installed += 1,
             COMMAND | COMMAND_POLL => ran += 1,
             "web_search" => web += 1,
             "web_fetch" => opened.add(arguments["url"].as_str()),
@@ -809,6 +817,17 @@ fn summary<'a>(
         [
             ["1 change", "1 modification", "1 cambio"],
             ["{n} changes", "{n} modifications", "{n} cambios"],
+        ],
+    );
+    counted(
+        installed,
+        [
+            ["Installed", "Installée :", "Instalado:"],
+            ["Installed", "Installées :", "Instalados:"],
+        ],
+        [
+            ["1 plugin", "1 extension", "1 complemento"],
+            ["{n} plugins", "{n} extensions", "{n} complementos"],
         ],
     );
     counted(

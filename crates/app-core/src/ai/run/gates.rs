@@ -24,7 +24,7 @@ use workspace_format::{
 };
 
 use crate::{
-    ai::{Ai, Target, files, lock, notes, orbs, prompt::Prompt},
+    ai::{Ai, Target, files, lock, notes, orbs, plugin_builds, prompt::Prompt},
     approvals::{
         self, ApprovalScope, Asked, Context, Decision, Facts, Mode, Reason, TextSpan, ToolWords,
         Touch, workspace_text_sources,
@@ -519,6 +519,11 @@ impl Policy {
             Reason::Remember => {
                 text = Some(self.ask_text(true));
             }
+            Reason::Plugin(build) => {
+                for line in &build.notes {
+                    lines(&mut notes, line.clone());
+                }
+            }
             _ => {}
         }
         if let Some(taint) = &self.taint_line
@@ -531,6 +536,7 @@ impl Policy {
                     | Reason::CarriesText(..)
                     | Reason::UnseenUrl(_)
                     | Reason::Remember
+                    | Reason::Plugin(_)
             )
         {
             lines(&mut notes, taint.clone());
@@ -1015,6 +1021,10 @@ impl Ai {
         target: &Target,
         call: &AiToolCall,
     ) -> Option<Ask> {
+        // It asks from inside the call, once Noura read what the plugin wants.
+        if target.plugin == KERNEL_PLUGIN_ID && target.tool == plugin_builds::INSTALL_PLUGIN {
+            return None;
+        }
         let facts = self.facts(engine, policy, run, target, call);
         let mut context = policy.context;
         if facts

@@ -47,7 +47,7 @@ fn out_dir() -> PathBuf {
     dir
 }
 
-fn save(harness: &mut Ui, screen: &str, theme: Theme) {
+pub(crate) fn save(harness: &mut Ui, screen: &str, theme: Theme) {
     let image = harness.render().expect("the window renders");
     write_png(&image, &format!("{screen}-{}", theme_name(theme)));
 }
@@ -213,7 +213,7 @@ fn the_main_screens_render_in_french_and_spanish() {
 }
 
 /// Save the part of the window `rect` covers, in points, as `name`.
-fn save_part(harness: &mut Ui, name: &str, rect: egui::Rect) {
+pub(crate) fn save_part(harness: &mut Ui, name: &str, rect: egui::Rect) {
     let image = harness.render().expect("the window renders");
     let scale = scale();
     let x = (rect.min.x * scale).max(0.0) as u32;

@@ -132,7 +132,7 @@ sccache reads the size when its server starts, so run `sccache --stop-server` af
 Keep each responsibility where reviewers expect it:
 
 - Put business rules in `crates/app-core`, `crates/local-core`, or a plugin. Keep them out of `crates/app-ui`, which draws screens and calls only `app-core`.
-- Define plugin interfaces in the WIT under `crates/plugin-sdk/wit`. Plugins reach the workspace only through those interfaces, with the capabilities the user approved.
+- Define plugin interfaces in the WIT under `crates/plugin-sdk/wit`. Plugins reach the workspace only through those interfaces, with the capabilities they were granted.
 - Build a new feature as a plugin. [Kernel or plugin](docs/architecture/plugin-runtime.md#kernel-or-plugin) lists what only the kernel can do, and how a kernel engine serves plugins.
 - Follow the format in `docs/workspace-format/`. `crates/workspace-format` owns parsing, validation, and deterministic serialization.
 

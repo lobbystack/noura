@@ -280,8 +280,9 @@ pub(super) fn details(
                 }
                 return shown;
             }
-            // The title names the file a read reaches.
-            "read" => return shown,
+            // The title names the file a read reaches, and says what a
+            // plugin wants.
+            "read" | "install_plugin" => return shown,
             _ => {}
         }
     }

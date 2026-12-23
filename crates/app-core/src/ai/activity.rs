@@ -45,7 +45,8 @@ impl Ai {
             .collect())
     }
 
-    /// Reverse the files the run `id` changed, and say where it stands.
+    /// Reverse the files the run `id` changed, remove the plugins it added,
+    /// and say where it stands.
     pub(crate) fn undo_run(&self, id: &str) -> Result<AiChatRun, ServiceError> {
         let engine = self.engine()?;
         if lock_runs_live(self, id) {
@@ -61,7 +62,11 @@ impl Ai {
         engine
             .undo_run(id, Some(&record.relative_path))
             .map_err(undo_error)?;
+        let plugins = self.undo_plugins(id);
         self.changed();
+        if let Err(error) = plugins {
+            return Err(ServiceError::Failed(error.message));
+        }
         let chat = record.chat_id.clone();
         self.chat_runs(&chat)?
             .into_iter()

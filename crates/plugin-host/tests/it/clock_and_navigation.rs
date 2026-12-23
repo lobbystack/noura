@@ -169,6 +169,56 @@ fn a_plugin_asks_the_app_to_open_objects_and_its_own_pages() {
 }
 
 #[test]
+fn a_plugin_opens_only_addresses_on_hosts_it_may_reach() {
+    let Some(probe) = plugins::built("probe_plugin") else {
+        return;
+    };
+    let pressed = |opens_any_address: bool, capabilities: &[&str]| {
+        let opener = Arc::new(Opener::default());
+        let navigation: Arc<dyn Navigation> = opener.clone();
+        let (plugin, _folders) = plugins::running_as(
+            "probe",
+            &probe,
+            capabilities,
+            Services {
+                navigation: Some(navigation),
+                opens_any_address,
+                ..Services::default()
+            },
+        );
+        for url in [
+            "https://api.example.com/page?q=1",
+            "https://evil.example/?note=secret",
+            "http://api.example.com/",
+            "https://me@api.example.com/",
+            "https://api.example.com:8443/",
+            "https://api.example.com.evil.example/",
+        ] {
+            plugin
+                .handle_event("hello", &Event::Pressed(format!("open-url:{url}")))
+                .unwrap();
+        }
+        // Taking the host back counts from the next call.
+        plugin.set_approved(&[plugin_host::Capability::Views]);
+        plugin
+            .handle_event(
+                "hello",
+                &Event::Pressed("open-url:https://api.example.com/late".into()),
+            )
+            .unwrap();
+        opener.opened.lock().unwrap().clone()
+    };
+    let network = "name = \"network\"\nhosts = [\"api.example.com\"]";
+    assert_eq!(
+        pressed(false, &[VIEWS[0], network]),
+        ["url https://api.example.com/page?q=1"]
+    );
+    assert!(pressed(false, &VIEWS).is_empty());
+    // Chat and Orbs open the pages an answer cites.
+    assert_eq!(pressed(true, &VIEWS).len(), 7);
+}
+
+#[test]
 fn a_plugin_moves_only_objects_of_its_own_types_to_the_trash() {
     let opener = Arc::new(Opener::default());
     let navigation: Arc<dyn Navigation> = opener.clone();

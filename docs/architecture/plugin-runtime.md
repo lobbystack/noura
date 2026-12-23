@@ -14,7 +14,7 @@ plugin component     built against crates/plugin-sdk/wit/plugin.wit
 
 ## Load and run a plugin
 
-A plugin is a folder that holds `plugin.toml` and a WebAssembly component. You install one from a folder, which is the dev mode that reloads each new build, or from a release on GitHub. `crates/plugin-host` compiles the component on your device and starts it with the capabilities you approved.
+A plugin is a folder that holds `plugin.toml` and a WebAssembly component. You install one from a folder, which is the dev mode that reloads each new build, or from a release on GitHub, or Noura's AI [builds and installs one](#plugins-the-ai-builds). `crates/plugin-host` compiles the component on your device and starts it with the capabilities it was granted.
 
 Each call runs under these limits:
 
@@ -31,7 +31,7 @@ Each call runs under these limits:
 
 Turning a plugin on or off in Settings writes `enabled_plugins` through the engine's revision-checked `manifest_update`, then starts or stops the plugin. The engine adopts an outside edit of the manifest and emits `workspace:manifest-updated`. Running plugins change only when you open a workspace, turn a plugin on or off, or install or update one. A tool call checks the manifest again and refuses to run a plugin the workspace turned off.
 
-Uninstalling a plugin removes its code and approvals from the device and leaves the workspace's `enabled_plugins` alone.
+Uninstalling a plugin removes its code and approvals from the device and leaves the workspace's `enabled_plugins` alone. A plugin the AI built also leaves `enabled_plugins`, because only this device had its code.
 
 ## Capabilities
 
@@ -42,6 +42,38 @@ You approve each capability, network host, command target and read-only tool whe
 The `tools` capability's `read-only` list names the tools that run in a chat without asking. Noura reads that list from what you approved, not from the manifest, so a tool the manifest claims and you never approved asks like any other. An update that adds a tool to the list waits for your approval, and the review names the tool. An update that removes one installs without asking and drops its approval, so a later build that adds it back asks again.
 
 `plugin-host` checks the grant on every import a plugin calls and before Noura calls one of the plugin's exports. A call without a grant fails with `capability-not-declared` and names the capability. The `objects` interface also reaches only the object types the plugin registered.
+
+## Plugins the AI builds
+
+A chat, or an Orb with `code: true` whose `tools` cover `install_plugin`, builds a plugin in its scratch folder and calls `install_plugin` with that folder. The plugin is on and running when the call returns. `ai/plugin_builds.rs` holds the tool and `plugins/built.rs` the install.
+
+### When it asks
+
+The run's access level decides, and the question says what the plugin will be able to do:
+
+| The build wants | Auto | Ask first | Full access |
+|---|---|---|---|
+| Pages, settings, tools, notifications, its own objects, reading the workspace, commands of Tasks and Projects | Installs | Asks | Installs |
+| `network`, `ai`, `speech`, `paste`, or commands of any other plugin | Asks | Asks | Installs |
+| An update that wants nothing the plugin doesn't have | Installs | Installs | Installs |
+
+In Auto, an Orb whose `reads` or `writes` you limited also asks before it installs a plugin that would read the whole workspace or keep its own objects. The question waits like any other approval and shows in Waiting for you, so a run you didn't start waits there too. It offers Allow once, for the build with that digest.
+
+### What the record says
+
+`plugins/installed.json` in the app data keeps, under the plugin's `built_by_ai`, one entry in `grants` for each install that granted something: when, the run, the Orb, the access level (`auto`, `ask-first` or `full-access`), `asked`, the build's digest and version, and the capabilities it granted. When nobody was asked, that entry says who decided. `plugin-host` enforces the same `approved` list as for any other plugin.
+
+Two parts of a manifest never count without you: the tools `read-only` names, which stay tools that change things, and a global shortcut without Ctrl, Alt or Cmd, which is refused. What you revoke is kept as `withheld`, so a later build that declares it again doesn't get it.
+
+### What can go wrong
+
+Noura reads the folder once, compiles those bytes and starts them without permissions before it asks. After the install, it waits until the plugin draws its views. A build that doesn't compile, load, start or draw returns the reason to the AI, and the last working build and its grants come back. A new plugin that fails leaves nothing behind.
+
+Undo run removes a plugin the run added, unless a later run updated it. It doesn't take back an update.
+
+### On your other devices
+
+The code and its record stay on the device that ran the run. `enabled_plugins` syncs, so your other devices list the plugin as not installed there and run nothing.
 
 ## Kernel or plugin
 

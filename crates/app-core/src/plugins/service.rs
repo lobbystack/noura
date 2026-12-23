@@ -164,7 +164,7 @@ impl PluginService {
 
     /// Run `operation` under the lock, and make a new frame when it
     /// changed what the plugins show.
-    fn with<R>(&self, operation: impl FnOnce(&mut Plugins) -> R) -> R {
+    pub(super) fn with<R>(&self, operation: impl FnOnce(&mut Plugins) -> R) -> R {
         let mut plugins = lock(&self.plugins);
         let result = operation(&mut plugins);
         let stamp = plugins.stamp();

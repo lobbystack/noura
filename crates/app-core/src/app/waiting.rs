@@ -32,10 +32,6 @@ pub enum WaitingAction {
     ApproveProposal,
     /// Discard a self-extension proposal without writing it.
     DiscardProposal,
-    /// Install a validated plugin proposal, grant capabilities, and start it live.
-    ApprovePlugin,
-    /// Discard a staged plugin proposal without installing it.
-    DiscardPlugin,
 }
 
 impl WaitingItem {
@@ -69,9 +65,6 @@ impl WaitingItem {
                     WaitingAction::ApproveProposal,
                 ]
             }
-            WaitingKind::PluginProposal { .. } => {
-                vec![WaitingAction::DiscardPlugin, WaitingAction::ApprovePlugin]
-            }
         }
     }
 }
@@ -103,12 +96,6 @@ impl WaitingAction {
                 "Aprobar y recargar",
             ),
             Self::DiscardProposal => lang.pick("Discard", "Abandonner", "Descartar"),
-            Self::ApprovePlugin => lang.pick(
-                "Approve & install",
-                "Approuver et installer",
-                "Aprobar e instalar",
-            ),
-            Self::DiscardPlugin => lang.pick("Discard", "Abandonner", "Descartar"),
         }
     }
 }
@@ -165,37 +152,6 @@ impl App {
     /// Discard a staged self-extension proposal without touching disk.
     pub fn discard_proposal(&mut self, id: &str) -> Result<(), AppError> {
         self.session.ai.discard_proposal(id).map_err(proposal_error)
-    }
-
-    /// Pending plugin install proposals waiting for capability approval.
-    pub fn plugin_proposals(&self) -> Vec<crate::PluginProposal> {
-        self.session.ai.plugin_proposals()
-    }
-
-    /// Approve a staged plugin proposal: install, approve capabilities, enable,
-    /// and hot-load it live in this session.
-    pub fn approve_plugin_proposal(&mut self, id: &str) -> Result<crate::PluginProposal, AppError> {
-        let proposal = self
-            .session
-            .ai
-            .approve_plugin_proposal(id)
-            .map_err(proposal_error)?;
-        self.listeners.emit(super::Change::Plugins);
-        Ok(proposal)
-    }
-
-    /// Discard a staged plugin proposal without installing it.
-    pub fn discard_plugin_proposal(&mut self, id: &str) -> Result<(), AppError> {
-        self.session
-            .ai
-            .discard_plugin_proposal(id)
-            .map_err(proposal_error)
-    }
-
-    /// Stage a plugin proposal directly from integration tests.
-    #[cfg(feature = "test-hooks")]
-    pub fn stage_test_plugin_proposal(&self, folder: &std::path::Path) -> Result<String, String> {
-        self.session.ai.stage_test_plugin_proposal(folder)
     }
 
     /// Everything that waits for you in the open workspace, newest first.
@@ -283,12 +239,6 @@ impl App {
                 self.approve_proposal(&proposal.id).map(|_| ())
             }
             (WaitingKind::Proposal { proposal }, _) => self.discard_proposal(&proposal.id),
-            (WaitingKind::PluginProposal { proposal }, WaitingAction::ApprovePlugin) => {
-                self.approve_plugin_proposal(&proposal.id).map(|_| ())
-            }
-            (WaitingKind::PluginProposal { proposal }, _) => {
-                self.discard_plugin_proposal(&proposal.id)
-            }
         }
     }
 

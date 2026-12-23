@@ -238,6 +238,20 @@ impl PluginHost {
         Ok((manifest, digest(&manifest_bytes, &component_bytes)))
     }
 
+    /// The installed build of the plugin `id`, in memory, so
+    /// [`Self::update`] can put it back after a newer build fails.
+    pub fn installed_build(&self, id: &str) -> Result<Candidate, InstallError> {
+        let loaded = self.load(id)?;
+        let (manifest, manifest_bytes, component_bytes) = self.read_installed(id)?;
+        Ok(Candidate {
+            manifest,
+            folder: None,
+            manifest_bytes,
+            component_bytes,
+            component: loaded.component,
+        })
+    }
+
     fn read_installed(&self, id: &str) -> Result<(PluginManifest, Vec<u8>, Vec<u8>), InstallError> {
         if !self.is_installed(id) {
             return Err(not_installed(id));
@@ -309,11 +323,15 @@ impl PluginHost {
 
     fn compile(&self, bytes: &[u8], entry: &str) -> Result<Component, InstallError> {
         let component = Component::new(&self.engine, bytes).map_err(|error| {
-            tracing::warn!(error = %format!("{error:#}"), "a plugin's component didn't compile");
-            InstallError::new(
-                InstallErrorCode::NotAComponent,
-                format!("{entry} isn't a WebAssembly component that Noura can run."),
-            )
+            let detail = format!("{error:#}");
+            tracing::warn!(error = %detail, "a plugin's component didn't compile");
+            InstallError {
+                detail: Some(detail),
+                ..InstallError::new(
+                    InstallErrorCode::NotAComponent,
+                    format!("{entry} isn't a WebAssembly component that Noura can run."),
+                )
+            }
         })?;
         if let Some(import) = runtime::forbidden_import(&component) {
             return Err(InstallError::new(

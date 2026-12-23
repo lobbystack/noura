@@ -1520,6 +1520,7 @@ fn located(
         message,
         line,
         column,
+        detail: None,
     }
 }
 

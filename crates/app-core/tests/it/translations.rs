@@ -301,7 +301,7 @@ const NOT_FOR_PEOPLE: &[&str] = &[
     "crates/app-core/src/ai/files.rs",
     "crates/app-core/src/ai/notes.rs",
     "crates/app-core/src/ai/orbs/triggers.rs",
-    "crates/app-core/src/ai/plugin_proposals.rs",
+    "crates/app-core/src/ai/plugin_builds.rs",
     "crates/app-core/src/ai/prompt.rs",
     "crates/app-core/src/ai/proposals.rs",
     "crates/app-core/src/ai/sent.rs",
@@ -320,6 +320,8 @@ const NOT_FOR_PEOPLE: &[&str] = &[
     "crates/editor-egui/src/fonts.rs",
     "apps/desktop/src/licenses.rs",
     "apps/desktop/src/main.rs",
+    // Its refusals answer the AI's `install_plugin` call.
+    "crates/app-core/src/plugins/built.rs",
 ];
 
 /// How the other text that needs no translation starts: names, file names,

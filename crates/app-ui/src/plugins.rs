@@ -32,7 +32,7 @@ fn unreviewed(lang: Lang) -> &'static str {
 
 use crate::{
     FolderPicker,
-    common::{Btn, NodeBounds, Size, Variant, description, muted, section_card},
+    common::{Btn, NodeBounds, Size, Variant, badge, description, muted, section_card},
     icons,
     theme::{
         BODY_SIZE, ICON, ICON_SMALL, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, Weight, font,
@@ -541,6 +541,7 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                                 ui,
                                 &row.approved,
                                 lang.pick("Revoke", "Révoquer", "Revocar"),
+                                lang,
                             ) {
                                 action = Some(PluginAction::Revoke(grant));
                             }
@@ -560,6 +561,7 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                                 ui,
                                 &row.revoked,
                                 lang.pick("Allow", "Autoriser", "Permitir"),
+                                lang,
                             ) {
                                 action = Some(PluginAction::Allow(grant));
                             }
@@ -624,6 +626,11 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                                         "Fournie avec Noura",
                                         "Incluido con Noura",
                                     ),
+                                );
+                            } else if row.built_by_ai {
+                                badge(
+                                    ui,
+                                    lang.pick("Built by AI", "Créée par l'IA", "Creado por la IA"),
                                 );
                             } else if let Some(release) = &row.release {
                                 muted(
@@ -706,11 +713,21 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                     crate::common::dialog_title(ui, &title);
                     description(
                         ui,
-                        lang.pick(
-                            "Removes the plugin and its permissions from this computer. Workspace settings stay.",
-                            "Supprime l'extension et ses autorisations de cet ordinateur. Les réglages de l'espace restent.",
-                            "Elimina el complemento y sus permisos de este equipo. Los ajustes del espacio se conservan.",
-                        ),
+                        if row.built_by_ai {
+                            // This computer has the only copy, so it goes
+                            // from the workspace too.
+                            lang.pick(
+                                "Removes the plugin from this workspace. The files it wrote stay.",
+                                "Retire l'extension de cet espace. Les fichiers qu'elle a écrits restent.",
+                                "Quita el complemento de este espacio. Los archivos que escribió se conservan.",
+                            )
+                        } else {
+                            lang.pick(
+                                "Removes the plugin and its permissions from this computer. Workspace settings stay.",
+                                "Supprime l'extension et ses autorisations de cet ordinateur. Les réglages de l'espace restent.",
+                                "Elimina el complemento y sus permisos de este equipo. Los ajustes del espacio se conservan.",
+                            )
+                        },
                     );
                     let pressed = crate::common::dialog_footer(
                         ui,
@@ -750,7 +767,7 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
 /// Structured permission rows separated by hairlines: readable description and
 /// quiet capability slug on the left, crisp right-aligned action button on the
 /// right. Returns the grant whose button was pressed.
-fn grant_lines(ui: &mut Ui, lines: &[CapabilityLine], verb: &str) -> Option<Grant> {
+fn grant_lines(ui: &mut Ui, lines: &[CapabilityLine], verb: &str, lang: Lang) -> Option<Grant> {
     let palette = Palette::of(ui.ctx());
     let mut pressed = None;
     for (index, line) in lines.iter().enumerate() {
@@ -767,7 +784,7 @@ fn grant_lines(ui: &mut Ui, lines: &[CapabilityLine], verb: &str) -> Option<Gran
                     ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
                     ui.add(
                         egui::Label::new(
-                            RichText::new(&line.description)
+                            RichText::new(lang.message(&line.description))
                                 .size(BODY_SIZE)
                                 .color(palette.foreground),
                         )
@@ -781,7 +798,7 @@ fn grant_lines(ui: &mut Ui, lines: &[CapabilityLine], verb: &str) -> Option<Gran
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let response = button.show(ui);
-                    let label = format!("{verb}: {}", line.description);
+                    let label = format!("{verb}: {}", lang.message(&line.description));
                     ui.ctx().accesskit_node_builder(response.id, |node| {
                         node.set_label(label);
                     });
@@ -1070,7 +1087,10 @@ fn review_lines(lines: &[CapabilityLine], lang: Lang) -> Vec<(String, &str)> {
                 };
                 shown.push((text, line.name.as_str()));
             }
-            _ => shown.push((line.description.clone(), line.name.as_str())),
+            _ => shown.push((
+                lang.message(&line.description).into_owned(),
+                line.name.as_str(),
+            )),
         }
     }
     shown

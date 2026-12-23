@@ -131,7 +131,7 @@ impl Ai {
         let mut tools = self.workspace_tools()?;
         tools.push(super::super::proposals::definition());
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        tools.push(super::super::plugin_proposals::definition());
+        tools.push(super::super::plugin_builds::definition());
         if self.web_ready() {
             tools.extend(orbs::web_tools());
         }
@@ -1946,7 +1946,10 @@ impl Ai {
         };
         let (ended, text, orb, failure, record, limit) = settled;
         let spent = record.spent;
-        let quiet = orb && ended == RunStatus::Succeeded && orb::is_quiet(&text);
+        let quiet = orb
+            && ended == RunStatus::Succeeded
+            && orb::is_quiet(&text)
+            && !self.installed_a_plugin(id);
         let Ok(engine) = self.engine() else {
             return;
         };
@@ -2521,7 +2524,10 @@ fn target_is_consequential(target: &Target) -> bool {
             Some(plugin_host::ToolEffect::External | plugin_host::ToolEffect::Spend)
         );
     }
-    matches!(target.tool.as_str(), "write" | "edit" | "bash")
+    matches!(
+        target.tool.as_str(),
+        "write" | "edit" | "bash" | "install_plugin"
+    )
 }
 
 /// Whether a command line runs `git push` without a force option.

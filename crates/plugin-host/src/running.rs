@@ -78,6 +78,8 @@ struct Failures {
     /// When each recent failure happened, oldest first.
     at: Vec<Instant>,
     stopped: bool,
+    /// What the last failure was.
+    last: Option<String>,
 }
 
 /// A started plugin. Each call runs its code in the plugin's own store,
@@ -326,6 +328,11 @@ impl RunningPlugin {
         })
     }
 
+    /// What the plugin's last failure was, for whoever wrote it.
+    pub fn last_failure(&self) -> Option<String> {
+        self.failures.lock().last.clone()
+    }
+
     /// Start the plugin's store now, when it has none, instead of on its
     /// first call.
     pub(crate) fn start_store(&self) -> Result<(), PluginError> {
@@ -408,6 +415,7 @@ impl RunningPlugin {
         let mut failures = self.failures.lock();
         failures.forget_old();
         failures.at.push(Instant::now());
+        failures.last = Some(error.to_string());
         if failures.at.len() >= MAX_FAILURES {
             tracing::warn!(plugin = id, "a plugin kept failing and stopped");
             failures.stopped = true;

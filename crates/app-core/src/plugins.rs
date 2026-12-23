@@ -26,6 +26,7 @@
 //! service behind its lock, takes the lock for one operation at a time,
 //! and keeps the [`PluginFrame`] windows draw from.
 
+mod built;
 pub(crate) mod config;
 mod frame;
 mod legacy;
@@ -59,6 +60,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AppError, Workspace, ai::Ai, plugin_objects::ObjectStore, session::WindowKey, store::JsonStore,
 };
+pub(crate) use built::{Access, BuildGrant};
 pub use frame::PluginFrame;
 use navigation::{LinkSources, Navigator, Openings};
 pub(crate) use navigation::{Opening, SystemClock, SystemLocale};
@@ -149,6 +151,8 @@ pub struct PluginRow {
     pub installed: bool,
     /// Whether it ships with Noura.
     pub shipped: bool,
+    /// Whether Noura's AI built and installed it here.
+    pub built_by_ai: bool,
     /// Whether the open workspace's manifest lists it as enabled.
     pub enabled: bool,
     pub running: bool,
@@ -404,7 +408,7 @@ pub(crate) struct PluginSection {
 }
 
 /// This device's record of an installed plugin.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Record {
     /// The folder it was installed from, which Noura watches for new
     /// builds.
@@ -419,9 +423,13 @@ struct Record {
     /// It ships with Noura, which installed it approved.
     #[serde(default)]
     shipped: bool,
+    /// Noura's AI built and installed it: what each install granted, and
+    /// how.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    built_by_ai: Option<built::AiBuilt>,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Records {
     #[serde(default)]
     plugins: BTreeMap<String, Record>,
@@ -429,6 +437,10 @@ struct Records {
     /// you uninstalled stays uninstalled.
     #[serde(default)]
     shipped_reviewed: BTreeSet<String>,
+    /// The plugins the AI built and you removed. Only a run you start
+    /// installs one again.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    removed_builds: BTreeSet<String>,
 }
 
 /// A properties panel a running plugin drew for one object.
@@ -680,7 +692,8 @@ impl Plugins {
         // A missing or unreadable store holds no approvals, so no plugin
         // runs until you install it again.
         let store = JsonStore::new(app_data.join(RECORDS), "plugin approvals");
-        let records = store.load();
+        let mut records = store.load();
+        built::adopt_staged(app_data, &mut records);
         let router = Arc::new(Router::default());
         let (called_sender, called) = channel();
         router.on_called(Arc::new(move |id: &str| {
@@ -980,10 +993,7 @@ impl Plugins {
     /// Change the records and save them. Returns the error to show when
     /// they couldn't be saved; the records then stay as they were.
     fn save_records(&mut self, change: impl FnOnce(&mut Records)) -> Result<(), AppError> {
-        let mut records = Records {
-            plugins: self.records.plugins.clone(),
-            shipped_reviewed: self.records.shipped_reviewed.clone(),
-        };
+        let mut records = self.records.clone();
         change(&mut records);
         self.store.save(&records).map_err(|error| {
             tracing::warn!(%error, "the plugin approvals weren't saved");
@@ -1023,6 +1033,7 @@ impl Plugins {
             }
             return Ok(host);
         }
+        built::remove_staged(&self.app_data);
         for id in host.installed_ids() {
             if !records.contains_key(&id)
                 && let Err(error) = host.uninstall(&id)
@@ -1104,6 +1115,7 @@ impl Plugins {
                     revoked,
                     installed: record.is_some(),
                     shipped: record.is_some_and(|record| record.shipped),
+                    built_by_ai: record.is_some_and(|record| record.built_by_ai.is_some()),
                     enabled: enabled.contains(id),
                     running: running.is_some_and(|running| !running.failed),
                     failed: running.is_some_and(|running| running.failed),
@@ -1237,6 +1249,8 @@ impl Plugins {
             clock: self.clock.clone(),
             locale: self.locale.clone(),
             navigation: Some(navigation),
+            // Chat and Orbs open the pages an answer cites.
+            opens_any_address: record.shipped,
             ai: self.ai.as_ref().map(|ai| ai.access(id)),
             speech: speech.as_ref().map(|services| services.speech.clone()),
             shortcuts: speech.as_ref().map(|services| services.shortcuts.clone()),
@@ -1458,9 +1472,11 @@ impl Plugins {
             release: release.map(str::to_owned),
             approved: candidate.manifest().capabilities.clone(),
             shipped,
+            built_by_ai: None,
         };
         if let Err(error) = self.save_records(|records| {
             records.plugins.insert(id.clone(), record);
+            records.removed_builds.remove(&id);
             if shipped {
                 records.shipped_reviewed.insert(id.clone());
             }
@@ -1516,7 +1532,7 @@ impl Plugins {
 
     /// Remove the plugin `id` from this device: its code, its compiled
     /// code and its approvals. The workspace's enabled list stays, for
-    /// your other devices.
+    /// your other devices, unless the AI built it, so only this one has it.
     fn uninstall(&mut self, id: &str) -> Result<(), AppError> {
         let host = self.host()?;
         self.stop(id);
@@ -1528,9 +1544,20 @@ impl Plugins {
         self.update_checks.remove(id);
         self.problems.remove(id);
         self.manifests.remove(id);
+        let built = self
+            .records
+            .plugins
+            .get(id)
+            .is_some_and(|record| record.built_by_ai.is_some());
         self.save_records(|records| {
             records.plugins.remove(id);
+            if built {
+                records.removed_builds.insert(id.to_owned());
+            }
         })?;
+        if built {
+            self.turn_off_everywhere(id);
+        }
         let removed = host.uninstall(id).map_err(|error| from_install(&error));
         self.changed();
         removed

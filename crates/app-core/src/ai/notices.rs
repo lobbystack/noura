@@ -9,7 +9,10 @@ use jiff::Timestamp;
 use local_core::ChatMessageKind;
 use workspace_format::orb::{Limit, RunStatus, StartedBy};
 
-use crate::i18n::Lang;
+use crate::{
+    approvals::PLUGIN_TARGET,
+    i18n::{Lang, messages::PLUGIN_WANTS},
+};
 
 use super::{
     Ai, lock, orbs,
@@ -121,6 +124,12 @@ fn stopped(limit: Limit, line: &str) -> String {
 /// The notification for `item`, new in Waiting for you.
 pub fn waiting_notice(item: &WaitingItem, lang: Lang) -> OrbNotice {
     let body = match &item.kind {
+        // The plugin is what wants it, as the line itself says.
+        WaitingKind::Approval { action, prompt }
+            if prompt.asked.target.starts_with(PLUGIN_TARGET) && action.contains(PLUGIN_WANTS) =>
+        {
+            item.line_in(lang)
+        }
         WaitingKind::Approval { action, .. } => {
             let action = lowered(&lang.action(action));
             crate::format_in!(
@@ -138,9 +147,7 @@ pub fn waiting_notice(item: &WaitingItem, lang: Lang) -> OrbNotice {
             "En pausa. {reason}"
         ),
         WaitingKind::Limit { limit, line } => lang.message(&stopped(*limit, line)).into_owned(),
-        WaitingKind::BrowserWait { .. }
-        | WaitingKind::Proposal { .. }
-        | WaitingKind::PluginProposal { .. } => item.line_in(lang),
+        WaitingKind::BrowserWait { .. } | WaitingKind::Proposal { .. } => item.line_in(lang),
     };
     OrbNotice {
         key: format!("orbs/{}", item.id),

@@ -163,6 +163,11 @@ pub struct Services {
     /// Opens objects and the plugin's pages in the window you acted in,
     /// for `views`. Without one, every request fails.
     pub navigation: Option<Arc<dyn Navigation>>,
+    /// The plugin ships with Noura, so it may open any web address you
+    /// press. Any other plugin opens only addresses on the hosts its
+    /// `network` capability was granted, since an address can carry text
+    /// out of the workspace.
+    pub opens_any_address: bool,
     /// Chats with the AI providers you set up, for `ai`. Without one,
     /// every call fails.
     pub ai: Option<Arc<dyn AiChats>>,
@@ -722,6 +727,26 @@ fn check_notification(notification: &Notification) -> Result<(), types::Error> {
 /// The most entries a plugin may show in the menu bar menu.
 const MAX_MENU_ENTRIES: usize = 200;
 
+/// Why a plugin that may reach `hosts` can't open `url`: it isn't a plain
+/// HTTPS address on one of them.
+fn check_openable(url: &str, hosts: &[String]) -> Result<(), String> {
+    let parsed = url::Url::parse(url).map_err(|_| "That isn't a web address.".to_owned())?;
+    let host = parsed.host_str().unwrap_or_default();
+    if parsed.scheme() != "https"
+        || parsed.port().is_some()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return Err("A plugin opens only plain HTTPS addresses.".to_owned());
+    }
+    if hosts.iter().any(|known| known.eq_ignore_ascii_case(host)) {
+        return Ok(());
+    }
+    Err(format!(
+        "The plugin may not open {host}. List it under the network capability."
+    ))
+}
+
 /// Refuse entries that can't make a menu: an ID twice, an empty label on
 /// an item or a submenu, or a parent that isn't an earlier submenu.
 fn check_menu_entries(entries: &[menu_bar::Entry]) -> Result<(), types::Error> {
@@ -908,7 +933,12 @@ impl navigation::Host for HostState {
     }
 
     fn open_url(&mut self, url: String) -> Result<(), types::Error> {
-        self.navigation()?
+        let navigation = self.navigation()?;
+        if !self.services.opens_any_address {
+            let hosts = Capability::hosts(&self.grants.read());
+            check_openable(&url, &hosts).map_err(types::Error::NetworkRefused)?;
+        }
+        navigation
             .open_url(&url)
             .map_err(|error| self.wit_error(error))
     }
