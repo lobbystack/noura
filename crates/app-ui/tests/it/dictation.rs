@@ -223,3 +223,29 @@ fn change_keys_opens_speech_where_the_dictation_shortcut_records_its_keys() {
         .get_by_role_and_label(Role::Group, "Shortcuts")
         .get_by_role_and_label(Role::Button, "Dictation");
 }
+
+#[test]
+fn while_it_is_off_its_page_offers_no_model_and_no_shortcut() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let groups = |harness: &Ui| {
+        ["Models", "Shortcuts"].map(|name| {
+            settings(harness)
+                .query_by_role_and_label(Role::Group, name)
+                .is_some()
+        })
+    };
+    assert_eq!(groups(harness), [true, true]);
+
+    let mut turn = |on: bool| {
+        let app = harness.state_mut().app_mut();
+        assert!(app.act_on_plugin("dictation", app_core::PluginAction::SetEnabled(on)));
+        settle(harness);
+        settle(harness);
+        groups(harness)
+    };
+    assert_eq!(turn(false), [false, false]);
+    assert_eq!(turn(true), [true, true]);
+}

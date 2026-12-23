@@ -29,7 +29,7 @@ Les extensions utilisent les interfaces déclarées `noura:plugin` pour ajouter 
 
 ## Extensions intégrées
 
-Noura intègre huit extensions officielles signées, compilées contre la même interface `noura:plugin` que les extensions de la communauté. Comme elles sont livrées avec le binaire de bureau, Noura les installe au lancement avec leurs capacités déclarées approuvées, et maintient désactivée toute autorisation que vous révoquez par la suite. Les nouveaux espaces activent `calendar`, `dictation`, `graph`, `projects`, `tasks` et `transcription` par défaut ; `chat` et `orbs` restent désactivées jusqu’à ce que vous les activiez.
+Noura intègre huit extensions officielles signées, compilées contre la même interface `noura:plugin` que les extensions de la communauté. Comme elles sont livrées avec le binaire de bureau, Noura les installe au lancement avec leurs capacités déclarées approuvées, et maintient désactivée toute autorisation que vous révoquez par la suite. Dans un nouvel espace, `tasks` et `calendar` sont activées. Les six autres restent désactivées jusqu’à ce que vous les activiez, en créant l’espace ou dans **Settings > Plugins**.
 
 | Extension | Ce qu’elle ajoute |
 | --- | --- |

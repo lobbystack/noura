@@ -28,7 +28,7 @@ Noura keeps a small core for files and the Markdown editor. Everything else is a
 
 Because every feature beyond files and the editor lives in plugins, Noura can expand to fit how you or your company work. Install community plugins, write your own in TypeScript or Rust, or ask an Orb to help build a new plugin for your workspace. Plugins can add Pomodoro timers, team chat, calls, CRMs, or custom internal tools. Every plugin stores its durable state as Markdown in the same folder.
 
-You can change what’s turned on per folder in **Settings > Plugins** without touching a terminal. Turning a plugin on adds its views to the app and makes its tools available to AI under your approval rules. The active list is saved under `enabled_plugins` in `.noura/workspace.yaml`. New workspaces enable `calendar`, `dictation`, `graph`, `projects`, `tasks`, and `transcription` by default, while `chat` and `orbs` stay off until you turn them on.
+You can change what’s turned on per folder in **Settings > Plugins** without touching a terminal. Turning a plugin on adds its views to the app and makes its tools available to AI under your approval rules. The active list is saved under `enabled_plugins` in `.noura/workspace.yaml`. New workspaces start with `tasks` and `calendar` on, and the other six stay off until you turn them on.
 
 Permission approvals stay in your device’s app data folder, never inside the workspace itself, so someone else editing a synced folder can’t grant permissions on your computer. Turning a plugin off hides its views and stops its tools, while leaving its files on disk. See [Plugins Overview](/docs/plugins/overview/) to manage or install plugins, or [Build a Plugin](/docs/plugins/build/) to create one in TypeScript or Rust.
 

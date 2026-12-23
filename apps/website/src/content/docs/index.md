@@ -46,8 +46,8 @@ Files, search, the Markdown editor, and the PDF and image viewers always run in 
 | Layer | Features | Default in new workspaces |
 | --- | --- | --- |
 | Rust core | File tree, full-text and name search, live Markdown editor, PDF viewer, image viewer, **Settings** | Always on |
-| Built-in plugins | Tasks, Projects, Calendar, Graph, Dictation, Transcription | Enabled |
-| Built-in AI plugins | Chat, Orbs | Off until you turn them on in `Settings > Plugins` |
+| Built-in plugins | Tasks, Calendar | On |
+| Built-in plugins | Projects, Graph, Dictation, Transcription, Chat, Orbs | Off until you turn them on in `Settings > Plugins` |
 
 ## Plugins, self-hosting, and reference
 

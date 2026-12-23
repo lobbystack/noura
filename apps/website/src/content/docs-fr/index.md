@@ -46,8 +46,8 @@ Les fichiers, la recherche, l’éditeur Markdown et les visionneuses PDF et ima
 | Couche | Fonctionnalités | Par défaut dans les nouveaux espaces |
 | --- | --- | --- |
 | Cœur en Rust | Arborescence, recherche plein texte et par nom, éditeur Markdown en direct, visionneuse PDF, visionneuse d’images, **Settings** | Toujours actif |
-| Extensions intégrées | Tâches, Projets, Calendrier, Graphe, Dictée, Transcription | Activé |
-| Extensions IA intégrées | Chat, Orbs | Désactivées jusqu’à activation dans `Settings > Plugins` |
+| Extensions intégrées | Tâches, Calendrier | Activées |
+| Extensions intégrées | Projets, Graphe, Dictée, Transcription, Chat, Orbs | Désactivées jusqu’à activation dans `Settings > Plugins` |
 
 ## Extensions, auto-hébergement et référence
 

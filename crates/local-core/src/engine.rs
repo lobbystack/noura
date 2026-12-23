@@ -196,17 +196,10 @@ pub struct WorkspaceEngine {
     authorship: Mutex<authorship::AuthorshipState>,
 }
 
-/// The plugins that are on in a new workspace: every one that ships with
-/// Noura except Chat and Orbs, which you turn on yourself because they
-/// send workspace content to a provider.
-pub const DEFAULT_PLUGINS: [&str; 6] = [
-    "calendar",
-    "dictation",
-    "graph",
-    "projects",
-    "tasks",
-    "transcription",
-];
+/// The plugins that are on in a new workspace. You turn on the others that
+/// ship with Noura yourself, in the welcome dialog or in Settings. This is
+/// the only list of the defaults.
+pub const DEFAULT_PLUGINS: [&str; 2] = ["calendar", "tasks"];
 
 impl WorkspaceEngine {
     pub fn create(root: impl AsRef<Path>) -> Result<Self> {

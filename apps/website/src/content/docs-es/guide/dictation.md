@@ -14,7 +14,7 @@ El plugin **Dictation** transcribe la voz de tu micrófono mediante el motor de 
 
 Noura incluye un catálogo de 64 modelos de reconocimiento de voz con licencia comercial (`mit`, `apache-2.0`, `cc-by-4.0` y `cc-by-sa-4.0`), además de `silero-vad-v6.2` para detección de actividad de voz en modelos sin streaming. Los modelos descargados para Dictation se comparten con **Meeting Transcription**.
 
-1. Abre **Settings > Plugins** y selecciona **Dictation** (actívalo si está apagado).
+1. Abre **Settings > Plugins** y selecciona **Dictation**. Empieza desactivado en los espacios nuevos, así que actívalo.
 2. Bajo **Models**, elige tu idioma en el desplegable superior derecho para ver las notas de precisión (de A a F) para ese idioma.
 3. Usa **Search models**, **Live preview** o **Translates** para filtrar el catálogo.
 4. Pulsa el botón de descarga junto a un modelo y selecciónalo cuando aparezca en **On this computer**.

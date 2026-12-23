@@ -29,7 +29,7 @@ Plugins use declared `noura:plugin` interfaces to add:
 
 ## Built-in plugins
 
-Noura ships eight signed first-party plugins compiled against the same `noura:plugin` interface as community plugins. Because they ship with the desktop binary, Noura installs them at launch with their declared capabilities approved, and it keeps any grant you later revoke turned off. New workspaces turn on `calendar`, `dictation`, `graph`, `projects`, `tasks`, and `transcription` by default; `chat` and `orbs` stay off until you enable them.
+Noura ships eight signed first-party plugins compiled against the same `noura:plugin` interface as community plugins. Because they ship with the desktop binary, Noura installs them at launch with their declared capabilities approved, and it keeps any grant you later revoke turned off. New workspaces start with `tasks` and `calendar` on. The other six stay off until you turn them on, either when you create the workspace or in **Settings > Plugins**.
 
 | Plugin | What it adds |
 | --- | --- |

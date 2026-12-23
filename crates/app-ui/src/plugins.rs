@@ -412,8 +412,9 @@ fn details_page(
         ui.add_space(SPACE_24);
     }
 
-    // Speech models and shortcuts live on each plugin that uses speech.
-    if row.uses_speech() {
+    // Speech models and shortcuts live on each plugin that uses speech,
+    // once it's on.
+    if row.enabled && row.uses_speech() {
         crate::speech::settings(ui, app, pages.speech);
         ui.add_space(SPACE_24);
     }

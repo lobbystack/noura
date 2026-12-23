@@ -98,7 +98,17 @@ fn a_new_workspace_starts_with_the_plugins_chosen_and_an_empty_note() {
     for id in DEFAULT_PLUGINS {
         assert!(app.onboarding().unwrap().has_plugin(id), "{id}");
     }
-    app.set_onboarding_plugin("dictation", false);
+    for id in [
+        "projects",
+        "graph",
+        "dictation",
+        "transcription",
+        "chat",
+        "orbs",
+    ] {
+        assert!(!app.onboarding().unwrap().has_plugin(id), "{id}");
+    }
+    app.set_onboarding_plugin("calendar", false);
     app.set_onboarding_plugin("chat", true);
     assert_eq!(fresh.names(), [fresh.documents().to_str().unwrap()]);
 
@@ -109,20 +119,28 @@ fn a_new_workspace_starts_with_the_plugins_chosen_and_an_empty_note() {
     assert_eq!(app.screen(), &Screen::Workspace);
     assert_eq!(step(&app), None);
     assert_eq!(app.workspace().unwrap().name(), "Été 🌱");
-    assert_eq!(
-        enabled(&root),
-        [
-            "calendar",
-            "chat",
-            "graph",
-            "projects",
-            "tasks",
-            "transcription"
-        ]
-    );
+    assert_eq!(enabled(&root), ["chat", "tasks"]);
     let note = app.active_tab().unwrap().id();
     assert_eq!(app.note(note).unwrap().text(), "");
     assert_eq!(app.tree().unwrap().rows().len(), 1);
+}
+
+#[test]
+fn a_new_workspace_with_every_plugin_off_starts_with_an_empty_note() {
+    let fresh = Fresh::new();
+    let mut app = fresh.app();
+    app.start_new_workspace("Home");
+    app.continue_onboarding();
+    settle(&mut app);
+    for id in DEFAULT_PLUGINS {
+        app.set_onboarding_plugin(id, false);
+    }
+    app.finish_onboarding();
+    settle(&mut app);
+
+    assert_eq!(app.screen(), &Screen::Workspace);
+    assert!(enabled(&fresh.documents().join("Home")).is_empty());
+    assert!(support::document(&app).is_some());
 }
 
 #[test]

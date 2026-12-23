@@ -27,7 +27,7 @@ Each call runs under these limits:
 
 ## Turn plugins on and off
 
-`enabled_plugins` in `.noura/workspace.yaml` lists the plugins a workspace turns on. When you open a workspace, `app-core` stops every running plugin, then starts each enabled plugin that this device installed and approved. A plugin that the workspace enables but this device lacks appears in Settings > Plugins and runs nothing.
+`enabled_plugins` in `.noura/workspace.yaml` lists the plugins a workspace turns on. A new one starts with `DEFAULT_PLUGINS` in `crates/local-core/src/engine.rs`, which are Calendar and Tasks, unless you chose others in the welcome dialog. When you open a workspace, `app-core` stops every running plugin, then starts each enabled plugin that this device installed and approved. A plugin that the workspace enables but this device lacks appears in Settings > Plugins and runs nothing.
 
 Turning a plugin on or off in Settings writes `enabled_plugins` through the engine's revision-checked `manifest_update`, then starts or stops the plugin. The engine adopts an outside edit of the manifest and emits `workspace:manifest-updated`. Running plugins change only when you open a workspace, turn a plugin on or off, or install or update one. A tool call checks the manifest again and refuses to run a plugin the workspace turned off.
 

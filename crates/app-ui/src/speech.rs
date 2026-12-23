@@ -5,8 +5,8 @@
 
 use app_core::i18n::Lang;
 use app_core::{
-    App, Platform, PluginAction, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter,
-    SpeechModelRow, SpeechModelSection, SpeechModelsPage, SpeechShortcut, speech_language_name,
+    App, Platform, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow,
+    SpeechModelSection, SpeechModelsPage, SpeechShortcut, speech_language_name,
 };
 use egui::{
     Align, Color32, Event, Frame, Key, Layout, Modifiers, RichText, Sense, Stroke, TextEdit, Ui,
@@ -901,9 +901,8 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
 }
 
 /// The plugins' shortcuts: each one's keys, which a click records anew,
-/// and Reset once they differ from the plugin's. A shortcut whose plugin
-/// is off here says so with a way to turn it on, and one whose keys the
-/// system refused says that.
+/// and Reset once they differ from the plugin's. One whose keys the system
+/// refused says so.
 fn shortcuts_group(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView) {
     let shortcuts = app.speech_shortcuts();
     if shortcuts.is_empty() {
@@ -944,27 +943,10 @@ fn shortcut_row(
         app.recording_shortcut().as_ref() == Some(&(shortcut.plugin.clone(), shortcut.id.clone()));
     let mut record = false;
     let mut reset = false;
-    let mut turn_on = false;
     let mut outside = false;
     ui.horizontal(|ui| {
         ui.label(RichText::new(&shortcut.title).size(BODY_SIZE));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if shortcut.status == ShortcutStatus::PluginOff {
-                let response = Btn::new(lang.pick("Turn on", "Activer", "Activar"))
-                    .size(Size::Sm)
-                    .show(ui);
-                let plugin_name = &shortcut.plugin_name;
-                let label = match lang {
-                    Lang::En => format!("Turn on {plugin_name}"),
-                    Lang::Fr => format!("Activer {plugin_name}"),
-                    Lang::Es => format!("Activar {plugin_name}"),
-                };
-                ui.ctx()
-                    .accesskit_node_builder(response.id, |node| node.set_label(&label));
-                turn_on = response.clicked();
-                muted(ui, &keys);
-                return;
-            }
             if shortcut.keys != shortcut.declared {
                 reset = Btn::new(lang.pick("Reset", "Réinitialiser", "Restablecer"))
                     .variant(Variant::Ghost)
@@ -996,15 +978,7 @@ fn shortcut_row(
                 recording && !response.hovered() && ui.input(|input| input.pointer.any_pressed());
         });
     });
-    if shortcut.status == ShortcutStatus::PluginOff {
-        let plugin_name = &shortcut.plugin_name;
-        let line = match lang {
-            Lang::En => format!("{plugin_name} is off in this workspace."),
-            Lang::Fr => format!("{plugin_name} est désactivée dans cet espace."),
-            Lang::Es => format!("{plugin_name} está desactivado en este espacio."),
-        };
-        description(ui, &line);
-    } else if shortcut.status == ShortcutStatus::Refused {
+    if shortcut.status == ShortcutStatus::Refused {
         alert(
             ui,
             lang.pick(
@@ -1020,10 +994,6 @@ fn shortcut_row(
         alert(ui, problem);
     }
 
-    if turn_on {
-        app.act_on_plugin(&shortcut.plugin, PluginAction::SetEnabled(true));
-        return;
-    }
     if reset {
         let reset = app.set_shortcut_keys(&shortcut.plugin, &shortcut.id, None);
         view.shortcut_problem = reset.err().map(|error| (key.to_owned(), error.message));
