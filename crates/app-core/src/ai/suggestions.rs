@@ -12,7 +12,7 @@ use plugin_host::{AiScheduleRow, AiSuggestion, ServiceError};
 use serde_json::{Value, json};
 use workspace_format::suggestions::{SUGGESTED_PATH, Suggestion, SuggestionsFile};
 
-use super::{Ai, AiRequest, copy, lock, orbs, service_error, skills};
+use super::{Ai, copy, lock, orbs, service_error, skills};
 
 /// The kernel workspace settings key that turns suggestions on or off.
 pub const SUGGESTIONS_KEY: &str = "suggestions";
@@ -143,14 +143,12 @@ impl Ai {
             .map_err(|_| ServiceError::Failed("Set up a model first.".to_owned()))?;
         let chat = self.create_chat()?;
         let message = format!("{}\n\n{}", item.title, item.reason);
-        let run = self.send(
+        // The AI wrote the suggestion, so its words aren't yours.
+        let run = self.begin_run(
             super::orbs::ORBS_PLUGIN,
-            AiRequest {
-                chat: chat.id,
-                provider,
-                message,
-                tools: Vec::new(),
-            },
+            &chat.id,
+            &provider,
+            super::Ask::Message(message),
         )?;
         let mut next = file;
         next.remove(&item.title);

@@ -182,13 +182,13 @@ Noura decides whether a call asks you first, in `app-core`, from what the tool d
 | Class | Calls | Auto | Ask | Full access |
 |---|---|---|---|---|
 | Read | The note tools, the web tools, the browser tools, `noura__plan`, `noura__ask`, and a plugin tool that declares `read` and that you approved as read-only | Runs | Runs | Runs |
-| Reversible change | `noura__remember`, `noura__write` and `noura__edit` inside the Orb's `writes`, a plugin tool that declares `change`, `noura__run` on a computer that sandboxes commands, and `install_plugin` for a plugin that reaches nothing past the workspace, updates included | Runs | Asks | Runs |
+| Reversible change | `noura__remember`, `noura__write` and `noura__edit` inside the Orb's `writes`, a plugin tool that declares `change`, `noura__run` on a computer that sandboxes commands, and `install_plugin` in a run you started, or for a plugin that reaches nothing past the workspace, updates included | Runs | Asks | Runs |
 | Consequential | A plugin tool that declares `external`, `spend` or no effect, and any call that touches something on the list below | Asks | Asks | Runs, except spending money, which asks |
 
 A call is consequential, whatever its tool declares, when it:
 
 - deletes a file
-- installs or updates a plugin the AI built that can then reach the network, your AI providers, the microphone, other apps or other plugins' commands, or that needs a question for another reason ([Plugins the AI builds](plugin-runtime.md#plugins-the-ai-builds))
+- installs or updates, in a run you didn't start, a plugin the AI built that can then reach the network, your AI providers, the microphone, other apps or other plugins' commands, or that needs a question for another reason ([Plugins the AI builds](plugin-runtime.md#plugins-the-ai-builds))
 - reads outside the Orb's `reads` or writes outside its `writes`
 - sends data to a host the Orb's `network` doesn't list
 - writes an instruction surface: an Orb's file, its memory or heartbeat, an `AGENTS.md` or a skill. The file tools refuse Orb files, `AGENTS.md` and skills outright, so of these only an Orb's `Memory.md` and `Heartbeat.md` ask
@@ -209,7 +209,7 @@ A run takes in untrusted content when it gets anything this account didn't write
 A new message starts a new, untainted run, though its requests hold what earlier runs in the chat answered and read. Two functions in `gates.rs` keep the two questions apart:
 
 - `run_took_in` says whether this run took in something untrusted. Every gate goes by it. A run whose own record can't be read for a moment isn't tainted by that.
-- `Ai::chat_took_in` also counts the earlier runs that `history::runs_before` lists. Only `install_plugin` goes by it, for whether a fix may skip its question and what the question says. A run that a summary covers stays on the list, since the summary may repeat what it read. A quiet run isn't on it, because its messages stay out of later requests, unless it wrote a summary. Undoing a run puts files back but leaves its messages, so it still counts. A run whose record is missing or damaged counts too, since some marks, such as an attached image's, are only there; the sheet then says "After a run whose record can't be read."
+- `Ai::chat_took_in` also counts the earlier runs that `history::runs_before` lists. Only `install_plugin` goes by it: in a run you didn't start, for whether a fix may skip its question, and in any run that asks, for what the question says. A run that a summary covers stays on the list, since the summary may repeat what it read. A quiet run isn't on it, because its messages stay out of later requests, unless it wrote a summary. Undoing a run puts files back but leaves its messages, so it still counts. A run whose record is missing or damaged counts too, since some marks, such as an attached image's, are only there; the sheet then says "After a run whose record can't be read."
 
 The [threat model](../security/threat-model.md#orbs-and-tool-approval) says what the other gates miss this way. The tests in `taint_scope.rs` fail if `chat_took_in` reaches them.
 

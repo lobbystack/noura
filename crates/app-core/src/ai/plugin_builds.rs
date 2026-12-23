@@ -2,18 +2,22 @@
 //! installs a plugin it built. The plugin works once the call returns.
 //!
 //! Noura reads the folder once and compiles those bytes, so what you
-//! answer for is what installs. What the plugin may reach decides whether
-//! it asks, by the run's access level (`docs/architecture/plugin-runtime.md`).
+//! answer for is what installs. In Auto, a run you started never asks, and
+//! the step in the chat says what the plugin can do. In any other run, what
+//! the plugin may reach decides whether it asks
+//! (`docs/architecture/plugin-runtime.md`).
 
 use std::path::{Component, Path, PathBuf};
 
 use local_core::WorkspaceEngine;
 use plugin_host::{AiToolCall, AiToolDefinition, Capability, Grant};
 use serde_json::{Value, json};
-use workspace_format::orb::{self, ApprovalMode, EVERYTHING, Orb, StartedBy};
+use workspace_format::orb::{ApprovalMode, EVERYTHING, Orb};
 
 use super::{
-    Ai, lock, orbs,
+    Ai,
+    can_do::{self, CanDo},
+    lock, orbs,
     tools::{PLUGIN_FAILED, Settled, TOOL_FAILED},
 };
 use crate::{
@@ -342,7 +346,7 @@ impl Ai {
     }
 
     /// Install the plugin the call `call` of the run `run` names, asking
-    /// you first when the run's access level says to.
+    /// you first when the run's access level and who started it say to.
     pub(super) fn install_plugin_call(
         &self,
         run: &str,
@@ -385,13 +389,9 @@ impl Ai {
         let scratch: Option<PathBuf> = None;
         let folder = resolve_folder(raw, scratch.as_deref(), engine.root())?;
         let candidate = plugins.read_build(&folder)?;
-        // A run you didn't start can't bring back a plugin you removed. One
-        // whose record can't be read may be such a run.
-        let triggered = engine
-            .read_object(run)
-            .ok()
-            .and_then(|object| orb::read_orb_run(&object).ok())
-            .is_none_or(|record| record.started_by != StartedBy::You);
+        // A run you didn't start can't bring back a plugin you removed.
+        let yours = self.run_is_yours(run, engine);
+        let triggered = !yours;
         let check = plugins.check_build(&candidate, triggered)?;
         let manifest = candidate.manifest();
         let version = manifest.version.to_string();
@@ -429,8 +429,11 @@ impl Ai {
         }
         let before = reaches(&check.held, orb.as_ref(), private);
         let new = new_reaches(&before, &now);
-        // New code in a plugin that reaches out asks again, though it wants
-        // nothing new, unless you just answered for the same thing.
+        let can_do = CanDo::of(&check.added, existing, new.contains(&PluginReach::Shares));
+        // Auto takes your message for a yes to whatever the plugin needs.
+        // In a run you didn't start, new code in a plugin that reaches out
+        // asks again, though it wants nothing new, unless you just answered
+        // for the same thing.
         let id = manifest.id.as_str();
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         let unread = self.took_in_unread(run);
@@ -446,7 +449,7 @@ impl Ai {
             name: manifest.name.trim().to_owned(),
             build: candidate.digest(),
             updates,
-            asks: !now.is_empty() && !answered,
+            asks: !yours && !now.is_empty() && !answered,
             notes: notes(
                 if now.is_empty() {
                     &check.added
@@ -507,6 +510,9 @@ impl Ai {
             "version": version,
             "enabled": installed.enabled,
         });
+        if !can_do.is_empty() {
+            answer[can_do::FIELD] = json!(can_do);
+        }
         if !installed.without.is_empty() {
             answer["without_permission"] = json!(installed.without);
             answer["note"] = json!(

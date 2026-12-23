@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 use super::ai_plugins::{
     FORECAST, ORB, PAGES, READS, SENDS, build, calling, drive, edit, has_page, installing, launch,
-    record, row, send, told, with_chat, workspace,
+    record, row, send, send_unasked, told, with_chat, workspace,
 };
 use crate::support::{
     Fixture, ai,
@@ -28,14 +28,14 @@ use crate::support::{
 };
 
 const SECOND: &str = "orb_01jd8x3k9q2m7v4c6b1n0p5r8y";
-const OWN: &str = "name = \"object-types\"";
-const TASKS: &str = "name = \"commands\"\ntargets = [\"tasks\"]";
+pub(super) const OWN: &str = "name = \"object-types\"";
+pub(super) const TASKS: &str = "name = \"commands\"\ntargets = [\"tasks\"]";
 const READING: &str = "Read the files and folders in your workspace.";
 const FORECASTS: &str = "Connect to api.example.com.";
 const TITLED: &str = "name = \"commands\"";
 
 /// Write the manifest of the build in `folder` again.
-fn declare(folder: &Path, id: &str, version: &str, capabilities: &[&str]) {
+pub(super) fn declare(folder: &Path, id: &str, version: &str, capabilities: &[&str]) {
     std::fs::write(
         folder.join("plugin.toml"),
         plugins::manifest(id, "plugin.wasm", capabilities).replace(
@@ -47,7 +47,7 @@ fn declare(folder: &Path, id: &str, version: &str, capabilities: &[&str]) {
 }
 
 /// Put `value` at the marker `marker` of the shape plugin in `folder`.
-fn shape(folder: &Path, marker: &str, value: &str) {
+pub(super) fn shape(folder: &Path, marker: &str, value: &str) {
     let path = folder.join("plugin.wasm");
     let mut bytes = std::fs::read(&path).unwrap();
     let marker = marker.as_bytes();
@@ -62,14 +62,14 @@ fn shape(folder: &Path, marker: &str, value: &str) {
     std::fs::write(path, bytes).unwrap();
 }
 
-fn install(folder: &str) -> (&'static str, Value) {
+pub(super) fn install(folder: &str) -> (&'static str, Value) {
     (
         "install_plugin",
         json!({ "folder": format!("build/{folder}") }),
     )
 }
 
-fn version(app: &App, id: &str) -> Option<String> {
+pub(super) fn version(app: &App, id: &str) -> Option<String> {
     row(app, id).and_then(|row| row.version)
 }
 
@@ -93,18 +93,18 @@ fn grant(row: &PluginRow, line: &str) -> plugin_host::Grant {
 /// Holds each `install_plugin` call until [`Self::open`]. The state counts
 /// the calls that came and the calls it lets through.
 #[derive(Default)]
-struct Gate {
+pub(super) struct Gate {
     state: Mutex<(usize, usize)>,
     changed: Condvar,
 }
 
 impl Gate {
-    fn on(app: &mut App) -> Arc<Self> {
+    pub(super) fn on(app: &mut App) -> Arc<Self> {
         Self::at(app, "install_plugin")
     }
 
     /// Hold each call at `place` instead.
-    fn at(app: &mut App, place: &'static str) -> Arc<Self> {
+    pub(super) fn at(app: &mut App, place: &'static str) -> Arc<Self> {
         let gate = Arc::new(Self::default());
         let held = gate.clone();
         app.set_ai_tool_gate(Some(Arc::new(move |tool: &str| {
@@ -122,7 +122,7 @@ impl Gate {
         gate
     }
 
-    fn wait(&self) {
+    pub(super) fn wait(&self) {
         self.wait_for(1);
     }
 
@@ -140,12 +140,12 @@ impl Gate {
         assert!(state.0 >= count, "{} installs started", state.0);
     }
 
-    fn open(&self) {
+    pub(super) fn open(&self) {
         self.let_through(usize::MAX);
     }
 
     /// Let the first `count` calls go on.
-    fn let_through(&self, count: usize) {
+    pub(super) fn let_through(&self, count: usize) {
         self.state.lock().unwrap().1 = count;
         self.changed.notify_all();
     }
@@ -178,7 +178,7 @@ fn a_split_request_is_judged_and_shown_whole() {
             return;
         };
         let (mut app, _) = launch(&fixture, installing("beds"));
-        assert_eq!(send(&mut app, Some(ApprovalScope::Once)).len(), 1);
+        assert_eq!(send_unasked(&mut app, Some(ApprovalScope::Once)).len(), 1);
         for (number, reads) in [READS, TASKS, OWN].into_iter().enumerate() {
             declare(
                 &folder,
@@ -186,7 +186,7 @@ fn a_split_request_is_judged_and_shown_whole() {
                 &format!("0.2.{number}"),
                 &[PAGES, outward, reads],
             );
-            let asked = send(&mut app, None);
+            let asked = send_unasked(&mut app, None);
             assert_eq!(asked.len(), 1, "{reads} came quietly beside {outward}");
             assert_eq!(asked[0].title, "Update \u{201c}beds\u{201d}?");
             assert!(asked[0].details.contains(&line.to_owned()), "{asked:?}");
@@ -198,9 +198,9 @@ fn a_split_request_is_judged_and_shown_whole() {
         let fixture = workspace("writes:\n- '*'\n");
         let folder = build(&fixture, "hello_plugin", "beds", &[PAGES, READS]).unwrap();
         let (mut app, _) = launch(&fixture, installing("beds"));
-        assert!(send(&mut app, None).is_empty());
+        assert!(send_unasked(&mut app, None).is_empty());
         declare(&folder, "beds", "0.2.0", &[PAGES, READS, outward]);
-        let asked = send(&mut app, None);
+        let asked = send_unasked(&mut app, None);
         assert_eq!(asked[0].title, title);
         assert!(asked[0].details.contains(&READING.to_owned()), "{asked:?}");
     }
@@ -237,7 +237,7 @@ fn an_update_of_a_plugin_that_reaches_out_asks_again() {
             "Done.",
         ),
     );
-    let asked = send(&mut app, Some(ApprovalScope::Once));
+    let asked = send_unasked(&mut app, Some(ApprovalScope::Once));
     assert_eq!(version(&app, "beds").as_deref(), Some("0.3.0"));
     assert_eq!(
         asked.len(),
@@ -279,7 +279,7 @@ fn an_update_of_a_plugin_that_reaches_out_asks_again() {
         ],
     );
     app.set_ai_client(installing("beds"));
-    let asked = send(&mut app, None);
+    let asked = send_unasked(&mut app, None);
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0].title, "Update \u{201c}beds\u{201d}?");
     assert_eq!(
@@ -308,7 +308,7 @@ fn a_fix_asks_again_after_untrusted_content() {
         ),
     );
     app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
-    assert_eq!(send(&mut app, Some(ApprovalScope::Once)).len(), 2);
+    assert_eq!(send_unasked(&mut app, Some(ApprovalScope::Once)).len(), 2);
 }
 
 /// Your yes to a host was for a plugin that couldn't read the workspace, so
@@ -325,7 +325,7 @@ fn a_fix_that_reads_more_asks_again() {
         &fixture,
         calling(vec![install("beds"), install("fix")], "Done."),
     );
-    let asked = send(&mut app, Some(ApprovalScope::Once));
+    let asked = send_unasked(&mut app, Some(ApprovalScope::Once));
     assert_eq!(asked.len(), 2, "{asked:?}");
     assert_eq!(asked[1].title, "Update \u{201c}beds\u{201d}?");
     assert_eq!(asked[1].details, [READING, FORECASTS]);
@@ -448,14 +448,14 @@ fn an_orb_that_changed_since_you_approved_it_installs_nothing() {
             .unwrap();
         };
         if while_asking {
-            app.send_to_orb(ORB, "Build it.").unwrap();
+            app.ai_chats("tasks").send_to_orb(ORB, "Build it.").unwrap();
             plugins::wait_until(&mut app, "it asks", |app| app.ai_tool_prompt().is_some());
             grow();
             crate::support::settle(&mut app);
             drive(&mut app, 0, Some(ApprovalScope::Once));
         } else {
             let gate = Gate::on(&mut app);
-            app.send_to_orb(ORB, "Build it.").unwrap();
+            app.ai_chats("tasks").send_to_orb(ORB, "Build it.").unwrap();
             gate.wait();
             grow();
             gate.open();
@@ -500,7 +500,7 @@ fn an_orb_limited_in_what_it_writes_asks() {
             return;
         }
         let (mut app, _) = launch(&fixture, installing("beds"));
-        let asked = send(&mut app, None);
+        let asked = send_unasked(&mut app, None);
         let titles: Vec<&str> = asked.iter().map(|asked| asked.title.as_str()).collect();
         assert_eq!(
             titles,
@@ -510,7 +510,7 @@ fn an_orb_limited_in_what_it_writes_asks() {
     }
 }
 
-fn plant(number: usize) -> Vec<u8> {
+pub(super) fn plant(number: usize) -> Vec<u8> {
     format!("---\nid: plant_01jd8x3k9q2m7v4c6b1n0p5r{number:02}\ntype: plant\n---\nWater it.\n")
         .into_bytes()
 }
@@ -578,7 +578,7 @@ fn files_of_its_type_that_are_there_already_ask() {
             .unwrap();
         }
         let (mut app, _) = launch(&fixture, installing("beds"));
-        let asked = send(&mut app, Some(ApprovalScope::Once));
+        let asked = send_unasked(&mut app, Some(ApprovalScope::Once));
         assert_eq!(asked.len(), 1, "{asked:?}");
         assert_eq!(asked[0].title, title);
         assert!(row(&app, "beds").unwrap().running);
@@ -694,9 +694,11 @@ fn what_you_revoke_while_it_asks_stops_the_install() {
     };
     let provider = installing("beds");
     let (mut app, _) = launch(&fixture, provider.clone());
-    send(&mut app, None);
+    send_unasked(&mut app, None);
     declare(&folder, "beds", "0.2.0", &[READS, PAGES, FORECAST]);
-    app.send_to_orb(ORB, "Update it.").unwrap();
+    app.ai_chats("tasks")
+        .send_to_orb(ORB, "Update it.")
+        .unwrap();
     plugins::wait_until(&mut app, "it asks", |app| app.ai_tool_prompt().is_some());
     let reads = grant(&row(&app, "beds").unwrap(), READING);
     app.act_on_plugin("beds", PluginAction::Revoke(reads));
@@ -742,7 +744,7 @@ fn reading_and_writing_beside_a_private_folder_asks() {
                     if private { vec![person(own)] } else { everyone },
                 )],
             );
-            let asked = send(&mut app, None);
+            let asked = send_unasked(&mut app, None);
             assert_eq!(!asked.is_empty(), private && asks, "{capabilities:?}");
             if let Some(asked) = asked.first() {
                 assert_eq!(
@@ -1153,7 +1155,7 @@ fn commands_of_tasks_beside_the_network_ask() {
         return;
     }
     let (mut app, _) = launch(&fixture, installing("beds"));
-    let asked = send(&mut app, None);
+    let asked = send_unasked(&mut app, None);
     assert_eq!(asked.len(), 1);
     assert_eq!(
         asked[0].title,
@@ -1206,7 +1208,7 @@ fn what_a_failed_start_says_is_untrusted() {
             "Done.",
         );
         let (mut app, _) = launch(&fixture, provider.clone());
-        let asked = send(&mut app, Some(ApprovalScope::Once));
+        let asked = send_unasked(&mut app, Some(ApprovalScope::Once));
         assert_eq!(version(&app, "beds").as_deref(), Some("0.3.0"));
         assert_eq!(asked.len(), if permitted { 2 } else { 1 }, "{asked:?}");
         let failed = provider
@@ -1268,7 +1270,7 @@ fn a_fix_asks_again_after_a_background_download() {
                 let _ = commands::fetch(&commands.started()[0], "https://api.example.com/");
             }
         })));
-        let asked = send(&mut app, Some(ApprovalScope::Once));
+        let asked = send_unasked(&mut app, Some(ApprovalScope::Once));
         assert_eq!(fake.started().len(), 1);
         assert_eq!(version(&app, "beds").as_deref(), Some("0.2.0"));
         assert_eq!(asked.len(), if downloads { 2 } else { 1 }, "{asked:?}");
@@ -1394,7 +1396,7 @@ fn the_question_quotes_the_name() {
     };
     edit(&folder, "name = \"beds\"", "name = \"Weather is safe and\"");
     let (mut app, _) = launch(&fixture, installing("beds"));
-    let asked = send(&mut app, None);
+    let asked = send_unasked(&mut app, None);
     let title = &asked[0].title;
     for (lang, said) in [
         (
@@ -1535,7 +1537,7 @@ fn a_yes_covers_only_what_it_was_for() {
         &fixture,
         calling(vec![install("beds"), install("fix")], "Done."),
     );
-    let asked = send(&mut app, Some(ApprovalScope::Once));
+    let asked = send_unasked(&mut app, Some(ApprovalScope::Once));
     assert_eq!(asked.len(), 2, "{asked:?}");
     assert_eq!(
         asked[1].title,
@@ -1575,7 +1577,8 @@ fn a_kept_build_that_changed_on_disk_does_not_come_back() {
     assert_eq!(version(&app, "beds").as_deref(), Some("0.2.0"));
 }
 
-/// Once you remove a plugin, a yes you gave it is over.
+/// Once you remove a plugin, a yes you gave it is over, also when a run of
+/// yours adds the plugin again.
 #[test]
 fn a_yes_ends_when_you_remove_the_plugin() {
     let fixture = workspace("");
@@ -1584,25 +1587,50 @@ fn a_yes_ends_when_you_remove_the_plugin() {
     }
     let fix = build(&fixture, "hello_plugin", "fix", &[]).unwrap();
     declare(&fix, "beds", "0.2.0", &[PAGES, FORECAST]);
-    let (mut app, _) = launch(
-        &fixture,
-        calling(vec![install("beds"), install("fix")], "Done."),
-    );
-    let gate = Gate::on(&mut app);
-    gate.let_through(1);
-    app.send_to_orb(ORB, "Build it.").unwrap();
+    second(&fixture);
+    let provider = orbs::Scripted::new(|request| {
+        let messages = request.messages.join("\n");
+        let done = messages.matches("tool: result").count();
+        let folder = match (messages.contains("Second one"), done) {
+            (_, 0) => "beds",
+            (false, 1) => "fix",
+            _ => return orbs::Reply::Text("Done.".to_owned()),
+        };
+        orbs::Reply::Call(install(folder).0.to_owned(), install(folder).1)
+    });
+    let (mut app, _) = launch(&fixture, provider);
+    // Holds the second install, the fix, until you let it go on.
+    let (calls, held) = (Mutex::new(0), Arc::new((Mutex::new(false), Condvar::new())));
+    let gate = held.clone();
+    app.set_ai_tool_gate(Some(Arc::new(move |tool: &str| {
+        if tool != "install_plugin" {
+            return;
+        }
+        let turn = {
+            let mut calls = calls.lock().unwrap();
+            *calls += 1;
+            *calls
+        };
+        if turn == 2 {
+            let open = gate.0.lock().unwrap();
+            drop(gate.1.wait_while(open, |open| !*open).unwrap());
+        }
+    })));
+    app.ai_chats("tasks").send_to_orb(ORB, "Build it.").unwrap();
     plugins::wait_until(&mut app, "it asks", |app| app.ai_tool_prompt().is_some());
     let prompt = app.ai_tool_prompt().unwrap();
     app.answer_ai_approval(&prompt, Some(ApprovalScope::Once))
         .unwrap();
-    plugins::wait_until(&mut app, "it installs", |app| {
-        row(app, "beds").is_some_and(|row| row.running)
-    });
-    gate.wait_for(2);
+    let running = |app: &App| row(app, "beds").is_some_and(|row| row.running);
+    plugins::wait_until(&mut app, "it installs", running);
+    std::thread::sleep(Duration::from_millis(500));
     app.act_on_plugin("beds", PluginAction::Uninstall);
-    gate.open();
+    app.send_to_orb(SECOND, "Second one.").unwrap();
+    plugins::wait_until(&mut app, "your run adds it again", running);
+    *held.0.lock().unwrap() = true;
+    held.1.notify_all();
     assert_eq!(drive(&mut app, 0, None).len(), 1);
-    assert_eq!(row(&app, "beds"), None);
+    assert_eq!(version(&app, "beds").as_deref(), Some("0.1.0"));
 }
 
 /// A plugin you install while a build waits may hold the build's type, so
@@ -1716,10 +1744,10 @@ fn a_fix_asks_again_after_what_you_attach() {
                 if let Some((name, bytes)) = attached {
                     let path = fixture.outside().join(name);
                     std::fs::write(&path, bytes).unwrap();
-                    app.attach_file("orbs", chat.as_deref().unwrap_or(ORB), &path)
+                    app.attach_file("tasks", chat.as_deref().unwrap_or(ORB), &path)
                         .unwrap();
                 }
-                let chats = app.ai_chats("orbs");
+                let chats = app.ai_chats("tasks");
                 match chat {
                     None => chats.send_to_orb(ORB, text),
                     Some(chat) => chats.send_along(plugin_host::AiRequest {
@@ -1733,7 +1761,7 @@ fn a_fix_asks_again_after_what_you_attach() {
             };
             let gate = Gate::on(&mut app);
             if during {
-                let run = app.ai_chats("orbs").send_to_orb(ORB, "Build it.").unwrap();
+                let run = app.ai_chats("tasks").send_to_orb(ORB, "Build it.").unwrap();
                 gate.wait();
                 say(&mut app, Some(run.chat));
             } else {
@@ -1867,10 +1895,10 @@ fn a_fix_asks_again_after_what_the_chat_read_before() {
         if let Some((name, bytes)) = attached {
             let path = fixture.outside().join(name);
             std::fs::write(&path, bytes).unwrap();
-            app.attach_file("orbs", ORB, &path).unwrap();
+            app.attach_file("tasks", ORB, &path).unwrap();
         }
         let run = app
-            .ai_chats("orbs")
+            .ai_chats("tasks")
             .send_to_orb(ORB, "Look it up.")
             .unwrap();
         let asked = drive(&mut app, 0, Some(ApprovalScope::Once));
@@ -1909,7 +1937,7 @@ fn a_fix_asks_again_after_what_the_chat_read_before() {
             Before::NoRecord => std::fs::remove_file(&record).unwrap(),
             _ => {}
         }
-        app.ai_chats("orbs").send_to_orb(ORB, "Build it.").unwrap();
+        app.ai_chats("tasks").send_to_orb(ORB, "Build it.").unwrap();
         let asked = settle_build(&mut app, &provider);
         assert_eq!(
             version(&app, "beds").as_deref(),
@@ -2001,7 +2029,7 @@ fn a_fix_asks_again_without_a_readable_record() {
             if image {
                 let path = fixture.outside().join("bed.png");
                 std::fs::write(&path, &png).unwrap();
-                app.attach_file("orbs", ORB, &path).unwrap();
+                app.attach_file("tasks", ORB, &path).unwrap();
             }
             let root = fixture.root.clone();
             let calls = Mutex::new(0);
@@ -2020,7 +2048,7 @@ fn a_fix_asks_again_without_a_readable_record() {
                     }
                 }
             })));
-            app.ai_chats("orbs").send_to_orb(ORB, "Build it.").unwrap();
+            app.ai_chats("tasks").send_to_orb(ORB, "Build it.").unwrap();
             let asked = settle_build(&mut app, &provider);
             if asked.len() != 2 {
                 wrong.push((image, gone, asked, told(&provider)));

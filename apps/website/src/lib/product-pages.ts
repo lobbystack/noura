@@ -578,7 +578,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Can Chat really build new Noura plugins without coding tools?',
 				answer:
-					'Yes. Describe any tool or app you want in Chat. Noura generates, compiles offline with zero developer setup, and installs the sandboxed plugin so you can use it right away. It asks first if the plugin wants to go online or use your AI providers.',
+					'Yes. Describe any tool or app you want in Chat. Noura generates, compiles offline with zero developer setup, and installs the sandboxed plugin so you can use it right away. The chat then says what the plugin can do, such as read your notes or connect to a website.',
 			},
 			{
 				question: 'Where are my API keys stored?',
@@ -1593,7 +1593,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Le Chat peut-il créer des extensions Noura sans outil de programmation\u00a0?',
 				answer:
-					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura génère, compile hors ligne sans environnement de développement et installe l’extension isolée, prête à l’emploi. Noura vous demande d’abord si l’extension veut aller en ligne ou utiliser vos fournisseurs d’IA.',
+					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura génère, compile hors ligne sans environnement de développement et installe l’extension isolée, prête à l’emploi. Le clavardage dit ensuite ce que l’extension peut faire, comme lire vos notes ou se connecter à un site.',
 			},
 			{
 				question: 'Où sont stockées mes clés API\u00a0?',
@@ -2608,7 +2608,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: '¿De verdad puede el Chat crear plugins sin herramientas de código?',
 				answer:
-					'Sí. Describe la herramienta o app que quieres en el Chat. Noura genera, compila sin conexión sin configuración de desarrollo e instala el plugin aislado, listo para usar. Te pregunta antes si el plugin quiere conectarse a internet o usar tus proveedores de IA.',
+					'Sí. Describe la herramienta o app que quieres en el Chat. Noura genera, compila sin conexión sin configuración de desarrollo e instala el plugin aislado, listo para usar. Después el chat dice qué puede hacer el plugin, como leer tus notas o conectarse a un sitio.',
 			},
 			{
 				question: '¿Dónde se guardan mis claves API?',

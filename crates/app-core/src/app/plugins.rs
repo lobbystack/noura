@@ -213,17 +213,24 @@ impl App {
     /// The plugin that the step `step` of a chat installed or updated, while
     /// it has a page here.
     pub fn plugin_of_step(&self, step: &str) -> Option<StepPlugin> {
-        let (id, name) = self.session.ai.installed_in_step(step)?;
-        let first = format!("plugin:{id}:");
+        let installed = self.session.ai.installed_in_step(step)?;
+        let first = format!("plugin:{}:", installed.plugin);
         let frame = self.plugin_frame();
         let (page_id, _) = frame
             .pages()
             .iter()
             .find(|(page, _)| page.starts_with(&first))?;
         Some(StepPlugin {
-            name,
+            name: installed.name,
             page_id: page_id.clone(),
         })
+    }
+
+    /// What the plugin that the step `step` of a chat installed can do, or
+    /// what an update added, to show under the step. None when it keeps to
+    /// itself.
+    pub fn line_under_step(&self, step: &str) -> Option<String> {
+        self.session.ai.installed_in_step(step)?.can_do
     }
 
     /// The plugin whose page `page_id` is.
