@@ -10,7 +10,7 @@ contentType: Conceptual
 
 Noura es un espacio de trabajo de escritorio de código abierto bajo licencia MIT para personas e IA. Abre cualquier carpeta en tu ordenador y empieza a escribir notas en Markdown de inmediato. Los espacios de trabajo cerrados y con formatos propietarios encierran tu segundo cerebro personal o el conocimiento de tu empresa en nubes y bases de datos privadas. Noura lo guarda todo como archivos Markdown simples en una carpeta que es tuya.
 
-Todo fuera de los archivos y el editor es un plugin. Noura incluye siete plugins integrados para Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones e IA. Actívalos o desactívalos por carpeta, instala plugins de la comunidad o añade los tuyos para cubrir lo que tú o tu empresa necesitéis: temporizadores Pomodoro, chat de equipo, llamadas, CRM o herramientas internas. Cada plugin guarda sus datos como Markdown simple en la misma carpeta.
+Todo fuera de los archivos y el editor es un plugin. Noura incluye ocho plugins integrados: Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs. Actívalos o desactívalos por carpeta, instala plugins de la comunidad o añade los tuyos para cubrir lo que tú o tu empresa necesitéis: temporizadores Pomodoro, chat de equipo, llamadas, CRM o herramientas internas. Cada plugin guarda sus datos como Markdown simple en la misma carpeta.
 
 Como todo es Markdown y la IA lee y escribe Markdown con fiabilidad, la IA puede gestionar todo tu segundo cerebro personal o tu empresa directamente en una carpeta. Puede crear y asignar tareas, escribir y actualizar documentación, organizar proyectos, guardar datos que quieras que recuerde y ayudar a crear nuevos plugins para tu espacio de trabajo.
 
@@ -24,11 +24,11 @@ Un guardado termina solo cuando los bytes actualizados se escriben en disco. Los
 
 ## Construido sobre plugins
 
-Noura mantiene un núcleo pequeño para los archivos y el editor Markdown. Todo lo demás es un plugin WebAssembly con los mismos límites de capacidad. Hoy incluye siete plugins integrados para Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones e IA, y cada uno es opcional y reemplazable por espacio de trabajo.
+Noura mantiene un núcleo pequeño para los archivos y el editor Markdown. Todo lo demás es un plugin WebAssembly con los mismos límites de capacidad. Hoy incluye ocho plugins integrados: Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs. Cada uno es opcional y reemplazable por espacio de trabajo.
 
 Como todas las funciones fuera de los archivos y el editor viven en plugins, Noura se adapta a cómo trabajas tú o tu empresa. Instala plugins de la comunidad, crea los tuyos en TypeScript o Rust o pídele a un Orb que te ayude a construir uno nuevo. Los plugins pueden añadir temporizadores Pomodoro, chat de equipo, llamadas, CRM o herramientas internas. Todos guardan su estado persistente en Markdown dentro de la misma carpeta.
 
-Puedes cambiar qué plugins están activos en cada carpeta desde **Settings > Plugins** sin usar la terminal. Activar un plugin añade sus vistas a la aplicación y pone sus herramientas a disposición de la IA bajo tus reglas de aprobación. La lista activa se guarda en `enabled_plugins` dentro de `.noura/workspace.yaml`. Los espacios nuevos activan `calendar`, `dictation`, `graph`, `projects`, `tasks` y `transcription` de forma predeterminada, mientras que `ai` permanece desactivado hasta que lo enciendas.
+Puedes cambiar qué plugins están activos en cada carpeta desde **Settings > Plugins** sin usar la terminal. Activar un plugin añade sus vistas a la aplicación y pone sus herramientas a disposición de la IA bajo tus reglas de aprobación. La lista activa se guarda en `enabled_plugins` dentro de `.noura/workspace.yaml`. Los espacios nuevos activan `calendar`, `dictation`, `graph`, `projects`, `tasks` y `transcription` de forma predeterminada, mientras que `chat` y `orbs` permanecen desactivados hasta que los actives.
 
 Las aprobaciones de permisos se guardan en la carpeta de datos de tu dispositivo, nunca dentro del propio espacio de trabajo, así que otra persona que edite una carpeta sincronizada no puede conceder permisos en tu ordenador. Desactivar un plugin oculta sus vistas y detiene sus herramientas, pero deja sus archivos en el disco. Consulta [Descripción general de plugins](/es/docs/plugins/overview/) para gestionar o instalar plugins, o [Crear un plugin](/es/docs/plugins/build/) para desarrollar uno en TypeScript o Rust.
 
@@ -41,7 +41,7 @@ Los modelos de IA leen, editan y escriben Markdown simple de forma fiable. Como 
 - Guardar hechos, decisiones y preferencias que quieras que recuerde en archivos Markdown simples
 - Ayudar a personalizar Noura creando nuevos plugins para tu espacio de trabajo
 
-Activar el plugin **AI** añade el chat del espacio de trabajo y los **Orbs**. Los Orbs son rutinas de IA guardadas como archivos Markdown con herramientas declaradas, un modo de aprobación y disparadores opcionales por horario o evento como `transcription.finished`. Además de ejecutar rutinas periódicas sobre tu carpeta, los Orbs pueden ayudarte a crear plugins adaptados a tu espacio de trabajo.
+El plugin **Chat** añade el chat del espacio de trabajo y el plugin **Orbs** añade los Orbs. Los Orbs son rutinas de IA guardadas como archivos Markdown con herramientas declaradas, un modo de aprobación y disparadores opcionales por horario o evento como `transcription.finished`. Además de ejecutar rutinas periódicas sobre tu carpeta, los Orbs pueden ayudarte a crear plugins adaptados a tu espacio de trabajo.
 
 Puedes añadir claves API de cualquiera de los 303 proveedores de texto incluidos desde `models.dev`, iniciar sesión con una suscripción ChatGPT Plus o Pro, o ejecutar modelos locales sin conexión mediante Ollama o un servidor compatible con OpenAI. Las claves API se guardan en el almacén de credenciales de tu sistema operativo, nunca en archivos del espacio de trabajo, índices, registros ni instantáneas de sincronización.
 

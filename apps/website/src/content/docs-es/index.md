@@ -10,7 +10,7 @@ contentType: Landing
 
 Noura es el espacio de trabajo de escritorio abierto y con licencia MIT para personas e IA. Guarda tu segundo cerebro personal o el conocimiento de tu empresa como archivos Markdown simples en una carpeta que es tuya. Como todo es Markdown, la IA puede gestionar esa carpeta directamente para crear y asignar tareas, redactar documentación, organizar proyectos y guardar lo que quieras que recuerde.
 
-Todo fuera de los archivos y el editor es un plugin. Noura incluye siete plugins integrados para Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones e IA, y crece mediante plugins de la comunidad, propios o creados con Orbs para herramientas como temporizadores Pomodoro, chat de equipo, llamadas o CRM.
+Todo fuera de los archivos y el editor es un plugin. Noura incluye ocho plugins integrados (Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs) y crece mediante plugins de la comunidad, propios o creados con Orbs para herramientas como temporizadores Pomodoro, chat de equipo, llamadas o CRM.
 
 ## Primeros pasos
 
@@ -47,7 +47,7 @@ Los archivos, la búsqueda, el editor Markdown y los visores de PDF e imágenes 
 | --- | --- | --- |
 | Núcleo Rust | Árbol de archivos, búsqueda por nombre y texto completo, editor Markdown en vivo, visor de PDF, visor de imágenes, **Settings** | Siempre activo |
 | Plugins integrados | Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción | Activados |
-| Plugin de IA | Chat de IA, ajustes de proveedores, Orbs | Desactivado hasta que lo actives en `Settings > Plugins` |
+| Plugins de IA integrados | Chat, Orbs | Desactivados hasta que los actives en `Settings > Plugins` |
 
 ## Plugins, autoalojamiento y referencia
 

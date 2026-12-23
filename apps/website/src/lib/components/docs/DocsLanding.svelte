@@ -222,9 +222,9 @@
 				projects, and save what you want it to remember.
 			</p>
 			<p class="m-0">
-				Everything beyond files and the editor is a plugin. Noura ships with six
-				built-in plugins (Tasks, Projects, Calendar, Dictation, Meeting
-				Transcription, and AI), and you can expand it with community, custom, or
+				Everything beyond files and the editor is a plugin. Noura ships with eight
+				built-in plugins (Tasks, Projects, Calendar, Graph, Dictation, Meeting
+				Transcription, Chat, and Orbs), and you can expand it with community, custom, or
 				Orb-built plugins for tools such as Pomodoro timers, team chat, calls,
 				or CRMs. Connect external AI clients over MCP, or turn on optional
 				end-to-end encrypted sync through Noura’s hosted service or your own

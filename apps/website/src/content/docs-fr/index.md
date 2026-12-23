@@ -10,7 +10,7 @@ contentType: Landing
 
 Noura est l’espace de travail de bureau ouvert, sous licence MIT, conçu pour les humains et l’IA. Gardez votre second cerveau personnel ou les connaissances de votre entreprise en fichiers Markdown ordinaires dans un dossier qui vous appartient. Comme tout est en Markdown, l’IA peut gérer ce dossier directement pour créer et assigner des tâches, rédiger de la documentation, organiser des projets et enregistrer ce qu’elle doit retenir.
 
-Tout hors fichiers et éditeur est une extension. Noura intègre sept extensions dès le départ (Tâches, Projets, Calendrier, Graphe, Dictée, Transcription de réunions et IA) et s’enrichit grâce à des extensions communautaires, maison ou créées avec des Orbs pour des outils comme un minuteur Pomodoro, un clavardage d’équipe, des appels ou un CRM.
+Tout hors fichiers et éditeur est une extension. Noura intègre huit extensions dès le départ (Tâches, Projets, Calendrier, Graphe, Dictée, Transcription de réunions, Chat et Orbs) et s’enrichit grâce à des extensions communautaires, maison ou créées avec des Orbs pour des outils comme un minuteur Pomodoro, un clavardage d’équipe, des appels ou un CRM.
 
 ## Premiers pas
 
@@ -47,7 +47,7 @@ Les fichiers, la recherche, l’éditeur Markdown et les visionneuses PDF et ima
 | --- | --- | --- |
 | Cœur en Rust | Arborescence, recherche plein texte et par nom, éditeur Markdown en direct, visionneuse PDF, visionneuse d’images, **Settings** | Toujours actif |
 | Extensions intégrées | Tâches, Projets, Calendrier, Graphe, Dictée, Transcription | Activé |
-| Extension IA | Clavardage IA, réglages des fournisseurs, Orbs | Désactivé jusqu’à activation dans `Settings > Plugins` |
+| Extensions IA intégrées | Chat, Orbs | Désactivées jusqu’à activation dans `Settings > Plugins` |
 
 ## Extensions, auto-hébergement et référence
 
