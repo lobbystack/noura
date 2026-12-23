@@ -477,6 +477,8 @@ pub struct PluginSnapshot {
     pub platforms: Vec<PluginPlatformSnapshot>,
     pub installed: bool,
     pub shipped: bool,
+    /// Whether Noura's AI built and installed it on this device.
+    pub built_by_ai: bool,
     pub enabled: bool,
     pub running: bool,
     pub failed: bool,
@@ -1156,6 +1158,10 @@ pub struct AppSnapshot {
 pub struct PluginNodeSnapshot {
     pub id: String,
     pub kind: PluginNodeKindSnapshot,
+    /// What a button is for, which picks its icon: `create`, `previous`,
+    /// `next`, `more`, `repeat` or `plain`. None when the plugin said
+    /// nothing about it.
+    pub icon: Option<String>,
     pub children: Vec<PluginNodeSnapshot>,
 }
 
@@ -1222,6 +1228,8 @@ pub struct PluginGroupedPickerSectionSnapshot {
     reason = "UniFFI exposes owned records rather than boxed enum payloads"
 )]
 pub enum PluginNodeKindSnapshot {
+    /// Something this app has no way to draw yet, such as a graph.
+    Unsupported,
     Panel {
         label: Option<String>,
     },
@@ -1721,6 +1729,25 @@ pub struct OrbCapabilitiesSnapshot {
     pub runs_on: Vec<OrbCapabilityPlaceSnapshot>,
     pub ask_before_changes: bool,
     pub full_access: bool,
+    /// Both switches as one choice, as a message box shows them.
+    pub access: AccessLevelSnapshot,
+}
+
+/// How far an Orb, or Chat, goes before it asks you.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AccessLevelSnapshot {
+    Ask,
+    Auto,
+    Full,
+}
+
+/// A file attached to a message you haven't sent.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChatAttachmentSnapshot {
+    pub id: String,
+    pub name: String,
+    pub is_image: bool,
+    pub size: u64,
 }
 
 /// Decision a mobile client sends for a pending tool-call approval.

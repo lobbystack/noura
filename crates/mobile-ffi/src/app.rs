@@ -2269,6 +2269,73 @@ impl MobileApp {
         Ok(snapshot::orb_capabilities(&capabilities))
     }
 
+    /// Set how far the Orb `orb_id` goes before it asks. The default Orb's
+    /// ID sets it for Chat.
+    pub fn choose_access(
+        &self,
+        orb_id: String,
+        access: AccessLevelSnapshot,
+    ) -> Result<(), MobileError> {
+        let level = match access {
+            AccessLevelSnapshot::Ask => app_core::AccessLevel::Ask,
+            AccessLevelSnapshot::Auto => app_core::AccessLevel::Auto,
+            AccessLevelSnapshot::Full => app_core::AccessLevel::Full,
+        };
+        let mut inner = self.lock();
+        inner
+            .app
+            .choose_orb_capability(&orb_id, &app_core::CapabilityChoice::Access(level))
+            .map_err(core_error)?;
+        inner.app.poll();
+        Ok(())
+    }
+
+    /// Set where the Orb `orb_id` runs, to one of its `runs_on` places.
+    pub fn choose_runs_on(&self, orb_id: String, place_id: String) -> Result<(), MobileError> {
+        let mut inner = self.lock();
+        inner
+            .app
+            .choose_orb_capability(&orb_id, &app_core::CapabilityChoice::RunsOn(place_id))
+            .map_err(core_error)?;
+        inner.app.poll();
+        Ok(())
+    }
+
+    /// Where the message box `composer` of the plugin `plugin_id` attaches
+    /// files, or none for a box that takes text alone.
+    pub fn composer_attaches_to(&self, plugin_id: String, composer: String) -> Option<String> {
+        self.lock().app.composer_attaches_to(&plugin_id, &composer)
+    }
+
+    /// The files attached to the unsent message to `to`.
+    pub fn chat_attachments(&self, plugin_id: String, to: String) -> Vec<ChatAttachmentSnapshot> {
+        let inner = self.lock();
+        let files = inner.app.attachments(&plugin_id, &to);
+        files.iter().map(snapshot::chat_attachment).collect()
+    }
+
+    /// Attach `data` as `name` to the unsent message to `to`. Nothing
+    /// reaches the workspace until the message is sent.
+    pub fn attach_to_chat(
+        &self,
+        plugin_id: String,
+        to: String,
+        name: String,
+        data: Vec<u8>,
+    ) -> Result<ChatAttachmentSnapshot, MobileError> {
+        let mut inner = self.lock();
+        inner
+            .app
+            .attach_bytes(&plugin_id, &to, &name, data)
+            .map(|file| snapshot::chat_attachment(&file))
+            .map_err(core_error)
+    }
+
+    /// Take the attachment `id` off the unsent message.
+    pub fn remove_chat_attachment(&self, plugin_id: String, id: String) {
+        self.lock().app.remove_attachment(&plugin_id, &id);
+    }
+
     /// The bytes of a workspace attachment, for a native image or PDF
     /// viewer.
     pub fn read_attachment(&self, relative_path: String) -> Result<Vec<u8>, MobileError> {

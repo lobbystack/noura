@@ -359,6 +359,7 @@ pub(crate) fn plugin_row(row: &PluginRow) -> PluginSnapshot {
         platforms: plugin_platforms(&row.platforms),
         installed: row.installed,
         shipped: row.shipped,
+        built_by_ai: row.built_by_ai,
         enabled: row.enabled,
         running: row.running,
         failed: row.failed,
@@ -1291,20 +1292,42 @@ fn plugin_node_kind(kind: &plugin_host::ViewKind) -> PluginNodeKindSnapshot {
     }
 }
 
+fn button_icon_name(icon: plugin_host::ButtonIcon) -> &'static str {
+    use plugin_host::ButtonIcon as B;
+    match icon {
+        B::Create => "create",
+        B::Previous => "previous",
+        B::Next => "next",
+        B::More => "more",
+        B::Repeat => "repeat",
+        B::Plain => "plain",
+    }
+}
+
 fn plugin_node(node: &plugin_host::ViewNode) -> PluginNodeSnapshot {
     PluginNodeSnapshot {
         id: node.id.clone(),
         kind: plugin_node_kind(&node.kind),
+        icon: node.icon.map(|icon| button_icon_name(icon).to_owned()),
         children: node.children.iter().map(plugin_node).collect(),
     }
 }
 
 pub(crate) fn plugin_view(view: &app_core::PluginView) -> PluginViewSnapshot {
     match view {
-        Ok(view) => PluginViewSnapshot {
-            root: Some(plugin_node(view.root())),
-            error: None,
-        },
+        Ok(view) => {
+            let mut root = plugin_node(view.root());
+            // The last panel makes room for the graph.
+            if view.graph().is_some()
+                && let Some(panel) = root.children.last_mut()
+            {
+                panel.kind = PluginNodeKindSnapshot::Unsupported;
+            }
+            PluginViewSnapshot {
+                root: Some(root),
+                error: None,
+            }
+        }
         Err(error) => PluginViewSnapshot {
             root: None,
             error: Some(error.clone()),
@@ -1798,6 +1821,20 @@ pub(crate) fn orb_capabilities(
             .collect(),
         ask_before_changes: capabilities.ask_before_changes,
         full_access: capabilities.full_access,
+        access: match capabilities.access() {
+            app_core::AccessLevel::Ask => AccessLevelSnapshot::Ask,
+            app_core::AccessLevel::Auto => AccessLevelSnapshot::Auto,
+            app_core::AccessLevel::Full => AccessLevelSnapshot::Full,
+        },
+    }
+}
+
+pub(crate) fn chat_attachment(file: &app_core::ChatAttachment) -> ChatAttachmentSnapshot {
+    ChatAttachmentSnapshot {
+        id: file.id.clone(),
+        name: file.name.clone(),
+        is_image: file.kind == app_core::FileKind::Image,
+        size: file.size,
     }
 }
 

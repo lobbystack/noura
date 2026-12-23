@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 
 use crate::sync_account;
 use mobile_ffi::{
-    MobileApp, MobileConfig, PlatformBridge, PlatformKind, PluginAction, PluginEventSnapshot,
-    PluginHostKindSnapshot, PluginNodeKindSnapshot, PluginNodeSnapshot, PluginPlaceSnapshot,
-    PluginViewSnapshot,
+    AccessLevelSnapshot, MobileApp, MobileConfig, PlatformBridge, PlatformKind, PluginAction,
+    PluginEventSnapshot, PluginHostKindSnapshot, PluginNodeKindSnapshot, PluginNodeSnapshot,
+    PluginPlaceSnapshot, PluginViewSnapshot,
 };
 
 struct NoPlatform;
@@ -543,4 +543,71 @@ fn plugins_and_shipped_plugins_expose_platform_availability() {
             PluginPlatformSnapshot::Mobile
         ]
     );
+}
+
+#[test]
+fn a_plugin_only_a_computer_has_is_listed_and_kept() {
+    let app = TestApp::launch();
+    let folder = app.workspace("Garden");
+    let manifest = folder.join(".noura/workspace.yaml");
+    let read = || std::fs::read_to_string(&manifest).unwrap();
+    let text = read().replacen("  - calendar\n", "  - calendar\n  - mind-map\n", 1);
+    assert!(text.contains("mind-map"), "{text}");
+    std::fs::write(&manifest, text).unwrap();
+
+    let shown = || {
+        app.app.background_refresh();
+        app.app
+            .plugins()
+            .into_iter()
+            .find(|row| row.id == "mind-map")
+    };
+    wait_until("the plugin's row", || shown().is_some());
+    let row = shown().unwrap();
+    assert!(!row.shipped && !row.installed && !row.running && row.enabled);
+    assert!(row.platforms.is_empty());
+
+    // Turning another plugin off leaves it in the workspace.
+    app.app
+        .act_on_plugin("tasks".into(), PluginAction::SetEnabled { enabled: false })
+        .unwrap();
+    wait_until("Tasks out of the manifest", || !read().contains("- tasks"));
+    assert!(read().contains("- mind-map"), "{}", read());
+}
+
+#[test]
+fn chat_access_and_attachments_cross_the_bridge() {
+    const CHAT: &str = "orb_00000000000000000000000000";
+    let app = TestApp::launch();
+    let folder = app.workspace("Garden");
+    for level in [
+        AccessLevelSnapshot::Auto,
+        AccessLevelSnapshot::Full,
+        AccessLevelSnapshot::Ask,
+    ] {
+        app.app.choose_access(CHAT.into(), level).unwrap();
+        assert_eq!(app.app.orb_capabilities(CHAT.into()).unwrap().access, level);
+    }
+
+    // Only a message box a plugin drew takes files.
+    assert_eq!(
+        app.app.composer_attaches_to("chat".into(), "chats".into()),
+        None
+    );
+    let to = CHAT.to_owned();
+    let file = app
+        .app
+        .attach_to_chat(
+            "chat".into(),
+            to.clone(),
+            "seeds.txt".into(),
+            b"Basil".to_vec(),
+        )
+        .unwrap();
+    assert_eq!((file.name.as_str(), file.is_image), ("seeds.txt", false));
+    assert_eq!(app.app.chat_attachments("chat".into(), to.clone()).len(), 1);
+    // Nothing reaches the workspace before you send.
+    assert!(!folder.join("Attachments/seeds.txt").exists());
+    app.app.remove_chat_attachment("chat".into(), file.id);
+    assert!(app.app.chat_attachments("chat".into(), to).is_empty());
 }
