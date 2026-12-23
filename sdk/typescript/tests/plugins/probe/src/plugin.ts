@@ -5,6 +5,7 @@
 // the last call a button made.
 import type {
 	ObjectTypesExports,
+	SettingsExports,
 	ToolsExports,
 	ViewExports,
 } from '@noura/plugin-types/0.1.0';
@@ -31,6 +32,7 @@ import { load, save } from 'noura:plugin/config@0.1.0';
 import { openPage } from 'noura:plugin/navigation@0.1.0';
 import { fetch } from 'noura:plugin/network@0.1.0';
 import { create, list, update } from 'noura:plugin/objects@0.1.0';
+import { preview } from 'noura:plugin/recording-signals@0.1.0';
 import type { Event, Node, NodeKind } from 'noura:plugin/ui@0.1.0';
 import {
 	type Object as WorkspaceObject,
@@ -76,6 +78,7 @@ const CALLS: Record<string, () => unknown> = {
 					: entry.val.tag,
 			)
 			.sort(),
+	'preview-signals': () => preview({ indicator: 'bottom', sounds: true }),
 	'read-file': () => new TextDecoder().decode(readFile('Plan.md').bytes),
 	'list-object-entries': () =>
 		listEntries()
@@ -242,6 +245,13 @@ export const objectTypes: ObjectTypesExports = {
 			}),
 		},
 	],
+};
+
+/** A page in Settings with a button for each call. */
+export const settings: SettingsExports = {
+	page: () => 'Probe',
+	renderSettings: () => view.render?.('probe') ?? [],
+	handleSettingsEvent: (event: Event) => view.handleEvent?.('probe', event),
 };
 
 export const tools: ToolsExports = {

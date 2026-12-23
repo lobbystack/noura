@@ -132,6 +132,7 @@ describe.each(HOSTS)(
 			expect(await probe(host, 'read-object-at')).toEqual(
 				denied('workspace-read'),
 			);
+			expect(await probe(host, 'preview-signals')).toEqual(denied('speech'));
 			expect(await probe(host, 'fetch')).toEqual(denied('network'));
 			expect(await probe(host, 'call-command')).toEqual(denied('commands'));
 			expect(await probe(host, 'create-object')).toEqual(
