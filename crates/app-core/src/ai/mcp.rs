@@ -1,6 +1,9 @@
 //! Cloudflare Code Mode MCP client built on `rmcp 3.10.0`.
 //!
-//! Server definitions live device-locally at `<app_data>/ai/mcp-servers.json`.
+//! Server definitions live device-locally at `<app_data>/ai/mcp-servers.json`,
+//! and the tools you accepted with each server in `ai/mcp-tools.json`. Only
+//! Settings writes them: no plugin, model tool, workspace file or synced
+//! record reaches [`McpManager::save_config`] and its siblings.
 //! API keys, bearer headers, and OAuth tokens live strictly in the OS keychain
 //! (`mcp-secret/<server>/<key>`) and are wrapped in [`Zeroizing`] after lookup.
 //!
@@ -11,6 +14,10 @@
 //! - When `bash` is unavailable (mobile or `code: false` Orbs), the run gets
 //!   only `mcp_search` and `mcp_call`.
 
+mod connect;
+mod known;
+pub(crate) mod setup;
+
 use std::{
     collections::{BTreeSet, HashMap},
     path::{Path, PathBuf},
@@ -18,17 +25,14 @@ use std::{
     time::Duration,
 };
 
+use connect::{Connection, Secrets};
+
 use local_core::CredentialStore;
 use parking_lot::Mutex;
 use plugin_host::AiToolDefinition;
-use rmcp::{
-    RoleClient, ServiceExt,
-    model::{CallToolRequestParams, Tool},
-    service::RunningService,
-};
+use rmcp::model::{CallToolRequestParams, Tool};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use url::Url;
 use workspace_format::{
     orb::{Orb, valid_env_var},
     valid_plugin_id,
@@ -135,8 +139,8 @@ impl McpServerConfig {
                 header_keys,
                 oauth,
             } => {
-                let parsed = Url::parse(url)
-                    .map_err(|_| "Enter a valid URL for the MCP server.".to_owned())?;
+                let parsed = setup::checked_url(url)
+                    .ok_or_else(|| "Enter a valid URL for the MCP server.".to_owned())?;
                 match parsed.scheme() {
                     "https" => {}
                     "http" if is_loopback_host(parsed.host_str()) => {}
@@ -180,7 +184,7 @@ impl McpServerConfig {
 
     /// Keychain key names referenced by this server config.
     pub fn secret_keys(&self) -> Vec<String> {
-        let mut keys = Vec::new();
+        let mut keys = setup::holes_of(&self.transport);
         match &self.transport {
             McpTransport::Stdio { env_keys, .. } => keys.extend(env_keys.iter().cloned()),
             McpTransport::StreamableHttp {
@@ -359,10 +363,94 @@ pub(crate) fn definitions() -> Vec<AiToolDefinition> {
     ]
 }
 
-struct PooledSession {
-    config: McpServerConfig,
-    service: RunningService<RoleClient, ()>,
-    tools: Vec<Tool>,
+/// Why Noura can't use a server now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum McpProblem {
+    /// No program by that name is on this computer.
+    NoProgram,
+    /// The program ended or answered something else.
+    NotStarted,
+    /// The server wants a key and has none.
+    NeedsKey,
+    /// The server refused the key it got.
+    KeyRefused,
+    /// Nothing answers at the address.
+    Unreachable,
+    Timeout,
+    /// The server reports trouble of its own.
+    Busy,
+    /// The server sends its callers to another address.
+    Moved,
+    /// Something answers, but not an MCP server.
+    NotMcp,
+}
+
+impl McpProblem {
+    /// What went wrong and what to do, in one or two short sentences.
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::NoProgram => "Noura can't find this program. Install it, or type its full path.",
+            Self::NotStarted => {
+                "The program didn't answer as an MCP server. Check the command and its keys."
+            }
+            Self::NeedsKey => "This server needs a key. Add it and try again.",
+            Self::KeyRefused => "The server didn't accept the key. Check it and try again.",
+            Self::Unreachable => {
+                "Noura couldn't reach the server. Check the address and your connection."
+            }
+            Self::Timeout => "The server took too long to answer. Try again.",
+            Self::Busy => "The server is down or busy. Try again in a few minutes.",
+            Self::Moved => "The server moved to another address. Get the new one and type it here.",
+            Self::NotMcp => "No MCP server answers at this address. Check it and try again.",
+        }
+    }
+
+    fn call_error(self, server: &str) -> (u16, String) {
+        let code = if self == Self::Timeout { 504 } else { 502 };
+        let why = match self {
+            Self::NoProgram => "its program isn't on this computer",
+            Self::NotStarted => "its program didn't answer",
+            Self::NeedsKey => "it needs a key, which the person adds in Settings",
+            Self::KeyRefused => "it refused its key, which the person changes in Settings",
+            Self::Unreachable => "nothing answers at its address",
+            Self::Timeout => "it timed out",
+            Self::Busy => "it's down or busy",
+            Self::Moved => "it moved to another address",
+            Self::NotMcp => "its address isn't an MCP server",
+        };
+        (
+            code,
+            format!("Couldn't connect to MCP server `{server}`: {why}."),
+        )
+    }
+}
+
+/// How a server stands, as its row in Settings shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum McpState {
+    Off,
+    /// Noura connects to it now.
+    Checking,
+    Working,
+    Problem(McpProblem),
+}
+
+/// One tool of a server, as Settings lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpServerTool {
+    pub name: String,
+    pub description: String,
+    pub on: bool,
+}
+
+/// A tool as the approval gate knows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ToolFacts {
+    pub(crate) server_name: String,
+    pub(crate) definition: String,
+    pub(crate) read_only: bool,
+    pub(crate) accepted: bool,
+    pub(crate) schema: String,
 }
 
 /// Device-local registry and lazy-connecting pool of `rmcp` client sessions.
@@ -370,7 +458,14 @@ pub(crate) struct McpManager {
     path: PathBuf,
     credentials: Arc<dyn CredentialStore>,
     configs: Mutex<Vec<McpServerConfig>>,
-    sessions: Arc<tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<PooledSession>>>>>,
+    known: known::Known,
+    states: Mutex<HashMap<String, McpState>>,
+    sessions: Mutex<HashMap<String, (McpServerConfig, Arc<Connection>)>>,
+    /// One lock per server, held while Noura connects to it, so two calls
+    /// at once start one server.
+    connecting: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// The connections that are closing, which a quit waits for.
+    closing: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     runtime: tokio::runtime::Handle,
 }
 
@@ -386,7 +481,11 @@ impl McpManager {
             path,
             credentials,
             configs: Mutex::new(configs),
-            sessions: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            known: known::Known::open(app_data),
+            states: Mutex::default(),
+            sessions: Mutex::default(),
+            connecting: Mutex::default(),
+            closing: Mutex::default(),
             runtime,
         }
     }
@@ -403,6 +502,17 @@ impl McpManager {
         }
     }
 
+    /// Close the connection to `id`, if there is one, without waiting.
+    fn drop_session(&self, id: &str) {
+        let Some((_, connection)) = self.sessions.lock().remove(id) else {
+            return;
+        };
+        let task = self.runtime.spawn(async move { connection.close().await });
+        let mut closing = self.closing.lock();
+        closing.retain(|task| !task.is_finished());
+        closing.push(task);
+    }
+
     pub(crate) fn configs(&self) -> Vec<McpServerConfig> {
         self.configs.lock().clone()
     }
@@ -410,50 +520,245 @@ impl McpManager {
     pub(crate) fn save_config(&self, config: McpServerConfig) -> Result<(), String> {
         config.validate()?;
         let id = config.id.clone();
-        let updated = {
-            let mut configs = self.configs.lock();
-            if let Some(slot) = configs.iter_mut().find(|existing| existing.id == id) {
-                *slot = config;
-            } else {
-                configs.push(config);
-            }
-            configs.sort_by(|a, b| a.id.cmp(&b.id));
-            configs.clone()
-        };
-        write_configs(&self.path, &updated)?;
-        // Drop any cached session so the next call picks up the updated config.
-        let sessions = self.sessions.clone();
-        self.run_blocking(async move {
-            if let Some(session) = sessions.lock().await.remove(&id) {
-                let mut guard = session.lock().await;
-                let _ = guard.service.close().await;
-            }
-        });
+        let mut configs = self.configs.lock();
+        let mut updated = configs.clone();
+        let mut moved = false;
+        if let Some(slot) = updated.iter_mut().find(|existing| existing.id == id) {
+            moved = slot.transport != config.transport;
+            *slot = config;
+        } else {
+            updated.push(config);
+        }
+        updated.sort_by(|a, b| a.id.cmp(&b.id));
+        write_json_file(&self.path, &updated)?;
+        *configs = updated;
+        drop(configs);
+        if moved {
+            self.known.forget(&id);
+        }
+        // The next call connects as the server is now, or not at all once
+        // it's off.
+        self.states.lock().remove(&id);
+        self.drop_session(&id);
         Ok(())
     }
 
     pub(crate) fn remove_config(&self, id: &str) -> Result<(), String> {
-        let (removed, updated) = {
-            let mut configs = self.configs.lock();
-            let pos = configs
-                .iter()
-                .position(|existing| existing.id == id)
-                .ok_or_else(|| "MCP server not found.".to_owned())?;
-            let removed = configs.remove(pos);
-            (removed, configs.clone())
-        };
-        write_configs(&self.path, &updated)?;
+        let mut configs = self.configs.lock();
+        let mut updated = configs.clone();
+        let pos = updated
+            .iter()
+            .position(|existing| existing.id == id)
+            .ok_or_else(|| "MCP server not found.".to_owned())?;
+        let removed = updated.remove(pos);
+        write_json_file(&self.path, &updated)?;
+        *configs = updated;
+        drop(configs);
+        self.known.removed(id, &removed.transport);
         for key in removed.secret_keys() {
-            let _ = self.credentials.delete(&secret_ref(&removed.id, &key));
-        }
-        let runtime = self.runtime.clone();
-        runtime.block_on(async {
-            if let Some(session) = self.sessions.lock().await.remove(id) {
-                let mut guard = session.lock().await;
-                let _ = guard.service.close().await;
+            if self
+                .credentials
+                .delete(&secret_ref(&removed.id, &key))
+                .is_err()
+            {
+                tracing::warn!("a removed MCP server's key stayed in the keychain");
             }
-        });
+        }
+        self.states.lock().remove(id);
+        self.drop_session(id);
         Ok(())
+    }
+
+    /// The dialog for a server you edit.
+    pub(crate) fn draft(&self, id: &str) -> Option<setup::McpDraft> {
+        let config = self.config_by_id(id)?;
+        let saved = self.secrets_configured(id).ok()?;
+        Some(setup::McpDraft::of(&config, &saved))
+    }
+
+    /// The server and keys `draft` makes, or what to change in it.
+    pub(crate) fn build(&self, draft: &setup::McpDraft) -> Result<setup::Built, String> {
+        let before = draft.id.as_deref().and_then(|id| self.config_by_id(id));
+        if draft.id.is_some() && before.is_none() {
+            return Err("This server isn't in Noura anymore. Close this and add it again.".into());
+        }
+        let mut built = draft.build(before.as_ref(), |_| false)?;
+        if before.is_none() {
+            let transport = built.config.transport.clone();
+            built = draft.build(None, |id| {
+                self.config_by_id(id).is_some() || self.known.was_another(id, &transport)
+            })?;
+        }
+        Ok(built)
+    }
+
+    /// Connect to a server as you typed it, before Noura keeps anything of
+    /// it. A key you left as it is comes from the keychain.
+    pub(crate) async fn try_out(&self, built: &setup::Built) -> Result<Vec<Tool>, McpProblem> {
+        let mut secrets = Secrets::new();
+        for key in built.config.secret_keys() {
+            let typed = built.secrets.iter().find(|(name, _)| *name == key);
+            let value = match typed {
+                Some((_, value)) => Some(value.clone()),
+                None => self.secret(&built.config.id, &key),
+            };
+            secrets.insert(key, value.ok_or(McpProblem::NeedsKey)?);
+        }
+        let connection = connect::open(&built.config, &secrets).await?;
+        let tools = connection.tools.clone();
+        connection.close().await;
+        Ok(tools)
+    }
+
+    /// Keep a server that you typed, its keys first. `tools` are those it
+    /// offered when it was tried, or none when you add it untried.
+    pub(crate) fn keep(
+        &self,
+        built: setup::Built,
+        tried: Option<Vec<Tool>>,
+    ) -> Result<String, String> {
+        let id = built.config.id.clone();
+        let before = self.config_by_id(&id);
+        for (key, value) in &built.secrets {
+            self.credentials
+                .set(&secret_ref(&id, key), value)
+                .map_err(|_| {
+                    "Noura couldn't save the key in your keychain. Try again.".to_owned()
+                })?;
+        }
+        let keys = built.config.secret_keys();
+        self.save_config(built.config)?;
+        for key in before.iter().flat_map(McpServerConfig::secret_keys) {
+            if !keys.contains(&key) {
+                let _ = self.credentials.delete(&secret_ref(&id, &key));
+            }
+        }
+        if let Some(tools) = tried {
+            self.known.seen(&id, &tools);
+            self.states.lock().insert(id.clone(), McpState::Working);
+        }
+        Ok(id)
+    }
+
+    /// Turn a server on or off. Off, it stops now.
+    pub(crate) fn turn(&self, id: &str, on: bool) -> Result<(), String> {
+        let mut config = self
+            .config_by_id(id)
+            .ok_or_else(|| "MCP server not found.".to_owned())?;
+        config.disabled = !on;
+        self.save_config(config)
+    }
+
+    /// Turn one tool of a server on or off.
+    pub(crate) fn turn_tool(&self, id: &str, tool: &str, on: bool) -> Result<(), String> {
+        let mut config = self
+            .config_by_id(id)
+            .ok_or_else(|| "MCP server not found.".to_owned())?;
+        if on {
+            // A pattern you wrote in the file may turn off other tools
+            // too, which stay off by name.
+            let others: Vec<String> = self
+                .known
+                .tools(id)
+                .into_iter()
+                .map(|known| known.name)
+                .filter(|name| name != tool && !config.allows_tool(name))
+                .collect();
+            config
+                .deny_tools
+                .retain(|pattern| !matches_wildcard(pattern, tool));
+            config.deny_tools.extend(others);
+            if !config.allows_tool(tool) {
+                config.allow_tools.push(tool.to_owned());
+            }
+        } else {
+            config.deny_tools.push(tool.to_owned());
+        }
+        config.deny_tools.sort();
+        config.deny_tools.dedup();
+        config.validate()?;
+        // The connection stays: each call checks the list again.
+        let mut configs = self.configs.lock();
+        let mut updated = configs.clone();
+        if let Some(slot) = updated.iter_mut().find(|existing| existing.id == id) {
+            *slot = config.clone();
+        }
+        write_json_file(&self.path, &updated)?;
+        *configs = updated;
+        drop(configs);
+        if let Some((known, _)) = self.sessions.lock().get_mut(id) {
+            *known = config;
+        }
+        Ok(())
+    }
+
+    /// The tools `id` offered when Noura last connected to it.
+    pub(crate) fn server_tools(&self, id: &str) -> Vec<McpServerTool> {
+        let Some(config) = self.config_by_id(id) else {
+            return Vec::new();
+        };
+        self.known
+            .tools(id)
+            .into_iter()
+            .map(|tool| McpServerTool {
+                on: config.allows_tool(&tool.name),
+                name: tool.name,
+                description: tool.description,
+            })
+            .collect()
+    }
+
+    /// How the server `id` stands, or none until Noura tried it.
+    pub(crate) fn state(&self, id: &str) -> Option<McpState> {
+        if self.config_by_id(id)?.disabled {
+            return Some(McpState::Off);
+        }
+        self.states.lock().get(id).copied()
+    }
+
+    /// The servers that are on and that Noura hasn't tried since it
+    /// started, and `again`, which now count as being tried.
+    pub(crate) fn untried(&self, again: Option<&str>) -> Vec<String> {
+        let configs = self.configs();
+        let mut states = self.states.lock();
+        configs
+            .into_iter()
+            .filter(|config| !config.disabled)
+            .filter(|config| match states.get(&config.id) {
+                None => true,
+                Some(McpState::Checking) => false,
+                Some(_) => again == Some(config.id.as_str()),
+            })
+            .map(|config| config.id)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .inspect(|id| {
+                states.insert(id.clone(), McpState::Checking);
+            })
+            .collect()
+    }
+
+    /// Connect to `id` to see whether it works. A local server that no run
+    /// uses stops again.
+    pub(crate) async fn check(&self, id: &str) {
+        let Some(config) = self.config_by_id(id).filter(|config| !config.disabled) else {
+            return;
+        };
+        let used = self.sessions.lock().contains_key(id);
+        if self.session(&config).await.is_ok()
+            && !used
+            && matches!(config.transport, McpTransport::Stdio { .. })
+        {
+            self.drop_session(id);
+        }
+    }
+
+    fn secret(&self, server_id: &str, key: &str) -> Option<Zeroizing<String>> {
+        self.credentials
+            .get_optional(&secret_ref(server_id, key))
+            .ok()
+            .flatten()
+            .map(Zeroizing::new)
     }
 
     pub(crate) fn set_secret(&self, server_id: &str, key: &str, value: &str) -> Result<(), String> {
@@ -466,22 +771,19 @@ impl McpManager {
         self.credentials
             .set(&secret_ref(server_id, key), value)
             .map_err(|_| "Couldn't save the MCP secret in the keychain.".to_owned())?;
-        // Reset any cached session so it reconnects with the rotated secret.
-        let sessions = self.sessions.clone();
-        let server_id = server_id.to_owned();
-        self.run_blocking(async move {
-            if let Some(session) = sessions.lock().await.remove(&server_id) {
-                let mut guard = session.lock().await;
-                let _ = guard.service.close().await;
-            }
-        });
+        // The next call connects with the new key.
+        self.states.lock().remove(server_id);
+        self.drop_session(server_id);
         Ok(())
     }
 
     pub(crate) fn delete_secret(&self, server_id: &str, key: &str) -> Result<(), String> {
         self.credentials
             .delete(&secret_ref(server_id, key))
-            .map_err(|_| "Couldn't remove the MCP secret from the keychain.".to_owned())
+            .map_err(|_| "Couldn't remove the MCP secret from the keychain.".to_owned())?;
+        self.states.lock().remove(server_id);
+        self.drop_session(server_id);
+        Ok(())
     }
 
     pub(crate) fn secrets_configured(
@@ -491,20 +793,17 @@ impl McpManager {
         let cfg = self
             .config_by_id(server_id)
             .ok_or_else(|| "MCP server not found.".to_owned())?;
-        let mut out = Vec::new();
-        for key in cfg.secret_keys() {
-            let present = self
-                .credentials
-                .get_optional(&secret_ref(server_id, &key))
-                .ok()
-                .flatten()
-                .is_some();
-            out.push((key, present));
-        }
-        Ok(out)
+        Ok(cfg
+            .secret_keys()
+            .into_iter()
+            .map(|key| {
+                let present = self.secret(server_id, &key).is_some();
+                (key, present)
+            })
+            .collect())
     }
 
-    fn config_by_id(&self, id: &str) -> Option<McpServerConfig> {
+    pub(crate) fn config_by_id(&self, id: &str) -> Option<McpServerConfig> {
         self.configs.lock().iter().find(|c| c.id == id).cloned()
     }
 
@@ -519,13 +818,9 @@ impl McpManager {
                 if matches!(cfg.transport, McpTransport::Stdio { .. }) {
                     return false;
                 }
-                match orb {
-                    None => true,
-                    Some(orb) => orb
-                        .connectors
-                        .iter()
-                        .any(|entry| entry == &cfg.id || entry == "*"),
-                }
+                // An Orb names each server it may use. No entry stands for
+                // all of them, or a server you add later would reach it.
+                orb.is_none_or(|orb| orb.connectors.contains(&cfg.id))
             })
             .cloned()
             .collect()
@@ -538,148 +833,112 @@ impl McpManager {
             .collect()
     }
 
+    /// Close every connection, and wait until each local server ended.
     pub(crate) fn shutdown(&self) {
-        let sessions = self.sessions.clone();
+        let ids: Vec<String> = self.sessions.lock().keys().cloned().collect();
+        for id in ids {
+            self.drop_session(&id);
+        }
+        let closing = std::mem::take(&mut *self.closing.lock());
+        if closing.is_empty() {
+            return;
+        }
         self.run_blocking(async move {
-            let drained: Vec<_> = sessions.lock().await.drain().map(|(_, s)| s).collect();
-            for session in drained {
-                let mut guard = session.lock().await;
-                let _ = guard.service.close().await;
+            for task in closing {
+                let _ = task.await;
             }
         });
     }
 
     /// Lazily connect and cache an `rmcp` client session for `cfg`.
-    async fn session(
-        &self,
-        cfg: &McpServerConfig,
-    ) -> Result<Arc<tokio::sync::Mutex<PooledSession>>, (u16, String)> {
-        if let Some(existing) = self.sessions.lock().await.get(&cfg.id).cloned() {
-            let matches = existing.lock().await.config == *cfg;
-            if matches {
-                return Ok(existing);
+    async fn session(&self, cfg: &McpServerConfig) -> Result<Arc<Connection>, McpProblem> {
+        let lock = self
+            .connecting
+            .lock()
+            .entry(cfg.id.clone())
+            .or_default()
+            .clone();
+        let _connecting = lock.lock().await;
+        let live = self
+            .sessions
+            .lock()
+            .get(&cfg.id)
+            .filter(|(known, connection)| known.transport == cfg.transport && connection.open())
+            .map(|(_, connection)| connection.clone());
+        if let Some(connection) = live {
+            return Ok(connection);
+        }
+        self.drop_session(&cfg.id);
+        let opened = self.connect(cfg).await;
+        let current = |state: McpState| {
+            // You may have turned it off or changed it meanwhile.
+            let same = self
+                .config_by_id(&cfg.id)
+                .is_some_and(|now| !now.disabled && now.transport == cfg.transport);
+            if same {
+                self.states.lock().insert(cfg.id.clone(), state);
             }
-            if let Some(old) = self.sessions.lock().await.remove(&cfg.id) {
-                let _ = old.lock().await.service.close().await;
+            same
+        };
+        match opened {
+            Err(problem) => {
+                current(McpState::Problem(problem));
+                Err(problem)
+            }
+            Ok(connection) => {
+                if !current(McpState::Working) {
+                    connection.close().await;
+                    return Err(McpProblem::Unreachable);
+                }
+                self.known.seen(&cfg.id, &connection.tools);
+                let connection = Arc::new(connection);
+                self.sessions
+                    .lock()
+                    .insert(cfg.id.clone(), (cfg.clone(), connection.clone()));
+                Ok(connection)
             }
         }
-        let service = self.connect(cfg).await?;
-        let tools = tokio::time::timeout(cfg.timeout(), service.list_all_tools())
-            .await
-            .map_err(|_| (504, "The MCP server timed out listing tools.".to_owned()))?
-            .map_err(|_| (502, "Couldn't list tools from the MCP server.".to_owned()))?;
-        let pooled = Arc::new(tokio::sync::Mutex::new(PooledSession {
-            config: cfg.clone(),
-            service,
-            tools,
-        }));
-        self.sessions
-            .lock()
-            .await
-            .insert(cfg.id.clone(), pooled.clone());
-        Ok(pooled)
     }
 
-    async fn connect(
-        &self,
-        cfg: &McpServerConfig,
-    ) -> Result<RunningService<RoleClient, ()>, (u16, String)> {
-        match &cfg.transport {
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            McpTransport::Stdio {
-                command,
-                args,
-                env_keys,
-            } => {
-                let mut cmd = tokio::process::Command::new(command);
-                cmd.args(args).kill_on_drop(true);
-                for key in env_keys {
-                    if let Ok(Some(value)) =
-                        self.credentials.get_optional(&secret_ref(&cfg.id, key))
-                    {
-                        let secret = Zeroizing::new(value);
-                        cmd.env(key, secret.as_str());
-                    }
-                }
-                let transport = rmcp::transport::TokioChildProcess::new(cmd)
-                    .map_err(|_| (502, format!("Couldn't start MCP server `{}`.", cfg.id)))?;
-                tokio::time::timeout(cfg.timeout(), ().serve(transport))
-                    .await
-                    .map_err(|_| {
-                        (
-                            504,
-                            format!("MCP server `{}` timed out connecting.", cfg.id),
-                        )
-                    })?
-                    .map_err(|_| {
-                        (
-                            502,
-                            format!("MCP server `{}` refused the connection.", cfg.id),
-                        )
-                    })
-            }
-            #[cfg(any(target_os = "ios", target_os = "android"))]
-            McpTransport::Stdio { .. } => Err((
-                400,
-                "Local stdio MCP servers aren't supported on mobile.".to_owned(),
-            )),
-            McpTransport::StreamableHttp {
-                url,
-                header_keys,
-                oauth,
-            } => {
-                let mut config =
-                    rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig::with_uri(
-                        url.as_str(),
-                    );
-                if let Some(oauth_key) = oauth
-                    && let Ok(Some(token)) = self
-                        .credentials
-                        .get_optional(&secret_ref(&cfg.id, oauth_key))
-                {
-                    let secret = Zeroizing::new(token);
-                    config = config.auth_header(secret.as_str());
-                }
-                let mut headers = HashMap::new();
-                for key in header_keys {
-                    if let Ok(Some(raw)) = self.credentials.get_optional(&secret_ref(&cfg.id, key))
-                    {
-                        let secret = Zeroizing::new(raw);
-                        if let (Ok(name), Ok(value)) = (
-                            reqwest::header::HeaderName::from_bytes(key.as_bytes()),
-                            reqwest::header::HeaderValue::from_str(secret.as_str()),
-                        ) {
-                            headers.insert(name, value);
-                        }
-                    }
-                }
-                if !headers.is_empty() {
-                    config = config.custom_headers(headers);
-                }
-                let client = reqwest::Client::builder()
-                    .timeout(cfg.timeout())
-                    .build()
-                    .map_err(|_| (502, "Couldn't open the HTTP client for MCP.".to_owned()))?;
-                let transport =
-                    rmcp::transport::streamable_http_client::StreamableHttpClientTransport::with_client(
-                        client, config,
-                    );
-                tokio::time::timeout(cfg.timeout(), ().serve(transport))
-                    .await
-                    .map_err(|_| {
-                        (
-                            504,
-                            format!("MCP server `{}` timed out connecting.", cfg.id),
-                        )
-                    })?
-                    .map_err(|_| {
-                        (
-                            502,
-                            format!("MCP server `{}` refused the connection.", cfg.id),
-                        )
-                    })
-            }
+    async fn connect(&self, cfg: &McpServerConfig) -> Result<Connection, McpProblem> {
+        let mut secrets = Secrets::new();
+        for key in cfg.secret_keys() {
+            let value = self.secret(&cfg.id, &key).ok_or(McpProblem::NeedsKey)?;
+            secrets.insert(key, value);
         }
+        connect::open(cfg, &secrets).await
+    }
+
+    /// What the approval gate goes by for `tool` of the server `server_id`.
+    pub(crate) async fn tool_facts(
+        &self,
+        allowed: &[String],
+        server_id: &str,
+        tool_name: &str,
+    ) -> Result<ToolFacts, (u16, String)> {
+        let cfg = self.check_allowed(allowed, server_id, tool_name)?;
+        let session = self
+            .session(&cfg)
+            .await
+            .map_err(|problem| problem.call_error(server_id))?;
+        let tool = find_tool(&session, server_id, tool_name)?;
+        let definition = known::definition(tool);
+        let accepted = self.known.tools(server_id).iter().any(|known| {
+            known.name == tool_name && known.is_accepted() && known.definition == definition
+        });
+        Ok(ToolFacts {
+            server_name: cfg.display_name().to_owned(),
+            read_only: known::reads_only(tool),
+            schema: Value::Object((*tool.input_schema).clone()).to_string(),
+            definition,
+            accepted,
+        })
+    }
+
+    /// You allowed a call of `tool` as `definition` has it, so it counts
+    /// as one you know from now on.
+    pub(crate) fn accept_tool(&self, server_id: &str, tool: &str, definition: &str) {
+        self.known.accept(server_id, tool, definition);
     }
 
     pub(crate) async fn search(
@@ -706,20 +965,24 @@ impl McpManager {
                 format!("MCP server `{want}` isn't allowed for this run."),
             ));
         }
+        let mut problem = None;
+        let mut reached = false;
         for cfg in targets {
-            let session = self.session(&cfg).await?;
-            let tools = session.lock().await.tools.clone();
-            for tool in tools {
+            let session = match self.session(&cfg).await {
+                Ok(session) => session,
+                Err(why) => {
+                    // One server that's down doesn't hide the others.
+                    problem.get_or_insert_with(|| why.call_error(&cfg.id));
+                    continue;
+                }
+            };
+            reached = true;
+            for tool in &session.tools {
                 let name = tool.name.as_ref();
                 if !cfg.allows_tool(name) {
                     continue;
                 }
-                let desc = tool
-                    .description
-                    .as_deref()
-                    .unwrap_or_default()
-                    .trim()
-                    .to_owned();
+                let desc = tool.description.as_deref().unwrap_or_default().trim();
                 if !needle.is_empty()
                     && !cfg.id.to_ascii_lowercase().contains(&needle)
                     && !name.to_ascii_lowercase().contains(&needle)
@@ -731,11 +994,14 @@ impl McpManager {
                     server: cfg.id.clone(),
                     name: name.to_owned(),
                     signature: compact_signature(name, tool.input_schema.as_ref()),
-                    description: first_line(&desc, 160),
+                    description: first_line(desc, 160),
                 });
             }
         }
-        Ok(results)
+        match problem {
+            Some(problem) if !reached => Err(problem),
+            _ => Ok(results),
+        }
     }
 
     pub(crate) async fn describe(
@@ -745,20 +1011,17 @@ impl McpManager {
         tool_name: &str,
     ) -> Result<Value, (u16, String)> {
         let cfg = self.check_allowed(allowed, server_id, tool_name)?;
-        let session = self.session(&cfg).await?;
-        let guard = session.lock().await;
-        let Some(tool) = guard.tools.iter().find(|t| t.name.as_ref() == tool_name) else {
-            return Err((
-                404,
-                format!("Tool `{tool_name}` wasn't found on `{server_id}`."),
-            ));
-        };
-        Ok(json!({
+        let session = self
+            .session(&cfg)
+            .await
+            .map_err(|problem| problem.call_error(server_id))?;
+        let tool = find_tool(&session, server_id, tool_name)?;
+        Ok(limited(json!({
             "server": cfg.id,
             "name": tool.name,
             "description": tool.description,
             "input_schema": *tool.input_schema,
-        }))
+        })))
     }
 
     pub(crate) async fn call(
@@ -774,31 +1037,27 @@ impl McpManager {
             Value::Object(map) => Some(map),
             _ => return Err((400, "Tool arguments must be a JSON object.".to_owned())),
         };
-        let session = self.session(&cfg).await?;
+        let session = self
+            .session(&cfg)
+            .await
+            .map_err(|problem| problem.call_error(server_id))?;
+        find_tool(&session, server_id, tool_name)?;
         let mut params = CallToolRequestParams::new(tool_name.to_owned());
         if let Some(map) = map {
             params = params.with_arguments(map);
         }
-        let result = {
-            let guard = session.lock().await;
-            tokio::time::timeout(cfg.timeout(), guard.service.call_tool(params))
-                .await
-                .map_err(|_| {
-                    (
-                        504,
-                        format!("MCP tool `{server_id}/{tool_name}` timed out."),
-                    )
-                })?
-                .map_err(|_| (502, format!("MCP tool `{server_id}/{tool_name}` failed.")))?
-        };
-        let mut value = serde_json::to_value(result)
+        let result = tokio::time::timeout(cfg.timeout(), session.peer.call_tool(params))
+            .await
+            .map_err(|_| {
+                (
+                    504,
+                    format!("MCP tool `{server_id}/{tool_name}` timed out."),
+                )
+            })?
+            .map_err(|_| (502, format!("MCP tool `{server_id}/{tool_name}` failed.")))?;
+        let value = serde_json::to_value(result)
             .map_err(|_| (502, "Couldn't encode the MCP tool response.".to_owned()))?;
-        let encoded = serde_json::to_string(&value).unwrap_or_default();
-        if encoded.len() > MAX_RESULT_BYTES {
-            let truncated = encoded.chars().take(MAX_RESULT_BYTES).collect::<String>();
-            value = json!({ "truncated": true, "raw": truncated });
-        }
-        Ok(value)
+        Ok(limited(value))
     }
 
     pub(crate) fn check_allowed(
@@ -844,6 +1103,36 @@ impl McpManager {
     }
 }
 
+fn find_tool<'a>(
+    session: &'a Connection,
+    server_id: &str,
+    tool_name: &str,
+) -> Result<&'a Tool, (u16, String)> {
+    session
+        .tools
+        .iter()
+        .find(|tool| tool.name == tool_name)
+        .ok_or_else(|| {
+            (
+                404,
+                format!("Tool `{tool_name}` wasn't found on `{server_id}`."),
+            )
+        })
+}
+
+/// `value`, or its start as text when it's longer than a run takes in.
+fn limited(value: Value) -> Value {
+    let encoded = value.to_string();
+    if encoded.len() <= MAX_RESULT_BYTES {
+        return value;
+    }
+    let end = (0..=MAX_RESULT_BYTES)
+        .rev()
+        .find(|at| encoded.is_char_boundary(*at))
+        .unwrap_or(0);
+    json!({ "truncated": true, "raw": &encoded[..end] })
+}
+
 fn first_line(text: &str, limit: usize) -> String {
     let line = text.lines().next().unwrap_or_default().trim();
     if line.chars().count() <= limit {
@@ -868,12 +1157,12 @@ fn load_configs(path: &Path) -> Vec<McpServerConfig> {
     configs
 }
 
-fn write_configs(path: &Path, configs: &[McpServerConfig]) -> Result<(), String> {
+fn write_json_file(path: &Path, value: &impl Serialize) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|_| "Couldn't create AI settings folder.")?;
     }
-    let bytes = serde_json::to_vec_pretty(configs)
-        .map_err(|_| "Couldn't serialize MCP server settings.")?;
+    let bytes =
+        serde_json::to_vec_pretty(value).map_err(|_| "Couldn't serialize MCP server settings.")?;
     let mut file = atomic_write_file::AtomicWriteFile::options()
         .open(path)
         .map_err(|_| "Couldn't save MCP server settings.")?;
@@ -887,10 +1176,16 @@ fn write_configs(path: &Path, configs: &[McpServerConfig]) -> Result<(), String>
 // Desktop ephemeral loopback bridge + staged `noura-mcp` helper CLI
 // ---------------------------------------------------------------------------
 
+/// What a command's bridge asks the run it belongs to.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub(crate) type ApproveMcpFn = Arc<dyn Fn(&str, &str, &Value) -> bool + Send + Sync>;
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub(crate) type TaintMcpFn = Arc<dyn Fn(&str, &str) + Send + Sync>;
+pub(crate) trait BridgeRun: Send + Sync {
+    /// The servers the command may use now.
+    fn allowed(&self) -> Vec<String>;
+    /// Whether it may call `tool` of `server`. This may wait for you.
+    fn approve(&self, server: &str, tool: &str, arguments: &Value) -> Result<(), (u16, String)>;
+    /// Note that the run takes in what `source` said, before it does.
+    fn take(&self, source: &str) -> bool;
+}
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub(crate) struct McpBridge {
@@ -904,9 +1199,7 @@ impl McpBridge {
     pub(crate) fn start(
         runtime: &tokio::runtime::Handle,
         manager: Arc<McpManager>,
-        allowed: Vec<String>,
-        approve: ApproveMcpFn,
-        on_taint: TaintMcpFn,
+        run: Arc<dyn BridgeRun>,
     ) -> std::io::Result<Self> {
         let std_listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
         std_listener.set_nonblocking(true)?;
@@ -928,13 +1221,10 @@ impl McpBridge {
                     continue;
                 }
                 let manager = manager.clone();
-                let allowed = allowed.clone();
                 let expected = expected.clone();
-                let approve = approve.clone();
-                let on_taint = on_taint.clone();
+                let run = run.clone();
                 tokio::spawn(async move {
-                    handle_bridge_conn(stream, &expected, manager, allowed, approve, on_taint)
-                        .await;
+                    handle_bridge_conn(stream, &expected, manager, run).await;
                 });
             }
         });
@@ -981,9 +1271,7 @@ async fn handle_bridge_conn(
     mut stream: tokio::net::TcpStream,
     expected_nonce: &str,
     manager: Arc<McpManager>,
-    allowed: Vec<String>,
-    approve: ApproveMcpFn,
-    on_taint: TaintMcpFn,
+    run: Arc<dyn BridgeRun>,
 ) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let mut buf = Vec::with_capacity(4096);
@@ -1048,69 +1336,86 @@ async fn handle_bridge_conn(
         write_json(&mut stream, 403, &json!({ "error": "forbidden" })).await;
         return;
     }
-    let (status, payload) = match (method, route) {
-        ("GET", "servers") => (200, manager.servers_json(&allowed)),
-        ("POST", "search") => {
-            let req: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
-            let query = req.get("query").and_then(Value::as_str).unwrap_or_default();
-            let server = req.get("server").and_then(Value::as_str);
-            match manager.search(&allowed, query, server).await {
-                Ok(tools) => (200, json!({ "tools": tools })),
-                Err((code, msg)) => (code, json!({ "error": { "message": msg } })),
-            }
-        }
-        ("POST", "describe") => {
-            let req: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
-            let server = req
-                .get("server")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            let tool = req.get("tool").and_then(Value::as_str).unwrap_or_default();
-            match manager.describe(&allowed, server, tool).await {
-                Ok(schema) => (200, schema),
-                Err((code, msg)) => (code, json!({ "error": { "message": msg } })),
-            }
-        }
-        ("POST", "call") => {
-            let req: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
-            let server = req
-                .get("server")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let tool = req
-                .get("tool")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let args = req.get("arguments").cloned().unwrap_or_else(|| json!({}));
-            if let Err((code, msg)) = manager.check_allowed(&allowed, &server, &tool) {
-                (code, json!({ "error": { "message": msg } }))
+    let request: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+    // Reading the run's files and asking you both block.
+    let blocking = {
+        let run = run.clone();
+        tokio::task::spawn_blocking(move || run.allowed())
+    };
+    let allowed = blocking.await.unwrap_or_default();
+    let answer = answer_bridge(method, route, &request, &manager, &allowed, &run).await;
+    let (status, payload) = match answer {
+        Ok((payload, None)) => (200, payload),
+        Ok((payload, Some(source))) => {
+            let taken = tokio::task::spawn_blocking(move || run.take(&source))
+                .await
+                .unwrap_or(false);
+            if taken {
+                (200, payload)
             } else {
-                let (s_chk, t_chk, a_chk) = (server.clone(), tool.clone(), args.clone());
-                let approved = tokio::task::spawn_blocking(move || approve(&s_chk, &t_chk, &a_chk))
-                    .await
-                    .unwrap_or(false);
-                if !approved {
-                    (
-                        403,
-                        json!({ "error": { "code": "denied", "message": "This MCP call was denied." } }),
-                    )
-                } else {
-                    match manager.call(&allowed, &server, &tool, args).await {
-                        Ok(result) => {
-                            on_taint(&server, &tool);
-                            (200, result)
-                        }
-                        Err((code, msg)) => (code, json!({ "error": { "message": msg } })),
-                    }
-                }
+                (
+                    502,
+                    json!({ "error": { "message": "The run couldn't take in the answer." } }),
+                )
             }
         }
-        _ => (404, json!({ "error": { "message": "unknown MCP route" } })),
+        Err((code, message)) => (code, json!({ "error": { "message": message } })),
     };
     write_json(&mut stream, status, &payload).await;
     let _ = stream.shutdown().await;
+}
+
+/// What a request to the bridge gives, and the source of the server's own
+/// words in it, if it holds any.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+async fn answer_bridge(
+    method: &str,
+    route: &str,
+    request: &Value,
+    manager: &McpManager,
+    allowed: &[String],
+    run: &Arc<dyn BridgeRun>,
+) -> Result<(Value, Option<String>), (u16, String)> {
+    let text = |name: &str| request.get(name).and_then(Value::as_str);
+    let server = text("server").unwrap_or_default();
+    let tool = text("tool").unwrap_or_default();
+    match (method, route) {
+        ("GET", "servers") => Ok((manager.servers_json(allowed), None)),
+        ("POST", "search") => {
+            let found = manager
+                .search(allowed, text("query").unwrap_or_default(), text("server"))
+                .await?;
+            let source = text("server").unwrap_or(SEARCH_TOOL).to_owned();
+            Ok((json!({ "tools": found }), Some(source)))
+        }
+        ("POST", "describe") => {
+            let schema = manager.describe(allowed, server, tool).await?;
+            Ok((schema, Some(format!("{server}/{tool}"))))
+        }
+        ("POST", "call") => {
+            let arguments = request
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            manager.check_allowed(allowed, server, tool)?;
+            let approved = {
+                let run = run.clone();
+                let (server, tool) = (server.to_owned(), tool.to_owned());
+                let arguments = arguments.clone();
+                tokio::task::spawn_blocking(move || {
+                    run.approve(&server, &tool, &arguments)?;
+                    // You may have turned the server off while it asked.
+                    Ok::<_, (u16, String)>(run.allowed())
+                })
+            };
+            let allowed = approved
+                .await
+                .unwrap_or_else(|_| Err((403, "This MCP call was denied.".to_owned())))?;
+            let result = manager.call(&allowed, server, tool, arguments).await?;
+            Ok((result, Some(format!("{server}/{tool}"))))
+        }
+        _ => Err((404, "unknown MCP route".to_owned())),
+    }
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -1153,7 +1458,7 @@ def request(method, route, payload=None):
     headers = {"Content-Type": "application/json"} if data is not None else {}
     req = urllib.request.Request(f"{base}/{route}", data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        with urllib.request.urlopen(req) as resp:
             return resp.status, resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as err:
         return err.code, err.read().decode("utf-8", "replace")

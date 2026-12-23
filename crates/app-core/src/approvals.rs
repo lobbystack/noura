@@ -197,6 +197,26 @@ pub enum Touch {
     },
     /// It installs this plugin, which the AI built.
     Plugin(Box<PluginBuild>),
+    /// It calls this tool of a connected MCP server.
+    Server(Box<ServerCall>),
+}
+
+/// A call to a tool of an MCP server you connected.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ServerCall {
+    /// The server's ID, and the name you gave it.
+    pub server: String,
+    pub name: String,
+    pub tool: String,
+    /// The hash of the tool's definition, which an approval binds to.
+    pub definition: String,
+    /// The server says that the tool only reads.
+    pub read_only: bool,
+    /// You accepted the tool as it's defined now, with its server or by
+    /// allowing a call.
+    pub accepted: bool,
+    /// Its arguments carry workspace text.
+    pub carries: bool,
 }
 
 /// What the kernel knows of a call before it runs.
@@ -275,6 +295,10 @@ pub enum Reason {
     },
     /// Installing a plugin the AI built, or giving one more.
     Plugin(Box<PluginBuild>),
+    /// A tool of an MCP server that may change something outside Noura,
+    /// that you haven't seen as it is now, or that gets workspace text
+    /// after untrusted content.
+    Server(Box<ServerCall>),
     /// A reversible change, while the Orb asks before changes.
     AskMode,
 }
@@ -403,6 +427,15 @@ pub fn reasons(facts: &Facts, context: Context) -> Vec<Reason> {
                 readers: readers.clone(),
             }),
             Touch::Plugin(build) => build.asks.then(|| Reason::Plugin(build.clone())),
+            Touch::Server(call) => {
+                let sends = context.tainted && call.carries;
+                (!call.read_only || !call.accepted || sends).then(|| {
+                    Reason::Server(Box::new(ServerCall {
+                        carries: sends,
+                        ..(**call).clone()
+                    }))
+                })
+            }
         };
         if let Some(reason) = reason
             && !reasons.contains(&reason)
@@ -482,6 +515,7 @@ pub fn action(reason: &Reason, tool: &ToolWords) -> String {
         Reason::ShareText { path, .. } => format!("Change {path}"),
         Reason::Remember => "Add to its memory".to_owned(),
         Reason::Plugin(build) => build.action(),
+        Reason::Server(call) => format!("Use {}: {}", call.name, call.tool),
         Reason::Undeclared | Reason::External | Reason::Spend | Reason::AskMode => tool
             .ask
             .clone()
@@ -530,6 +564,19 @@ pub fn target(reason: &Reason) -> String {
         Reason::ShareText { path, .. } => format!("share {path}"),
         Reason::Remember => "memory".to_owned(),
         Reason::Plugin(build) => format!("{PLUGIN_TARGET}{} {}", build.id, build.build),
+        // Approving one tool approves no other, nor the same one once its
+        // definition changes or it's to get workspace text.
+        Reason::Server(call) => format!(
+            "server tool {}/{} {}{}",
+            call.server,
+            call.tool,
+            call.definition,
+            if call.carries {
+                " with workspace text"
+            } else {
+                ""
+            }
+        ),
         Reason::Undeclared | Reason::External | Reason::Spend | Reason::AskMode => {
             "tool".to_owned()
         }

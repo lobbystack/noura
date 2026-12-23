@@ -472,6 +472,54 @@ pub(super) struct RunCommands {
     tainted_allowed: Mutex<HashSet<String>>,
 }
 
+/// The run a command's MCP bridge belongs to.
+struct BridgeGate {
+    ai: std::sync::Weak<Ai>,
+    run: String,
+    orb: Option<String>,
+    /// The command's own call.
+    call: String,
+    /// The servers it could use as the command started.
+    allowed: Vec<String>,
+    /// Held while a call asks: a command can call several tools at once,
+    /// and the run asks you about one at a time.
+    asking: Mutex<()>,
+}
+
+impl BridgeGate {
+    fn with<T>(&self, act: impl FnOnce(&Ai, &WorkspaceEngine) -> T) -> Option<T> {
+        let ai = self.ai.upgrade()?;
+        let engine = ai.engine().ok()?;
+        Some(act(&ai, &engine))
+    }
+}
+
+impl super::mcp::BridgeRun for BridgeGate {
+    fn allowed(&self) -> Vec<String> {
+        self.with(|ai, engine| ai.mcp_still_allowed(engine, self.orb.as_deref(), &self.allowed))
+            .unwrap_or_default()
+    }
+
+    fn approve(&self, server: &str, tool: &str, arguments: &Value) -> Result<(), (u16, String)> {
+        let _one = lock(&self.asking);
+        self.with(|ai, engine| {
+            ai.approve_server_call(
+                engine,
+                &self.run,
+                (self.orb.as_deref(), &self.allowed),
+                &self.call,
+                (server, tool, arguments),
+            )
+        })
+        .unwrap_or_else(|| Err((403, "This MCP call was denied.".to_owned())))
+    }
+
+    fn take(&self, source: &str) -> bool {
+        self.with(|ai, engine| ai.take_server_text(engine, &self.run, source))
+            .unwrap_or(false)
+    }
+}
+
 /// A command still running, which a poll follows.
 struct Session {
     id: String,
@@ -1184,62 +1232,18 @@ impl Ai {
             match super::mcp::stage_mcp_cli(commands.folders.scratch()) {
                 Ok(bin_dir) => {
                     policy = policy.with_path_entry(bin_dir);
-                    let run_id = run.to_owned();
-                    let orb_approve = orb.clone();
-                    let run_taint = run.to_owned();
-                    let ai_approve = self.weak_self();
-                    let ai_taint = self.weak_self();
-                    let approve = Arc::new(move |server: &str, tool: &str, args: &Value| -> bool {
-                        let Some(ai) = ai_approve.upgrade() else {
-                            return false;
-                        };
-                        let Ok(engine) = ai.engine() else {
-                            return false;
-                        };
-                        if !ai.should_ask_mcp(&engine, &run_id, orb_approve.as_ref()) {
-                            return true;
-                        }
-                        let fake_call = AiToolCall {
-                            id: format!("mcp-{server}-{tool}"),
-                            name: format!("mcp:{server}/{tool}"),
-                            arguments: args.to_string(),
-                        };
-                        ai.ask_inside(
-                            &engine,
-                            &run_id,
-                            &fake_call,
-                            crate::approvals::Reason::External,
-                        )
-                    });
-                    let on_taint = Arc::new(move |server: &str, tool: &str| {
-                        let Some(ai) = ai_taint.upgrade() else {
-                            return;
-                        };
-                        let Ok(engine) = ai.engine() else {
-                            return;
-                        };
-                        let step = engine
-                            .read_object(&run_taint)
-                            .ok()
-                            .and_then(|obj| workspace_format::orb::read_orb_run(&obj).ok())
-                            .map(|rec| rec.step)
-                            .unwrap_or(0);
-                        let _ = ai.note_untrusted(
-                            &run_taint,
-                            &engine,
-                            workspace_format::orb::UntrustedEntry {
-                                step,
-                                label: "mcp".to_owned(),
-                                source: format!("{server}/{tool}"),
-                            },
-                        );
-                    });
+                    let gate = BridgeGate {
+                        ai: self.weak_self(),
+                        run: run.to_owned(),
+                        orb: orb.as_ref().map(|orb| orb.id.clone()),
+                        call: call.id.clone(),
+                        allowed: allowed_mcp.clone(),
+                        asking: Mutex::new(()),
+                    };
                     match super::mcp::McpBridge::start(
                         self.commands.runtime().handle(),
                         self.mcp.clone(),
-                        allowed_mcp,
-                        approve,
-                        on_taint,
+                        Arc::new(gate),
                     ) {
                         Ok(bridge) => {
                             let via_proxy = pass.as_ref().is_some_and(|p| {

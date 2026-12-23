@@ -100,6 +100,10 @@ pub(crate) struct Ask {
     pub(crate) notes: Vec<String>,
     /// The private and trusted text the sheet marks details against.
     pub(crate) text: Option<AskText>,
+    /// The call to an MCP server's tool that asks, which the sheet shows in
+    /// place of the command or the call that makes it: the arguments and
+    /// the tool's schema.
+    pub(crate) server_call: Option<(String, String)>,
     /// The outgoing text of a browser upload when it differs from its
     /// arguments, so the sheet shows and marks it.
     pub(crate) outgoing: Option<String>,
@@ -563,6 +567,23 @@ impl Policy {
             Reason::Remember => {
                 text = Some(self.ask_text(true));
             }
+            Reason::Server(call) => {
+                if call.carries
+                    && let Some((source, _)) = self.match_text(arguments, true)
+                {
+                    lines(
+                        &mut notes,
+                        format!("Sends text from {source} to {}.", call.name),
+                    );
+                }
+                if !call.accepted {
+                    lines(
+                        &mut notes,
+                        format!("{} added or changed this tool.", call.name),
+                    );
+                }
+                text = Some(self.ask_text(true));
+            }
             Reason::Plugin(build) => {
                 for line in &build.notes {
                     lines(&mut notes, line.clone());
@@ -570,18 +591,20 @@ impl Policy {
             }
             _ => {}
         }
+        let sends = matches!(reason, Reason::Server(call) if call.carries);
         if let Some(taint) = &self.taint_line
-            && matches!(
-                reason,
-                Reason::Search { .. }
-                    | Reason::SendsText { .. }
-                    | Reason::TaintedHost { .. }
-                    | Reason::ShareText { .. }
-                    | Reason::CarriesText(..)
-                    | Reason::UnseenUrl(_)
-                    | Reason::Remember
-                    | Reason::Plugin(_)
-            )
+            && (sends
+                || matches!(
+                    reason,
+                    Reason::Search { .. }
+                        | Reason::SendsText { .. }
+                        | Reason::TaintedHost { .. }
+                        | Reason::ShareText { .. }
+                        | Reason::CarriesText(..)
+                        | Reason::UnseenUrl(_)
+                        | Reason::Remember
+                        | Reason::Plugin(_)
+                ))
         {
             lines(&mut notes, taint.clone());
         }
@@ -1115,7 +1138,14 @@ impl Ai {
         call: &AiToolCall,
     ) -> Option<Ask> {
         // It asks from inside the call, once Noura read what the plugin wants.
-        if target.plugin == KERNEL_PLUGIN_ID && target.tool == plugin_builds::INSTALL_PLUGIN {
+        // A call to an MCP server's tool does too, once Noura knows how the
+        // server defines the tool.
+        if target.plugin == KERNEL_PLUGIN_ID
+            && matches!(
+                target.tool.as_str(),
+                plugin_builds::INSTALL_PLUGIN | crate::ai::mcp::CALL_TOOL
+            )
+        {
             return None;
         }
         let facts = self.facts(engine, policy, run, target, call);
@@ -1204,6 +1234,7 @@ impl Ai {
             inside: None,
             notes,
             text,
+            server_call: None,
             outgoing,
         })
     }
@@ -1219,6 +1250,19 @@ impl Ai {
         run: &str,
         call: &AiToolCall,
         reason: Reason,
+    ) -> bool {
+        self.ask_inside_showing(engine, run, call, reason, None)
+    }
+
+    /// [`Self::ask_inside`], for a call whose sheet shows `server_call`,
+    /// the arguments and the schema of the MCP server's tool it calls.
+    pub(crate) fn ask_inside_showing(
+        &self,
+        engine: &WorkspaceEngine,
+        run: &str,
+        call: &AiToolCall,
+        reason: Reason,
+        server_call: Option<(String, String)>,
     ) -> bool {
         let mut policy = self.policy(run, engine);
         if matches!(reason, Reason::Plugin(_)) {
@@ -1282,6 +1326,7 @@ impl Ai {
             inside: Some(call.id.clone()),
             notes,
             text,
+            server_call,
             outgoing: None,
         };
         let (sender, answers) = std::sync::mpsc::channel();

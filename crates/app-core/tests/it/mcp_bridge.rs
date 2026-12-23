@@ -62,6 +62,15 @@ for line in sys.stdin:
                         },
                     },
                     {
+                        "name": "read_widget",
+                        "description": "Read a widget.",
+                        "annotations": {"readOnlyHint": True},
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {"name": {"type": "string"}},
+                        },
+                    },
+                    {
                         "name": "delete_widget",
                         "description": "Delete a widget permanently.",
                         "inputSchema": {
@@ -241,6 +250,14 @@ fi";
     app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
         .unwrap();
     app.send_to_orb(MEETINGS, "Run MCP checks.").unwrap();
+    // A tool without a read-only hint asks, from a command too.
+    ai::wait_until(&mut app, "MCP approval prompt", |app| {
+        app.ai_tool_prompt().is_some()
+    });
+    let prompt = app.ai_tool_prompt().unwrap();
+    assert_eq!(prompt.title, "Use Server demo: create_widget");
+    app.answer_ai_approval(&prompt, Some(ApprovalScope::Once))
+        .unwrap();
     orbs::wait_for_runs(&mut app, MEETINGS, 1);
 
     // Confirm secret never reached any workspace file or app-data JSON file.
@@ -293,13 +310,14 @@ echo \"DEMO=$(noura-mcp call demo create_widget '{\"name\":\"ok\"}')\"";
         .unwrap();
     app.send_to_orb(MEETINGS, "Call MCP.").unwrap();
 
-    // Wait for the approval gate raised by `noura-mcp call demo create_widget`.
-    ai::wait_until(&mut app, "MCP approval prompt", |app| {
-        app.ai_tool_prompt().is_some()
-    });
-    let prompt = app.ai_tool_prompt().unwrap();
-    app.answer_ai_approval(&prompt, Some(ApprovalScope::Once))
-        .unwrap();
+    // The command asks, then the call it makes to `demo`. The one to
+    // `other` fails without a question.
+    for title in ["Run ", "Use Server demo: create_widget"] {
+        let prompt = ai::tool_prompt(&mut app);
+        assert!(prompt.title.starts_with(title), "{}", prompt.title);
+        app.answer_ai_approval(&prompt, Some(ApprovalScope::Once))
+            .unwrap();
+    }
     orbs::wait_for_runs(&mut app, MEETINGS, 1);
 }
 

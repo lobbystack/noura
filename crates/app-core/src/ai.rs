@@ -1499,24 +1499,108 @@ impl Ai {
             .map_err(|msg| AppError::new("mcp_secret_failed", msg))
     }
 
-    pub(super) fn should_ask_mcp(
+    /// The servers that the run `run` of the Orb `orb_id` may use now,
+    /// among `allowed`, those it could when its command started. Turning a
+    /// server off, or taking it from the Orb, counts at once.
+    pub(super) fn mcp_still_allowed(
+        &self,
+        engine: &local_core::WorkspaceEngine,
+        orb_id: Option<&str>,
+        allowed: &[String],
+    ) -> Vec<String> {
+        let now = self.allowed_mcp_ids(engine, orb_id);
+        allowed
+            .iter()
+            .filter(|id| now.contains(id))
+            .cloned()
+            .collect()
+    }
+
+    /// Whether the call `call` of the run `run` may use `tool` of the MCP
+    /// server `server` with `arguments`: it asks you when the run's Orb or
+    /// the tool needs it. The model reaches a server through a command or
+    /// through `mcp_call`, and both come here.
+    pub(super) fn approve_server_call(
         &self,
         engine: &local_core::WorkspaceEngine,
         run: &str,
-        orb: Option<&workspace_format::orb::Orb>,
-    ) -> bool {
+        (orb_id, allowed): (Option<&str>, &[String]),
+        call: &str,
+        (server, tool, arguments): (&str, &str, &serde_json::Value),
+    ) -> Result<(), (u16, String)> {
+        let allowed = self.mcp_still_allowed(engine, orb_id, allowed);
+        let facts = self
+            .runtime
+            .block_on(self.mcp.tool_facts(&allowed, server, tool))?;
         let policy = self.policy(run, engine);
-        if let Some(orb) = orb {
-            if orb.full_access {
-                return false;
-            }
-            orb.approval == workspace_format::orb::ApprovalMode::Ask || policy.context.tainted
-        } else {
-            if self.default_orb_full_access() {
-                return false;
-            }
-            self.asks_before_changes() || policy.context.tainted
+        let arguments = arguments.to_string();
+        let touch = approvals::ServerCall {
+            server: server.to_owned(),
+            name: facts.server_name,
+            tool: tool.to_owned(),
+            definition: facts.definition.clone(),
+            read_only: facts.read_only,
+            accepted: facts.accepted,
+            carries: policy.match_text(&arguments, true).is_some(),
+        };
+        let decision = approvals::decide(
+            &approvals::Facts {
+                // The server's word that a tool only reads isn't Noura's,
+                // so an Orb that asks before changes asks for it too.
+                effect: Some(approvals::Effect::Change),
+                touches: vec![approvals::Touch::Server(Box::new(touch.clone()))],
+            },
+            policy.context,
+            policy.mode,
+        );
+        let reason = match decision {
+            approvals::Decision::Runs => return Ok(()),
+            approvals::Decision::Asks(reason @ approvals::Reason::Server(_)) => reason,
+            approvals::Decision::Asks(_) => approvals::Reason::Server(Box::new(touch)),
+        };
+        let asked = AiToolCall {
+            id: call.to_owned(),
+            name: mcp::CALL_TOOL.to_owned(),
+            arguments: arguments.clone(),
+        };
+        if !self.ask_inside_showing(engine, run, &asked, reason, Some((arguments, facts.schema))) {
+            return Err((403, "This MCP call was denied.".to_owned()));
         }
+        if !facts.accepted {
+            self.mcp.accept_tool(server, tool, &facts.definition);
+        }
+        Ok(())
+    }
+
+    /// Note that the run `run` takes in what the MCP server's `source`
+    /// said, before it gets it: a result, or the names and descriptions of
+    /// tools, which the server wrote too. A run that can't be marked
+    /// doesn't get the text.
+    pub(super) fn take_server_text(
+        &self,
+        engine: &local_core::WorkspaceEngine,
+        run: &str,
+        source: &str,
+    ) -> bool {
+        let step = engine
+            .read_object(run)
+            .ok()
+            .and_then(|object| workspace_format::orb::read_orb_run(&object).ok())
+            .map(|record| record.step)
+            .unwrap_or(0);
+        self.take_untrusted(
+            run,
+            engine,
+            workspace_format::orb::UntrustedEntry {
+                step,
+                label: "mcp".to_owned(),
+                source: source.to_owned(),
+            },
+        )
+        .inspect_err(|error| {
+            tracing::warn!(code = %error.code, "a run didn't get an MCP server's text");
+        })
+        .is_ok()
     }
 
     /// Execute the non-bash Code Mode tools (`mcp_search`, `mcp_call`).
@@ -1528,14 +1612,7 @@ impl Ai {
         call: &AiToolCall,
         arguments: &serde_json::Value,
     ) -> tools::Settled {
-        let orb = orb_id.and_then(|id| orbs::read(engine, id).ok());
-        if orb_id.is_some() && orb.is_none() {
-            return tools::Settled::Failed {
-                code: tools::TOOL_FAILED,
-                message: "The Orb's file can't be read.".to_owned(),
-            };
-        }
-        let allowed = self.mcp.allowed_ids(orb.as_ref());
+        let allowed = self.allowed_mcp_ids(engine, orb_id);
         if allowed.is_empty() {
             return tools::Settled::Refused {
                 code: "server_not_allowed".to_owned(),
@@ -1543,51 +1620,34 @@ impl Ai {
                 details: serde_json::json!({}),
             };
         }
-        match call.name.as_str() {
+        let text = |name: &str| arguments.get(name).and_then(serde_json::Value::as_str);
+        let (source, outcome) = match call.name.as_str() {
             mcp::SEARCH_TOOL => {
-                let server = arguments.get("server").and_then(serde_json::Value::as_str);
-                let describe = arguments
-                    .get("describe")
-                    .and_then(serde_json::Value::as_str);
-                let outcome = if let (Some(server), Some(tool)) = (server, describe) {
-                    self.runtime
-                        .block_on(self.mcp.describe(&allowed, server, tool))
+                let server = text("server");
+                if let (Some(server), Some(tool)) = (server, text("describe")) {
+                    (
+                        format!("{server}/{tool}"),
+                        self.runtime
+                            .block_on(self.mcp.describe(&allowed, server, tool)),
+                    )
                 } else {
-                    let query = arguments
-                        .get("query")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or_default();
-                    self.runtime
-                        .block_on(self.mcp.search(&allowed, query, server))
-                        .map(|list| serde_json::json!({ "tools": list }))
-                };
-                match outcome {
-                    Ok(value) => tools::Settled::Answered(value.to_string()),
-                    Err((403, msg)) => tools::Settled::Refused {
-                        code: "server_not_allowed".to_owned(),
-                        message: msg,
-                        details: serde_json::json!({}),
-                    },
-                    Err((_, msg)) => tools::Settled::Failed {
-                        code: tools::TOOL_FAILED,
-                        message: msg,
-                    },
+                    let query = text("query").unwrap_or_default();
+                    (
+                        server.unwrap_or(mcp::SEARCH_TOOL).to_owned(),
+                        self.runtime
+                            .block_on(self.mcp.search(&allowed, query, server))
+                            .map(|list| serde_json::json!({ "tools": list })),
+                    )
                 }
             }
             mcp::CALL_TOOL => {
-                let server = arguments
-                    .get("server")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or_default();
-                let tool = arguments
-                    .get("tool")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or_default();
+                let server = text("server").unwrap_or_default();
+                let tool = text("tool").unwrap_or_default();
                 let args = arguments
                     .get("arguments")
                     .cloned()
                     .unwrap_or_else(|| serde_json::json!({}));
-                if let Err((code, msg)) = self.mcp.check_allowed(&allowed, server, tool) {
+                if let Err((code, message)) = self.mcp.check_allowed(&allowed, server, tool) {
                     return tools::Settled::Refused {
                         code: if code == 403 {
                             "tool_not_allowed"
@@ -1595,41 +1655,56 @@ impl Ai {
                             "server_not_found"
                         }
                         .to_owned(),
-                        message: msg,
+                        message,
                         details: serde_json::json!({}),
                     };
                 }
-                match self
-                    .runtime
-                    .block_on(self.mcp.call(&allowed, server, tool, args))
-                {
-                    Ok(value) => {
-                        let step = engine
-                            .read_object(run)
-                            .ok()
-                            .and_then(|obj| workspace_format::orb::read_orb_run(&obj).ok())
-                            .map(|rec| rec.step)
-                            .unwrap_or(0);
-                        let _ = self.note_untrusted(
-                            run,
-                            engine,
-                            workspace_format::orb::UntrustedEntry {
-                                step,
-                                label: "mcp".to_owned(),
-                                source: format!("{server}/{tool}"),
-                            },
-                        );
-                        tools::Settled::Answered(value.to_string())
+                match self.approve_server_call(
+                    engine,
+                    run,
+                    (orb_id, &allowed),
+                    &call.id,
+                    (server, tool, &args),
+                ) {
+                    Ok(()) => {}
+                    Err((403, _)) => return tools::Settled::Denied,
+                    Err((_, message)) => {
+                        return tools::Settled::Failed {
+                            code: tools::TOOL_FAILED,
+                            message,
+                        };
                     }
-                    Err((_, msg)) => tools::Settled::Failed {
-                        code: tools::TOOL_FAILED,
-                        message: msg,
-                    },
                 }
+                let allowed = self.mcp_still_allowed(engine, orb_id, &allowed);
+                (
+                    format!("{server}/{tool}"),
+                    self.runtime
+                        .block_on(self.mcp.call(&allowed, server, tool, args)),
+                )
             }
-            _ => tools::Settled::Failed {
-                code: tools::TOOL_NOT_FOUND,
-                message: "Unknown MCP tool.".to_owned(),
+            _ => {
+                return tools::Settled::Failed {
+                    code: tools::TOOL_NOT_FOUND,
+                    message: "Unknown MCP tool.".to_owned(),
+                };
+            }
+        };
+        match outcome {
+            Ok(value) if self.take_server_text(engine, run, &source) => {
+                tools::Settled::Answered(value.to_string())
+            }
+            Ok(_) => tools::Settled::Failed {
+                code: tools::TOOL_FAILED,
+                message: "Noura couldn't mark this run as holding a server's text.".to_owned(),
+            },
+            Err((403, message)) => tools::Settled::Refused {
+                code: "server_not_allowed".to_owned(),
+                message,
+                details: serde_json::json!({}),
+            },
+            Err((_, message)) => tools::Settled::Failed {
+                code: tools::TOOL_FAILED,
+                message,
             },
         }
     }
@@ -3741,7 +3816,23 @@ fn prompt_of(run: &Run, lang: crate::i18n::Lang) -> Option<AiToolPrompt> {
         .find(|tool| tool.name == asked.name)
         .map(|tool| tool.input_schema.as_str())
         .unwrap_or("{}");
-    let heading = tools::heading(&ask.action, &target.plugin, &target.tool, &asked.arguments);
+    // A call to an MCP server's tool shows what that tool gets, whether a
+    // command makes it or the model.
+    let (arguments, schema, shown_as) = match (&ask.server_call, &ask.reason) {
+        (Some((arguments, schema)), approvals::Reason::Server(call)) => (
+            arguments.as_str(),
+            schema.as_str(),
+            // Never the server's ID: one called `tasks` would hide the
+            // fields that a plugin of Noura's own by that name does.
+            ("mcp", call.tool.as_str()),
+        ),
+        _ => (
+            asked.arguments.as_str(),
+            schema,
+            (target.plugin.as_str(), target.tool.as_str()),
+        ),
+    };
+    let heading = tools::heading(&ask.action, shown_as.0, shown_as.1, arguments);
     Some(AiToolPrompt {
         run: run.id.clone(),
         chat: run.chat.clone(),
@@ -3753,8 +3844,8 @@ fn prompt_of(run: &Run, lang: crate::i18n::Lang) -> Option<AiToolPrompt> {
         tool: target.tool.clone(),
         plugin_id: target.plugin.clone(),
         plugin_name: target.plugin_name.clone(),
-        fields: tools::fields(&asked.arguments, schema),
-        input: tools::indented(&asked.arguments),
+        fields: tools::fields(arguments, schema),
+        input: tools::indented(arguments),
         scopes: ask.scopes.clone(),
         since: ask.since,
         asked: ask.asked.clone(),
@@ -3773,14 +3864,8 @@ fn prompt_of(run: &Run, lang: crate::i18n::Lang) -> Option<AiToolPrompt> {
             ),
         },
         details: {
-            let mut details = tools::details(
-                &ask.reason,
-                (&target.plugin, &target.tool),
-                &asked.arguments,
-                schema,
-                &heading,
-                lang,
-            );
+            let mut details =
+                tools::details(&ask.reason, shown_as, arguments, schema, &heading, lang);
             if target.tool == "browser_upload"
                 && let Some(outgoing) = &ask.outgoing
             {

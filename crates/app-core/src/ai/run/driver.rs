@@ -1683,7 +1683,10 @@ impl Ai {
             let name = target.tool.as_str();
             match name {
                 "web_search" => (Some("web".to_owned()), "web_search".to_owned()),
-                "mcp_call" => (Some("mcp".to_owned()), "mcp_call".to_owned()),
+                // The names and descriptions that a search finds are the
+                // server's own words too. The call noted its server and
+                // tool in the record already.
+                "mcp_call" | "mcp_search" => (Some("mcp".to_owned()), name.to_owned()),
                 "web_fetch" => {
                     let source = serde_json::from_str::<Value>(content)
                         .ok()
