@@ -1692,3 +1692,271 @@ fn a_fix_asks_again_after_what_you_attach() {
     }
     assert!(wrong.is_empty(), "{wrong:?}");
 }
+
+/// What the chat's first message had the AI do.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Before {
+    /// It read a note of yours.
+    OwnNote,
+    Search,
+    TextFile,
+    Pdf,
+    /// It searched, then Noura quit and opened again.
+    Relaunch,
+    /// It searched, then a summary took the messages' place.
+    Summary,
+    /// It searched and changed a note, which you undid.
+    Undone,
+    /// It searched and had nothing to report, so its messages stay out of
+    /// later requests.
+    Quiet,
+    /// It read a note of yours, and its record is damaged or gone.
+    DamagedRecord,
+    NoRecord,
+}
+
+/// Answers the message that says "Build" with an install and a fix, and
+/// any other as `before` says.
+fn two_messages(before: Before) -> Arc<orbs::Scripted> {
+    orbs::Scripted::new(move |request| {
+        let start = request
+            .messages
+            .iter()
+            .rposition(|line| line.starts_with("user: Look") || line.starts_with("user: Build"))
+            .unwrap();
+        let done = request.messages[start..]
+            .iter()
+            .filter(|line| line.starts_with("tool: result"))
+            .count();
+        let asked = &request.messages[start];
+        let attached = asked
+            .split_once("[Files the person mentioned in this message: ")
+            .and_then(|(_, rest)| Some(rest.split_once(']')?.0.to_owned()));
+        let search = ("web_search", json!({ "query": "tomato care" }));
+        let calls = if asked.starts_with("user: Build") {
+            vec![install("beds"), install("fix")]
+        } else {
+            match before {
+                Before::OwnNote | Before::DamagedRecord | Before::NoRecord => {
+                    vec![("read", json!({ "path": "Notes/Beds.md" }))]
+                }
+                Before::TextFile | Before::Pdf => {
+                    vec![("read", json!({ "path": attached.unwrap() }))]
+                }
+                Before::Undone => vec![
+                    (
+                        "write",
+                        json!({ "path": "Orbs/Builder/New.md", "content": "Two." }),
+                    ),
+                    search,
+                ],
+                _ => vec![search],
+            }
+        };
+        match calls.get(done) {
+            Some((tool, arguments)) => orbs::Reply::Call((*tool).to_owned(), arguments.clone()),
+            None if before == Before::Quiet => orbs::Reply::Text("HEARTBEAT_OK".to_owned()),
+            None => orbs::Reply::Text("Done.".to_owned()),
+        }
+    })
+}
+
+/// A message after a run ends starts a new run, which gets what the runs
+/// before it read. What was untrusted then still is, so a fix asks again
+/// and the first question says why. A chat that read only your own notes
+/// asks once.
+#[test]
+fn a_fix_asks_again_after_what_the_chat_read_before() {
+    let mut wrong = Vec::new();
+    for before in [
+        Before::OwnNote,
+        Before::Search,
+        Before::TextFile,
+        Before::Pdf,
+        Before::Relaunch,
+        Before::Summary,
+        Before::Undone,
+        Before::Quiet,
+        Before::DamagedRecord,
+        Before::NoRecord,
+    ] {
+        let fixture = workspace("");
+        crate::support::write(&fixture.root, "Notes/Beds.md", b"Two rows.\n");
+        if build(&fixture, "hello_plugin", "beds", &[PAGES, FORECAST]).is_none() {
+            return;
+        }
+        let fix = build(&fixture, "hello_plugin", "fix", &[]).unwrap();
+        declare(&fix, "beds", "0.2.0", &[PAGES, FORECAST]);
+        let provider = two_messages(before);
+        let (mut app, _) = launch(&fixture, provider.clone());
+        app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
+        let attached = match before {
+            Before::TextFile => Some(("soil.txt", b"Clay.\n".to_vec())),
+            Before::Pdf => Some(("soil.pdf", crate::pdf_viewer::numbered_pages(2))),
+            _ => None,
+        };
+        if let Some((name, bytes)) = attached {
+            let path = fixture.outside().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            app.attach_file("orbs", ORB, &path).unwrap();
+        }
+        let run = app
+            .ai_chats("orbs")
+            .send_to_orb(ORB, "Look it up.")
+            .unwrap();
+        let asked = drive(&mut app, 0, Some(ApprovalScope::Once));
+        // The Orb asks before it writes.
+        assert!(
+            before == Before::Undone || asked.is_empty(),
+            "{before:?}: {asked:?}"
+        );
+        let (record, _) = orbs::run_files(&fixture.root).remove(0);
+        let record = fixture.root.join(record);
+        match before {
+            Before::Relaunch => {
+                drop(app);
+                app = launch(&fixture, provider.clone()).0;
+            }
+            Before::Summary => {
+                let engine = app.workspace_engine().unwrap();
+                let read = engine.read_chat(&run.chat).unwrap();
+                engine
+                    .append_chat_context_summary(local_core::AppendChatContextSummaryInput {
+                        chat_id: run.chat.clone(),
+                        run_id: run.id.clone(),
+                        summarizes_through_message_id: read.messages.last().unwrap().id.clone(),
+                        content: "They grow tomatoes.".to_owned(),
+                        epoch: None,
+                        expected_chat_revision: read.chat.revision,
+                    })
+                    .unwrap();
+            }
+            Before::Undone => {
+                assert!(fixture.exists("Orbs/Builder/New.md"));
+                assert!(app.ai_chats("chat").undo_run(&run.id).unwrap().undone);
+                assert!(!fixture.exists("Orbs/Builder/New.md"));
+            }
+            Before::DamagedRecord => std::fs::write(&record, "---\nid: [\n---\n").unwrap(),
+            Before::NoRecord => std::fs::remove_file(&record).unwrap(),
+            _ => {}
+        }
+        app.ai_chats("orbs").send_to_orb(ORB, "Build it.").unwrap();
+        let asked = settle_build(&mut app, &provider);
+        assert_eq!(
+            version(&app, "beds").as_deref(),
+            Some("0.2.0"),
+            "{before:?}"
+        );
+        let line = asked[0].iter().find(|line| line.starts_with("After "));
+        let clean = matches!(before, Before::OwnNote | Before::Quiet);
+        if asked.len() != if clean { 1 } else { 2 } || line.is_some() == clean {
+            wrong.push((before, asked));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Allow each question once until the build and its fix are in and the Orb
+/// is done, whatever the run's record says, and give each one's lines.
+fn settle_build(app: &mut App, provider: &orbs::Scripted) -> Vec<Vec<String>> {
+    let mut asked = Vec::new();
+    let deadline = Instant::now() + app_core::patience(Duration::from_secs(60));
+    loop {
+        app.poll();
+        if let Some(prompt) = app.ai_tool_prompt() {
+            asked.push(
+                prompt
+                    .details
+                    .iter()
+                    .filter_map(|detail| match detail {
+                        app_core::AiToolDetail::Sentence(text) => Some(text.clone()),
+                        _ => None,
+                    })
+                    .collect(),
+            );
+            app.answer_ai_approval(&prompt, Some(ApprovalScope::Once))
+                .unwrap();
+            continue;
+        }
+        let fixed = provider.requests().iter().any(|request| {
+            let lines = request.messages.iter().rev();
+            let last = lines
+                .clone()
+                .take_while(|line| !line.starts_with("user: Build"));
+            last.filter(|line| line.starts_with("tool: result")).count() == 2
+        });
+        let working = app.orbs().is_ok_and(|orbs| {
+            orbs.iter()
+                .any(|orb| orb.id == ORB && orb.state == app_core::AiOrbState::Working)
+        });
+        if fixed && !working {
+            return asked;
+        }
+        assert!(Instant::now() < deadline, "the run never ended: {asked:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// An image's mark is only in the run's record, so a record that got
+/// damaged or went before the fix counts as untrusted too. Without the
+/// record Noura can't tell a clean run either, so that asks as well.
+#[test]
+fn a_fix_asks_again_without_a_readable_record() {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(4, 4)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let png = png.into_inner();
+    let mut wrong = Vec::new();
+    for image in [true, false] {
+        for gone in [true, false] {
+            let fixture = workspace("");
+            if build(&fixture, "hello_plugin", "beds", &[PAGES, FORECAST]).is_none() {
+                return;
+            }
+            let fix = build(&fixture, "hello_plugin", "fix", &[]).unwrap();
+            declare(&fix, "beds", "0.2.0", &[PAGES, FORECAST]);
+            let provider = two_messages(Before::OwnNote);
+            let system = crate::support::FakeSystem::new();
+            system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
+            let mut app = fixture.app_with(system);
+            app.act_on_plugin("orbs", PluginAction::SetEnabled(true));
+            app.set_ai_client(provider.clone());
+            app.save_ai_provider(ai::provider(
+                "Local",
+                "anthropic",
+                "claude-sonnet-5-5",
+                None,
+            ))
+            .unwrap();
+            if image {
+                let path = fixture.outside().join("bed.png");
+                std::fs::write(&path, &png).unwrap();
+                app.attach_file("orbs", ORB, &path).unwrap();
+            }
+            let root = fixture.root.clone();
+            let calls = Mutex::new(0);
+            app.set_ai_tool_gate(Some(Arc::new(move |tool: &str| {
+                if tool != "install_plugin" {
+                    return;
+                }
+                let mut calls = calls.lock().unwrap();
+                *calls += 1;
+                if *calls == 2 {
+                    let record = root.join(&orbs::run_files(&root)[0].0);
+                    if gone {
+                        std::fs::remove_file(record).unwrap();
+                    } else {
+                        std::fs::write(record, "---\nid: [\n---\n").unwrap();
+                    }
+                }
+            })));
+            app.ai_chats("orbs").send_to_orb(ORB, "Build it.").unwrap();
+            let asked = settle_build(&mut app, &provider);
+            if asked.len() != 2 {
+                wrong.push((image, gone, asked, told(&provider)));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

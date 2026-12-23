@@ -617,6 +617,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["After reading {path}, a download.", "Après la lecture de {path}, un téléchargement.", "Después de leer {path}, una descarga."],
     ["a web page", "une page web", "una página web"],
     ["After reading {url}.", "Après la lecture de {url}.", "Después de leer {url}."],
+    ["After a run whose record can't be read.", "Après une exécution dont le journal est illisible.", "Después de una ejecución cuyo registro no se puede leer."],
     ["After a web search.", "Après une recherche web.", "Después de una búsqueda web."],
     ["After reading a page.", "Après la lecture d'une page.", "Después de leer una página."],
     ["Stopped.", "Arrêté.", "Detenido."],

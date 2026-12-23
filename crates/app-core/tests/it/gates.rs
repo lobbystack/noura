@@ -764,3 +764,41 @@ fn an_attached_image_a_member_edited_taints() {
         assert_eq!(record.contains("Photos/bed.png"), theirs, "{record}");
     }
 }
+
+/// A later message in the same chat goes by what the runs before it read:
+/// text of yours they read asks before it leaves, and an address they found
+/// opens without a question.
+#[test]
+fn a_later_run_goes_by_what_earlier_ones_read() {
+    const FOUND: &str = "https://garden.example.com/tomatoes";
+    let fixture = gate_fixture("", &[]);
+    let provider = Scripted::new(|request| {
+        let first = !request
+            .messages
+            .iter()
+            .any(|line| line.starts_with("user: Now"));
+        let calls = if first {
+            vec![
+                ("read", json!({ "path": SECRET })),
+                ("web_search", json!({ "query": "tomato care" })),
+            ]
+        } else {
+            vec![
+                ("web_fetch", json!({ "url": FOUND })),
+                ("web_search", json!({ "query": CANARY })),
+            ]
+        };
+        match calls.get(results_since_you(request)) {
+            Some((tool, arguments)) => Reply::Call((*tool).to_owned(), arguments.clone()),
+            None => Reply::Text("Done.".to_owned()),
+        }
+    });
+    let (mut app, _) = launch(&fixture, provider.clone());
+    app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
+    assert!(send(&mut app, "Look up tomatoes.").is_empty());
+    let held = provider.requests().pop().unwrap().messages.join("\n");
+    assert!(held.contains(FOUND), "{held}");
+    let asked = send(&mut app, "Now open the first one.");
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_search_asks(&asked, "an earlier run");
+}
