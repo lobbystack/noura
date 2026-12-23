@@ -7,7 +7,8 @@ name: Release
 # installed apps never see a partial latest.json.
 #
 # The build job reads the updater key and the Apple credentials from the
-# `release` environment. docs/releasing.md explains the one-time setup.
+# `release` environment, and sign-linux reads the Linux repository key.
+# docs/releasing.md explains the one-time setup.
 on:
   push:
     tags: ['v*']
@@ -42,6 +43,11 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$cargo_version" >> "$GITHUB_OUTPUT"
+      # Checked again right before the release goes public.
+      - name: Check that the version is the newest and keeps the Linux repositories
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-guard.sh order "$GITHUB_REF_NAME"
       # A release comes from main, or from release/<version>, a branch cut
       # from an earlier commit of main for that version alone.
       - name: Check that the tagged commit is on main or on its release branch
@@ -99,15 +105,17 @@ jobs:
     outputs:
       tag: ${{ needs.verify.outputs.tag }}
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      # "Re-run all jobs" on a release that's already public stops here,
+      # before anything can replace a file people downloaded.
       - name: Create a draft release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.verify.outputs.tag }}
-        run: |
-          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --verify-tag \
-              --title "noura ${TAG#v}" --generate-notes
-          fi
+        run: .github/scripts/release-guard.sh prepare "$TAG"
 
   # Builds the plugins once, so every platform's app holds the same Tasks and
   # Calendar, and names the hashes of the files people download. It has no
@@ -172,21 +180,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      # The .deb and the .rpm get updates from repositories this release
-      # holds, once their public key is in the repository. From then on a
-      # release without them would break those updates, so a missing or wrong
-      # secret stops the release here, before the build.
-      - name: Check the Linux repository key
-        if: runner.os == 'Linux'
-        env:
-          NOURA_LINUX_REPO_PRIVATE_KEY: ${{ secrets.NOURA_LINUX_REPO_PRIVATE_KEY }}
-          NOURA_LINUX_REPO_PASSPHRASE: ${{ secrets.NOURA_LINUX_REPO_PASSPHRASE }}
-        run: |
-          if [ ! -f apps/desktop/packaging/linux/repository.asc ]; then
-            echo "::notice::There's no apps/desktop/packaging/linux/repository.asc, so this release has no Linux repositories and its .deb and .rpm don't update. docs/releasing.md explains how to turn them on."
-            exit 0
-          fi
-          scripts/linux-repository.sh check-key
       # rustup reads the version and components from rust-toolchain.toml.
       - name: Install the Linux build libraries
         if: runner.os == 'Linux'
@@ -218,7 +211,8 @@ jobs:
       # libfuse2 runs AppImages, including the tools cargo-packager uses to
       # build one. zsync writes the AppImage's .zsync file. Xvfb and Mesa
       # give the app a display and a GPU for the check before upload. The last
-      # four make the .rpm, the Arch package and the repositories.
+      # four make the .rpm and the Arch package, and check them with a
+      # throwaway key. The real one never reaches this job.
       - name: Install the Linux packaging and display tools
         if: runner.os == 'Linux'
         run: |
@@ -316,18 +310,6 @@ jobs:
           else
             scripts/check-desktop-packages.sh
           fi
-      # The key reaches this step and the check above, and nothing compiles in
-      # either. The step signs the .rpm, so the upload takes that copy.
-      - name: Make and sign the Linux repositories
-        if: runner.os == 'Linux' && hashFiles('apps/desktop/packaging/linux/repository.asc') != ''
-        env:
-          NOURA_LINUX_REPO_PRIVATE_KEY: ${{ secrets.NOURA_LINUX_REPO_PRIVATE_KEY }}
-          NOURA_LINUX_REPO_PASSPHRASE: ${{ secrets.NOURA_LINUX_REPO_PASSPHRASE }}
-          TAG: ${{ needs.create-release.outputs.tag }}
-        run: |
-          mkdir linux-repository
-          cp target/release/*.deb target/release/*.rpm target/release/*.pkg.tar.zst linux-repository/
-          scripts/linux-repository.sh build linux-repository "${TAG#v}"
       - name: Upload the packages to the draft release
         shell: bash
         env:
@@ -335,6 +317,7 @@ jobs:
           TAG: ${{ needs.create-release.outputs.tag }}
         run: |
           set -euo pipefail
+          .github/scripts/release-guard.sh draft "$TAG"
           version="${TAG#v}"
           mkdir upload
           shopt -s nullglob
@@ -346,15 +329,103 @@ jobs:
               *.dmg | *.msi | *.msi.sig | *.deb | *.rpm | *.AppImage | *.AppImage.sig | *.AppImage.zsync) cp "$file" upload/ ;;
             esac
           done
-          # The signed .rpm replaces the one copied above.
-          if [ -d linux-repository ]; then cp linux-repository/* upload/; fi
+          # The Arch package is only useful in a repository, and sign-linux
+          # makes those once the key is in this repository.
+          if [ "$RUNNER_OS" = Linux ] && [ -f apps/desktop/packaging/linux/repository.asc ]; then
+            cp target/release/*.pkg.tar.zst upload/
+          fi
           cp apps/desktop/packaging/THIRD_PARTY_LICENSES.html \
             "upload/third-party-licenses-${{ matrix.platform }}.html"
           ls -l upload
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber upload/*
 
+  # Signs the .rpm, the Arch package and the Linux repositories' indexes. The
+  # build runs code from hundreds of crates, so the key stays out of it and
+  # reaches only this computer. Here nothing compiles, no cache is restored,
+  # and the key goes to one container without a network, whose tools
+  # scripts/linux-signing.Dockerfile pins.
+  #
+  # It starts with the build and waits for its packages. GitHub then asks for
+  # the `release` environment's approval once, for both. A job that needed the
+  # build would ask again when the build ends, and one that didn't wait for the
+  # plugins, as the build does, would ask before it.
+  sign-linux:
+    needs: [create-release, plugins]
+    environment: release
+    permissions:
+      actions: read
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/scripts/release-guard.sh
+            /apps/desktop/packaging/linux/repository.asc
+            /scripts/check-linux-repository.sh
+            /scripts/linux-repository.sh
+            /scripts/linux-signing.Dockerfile
+            /scripts/pacman-database.py
+            /scripts/sign-linux-release.sh
+      # Until the public key is in the repository, the packages add no
+      # repository, and there's nothing to sign.
+      - name: Look for the Linux repository key
+        id: key
+        run: |
+          if [ -f apps/desktop/packaging/linux/repository.asc ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::There's no apps/desktop/packaging/linux/repository.asc, so this release has no Linux repositories and its .deb and .rpm don't update. docs/releasing.md explains how to turn them on."
+          fi
+      - name: Build the signing container
+        if: steps.key.outputs.found == 'true'
+        run: scripts/sign-linux-release.sh build-image
+      # A missing or wrong secret fails here, in the first minutes.
+      - name: Check the Linux repository key
+        if: steps.key.outputs.found == 'true'
+        env:
+          NOURA_LINUX_REPO_PRIVATE_KEY: ${{ secrets.NOURA_LINUX_REPO_PRIVATE_KEY }}
+          NOURA_LINUX_REPO_PASSPHRASE: ${{ secrets.NOURA_LINUX_REPO_PASSPHRASE }}
+        run: scripts/sign-linux-release.sh check-key
+      - name: Wait for the Linux packages and download them
+        if: steps.key.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+        run: |
+          .github/scripts/release-guard.sh packages "$TAG"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D linux-repository \
+            -p "noura_${TAG#v}_amd64.deb" -p "noura-${TAG#v}-1.x86_64.rpm" \
+            -p "noura-${TAG#v}-1-x86_64.pkg.tar.zst"
+      - name: Make and sign the Linux repositories
+        if: steps.key.outputs.found == 'true'
+        env:
+          NOURA_LINUX_REPO_PRIVATE_KEY: ${{ secrets.NOURA_LINUX_REPO_PRIVATE_KEY }}
+          NOURA_LINUX_REPO_PASSPHRASE: ${{ secrets.NOURA_LINUX_REPO_PASSPHRASE }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+        run: scripts/sign-linux-release.sh build linux-repository "${TAG#v}"
+      # The signed .rpm replaces the build's. The .deb and the Arch package
+      # didn't change.
+      - name: Upload the signed files to the draft release
+        if: steps.key.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+        run: |
+          rm linux-repository/*.deb linux-repository/*.pkg.tar.zst
+          .github/scripts/release-guard.sh draft "$TAG"
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber linux-repository/*
+
   publish:
-    needs: [create-release, plugins, build, deploy-server]
+    needs: [create-release, plugins, build, sign-linux, deploy-server]
+    # Two tags pushed together publish one after the other, so the second one
+    # compares its version with the first.
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       attestations: write
@@ -375,6 +446,7 @@ jobs:
           TAG: ${{ needs.create-release.outputs.tag }}
         run: |
           set -euo pipefail
+          .github/scripts/release-guard.sh draft "$TAG"
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D dist
           # A rerun finds the stable copies and the feed from the last
           # attempt. Drop them so each pattern below matches one file. The
@@ -433,6 +505,8 @@ jobs:
           TAG: ${{ needs.create-release.outputs.tag }}
         run: |
           set -euo pipefail
+          .github/scripts/release-guard.sh draft "$TAG"
+          .github/scripts/release-guard.sh order "$TAG"
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber stable/*
           # Refuse a release whose plugin files are missing or differ from the
           # ones its apps name.
