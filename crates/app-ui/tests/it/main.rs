@@ -55,6 +55,7 @@ mod projects;
 mod rail;
 mod renders;
 mod restore;
+mod row_alignment;
 mod run_view;
 mod scenes;
 mod settings;

@@ -342,7 +342,7 @@ fn details_page(
     }
     ui.add_space(SPACE_12);
     let mut enabled = row.enabled;
-    ui.horizontal_top(|ui| {
+    crate::common::centered_row(ui, 44.0, |ui| {
         ui.spacing_mut().item_spacing.x = SPACE_16;
         let (rect, _) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
         let icon = egui::Rect::from_center_size(rect.center(), egui::vec2(ICON, ICON));
@@ -353,9 +353,11 @@ fn details_page(
             palette.foreground,
             false,
         );
-        ui.vertical(|ui| {
-            ui.set_width((ui.available_width() - 48.0).max(0.0));
+        let width = (ui.available_width() - 48.0).max(0.0);
+        crate::common::row_text(ui, width, |ui| {
             ui.spacing_mut().item_spacing.y = SPACE_4;
+            // The name's line is as tall as the name, with no room over it.
+            ui.spacing_mut().interact_size.y = SPACE_0;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 ui.label(crate::theme::text(
@@ -374,7 +376,7 @@ fn details_page(
             });
             description(ui, &plugin_summary(row, lang));
         });
-        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             crate::common::switch(ui, &mut enabled, &row.name, workspace_open);
         });
     });

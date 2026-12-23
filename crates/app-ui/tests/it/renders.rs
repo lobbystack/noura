@@ -1664,6 +1664,42 @@ impl app_core::shares::ShareBackend for PolishShares {
     fn set_wake(&self, _wake: std::sync::Arc<dyn Fn() + Send + Sync>) {}
 }
 
+/// Settings > Speech with models on this computer, grades for two
+/// languages and one download under way, in English and French.
+#[test]
+#[ignore = "draws the speech models to PNG files, which needs a GPU"]
+fn the_speech_models_render() {
+    use app_core::LanguageChoice;
+    // It takes the connection and never answers.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    for theme in [Theme::Light, Theme::Dark] {
+        for (choice, code, download) in [
+            (LanguageChoice::En, "en", "Download Parakeet Ultra"),
+            (LanguageChoice::Fr, "fr", "Télécharger Parakeet Ultra"),
+        ] {
+            let stage = scenes::Stage::workspace("Studio")
+                .platform(app_core::Platform::MacOs)
+                .speech_endpoint(format!("http://{}", listener.local_addr().unwrap()));
+            let models = stage.app_data().join("speech/models");
+            std::fs::create_dir_all(&models).unwrap();
+            for model in ["whisper-small-Q8_0.gguf", "parakeet-tdt-0.6b-v3-Q8_0.gguf"] {
+                std::fs::write(models.join(model), b"GGUF").unwrap();
+            }
+            let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+            let app = harness.state_mut().app_mut();
+            app.set_language(choice);
+            app.set_speech_language(Some("fr")).unwrap();
+            app.open_settings_at(app_core::settings_section::SPEECH);
+            settle(&mut harness);
+            harness
+                .get_by_role_and_label(Role::Button, download)
+                .click_accesskit();
+            harness.run_steps(8);
+            save(&mut harness, &format!("speech-models-{code}"), theme);
+        }
+    }
+}
+
 /// The controls and dialogs changed by the UI polish: the Inbox's
 /// sections, Sync status, a plugin's details, Speech's controls, the AI
 /// plugin's provider form, the share dialog, the workspace switcher and

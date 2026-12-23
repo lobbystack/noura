@@ -152,6 +152,7 @@ pub struct Stage {
     folder: PathBuf,
     platform: Option<Platform>,
     now: Option<&'static str>,
+    speech_endpoint: Option<String>,
     launch: Vec<Change>,
 }
 
@@ -164,6 +165,7 @@ impl Default for Stage {
             parent,
             platform: None,
             now: None,
+            speech_endpoint: None,
             launch: Vec::new(),
         }
     }
@@ -234,6 +236,12 @@ impl Stage {
         self
     }
 
+    /// Download speech models from `url`.
+    pub fn speech_endpoint(mut self, url: String) -> Self {
+        self.speech_endpoint = Some(url);
+        self
+    }
+
     /// Open the window as `how` says, and let it settle.
     pub fn draw(self, how: Draw) -> Scene {
         let platform = self.platform.unwrap_or(match how {
@@ -243,6 +251,9 @@ impl Stage {
         let system = FakeSystem::new(platform);
         if let Some(now) = self.now {
             system.set_now(now);
+        }
+        if let Some(url) = self.speech_endpoint {
+            *system.speech_endpoint.lock().unwrap() = url;
         }
         let mut app = App::launch_with(self.app_data.path(), system);
         app.set_web_client(Arc::new(app_core::web_client::OfflineWebClient));

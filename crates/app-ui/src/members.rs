@@ -384,8 +384,7 @@ fn draw(
                         0.0
                     };
                 let text_width = (ui.available_width() - action_width).max(0.0);
-                ui.vertical(|ui| {
-                    ui.set_width(text_width);
+                crate::common::row_text(ui, text_width, |ui| {
                     ui.add(egui::Label::new(lang.message(&member.label).as_ref()).wrap());
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -468,8 +467,7 @@ fn draw(
                                 0.0
                             };
                         let text_width = (ui.available_width() - action_width).max(0.0);
-                        ui.vertical(|ui| {
-                            ui.set_width(text_width);
+                        crate::common::row_text(ui, text_width, |ui| {
                             ui.add(
                                 egui::Label::new(lang.message(&invitation.label).as_ref()).wrap(),
                             );
@@ -561,8 +559,7 @@ fn approvals(
                         .size(Size::Sm);
                     let text_width =
                         (ui.available_width() - approve.measure(ui) - SPACE_8).max(0.0);
-                    ui.vertical(|ui| {
-                        ui.set_width(text_width);
+                    crate::common::row_text(ui, text_width, |ui| {
                         ui.add(egui::Label::new(lang.message(&request.label).as_ref()).wrap());
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -675,8 +672,7 @@ fn restricted(
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 let button = Btn::new(lang.pick("Move", "Déplacer", "Mover")).size(Size::Sm);
                 let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
-                ui.vertical(|ui| {
-                    ui.set_width(text_width);
+                crate::common::row_text(ui, text_width, |ui| {
                     ui.add(egui::Label::new(&entry.label).wrap());
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -695,8 +691,7 @@ fn restricted(
                     .variant(Variant::Default)
                     .size(Size::Sm);
                 let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
-                ui.vertical(|ui| {
-                    ui.set_width(text_width);
+                crate::common::row_text(ui, text_width, |ui| {
                     ui.add(egui::Label::new(&entry.label).wrap());
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -789,8 +784,7 @@ fn folder_row(
                     0.0
                 };
                 let text_width = (ui.available_width() - action_width).max(0.0);
-                ui.vertical(|ui| {
-                    ui.set_width(text_width);
+                crate::common::row_text(ui, text_width, |ui| {
                     ui.add(egui::Label::new(lang.message(&grant.label).as_ref()).wrap());
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -812,8 +806,7 @@ fn folder_row(
                     + Btn::new(can_edit_label).size(Size::Sm).measure(ui)
                     + SPACE_8 * 2.0;
                 let text_width = (ui.available_width() - action_width).max(0.0);
-                ui.vertical(|ui| {
-                    ui.set_width(text_width);
+                crate::common::row_text(ui, text_width, |ui| {
                     ui.add(egui::Label::new(lang.message(&candidate.label).as_ref()).wrap());
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

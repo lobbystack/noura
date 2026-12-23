@@ -651,6 +651,44 @@ impl<'a> Btn<'a> {
     }
 }
 
+/// Start a row at least `height` tall, where [`row_text`] and the controls
+/// after it share one middle however tall the text is.
+pub(crate) fn centered_row<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let size = vec2(ui.available_width(), height);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    ui.allocate_ui_with_layout(size, layout, add).inner
+}
+
+/// The text of a row, `width` wide: one or more lines that sit together in
+/// the row's middle. egui centers a row's widgets, but starts a column in
+/// it from the top, so a column shorter than the row needs the space over
+/// it. That takes the column's height, which this keeps from the last
+/// frame; when it changes, the frame is drawn again before it shows.
+pub(crate) fn row_text<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let id = ui.next_auto_id().with("row-text");
+    let row = ui.max_rect().height();
+    let known = ui.data(|data| data.get_temp::<f32>(id));
+    ui.vertical(|ui| {
+        ui.set_width(width);
+        let above = known.map_or(0.0, |known| ((row - known) / 2.0).max(0.0));
+        ui.add_space(above);
+        let top = ui.cursor().top();
+        let text = ui
+            .scope(|ui| {
+                ui.set_width(width);
+                add(ui)
+            })
+            .inner;
+        let height = ui.min_rect().bottom() - top;
+        if known.is_none_or(|known| (known - height).abs() > 0.1) {
+            ui.data_mut(|data| data.insert_temp(id, height));
+            ui.ctx().request_discard("a row's text changed height");
+        }
+        text
+    })
+    .inner
+}
+
 /// Whether focus shows, as CSS's `:focus-visible` decides: after the
 /// keyboard moved, until the pointer presses.
 pub(crate) fn focus_visible(ctx: &egui::Context) -> bool {

@@ -153,6 +153,16 @@ fn devices() -> Vec<DeviceEntry> {
     ]
 }
 
+/// The Account section of a signed-in computer with another device.
+pub(crate) fn with_devices(app_data: &std::path::Path) -> Harness<'static, NouraUi> {
+    let account = Arc::new(FakeAccount::default());
+    account.show(signed_in(SignedInView {
+        devices: devices(),
+        ..SignedInView::default()
+    }));
+    harness(app_data, account)
+}
+
 /// A kit whose head a restore lost leads to Reset devices (§14).
 #[test]
 fn a_kit_the_server_lost_offers_reset_devices() {
