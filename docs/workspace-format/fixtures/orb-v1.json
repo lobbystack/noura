@@ -1831,5 +1831,125 @@
       "malformed": true,
       "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a.md`  · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n"
     }
+  ],
+  "settled_runs": [
+    {
+      "name": "the higher epoch wins, whatever its step",
+      "path": "Orbs/Meetings/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b.md",
+      "versions": [
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 5\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 1\nfinished: null\n---\n",
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 2\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8e\nepoch: 2\nfinished: null\n---\n"
+      ],
+      "keep": 1,
+      "stop": false
+    },
+    {
+      "name": "a cancel under a lower epoch stops the run that is kept",
+      "path": "Orbs/Meetings/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b.md",
+      "versions": [
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: cancelled\nstep: 0\nexecutor: null\nepoch: 0\nfinished: null\n---\n",
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 0\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 1\nfinished: null\n---\n"
+      ],
+      "keep": 1,
+      "stop": true
+    },
+    {
+      "name": "one holder's later step wins and takes over the stop",
+      "path": "Orbs/Meetings/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b.md",
+      "versions": [
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 0\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 1\nfinished: null\nstop_requested: true\n---\n",
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 1\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 1\nfinished: null\n---\n"
+      ],
+      "keep": 1,
+      "stop": true
+    },
+    {
+      "name": "one holder's ended run wins over a live one that asks for a stop",
+      "path": "Orbs/Meetings/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b.md",
+      "versions": [
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 0\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 1\nfinished: null\nstop_requested: true\n---\n",
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: cancelled\nstep: 0\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 1\nfinished: null\n---\n"
+      ],
+      "keep": 1,
+      "stop": false
+    },
+    {
+      "name": "one holder's ended run wins over a later step",
+      "path": "Orbs/Meetings/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b.md",
+      "versions": [
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 3\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 1\nfinished: null\n---\n",
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: cancelled\nstep: 2\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 1\nfinished: null\n---\n"
+      ],
+      "keep": 1,
+      "stop": false
+    },
+    {
+      "name": "one holder's later step wins with no stop",
+      "path": "Orbs/Meetings/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b.md",
+      "versions": [
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 1\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 1\nfinished: null\n---\n",
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 2\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 1\nfinished: null\n---\n"
+      ],
+      "keep": 1,
+      "stop": false
+    },
+    {
+      "name": "one holder's longer log wins at the same step",
+      "path": "Orbs/Meetings/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b.md",
+      "versions": [
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 1\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 1\nfinished: null\n---\n- `read` · started\n",
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 1\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 1\nfinished: null\n---\n"
+      ],
+      "keep": 0,
+      "stop": false
+    },
+    {
+      "name": "one holder's later step wins over a lower epoch too",
+      "path": "Orbs/Meetings/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b.md",
+      "versions": [
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: cancelled\nstep: 0\nexecutor: null\nepoch: 0\nfinished: null\n---\n",
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 0\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 1\nfinished: null\nstop_requested: true\n---\n",
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 1\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 1\nfinished: null\n---\n"
+      ],
+      "keep": 2,
+      "stop": true
+    },
+    {
+      "name": "two holders of one epoch are a conflict",
+      "path": "Orbs/Meetings/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b.md",
+      "versions": [
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 1\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 1\nfinished: null\n---\n",
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 2\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8e\nepoch: 1\nfinished: null\n---\n"
+      ],
+      "keep": null
+    },
+    {
+      "name": "two holders of one epoch stay a conflict beside a lower one",
+      "path": "Orbs/Meetings/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b.md",
+      "versions": [
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: queued\nstep: 0\nexecutor: null\nepoch: 0\nfinished: null\n---\n",
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 1\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 1\nfinished: null\n---\n",
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: cancelled\nstep: 1\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8e\nepoch: 1\nfinished: null\n---\n"
+      ],
+      "keep": null
+    },
+    {
+      "name": "records of one epoch that name no executor are a conflict",
+      "path": "Orbs/Meetings/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b.md",
+      "versions": [
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 1\nexecutor: null\nepoch: 1\nfinished: null\n---\n",
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 2\nexecutor: null\nepoch: 1\nfinished: null\n---\n"
+      ],
+      "keep": null
+    },
+    {
+      "name": "a record that names no executor conflicts with one that does",
+      "path": "Orbs/Meetings/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b.md",
+      "versions": [
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 1\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 1\nfinished: null\n---\n",
+        "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 2\nexecutor: null\nepoch: 1\nfinished: null\n---\n"
+      ],
+      "keep": null
+    }
   ]
 }

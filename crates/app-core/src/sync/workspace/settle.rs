@@ -188,7 +188,7 @@ impl WorkspaceSync {
         if branches.is_empty() {
             return Ok(());
         }
-        if branches.len() > 1 && self.resolve_higher_epoch(&rid, &branches, contents)? {
+        if branches.len() > 1 && self.settle_run_record(&rid, &branches, contents)? {
             return Ok(());
         }
         // A held version stays in its file until you choose (§15), and an
@@ -307,20 +307,21 @@ impl WorkspaceSync {
         }
     }
 
-    /// When every branch is a valid `orb-run` record and one carries the
-    /// highest lease epoch alone, keeps that version without asking and
-    /// moves each other branch to review as a stale step. A stop in one of
-    /// those, such as a phone's cancel that crossed a computer's claim,
-    /// goes into the version kept while its run is live. Returns whether
-    /// it resolved the conflict.
-    fn resolve_higher_epoch(
+    /// When every branch is a valid `orb-run` record, keeps the version
+    /// [`settle_runs`](workspace_format::orb::settle_runs) picks without
+    /// asking: the highest lease epoch, and at one epoch the latest record
+    /// of its one holder. Moves each other branch to review as a stale
+    /// step. A stop in one of those, such as a phone's cancel that crossed
+    /// a computer's claim, goes into the version kept while its run is
+    /// live. Returns whether it resolved the conflict.
+    fn settle_run_record(
         &mut self,
         rid: &Id,
         branches: &[super::Branch],
         contents: &Bodies,
     ) -> Result<bool, SyncError> {
-        let mut found: Vec<(OpKey, u64, String, Body, Digest)> = Vec::new();
-        let mut stops: Vec<u64> = Vec::new();
+        let mut runs = Vec::new();
+        let mut found: Vec<(OpKey, String, Body, Digest)> = Vec::new();
         for branch in branches {
             let Some(path) = branch.path.as_deref() else {
                 return Ok(false);
@@ -346,42 +347,27 @@ impl WorkspaceSync {
             let Ok(run) = workspace_format::orb::read_orb_run(&object) else {
                 return Ok(false);
             };
-            if run.stop_requested || run.status == RunStatus::Cancelled {
-                stops.push(run.epoch);
-            }
             let revision = self.state.objects[rid]
                 .states
                 .get(&branch.key)
                 .and_then(|state| state.content.as_ref())
                 .map(|content| content.revision)
                 .unwrap_or_else(|| sync_protocol::crypto::hash(&bytes));
-            found.push((branch.key, run.epoch, path.to_owned(), body, revision));
+            runs.push(run);
+            found.push((branch.key, path.to_owned(), body, revision));
         }
-        let Some(max) = found.iter().map(|(_, epoch, ..)| *epoch).max() else {
+        // Two holders wrote the same epoch: the server misbehaved, and the
+        // normal conflict path asks instead of guessing.
+        let Some(settled) = workspace_format::orb::settle_runs(&runs) else {
             return Ok(false);
         };
-        let mut highest = found.iter().filter(|(_, epoch, ..)| *epoch == max);
-        if highest.next().is_none() {
-            return Ok(false);
-        }
-        if highest.next().is_some() {
-            // Two holders wrote the same epoch: the server misbehaved, and
-            // the normal conflict path asks instead of guessing.
-            return Ok(false);
-        }
-        if found.iter().all(|(_, epoch, ..)| *epoch == max) {
-            return Ok(false);
-        }
-        for (key, epoch, ..) in &found {
-            if *epoch < max {
+        for (index, (key, ..)) in found.iter().enumerate() {
+            if index != settled.keep {
                 self.keep_for_review_copy(rid, key, contents, true)?;
             }
         }
-        let (_, _, path, body, revision) = found
-            .into_iter()
-            .find(|(_, epoch, ..)| *epoch == max)
-            .expect("a highest epoch");
-        let (body, revision) = if stops.iter().any(|epoch| *epoch < max) {
+        let (_, path, body, revision) = found.swap_remove(settled.keep);
+        let (body, revision) = if settled.stop {
             with_stop(&path, body, revision)
         } else {
             (body, revision)
