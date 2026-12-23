@@ -111,6 +111,9 @@ pub(crate) struct RunHooks {
     /// Called on each tool call's thread before it runs, with the call's
     /// tool name. What it changes in the workspace counts as the call's.
     pub(crate) gate: Option<ToolGate>,
+    /// Called after `gate`, with the call's arguments as JSON, which tell two
+    /// calls to one tool apart.
+    pub(crate) call_gate: Option<ToolGate>,
     /// Called on each tool call's thread once it returns, before Noura
     /// writes anything about how it ended.
     pub(crate) answered: Option<ToolGate>,
@@ -1439,7 +1442,7 @@ impl Ai {
                 if let Some(words) = doing {
                     ai.set_step(&run, words);
                 }
-                ai.gate(&info.call.name);
+                ai.gate(&info.call.name, &info.call.arguments);
                 // A call that leaves the workspace waits while the run's
                 // lease is stale, so a holder cut off from the server
                 // sends nothing another device may send too (§34).
@@ -1520,17 +1523,23 @@ impl Ai {
         }
     }
 
-    /// Let a test hold the tool call to `tool` before it runs.
-    fn gate(&self, tool: &str) {
+    /// Let a test hold the tool call to `tool` with `arguments` before it
+    /// runs.
+    fn gate(&self, tool: &str, arguments: &str) {
         #[cfg(feature = "test-hooks")]
         {
-            let gate = lock(&self.hooks).gate.clone();
+            let hooks = lock(&self.hooks);
+            let (gate, call_gate) = (hooks.gate.clone(), hooks.call_gate.clone());
+            drop(hooks);
             if let Some(gate) = gate {
                 gate(tool);
             }
+            if let Some(gate) = call_gate {
+                gate(arguments);
+            }
         }
         #[cfg(not(feature = "test-hooks"))]
-        let _ = tool;
+        let _ = (tool, arguments);
     }
 
     /// Let a test look at the workspace once the tool call to `tool`

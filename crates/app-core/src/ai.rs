@@ -952,6 +952,12 @@ impl Ai {
         lock(&self.hooks).gate = gate;
     }
 
+    /// Call `gate` with each tool call's arguments before the call runs.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn set_call_gate(&self, gate: Option<run::driver::ToolGate>) {
+        lock(&self.hooks).call_gate = gate;
+    }
+
     /// Call `answered` with each tool call's tool name once it returns,
     /// before Noura writes how it ended.
     #[cfg(feature = "test-hooks")]

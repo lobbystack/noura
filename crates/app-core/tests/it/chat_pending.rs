@@ -58,6 +58,44 @@ impl Hold {
     }
 }
 
+/// Holds each tool call until the test lets the ones on its path go.
+#[derive(Default)]
+pub struct HoldPaths {
+    state: Mutex<(Vec<String>, usize)>,
+    changed: Condvar,
+}
+
+impl HoldPaths {
+    pub fn gate(self: &Arc<Self>) -> app_core::AiToolGate {
+        let hold = self.clone();
+        Arc::new(move |arguments| {
+            let arguments: serde_json::Value = serde_json::from_str(arguments).unwrap();
+            let path = arguments["path"].as_str().unwrap_or_default();
+            let mut state = hold.state.lock().unwrap();
+            state.1 += 1;
+            hold.changed.notify_all();
+            while !state.0.iter().any(|known| known == path) {
+                state = hold.changed.wait(state).unwrap();
+            }
+        })
+    }
+
+    /// Wait until `calls` calls have started.
+    pub fn wait_for(&self, calls: usize) {
+        let state = self.state.lock().unwrap();
+        let (state, _) = self
+            .changed
+            .wait_timeout_while(state, Duration::from_secs(60), |state| state.1 < calls)
+            .unwrap();
+        assert_eq!(state.1, calls, "the calls that started");
+    }
+
+    pub fn release(&self, path: &str) {
+        self.state.lock().unwrap().0.push(path.to_owned());
+        self.changed.notify_all();
+    }
+}
+
 struct Desk {
     app: App,
     provider: String,
@@ -311,10 +349,7 @@ fn several_sent_during_parallel_calls_go_together_after_every_result() {
         "user: Only the garden.".to_owned(),
         "user: In French.".to_owned(),
     ];
-    let mut sent = desk.sent(1);
-    // The two reads end in either order.
-    sent[2..4].sort();
-    assert_eq!(sent, expected);
+    assert_eq!(desk.sent(1), expected);
     assert_eq!(desk.runs(&chat), std::slice::from_ref(&run.id));
     // Each is placed when the model got it, and has its own file still.
     let given: Vec<ChatMessage> = desk

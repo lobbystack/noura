@@ -15,7 +15,7 @@ use local_core::GenAiStreamer;
 use plugin_host::AiRequest;
 use serde_json::{Value, json};
 
-use super::chat_pending::Hold;
+use super::chat_pending::HoldPaths;
 use crate::support::{self, FakeSystem, Fixture, ai};
 
 const GARDEN: &str = "Notes/Garden.md";
@@ -303,9 +303,7 @@ fn events(kind: &str, part: &Part, said: &mut String) -> Vec<Value> {
         "gemini" => {
             let parts: Vec<Value> = calls
                 .iter()
-                .map(|(_, tool, arguments)| {
-                    json!({ "functionCall": { "name": tool, "args": arguments } })
-                })
+                .map(|(id, tool, arguments)| gemini_call(id, tool, arguments))
                 .collect();
             events.push(candidate(json!(parts), Some("STOP")));
         }
@@ -324,6 +322,15 @@ fn events(kind: &str, part: &Part, said: &mut String) -> Vec<Value> {
     events
 }
 
+/// A call as Gemini writes it. Only its newer models give one an ID.
+fn gemini_call(id: &str, tool: &str, arguments: &Value) -> Value {
+    let mut call = json!({ "name": tool, "args": arguments });
+    if !id.is_empty() {
+        call["id"] = json!(id);
+    }
+    json!({ "functionCall": call })
+}
+
 fn chunk(delta: Value, finish: Value) -> Value {
     json!({ "id": "chatcmpl-1", "object": "chat.completion.chunk", "model": "test-model",
         "choices": [{ "index": 0, "delta": delta, "finish_reason": finish }] })
@@ -338,7 +345,6 @@ fn candidate(parts: Value, finish: Option<&str>) -> Value {
 }
 
 /// One message of the chat, in no provider's format.
-#[derive(Clone)]
 enum Turn {
     You(&'static str),
     Model(&'static str, Calls),
@@ -372,9 +378,9 @@ fn wire_turn(kind: &str, turn: &Turn) -> Vec<Value> {
             std::iter::once(said).chain(calls).collect()
         }
         (Turn::Model(text, calls), "gemini") => {
-            let calls = calls.iter().map(|(_, tool, arguments)| {
-                json!({ "functionCall": { "name": tool, "args": arguments } })
-            });
+            let calls = calls
+                .iter()
+                .map(|(id, tool, arguments)| gemini_call(id, tool, arguments));
             let parts: Vec<Value> = std::iter::once(json!({ "text": text }))
                 .chain(calls)
                 .collect();
@@ -400,7 +406,7 @@ fn wire_turn(kind: &str, turn: &Turn) -> Vec<Value> {
                         json!({ "type": "function", "id": id, "function": {
                             "name": tool, "arguments": arguments.to_string() } })
                     } else {
-                        json!({ "function": { "name": tool, "arguments": arguments } })
+                        json!({ "id": id, "function": { "name": tool, "arguments": arguments } })
                     }
                 })
                 .collect();
@@ -409,23 +415,28 @@ fn wire_turn(kind: &str, turn: &Turn) -> Vec<Value> {
         (Turn::Results(results), "gemini") => {
             let parts: Vec<Value> = results
                 .iter()
-                .map(|(_, tool, content)| {
-                    json!({ "functionResponse": { "name": tool,
-                        "response": { "name": tool, "content": content } } })
+                .map(|(id, tool, content)| {
+                    let mut result = json!({ "name": tool,
+                        "response": { "name": tool, "content": content } });
+                    if !id.is_empty() {
+                        result["id"] = json!(id);
+                    }
+                    json!({ "functionResponse": result })
                 })
                 .collect();
             vec![json!({ "role": "user", "parts": parts })]
         }
         (Turn::Results(results), kind) => results
             .iter()
-            .map(|(id, _, content)| match kind {
+            .map(|(id, tool, content)| match kind {
                 "anthropic" => json!({ "role": "user", "content": [
                     { "type": "tool_result", "content": content, "tool_use_id": id }] }),
                 "openai_resp" => {
                     json!({ "type": "function_call_output", "call_id": id, "output": content })
                 }
                 "openai" => json!({ "role": "tool", "content": content, "tool_call_id": id }),
-                _ => json!({ "role": "tool", "content": content }),
+                _ => json!({ "role": "tool", "content": content, "tool_call_id": id,
+                    "tool_name": tool }),
             })
             .collect(),
     }
@@ -451,20 +462,11 @@ fn plain(value: &mut Value) {
 fn check(model: &Provider, index: usize, turns: &[Turn]) {
     let mut heard = json!(model.heard(index));
     plain(&mut heard);
-    // Two reads at once end in either order.
-    let mut swapped = turns.to_vec();
-    if let Some(Turn::Results(results)) = swapped.get_mut(2) {
-        results.reverse();
-    }
-    let expected = [
-        json!(wire(model.kind, turns)),
-        json!(wire(model.kind, &swapped)),
-    ];
+    let expected = json!(wire(model.kind, turns));
     assert!(
-        expected.contains(&heard),
-        "{} got, in request {index}: {heard:#}\ninstead of: {:#}",
-        model.kind,
-        expected[0]
+        expected == heard,
+        "{} got, in request {index}: {heard:#}\ninstead of: {expected:#}",
+        model.kind
     );
 }
 
@@ -489,11 +491,21 @@ fn gemini_gets_each_message_after_the_results() {
 }
 
 #[test]
+fn a_gemini_that_gives_no_ids_gets_each_message_after_the_results() {
+    scenario_with("gemini", ["", "", ""]);
+}
+
+#[test]
 fn ollama_gets_each_message_after_the_results() {
     scenario("ollama");
 }
 
 fn scenario(kind: &'static str) {
+    scenario_with(kind, ["call_1", "call_2", "call_3"]);
+}
+
+/// Write to a model that gives its calls `ids` at each point of its work.
+fn scenario_with(kind: &'static str, ids: [&'static str; 3]) {
     let fixture = Fixture::new(&[(GARDEN, b"Beds.\n"), (SHED, b"Tools.\n")]);
     let system = FakeSystem::new();
     system.set_clock("2026-12-20T14:00:00Z", "America/Toronto");
@@ -504,8 +516,8 @@ fn scenario(kind: &'static str) {
     input.endpoint = Some(model.endpoint.clone());
     let provider = app.save_ai_provider(input).unwrap();
     app.set_ai_asks_before_changes(true).unwrap();
-    let hold = Arc::new(Hold::default());
-    app.set_ai_tool_gate(Some(hold.gate()));
+    let hold = Arc::new(HoldPaths::default());
+    app.set_ai_call_gate(Some(hold.gate()));
     support::settle(&mut app);
     let chats = app.ai_chats("chat");
     let chat = chats.create_chat().unwrap().id;
@@ -519,22 +531,38 @@ fn scenario(kind: &'static str) {
     chats.send(request("What's in my notes?")).unwrap();
     check(&model, 0, &turns);
 
-    // Twice in a row, during two calls at once.
+    // Twice in a row, during two calls at once to one tool, the second of
+    // which ends first.
     let reads = vec![
-        ("call_1", "read", json!({ "path": GARDEN })),
-        ("call_2", "read", json!({ "path": SHED })),
+        (ids[0], "read", json!({ "path": GARDEN })),
+        (ids[1], "read", json!({ "path": SHED })),
     ];
     model.does(0, Part::Text("Looking."));
     model.does(0, Part::Calls(reads.clone()));
     hold.wait_for(2);
     chats.send_along(request("Only the garden.")).unwrap();
     chats.send_along(request("In French.")).unwrap();
-    hold.release();
+    hold.release(SHED);
+    ai::wait_until(&mut app, "the second call ends first", |_| {
+        let messages = chats.read_chat(&chat).unwrap().1;
+        messages
+            .iter()
+            .any(|message| message.content.contains("Tools."))
+    });
+    let messages = chats.read_chat(&chat).unwrap().1;
+    assert!(
+        !messages
+            .iter()
+            .any(|message| message.content.contains("Beds."))
+    );
+    hold.release(GARDEN);
+    // Nothing else reads here, and a write asks first.
+    hold.release("Notes/New.md");
     turns.extend([
         Turn::Model("Looking.", reads),
         Turn::Results(vec![
-            ("call_1", "read", "the garden"),
-            ("call_2", "read", "the shed"),
+            (ids[0], "read", "the garden"),
+            (ids[1], "read", "the shed"),
         ]),
         Turn::You("Only the garden."),
         Turn::You("In French."),
@@ -564,7 +592,7 @@ fn scenario(kind: &'static str) {
 
     // While an approval waits.
     let write = vec![(
-        "call_3",
+        ids[2],
         "write",
         json!({ "path": "Notes/New.md", "content": "Shed." }),
     )];
@@ -575,7 +603,7 @@ fn scenario(kind: &'static str) {
     app.answer_ai_tool(&prompt, false);
     turns.extend([
         Turn::Model("Noting.", write),
-        Turn::Results(vec![("call_3", "write", r#"{"denied":true}"#)]),
+        Turn::Results(vec![(ids[2], "write", r#"{"denied":true}"#)]),
         Turn::You("Yes."),
     ]);
     check(&model, 4, &turns);

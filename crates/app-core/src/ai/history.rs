@@ -25,7 +25,8 @@ const TOKENS_PER_MESSAGE: usize = 4;
 /// the tool calls and results of the runs before it, so a resumed run
 /// answers that message again and knows what already ran. A tool call goes
 /// only with its result, and a result only with its call: the same run,
-/// call ID and tool name, and nothing goes between the two. Messages in
+/// call ID and tool name. The results of an answer's calls go right after
+/// them, in the calls' order. Messages in
 /// progress, failed or interrupted answers and empty messages stay out. `yours` writes each message of
 /// yours, with the files it points at.
 pub(super) fn request(
@@ -146,29 +147,21 @@ fn messages_for(
         .filter(|(index, message)| counts(*index, message))
         .map(|(_, message)| message)
         .collect();
-    let pairs = |kind: ChatMessageKind| -> Vec<(&str, &str, &str)> {
-        kept.iter()
-            .filter(|message| message.kind == kind)
-            .filter_map(|message| pair_key(message))
-            .collect()
-    };
-    let calls = pairs(ChatMessageKind::ToolCall);
-    let results = pairs(ChatMessageKind::ToolResult);
+    let results = results_of(&kept);
     let mut transport: Vec<AiTransportMessage> = Vec::new();
-    // The calls whose results are still to come, and your messages that
-    // another device wrote between the two: they go after the results.
-    let mut open: Vec<(&str, &str, &str)> = Vec::new();
-    let mut late: Vec<AiTransportMessage> = Vec::new();
-    for message in kept {
+    // The results of the calls the last message made, in the calls' order.
+    // A provider that gets no ID pairs the two by that order alone, and the
+    // files hold results in the order the calls ended.
+    let mut answered: Vec<AiTransportMessage> = Vec::new();
+    for (index, message) in kept.iter().enumerate() {
+        if message.kind != ChatMessageKind::ToolCall {
+            transport.append(&mut answered);
+        }
         match message.kind {
             ChatMessageKind::User
                 if message.status != ChatMessageStatus::Failed && !message.content.is_empty() =>
             {
-                if open.is_empty() {
-                    transport.push(yours(message));
-                } else {
-                    late.push(yours(message));
-                }
+                transport.push(yours(message));
             }
             ChatMessageKind::Assistant
                 if matches!(
@@ -179,14 +172,11 @@ fn messages_for(
                 transport.push(text("assistant", &message.content));
             }
             ChatMessageKind::ToolCall => {
-                let (Some(call_id), Some(name)) = (&message.tool_call_id, &message.tool_name)
+                let (Some(call_id), Some(name), Some(result)) =
+                    (&message.tool_call_id, &message.tool_name, results[index])
                 else {
                     continue;
                 };
-                let Some(key) = pair_key(message).filter(|key| results.contains(key)) else {
-                    continue;
-                };
-                open.push(key);
                 let arguments =
                     serde_json::from_str(&message.content).unwrap_or(serde_json::Value::Null);
                 let part = AiContentPart::ToolCall {
@@ -203,32 +193,44 @@ fn messages_for(
                         content: vec![part],
                     }),
                 }
-            }
-            ChatMessageKind::ToolResult if !message.content.is_empty() => {
-                let Some(call_id) = &message.tool_call_id else {
-                    continue;
-                };
-                if !pair_key(message).is_some_and(|key| calls.contains(&key)) {
-                    continue;
-                }
-                transport.push(AiTransportMessage {
+                answered.push(AiTransportMessage {
                     role: "tool".to_owned(),
                     content: vec![AiContentPart::ToolResult {
                         call_id: call_id.clone(),
-                        name: message.tool_name.clone(),
-                        content: message.content.clone(),
+                        name: Some(name.clone()),
+                        content: result.content.clone(),
                     }],
                 });
-                open.retain(|key| pair_key(message) != Some(*key));
-                if open.is_empty() {
-                    transport.append(&mut late);
-                }
             }
             _ => {}
         }
     }
-    transport.append(&mut late);
+    transport.append(&mut answered);
     transport
+}
+
+/// The result of each tool call in `kept`, by the call's index: the first
+/// one after it that pairs with it and answers no call before it, or else
+/// one before it, as when another device's clock is behind. A provider may
+/// use an ID again in a later answer.
+fn results_of<'a>(kept: &[&'a ChatMessage]) -> Vec<Option<&'a ChatMessage>> {
+    let mut left: Vec<usize> = (0..kept.len())
+        .filter(|index| {
+            kept[*index].kind == ChatMessageKind::ToolResult && !kept[*index].content.is_empty()
+        })
+        .collect();
+    kept.iter()
+        .enumerate()
+        .map(|(index, call)| {
+            let key = pair_key(call).filter(|_| call.kind == ChatMessageKind::ToolCall)?;
+            let pairs = |at: &usize| pair_key(kept[*at]) == Some(key);
+            let found = left
+                .iter()
+                .position(|at| *at > index && pairs(at))
+                .or_else(|| left.iter().position(pairs))?;
+            Some(kept[left.remove(found)])
+        })
+        .collect()
 }
 
 /// The reasoning an answer came with, and the IDs of the tool calls it
@@ -564,11 +566,40 @@ mod tests {
             [
                 "user: Plan",
                 "assistant: call call_1 | call call_2",
-                "tool: result call_2",
                 "tool: result call_1",
+                "tool: result call_2",
                 "user: Hurry",
             ]
         );
+    }
+
+    #[test]
+    fn an_id_used_again_in_a_later_answer_pairs_with_its_own_result() {
+        let named = |id: &str, kind, content: &str| {
+            let mut message = message(id, "run_1", kind, content);
+            message.tool_call_id = Some("call#read#0".to_owned());
+            message
+        };
+        let messages = [
+            message("u", "run_1", ChatMessageKind::User, "Plan"),
+            named("c1", ChatMessageKind::ToolCall, "{}"),
+            named("r1", ChatMessageKind::ToolResult, "one"),
+            named("c2", ChatMessageKind::ToolCall, "{}"),
+            named("r2", ChatMessageKind::ToolResult, "two"),
+            // It hasn't ended, so it stays out.
+            named("c3", ChatMessageKind::ToolCall, "{}"),
+        ];
+        let sent = request(&[], &messages, "none", "run_1");
+        let results: Vec<&str> = sent
+            .iter()
+            .flat_map(|message| &message.content)
+            .filter_map(|part| match part {
+                AiContentPart::ToolResult { content, .. } => Some(content.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(results, ["one", "two"]);
+        assert_eq!(sent.len(), 5);
     }
 
     #[test]
