@@ -803,6 +803,8 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Diagnostics copied", "Diagnostic copié", "Diagnóstico copiado"],
     ["Noura left out file names, paths and quoted text.", "Noura a exclu les noms de fichiers, les chemins et le texte cité.", "Noura dejó fuera los nombres de archivo, las rutas y el texto citado."],
     ["Noura only opens links to web pages.", "Noura n'ouvre que les liens vers des pages web.", "Noura solo abre enlaces a páginas web."],
+    ["Couldn't open your mail app", "Impossible d'ouvrir votre application de courriel", "No se pudo abrir tu aplicación de correo"],
+    ["Write to {address} instead.", "Écrivez plutôt à {address}.", "Escribe a {address}."],
     ["Couldn't open the license list", "Impossible d'ouvrir la liste des licences", "No se pudo abrir la lista de licencias"],
     ["Couldn't open the third-party licenses.", "Impossible d'ouvrir les licences de tiers.", "No se pudieron abrir las licencias de terceros."],
     // app/skills.rs

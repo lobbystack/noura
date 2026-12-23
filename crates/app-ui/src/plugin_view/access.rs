@@ -210,14 +210,11 @@ fn change(app: &mut App, orb: &str, level: AccessLevel, picked: AccessLevel) -> 
 }
 
 /// The button: the level and a caret, or a key when `room` is too small
-/// for them. Full access shows in the destructive color. Returns its
-/// response and whether it shows the key.
+/// for them. Every level looks the same. Returns its response and whether
+/// it shows the key.
 fn button(ui: &mut Ui, level: AccessLevel, lang: Lang, room: f32, open: bool) -> (Response, bool) {
     let palette = Palette::of(ui.ctx());
-    let color = match level {
-        AccessLevel::Full => palette.destructive,
-        AccessLevel::Ask | AccessLevel::Auto => palette.muted_foreground,
-    };
+    let color = palette.muted_foreground;
     let text = grouped_picker::line(
         ui,
         name(level, lang),

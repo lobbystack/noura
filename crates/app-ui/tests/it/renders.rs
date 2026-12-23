@@ -2117,6 +2117,41 @@ fn pending_messages_render_in_light_and_dark() {
     }
 }
 
+/// Chat's message box at each access level, then with its menu open.
+#[test]
+#[ignore = "draws PNG files with a GPU, to look at"]
+fn the_access_levels_render_in_light_and_dark() {
+    use app_core::{AccessLevel, CapabilityChoice};
+    for theme in [Theme::Light, Theme::Dark] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        let shipped = [support::plugins::CHAT, support::plugins::ORBS];
+        if stage.install(&shipped, true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        support::kit::open_page(&mut harness, "Chat");
+        for (level, name) in [
+            (AccessLevel::Ask, "ask"),
+            (AccessLevel::Auto, "auto"),
+            (AccessLevel::Full, "full"),
+        ] {
+            harness
+                .state_mut()
+                .app_mut()
+                .choose_orb_capability(support::orbs::DEFAULT_ORB, &CapabilityChoice::Access(level))
+                .unwrap();
+            harness.run_steps(40);
+            save(&mut harness, &format!("chat-access-{name}"), theme);
+        }
+        harness
+            .get_by_role_and_label(Role::ComboBox, "Access")
+            .click();
+        harness.run_steps(40);
+        save(&mut harness, "chat-access-menu", theme);
+    }
+}
+
 /// A chat whose run works on another device, wide and narrow, then a run's
 /// own page on this one and on another.
 #[test]
