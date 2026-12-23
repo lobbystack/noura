@@ -930,6 +930,47 @@ fn task_at(engine: &WorkspaceEngine, relative: &str, body: &str) -> local_core::
         .value
 }
 
+/// Ticking one task off reads that task's file and no other. An edit the
+/// watcher hasn't reported still lists, from the one file it changed.
+#[test]
+fn listing_after_a_change_reads_only_the_changed_files() {
+    let (_workspace, _app_data, engine) = engine();
+    engine.force_watch_fault(WatchFault::Silent);
+    let tasks: Vec<_> = (0..40)
+        .map(|index| task_at(&engine, &format!("Tasks/{index}.md"), "Before"))
+        .collect();
+    engine.list_objects("task").unwrap();
+
+    let before = engine.work_counts();
+    engine
+        .update_object(
+            &tasks[7].id,
+            ObjectPatch {
+                title: None,
+                body: None,
+                properties: BTreeMap::from([("status".into(), "done".into())]),
+                remove_properties: Vec::new(),
+                expected_revision: tasks[7].revision.clone(),
+            },
+        )
+        .unwrap();
+    let listed = engine.list_objects("task").unwrap();
+    let ticked = listed.iter().find(|task| task.id == tasks[7].id).unwrap();
+    assert_eq!(ticked.properties["status"], "done");
+    assert_eq!(engine.work_counts().since(before), Default::default());
+
+    let path = engine.root().join("Tasks/9.md");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace("Before", "Beyond")).unwrap();
+    let before = engine.work_counts();
+    let listed = engine.list_objects("task").unwrap();
+    assert_eq!(listed.len(), 40);
+    let edited = listed.iter().find(|task| task.id == tasks[9].id).unwrap();
+    assert_eq!(edited.body.trim(), "Beyond");
+    let cost = engine.work_counts().since(before);
+    assert_eq!((cost.walks, cost.objects_listed), (0, 1));
+}
+
 /// The watcher reports `relative` changed, and the engine applies it.
 fn report(engine: &WorkspaceEngine, relative: &[&str]) {
     engine.inject_watch_event(
