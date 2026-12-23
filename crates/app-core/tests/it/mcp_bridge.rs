@@ -20,10 +20,10 @@ use crate::support::{
     orbs::{self, MEETINGS, MEMORY_FILE, Reply, Scripted},
 };
 
-const SECRET: &str = "mcp-keychain-secret-8842";
+pub(super) const SECRET: &str = "mcp-keychain-secret-8842";
 
 /// Minimal real stdio MCP server speaking newline-delimited JSON-RPC.
-const MOCK_MCP_SERVER: &str = r#"import json, os, sys
+pub(super) const MOCK_MCP_SERVER: &str = r#"import json, os, sys
 
 secret_present = os.environ.get("DEMO_MCP_SECRET") == "mcp-keychain-secret-8842"
 for line in sys.stdin:
@@ -97,13 +97,13 @@ for line in sys.stdin:
     sys.stdout.flush()
 "#;
 
-fn write_mock_server(dir: &std::path::Path, filename: &str) -> std::path::PathBuf {
+pub(super) fn write_mock_server(dir: &std::path::Path, filename: &str) -> std::path::PathBuf {
     let path = dir.join(filename);
     std::fs::write(&path, MOCK_MCP_SERVER).unwrap();
     path
 }
 
-fn demo_config(id: &str, script: &std::path::Path) -> McpServerConfig {
+pub(super) fn demo_config(id: &str, script: &std::path::Path) -> McpServerConfig {
     McpServerConfig {
         id: id.to_owned(),
         name: Some(format!("Server {id}")),
@@ -119,7 +119,7 @@ fn demo_config(id: &str, script: &std::path::Path) -> McpServerConfig {
     }
 }
 
-fn real_shell_host() -> CommandHost {
+pub(super) fn real_shell_host() -> CommandHost {
     CommandHost {
         sandbox: Arc::new(|policy, _mode| Arc::new(orb_runtime::full_access(policy))),
         probe: Arc::new(|| orb_runtime::SandboxStatus::Sandboxed),

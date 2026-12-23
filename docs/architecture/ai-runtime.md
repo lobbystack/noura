@@ -197,7 +197,7 @@ A call is consequential, whatever its tool declares, when it:
 
 ### Tainted runs and labels
 
-A run takes in untrusted content when it gets anything this account didn't write on its own devices. Each tool result carries `"untrusted": "<label>"` in its chat message, and the run record gains an `untrusted` list of `{ step, label, source }` entries, written before the step takes the content in. `gates::trust` derives a run's taint from both, so a run taken up after a quit or moved to another device keeps it; `docs/workspace-format/v1.md` gives the record format. The labels are:
+A run takes in untrusted content when it gets anything this account didn't write on its own devices. Each tool result carries `"untrusted": "<label>"` in its chat message, and the run record gains an `untrusted` list of `{ step, label, source }` entries, written before the step takes the content in. `gates::run_took_in` derives a run's taint from both, so a run taken up after a quit or moved to another device keeps it; `docs/workspace-format/v1.md` gives the record format. The labels are:
 
 - `web`: a web search result or a page read;
 - `member`: a note or file whose current revision another account's device signed, from the sync journal's authorship (`Workspace::last_author`, which returns `You`, `Member(account)` or `Unknown`). Live collaboration updates count. In a workspace with another member, an unknown author counts as `member`; in a workspace whose only member is you, nothing is. Your later edit makes a file yours again. A member-edited Orb file, its memory or an `AGENTS.md` in its prompt taints the run from the start (step 0); a skill you turned on doesn't;
@@ -205,6 +205,13 @@ A run takes in untrusted content when it gets anything this account didn't write
 - `command`: a command's output when the command reached the network, ran unsandboxed or with Full access, or when its stage held a file labelled `member` or `download` (the entry is written for the staged files);
 - `download`: a file whose current revision a command that reached the network wrote, or that the browser downloaded; the run records' activity logs and results say which;
 - `browser`: snapshots, screenshots and page text from any browser tool.
+
+A new message starts a new, untainted run, though its requests hold what earlier runs in the chat answered and read. Two functions in `gates.rs` keep the two questions apart:
+
+- `run_took_in` says whether this run took in something untrusted. Every gate goes by it. A run whose own record can't be read for a moment isn't tainted by that.
+- `Ai::chat_took_in` also counts the earlier runs that `history::runs_before` lists. Only `install_plugin` goes by it, for whether a fix may skip its question and what the question says. A run that a summary covers stays on the list, since the summary may repeat what it read. A quiet run isn't on it, because its messages stay out of later requests, unless it wrote a summary. Undoing a run puts files back but leaves its messages, so it still counts. A run whose record is missing or damaged counts too, since some marks, such as an attached image's, are only there; the sheet then says "After a run whose record can't be read."
+
+The [threat model](../security/threat-model.md#orbs-and-tool-approval) says what the other gates miss this way. The tests in `taint_scope.rs` fail if `chat_took_in` reaches them.
 
 Your own messages and files stay trusted. After a run is tainted, the kernel's gates ask before the following, in every approval mode except Full access, which asks only before spending money:
 

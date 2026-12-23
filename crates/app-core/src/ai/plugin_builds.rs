@@ -436,9 +436,11 @@ impl Ai {
         let unread = self.took_in_unread(run);
         #[cfg(any(target_os = "ios", target_os = "android"))]
         let unread = false;
-        // What it took in before your answer could shape the fix as well.
-        let answered =
-            !unread && !policy.context.tainted && plugins.said_yes(id, run, &check, &now);
+        // What it took in before your answer, or got from the runs before it
+        // in the chat, could shape the fix as well.
+        let answered = !unread
+            && self.chat_took_in(run, engine).is_none()
+            && plugins.said_yes(id, run, &check, &now);
         let build = PluginBuild {
             id: manifest.id.clone(),
             name: manifest.name.trim().to_owned(),

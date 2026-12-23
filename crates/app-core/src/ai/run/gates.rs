@@ -13,6 +13,11 @@
 //! text ask, searches, plugin and browser sends carrying workspace text
 //! ask, command hosts ask, and sharing text into a file more members can
 //! read asks. Before untrusted content, runs work as they do today.
+//!
+//! Two questions stay apart here. [`run_took_in`] says whether this run took
+//! in something untrusted, and every gate goes by it. [`Ai::chat_took_in`]
+//! also counts the runs before it in the chat, and only `install_plugin`
+//! goes by that one.
 
 use jiff::Timestamp;
 use local_core::{ChatMessage, ChatMessageKind, ChatMessageStatus, WorkspaceEngine};
@@ -24,7 +29,7 @@ use workspace_format::{
 };
 
 use crate::{
-    ai::{Ai, Target, files, lock, notes, orbs, plugin_builds, prompt::Prompt},
+    ai::{Ai, Target, files, history, lock, notes, orbs, plugin_builds, prompt::Prompt},
     approvals::{
         self, ApprovalScope, Asked, Context, Decision, Facts, Mode, Reason, TextSpan, ToolWords,
         Touch, workspace_text_sources,
@@ -110,9 +115,15 @@ fn is_browser_call(_name: &str) -> bool {
     false
 }
 
-/// Whether the run `run` is tainted: one of its completed results in
-/// `messages` carries a label, or its `record` lists an untrusted entry.
-fn trust(run: &str, messages: &[ChatMessage], record: Option<&OrbRun>) -> bool {
+/// The line for a run whose record Noura can't read.
+const NO_RECORD: &str = "After a run whose record can't be read.";
+
+/// Whether the run `run` itself took in something untrusted, which taints
+/// it: one of its completed results in `messages` carries a label, or its
+/// `record` lists an untrusted entry. A `record` Noura can't read doesn't
+/// count: it's read through the index, so a healthy run can miss it for a
+/// moment. For the runs before it, see [`Ai::chat_took_in`].
+fn run_took_in(run: &str, messages: &[ChatMessage], record: Option<&OrbRun>) -> bool {
     let in_chat = messages.iter().any(|message| {
         message.kind == ChatMessageKind::ToolResult
             && message.run_id == run
@@ -365,6 +376,30 @@ fn taint_sentence(
         "command" => "After a command's output.".to_owned(),
         other => format!("After untrusted content ({other})."),
     }
+}
+
+/// The line for the first labelled result in `messages` of one of `runs`.
+fn labelled(engine: &WorkspaceEngine, messages: &[ChatMessage], runs: &[&str]) -> Option<String> {
+    let (result, label) = messages.iter().find_map(|message| {
+        let ended = message.kind == ChatMessageKind::ToolResult
+            && message.status == ChatMessageStatus::Completed
+            && runs.contains(&message.run_id.as_str());
+        let label = ended.then(|| result_label(&message.content)).flatten()?;
+        Some((message, label))
+    })?;
+    let arguments = messages.iter().find(|call| {
+        call.kind == ChatMessageKind::ToolCall
+            && call.run_id == result.run_id
+            && call.tool_call_id.is_some()
+            && call.tool_call_id == result.tool_call_id
+    });
+    Some(taint_sentence(
+        engine,
+        result.tool_name.as_deref(),
+        &result.content,
+        arguments.map(|call| call.content.as_str()),
+        &label,
+    ))
 }
 
 fn taint_from_entry(engine: &WorkspaceEngine, entry: &UntrustedEntry) -> String {
@@ -626,7 +661,7 @@ impl Ai {
         let mut private: Vec<(String, String)> = Vec::new();
         let mut untrusted_text = String::new();
         let mut heard = String::new();
-        let tainted = trust(id, &messages, record.as_ref());
+        let tainted = run_took_in(id, &messages, record.as_ref());
         let mut taint_line: Option<String> = None;
         // The prompt's sources are private text, and their member edits
         // are recorded before the run's first request.
@@ -735,6 +770,45 @@ impl Ai {
             run_title,
             approvals: None,
         }
+    }
+
+    /// The line that says what the run `id`, or a run before it whose text
+    /// its requests hold, took in that's untrusted, or none when nothing
+    /// was. Only `install_plugin` goes by it, for whether a fix may skip its
+    /// question and what the question says. A record or a chat Noura can't
+    /// read counts here, since it may have held a mark.
+    ///
+    /// Don't use it for another gate, and don't put it in [`Policy`]: one web
+    /// search would make every later message of a chat or an Orb's thread ask
+    /// before connector calls, commands and memory writes, and stop an Orb
+    /// from saving to memory before a summary. The tests in `taint_scope`
+    /// hold that line, and `docs/security/threat-model.md` says what it
+    /// leaves open.
+    pub(in crate::ai) fn chat_took_in(&self, id: &str, engine: &WorkspaceEngine) -> Option<String> {
+        if let Some(line) = self.policy(id, engine).taint_line {
+            return Some(line);
+        }
+        let chat = lock(&self.state).runs.get(id).map(|run| run.chat.clone());
+        let Some(read) = chat.and_then(|chat| engine.read_chat(&chat).ok()) else {
+            return Some(NO_RECORD.to_owned());
+        };
+        let before = history::runs_before(&read.messages, id);
+        // A labelled result says more than its record's entry.
+        labelled(engine, &read.messages, &before).or_else(|| {
+            [id].iter().chain(&before).find_map(|run| {
+                let record = engine
+                    .read_object(run)
+                    .ok()
+                    .and_then(|object| orb::read_orb_run(&object).ok());
+                match record {
+                    None => Some(NO_RECORD.to_owned()),
+                    Some(record) => record
+                        .untrusted
+                        .first()
+                        .map(|entry| taint_from_entry(engine, entry)),
+                }
+            })
+        })
     }
 
     /// Write the run's untrusted entries for a member-edited prompt source
@@ -1146,7 +1220,10 @@ impl Ai {
         call: &AiToolCall,
         reason: Reason,
     ) -> bool {
-        let policy = self.policy(run, engine);
+        let mut policy = self.policy(run, engine);
+        if matches!(reason, Reason::Plugin(_)) {
+            policy.taint_line = self.chat_took_in(run, engine);
+        }
         let number = {
             let mut state = lock(&self.state);
             let Some(found) = state.runs.get_mut(run) else {
