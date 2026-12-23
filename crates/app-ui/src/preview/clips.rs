@@ -146,7 +146,9 @@ mod tasks {
             "Commander le gâteau",
             "Encargar el pastel",
         );
-        stage.faded(field, |stage| {
+        // It shows only while the list leaves it room.
+        let shown = stage.eased(OPENS + 0.06, 0.14) - stage.eased(ENTER - 0.06, 0.06);
+        stage.faded(shown, |stage| {
             let middle = FIRST - 1.0;
             let area = Rect::from_min_max(pos2(12.0, middle - 16.0), pos2(308.0, middle + 16.0));
             let palette = stage.palette;
