@@ -3,14 +3,18 @@
 //! its own. The tests hand Noura the reports, so none waits for the
 //! platform's.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
-use app_core::{AiOrbState, App};
+use app_core::{AiOrbState, App, OpenAs, TabId};
 use serde_json::json;
 
 use crate::support::{
     FakeSystem, Fixture, ai,
     orbs::{self, MEETINGS, Reply, Scripted},
+    settle,
 };
 
 const LEAD: &str = "Inbox/Lead.md";
@@ -23,6 +27,11 @@ struct Watched {
 
 impl Watched {
     fn new(provider: Arc<Scripted>) -> Self {
+        Self::with(&[], provider)
+    }
+
+    /// A workspace that holds `notes` when Noura opens it.
+    fn with(notes: &[(&str, &str)], provider: Arc<Scripted>) -> Self {
         let files = orbs::meetings(
             &["read", "edit", "write"],
             &["watch Inbox/**"],
@@ -36,10 +45,11 @@ impl Watched {
                 (path, text.into_bytes())
             })
             .collect();
-        let refs: Vec<(&str, &[u8])> = files
+        let mut refs: Vec<(&str, &[u8])> = files
             .iter()
             .map(|(path, bytes)| (path.as_str(), bytes.as_slice()))
             .collect();
+        refs.extend(notes.iter().map(|(path, text)| (*path, text.as_bytes())));
         let fixture = Fixture::new(&refs);
         let system = FakeSystem::new();
         system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
@@ -76,6 +86,45 @@ impl Watched {
                     .all(|orb| orb.id != MEETINGS || orb.state != AiOrbState::Working)
             })
         });
+    }
+
+    /// Quit Noura and open it again.
+    fn restart(self) -> Self {
+        let Self {
+            fixture,
+            system,
+            app,
+        } = self;
+        drop(app);
+        let app = open(&fixture, &system, says_done());
+        Self {
+            fixture,
+            system,
+            app,
+        }
+    }
+
+    /// Open the note at `path` in the editor.
+    fn open(&mut self, path: &str) -> TabId {
+        self.app.open_file(path, OpenAs::Kept);
+        let tab = self.app.active_tab().expect("the note opened");
+        assert_eq!(tab.file().unwrap().relative_path, path);
+        tab.id()
+    }
+
+    /// Type `added` at the end of the note in `tab`, which then saves, and
+    /// check the triggers.
+    fn type_into(&mut self, tab: TabId, added: &str) {
+        let text = format!("{}{added}", self.app.note(tab).unwrap().text());
+        self.app.edit_note(tab, 1, &text, Instant::now());
+        self.app.save_note_now(tab);
+        settle(&mut self.app);
+        self.app.check_orbs();
+    }
+
+    /// How many runs the Orb has now.
+    fn started(&self) -> usize {
+        orbs::runs(&self.app, MEETINGS).len()
     }
 
     /// How many runs the Orb has once everything that waits had its turn.
@@ -270,18 +319,7 @@ fn a_report_after_a_restart_starts_no_second_run() {
     watched.write(LEAD, "Hello\n");
     watched.report(&[LEAD]);
     assert_eq!(watched.runs(), 1);
-    let Watched {
-        fixture,
-        system,
-        app,
-    } = watched;
-    drop(app);
-    let app = open(&fixture, &system, says_done());
-    let mut watched = Watched {
-        fixture,
-        system,
-        app,
-    };
+    let mut watched = watched.restart();
     watched.report(&[LEAD]);
     assert_eq!(watched.runs(), 1);
     watched.write(LEAD, "Hello again\n");
@@ -323,4 +361,142 @@ fn undoing_the_orbs_edit_starts_no_run() {
     });
     watched.report(&["Inbox/Done.md"]);
     assert_eq!(watched.runs(), 1);
+}
+
+/// Someone who writes in a note for more than an hour, with pauses, makes
+/// one change: it starts one run, with the last version, once they stop.
+#[test]
+fn writing_in_a_note_starts_one_run_once_you_stop() {
+    let mut watched = Watched::with(&[(LEAD, "Hello\n")], says_done());
+    let note = watched.open(LEAD);
+    for line in 0..80 {
+        watched.type_into(note, &format!("Line {line}\n"));
+        watched.later(6);
+        watched.app.check_orbs();
+        watched.later(54);
+        watched.app.check_orbs();
+        assert_eq!(watched.started(), 0, "after line {line}");
+    }
+    watched.later(59);
+    watched.app.check_orbs();
+    assert_eq!(watched.started(), 0, "2 minutes haven't gone by");
+    watched.later(1);
+    watched.app.check_orbs();
+    assert_eq!(watched.started(), 1);
+    assert_eq!(watched.runs(), 1);
+
+    // The next time they write is a change of its own.
+    watched.type_into(note, "Later\n");
+    assert_eq!(watched.runs(), 1);
+    watched.later(120);
+    assert_eq!(watched.runs(), 2);
+}
+
+/// Closing the note says you're done.
+#[test]
+fn closing_a_note_starts_its_run() {
+    let mut watched = Watched::with(&[(LEAD, "Hello\n")], says_done());
+    let note = watched.open(LEAD);
+    watched.type_into(note, "More\n");
+    assert_eq!(watched.runs(), 0);
+    watched.app.close_tab(note);
+    settle(&mut watched.app);
+    watched.app.check_orbs();
+    assert_eq!(watched.started(), 1);
+    assert_eq!(watched.runs(), 1);
+}
+
+/// What another app writes counts after 5 seconds, also while you write in
+/// another note, and also in a note that's open but that you left alone.
+#[test]
+fn another_apps_file_starts_its_run_while_you_write() {
+    let notes = [(LEAD, "Hello\n"), ("Inbox/Open.md", "Open\n")];
+    let mut watched = Watched::with(&notes, says_done());
+    // The platform may still report the notes the fixture made, so they
+    // get their runs first.
+    watched.report(&[LEAD, "Inbox/Open.md"]);
+    assert_eq!(watched.runs(), 2);
+    watched.open("Inbox/Open.md");
+    let note = watched.open(LEAD);
+    watched.type_into(note, "More\n");
+    watched.write("Inbox/Transcript.md", "Said\n");
+    watched.report(&["Inbox/Transcript.md"]);
+    watched.later(5);
+    watched.app.check_orbs();
+    assert_eq!(watched.runs(), 3);
+
+    watched.write("Inbox/Open.md", "Another app's\n");
+    watched.report(&["Inbox/Open.md"]);
+    assert_eq!(watched.runs(), 4);
+}
+
+/// A new note gets its name while you write in it.
+#[test]
+fn renaming_the_note_you_write_in_starts_one_run() {
+    let mut watched = Watched::with(&[(LEAD, "Hello\n")], says_done());
+    let note = watched.open(LEAD);
+    watched.type_into(note, "More\n");
+    watched.app.rename_note(note, "Won");
+    settle(&mut watched.app);
+    assert!(watched.fixture.exists("Inbox/Won.md"));
+    watched.report(&[LEAD, "Inbox/Won.md"]);
+    assert_eq!(watched.runs(), 0);
+    watched.app.close_tab(note);
+    settle(&mut watched.app);
+    assert_eq!(watched.runs(), 1);
+    watched.later(120);
+    assert_eq!(watched.runs(), 1);
+}
+
+/// Quitting right after you write closes the note too: the run starts at
+/// the next launch.
+#[test]
+fn quitting_right_after_you_write_keeps_the_run() {
+    let mut watched = Watched::with(&[(LEAD, "Hello\n")], says_done());
+    let note = watched.open(LEAD);
+    let text = "Hello\nMore\n";
+    watched.app.edit_note(note, 1, text, Instant::now());
+    watched.app.save_note_now(note);
+    settle(&mut watched.app);
+    let mut watched = watched.restart();
+    assert_eq!(watched.runs(), 1);
+    // Once is enough, however often Noura opens.
+    let mut watched = watched.restart();
+    assert_eq!(watched.runs(), 1);
+}
+
+/// A computer that sleeps between your last word and the 2 minutes keeps
+/// the change, however long it sleeps.
+#[test]
+fn a_change_outlasts_a_night_asleep() {
+    let mut watched = Watched::with(&[(LEAD, "Hello\n")], says_done());
+    let note = watched.open(LEAD);
+    watched.type_into(note, "More\n");
+    watched.later(10 * 60 * 60);
+    assert_eq!(watched.runs(), 1);
+}
+
+/// Another person's typing in a note in live editing reaches this device
+/// as one file change after another. It's one change too, once they stop.
+#[test]
+fn another_devices_typing_starts_one_run_once_it_stops() {
+    let mut watched = Watched::new(says_done());
+    for line in 0..5 {
+        watched.write(LEAD, format!("Line {line}\n"));
+        let engine = watched.app.workspace_engine().unwrap();
+        engine.note_synced_typing(LEAD).unwrap();
+        watched.report(&[LEAD]);
+        watched.later(60);
+        watched.app.check_orbs();
+        assert_eq!(watched.started(), 0);
+    }
+    watched.later(60);
+    watched.app.check_orbs();
+    assert_eq!(watched.started(), 1);
+    assert_eq!(watched.runs(), 1);
+
+    // A file it sends whole, such as a transcript, waits 5 seconds.
+    watched.write("Inbox/Transcript.md", "Said\n");
+    watched.report(&["Inbox/Transcript.md"]);
+    assert_eq!(watched.runs(), 2);
 }

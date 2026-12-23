@@ -107,8 +107,15 @@ async fn two_desktops_co_edit_on_postgres() {
 
 async fn co_edit<B: Backend>(pair: &mut Pair<B>) {
     let (mut a, mut b) = open_both(pair).await;
+    let mut heard = [&pair.a, &pair.b].map(|folder| folder.engine.subscribe());
     type_at(&mut a, 6, " for Monday");
     both_rounds(pair).await;
+    // The device that receives the typing says so, for Orbs that watch.
+    let typed = heard.each_mut().map(|events| {
+        std::iter::from_fn(|| events.try_recv().ok())
+            .any(|event| event.event_type == "note:typed" && event.payload["paths"][0] == PLAN)
+    });
+    assert_eq!(typed, [false, true]);
     assert_eq!(read(&pair.a, PLAN), "# Plan for Monday\n");
     assert_eq!(read(&pair.b, PLAN), "# Plan for Monday\n");
     let arrived = b.poll();

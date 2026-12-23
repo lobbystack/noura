@@ -1499,6 +1499,7 @@ impl Drop for App {
         // tabs stay saved for the next launch, with where each PDF tab is
         // as it quits.
         self.save_view();
+        self.session.ai.typed_note_closed(self.key, None);
         self.session.leave(self.key);
         // A background thread that wakes the windows holds the session for
         // a moment. Once the last window goes, wait for it, so the session
@@ -1506,6 +1507,7 @@ impl Drop for App {
         if self.session.any_window_open() {
             return;
         }
+        self.session.ai.keep_watched_files();
         let deadline = Instant::now() + LAST_WINDOW_WAIT;
         while Arc::strong_count(&self.session) > 1 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(1));

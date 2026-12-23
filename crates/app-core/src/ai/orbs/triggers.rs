@@ -17,7 +17,7 @@
 //! its app data.
 
 use std::{
-    collections::{BTreeMap, HashSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
     path::Path,
     sync::{Arc, Condvar, Mutex, Weak},
     time::{Duration, Instant, SystemTime},
@@ -42,6 +42,7 @@ use crate::ai::{
     run::machine::{Ending, Limits},
     service_error,
 };
+use crate::session::WindowKey;
 use crate::store::JsonStore;
 use workspace_format::grants::Executors;
 
@@ -76,6 +77,11 @@ const MAX_EVENTS: usize = 64;
 /// save that lands in pieces counts once.
 const WATCH_SETTLE: Duration = Duration::from_secs(5);
 
+/// How long nobody may type in a note before its change counts, unless
+/// the note closes first: Noura saves as you type, so every pause looks
+/// like a finished change.
+const TYPING_PAUSE: SignedDuration = SignedDuration::from_mins(2);
+
 /// The most changed files that wait at once.
 const MAX_WATCHED: usize = 128;
 
@@ -85,6 +91,13 @@ const GONE: &str = "deleted";
 /// The file in the app data folder that holds when you last used Noura
 /// and whether Orbs' triggers are held.
 const ACTIVITY_FILE: &str = "ai/orbs.json";
+
+/// The file in the app data folder that holds the changed files that wait
+/// for their Orbs, so a quit loses none.
+const WAITING_FILE: &str = "ai/orb-watches.json";
+
+/// The changed files that wait in each workspace, by workspace ID.
+type WaitingFiles = BTreeMap<String, BTreeSet<String>>;
 
 /// When you last used Noura on this device, and since when Noura holds the
 /// Orbs' triggers, as RFC 3339 instants.
@@ -119,8 +132,10 @@ enum Sight {
 /// A changed file, waiting for the Orbs that watch it.
 #[derive(Debug, Clone)]
 struct WatchedFile {
-    /// When its first report came.
+    /// When its first report came, or when the typing in it stopped.
     at: Timestamp,
+    /// The last check found someone typing in it.
+    typing: bool,
     /// What the last check saw, and since when.
     sight: Option<(Sight, Timestamp)>,
     /// The first 16 hex digits of its revision, or [`GONE`], once it held
@@ -128,6 +143,17 @@ struct WatchedFile {
     content: Option<String>,
     /// The Orbs that had their turn for this content.
     done: HashSet<String>,
+}
+
+/// A note someone types in.
+#[derive(Debug)]
+struct Typing {
+    /// The window you type in, or `None` for another device.
+    window: Option<WindowKey>,
+    path: String,
+    /// The paths the note had while you typed, before you renamed it.
+    was: Vec<String>,
+    last: Timestamp,
 }
 
 /// What the triggers keep between checks.
@@ -145,6 +171,17 @@ pub(crate) struct State {
     /// The files that are gone, each with an Orb that had its turn for
     /// that, until a file is back at the path.
     gone: HashSet<(String, String)>,
+    /// The notes someone types in.
+    typing: Vec<Typing>,
+    /// The files that waited when the workspace last closed, until the
+    /// startup grace ends.
+    left: BTreeSet<String>,
+    /// The files `waiting` holds for the open workspace.
+    kept: BTreeSet<String>,
+    /// The open workspace's ID.
+    workspace: String,
+    /// Where the files that wait live.
+    waiting: Option<Arc<JsonStore<WaitingFiles>>>,
     /// Subscription to `local-core` `file:changed` watcher events.
     watch_rx: Option<tokio::sync::broadcast::Receiver<local_core::CoreEvent>>,
     /// When the open workspace opened, for the startup grace.
@@ -218,6 +255,10 @@ impl State {
         Self {
             activity: store.load(),
             store: Some(store),
+            waiting: Some(Arc::new(JsonStore::new(
+                app_data.join(WAITING_FILE),
+                "the changed files that wait for Orbs",
+            ))),
             ..Self::default()
         }
     }
@@ -228,7 +269,11 @@ impl State {
             return;
         }
         if !self.watched.contains_key(path) && self.watched.len() >= MAX_WATCHED {
-            let oldest = self.watched.iter().min_by_key(|(_, file)| file.at);
+            // A note someone types in would lose all they wrote.
+            let oldest = self
+                .watched
+                .iter()
+                .min_by_key(|(path, file)| (self.typing_left(path, now).is_some(), file.at));
             if let Some(oldest) = oldest.map(|(path, _)| path.clone()) {
                 self.watched.remove(&oldest);
             }
@@ -237,20 +282,92 @@ impl State {
             .entry(path.to_owned())
             .or_insert_with(|| WatchedFile {
                 at: now,
+                typing: false,
                 sight: None,
                 content: None,
                 done: HashSet::new(),
             });
     }
 
-    /// How long the runner waits for its next check: less while a changed
-    /// file has yet to hold still.
-    fn next_tick(&self) -> Duration {
-        if self.watched.values().any(|file| file.content.is_none()) {
-            WATCH_SETTLE
-        } else {
-            TICK
+    /// Someone typed in the note at `path`: you, in `window`, or another
+    /// device.
+    fn typed(&mut self, window: Option<WindowKey>, path: &str, now: Timestamp) {
+        let note = self
+            .typing
+            .iter_mut()
+            .find(|note| note.window == window && note.path == path);
+        if let Some(note) = note {
+            note.last = now;
+            return;
         }
+        self.typing
+            .retain(|note| typing_left(note.last, now).is_some());
+        self.typing.push(Typing {
+            window,
+            path: path.to_owned(),
+            was: Vec::new(),
+            last: now,
+        });
+    }
+
+    /// How long until nobody has typed in the note at `path` for
+    /// [`TYPING_PAUSE`], or `None` once that's so.
+    fn typing_left(&self, path: &str, now: Timestamp) -> Option<Duration> {
+        self.typing
+            .iter()
+            .filter(|note| note.path == path || note.was.iter().any(|was| was == path))
+            .filter_map(|note| typing_left(note.last, now))
+            .max()
+    }
+
+    /// How long the runner waits for its next check: less while a changed
+    /// file has yet to hold still, or typing in it is about to count as
+    /// over.
+    fn next_tick(&self, now: Timestamp) -> Duration {
+        self.watched
+            .iter()
+            .filter(|(_, file)| file.content.is_none())
+            .map(|(path, _)| self.typing_left(path, now).unwrap_or_default())
+            .min()
+            .map_or(TICK, |left| left.clamp(WATCH_SETTLE, TICK))
+    }
+
+    /// Take in the changes the engine reported.
+    fn drain(&mut self, now: Timestamp) {
+        use tokio::sync::broadcast::error::TryRecvError;
+        let Some(rx) = self.watch_rx.as_mut() else {
+            return;
+        };
+        let mut changed = Vec::new();
+        let mut typed = Vec::new();
+        loop {
+            match rx.try_recv() {
+                Ok(event) => {
+                    let found = match event.event_type.as_str() {
+                        "file:changed" => &mut changed,
+                        "note:typed" => &mut typed,
+                        _ => continue,
+                    };
+                    let paths = event.payload["paths"].as_array().into_iter().flatten();
+                    found.extend(paths.filter_map(Value::as_str).map(str::to_owned));
+                }
+                Err(TryRecvError::Lagged(_)) => {}
+                Err(TryRecvError::Empty | TryRecvError::Closed) => break,
+            }
+        }
+        for path in typed {
+            self.typed(None, &path, now);
+        }
+        for path in changed {
+            self.watch(&path, now);
+        }
+    }
+
+    /// The files to keep over a quit.
+    fn waiting_files(&self) -> BTreeSet<String> {
+        let mut paths = self.left.clone();
+        paths.extend(self.watched.keys().cloned());
+        paths
     }
 
     fn save_activity(&self) {
@@ -261,6 +378,14 @@ impl State {
             tracing::warn!(%error, "when you last used Noura wasn't saved");
         }
     }
+}
+
+/// How much of [`TYPING_PAUSE`] is left at `now` when the last typing was
+/// at `last`, or `None` once it's over.
+fn typing_left(last: Timestamp, now: Timestamp) -> Option<Duration> {
+    let since = now.duration_since(last);
+    let typing = since >= SignedDuration::ZERO && since < TYPING_PAUSE;
+    typing.then(|| (TYPING_PAUSE - since).unsigned_abs())
 }
 
 /// What the disk shows at `path`, or `None` for what no watch counts: a
@@ -389,14 +514,27 @@ impl Ai {
         if self.executor_role() == crate::ExecutorRole::ClientOnly {
             return;
         }
+        // The workspace before keeps what waits in it.
+        self.keep_watched_files();
         {
+            let engine = self.engine().ok();
             let mut state = lock(&self.orb_triggers);
             state.events.clear();
             state.started.clear();
             state.recent.clear();
             state.watched.clear();
             state.gone.clear();
-            state.watch_rx = self.engine().ok().map(|engine| engine.subscribe());
+            state.typing.clear();
+            state.workspace = engine
+                .as_ref()
+                .map(|engine| engine.manifest().id.clone())
+                .unwrap_or_default();
+            let waiting = state.waiting.as_ref().map(|store| store.load());
+            state.left = waiting
+                .and_then(|mut waiting| waiting.remove(&state.workspace))
+                .unwrap_or_default();
+            state.kept = state.left.clone();
+            state.watch_rx = engine.map(|engine| engine.subscribe());
             state.recovered = false;
             state.opened = Some(Instant::now());
         }
@@ -418,7 +556,7 @@ impl Ai {
                         .opened
                         .is_some_and(|opened| opened.elapsed() >= STARTUP_GRACE);
                     ai.check_orbs_with(settled);
-                    tick = lock(&ai.orb_triggers).next_tick();
+                    tick = lock(&ai.orb_triggers).next_tick(ai.system.now());
                 }
             });
         match started {
@@ -456,9 +594,21 @@ impl Ai {
             .any(|id| id == ORBS_PLUGIN);
         if everything && !std::mem::replace(&mut lock(&self.orb_triggers).recovered, true) {
             self.recover_orb_runs(&engine, orbs_enabled);
+            let now = self.system.now();
+            let mut state = lock(&self.orb_triggers);
+            for path in std::mem::take(&mut state.left) {
+                // One that's gone may be the old name of a renamed file.
+                if matches!(look(&engine, &path), Some(Sight::File(..))) {
+                    state.watch(&path, now);
+                }
+            }
         }
         if !orbs_enabled {
-            lock(&self.orb_triggers).events.clear();
+            let mut state = lock(&self.orb_triggers);
+            state.events.clear();
+            state.watched.clear();
+            drop(state);
+            self.save_waiting_files(false);
             return;
         }
         self.check_inactivity();
@@ -492,7 +642,7 @@ impl Ai {
             })
             .collect();
         if !held {
-            self.drain_watch_events();
+            lock(&self.orb_triggers).drain(self.system.now());
             self.fire_events(&engine, &ready, &keys);
             self.fire_watches(&engine, &ready);
         } else {
@@ -500,6 +650,7 @@ impl Ai {
             state.events.clear();
             state.watched.clear();
         }
+        self.save_waiting_files(false);
         if everything {
             self.claim_queued_runs(&engine, &ready, &records);
         }
@@ -714,38 +865,85 @@ impl Ai {
         self.orb_signal.nudge();
     }
 
-    fn drain_watch_events(&self) {
-        use tokio::sync::broadcast::error::TryRecvError;
-        let now = self.system.now();
-        let mut state = lock(&self.orb_triggers);
-        let Some(rx) = state.watch_rx.as_mut() else {
-            return;
-        };
-        let mut found = Vec::new();
-        loop {
-            match rx.try_recv() {
-                Ok(event) if event.event_type == "file:changed" => {
-                    if let Some(paths) = event.payload.get("paths").and_then(|p| p.as_array()) {
-                        for path in paths.iter().filter_map(|p| p.as_str()) {
-                            found.push(path.to_owned());
-                        }
-                    }
-                }
-                Ok(_) => {}
-                Err(TryRecvError::Lagged(_)) => {}
-                Err(TryRecvError::Empty | TryRecvError::Closed) => break,
+    /// Save which changed files wait for their Orbs, as the workspace
+    /// closes. The last window does this itself: a background thread can
+    /// outlive it with this service, past the end of the app.
+    pub(crate) fn keep_watched_files(&self) {
+        {
+            let mut state = lock(&self.orb_triggers);
+            if state.activity.held_since.is_none() {
+                state.drain(self.system.now());
             }
         }
-        for path in found {
-            state.watch(&path, now);
+        self.save_waiting_files(true);
+    }
+
+    /// Save which changed files wait, when that changed. As the workspace
+    /// closes, `closing`, this also waits for a save under way.
+    fn save_waiting_files(&self, closing: bool) {
+        let store = {
+            let state = lock(&self.orb_triggers);
+            if state.workspace.is_empty() || (!closing && state.waiting_files() == state.kept) {
+                return;
+            }
+            state.waiting.clone()
+        };
+        let Some(store) = store else {
+            return;
+        };
+        // The list is read under the store's lock, so the last save has the
+        // newest one. The triggers' lock, which typing takes too, isn't
+        // held while the file is written.
+        let saved = store.update(|waiting| {
+            let mut state = lock(&self.orb_triggers);
+            let paths = state.waiting_files();
+            state.kept.clone_from(&paths);
+            let before = if paths.is_empty() {
+                waiting.remove(&state.workspace)
+            } else {
+                waiting.insert(state.workspace.clone(), paths.clone())
+            };
+            before.unwrap_or_default() != paths
+        });
+        if let Err(error) = saved {
+            tracing::warn!(%error, "the changed files that wait for Orbs weren't saved");
+        }
+    }
+
+    /// You typed in the note at `path` in `window`, so its change waits
+    /// until the note closes or nobody types in it for [`TYPING_PAUSE`].
+    pub(crate) fn note_typed(&self, window: WindowKey, path: &str) {
+        let now = self.system.now();
+        lock(&self.orb_triggers).typed(Some(window), path, now);
+    }
+
+    /// The note you type in at `from` in `window` is at `to` now.
+    pub(crate) fn typed_note_moved(&self, window: WindowKey, from: &str, to: &str) {
+        for note in &mut lock(&self.orb_triggers).typing {
+            if note.window == Some(window) && note.path == from {
+                note.was
+                    .push(std::mem::replace(&mut note.path, to.to_owned()));
+            }
+        }
+    }
+
+    /// `window` closed the note at `path`, or every note for `None`.
+    pub(crate) fn typed_note_closed(&self, window: WindowKey, path: Option<&str>) {
+        let mut state = lock(&self.orb_triggers);
+        let before = state.typing.len();
+        state.typing.retain(|note| {
+            note.window != Some(window) || path.is_some_and(|path| note.path != path)
+        });
+        if state.typing.len() < before {
+            self.orb_signal.nudge();
         }
     }
 
     /// Start the Orbs that watch the changed files, each once per change:
-    /// a file counts once it holds still, by its content, so a report that
-    /// comes late, twice or in pieces starts nothing more. An Orb that
-    /// still works takes the change once its run ends, unless the file is
-    /// gone, as at the old name of a renamed file.
+    /// a file counts once it holds still and nobody types in it, by its
+    /// content, so a report that comes late, twice or in pieces starts
+    /// nothing more. An Orb that still works takes the change once its run
+    /// ends, unless the file is gone, as at the old name of a renamed file.
     fn fire_watches(
         self: &Arc<Self>,
         engine: &Arc<local_core::WorkspaceEngine>,
@@ -764,7 +962,7 @@ impl Ai {
         let waiting: Vec<(String, WatchedFile)> = {
             let mut state = lock(&self.orb_triggers);
             state.watched.retain(|path, file| {
-                now.duration_since(file.at) < EVENT_WAIT
+                (file.typing || now.duration_since(file.at) < EVENT_WAIT)
                     && orbs.iter().any(|(orb, _)| watches(orb, path).is_some())
             });
             let files = state.watched.iter();
@@ -778,6 +976,14 @@ impl Ai {
                 lock(&self.orb_triggers).watched.remove(&path);
                 continue;
             };
+            let typing = lock(&self.orb_triggers).typing_left(&path, now).is_some();
+            if typing || file.typing {
+                // The wait for an Orb that works starts once typing stops.
+                file.at = now;
+                file.typing = typing;
+                file.content = None;
+                file.done.clear();
+            }
             let since = match &file.sight {
                 Some((before, since)) if *before == sight && *since <= now => *since,
                 _ => {
@@ -786,7 +992,10 @@ impl Ai {
                     now
                 }
             };
-            if file.content.is_none() && now.duration_since(since).unsigned_abs() >= WATCH_SETTLE {
+            if !typing
+                && file.content.is_none()
+                && now.duration_since(since).unsigned_abs() >= WATCH_SETTLE
+            {
                 file.content = match &sight {
                     Sight::Gone => Some(GONE.to_owned()),
                     Sight::File(..) => content_of(engine, &path),
