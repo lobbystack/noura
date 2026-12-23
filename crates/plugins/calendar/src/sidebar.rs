@@ -3,7 +3,7 @@
 //! its entries. Selecting one of yours makes it the calendar new events
 //! go to. Its menu renames, recolors or deletes it.
 
-use plugin_sdk::{Node, View, locale};
+use plugin_sdk::{Node, View, buttons::Icon as ButtonIcon, locale};
 
 use crate::{
     State,
@@ -68,7 +68,7 @@ pub(crate) fn render(
             true,
         );
         view.separator(menu, &format!("colors:{}", calendar.id));
-        for (color, id, _) in PALETTE {
+        for (color, id) in PALETTE {
             view.menu_item(
                 menu,
                 &format!("{COLOR_ITEM}{id}:{}", calendar.id),
@@ -106,7 +106,7 @@ pub(crate) fn render(
     {
         view.select(mine, &Key::Own(chosen.clone()).node());
     }
-    view.button(View::ROOT, NEW, new_label);
+    view.icon_button(View::ROOT, NEW, new_label, ButtonIcon::Create);
     if let Some(notice) = &state.sidebar_notice {
         view.text(View::ROOT, "calendar-notice", notice);
     }

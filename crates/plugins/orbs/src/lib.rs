@@ -43,8 +43,9 @@ struct State {
     routine_custom: bool,
     /// The run of the last message sent to each Orb, by Orb ID.
     runs: BTreeMap<String, String>,
-    /// Text restored to the message box after a send didn't go out.
-    draft: String,
+    /// Text restored to an Orb's message box after a send didn't go out, by
+    /// Orb ID.
+    drafts: BTreeMap<String, String>,
     /// Messages Noura hasn't written yet, by run ID, restored if the run
     /// ends before writing them.
     unsent: BTreeMap<String, String>,
@@ -62,9 +63,9 @@ struct State {
     choices: BTreeMap<String, String>,
     /// The run opened in the run view, if any.
     run: Option<String>,
-    /// The run in the run view had messages waiting when it drew last: the
-    /// view moves to the run that answers them.
-    follows: Option<String>,
+    /// The run whose page is open and which has a message of yours waiting,
+    /// with its chat.
+    follows: Option<(String, String)>,
     /// Whether the Suggested section shows every suggestion.
     suggestion_open: bool,
 }
@@ -74,7 +75,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     panel: false,
     routine_custom: false,
     runs: BTreeMap::new(),
-    draft: String::new(),
+    drafts: BTreeMap::new(),
     unsent: BTreeMap::new(),
     notice: None,
     panel_notice: None,
@@ -178,7 +179,7 @@ fn reason(error: &Error) -> String {
         Error::CapabilityNotDeclared(capability) => match lang {
             Lang::En => format!("The Orbs plugin isn't allowed the {capability} capability."),
             Lang::Fr => {
-                format!("Le module Orbs ne dispose pas de l'autorisation {capability}.")
+                format!("L'extension Orbs ne dispose pas de l'autorisation {capability}.")
             }
             Lang::Es => format!("El complemento Orbs no tiene el permiso {capability}."),
         },

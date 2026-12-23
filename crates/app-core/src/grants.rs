@@ -1305,10 +1305,11 @@ pub fn capability_changes(
     allowed: Option<&Capabilities>,
     provider: &dyn Fn(&str) -> String,
     plugin_name: &dyn Fn(&str) -> String,
+    lang: crate::i18n::Lang,
 ) -> Vec<CapabilityChange> {
-    let asked = crate::ai::copy::capability_lines(asked, provider, plugin_name);
+    let asked = crate::ai::copy::capability_lines(asked, provider, plugin_name, lang);
     let had = allowed
-        .map(|allowed| crate::ai::copy::capability_lines(allowed, provider, plugin_name))
+        .map(|allowed| crate::ai::copy::capability_lines(allowed, provider, plugin_name, lang))
         .unwrap_or_default();
     let mut changes: Vec<CapabilityChange> = asked
         .iter()

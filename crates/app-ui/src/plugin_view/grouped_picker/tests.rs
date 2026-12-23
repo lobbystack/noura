@@ -14,6 +14,7 @@ use super::super::{Kit, Place};
 pub(in super::super) fn leaf(id: &str, kind: ViewKind) -> ViewNode {
     ViewNode {
         id: id.to_owned(),
+        icon: None,
         kind,
         children: Vec::new(),
     }
@@ -96,6 +97,7 @@ pub(in super::super) fn chat(draft: &str, picker: ViewNode, others: Vec<ViewNode
     composer.children.extend(others);
     ViewNode {
         id: "chat".into(),
+        icon: None,
         kind: ViewKind::Conversation {
             label: "Chat".into(),
         },
@@ -549,4 +551,48 @@ fn the_popup_opens_in_place_and_holds_still() {
         seen = Some(now);
     }
     assert!(seen.is_some(), "the popup opened");
+}
+
+#[test]
+fn a_click_in_the_message_box_closes_the_popup_and_types_there() {
+    let (_data, mut harness) = harness(
+        chat("", picker("agent/opus", Some("high")), vec![]),
+        vec2(900.0, 600.0),
+    );
+    open(&mut harness);
+    // Beside the menu, in the message box.
+    let text = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Ask anything")
+        .rect();
+    let at = egui::pos2(text.right() - 20.0, text.center().y);
+    harness.hover_at(at);
+    harness.drag_at(at);
+    harness.step();
+    harness.drop_at(at);
+    harness.run();
+    assert!(!popup_open(&harness), "a click outside closes the menu");
+    harness.event(egui::Event::Text("Plant beans".into()));
+    harness.run();
+    let text = harness.get_by_role_and_label(Role::MultilineTextInput, "Ask anything");
+    assert!(text.is_focused(), "the click took the keyboard there");
+    assert_eq!(text.value().as_deref(), Some("Plant beans"));
+}
+
+#[test]
+fn another_chats_message_box_takes_over_the_keyboard() {
+    let (_data, mut harness) = harness(
+        chat("", picker("agent/opus", None), vec![]),
+        vec2(900.0, 600.0),
+    );
+    let text = harness.get_by_role_and_label(Role::MultilineTextInput, "Ask anything");
+    text.focus();
+    text.type_text("Plant beans");
+    harness.run();
+    harness.state_mut().view.children[1].id = "composer:new-1".into();
+    harness.run();
+    harness.event(egui::Event::Text("Which pots?".into()));
+    harness.run();
+    let text = harness.get_by_role_and_label(Role::MultilineTextInput, "Ask anything");
+    assert!(text.is_focused());
+    assert_eq!(text.value().as_deref(), Some("Which pots?"));
 }

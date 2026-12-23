@@ -35,6 +35,7 @@ mod spelling;
 pub mod style;
 pub(crate) mod widget;
 pub mod widgets;
+pub mod words;
 
 #[cfg(test)]
 mod tests;

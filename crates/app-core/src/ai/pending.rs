@@ -145,13 +145,18 @@ impl Ai {
         chat: &str,
     ) -> Result<Vec<ChatMessage>, CoreError> {
         let read = engine.read_chat(chat)?;
+        Ok(self.waiting_among(chat, &read.messages))
+    }
+
+    /// The messages of `chat` that wait, when its files hold `messages`.
+    fn waiting_among(&self, chat: &str, messages: &[ChatMessage]) -> Vec<ChatMessage> {
         let mut waiting = lock(&self.state).pending.clone();
         waiting.retain(|message| {
-            message.chat_id == chat && !read.messages.iter().any(|known| known.id == message.id)
+            message.chat_id == chat && !messages.iter().any(|known| known.id == message.id)
         });
-        waiting.extend(read.messages.into_iter().filter(ChatMessage::pending));
+        waiting.extend(messages.iter().filter(|known| known.pending()).cloned());
         waiting.sort_by(|left, right| left.place().cmp(&right.place()));
-        Ok(waiting)
+        waiting
     }
 
     /// The IDs of the messages of `chat` that no run gave the model yet,
@@ -173,9 +178,10 @@ impl Ai {
         {
             return Ok(Vec::new());
         }
-        let waiting = self
-            .waiting_messages(&engine, chat)
-            .map_err(|error| chat_error(error, chat))?;
+        let waiting = match self.chat_to_draw(&engine, chat) {
+            Some(read) => self.waiting_among(chat, &read.messages),
+            None => return Ok(Vec::new()),
+        };
         Ok(waiting.into_iter().map(|message| message.id).collect())
     }
 

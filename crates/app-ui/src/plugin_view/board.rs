@@ -217,10 +217,20 @@ pub(super) fn board(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut Kit) {
         .accessibility_role(Role::Group)
         .accessibility_label(label);
     ui.bounded_scope(builder, |ui| {
+        let room = ui.available_width();
         ScrollArea::horizontal()
             .id_salt((board_id, "scroll"))
             .auto_shrink([false, true])
-            .show(ui, |ui| draw(ui, node, kit));
+            .show(ui, |ui| {
+                draw(ui, node, kit);
+                // The bar floats over the area's last points, so they stay
+                // empty while the columns are wider than the page.
+                if ui.min_rect().width() > room {
+                    let bar = &ui.spacing().scroll;
+                    let height = bar.bar_width + 2.0 * bar.bar_outer_margin;
+                    ui.add_space(height);
+                }
+            });
     });
 }
 
@@ -490,6 +500,7 @@ fn drop_on_board(
     dragged: &drag::Dragged,
     target: Option<(usize, usize)>,
 ) {
+    let lang = crate::common::lang(ui.ctx());
     drag::follow_pointer(ui, dragged);
     let Some(from) = find(columns, &dragged.item) else {
         return;
@@ -513,8 +524,11 @@ fn drop_on_board(
         (None, None) => body.top() + PADDING,
     };
     let column = &columns[to];
-    let label = format!(
+    let label = app_core::format_in!(
+        lang,
         "{} goes to {}, position {}",
+        "{0} va dans {1}, position {2}",
+        "{0} va a {1}, posición {2}",
         dragged.label,
         column.label,
         position + 1

@@ -10,7 +10,7 @@ use std::{
 
 use app_core::{AiRunStop, App, PluginAction};
 use local_core::{AiToolCall, ChatMessage, ChatMessageKind, ChatMessageStatus};
-use plugin_host::{AiChats, AiRequest, AiRun, AiRunStatus};
+use plugin_host::{AiChats, AiFlowItem, AiRequest, AiRun, AiRunStatus};
 use serde_json::json;
 use workspace_format::orb::{RunStatus, read_orb_run};
 
@@ -371,6 +371,74 @@ fn several_sent_during_parallel_calls_go_together_after_every_result() {
     desk.model.finish(2);
     assert_eq!(desk.ended(&run.id).status, AiRunStatus::Completed);
     assert_eq!(desk.model.requests().len(), 3);
+}
+
+/// The chat as a page draws it: each message's text, `= ` before one that
+/// ends its turn, and `steps` for a line of steps.
+fn drawn(desk: &Desk, chat: &str) -> Vec<String> {
+    let messages = desk.messages(chat);
+    let text = |id: &str| {
+        let message = messages.iter().find(|message| message.id == id).unwrap();
+        message.content.trim().to_owned()
+    };
+    desk.chats
+        .chat_flow(chat, "en")
+        .unwrap()
+        .iter()
+        .map(|item| match item {
+            AiFlowItem::Message(id) => text(id),
+            AiFlowItem::Answer(answer) => format!("= {}", text(&answer.message)),
+            AiFlowItem::Steps(_) => "steps".to_owned(),
+        })
+        .collect()
+}
+
+/// What a run wrote before it took your message is no answer that ended:
+/// it gets no footer while the run works, and a run has one footer.
+#[test]
+fn a_run_that_takes_what_waits_ends_in_one_answer() {
+    let mut desk = desk();
+    let hold = Arc::new(Hold::default());
+    desk.app.set_ai_tool_gate(Some(hold.gate()));
+    let run = desk.start("What's in my notes?");
+    let chat = run.chat.clone();
+    desk.model.say(0, "Looking.");
+    desk.model.call_tools(0, vec![read_call("call_1", GARDEN)]);
+    hold.wait_for(1);
+    desk.add(&chat, "In French.");
+    assert_eq!(
+        drawn(&desk, &chat),
+        ["What's in my notes?", "Looking.", "In French.", "steps"]
+    );
+    hold.release();
+    desk.asked(2);
+    assert_eq!(
+        drawn(&desk, &chat),
+        [
+            "What's in my notes?",
+            "Looking.",
+            "steps",
+            "In French.",
+            "steps"
+        ]
+    );
+    desk.model.say(1, "Des carrés.");
+    desk.model.finish(1);
+    desk.ended(&run.id);
+    assert_eq!(
+        drawn(&desk, &chat),
+        [
+            "What's in my notes?",
+            "Looking.",
+            "steps",
+            "In French.",
+            "= Des carrés."
+        ]
+    );
+    // Your next message starts another turn, so this one keeps its answer.
+    desk.chats.send(desk.request(&chat, "Thanks.")).unwrap();
+    desk.asked(3);
+    assert_eq!(drawn(&desk, &chat)[4..6], ["= Des carrés.", "Thanks."]);
 }
 
 #[test]

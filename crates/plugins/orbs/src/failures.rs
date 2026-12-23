@@ -43,7 +43,7 @@ pub(crate) fn line_in(code: Option<&str>, provider: Option<&str>, lang: Lang) ->
         "provider_rate_limited" => match lang {
             Lang::En => format!("{start} is limiting requests, so wait a minute and try again."),
             Lang::Fr => format!("{start} limite les requêtes. Attendez une minute puis réessayez."),
-            Lang::Es => format!("{start} está limitando las solicitudes. Espera un minuto y vuelve a intentarlo."),
+            Lang::Es => format!("{start} está limitando las solicitudes. Espera un minuto e inténtalo de nuevo."),
         },
         "provider_model_not_found" | "provider_model_retired" => match lang {
             Lang::En => {
@@ -107,7 +107,7 @@ pub(crate) fn line_in(code: Option<&str>, provider: Option<&str>, lang: Lang) ->
         "provider_signed_out" => match lang {
             Lang::En => format!("Noura is signed out of {within}, so sign in again in AI settings."),
             Lang::Fr => {
-                format!("Noura est déconnecté de {within}. Reconnectez-vous dans les réglages IA.")
+                format!("Noura n'a plus accès à {within}. Reconnectez-vous dans les réglages IA.")
             }
             Lang::Es => {
                 format!("Noura cerró sesión en {within}. Inicia sesión de nuevo en los ajustes de IA.")

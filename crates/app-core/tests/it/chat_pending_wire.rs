@@ -365,9 +365,11 @@ fn wire(kind: &str, turns: &[Turn]) -> Vec<Value> {
 fn wire_turn(kind: &str, turn: &Turn) -> Vec<Value> {
     match (turn, kind) {
         (Turn::You(text), "gemini") => {
-            vec![json!({ "role": "user", "parts": [{ "text": text }] })]
+            vec![json!({ "role": "user", "parts": [{ "text": format!("{TIMED}{text}") }] })]
         }
-        (Turn::You(text), _) => vec![json!({ "role": "user", "content": text })],
+        (Turn::You(text), _) => {
+            vec![json!({ "role": "user", "content": format!("{TIMED}{text}") })]
+        }
         (Turn::Model(text, calls), "openai_resp") => {
             let said = json!({ "type": "message", "role": "assistant",
                 "content": [{ "type": "output_text", "text": text }] });
@@ -442,11 +444,21 @@ fn wire_turn(kind: &str, turn: &Turn) -> Vec<Value> {
     }
 }
 
+/// Stands for the line that says when you sent a message.
+const TIMED: &str = "(time) ";
+
 /// What the model reads of each note, by its body, as the rest of a read's
-/// result isn't this test's business.
+/// result isn't this test's business, and [`TIMED`] for each time.
 fn plain(value: &mut Value) {
     match value {
         Value::String(text) => {
+            let timed = text
+                .strip_prefix("[Sent ")
+                .and_then(|text| text.split_once(" America/Toronto]\n"))
+                .map(|(_, said)| format!("{TIMED}{said}"));
+            if let Some(timed) = timed {
+                *text = timed;
+            }
             for (body, name) in [("Beds.", "the garden"), ("Tools.", "the shed")] {
                 if text.contains(&format!("\"body\":\"{body}")) {
                     name.clone_into(text);

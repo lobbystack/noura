@@ -24,7 +24,7 @@ Plugin calendar grids name weekdays and months and write times in your locale wi
 
 Orbs find the times of their schedule triggers with `croner` (MIT), a dependency, not copied donor code, whose license text the generated license file carries. Their file conventions follow OpenClaw (MIT) and their scheduler follows designs from IronClaw and ZeroClaw (MIT OR Apache-2.0); noura copied none of their code. See `docs/provenance/orbs-design.md`.
 
-Continue with ChatGPT checks the ID token OpenAI returns with `ring` (Apache-2.0 and ISC), a dependency, not copied donor code. The flow follows OpenAI's Sign in with ChatGPT documentation, and OpenCode (MIT) served as a reference; noura copied none of its code. See `docs/provenance/chatgpt-sign-in.md`.
+Continue with ChatGPT checks the ID token OpenAI returns with `ring` (Apache-2.0 and ISC), a dependency, not copied donor code. The flow follows OpenAI's Sign in with ChatGPT documentation. See `docs/provenance/chatgpt-sign-in.md`.
 
 On macOS, an Orb's commands read this computer's trusted root certificates from a file Noura writes with `rustls-native-certs` (Apache-2.0/ISC/MIT), a dependency, not copied donor code, whose license text the generated license file carries.
 
@@ -442,7 +442,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 ## Speech (Handy, anarlog and handy-computer/models)
 
-`crates/speech` records audio, runs speech-to-text models and pastes into other apps. It uses transcribe-cpp (MIT), which builds transcribe.cpp and ggml (MIT), handy-recorder (MIT), hf-hub (Apache-2.0), rubato (MIT/Apache-2.0), hound (Apache-2.0), enigo (MIT), arboard (MIT/Apache-2.0), rtrb (MIT/Apache-2.0), cidre (MIT) on macOS, wasapi (MIT) and windows (MIT/Apache-2.0) on Windows, and libpulse-binding (MIT/Apache-2.0) on Linux. The desktop app adds global-hotkey and tray-icon (MIT/Apache-2.0), objc2-user-notifications (Zlib/Apache-2.0/MIT) on macOS, and ashpd (MIT) and zbus (MIT) on Linux. The Dictation plugin matches custom words with strsim (MIT) and natural (MIT), and names languages with isolang (Apache-2.0). These are dependencies, and the generated license file carries their license texts.
+`crates/speech` records audio, runs speech-to-text models and pastes into other apps. It uses transcribe-cpp (MIT), which builds transcribe.cpp and ggml (MIT), handy-recorder (MIT), hf-hub (Apache-2.0), rubato (MIT/Apache-2.0), hound (Apache-2.0), enigo (MIT), arboard (MIT/Apache-2.0), rtrb (MIT/Apache-2.0), cidre (MIT) on macOS, wasapi (MIT) and windows (MIT/Apache-2.0) on Windows, and libpulse-binding (MIT/Apache-2.0) on Linux. The desktop app adds global-hotkey and tray-icon (MIT/Apache-2.0), objc2-user-notifications (Zlib/Apache-2.0/MIT) on macOS, and ashpd (MIT) and zbus (MIT) on Linux. The Dictation plugin matches custom words with strsim (MIT) and natural (MIT), and it and the Transcription plugin name languages with isolang (Apache-2.0). These are dependencies, and the generated license file carries their license texts.
 
 Three donors' code came along, each recorded in `docs/provenance/`:
 
@@ -768,20 +768,6 @@ Codex's license follows.
 `crates/orb-runtime/src/browser/windows.rs` adapts `cli/src/native/cdp/windows_process.rs`, and `crates/orb-runtime/src/browser/snapshot.rs` adapts parts of `cli/src/native/snapshot.rs` and `cli/src/native/element.rs`, from https://github.com/vercel-labs/agent-browser at commit `8e9f220d` under the Apache License, Version 2.0. Each file names its source and says that Noura changed it, and [the agent-browser provenance record](docs/provenance/agent-browser.md) lists the changes. agent-browser has no `NOTICE` file. Its license, the Apache License 2.0 printed in full under OpenAI Codex above, carries this copyright line:
 
 Copyright 2025 Vercel Inc.
-
-## OpenCode (how a chat shows a run)
-
-`crates/app-core/src/ai/flow.rs` and `thinking.rs`, and the files in `crates/app-ui/src/plugin_view/conversation/`, adapt rules, timings and formulas from the desktop client in https://github.com/anomalyco/opencode at commit `ead10db6` under the MIT License. [The OpenCode provenance record](docs/provenance/opencode.md) lists each source path and what changed.
-
-MIT License
-
-Copyright (c) 2026 Anomaly
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## componentize-qjs (optional plugin compiler toolchain)
 

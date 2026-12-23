@@ -159,12 +159,15 @@ impl Ai {
         vec![
             RunsOnPlace {
                 id: ANYWHERE.to_owned(),
-                name: "Anywhere".to_owned(),
+                name: self
+                    .lang()
+                    .pick("Anywhere", "Partout", "En todas partes")
+                    .to_owned(),
                 current: *executors == Executors::Any,
             },
             RunsOnPlace {
                 id: copy::THIS_DEVICE.to_owned(),
-                name: copy::this_device(platform).to_owned(),
+                name: copy::this_device_in(platform, self.lang()).to_owned(),
                 current: *executors == Executors::Devices(vec![*here]),
             },
         ]

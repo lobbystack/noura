@@ -99,7 +99,7 @@ Each `[[capabilities]]` table asks for one capability:
 
 A `tools` capability can give each tool its `ask`, `doing` and `done` words under `words`, for example `words = { send = { ask = "Send an email to {to}", doing = "Sending an email", done = "Sent an email" } }`. Each word is 1 to 60 characters on one line; `{field}` fills from the call's arguments. Noura shows `ask` on the approval, `doing` while the step runs and `done` once it ends, and falls back to `Use Plugin: tool` and `Using Plugin: tool` / `Used Plugin: tool` without them. See [Offer tools to AI assistants](interfaces/tools.md#words-noura-shows).
 
-A call the manifest doesn't cover fails with `capability-not-declared`, naming the capability, and Noura runs nothing for it. The [`clock`](interfaces/clock.md) and [`config`](interfaces/config.md), which keeps your plugin's own settings, need no capability. You approve each capability, network host, command target and read-only tool on each device, and you can revoke any of them in Settings > Plugins. An update that asks for more waits for your approval.
+A call the manifest doesn't cover fails with `capability-not-declared`, naming the capability, and Noura runs nothing for it. The [`clock`](interfaces/clock.md), [`buttons`](interfaces/buttons.md), which gives your buttons their icons, and [`config`](interfaces/config.md), which keeps your plugin's own settings, need no capability. You approve each capability, network host, command target and read-only tool on each device, and you can revoke any of them in Settings > Plugins. An update that asks for more waits for your approval.
 
 ## Write the plugin
 
@@ -123,7 +123,7 @@ export const view: ViewExports = {
 
 Each interface has a page with an example that CI builds and runs in Noura:
 
-- Imports: [`workspace`](interfaces/workspace.md), [`objects`](interfaces/objects.md), [`network`](interfaces/network.md), [`command-calls`](interfaces/command-calls.md), [`clock`](interfaces/clock.md), [`config`](interfaces/config.md), [`navigation`](interfaces/navigation.md) and [`ai`](interfaces/ai.md).
+- Imports: [`workspace`](interfaces/workspace.md), [`objects`](interfaces/objects.md), [`network`](interfaces/network.md), [`command-calls`](interfaces/command-calls.md), [`clock`](interfaces/clock.md), [`buttons`](interfaces/buttons.md), [`config`](interfaces/config.md), [`navigation`](interfaces/navigation.md) and [`ai`](interfaces/ai.md).
 - Exports: [`view`](interfaces/view.md), [`object-types`](interfaces/object-types.md), [`commands`](interfaces/commands.md), [`inbox`](interfaces/inbox.md), [`settings`](interfaces/settings.md), [`tools`](interfaces/tools.md) and [`config-events`](interfaces/config-events.md).
 - Types: [`ui`](interfaces/ui.md), the nodes and events of views, and [`types`](interfaces/types.md), the errors calls throw.
 
@@ -167,6 +167,8 @@ The mock host implements every interface of `noura:plugin` from the same WIT the
 - `commands`: other plugins' commands, by `plugin/command`.
 - `providers`: the AI providers that `ai` lists.
 - `settings`: the plugin's saved settings, by scope, that `config` loads.
+
+`buttonIcons` holds the icon the plugin last gave each button, by node ID.
 
 The host's methods drive each export:
 

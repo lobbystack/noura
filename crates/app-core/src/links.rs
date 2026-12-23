@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use local_core::WorkspaceEngine;
+pub use workspace_format::links::body_links;
 
 use crate::FileTree;
 use crate::pdf::{PdfTile, is_pdf, page_in_link};

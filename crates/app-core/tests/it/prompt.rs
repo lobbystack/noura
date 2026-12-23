@@ -332,6 +332,15 @@ fn images_reach_models_that_take_them() {
     assert_eq!(seen[3], format!("user: image image/png {encoded} bytes"));
     assert_eq!(seen.len(), 4, "{seen:?}");
 
+    // Each provider that starts on a model that takes images, by the
+    // catalog, gets the picture on that model.
+    let openai = app_core::ai_provider_catalog()
+        .iter()
+        .find(|entry| entry.id == "openai")
+        .unwrap();
+    let seen = after_reading_an_image("openai", &openai.model);
+    assert_eq!(seen[3], format!("user: image image/png {encoded} bytes"));
+
     let seen = after_reading_an_image("ollama", "llama3");
     assert_eq!(
         seen[3],

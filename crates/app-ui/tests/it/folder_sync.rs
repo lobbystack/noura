@@ -130,6 +130,29 @@ fn a_server_out_of_reach_says_so_and_asks_for_no_sign_in() {
 }
 
 #[test]
+fn a_signed_out_computer_leads_to_the_account() {
+    let app_data = tempfile::tempdir().unwrap();
+    let sync = Arc::new(FakeSync::default());
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::Unavailable,
+        ..FolderSyncScreen::default()
+    });
+    let mut harness = harness(app_data.path(), sync);
+    // People waits until it can be used, so this is the page's one button.
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "People")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Sign in")
+        .click();
+    support::idle(&mut harness);
+    let settings = harness.state().app().settings().unwrap();
+    assert_eq!(settings.section, settings_section::SYNC_ACCOUNT);
+}
+
+#[test]
 fn a_running_sync_shows_its_status_and_pauses() {
     let app_data = tempfile::tempdir().unwrap();
     let sync = Arc::new(FakeSync::default());

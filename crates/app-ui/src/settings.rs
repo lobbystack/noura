@@ -27,8 +27,11 @@ use crate::{
 /// The sheet's largest size; it keeps 24 px from each window edge.
 const MAX_WIDTH: f32 = 1040.0;
 const MAX_HEIGHT: f32 = 740.0;
-/// The width of the section list.
-const NAV_WIDTH: f32 = 220.0;
+/// The width of the section list, and in a sheet narrower than [`ROOMY`],
+/// where the section needs the room more.
+const NAV_WIDTH: f32 = 240.0;
+const NAV_NARROW: f32 = 220.0;
+const ROOMY: f32 = 760.0;
 /// The widest a section's contents run.
 const CONTENT_WIDTH: f32 = 680.0;
 
@@ -119,7 +122,12 @@ pub(crate) fn show(
             .accessibility_label(lang.pick("Settings", "Réglages", "Ajustes"));
         ui.bounded_scope(builder, |ui| {
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-            let nav_rect = Rect::from_min_size(rect.min, vec2(NAV_WIDTH, rect.height()));
+            let nav_width = if rect.width() < ROOMY {
+                NAV_NARROW
+            } else {
+                NAV_WIDTH
+            };
+            let nav_rect = Rect::from_min_size(rect.min, vec2(nav_width, rect.height()));
             let content_rect = Rect::from_min_max(pos2(nav_rect.right(), rect.top()), rect.max);
             // The list's side of the sheet, with its own fill and a
             // border on its right.
@@ -341,6 +349,8 @@ pub(crate) fn card_group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
 /// An inline error banner with destructive tint and `control_sm_radius()`,
 /// announcing `text` as an alert.
 pub(crate) fn alert_box(ui: &mut Ui, text: &str) {
+    let text = common::message(ui.ctx(), text);
+    let text = text.as_ref();
     let palette = Palette::of(ui.ctx());
     let builder = UiBuilder::new()
         .accessibility_role(Role::Alert)
@@ -488,7 +498,10 @@ fn switch_field(
                 let palette = Palette::of(ui.ctx());
                 let builder = UiBuilder::new().accessibility_role(Role::Alert);
                 ui.bounded_scope(builder, |ui| {
-                    ui.label(RichText::new(problem).color(palette.destructive));
+                    ui.label(
+                        RichText::new(common::message(ui.ctx(), problem))
+                            .color(palette.destructive),
+                    );
                 });
             }
         });
@@ -1018,9 +1031,14 @@ fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
 fn sync_section(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
     let lang = app.lang();
     crate::folder_sync::section(ui, app);
-    card_group(ui, lang.pick("People", "Membres", "Personas"), |ui| {
-        crate::members::section(ui, app, &mut view.members);
-    });
+    crate::members::refresh_once(app, &mut view.members);
+    // Until this workspace syncs there is nobody to show, and the section
+    // above says how to start.
+    if app.members().unavailable.is_none() {
+        card_group(ui, lang.pick("People", "Membres", "Personas"), |ui| {
+            crate::members::section(ui, app, &mut view.members);
+        });
+    }
 }
 
 /// The External tools section: the MCP configuration for the open workspace
@@ -1096,7 +1114,9 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
                     Err(problem) => {
                         let builder = UiBuilder::new().accessibility_role(Role::Alert);
                         ui.bounded_scope(builder, |ui| {
-                            ui.label(RichText::new(problem).color(palette.destructive));
+                            ui.label(
+                                RichText::new(lang.message(problem)).color(palette.destructive),
+                            );
                         });
                     }
                 }
@@ -1136,12 +1156,14 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
                         ),
                         McpTest::Failed(reason) => (
                             Role::Alert,
-                            match lang {
-                                app_core::i18n::Lang::En => format!("Connection failed. {reason}"),
-                                app_core::i18n::Lang::Fr => {
+                            match (lang, lang.message(reason)) {
+                                (app_core::i18n::Lang::En, reason) => {
+                                    format!("Connection failed. {reason}")
+                                }
+                                (app_core::i18n::Lang::Fr, reason) => {
                                     format!("Échec de la connexion. {reason}")
                                 }
-                                app_core::i18n::Lang::Es => {
+                                (app_core::i18n::Lang::Es, reason) => {
                                     format!("Falló la conexión. {reason}")
                                 }
                             },

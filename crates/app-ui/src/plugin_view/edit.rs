@@ -24,7 +24,10 @@ use egui::{
 };
 use jiff::{ToSpan, civil::Date};
 
-use super::Kit;
+use super::{
+    Kit,
+    text_links::{self, TextLinks},
+};
 use crate::theme::{
     HAIRLINE, SPACE_4, SPACE_6, control_radius, control_sm_radius, margin_xy, pill, popover_frame,
 };
@@ -75,6 +78,15 @@ pub(super) fn editable(
     let field_id = id.with("text");
     // The fill goes under the text, so it takes its place before the field.
     let fill = ui.painter().add(Shape::Noop);
+    // Only a body shows its links as links: a title or a name is one.
+    let links = (style == EditableStyle::Body && draft.text.contains("[[")).then(|| {
+        let targets = kit.app.plugin_links(&kit.place.plugin_place(), &node.id);
+        let editing = ui.memory(|memory| memory.has_focus(field_id));
+        TextLinks::new(&draft.text, targets, editing)
+    });
+    let mut layouter = links.as_ref().map(|links| {
+        |ui: &Ui, text: &dyn egui::TextBuffer, width: f32| links.layout(ui, text.as_str(), width)
+    });
     let (field, margin) = match style {
         EditableStyle::Title => {
             let edit = TextEdit::singleline(&mut draft.text).font(font(
@@ -120,15 +132,29 @@ pub(super) fn editable(
             },
         ),
     };
-    let response = ui
-        .add(
-            field
-                .id(field_id)
-                .frame(Frame::NONE.inner_margin(margin))
-                .hint_text(label)
-                .desired_width(f32::INFINITY),
-        )
-        .accessible_name(label);
+    let field = field
+        .id(field_id)
+        .frame(Frame::NONE.inner_margin(margin))
+        .hint_text(label)
+        .desired_width(f32::INFINITY);
+    let field = match &mut layouter {
+        Some(layouter) => field.layouter(layouter),
+        None => field,
+    };
+    let output = field.show(ui);
+    let response = output.response.response.accessible_name(label);
+    if let Some(links) = &links {
+        let missing = kit.app.lang().pick(
+            "No file matches this link.",
+            "Aucun fichier ne correspond à ce lien.",
+            "Ningún archivo coincide con este enlace.",
+        );
+        let drawn = (&*output.galley, output.galley_pos);
+        if let Some(followed) = links.interact(ui, &response, &draft.text, drawn, missing) {
+            let place = kit.place.plugin_place();
+            text_links::follow(kit.app, &place, &node.id, &followed);
+        }
+    }
     if take_focus {
         response.request_focus();
     }
@@ -281,6 +307,9 @@ enum Mark {
     Flag(Color32),
 }
 
+/// How far a chip's mark or text sits from the chip's own edge.
+pub(super) const CHIP_INSET: f32 = crate::theme::SPACE_8;
+
 /// A small button that shows `text`, muted while it stands for no value,
 /// after `mark`, with a caret when it opens a menu.
 fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) -> Response {
@@ -313,7 +342,7 @@ fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) 
         } else {
             palette.foreground
         };
-        let mut x = rect.left() + 8.0;
+        let mut x = rect.left() + CHIP_INSET;
         if let Some(mark) = mark {
             let square = Rect::from_center_size(
                 pos2(x + ICON_SMALL / 2.0, rect.center().y),
@@ -482,9 +511,15 @@ pub(super) fn date_control(
             ui.spacing_mut().item_spacing = vec2(SPACE_4, SPACE_4);
             ui.horizontal(|ui| {
                 for (words, day) in [
-                    ("Today", today),
-                    ("Tomorrow", today.tomorrow().unwrap_or(today)),
-                    ("Next week", today.checked_add(7.days()).unwrap_or(today)),
+                    (lang.pick("Today", "Aujourd'hui", "Hoy"), today),
+                    (
+                        lang.pick("Tomorrow", "Demain", "Mañana"),
+                        today.tomorrow().unwrap_or(today),
+                    ),
+                    (
+                        lang.pick("Next week", "Semaine suivante", "Semana siguiente"),
+                        today.checked_add(7.days()).unwrap_or(today),
+                    ),
                 ] {
                     let button = Btn::new(words).variant(Variant::Ghost).size(Size::Sm);
                     if button.show(ui).clicked() {
@@ -493,7 +528,11 @@ pub(super) fn date_control(
                 }
             });
             ui.horizontal(|ui| {
-                let back = Btn::icon_only(icons::CARET_LEFT, "Previous month").size(Size::Sm);
+                let back = Btn::icon_only(
+                    icons::CARET_LEFT,
+                    lang.pick("Previous month", "Mois précédent", "Mes anterior"),
+                )
+                .size(Size::Sm);
                 if back.show(ui).clicked() {
                     month = month.checked_sub(1.month()).unwrap_or(month);
                 }
@@ -508,7 +547,11 @@ pub(super) fn date_control(
                         )));
                     });
                 });
-                let next = Btn::icon_only(icons::CARET_RIGHT, "Next month").size(Size::Sm);
+                let next = Btn::icon_only(
+                    icons::CARET_RIGHT,
+                    lang.pick("Next month", "Mois suivant", "Mes siguiente"),
+                )
+                .size(Size::Sm);
                 if next.show(ui).clicked() {
                     month = month.checked_add(1.month()).unwrap_or(month);
                 }
@@ -517,7 +560,9 @@ pub(super) fn date_control(
                 picked = Some(Some(day));
             }
             if chosen.is_some() {
-                let clear = Btn::new("Clear").variant(Variant::Ghost).size(Size::Sm);
+                let clear = Btn::new(lang.pick("Clear", "Effacer", "Borrar"))
+                    .variant(Variant::Ghost)
+                    .size(Size::Sm);
                 if clear.show(ui).clicked() {
                     picked = Some(None);
                 }
@@ -714,12 +759,61 @@ fn month_grid(
     picked
 }
 
+/// How wide [`picker`] draws its button, so a row can leave it room.
+pub(super) fn picker_width(
+    ui: &Ui,
+    label: &str,
+    (options, chosen): (&[PickerOption], Option<&str>),
+    flag: bool,
+) -> f32 {
+    let current = options
+        .iter()
+        .find(|option| Some(option.id.as_str()) == chosen);
+    let flagged = current.is_some_and(|option| option.color.is_some());
+    let text = match current {
+        Some(_) if flag && flagged => "",
+        Some(option) => &option.label,
+        None => label,
+    };
+    let text = ui.painter().layout_no_wrap(
+        text.to_owned(),
+        font(ui.ctx(), BODY_SIZE, Weight::Medium),
+        Color32::PLACEHOLDER,
+    );
+    let lead = if flagged { 20.0 } else { 0.0 };
+    // As `chip` lays it out, with its caret.
+    8.0 + lead + text.size().x + 16.0 + 8.0
+}
+
 /// A button that shows the chosen option and opens a menu of `options`.
 pub(super) fn picker(
     ui: &mut Ui,
     node: &ViewNode,
     label: &str,
+    options: (&[PickerOption], Option<&str>),
+    kit: &mut Kit,
+) {
+    draw_picker(ui, node, label, options, false, kit);
+}
+
+/// [`picker`] where a row has no room for its text: an option with a color
+/// shows its flag alone, and its name on hover.
+pub(super) fn picker_flag(
+    ui: &mut Ui,
+    node: &ViewNode,
+    label: &str,
+    options: (&[PickerOption], Option<&str>),
+    kit: &mut Kit,
+) {
+    draw_picker(ui, node, label, options, true, kit);
+}
+
+fn draw_picker(
+    ui: &mut Ui,
+    node: &ViewNode,
+    label: &str,
     (options, chosen): (&[PickerOption], Option<&str>),
+    flag: bool,
     kit: &mut Kit,
 ) {
     let id = kit.id(&node.id);
@@ -732,7 +826,12 @@ pub(super) fn picker(
     let text = current.map_or(label, |option| option.label.as_str());
     let mut open: bool = ui.data(|data| data.get_temp(id)).unwrap_or(false);
     kit.popup_open |= open;
-    let response = chip(ui, mark.as_ref(), text, current.is_none(), true);
+    let flag = flag && mark.is_some();
+    let shown = if flag { "" } else { text };
+    let mut response = chip(ui, mark.as_ref(), shown, current.is_none(), true);
+    if flag {
+        response = response.on_hover_text(text);
+    }
     let opening = response.clicked() && !open;
     if response.clicked() {
         open = !open;

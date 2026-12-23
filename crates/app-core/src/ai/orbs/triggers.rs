@@ -29,9 +29,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use workspace_format::orb::{self, StartedBy, Trigger};
 
-use super::{INTERRUPTED, Listed, ORBS_PLUGIN, OrbJob, Start, list, runs, update_record};
+use super::{
+    INTERRUPTED, Listed, ORBS_PLUGIN, OrbJob, Start, decide_record, list, runs,
+    stopped_while_queued, update_record,
+};
 use crate::ai::run::lease::{LeaseSite, Taken};
-use crate::ai::{Ai, Record, lock, run::machine::Limits, service_error};
+use crate::ai::{
+    Ai, Record, lock,
+    run::machine::{Ending, Limits},
+    service_error,
+};
 use crate::store::JsonStore;
 use workspace_format::grants::Executors;
 
@@ -399,19 +406,9 @@ impl Ai {
         {
             if record.stop_requested {
                 let finished = self.system.now().to_string();
-                let _ = update_record(
-                    engine,
-                    &record.id,
-                    Some(&record.relative_path),
-                    &[
-                        (
-                            "status",
-                            Value::String(orb::RunStatus::Cancelled.as_str().to_owned()),
-                        ),
-                        ("stop_requested", Value::Bool(false)),
-                        ("finished", Value::String(finished)),
-                    ],
-                );
+                let _ = decide_record(engine, &record.id, Some(&record.relative_path), |_| {
+                    stopped_while_queued(finished)
+                });
                 self.changed();
                 continue;
             }
@@ -445,11 +442,19 @@ impl Ai {
             let place = here_str
                 .map(str::to_owned)
                 .unwrap_or_else(|| crate::ai::copy::THIS_DEVICE.to_owned());
-            if let Err(error) = update_record(
-                engine,
-                &record.id,
-                Some(&record.relative_path),
-                &[
+            // You may have stopped it since it was listed, on this device or
+            // another, so the file decides whether it's still there to claim.
+            let finished = self.system.now().to_string();
+            let mut claimed = false;
+            let written = decide_record(engine, &record.id, Some(&record.relative_path), |now| {
+                if now.status != orb::RunStatus::Queued {
+                    return Vec::new();
+                }
+                if now.stop_requested {
+                    return stopped_while_queued(finished);
+                }
+                claimed = true;
+                vec![
                     (
                         "status",
                         Value::String(orb::RunStatus::Running.as_str().to_owned()),
@@ -457,17 +462,21 @@ impl Ai {
                     ("executor", here.clone()),
                     ("epoch", Value::from(epoch)),
                     ("place", Value::String(place.clone())),
-                    ("stop_requested", Value::Bool(false)),
-                ],
-            ) {
+                ]
+            });
+            if let Err(error) = written {
                 tracing::warn!(code = %error.code, "a queued run wasn't claimed");
                 self.drop_lease(&record.id);
+                continue;
+            }
+            if !claimed {
+                self.end_lease(&record.id, &Ending::Cancelled);
+                self.changed();
                 continue;
             }
             record.status = orb::RunStatus::Running;
             record.epoch = epoch;
             record.place = Some(place);
-            record.stop_requested = false;
             if let Err(error) = self.restore_run(ORBS_PLUGIN, engine, &record, None) {
                 tracing::warn!(?error, "a queued run couldn't be restored on this executor");
                 self.drop_lease(&record.id);

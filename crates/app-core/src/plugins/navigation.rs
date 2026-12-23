@@ -8,6 +8,7 @@
 //! call or a tool call, opens nothing even while one waits its turn.
 
 use std::{
+    collections::HashMap,
     sync::{Arc, Mutex},
     thread::{self, ThreadId},
 };
@@ -41,6 +42,14 @@ pub(crate) type Openings = Arc<Mutex<Vec<(WindowKey, Opening)>>>;
 /// Why a plugin's request outside a call that answers you opens nothing.
 const REFUSED: &str = "Noura opens things only when you act.";
 
+/// The file the text of each editable node comes from, by node ID, as one
+/// running plugin said while it drew.
+pub(crate) type LinkSources = Arc<Mutex<HashMap<String, String>>>;
+
+/// The most nodes a plugin's links are kept for. A plugin that draws more
+/// starts over, and draws the ones it shows again.
+const MOST_SOURCES: usize = 1_000;
+
 /// One running plugin's navigation service.
 pub(crate) struct Navigator {
     /// The plugin's ID, whose own pages it may open.
@@ -52,6 +61,7 @@ pub(crate) struct Navigator {
     /// shortcut press, which counts as something you did without a window.
     kernel: Mutex<Option<ThreadId>>,
     openings: Openings,
+    link_sources: LinkSources,
 }
 
 impl Navigator {
@@ -61,7 +71,14 @@ impl Navigator {
             origin: Mutex::new(None),
             kernel: Mutex::new(None),
             openings,
+            link_sources: LinkSources::default(),
         }
+    }
+
+    /// Where the links in the plugin's editable texts start, shared with
+    /// the app that draws them.
+    pub(crate) fn link_sources(&self) -> LinkSources {
+        self.link_sources.clone()
     }
 
     /// Note that the plugin's next calls on this thread answer what you
@@ -162,6 +179,21 @@ impl Navigation for Navigator {
         })
     }
 
+    fn links_from(&self, node: &str, path: &str) -> Result<(), ServiceError> {
+        if plugin_host::WorkspacePath::new(path).is_err() {
+            return Err(ServiceError::InvalidPath(path.to_owned()));
+        }
+        let mut sources = self
+            .link_sources
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if sources.len() >= MOST_SOURCES && !sources.contains_key(node) {
+            sources.clear();
+        }
+        sources.insert(node.to_owned(), path.to_owned());
+        Ok(())
+    }
+
     fn open_url(&self, url: &str) -> Result<(), ServiceError> {
         let parsed = url::Url::parse(url).map_err(|_| ServiceError::InvalidPath(url.to_owned()))?;
         if !matches!(parsed.scheme(), "http" | "https") {
@@ -216,6 +248,12 @@ impl DeviceLocale for SystemLocale {
             .read()
             .unwrap_or_else(|error| error.into_inner());
         crate::i18n::effective_locale(choice, self.system.locale().as_deref())
+    }
+
+    fn message(&self, english: &str) -> String {
+        crate::i18n::Lang::from_tag(&self.current())
+            .message(english)
+            .into_owned()
     }
 }
 

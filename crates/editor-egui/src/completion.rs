@@ -11,6 +11,7 @@
 //! `docs/provenance/lockbook-editor.md`): the list's state, its keys and
 //! its place under the caret. The list draws with egui's own widgets.
 
+use crate::words::word;
 use editor_core::resolvers::LinkSuggestion;
 use egui::accesskit::Role;
 use egui::{
@@ -220,7 +221,7 @@ impl Editor {
                 popover_frame(theme).show(ui, |ui| {
                     let builder = UiBuilder::new()
                         .accessibility_role(Role::ListBox)
-                        .accessibility_label("Link suggestions");
+                        .accessibility_label(word(ui.ctx(), "Link suggestions"));
                     crate::node_bounds::bounded_scope(ui, builder, |ui| {
                         ui.set_min_width(MIN_POPOVER_WIDTH);
                         ui.spacing_mut().item_spacing.y = 0.0;
@@ -276,7 +277,10 @@ impl Editor {
                                             theme.neutral_fg_secondary(),
                                         );
                                     }
-                                    let row = row.accessible_name(accessible_name(suggestion));
+                                    let row = row
+                                        .accessible_name(accessible_name(suggestion, |text| {
+                                            word(ctx, text)
+                                        }));
                                     ui.ctx().accesskit_node_builder(row.id, |node| {
                                         node.set_role(Role::ListBoxOption);
                                         node.set_selected(is_selected);
@@ -343,14 +347,17 @@ fn beside_column(suggestion: &LinkSuggestion) -> String {
 
 /// The row's name for assistive technology: the name, what an alias
 /// names, and the folder when another file shares the name.
-fn accessible_name(suggestion: &LinkSuggestion) -> String {
+fn accessible_name(
+    suggestion: &LinkSuggestion,
+    word: impl Fn(&'static str) -> &'static str,
+) -> String {
     let name = match &suggestion.alias_of {
-        Some(note) => format!("{}, alias of {note}", suggestion.name),
+        Some(note) => format!("{}, {} {note}", suggestion.name, word("alias of")),
         None => suggestion.name.clone(),
     };
     match suggestion.folder.as_deref() {
-        Some("") => format!("{name}, at the top of the workspace"),
-        Some(folder) => format!("{name}, in {folder}"),
+        Some("") => format!("{name}, {}", word("at the top of the workspace")),
+        Some(folder) => format!("{name}, {} {folder}", word("in")),
         None => name,
     }
 }
@@ -377,9 +384,12 @@ mod tests {
         assert_eq!(beside_column(&alias(None)), "Garden");
         assert_eq!(beside_column(&alias(Some(""))), "/Garden");
         assert_eq!(beside_column(&alias(Some("Home"))), "Home/Garden");
-        assert_eq!(accessible_name(&alias(None)), "Backyard, alias of Garden");
         assert_eq!(
-            accessible_name(&alias(Some("Home"))),
+            accessible_name(&alias(None), |text| text),
+            "Backyard, alias of Garden"
+        );
+        assert_eq!(
+            accessible_name(&alias(Some("Home")), |text| text),
             "Backyard, alias of Garden, in Home"
         );
     }

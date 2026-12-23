@@ -71,6 +71,33 @@ fn reduced() -> bool {
     read != 0 && animates == 0
 }
 
+/// Give `keep` the setting that `first` reads, then each of its `changes`.
+/// The first read can fail while the desktop still starts, and the changes
+/// come all the same.
+#[cfg(any(target_os = "linux", test))]
+async fn follow<T, E, C>(
+    first: impl Future<Output = Result<T, E>>,
+    changes: impl Future<Output = Result<C, E>>,
+    mut keep: impl FnMut(T),
+) -> Result<(), E>
+where
+    C: futures::Stream<Item = T>,
+    E: std::fmt::Display,
+{
+    use futures::StreamExt;
+
+    match first.await {
+        Ok(setting) => keep(setting),
+        Err(error) => tracing::info!(%error, "the reduced motion setting's first read failed"),
+    }
+    let changes = changes.await?;
+    futures::pin_mut!(changes);
+    while let Some(setting) = changes.next().await {
+        keep(setting);
+    }
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
     use std::sync::{
@@ -80,7 +107,6 @@ mod linux {
 
     use ashpd::desktop::settings::{ReducedMotion, Settings};
     use eframe::egui::{Context, ViewportId};
-    use futures::StreamExt;
 
     /// The portal's answer, which a thread of its own keeps up to date.
     #[derive(Default)]
@@ -121,16 +147,15 @@ mod linux {
         };
         let followed: ashpd::Result<()> = runtime.block_on(async {
             let settings = Settings::new().await?;
-            keep(settings.reduced_motion().await?);
-            let changes = settings.receive_reduced_motion_changed().await?;
-            futures::pin_mut!(changes);
-            while let Some(setting) = changes.next().await {
-                keep(setting);
-            }
-            Ok(())
+            super::follow(
+                settings.reduced_motion(),
+                settings.receive_reduced_motion_changed(),
+                keep,
+            )
+            .await
         });
         if let Err(error) = followed {
-            tracing::info!(%error, "the settings portal has no reduced motion setting");
+            tracing::info!(%error, "Noura can't follow the reduced motion setting");
         }
     }
 }
@@ -151,5 +176,23 @@ mod tests {
         assert!(!prefers_reduced_motion(&ctx));
         // Reading this computer's setting works.
         Motion::default().follow(&ctx);
+    }
+
+    #[test]
+    fn a_first_read_that_fails_leaves_the_changes_to_follow() {
+        use std::future::ready;
+
+        let changes = || ready(Ok(futures::stream::iter([true, false])));
+        let mut kept = Vec::new();
+        let read = follow(ready(Ok::<_, String>(false)), changes(), |setting| {
+            kept.push(setting);
+        });
+        assert_eq!(futures::executor::block_on(read), Ok(()));
+        assert_eq!(kept, [false, true, false]);
+        kept.clear();
+        let failed = ready(Err("the portal is still starting".to_owned()));
+        let read = follow(failed, changes(), |setting| kept.push(setting));
+        assert_eq!(futures::executor::block_on(read), Ok(()));
+        assert_eq!(kept, [true, false]);
     }
 }

@@ -391,9 +391,9 @@ impl Ai {
                     next,
                     AiScheduleRow {
                         orb: orb.id.clone(),
-                        words: copy::trigger_words(&trigger.canonical()),
+                        words: copy::trigger_words_in(&trigger.canonical(), self.lang()),
                         next: next.to_string(),
-                        next_day: copy::day_label(next, now, &zone),
+                        next_day: copy::day_label_in(next, now, &zone, self.lang()),
                         paused: orb.paused,
                         trigger: trigger.canonical(),
                     },
@@ -499,7 +499,7 @@ impl Ai {
                 tool,
                 words: words.as_ref(),
             });
-        Ok(copy::ask_with(name, arguments, plugin.as_ref()))
+        Ok(copy::ask_in(name, arguments, plugin.as_ref(), self.lang()))
     }
 
     /// The words a run step shows for the tool `name`, used by the AI
@@ -519,12 +519,13 @@ impl Ai {
                 tool,
                 words: words.as_ref(),
             });
+        let lang = self.lang();
         let words = match (done, result) {
-            (true, result) => copy::done_with(name, arguments, result, plugin.as_ref()),
-            (false, _) => copy::doing_with(name, arguments, plugin.as_ref()),
+            (true, result) => copy::done_in(name, arguments, result, plugin.as_ref(), lang),
+            (false, _) => copy::doing_in(name, arguments, plugin.as_ref(), lang),
         };
         Ok(words.unwrap_or_else(|| {
-            copy::doing_with(name, arguments, plugin.as_ref()).unwrap_or_default()
+            copy::doing_in(name, arguments, plugin.as_ref(), lang).unwrap_or_default()
         }))
     }
 

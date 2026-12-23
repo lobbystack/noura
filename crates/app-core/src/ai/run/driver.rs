@@ -250,6 +250,8 @@ impl Ai {
 
     /// Note where the run `id`'s record is now.
     pub(in crate::ai) fn record_moved(&self, id: &str, path: String) {
+        // The footer of the run's answer reads what the record says now.
+        lock(&self.answers).forget(id);
         if let Some(record) = lock(&self.state)
             .runs
             .get_mut(id)
@@ -1056,7 +1058,11 @@ impl Ai {
         // doesn't fit, in the middle of a turn too.
         let limit = compact::limit(Self::window(provider));
         let offered = history::tools(tools);
-        let takes_images = models::takes_images(&provider.kind, &provider.model);
+        let takes_images = models::takes_images(
+            &provider.kind,
+            provider.endpoint.as_deref(),
+            &provider.model,
+        );
         let mut request = self.request(id, engine, &prompt, &answer.message, takes_images)?;
         for _ in 0..compact::MAX_PASSES {
             if !self.too_long(&answer.chat, &request, &offered, limit) {
@@ -1437,8 +1443,12 @@ impl Ai {
                         tool: &target.tool,
                         words: target.words.as_ref(),
                     });
-                let doing =
-                    copy::doing_with(&info.call.name, &info.call.arguments, plugin.as_ref());
+                let doing = copy::doing_in(
+                    &info.call.name,
+                    &info.call.arguments,
+                    plugin.as_ref(),
+                    ai.lang(),
+                );
                 if let Some(words) = doing {
                     ai.set_step(&run, words);
                 }
@@ -1483,11 +1493,12 @@ impl Ai {
                     return;
                 }
                 let result = settled.content();
-                let done = copy::done_with(
+                let done = copy::done_in(
                     &info.call.name,
                     &info.call.arguments,
                     Some(&result),
                     plugin.as_ref(),
+                    ai.lang(),
                 );
                 if let Some(words) = done {
                     ai.set_step(&run, words);

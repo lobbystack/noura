@@ -57,12 +57,12 @@ pub(crate) fn reach(controls: &[WindowControl]) -> f32 {
 /// them.
 pub(crate) const GAP: f32 = SPACE_8;
 
-fn name(control: WindowControl, maximized: bool) -> &'static str {
+fn name(control: WindowControl, maximized: bool, lang: app_core::i18n::Lang) -> &'static str {
     match control {
-        WindowControl::Minimize => "Minimize",
-        WindowControl::Maximize if maximized => "Restore",
-        WindowControl::Maximize => "Maximize",
-        WindowControl::Close => "Close",
+        WindowControl::Minimize => lang.pick("Minimize", "Réduire", "Minimizar"),
+        WindowControl::Maximize if maximized => lang.pick("Restore", "Restaurer", "Restaurar"),
+        WindowControl::Maximize => lang.pick("Maximize", "Agrandir", "Maximizar"),
+        WindowControl::Close => lang.pick("Close", "Fermer", "Cerrar"),
     }
 }
 
@@ -102,7 +102,7 @@ fn button(ui: &mut Ui, window_id: Id, control: WindowControl, at: Pos2, maximize
     let rect = Rect::from_min_size(at, vec2(BUTTON, BUTTON));
     let id = Id::unique(("window-control", window_id, control));
     let response = ui.interact(rect, id, Sense::click());
-    let label = name(control, maximized);
+    let label = name(control, maximized, crate::common::lang(ui.ctx()));
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     let response = response.on_hover_text(label);
     if ui.is_rect_visible(rect) {

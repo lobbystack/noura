@@ -23,15 +23,6 @@ use crate::{
     theme::Palette,
 };
 
-/// Stop all Orbs' label.
-pub(crate) const STOP_ALL: &str = "Stop all Orbs";
-/// Keep Orbs running's label and its one disclosure.
-pub(crate) const KEEP_RUNNING: &str = "Keep Orbs running";
-pub(crate) const KEEP_RUNNING_LINE: &str = "Runs on Noura's servers when your computers are off.";
-/// The group's titles.
-const KEEP_GROUP: &str = "Keep running";
-const SKILLS: &str = "Skills";
-
 /// What the section remembers between frames.
 #[derive(Default)]
 pub(crate) struct OrbsSettingsView {
@@ -137,32 +128,36 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
     let skills = &snapshot.skills;
     let mut flipped: Option<(String, bool)> = None;
     let mut opened: Option<String> = None;
-    crate::settings::card_group(ui, lang.pick(SKILLS, "Compétences", "Habilidades"), |ui| {
-        if let Some(problem) = &view.problem {
-            alert(ui, problem);
-        }
-        if skills.is_empty() {
-            field_label(
-                ui,
-                lang.pick("No skills", "Aucune compétence", "Sin habilidades"),
-            );
-            description(
-                ui,
-                lang.pick(
-                    "Add skills to .agents/skills.",
-                    "Ajoutez des compétences dans .agents/skills.",
-                    "Agrega habilidades en .agents/skills.",
-                ),
-            );
-            return;
-        }
-        for (index, skill) in skills.iter().enumerate() {
-            if index > 0 {
-                ui.separator();
+    crate::settings::card_group(
+        ui,
+        lang.pick("Skills", "Compétences", "Habilidades"),
+        |ui| {
+            if let Some(problem) = &view.problem {
+                alert(ui, problem);
             }
-            row(ui, skill, lang, &mut flipped, &mut opened);
-        }
-    });
+            if skills.is_empty() {
+                field_label(
+                    ui,
+                    lang.pick("No skills", "Aucune compétence", "Sin habilidades"),
+                );
+                description(
+                    ui,
+                    lang.pick(
+                        "Add skills to .agents/skills.",
+                        "Ajoutez des compétences dans .agents/skills.",
+                        "Agrega habilidades en .agents/skills.",
+                    ),
+                );
+                return;
+            }
+            for (index, skill) in skills.iter().enumerate() {
+                if index > 0 {
+                    ui.separator();
+                }
+                row(ui, skill, lang, &mut flipped, &mut opened);
+            }
+        },
+    );
     let mut stop = false;
     let mut suggestions = snapshot.suggestions;
     let mut suggestions_changed = false;
@@ -186,10 +181,14 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
                     }
                 });
             });
-            stop = Btn::new(lang.pick(STOP_ALL, "Arrêter tous les Orbs", "Detener todos los Orbs"))
-                .variant(Variant::Destructive)
-                .show(ui)
-                .clicked();
+            stop = Btn::new(lang.pick(
+                "Stop all Orbs",
+                "Arrêter tous les Orbs",
+                "Detener todos los Orbs",
+            ))
+            .variant(Variant::Destructive)
+            .show(ui)
+            .clicked();
         });
     invalidated |= suggestions_changed;
     if let Some((name, on)) = flipped {
@@ -229,18 +228,18 @@ fn keep_running(
     let mut add_runner = false;
     let mut problem = None;
     let mut toggled = false;
-    let keep_group = lang.pick(KEEP_GROUP, "Continuer à exécuter", "Seguir ejecutando");
+    let keep_group = lang.pick("Keep running", "Continuer à exécuter", "Seguir ejecutando");
     let keep_label = lang.pick(
-        KEEP_RUNNING,
+        "Keep Orbs running",
         "Garder les Orbs actifs",
         "Mantener los Orbs activos",
     );
     let keep_line = lang.pick(
-        KEEP_RUNNING_LINE,
-        "Tourne sur les serveurs de Noura quand vos ordinateurs sont éteints.",
+        "Runs on Noura's servers when your computers are off.",
+        "Fonctionne sur les serveurs de Noura quand vos ordinateurs sont éteints.",
         "Se ejecuta en los servidores de Noura cuando tus equipos están apagados.",
     );
-    let see_plans_label = lang.pick("See plans", "Voir les offres", "Ver planes");
+    let see_plans_label = lang.pick("See plans", "Voir les forfaits", "Ver planes");
     let runners_label = lang.pick("Runners", "Exécuteurs", "Ejecutores");
     let add_runner_label = lang.pick("Add runner", "Ajouter un exécuteur", "Agregar ejecutor");
     crate::settings::card_group(ui, keep_group, |ui| {

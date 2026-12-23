@@ -44,14 +44,23 @@ pub(crate) struct SidePanelView {
 /// tab bar when the panel is closed, and in the side panel's top-right corner
 /// when open so the button never jumps).
 pub(crate) fn toggle_button(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang();
     let open = app.layout().side_panel_shown;
     let palette = Palette::of(ui.ctx());
     let (rect, response) =
         ui.allocate_exact_size(vec2(ICON_BTN_SIZE, ICON_BTN_SIZE), Sense::click());
     let label = if open {
-        "Hide side panel"
+        lang.pick(
+            "Hide side panel",
+            "Masquer le panneau latéral",
+            "Ocultar panel lateral",
+        )
     } else {
-        "Show side panel"
+        lang.pick(
+            "Show side panel",
+            "Afficher le panneau latéral",
+            "Mostrar panel lateral",
+        )
     };
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_role(Role::Button);
@@ -87,14 +96,23 @@ pub(crate) fn toggle_button(ui: &mut Ui, app: &mut App) {
 /// (toggles the active side tab's plugin sidebar or the side panel's file
 /// browser).
 fn menu_toggle_button(ui: &mut Ui, view: &mut SidePanelView) {
+    let lang = crate::common::lang(ui.ctx());
     let open = view.menu_open;
     let palette = Palette::of(ui.ctx());
     let (rect, response) =
         ui.allocate_exact_size(vec2(ICON_BTN_SIZE, ICON_BTN_SIZE), Sense::click());
     let label = if open {
-        "Hide side panel navigation"
+        lang.pick(
+            "Hide side panel navigation",
+            "Masquer la navigation du panneau latéral",
+            "Ocultar navegación del panel lateral",
+        )
     } else {
-        "Show side panel navigation"
+        lang.pick(
+            "Show side panel navigation",
+            "Afficher la navigation du panneau latéral",
+            "Mostrar navegación del panel lateral",
+        )
     };
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_role(Role::Button);
@@ -192,6 +210,7 @@ fn paint_panel_icon(painter: &egui::Painter, center: egui::Pos2, color: egui::Co
 
 /// Draw the docked full-height right side panel.
 pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui, end_reach: f32, left_width: f32) {
+    let lang = state.app.lang();
     let palette = Palette::of(ui.ctx());
     let width = state.app.layout().side_panel_width;
     let viewport_width = ui.ctx().viewport_rect().width();
@@ -209,7 +228,7 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui, end_reach: f32, left_width:
             let rect = ui.max_rect();
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Complementary)
-                .accessibility_label("Side panel");
+                .accessibility_label(lang.pick("Side panel", "Panneau latéral", "Panel lateral"));
             ui.bounded_scope(builder, |ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 header_bar(state, ui, end_reach);
@@ -246,13 +265,14 @@ fn header_bar(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
     }
     common::title_bar_area(ui, title_bar, "side-panel-bar");
 
+    let lang = state.app.lang();
     let tabs: Vec<Shown> = state
         .app
         .side_tabs()
         .iter()
         .map(|tab| Shown {
             id: tab.id(),
-            title: tab.title().to_owned(),
+            title: common::tab_title(tab, lang),
             preview: tab.is_preview(),
         })
         .collect();
@@ -324,11 +344,18 @@ fn header_bar(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
                         Popup::context_menu(&tab_resp)
                             .style(crate::theme::menu_style)
                             .show(|ui| {
-                                if ui.button("Move to main").clicked() {
+                                if ui
+                                    .button(lang.pick(
+                                        "Move to main",
+                                        "Déplacer vers la zone principale",
+                                        "Mover al área principal",
+                                    ))
+                                    .clicked()
+                                {
                                     move_to_main = Some(*id);
                                     ui.close();
                                 }
-                                if ui.button("Close").clicked() {
+                                if ui.button(lang.pick("Close", "Fermer", "Cerrar")).clicked() {
                                     close = Some(*id);
                                     ui.close();
                                 }
@@ -371,12 +398,17 @@ fn header_bar(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
 
 /// `+` button that opens any page or open file in a new side tab.
 fn add_button(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang();
     let palette = Palette::of(ui.ctx());
     let (rect, response) =
         ui.allocate_exact_size(vec2(ICON_BTN_SIZE, ICON_BTN_SIZE), Sense::click());
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_role(Role::Button);
-        node.set_label("New side tab");
+        node.set_label(lang.pick(
+            "New side tab",
+            "Nouvel onglet latéral",
+            "Nueva pestaña lateral",
+        ));
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
     });
     let visual = rect.shrink(SPACE_4);
@@ -406,11 +438,21 @@ fn add_button(ui: &mut Ui, app: &mut App) {
         color,
         false,
     );
-    let response = response.on_hover_text("New side tab");
+    let response = response.on_hover_text(lang.pick(
+        "New side tab",
+        "Nouvel onglet latéral",
+        "Nueva pestaña lateral",
+    ));
+    let lang = app.lang();
     let pages: Vec<(String, String)> = app
         .all_pages()
         .into_iter()
-        .map(|page| (page.id.clone(), page.title.clone()))
+        .map(|page| {
+            (
+                page.id.clone(),
+                common::page_title(&page.id, &page.title, lang),
+            )
+        })
         .collect();
     let files: Vec<(String, String)> = app
         .tabs()
@@ -430,7 +472,7 @@ fn add_button(ui: &mut Ui, app: &mut App) {
         .show(|ui| {
             ui.set_width(212.0);
             ui.spacing_mut().item_spacing.y = 0.0;
-            common::menu_label(ui, "Pages");
+            common::menu_label(ui, lang.pick("Pages", "Pages", "Páginas"));
             for (id, title) in &pages {
                 if common::menu_item(ui, Some(page_icon(id)), title, None, false, true).clicked() {
                     open_page = Some(id.clone());
@@ -439,7 +481,10 @@ fn add_button(ui: &mut Ui, app: &mut App) {
             }
             if !files.is_empty() {
                 common::menu_separator(ui);
-                common::menu_label(ui, "Open tabs");
+                common::menu_label(
+                    ui,
+                    lang.pick("Open tabs", "Onglets ouverts", "Pestañas abiertas"),
+                );
                 for (path, name) in &files {
                     if common::menu_item(ui, Some(icons::NOTE), name, None, false, true).clicked() {
                         open_file = Some(path.clone());
@@ -519,9 +564,14 @@ fn body(state: &mut NouraUi, ui: &mut Ui) {
 /// etc.), or a filterable workspace file browser when viewing a file or page
 /// without its own sidebar.
 fn inner_menu(state: &mut NouraUi, ui: &mut Ui, active: Option<&TabContent>) {
+    let lang = state.app.lang();
     let builder = UiBuilder::new()
         .accessibility_role(Role::Navigation)
-        .accessibility_label("Side panel navigation");
+        .accessibility_label(lang.pick(
+            "Side panel navigation",
+            "Navigation du panneau latéral",
+            "Navegación del panel lateral",
+        ));
     let frame = state.plugin_frame.clone();
     let pass = crate::plugin_view::Pass {
         window: state.window,
@@ -557,11 +607,12 @@ const BROWSER_ROW_HEIGHT: f32 = crate::theme::ROW_HEIGHT;
 /// and filters them; only the rows in view are drawn.
 fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
+    let lang = state.app.lang();
     let workspace_name = state
         .app
         .workspace()
         .map(|ws| ws.name())
-        .unwrap_or_else(|| "Files".to_owned());
+        .unwrap_or_else(|| lang.pick("Files", "Fichiers", "Archivos").to_owned());
     Frame::new().inner_margin(margin(SPACE_8)).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = SPACE_6; // half-step: the side panel's stacked rows
         ui.label(
@@ -572,10 +623,14 @@ fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
         let filter = ui
             .add(
                 TextEdit::singleline(&mut state.side_panel.file_filter)
-                    .hint_text("Filter files")
+                    .hint_text(lang.pick(
+                        "Filter files",
+                        "Filtrer les fichiers",
+                        "Filtrar archivos",
+                    ))
                     .desired_width(ui.available_width()),
             )
-            .accessible_name("Filter files");
+            .accessible_name(lang.pick("Filter files", "Filtrer les fichiers", "Filtrar archivos"));
         if filter.changed() {
             state
                 .app
@@ -592,13 +647,24 @@ fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
         let show_extensions = state.app.preferences().show_file_extensions;
         let rows = state.app.side_files();
         if rows.is_empty() {
-            muted(ui, if filtering { "No matches" } else { "No files" });
+            muted(
+                ui,
+                if filtering {
+                    lang.pick("No matches", "Aucun résultat", "Sin resultados")
+                } else {
+                    lang.pick("No files", "Aucun fichier", "No hay archivos")
+                },
+            );
             return;
         }
         ui.spacing_mut().item_spacing.y = SPACE_0;
         let tree = UiBuilder::new()
             .accessibility_role(Role::Tree)
-            .accessibility_label("Side panel files");
+            .accessibility_label(lang.pick(
+                "Side panel files",
+                "Fichiers du panneau latéral",
+                "Archivos del panel lateral",
+            ));
         ui.bounded_scope(tree, |ui| {
             ScrollArea::vertical()
                 .id_salt("side-panel-files")
@@ -726,18 +792,24 @@ fn draw_browser_row(
 
 /// Quick-open page buttons when no side tab is open yet.
 fn empty(state: &mut NouraUi, ui: &mut Ui) {
+    let lang = state.app.lang();
     let pages: Vec<(String, String)> = state
         .app
         .rail()
         .into_iter()
-        .map(|page| (page.id.clone(), page.title.clone()))
+        .map(|page| {
+            (
+                page.id.clone(),
+                common::page_title(&page.id, &page.title, lang),
+            )
+        })
         .collect();
     let mut open_page = None;
     Frame::new().inner_margin(margin(SPACE_24)).show(ui, |ui| {
         common::empty_state_with(
             ui,
             Some(icons::FILES),
-            "Open a page",
+            lang.pick("Open a page", "Ouvrir une page", "Abrir una página"),
             None,
             Some(|ui: &mut Ui| {
                 let gap = SPACE_8;

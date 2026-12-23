@@ -3,7 +3,7 @@
 //! Continue, and the composer with Stop.
 
 use plugin_sdk::{
-    ActivityState, Event, MessageAuthor, Node, View,
+    ActivityState, Event, MessageAuthor, Node, Submission, View,
     ai::{
         self, Chat, ChatRun, FlowItem, Message, MessageKind, MessageStatus, Orb, Request, Run,
         RunStatus,
@@ -43,6 +43,38 @@ pub(crate) fn open_chat(state: &mut State, chat: &str) {
     state.run = None;
     state.chat = Some(chat.to_owned());
     state.new_chat = false;
+}
+
+/// The box you write to the shown chat in. Each chat has its own, so what
+/// you wrote in one stays there.
+pub(crate) fn box_of(state: &State) -> String {
+    match state.chat.as_ref().filter(|_| !state.new_chat) {
+        Some(chat) => state.boxes.get(chat).unwrap_or(chat).clone(),
+        None => format!("new-{}", state.started),
+    }
+}
+
+/// The ID of the composer `composer` for the box `name`.
+pub(crate) fn composer_id(composer: &str, name: &str) -> String {
+    format!("{composer}:{name}")
+}
+
+/// Whether `node` is the composer `composer`, whichever its box.
+pub(crate) fn is_composer(node: &str, composer: &str) -> bool {
+    node.split(':').next() == Some(composer)
+}
+
+/// What you wrote in the composer `composer` of a submission.
+pub(crate) fn written(submission: Submission, composer: &str) -> String {
+    submission
+        .fields
+        .into_iter()
+        .find(|field| is_composer(&field.node, composer))
+        .and_then(|field| match field.value {
+            plugin_sdk::Value::Multiline(text) => Some(text),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 fn latest_plain_chat() -> Option<String> {
@@ -181,7 +213,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         if run.message_written {
             state.unsent.remove(&run.id);
         } else if !busy && let Some(message) = state.unsent.remove(&run.id) {
-            state.draft = message;
+            state.drafts.insert(box_of(state), message);
         }
         draw_run_status(&mut view, talk, run, &providers);
     }
@@ -253,16 +285,18 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
             };
             view.markdown(talk, "chatgpt-plan", &plan);
         }
-        attach(state, COMPOSER);
+        let name = box_of(state);
+        let box_id = composer_id(COMPOSER, &name);
+        attach(state, &box_id);
         let composer = view.composer(
             talk,
-            COMPOSER,
+            &box_id,
             lang.pick(
                 "Ask anything",
                 "Posez votre question",
                 "Pregunta lo que quieras",
             ),
-            &state.draft,
+            state.drafts.get(&name).map_or("", String::as_str),
             lang.pick("Send", "Envoyer", "Enviar"),
         );
         if busy {
@@ -365,12 +399,13 @@ fn draw_messages(
     let waits = |item: &&FlowItem| matches!(item, FlowItem::Message(id) if pending.contains(id));
     let (waiting, shown): (Vec<_>, Vec<_>) = flow.iter().partition(waits);
     for item in shown.into_iter().chain(waiting) {
-        let id = match item {
+        let (id, details) = match item {
             FlowItem::Steps(steps) => {
                 steps::draw(view, talk, steps, messages);
                 continue;
             }
-            FlowItem::Message(id) => id,
+            FlowItem::Message(id) => (id, None),
+            FlowItem::Answer(answer) => (&answer.message, Some(answer.details.as_str())),
         };
         let Some(index) = messages.iter().position(|message| &message.id == id) else {
             continue;
@@ -379,21 +414,27 @@ fn draw_messages(
         if message.kind == MessageKind::User {
             draw_changed(view, index);
         }
-        draw_message(view, talk, message, pending, run, providers);
-        draw_sources(view, talk, messages, index);
+        let Some(shown) = draw_message(view, talk, message, pending, run, providers) else {
+            continue;
+        };
+        draw_sources(view, shown, messages, index);
+        if let Some(details) = details {
+            view.message_details(shown, &format!("{}-details", message.id), details);
+        }
     }
     draw_changed(view, messages.len());
 }
 
-/// The pages the answer at `index` drew on, under it once it's done.
-fn draw_sources(view: &mut View, talk: u32, messages: &[Message], index: usize) {
+/// The pages the answer at `index` drew on, under its text once it's
+/// done, as part of it: `shown` is its message node.
+fn draw_sources(view: &mut View, shown: u32, messages: &[Message], index: usize) {
     let answer = &messages[index];
     if answer.kind == MessageKind::Assistant
         && answer.status == MessageStatus::Completed
         && let found = steps::sources_for(messages, index)
-        && let Some(shown) = sources::sources_markdown(&found, &answer.content)
+        && let Some(sources) = sources::sources_markdown(&found, &answer.content)
     {
-        view.markdown(talk, &format!("{}-sources", answer.id), &shown);
+        view.message_markdown(shown, &format!("{}-sources", answer.id), &sources);
     }
 }
 
@@ -406,13 +447,17 @@ fn draw_changes(view: &mut View, talk: u32, changed: &ChatRun) {
         view.button(
             talk,
             &format!("{UNDO_RUN}{}", changed.id),
-            lang.pick("Undo run", "Annuler l'exécution", "Deshacer ejecución"),
+            lang.pick(
+                "Undo run",
+                "Défaire les modifications",
+                "Deshacer ejecución",
+            ),
         );
     } else if changed.undone {
         view.text(
             talk,
             &format!("undone-{}", changed.id),
-            lang.pick("Undone", "Annulé", "Deshecho"),
+            lang.pick("Undone", "Modifications défaites", "Deshecho"),
         );
     }
     if changed.undone && !changed.kept.is_empty() {
@@ -459,7 +504,7 @@ fn draw_message(
     pending: &[String],
     run: Option<&Run>,
     providers: &[ai::Provider],
-) {
+) -> Option<u32> {
     let lang = locale::lang();
     match message.kind {
         MessageKind::User => {
@@ -483,7 +528,7 @@ fn draw_message(
             // Until its first word, the line below says what the run does.
             let answers = message.status == MessageStatus::InProgress && streaming.is_some();
             if text.trim().is_empty() && (answers || message.status == MessageStatus::Completed) {
-                return;
+                return None;
             }
             let shown = view.message(talk, &message.id, MessageAuthor::Other, "Noura", text);
             match message.status {
@@ -504,7 +549,7 @@ fn draw_message(
                         shown,
                         lang.pick(
                             "You turned off a plugin this answer used.",
-                            "Vous avez désactivé un module utilisé par cette réponse.",
+                            "Vous avez désactivé une extension utilisée par cette réponse.",
                             "Desactivaste un complemento que usó esta respuesta.",
                         ),
                     );
@@ -514,7 +559,7 @@ fn draw_message(
                         shown,
                         lang.pick(
                             "Noura stopped before this answer finished.",
-                            "Noura s'est arrêté avant la fin de cette réponse.",
+                            "Noura a cessé de fonctionner avant la fin de cette réponse.",
                             "Noura se detuvo antes de terminar esta respuesta.",
                         ),
                     );
@@ -536,6 +581,7 @@ fn draw_message(
                     }
                 }
             }
+            return Some(shown);
         }
         // The steps' lines show every other call.
         MessageKind::ToolCall => {
@@ -564,6 +610,7 @@ fn draw_message(
             );
         }
     }
+    None
 }
 
 fn summary_text(content: &str) -> &str {
@@ -611,7 +658,7 @@ fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provi
         RunStatus::Interrupted => Some(
             lang.pick(
                 "You turned off a plugin this answer relied on, so it stopped.",
-                "Vous avez désactivé un module utilisé par cette réponse, elle s'est arrêtée.",
+                "Vous avez désactivé une extension utilisée par cette réponse, elle s'est arrêtée.",
                 "Desactivaste un complemento necesario para esta respuesta y se detuvo.",
             )
             .to_owned(),
@@ -646,7 +693,7 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 .err()
                 .map(|error| reason(&error));
         }
-        Event::Pressed(node) if node == COMPOSER => stop(state),
+        Event::Pressed(node) if is_composer(&node, COMPOSER) => stop(state),
         Event::Pressed(node) if node == RESUME => resume(state),
         Event::Pressed(node) if node.starts_with(CHOICE) => {
             if let Some(choice) = state.choices.get(&node).cloned() {
@@ -659,17 +706,8 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 .map(|error| reason(&error));
         }
         Event::Pressed(node) if node == CONTINUE => go_on(state),
-        Event::Submitted(submission) if submission.node == COMPOSER => {
-            let message = submission
-                .fields
-                .into_iter()
-                .find(|field| field.node == COMPOSER)
-                .and_then(|field| match field.value {
-                    plugin_sdk::Value::Multiline(text) => Some(text),
-                    _ => None,
-                })
-                .unwrap_or_default();
-            send(state, message);
+        Event::Submitted(submission) if is_composer(&submission.node, COMPOSER) => {
+            send(state, written(submission, COMPOSER));
         }
         event => {
             if !crate::sidebar::handle(state, &event) {
@@ -748,19 +786,24 @@ pub(crate) fn send(state: &mut State, message: String) {
         return;
     }
     state.notice = None;
+    let name = box_of(state);
     let providers = ai::providers().unwrap_or_default();
     let handle = chat_handle();
     let Some(provider) = look::provider_of(&handle, &providers) else {
-        state.draft = message;
+        state.drafts.insert(name, message);
         return;
     };
     let chat = match state.chat.clone().filter(|_| !state.new_chat) {
         Some(chat) => chat,
         None => match ai::create_chat() {
-            Ok(chat) => chat.id,
+            Ok(chat) => {
+                state.boxes.insert(chat.id.clone(), name.clone());
+                state.started += 1;
+                chat.id
+            }
             Err(error) => {
                 state.notice = Some(reason(&error));
-                state.draft = message;
+                state.drafts.insert(name, message);
                 return;
             }
         },
@@ -779,11 +822,11 @@ pub(crate) fn send(state: &mut State, message: String) {
                 state.unsent.insert(run.id.clone(), message);
             }
             state.runs.insert(chat, run.id);
-            state.draft.clear();
+            state.drafts.remove(&name);
         }
         Err(error) => {
             state.notice = Some(reason(&error));
-            state.draft = message;
+            state.drafts.insert(name, message);
         }
     }
 }

@@ -564,6 +564,68 @@ fn an_at_offers_files_and_its_keys_pick_one() {
     assert_eq!(desk.said(), ["Read [[Garden]] and [[Garlic]] or none"]);
 }
 
+/// What you wrote to a chat keeps its files and the files it names there,
+/// and a menu you left open doesn't open again when you come back.
+#[test]
+fn an_unsent_message_keeps_its_files_in_its_own_chat() {
+    let Some(mut desk) = chat() else { return };
+    desk.type_in(CHAT_BOX, "Plan the beds.");
+    desk.send(CHAT_BOX);
+    desk.wait_for_answer();
+    let (soil, pots) = (
+        desk.outside("soil.pdf", b"1"),
+        desk.outside("pots.pdf", b"2"),
+    );
+    desk.attach(CHAT_BOX, &[soil]);
+    desk.type_in(CHAT_BOX, "Read @garl");
+    desk.menu_shows(&["Garlic, Notes"]);
+    press(&mut desk.harness, Key::Enter);
+    desk.type_in(CHAT_BOX, "and @garde");
+    desk.menu_shows(&["Garden, Notes", "Gardener, Orbs/Gardener"]);
+
+    let open = |desk: &mut Desk, chat: Option<&str>| {
+        match chat {
+            Some(chat) => desk
+                .harness
+                .get_by_role_and_label(Role::ListBox, "Chats")
+                .get_by_role_and_label(Role::ListBoxOption, chat)
+                .click(),
+            None => desk
+                .harness
+                .get_by_role_and_label(Role::Button, "New chat")
+                .click(),
+        }
+        settle(&mut desk.harness);
+    };
+    open(&mut desk, None);
+    assert_eq!(desk.text(CHAT_BOX), "");
+    assert_eq!(desk.chips(), Vec::<String>::new());
+    desk.attach(CHAT_BOX, &[pots]);
+    desk.type_in(CHAT_BOX, "Which pots?");
+
+    open(&mut desk, Some("Plan the beds."));
+    assert_eq!(desk.text(CHAT_BOX), "Read Garlic and @garde");
+    assert_eq!(desk.chips(), ["soil.pdf"]);
+    desk.menu_stays_closed();
+    desk.send(CHAT_BOX);
+    wait_until(&mut desk.harness, |harness| {
+        harness
+            .query_all(By::new().role(Role::Article).label("You"))
+            .count()
+            == 2
+    });
+    let said = desk.said();
+    assert!(
+        said[1].starts_with("Read [[Garlic]] and @garde"),
+        "{said:?}"
+    );
+    assert!(said[1].ends_with("/files/soil.pdf]]"), "{said:?}");
+
+    open(&mut desk, None);
+    assert_eq!(desk.text(CHAT_BOX), "Which pots?");
+    assert_eq!(desk.chips(), ["pots.pdf"]);
+}
+
 #[test]
 fn escape_closes_the_menu_and_the_word_stays_text() {
     let Some(mut desk) = chat() else { return };

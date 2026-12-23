@@ -1,48 +1,11 @@
-//! A line of words that changes in place. The part that changed rolls up
-//! and out while its replacement rolls in from below, the rest slides to
-//! its new place, and a light passes over a line that is under way.
-//!
-//! The motion follows OpenCode's desktop client, whose own framework
-//! masks and slides boxes. Here it moves and colors the glyphs egui laid
-//! out: `docs/provenance/opencode.md`.
+//! A line of words that changes in place.
 
 use std::{ops::Range, sync::Arc, time::Duration};
 
-use egui::{Color32, FontId, Galley, Pos2, TextFormat, Ui, epaint::text::Row};
+use egui::{Color32, FontId, Galley, Pos2, TextFormat, Ui, Vec2, epaint::text::Row, pos2, vec2};
 
-use super::motion::{now, sprung};
+use super::motion::{now, smooth};
 use crate::{common::mix, theme::prefers_reduced_motion};
-
-/// How long words take to roll.
-const ROLL: f32 = 0.30;
-
-/// The rest of the line slides ahead of the roll, so there's room.
-const SLIDE: f32 = 0.78 * ROLL;
-
-/// When a roll is over for the next one to start.
-const ROLLED: f64 = 0.36;
-
-/// How far above and below the line the rolling words fade out.
-const FADE: f32 = 8.0;
-
-/// The soft edge at the end of words that get longer or shorter.
-const TRAIL: f32 = 12.0;
-
-/// The light over a line that is under way: how wide it is, how fast it
-/// goes in points a second, and how far it takes the color.
-const LIGHT: f32 = 140.0;
-const LIGHT_SPEED: f32 = 145.0;
-const LIGHT_STRENGTH: f32 = 0.85;
-
-/// How often the light moves. It's wide and soft, so more frames than
-/// this look the same and only cost battery.
-const LIGHT_EVERY: Duration = Duration::from_millis(33);
-
-/// How long a new step under way waits before its words show, and how
-/// long the words shown stay at least, in seconds. A model often thinks
-/// for a few milliseconds between two calls.
-const SETTLE: f64 = 0.25;
-const DWELL: f64 = 0.5;
 
 /// The space between what was done and what it was done to, as in `Read`
 /// and `3 files`. What follows it shows in the stronger color.
@@ -54,19 +17,112 @@ const NEXT: char = '\u{b7}';
 /// The room on each side of [`NEXT`], besides its spaces.
 const AROUND: f32 = 3.0;
 
+/// How long the words take to change, in seconds, and the share of that in
+/// which the old ones go. The new ones come in the rest, so the two never
+/// show at once.
+pub(super) const CHANGE: f64 = 0.28;
+pub(super) const GOES: f32 = 0.45;
+
+/// How far words rise as they go and as they come, in points. It's less
+/// than the room above and below them in a step's line.
+pub(super) const RISES: f32 = 3.0;
+
+/// How long a line stays before other words take its place, in seconds.
+const READ: f64 = 0.7;
+
+/// How long something is under way before the line says so, in seconds.
+/// What ends sooner never shows, unless the line has said something else
+/// than what's under way for as long as [`STALE`].
+const LASTS: f64 = 0.2;
+const STALE: f64 = 1.5;
+
+/// How long the light over a line rests and then takes to cross it, in
+/// seconds.
+const RESTS: f64 = 0.8;
+const CROSSES: f64 = 1.7;
+
+/// How long the light takes to come and go as work starts and ends.
+const LIGHTS: f64 = 0.2;
+
+/// How much of the stronger ink the light brings at its brightest.
+const LIGHT: f32 = 0.75;
+
+/// How far the light reaches on each side, in points and as a share of the
+/// line.
+const REACHES: f32 = 40.0;
+const REACHES_SHARE: f32 = 0.15;
+
+/// How often a line redraws while only its light moves, in seconds. The
+/// light is soft enough to look smooth at 30 frames a second.
+const TICK: f64 = 1.0 / 30.0;
+
 /// What a line remembers between frames.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Line {
+    /// What it says, or is changing to, since when, and whether that was
+    /// under way.
     shown: String,
-    /// The words before these, while they roll out.
-    was: Option<String>,
     since: f64,
-    /// Newer words that wait their turn, and since when.
-    next: Option<(String, f64)>,
     live: bool,
-    /// Where the light starts, from the line's start.
-    light: f32,
-    light_at: f64,
+    /// What it said before, while the words change.
+    old: Option<Old>,
+    /// What it should say next, once it may change.
+    next: Option<Next>,
+    light: Light,
+    /// The frame and the time that drew it last.
+    frame: Option<u64>,
+    time: f64,
+}
+
+#[derive(Debug, Clone)]
+struct Old {
+    words: String,
+    live: bool,
+    /// Its words are gone, and the new ones come.
+    gone: bool,
+}
+
+#[derive(Debug, Clone)]
+struct Next {
+    title: String,
+    since: f64,
+    /// Since when the line hasn't said what's under way.
+    stale: f64,
+}
+
+/// The light that passes over a line under way.
+#[derive(Debug, Clone, Copy, Default)]
+struct Light {
+    /// Seconds into its rest and crossing.
+    at: f64,
+    strength: f32,
+}
+
+impl Light {
+    /// Move on by `since` seconds.
+    fn step(&mut self, live: bool, since: f64) {
+        // After a while away it starts over instead of skipping ahead.
+        self.at = if since > RESTS + LIGHTS {
+            0.0
+        } else {
+            (self.at + since) % (RESTS + CROSSES)
+        };
+        let change = (since / LIGHTS) as f32;
+        let change = if live { change } else { -change };
+        self.strength = (self.strength + change).clamp(0.0, 1.0);
+    }
+
+    /// How bright it is `x` points into a line `width` points long.
+    fn over(&self, x: f32, width: f32) -> f32 {
+        if self.strength <= 0.0 || self.at < RESTS {
+            return 0.0;
+        }
+        let reach = REACHES + width * REACHES_SHARE;
+        let share = ((self.at - RESTS) / CROSSES) as f32;
+        let middle = -reach + share * (width + 2.0 * reach);
+        let near = 1.0 - (x - middle).abs() / reach;
+        smooth(near) * self.strength
+    }
 }
 
 /// The two inks of a line.
@@ -77,52 +133,20 @@ pub(super) struct Inks {
 }
 
 impl Line {
-    /// Take in the words `title`, of a step that is `live` or not. Returns
-    /// how long until words that wait may show.
-    fn follow(&mut self, title: &str, live: bool, time: f64) -> Option<f64> {
-        let was_live = std::mem::replace(&mut self.live, live);
-        if self.shown.is_empty() {
-            self.shown = title.to_owned();
-            self.since = time;
-            self.light = -LIGHT;
-            self.light_at = time;
-            return None;
-        }
-        if self.shown == title {
-            self.next = None;
-            return None;
-        }
-        let first = match self.next.take() {
-            Some((next, first)) if next == title => first,
-            _ => time,
-        };
-        let rolled = match self.was {
-            Some(_) => self.since + ROLLED,
-            None => time,
-        };
-        // A step that ended says so at once, and a thought its heading.
-        let same_step = lead(title) == lead(&self.shown);
-        let due = if live && was_live && !same_step {
-            (first + SETTLE).max(self.since + DWELL)
-        } else {
-            rolled
-        };
-        if time + 1e-6 < due {
-            self.next = Some((title.to_owned(), first));
-            return Some(due - time);
-        }
-        self.was = Some(std::mem::replace(&mut self.shown, title.to_owned()));
-        self.since = time;
-        None
-    }
-
-    /// The words that show, or show once a roll is over.
+    /// The words on screen.
     pub fn words(&self) -> &str {
-        &self.shown
+        match &self.old {
+            Some(old) if !old.gone => &old.words,
+            _ => &self.shown,
+        }
     }
 
-    /// Follow `title` and draw it with its left edge at `at` and its
-    /// middle at `at.y`, in up to `room` points. Returns how wide it is.
+    /// Draw the line, which should say `title`, `live` while that is under
+    /// way, from `at` in up to `room` points. Returns how wide it is now.
+    ///
+    /// The words both lines start and end with stay. The ones between fade
+    /// out, then the new ones fade in, and what's after them moves while
+    /// there's nothing in its way.
     pub fn show(
         &mut self,
         ui: &Ui,
@@ -131,77 +155,165 @@ impl Line {
         font: &FontId,
         inks: Inks,
     ) -> f32 {
-        let still = prefers_reduced_motion(ui.ctx());
         let time = now(ui);
-        if still {
-            *self = Self::default();
+        let frame = ui.ctx().cumulative_frame_nr();
+        let watched = self.frame.is_some_and(|last| last + 1 >= frame);
+        self.frame = Some(frame);
+        if watched && !prefers_reduced_motion(ui.ctx()) {
+            self.step((title, live), time);
+        } else {
+            *self = Self {
+                shown: title.to_owned(),
+                since: time,
+                live,
+                frame: self.frame,
+                time,
+                ..Self::default()
+            };
         }
-        if let Some(wait) = self.follow(title, live, time) {
-            ui.ctx()
-                .request_repaint_after(Duration::from_secs_f64(wait));
+        if !prefers_reduced_motion(ui.ctx()) {
+            self.ask(ui.ctx(), time);
         }
-        let galley = |words: &str| layout(ui, words, font, room);
-        let mut new = galley(&self.shown);
-        let width = new.size().x;
-        let top = at.y - new.size().y / 2.0;
-        let place = egui::pos2(at.x, top);
-        let since = time - self.since;
-        let old = self.was.as_deref().map(galley);
-        let mut shown = width;
-        match old {
-            Some(old) if !still && sprung(since, ROLL) < 1.0 => {
-                let (rolled, slid) = (sprung(since, ROLL), sprung(since, SLIDE));
-                shown = old.size().x + (width - old.size().x) * slid;
-                let mut old = old;
-                ink(&mut old, inks, live);
-                ink(&mut new, inks, live);
-                roll(&mut old, &mut new, rolled, slid);
-                self.shine(ui, &mut new, inks, time);
-                ui.painter().galley(place, old, inks.weak);
-                ui.painter().galley(place, new, inks.weak);
-                ui.ctx().request_repaint();
-            }
-            _ => {
-                self.was = None;
-                ink(&mut new, inks, live);
-                self.shine(ui, &mut new, inks, time);
-                ui.painter().galley(place, new, inks.weak);
-            }
-        }
-        shown
-    }
 
-    /// Pass the light over a line that is under way.
-    fn shine(&mut self, ui: &Ui, galley: &mut Arc<Galley>, inks: Inks, time: f64) {
-        if !self.live || prefers_reduced_motion(ui.ctx()) {
-            self.light = -LIGHT;
-            self.light_at = time;
-            return;
-        }
-        let width = galley.size().x;
-        let passed = (time - self.light_at).clamp(0.0, 0.25) as f32;
-        self.light += passed * LIGHT_SPEED;
-        self.light_at = time;
-        if self.light > width {
-            self.light = -LIGHT;
-        }
-        let lit = mix(inks.weak, inks.strong, LIGHT_STRENGTH);
-        let middle = self.light + LIGHT / 2.0;
-        each_vertex(galley, |vertex| {
-            let share = 1.0 - (vertex.pos.x - middle).abs() / (LIGHT / 2.0);
-            if share > 0.0 {
-                let alpha = f32::from(vertex.color.a()) / 255.0;
-                vertex.color = mix(inks.weak, lit, share).gamma_multiply(alpha);
+        let mut new = layout(ui, &self.shown, font, room);
+        let place = |galley: &Galley| pos2(at.x, at.y - galley.size().y / 2.0);
+        let width = new.size().x;
+        let Some(before) = &self.old else {
+            let strong = strong(&new, self.live);
+            let light = self.light;
+            paint(&mut new, |glyph, x| {
+                let base = if strong[glyph] { 1.0 } else { 0.0 };
+                (ink(inks, base, light.over(x, width)), Vec2::ZERO)
+            });
+            ui.painter().galley(place(&new), new, inks.weak);
+            return width;
+        };
+
+        let mut old = layout(ui, &before.words, font, room);
+        let share = ((time - self.since) / CHANGE) as f32;
+        let goes = smooth(share / GOES);
+        let comes = smooth((share - GOES) / (1.0 - GOES));
+        let old_width = old.size().x;
+        // What follows makes way before longer words come, and closes up
+        // after longer ones are gone.
+        let moves = if width > old_width { goes } else { comes };
+        let now_wide = old_width + (width - old_width) * moves;
+        let (start, end) = match (old.rows.first(), new.rows.first()) {
+            (Some(old), Some(new)) => alike(&old.row, &new.row),
+            _ => (0, 0),
+        };
+        let (olds, news) = (strong(&old, before.live), strong(&new, self.live));
+        let strength = |strong: bool| if strong { 1.0 } else { 0.0 };
+        let light = self.light;
+        let old_end = olds.len() - end;
+        let new_end = news.len() - end;
+        paint(&mut old, |glyph, x| {
+            let color = if (start..old_end).contains(&glyph) {
+                ink(inks, strength(olds[glyph]), light.over(x, now_wide)).gamma_multiply(1.0 - goes)
+            } else {
+                // The new line draws the words that stay.
+                Color32::TRANSPARENT
+            };
+            (color, vec2(0.0, -RISES * goes))
+        });
+        paint(&mut new, |glyph, x| {
+            let by = if glyph < new_end {
+                0.0
+            } else {
+                now_wide - width
+            };
+            let base = if (start..new_end).contains(&glyph) {
+                strength(news[glyph])
+            } else {
+                let before = if glyph < start {
+                    glyph
+                } else {
+                    glyph - new_end + old_end
+                };
+                let (from, to) = (strength(olds[before]), strength(news[glyph]));
+                from + (to - from) * smooth(share)
+            };
+            let color = ink(inks, base, light.over(x + by, now_wide));
+            if (start..new_end).contains(&glyph) {
+                (
+                    color.gamma_multiply(comes),
+                    vec2(0.0, RISES * (1.0 - comes)),
+                )
+            } else {
+                (color, vec2(by, 0.0))
             }
         });
-        ui.ctx().request_repaint_after(LIGHT_EVERY);
+        for galley in [old, new] {
+            ui.painter().galley(place(&galley), galley, inks.weak);
+        }
+        now_wide
     }
-}
 
-/// The first thing a line says, before its ` · `: a thought's line keeps
-/// it when its heading changes.
-fn lead(title: &str) -> &str {
-    title.split(NEXT).next().unwrap_or(title).trim()
+    /// Move on to `time`, when the line should say `title`.
+    fn step(&mut self, (title, live): (&str, bool), time: f64) {
+        self.light.step(live, (time - self.time).max(0.0));
+        self.time = time;
+        // A clock that went back must not hold the line up.
+        self.since = self.since.min(time);
+        let since = time - self.since;
+        if since >= CHANGE {
+            self.old = None;
+        } else if let Some(old) = &mut self.old {
+            old.gone = since / CHANGE >= f64::from(GOES);
+        }
+        if title == self.shown {
+            self.live = live;
+            self.next = None;
+            return;
+        }
+        let next = self.next.get_or_insert_with(|| Next {
+            title: title.to_owned(),
+            since: time,
+            stale: time,
+        });
+        if next.title != title {
+            title.clone_into(&mut next.title);
+            next.since = time;
+        }
+        // The end of a step, and what waits for you, only wait for the words
+        // to be at rest.
+        if self.old.is_none() && (!live || self.wait(time) <= 0.0) {
+            self.old = Some(Old {
+                words: std::mem::replace(&mut self.shown, title.to_owned()),
+                live: std::mem::replace(&mut self.live, live),
+                gone: false,
+            });
+            self.since = time;
+            self.next = None;
+        }
+    }
+
+    /// How long until the line may say what's under way now.
+    fn wait(&self, time: f64) -> f64 {
+        let Some(next) = &self.next else {
+            return 0.0;
+        };
+        let lasts = (next.since + LASTS).min(next.stale + STALE);
+        lasts.max(self.since + READ) - time
+    }
+
+    /// Ask for the next frame this line needs, if it needs one.
+    fn ask(&self, ctx: &egui::Context, time: f64) {
+        let fades = !self.live && self.light.strength > 0.0;
+        if self.old.is_some() || fades {
+            ctx.request_repaint();
+            return;
+        }
+        let after = |seconds: f64| {
+            ctx.request_repaint_after(Duration::from_secs_f64(seconds.max(0.001)));
+        };
+        if self.next.is_some() {
+            after(self.wait(time));
+        }
+        if self.live {
+            after((RESTS - self.light.at).max(TICK));
+        }
+    }
 }
 
 /// `words` on one line of up to `room` points, with more room around each
@@ -231,12 +343,6 @@ fn row(galley: &mut Arc<Galley>) -> Option<&mut Row> {
     Some(Arc::make_mut(&mut row.row))
 }
 
-fn each_vertex(galley: &mut Arc<Galley>, mut change: impl FnMut(&mut egui::epaint::Vertex)) {
-    if let Some(row) = row(galley) {
-        row.visuals.mesh.vertices.iter_mut().for_each(&mut change);
-    }
-}
-
 /// The vertices of the glyphs `glyphs`.
 fn vertices(row: &Row, glyphs: Range<usize>) -> Range<usize> {
     let from = |glyph: usize| {
@@ -249,23 +355,48 @@ fn vertices(row: &Row, glyphs: Range<usize>) -> Range<usize> {
     from(glyphs.start)..from(glyphs.end)
 }
 
-/// Color a line: what each thing it lists was done to in the strong ink,
-/// and all else in the weak one. A line under way is weak all through, and
-/// the light picks it out.
-fn ink(galley: &mut Arc<Galley>, inks: Inks, live: bool) {
-    let Some(row) = row(galley) else {
-        return;
+/// Which glyphs of a line are in the strong ink: what each thing it lists
+/// was done to. A line under way is weak all through, and the light picks it
+/// out.
+fn strong(galley: &Galley, live: bool) -> Vec<bool> {
+    let Some(row) = galley.rows.first() else {
+        return Vec::new();
     };
     let mut strong = false;
-    for glyph in 0..row.glyphs.len() {
-        match row.glyphs[glyph].chr {
+    let glyphs = row.row.glyphs.iter().map(|glyph| {
+        match glyph.chr {
             PART => strong = !live,
             NEXT => strong = false,
             _ => {}
         }
-        let color = if strong { inks.strong } else { inks.weak };
+        strong
+    });
+    glyphs.collect()
+}
+
+/// The ink that is `strong` of the way to the strong one, under `light`.
+fn ink(inks: Inks, strong: f32, light: f32) -> Color32 {
+    let base = mix(inks.weak, inks.strong, strong);
+    if light > 0.0 {
+        mix(base, inks.strong, light * LIGHT)
+    } else {
+        base
+    }
+}
+
+/// Give each glyph of a line the color `look` says, and move it by as much.
+/// `look` gets the glyph and where its middle is.
+fn paint(galley: &mut Arc<Galley>, mut look: impl FnMut(usize, f32) -> (Color32, Vec2)) {
+    let Some(row) = row(galley) else {
+        return;
+    };
+    for glyph in 0..row.glyphs.len() {
+        let at = &row.glyphs[glyph];
+        let (color, by) = look(glyph, at.pos.x + at.advance_width / 2.0);
         for vertex in vertices(row, glyph..glyph + 1) {
-            row.visuals.mesh.vertices[vertex].color = color;
+            let vertex = &mut row.visuals.mesh.vertices[vertex];
+            vertex.color = color;
+            vertex.pos += by;
         }
     }
 }
@@ -299,59 +430,18 @@ fn alike(old: &Row, new: &Row) -> (usize, usize) {
             word = end;
         }
     }
+    // The space before what a step was done to is wider once it's done.
+    let before = |row: &Row| {
+        let at = row.glyphs.len() - end;
+        at > start && glyph(row, at - 1).is_whitespace()
+    };
+    let word = if before(old) && before(new) {
+        end
+    } else {
+        word
+    };
     let whole = end == old.glyphs.len() - start || end == new.glyphs.len() - start;
     (start, if whole { end } else { word })
-}
-
-/// Move the glyphs of `old` out and of `new` in, `rolled` and `slid` of
-/// the way, from 0 to 1.
-fn roll(old: &mut Arc<Galley>, new: &mut Arc<Galley>, rolled: f32, slid: f32) {
-    let (Some(old), Some(new)) = (row(old), row(new)) else {
-        return;
-    };
-    let (start, end) = alike(old, new);
-    let height = new.size.y;
-    let left = |row: &Row, glyph: usize| {
-        row.glyphs
-            .get(glyph)
-            .map_or(row.size.x, |glyph| glyph.pos.x)
-    };
-    let (old_end, new_end) = (old.glyphs.len() - end, new.glyphs.len() - end);
-    let tail = left(old, old_end) - left(new, new_end);
-    let tail = tail * (1.0 - slid);
-    // The words that roll show only up to where the rest of the line is.
-    let edge = left(new, new_end) + tail;
-    let travel = height + FADE;
-    let mask = |y: f32| {
-        let past = (-y).max(y - height).max(0.0);
-        (1.0 - past / FADE).clamp(0.0, 1.0)
-    };
-    let trail = |x: f32| (1.0 - (x - edge) / TRAIL).clamp(0.0, 1.0);
-    for vertex in vertices(new, start..new_end) {
-        let vertex = &mut new.visuals.mesh.vertices[vertex];
-        vertex.pos.y += travel * (1.0 - rolled);
-        let show = mask(vertex.pos.y) * trail(vertex.pos.x) * rolled;
-        vertex.color = vertex.color.gamma_multiply(show);
-    }
-    for vertex in vertices(new, new_end..new.glyphs.len()) {
-        new.visuals.mesh.vertices[vertex].pos.x += tail;
-    }
-    let going = vertices(old, start..old_end);
-    for (index, vertex) in old.visuals.mesh.vertices.iter_mut().enumerate() {
-        vertex.pos.y -= travel * rolled;
-        let show = if going.contains(&index) {
-            mask(vertex.pos.y) * trail(vertex.pos.x) * (1.0 - rolled)
-        } else {
-            0.0
-        };
-        vertex.color = vertex.color.gamma_multiply(show);
-    }
-    // egui skips a line whose glyphs lie outside what it clips to, by the
-    // bounds it laid them out in.
-    let room = egui::vec2(tail.abs(), travel);
-    for row in [old, new] {
-        row.visuals.mesh_bounds = row.visuals.mesh_bounds.expand2(room);
-    }
 }
 
 #[cfg(test)]
@@ -415,59 +505,321 @@ mod tests {
             parts("Reading A.md", "Read A.md"),
             ["", "Reading", "Read", " A.md"]
         );
-    }
-
-    #[test]
-    fn a_roll_starts_as_the_old_words_and_ends_as_the_new() {
-        let seen = |row: &Row| {
-            row.visuals
-                .mesh
-                .vertices
-                .iter()
-                .filter(|vertex| vertex.color.a() > 0)
-                .count()
-        };
-        let (old, new) = rows("Working", "Thinking");
-        let (mut first_old, mut first_new) = (old.clone(), new.clone());
-        roll(&mut first_old, &mut first_new, 0.0, 0.0);
+        // So do they when the space after them changes.
         assert_eq!(
-            seen(&first_old.rows[0].row),
-            old.rows[0].visuals.mesh.vertices.len()
+            parts("Reading A.md", "Read\u{2002}A.md"),
+            ["", "Reading ", "Read\u{2002}", "A.md"]
         );
-        assert_eq!(seen(&first_new.rows[0].row), 0);
-        let (mut last_old, mut last_new) = (old, new.clone());
-        roll(&mut last_old, &mut last_new, 1.0, 1.0);
-        assert_eq!(seen(&last_old.rows[0].row), 0);
-        assert_eq!(last_new.rows[0].visuals.mesh, new.rows[0].visuals.mesh);
+    }
+
+    const INKS: Inks = Inks {
+        weak: Color32::from_gray(120),
+        strong: Color32::from_gray(20),
+    };
+
+    /// A line on a screen of its own, at 60 frames a second.
+    struct Screen {
+        ctx: egui::Context,
+        line: Line,
+        time: f64,
+        room: f32,
+        /// How wide the line said it is, and what it should be at rest.
+        width: f32,
+        full: f32,
+        /// When it wants the next frame.
+        next: Duration,
+        /// The galleys it drew, with their places.
+        drawn: Vec<(Pos2, Arc<Galley>)>,
+    }
+
+    impl Screen {
+        fn new() -> Self {
+            let ctx = egui::Context::default();
+            // egui asks for a few frames of its own at the start.
+            for _ in 0..3 {
+                let mut output = ctx.run_ui(egui::RawInput::default(), |_| {});
+                output.textures_delta.clear();
+            }
+            Self {
+                ctx,
+                line: Line::default(),
+                time: 10.0,
+                room: 600.0,
+                width: 0.0,
+                full: 0.0,
+                next: Duration::MAX,
+                drawn: Vec::new(),
+            }
+        }
+
+        fn frame(&mut self, title: &str, live: bool) -> &str {
+            self.after(1.0 / 60.0, title, live)
+        }
+
+        /// Draw a frame `seconds` after the last one.
+        fn after(&mut self, seconds: f64, title: &str, live: bool) -> &str {
+            self.time += seconds;
+            let input = egui::RawInput {
+                time: Some(self.time),
+                ..Default::default()
+            };
+            let font = FontId::proportional(14.0);
+            let mut output = self.ctx.run_ui(input, |ui| {
+                self.full = width(ui, title, &font, self.room);
+                let place = (pos2(20.0, 20.0), self.room);
+                self.width = self.line.show(ui, (title, live), place, &font, INKS);
+            });
+            output.textures_delta.clear();
+            let viewport = &output.viewport_output[&egui::ViewportId::ROOT];
+            self.next = viewport.repaint_delay;
+            self.drawn = output
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) => Some((text.pos, text.galley.clone())),
+                    _ => None,
+                })
+                .collect();
+            self.line.words()
+        }
+
+        /// Draw frames for `seconds`. Returns what the line said on each.
+        fn play(&mut self, seconds: f64, title: &str, live: bool) -> Vec<String> {
+            (0..(seconds * 60.0).round() as usize)
+                .map(|_| self.frame(title, live).to_owned())
+                .collect()
+        }
+
+        /// The characters that show, each galley's on its own, with how
+        /// strong their ink is.
+        fn seen(&self) -> Vec<(String, u8)> {
+            let mut seen = Vec::new();
+            for (_, galley) in &self.drawn {
+                let row = &galley.rows[0].row;
+                let mut text = (String::new(), 0);
+                for glyph in 0..row.glyphs.len() {
+                    let inks = vertices(row, glyph..glyph + 1)
+                        .map(|vertex| row.visuals.mesh.vertices[vertex].color.a());
+                    let ink = inks.max().unwrap_or(0);
+                    if ink > 0 {
+                        text.0.push(row.glyphs[glyph].chr);
+                        text.1 = text.1.max(ink);
+                    }
+                }
+                if !text.0.is_empty() {
+                    seen.push(text);
+                }
+            }
+            seen
+        }
+
+        /// The line reads as one that never changed.
+        fn assert_rests(&mut self, title: &str) {
+            // egui draws one frame more than it's asked for.
+            self.frame(title, false);
+            let mut other = Self::new();
+            other.room = self.room;
+            other.after(self.time - other.time, title, false);
+            assert_eq!(self.line.words(), title);
+            assert_eq!(self.width, self.full);
+            assert_eq!(self.next, Duration::MAX, "it asks for no frames");
+            let meshes = |screen: &Self| -> Vec<_> {
+                let rows = screen.drawn.iter();
+                rows.map(|(at, galley)| {
+                    let vertices = &galley.rows[0].row.visuals.mesh.vertices;
+                    let looks = vertices.iter().map(|vertex| (vertex.pos, vertex.color));
+                    (*at, looks.collect::<Vec<_>>())
+                })
+                .collect()
+            };
+            assert_eq!(meshes(self), meshes(&other));
+        }
     }
 
     #[test]
-    fn a_step_too_short_to_read_never_shows() {
-        let mut line = Line::default();
-        assert_eq!(line.follow("Reading A.md", true, 0.0), None);
-        // A thought of a few milliseconds between two calls.
-        assert!(line.follow("Thinking", true, 1.0).is_some());
-        assert_eq!(line.shown, "Reading A.md");
-        assert!(line.follow("Reading B.md", true, 1.01).is_some());
-        assert!(line.follow("Reading B.md", true, 1.2).is_some());
-        assert_eq!(line.follow("Reading B.md", true, 1.27), None);
-        assert_eq!(line.shown, "Reading B.md");
-        // Shown words stay for half a second.
-        assert!(line.follow("Thinking", true, 1.3).is_some());
-        assert!(line.follow("Thinking", true, 1.7).is_some());
-        assert_eq!(line.follow("Thinking", true, 1.78), None);
-        assert_eq!(line.shown, "Thinking");
+    fn the_first_words_are_there_at_once() {
+        let mut screen = Screen::new();
+        assert_eq!(screen.frame("Read 3 files", false), "Read 3 files");
+        screen.assert_rests("Read 3 files");
     }
 
     #[test]
-    fn a_heading_and_the_end_of_a_step_show_at_once() {
-        let mut line = Line::default();
-        line.follow("Thinking", true, 0.0);
-        assert_eq!(line.follow("Thinking \u{b7} Dates", true, 0.1), None);
-        assert_eq!(line.shown, "Thinking \u{b7} Dates");
-        // It waits only for the heading to finish rolling.
-        assert!(line.follow("Thought \u{b7} Dates", false, 0.2).is_some());
-        assert_eq!(line.follow("Thought \u{b7} Dates", false, 0.5), None);
-        assert_eq!(line.shown, "Thought \u{b7} Dates");
+    fn what_ends_at_once_never_shows() {
+        let mut screen = Screen::new();
+        screen.play(2.0, "Thinking", true);
+        let mut said = screen.play(0.1, "Reading A.md", true);
+        said.extend(screen.play(2.0, "Searching the web", true));
+        assert!(!said.contains(&"Reading A.md".to_owned()), "{said:?}");
+        assert_eq!(said.last().unwrap(), "Searching the web");
+        // Nor does anything move when the words come back.
+        screen.play(0.1, "Reading A.md", true);
+        for _ in 0..120 {
+            screen.frame("Searching the web", true);
+            assert!(screen.line.old.is_none());
+        }
+    }
+
+    #[test]
+    fn what_lasts_shows_within_a_second_and_stays() {
+        let mut screen = Screen::new();
+        screen.play(0.1, "Thinking", true);
+        let said = screen.play(1.0, "Reading A.md", true);
+        assert_eq!(said.last().unwrap(), "Reading A.md");
+        // Many short ones in a row still move the line on, and each stays.
+        let mut said = Vec::new();
+        for file in 0..60 {
+            said.extend(screen.play(0.1, &format!("Reading {file}.md"), true));
+        }
+        let stays: Vec<usize> = said.chunk_by(|a, b| a == b).map(<[_]>::len).collect();
+        assert!(stays.len() > 2, "{stays:?}");
+        let whole = &stays[1..stays.len() - 1];
+        assert!(whole.iter().all(|frames| *frames > 35), "{stays:?}");
+    }
+
+    #[test]
+    fn an_end_and_what_waits_for_you_show_promptly() {
+        for title in ["Read\u{2002}3 files", "Run\u{2002}a command"] {
+            let mut screen = Screen::new();
+            screen.play(1.0, "Thinking", true);
+            screen.play(0.35, "Reading A.md", true);
+            assert!(screen.line.old.is_some(), "it's still changing");
+            screen.play(0.6, title, false);
+            screen.assert_rests(title);
+        }
+    }
+
+    #[test]
+    fn old_words_go_before_new_ones_come() {
+        for (old, new) in [
+            ("Thinking", "Searching the web"),
+            ("Read 3 files", "Read 12 files"),
+            ("Ran 2 commands \u{b7} Read 1 file", "Read 2 files"),
+            ("Thinking", "Thinking \u{b7} Checking the dates"),
+        ] {
+            let mut screen = Screen::new();
+            screen.play(1.0, old, false);
+            let before = screen.width;
+            screen.frame(new, false);
+            assert_eq!(screen.line.words(), old);
+            assert_eq!(screen.width, before);
+            let letters = |text: &str| text.replace([' ', '\u{2002}'], "");
+            let shown: String = screen.seen().into_iter().map(|(text, _)| text).collect();
+            let mut shown: Vec<char> = letters(&shown).chars().collect();
+            // egui draws some pairs of letters, such as `fi`, as one.
+            let whole: Vec<char> = rows(old, old).0.rows[0]
+                .row
+                .glyphs
+                .iter()
+                .filter(|glyph| !glyph.uv_rect.is_nothing())
+                .map(|glyph| glyph.chr)
+                .collect();
+            let mut wanted = whole;
+            shown.sort_unstable();
+            wanted.sort_unstable();
+            assert_eq!(shown, wanted, "only the old words show");
+            let mut last = before;
+            while screen.line.old.is_some() {
+                screen.frame(new, false);
+                // These two have no word in common, so only one line shows.
+                if new == "Searching the web" {
+                    let seen = screen.seen();
+                    assert!(seen.len() <= 1, "both show: {seen:?}");
+                }
+                assert!((screen.width - last).abs() < 60.0, "the width jumps");
+                let (low, high) = (before.min(screen.full), before.max(screen.full));
+                assert!((low..=high).contains(&screen.width));
+                last = screen.width;
+            }
+            screen.assert_rests(new);
+        }
+    }
+
+    #[test]
+    fn words_that_change_all_the_time_end_on_the_last_ones() {
+        let mut screen = Screen::new();
+        for frame in 0..60 {
+            screen.frame(&format!("Read {frame} files"), frame % 3 != 0);
+        }
+        screen.play(1.0, "Read 60 files", false);
+        screen.assert_rests("Read 60 files");
+    }
+
+    #[test]
+    fn with_less_motion_the_words_are_there_at_once() {
+        for during in [false, true] {
+            let mut screen = Screen::new();
+            if during {
+                screen.play(1.0, "Thinking", true);
+                screen.play(0.3, "Searching the web", true);
+                assert!(screen.line.old.is_some());
+            }
+            screen
+                .ctx
+                .all_styles_mut(|style| style.animation_time = 0.0);
+            for title in ["Searching the web", "Reading A.md", "Read\u{2002}A.md"] {
+                // A step under way has no light and asks for nothing either.
+                assert_eq!(screen.frame(title, true), title);
+                screen.frame(title, true);
+                assert_eq!(screen.next, Duration::MAX);
+                assert_eq!(screen.width, screen.full);
+                assert_eq!(screen.frame(title, false), title);
+                screen.assert_rests(title);
+            }
+        }
+    }
+
+    #[test]
+    fn any_words_in_any_room_change_and_come_to_rest() {
+        let titles = [
+            "",
+            "\u{1f331}",
+            "Lu\u{a0}: «\u{a0}Jardin\u{a0}»",
+            "البحث في الويب · قراءة",
+            "Read\u{2002}3 files \u{b7} Ran\u{2002}a command",
+            "\u{b7}\u{b7}",
+            "\u{2002}",
+            "霜の日を確認中",
+            "a\nb",
+            "e\u{301} \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}",
+            "Reading a file with a very long name that has no end.md",
+        ];
+        for room in [600.0, 90.0, 24.0, 1.0] {
+            for old in titles {
+                for new in titles {
+                    let mut screen = Screen::new();
+                    screen.room = room;
+                    screen.frame(old, true);
+                    screen.play(1.2, new, true);
+                    screen.play(0.7, new, false);
+                    screen.assert_rests(new);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_under_way_draws_now_and_then() {
+        let mut screen = Screen::new();
+        let (mut frames, mut lit) = (0, 0);
+        let start = screen.time;
+        screen.frame("Reading A.md", true);
+        while screen.time < start + 10.0 {
+            assert!(
+                screen.next >= Duration::from_millis(30),
+                "{:?}",
+                screen.next
+            );
+            assert!(screen.next < Duration::from_secs(1), "it goes on");
+            screen.after(screen.next.as_secs_f64(), "Reading A.md", true);
+            frames += 1;
+            let row = &screen.drawn[0].1.rows[0].row;
+            let inks = row.visuals.mesh.vertices.iter().map(|vertex| vertex.color);
+            lit += usize::from(inks.into_iter().any(|ink| ink != INKS.weak));
+        }
+        assert!(frames < 240, "{frames} frames in ten seconds");
+        assert!(lit > 100, "the light passes: {lit}");
+        // Once the step ends, it rests.
+        screen.play(0.5, "Reading A.md", false);
+        screen.assert_rests("Reading A.md");
     }
 }

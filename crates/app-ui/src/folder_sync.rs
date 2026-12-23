@@ -21,6 +21,13 @@ fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
         .clicked()
 }
 
+/// The button that leads to Settings' Account section, where you sign in.
+/// Returns whether you pressed it.
+pub(crate) fn sign_in_button(ui: &mut Ui, variant: Variant, lang: Lang) -> bool {
+    let label = lang.pick("Sign in", "Se connecter", "Iniciar sesión");
+    btn(ui, label, variant, true)
+}
+
 fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     crate::settings::card_group(ui, title, add);
 }
@@ -122,6 +129,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
     let mut delete_confirm =
         ui.data(|data| data.get_temp::<bool>(delete_confirm_id).unwrap_or(false));
     let mut focus_delete_cancel = false;
+    let mut sign_in = false;
     if let Some(error) = &screen.last_error {
         alert(ui, error);
     }
@@ -228,6 +236,8 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                         "La synchronisation est chiffrée de bout en bout. Connectez-vous pour l'activer.",
                         "La sincronización está cifrada de extremo a extremo. Inicia sesión para activarla.",
                     ));
+                    ui.add_space(SPACE_8);
+                    sign_in = sign_in_button(ui, Variant::Default, lang);
                 });
             ui.add_space(SPACE_24);
         }
@@ -413,7 +423,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     ));
                 }
                 if let Some(line) = &screen.over_plan {
-                    ui.label(line);
+                    crate::common::message_label(ui, line);
                 }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
@@ -469,7 +479,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing.x = SPACE_8;
                             for branch in &conflict.branches {
-                                if btn(ui, &branch.label, Variant::Outline, true) {
+                                if btn(ui, &lang.message(&branch.label), Variant::Outline, true) {
                                     actions.push(FolderSyncAction::Choose {
                                         rid: conflict.rid,
                                         key: branch.key,
@@ -550,7 +560,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     ),
                     |ui| {
                         for line in &screen.text_reviews {
-                            ui.label(line);
+                            crate::common::message_label(ui, line);
                         }
                     },
                 );
@@ -712,7 +722,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                                 }
                                 if btn(
                                     ui,
-                                    lang.pick("Discard", "Ignorer", "Descartar"),
+                                    lang.pick("Discard", "Supprimer", "Descartar"),
                                     Variant::Ghost,
                                     true,
                                 ) {
@@ -771,7 +781,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     ),
                     |ui| {
                         for line in &screen.unreadable {
-                            ui.label(line);
+                            crate::common::message_label(ui, line);
                         }
                     },
                 );
@@ -786,7 +796,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     ),
                     |ui| {
                         for line in &screen.skipped {
-                            ui.label(line);
+                            crate::common::message_label(ui, line);
                         }
                     },
                 );
@@ -981,6 +991,9 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
     }
     for action in actions {
         app.folder_sync_action(action);
+    }
+    if sign_in {
+        app.open_settings_at(app_core::settings_section::SYNC_ACCOUNT);
     }
 }
 

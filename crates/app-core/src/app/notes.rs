@@ -79,9 +79,14 @@ impl App {
     /// its editor to ask as it draws them.
     pub fn note_links(&self, tab: TabId) -> Option<NoteLinks> {
         let note = self.notes.sessions.get(&tab)?;
+        self.links_from(note.relative_path())
+    }
+
+    /// What links written in the file at `source` lead to.
+    pub(super) fn links_from(&self, source: &str) -> Option<NoteLinks> {
         let workspace = self.workspace.as_ref()?;
         Some(NoteLinks::new(
-            note.relative_path(),
+            source,
             self.session.link_files.clone(),
             workspace.shared_engine(),
             self.session.remote_images.clone(),
@@ -927,12 +932,15 @@ impl App {
             return;
         }
         if let Some((tab, name, problem)) = failed {
+            let lang = self.lang();
             if let Some(leaving) = &mut self.leaving {
+                let title = format!("Couldn\u{2019}t save \u{201c}{name}\u{201d}");
+                let message = format!("{} Your changes are still in the note.", problem.reason);
                 leaving.prompt = Some((
                     tab,
                     UnsavedPrompt {
-                        title: format!("Couldn\u{2019}t save \u{201c}{name}\u{201d}"),
-                        message: format!("{} Your changes are still in the note.", problem.reason),
+                        title: lang.message(&title).into_owned(),
+                        message: lang.message(&message).into_owned(),
                     },
                 ));
             }
@@ -1104,6 +1112,7 @@ impl App {
         self.show_done(
             "Merged changes from another app",
             format!("Kept your typing in \u{201c}{name}\u{201d} and the other app\u{2019}s edits."),
+            false,
         );
     }
 

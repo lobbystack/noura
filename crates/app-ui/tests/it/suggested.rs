@@ -35,7 +35,7 @@ fn read(root: &std::path::Path) -> String {
     std::fs::read_to_string(root.join(SUGGESTIONS)).unwrap_or_default()
 }
 
-fn open_orb_panel(harness: &mut support::kit::Ui, orb: &str) {
+pub(crate) fn open_orb_panel(harness: &mut support::kit::Ui, orb: &str) {
     support::kit::open_orb(harness, orb);
     if harness
         .query_by_role_and_label(Role::Complementary, orb)

@@ -229,7 +229,7 @@ pub(crate) fn section(
                 |ui| {
                     ui.label(lang.pick(
                         "Enter the code we emailed you. It expires in 10 minutes.",
-                        "Saisissez le code reçu par e-mail. Il expire dans 10 minutes.",
+                        "Saisissez le code reçu par courriel. Il expire dans 10 minutes.",
                         "Ingresa el código que te enviamos por correo. Caduca en 10 minutos.",
                     ));
                     let id = ui.make_persistent_id("reset-code");
@@ -366,14 +366,14 @@ pub(crate) fn section(
                 |ui| {
                     ui.label(lang.pick(
                         "Someone with access to your email started a new device list, so this computer stopped syncing.",
-                        "Une personne ayant accès à votre e-mail a créé une nouvelle liste d'appareils ; cet ordinateur a arrêté de se synchroniser.",
+                        "Une personne ayant accès à votre courriel a créé une nouvelle liste d'appareils ; cet ordinateur a arrêté de se synchroniser.",
                         "Alguien con acceso a tu correo creó una nueva lista de dispositivos, así que este equipo dejó de sincronizarse.",
                     ));
                     description(
                         ui,
                         lang.pick(
                             "If that was you, sign in as a new device. If not, secure your email first.",
-                            "Si c'était vous, connectez-vous comme nouvel appareil. Sinon, sécurisez d'abord votre e-mail.",
+                            "Si c'était vous, connectez-vous comme nouvel appareil. Sinon, sécurisez d'abord votre courriel.",
                             "Si fuiste tú, inicia sesión como dispositivo nuevo. Si no, protege primero tu correo.",
                         ),
                     );
@@ -604,11 +604,13 @@ fn invitation_group(
                 ),
                 Lang::Fr => format!(
                     "{inviter} vous a invité à {} en tant que {}.",
-                    invitation.workspace, invitation.role
+                    invitation.workspace,
+                    lang.message(&invitation.role)
                 ),
                 Lang::Es => format!(
                     "{inviter} te invitó a {} como {}.",
-                    invitation.workspace, invitation.role
+                    invitation.workspace,
+                    lang.message(&invitation.role)
                 ),
             };
             ui.label(line);
@@ -911,7 +913,7 @@ fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountActio
                 );
             }
             for change in &review.changes {
-                ui.label(change);
+                crate::common::message_label(ui, change);
             }
         },
     );
@@ -930,7 +932,7 @@ fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountActio
                     "Recupera solo si conoces a todos los miembros:",
                 ));
                 for line in &review.members {
-                    ui.label(line);
+                    crate::common::message_label(ui, line);
                 }
             },
         );
@@ -970,7 +972,7 @@ fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountActio
                     Lang::Fr => format!("Garder {label}"),
                     Lang::Es => format!("Conservar {label}"),
                 };
-                if ui.checkbox(&mut keep, text).changed() {
+                if crate::plugin_view::checkbox(ui, &mut keep, &text).changed() {
                     actions.push(AccountAction::ToggleKeep(*device));
                 }
             }
@@ -1498,7 +1500,7 @@ fn signed_in_section(
                     "Sus cambios en el espacio se conservan. Revisa cada uno:",
                 ));
                 for change in &view.removed_changes {
-                    ui.label(change);
+                    crate::common::message_label(ui, change);
                 }
             },
         );
@@ -1518,7 +1520,7 @@ fn signed_in_section(
                     "Se unieron después de exportar el kit. Comprueba que conoces a cada uno:",
                 ));
                 for line in &view.added_members {
-                    ui.label(line);
+                    crate::common::message_label(ui, line);
                 }
             },
         );
@@ -1544,7 +1546,7 @@ fn signed_in_section(
                         Lang::Fr => format!("Garder {label}"),
                         Lang::Es => format!("Conservar {label}"),
                     };
-                    if ui.checkbox(&mut keep, text).changed() {
+                    if crate::plugin_view::checkbox(ui, &mut keep, &text).changed() {
                         actions.push(AccountAction::ToggleKeep(*device));
                     }
                 }

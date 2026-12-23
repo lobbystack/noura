@@ -1072,7 +1072,10 @@ fn custom_form(
                 .clicked()
                 {
                     let (kind, name) = if form.compatible {
-                        ("openai", "Custom")
+                        (
+                            "openai",
+                            lang.pick("Custom", "Personnalisé", "Personalizado"),
+                        )
                     } else {
                         ("ollama", "Ollama")
                     };
@@ -1146,7 +1149,7 @@ pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView)
     let asking = (prompt.run.clone(), prompt.call.clone());
     let opened = view.asking.as_ref() != Some(&asking);
     view.asking = Some(asking);
-    let title = prompt.heading.clone();
+    let title = lang.action(&prompt.heading).into_owned();
     let mut answer = None;
     let modal = crate::common::dialog(ui.ctx(), Id::unique("ai-tool")).show(ui.ctx(), |ui| {
         let builder = UiBuilder::new()
@@ -1235,7 +1238,8 @@ fn sheet_header(ui: &mut Ui, prompt: &app_core::AiToolPrompt) {
         }
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = SPACE_4;
-            crate::common::dialog_title(ui, &prompt.heading);
+            let title = crate::common::lang(ui.ctx()).action(&prompt.heading);
+            crate::common::dialog_title(ui, &title);
             let context = if prompt.run_title.trim().is_empty() {
                 prompt.orb.clone()
             } else {
@@ -1394,6 +1398,8 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail, lang: Lang) {
                 });
         }
         app_core::AiToolDetail::Text(text) => {
+            let text = lang.message(text);
+            let text = text.as_ref();
             ui.add(egui::Label::new(text).wrap()).accessible_name(text);
         }
         app_core::AiToolDetail::MarkedText { text, marks } => {
@@ -1413,9 +1419,9 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail, lang: Lang) {
         app_core::AiToolDetail::Field { label, value } => {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
-                crate::common::muted(ui, label);
+                crate::common::muted(ui, &lang.message(label));
                 ui.add(egui::Label::new(value).wrap())
-                    .accessible_name(format!("{label}: {value}"));
+                    .accessible_name(format!("{}: {value}", lang.message(label)));
             });
         }
         app_core::AiToolDetail::MarkedField {
@@ -1425,7 +1431,7 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail, lang: Lang) {
         } => {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
-                crate::common::muted(ui, label);
+                crate::common::muted(ui, &lang.message(label));
                 let font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
                 ui.add(
                     egui::Label::new(marked_text(
@@ -1437,7 +1443,7 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail, lang: Lang) {
                     ))
                     .wrap(),
                 )
-                .accessible_name(format!("{label}: {value}"));
+                .accessible_name(format!("{}: {value}", lang.message(label)));
             });
         }
         app_core::AiToolDetail::Sentence(line) => {

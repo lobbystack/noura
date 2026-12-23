@@ -1,5 +1,5 @@
 //! Settings' Members section through AccessKit (sync-v2.md §8, §11): a
-//! signed-out computer says members need an account; otherwise the section
+//! workspace that doesn't sync shows no People section; otherwise the section
 //! lists the members with the role changes and removal your role allows,
 //! and the open invitations with their role and status, Copy link and
 //! Revoke. A row leaves once the invitation ends, and removing a member
@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use app_core::members::{
     Digest, FolderCandidate, FolderEntry, FolderGrant, HeldEntry, Id, InvitationEntry,
     InvitationStatus, Level, LinkText, MemberApproval, MemberEntry, MemberRequest, MembersAction,
-    MembersBackend, MembersScreen, MoveEntry, NEEDS_ACCOUNT, Role,
+    MembersBackend, MembersScreen, MoveEntry, NEEDS_ACCOUNT, NEEDS_SYNC, Role, UNREACHABLE,
 };
 use app_core::{App, settings_section};
 use app_ui::NouraUi;
@@ -126,21 +126,26 @@ fn admin_screen() -> MembersScreen {
 }
 
 #[test]
-fn a_signed_out_computer_says_members_need_an_account() {
+fn people_waits_until_the_workspace_syncs() {
     let app_data = tempfile::tempdir().unwrap();
     let members = Arc::new(FakeMembers::default());
-    members.show(MembersScreen {
-        unavailable: Some(NEEDS_ACCOUNT.into()),
-        ..MembersScreen::default()
-    });
+    for why in [NEEDS_ACCOUNT, NEEDS_SYNC, UNREACHABLE] {
+        members.show(MembersScreen {
+            unavailable: Some(why.into()),
+            ..MembersScreen::default()
+        });
+        let harness = harness(app_data.path(), members.clone());
+        assert!(
+            harness
+                .query_by_role_and_label(accesskit::Role::Group, "People")
+                .is_none()
+        );
+        assert!(harness.query_by_label(why).is_none());
+        assert_eq!(members.taken(), vec![MembersAction::Refresh]);
+    }
+    members.show(admin_screen());
     let harness = harness(app_data.path(), members.clone());
-    harness.get_by_label(NEEDS_ACCOUNT);
-    assert!(
-        harness
-            .query_by_role_and_label(accesskit::Role::Button, "Invite editor")
-            .is_none()
-    );
-    assert_eq!(members.taken(), vec![MembersAction::Refresh]);
+    harness.get_by_role_and_label(accesskit::Role::Group, "People");
 }
 
 #[test]

@@ -89,6 +89,16 @@ fn read(ui: &Ui, id: Id, text: &str, kit: &Kit) -> Arc<Read> {
     read
 }
 
+/// Whether the message `text` of the node `node` would draw the files it
+/// drew last. One whose files changed can be taller or shorter now.
+pub(in crate::plugin_view) fn settled(ui: &Ui, node: &str, text: &str, kit: &Kit) -> bool {
+    if !text.contains("[[") {
+        return true;
+    }
+    let held: Option<Arc<Read>> = ui.data(|data| data.get_temp(kit.id(node).with("files")));
+    held.is_some_and(|held| held.version == kit.app.chat_files_version())
+}
+
 /// How much of its color a message keeps while it waits, and how long it
 /// takes to light up once it's read, in seconds.
 const WAITING: f32 = 0.6;

@@ -739,7 +739,7 @@ fn problem(error: &AppError, name: &str, lang: Lang) -> String {
         "chat_file_unreadable" => say(
             "“{}” can’t be read. Check that you can open it, then try again.",
             "« {} » est illisible. Vérifiez que vous pouvez l’ouvrir, puis réessayez.",
-            "«{}» no se puede leer. Comprueba que puedes abrirlo y vuelve a intentarlo.",
+            "«{}» no se puede leer. Comprueba que puedes abrirlo. Inténtalo de nuevo.",
         ),
         "chat_file_too_large" => say(
             "“{}” is over 50 MB. Attach a smaller file.",
@@ -754,7 +754,7 @@ fn problem(error: &AppError, name: &str, lang: Lang) -> String {
         _ => say(
             "“{}” wasn’t attached. Try again.",
             "« {} » n’a pas été joint. Réessayez.",
-            "«{}» no se adjuntó. Vuelve a intentarlo.",
+            "«{}» no se adjuntó. Inténtalo de nuevo.",
         ),
     }
 }

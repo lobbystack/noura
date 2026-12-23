@@ -17,6 +17,7 @@ use egui::{
     pos2, scroll_area, text::LayoutJob, vec2,
 };
 
+mod footer;
 mod motion;
 mod steps;
 mod stream;
@@ -44,8 +45,8 @@ use crate::{
     theme::{BODY_SIZE, ICON_SMALL, Palette, SUPPORTING_SIZE, Weight, font, pill},
 };
 
-/// The widest a conversation's column runs, as in the chat apps it
-/// follows.
+/// The widest a conversation's column runs, so its lines stay short enough
+/// to read.
 const COLUMN_WIDTH: f32 = 720.0;
 
 /// The room on each side of the column on a narrow page, and under the
@@ -247,6 +248,7 @@ fn messages_area(
     held: &mut Held,
     kit: &mut Kit,
 ) {
+    let lang = crate::common::lang(ui.ctx());
     let mut area_ui = ui.new_child(
         UiBuilder::new()
             .max_rect(area)
@@ -281,9 +283,9 @@ fn messages_area(
     } else {
         0.0
     };
-    // The room under the column takes up the shift, so it can't be more. A
-    // row that left at once takes the slower way below.
-    let shift = if shift < -SPACE_24 { 0.0 } else { shift };
+    // The room above and below the column takes up the shift, so it can't be
+    // more. A row that came or left at once takes the slower way below.
+    let shift = if shift.abs() > SPACE_24 { 0.0 } else { shift };
     drawn += shift;
     let output = scroll.show(&mut area_ui, |ui| {
         ui.set_width(ui.available_width());
@@ -345,7 +347,13 @@ fn messages_area(
         let palette = Palette::of(ui.ctx());
         let dark = ui.visuals().dark_mode;
         let (rect, response) = button_ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Scroll to end"));
+        response.widget_info(|| {
+            WidgetInfo::labeled(
+                Role::Button,
+                true,
+                lang.pick("Scroll to end", "Aller à la fin", "Ir al final"),
+            )
+        });
         if button_ui.is_rect_visible(rect) {
             let painter = button_ui.painter();
             let pressed = response.is_pointer_button_down_on();
@@ -388,6 +396,11 @@ fn messages_area(
 
 /// The space between two rows of a conversation.
 const ROWS: f32 = SPACE_16;
+
+/// How long the room for what joins a message may take to open, in
+/// seconds. It covers the whole of a row's move, whose last part is too
+/// small to see.
+const JOINS: f64 = 0.5;
 
 /// How tall the fade at the top of scrolled messages runs.
 const FADE: f32 = 24.0;
@@ -443,6 +456,7 @@ fn begin(
                     after,
                     since: now(ui),
                     took: 0.0,
+                    handed: 0.0,
                 });
             }
             None => {}
@@ -455,7 +469,7 @@ fn begin(
     let mut taller = rows.begin(ui, ROWS, groups(nodes).map(|group| group[0].id.as_str()));
     if let Some(leaving) = &held.leaving {
         taller -= leaving.took;
-        if live.is_some() {
+        if live.is_some() || crate::theme::prefers_reduced_motion(ui.ctx()) {
             held.leaving = None;
         } else {
             taller += leaving.takes(ui, ROWS);
@@ -484,6 +498,54 @@ fn blocks(ui: &mut Ui, nodes: &[ViewNode], id: Id, kit: &mut Kit) {
     ui.data_mut(|data| data.insert_temp(id, rows));
 }
 
+/// The messages out of view take their room without being drawn, so a long
+/// chat costs little more than what shows of it.
+struct Skips {
+    /// Where the widget with the keyboard is. egui takes the keyboard from
+    /// one that doesn't draw.
+    focused: Option<Rect>,
+}
+
+/// Whether a frame can skip messages. It can't while something reads the
+/// accessibility tree, which holds only what draws, while text is selected,
+/// which can run through any message, or as a key moves the keyboard from
+/// one widget to the next.
+fn skips(ui: &Ui) -> Option<Skips> {
+    let ctx = ui.ctx();
+    let read = ctx.accesskit_node_builder(ui.unique_id(), |_| ()).is_some();
+    let moves = ui.input(|input| {
+        [
+            Key::Tab,
+            Key::ArrowUp,
+            Key::ArrowDown,
+            Key::ArrowLeft,
+            Key::ArrowRight,
+        ]
+        .iter()
+        .any(|key| input.key_pressed(*key))
+    });
+    if read || moves || ui.is_sizing_pass() || selection::has_selection(ui) {
+        return None;
+    }
+    let focused = ctx.memory(|memory| memory.focused());
+    Some(Skips {
+        focused: focused
+            .and_then(|id| ctx.read_response(id))
+            .map(|response| response.rect),
+    })
+}
+
+impl Skips {
+    /// Whether a message at `place` is out of view and has no keyboard.
+    fn out_of_view(&self, ui: &Ui, place: Rect) -> bool {
+        let near = place.y_range().expand(SPACE_24);
+        !near.intersects(ui.clip_rect().y_range())
+            && !self
+                .focused
+                .is_some_and(|focused| near.intersects(focused.y_range()))
+    }
+}
+
 /// `nodes` top to bottom, with more room around your messages and each run
 /// of buttons on one row.
 fn draw_rows(
@@ -503,9 +565,17 @@ fn draw_rows(
         )
     };
     let time = now(ui);
+    // Copy always shows on the newest answer that ended its turn.
+    let newest = nodes
+        .iter()
+        .rev()
+        .find(|node| footer::details(node).is_some())
+        .map(|node| node.id.as_str());
+    let skips = skips(ui);
     let mut last: Option<&ViewNode> = None;
     for group in groups(nodes) {
         let node = &group[0];
+        let is_message = matches!(node.kind, ViewKind::Message { .. });
         let gone = leaving.as_mut().is_some_and(|leaving| {
             leaving.after.as_deref() == last.map(|last| last.id.as_str())
                 && leaving.show(ui, kit.id(&leaving.id))
@@ -516,9 +586,38 @@ fn draw_rows(
         let apart = yours(node) && !last.is_some_and(yours);
         let more = last.map(|_| if apart { SPACE_8 } else { 0.0 });
         kit.motion.age = rows.age(&node.id, time);
-        let moves = rows.show(ui, &node.id, more, |ui| {
+        let details = footer::details(node);
+        let room = details.map_or(0.0, |_| footer::ROOM);
+        // The footer of a run that just ended takes over the room of the
+        // line that said what it did, so nothing around it moves.
+        let hands_over = leaving.as_mut().filter(|leaving| {
+            details.is_some()
+                && leaving.took == 0.0
+                && leaving.after.as_deref() == Some(node.id.as_str())
+        });
+        let at_once = hands_over.is_some();
+        if let Some(leaving) = hands_over {
+            leaving.handed = room;
+        }
+        let above = ui.spacing().item_spacing.y + more.unwrap_or(0.0);
+        let settled = match &node.kind {
+            ViewKind::Message {
+                author: MessageAuthor::You,
+                text,
+                ..
+            } => composer::sent::settled(ui, &node.id, text, kit),
+            _ => is_message,
+        };
+        let skipped = skips.as_ref().filter(|_| settled).and_then(|skips| {
+            let size = rows.at_rest(node, ui.available_width())?;
+            let place = Rect::from_min_size(ui.cursor().min, size + vec2(0.0, above));
+            skips.out_of_view(ui, place).then_some(size)
+        });
+        let (moves, footing) = rows.show(ui, &node.id, more, (room, at_once), |ui| {
             kit.motion.grows = false;
-            if let [node] = group {
+            if let Some(size) = skipped {
+                ui.allocate_space(size);
+            } else if let [node] = group {
                 super::node(ui, node, kit);
                 if yours(node) {
                     // The room below is part of the row, so it stays when
@@ -536,6 +635,13 @@ fn draw_rows(
             kit.motion.grows
         });
         kit.motion.moves |= moves;
+        if is_message && skipped.is_none() {
+            rows.keep(node);
+        }
+        if let Some(details) = details {
+            let newest = newest == Some(node.id.as_str());
+            footer::show(ui, node, details, &footing, newest, kit);
+        }
         last = group.last();
     }
     if let Some(gone) = leaving
@@ -557,8 +663,9 @@ pub(super) fn quiet_line(ui: &mut Ui, text: &str) {
 }
 
 /// A message: yours in a bubble at the end of the line, as you wrote it;
-/// another's as Markdown at the start, with no bubble. A quiet line and a
-/// warning go under it.
+/// another's as Markdown at the start, with no bubble, and what it drew on
+/// under it. A quiet line and a warning go under it, then its footer, which
+/// [`draw_rows`] draws.
 pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     let ViewKind::Message {
         author,
@@ -608,6 +715,12 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                     });
                 }
             }
+            for part in &node.children {
+                if let ViewKind::Markdown(_) = &part.kind {
+                    ui.add_space(ROWS - SPACE_4);
+                    super::node(ui, part, kit);
+                }
+            }
             // Yours has its line beside it already.
             if let (MessageAuthor::Other, Some(detail)) = (author, detail) {
                 quiet_line(ui, detail);
@@ -632,6 +745,40 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             }
         });
     });
+    joined(ui, node, kit);
+}
+
+/// Open the room for what joined a message under its text while it
+/// showed, such as the pages an answer drew on once it's done.
+fn joined(ui: &Ui, node: &ViewNode, kit: &mut Kit) {
+    let ViewKind::Message {
+        author,
+        detail,
+        warning,
+        ..
+    } = &node.kind
+    else {
+        return;
+    };
+    // Yours has its line beside it, which takes no room.
+    let under = detail.is_some() && matches!(author, MessageAuthor::Other);
+    let sources = |part: &&ViewNode| matches!(part.kind, ViewKind::Markdown(_));
+    let parts = node.children.iter().filter(sources).count()
+        + usize::from(under)
+        + usize::from(warning.is_some());
+    let id = kit.id(&node.id).with("parts");
+    let time = now(ui);
+    let known: Option<(usize, f64)> = ui.data(|data| data.get_temp(id));
+    let since = match known {
+        Some((before, since)) if before == parts => since,
+        // It showed with fewer parts before.
+        Some(_) => time,
+        None => f64::NEG_INFINITY,
+    };
+    if known != Some((parts, since)) {
+        ui.data_mut(|data| data.insert_temp(id, (parts, since)));
+    }
+    kit.motion.grows |= time - since < JOINS;
 }
 
 /// As much of the answer `text` as shows now, while it streams in.
@@ -645,18 +792,13 @@ fn paced<'a>(ui: &Ui, kit: &mut Kit, node: &str, text: &'a str) -> Cow<'a, str> 
     let mut stream: Stream = ui
         .data_mut(|data| data.remove_temp(id))
         .unwrap_or_else(|| Stream::new(text, fresh, time));
-    let shown = stream.follow(text, kit.motion.live, time);
+    let shown = stream.draw(text, kit.motion.live, time);
     kit.motion.grows |= stream.grows(time);
-    let writes = stream.behind() || (kit.motion.live && stream.grew());
     if stream.behind() {
         ui.ctx().request_repaint();
     }
     ui.data_mut(|data| data.insert_temp(id, stream));
-    if writes {
-        stream::closed(&text[..shown])
-    } else {
-        Cow::Borrowed(text)
-    }
+    shown
 }
 
 /// Your message in its bubble: a rounded message card as wide as its
@@ -702,9 +844,16 @@ fn bubble(
 /// Three dots that say an answer has started and more is coming, animated
 /// in a wave unless reduced motion is enabled.
 fn coming(ui: &mut Ui) {
+    let lang = crate::common::lang(ui.ctx());
     let palette = Palette::of(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(vec2(32.0, 20.0), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(Role::Status, true, "Thinking"));
+    response.widget_info(|| {
+        WidgetInfo::labeled(
+            Role::Status,
+            true,
+            lang.pick("Thinking", "Réflexion", "Pensando"),
+        )
+    });
     let reduced = crate::theme::prefers_reduced_motion(ui.ctx());
     let time = if reduced {
         0.0
@@ -740,6 +889,13 @@ pub(super) struct ComposerParts<'a> {
 pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit: &mut Kit) {
     let palette = Palette::of(ui.ctx());
     let text_id = composer::text_id(kit.id(&node.id));
+    // Another chat has a box of its own, which takes over the keyboard.
+    let last_id = kit.id("composer-text");
+    let last =
+        ui.data_mut(|data| std::mem::replace(data.get_temp_mut_or(last_id, text_id), text_id));
+    if last != text_id && ui.memory(|memory| memory.has_focus(last)) {
+        ui.memory_mut(|memory| memory.request_focus(text_id));
+    }
     let mut draft = Draft::load(ui, &node.id, parts.value, kit);
     let focused = ui.memory(|memory| memory.has_focus(text_id));
     draft.begin(ui, text_id, focused, kit);
@@ -965,7 +1121,8 @@ const FOLD_ROOM: f32 = 400.0;
 /// each choice's options under its name, with a check on the chosen one,
 /// each button's menu under its name, and each other button as an item.
 fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
-    let trigger = Btn::icon_only(icons::MORE, "More")
+    let lang = crate::common::lang(ui.ctx());
+    let trigger = Btn::icon_only(icons::MORE, lang.pick("More", "Plus", "Más"))
         .variant(Variant::Ghost)
         .size(Size::Sm)
         .show(ui);
@@ -1020,7 +1177,10 @@ fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                     ViewKind::Host(app_core::HostKind::ComposerLocation) => {
                         let menu = kit.app.composer_move_menu();
                         let platform = kit.app.platform();
-                        crate::common::menu_label(ui, "Run on");
+                        crate::common::menu_label(
+                            ui,
+                            lang.pick("Run on", "Exécuter sur", "Ejecutar en"),
+                        );
                         for place in &menu.places {
                             let checked = place.current;
                             let enabled = match place.unavailable {
@@ -1028,8 +1188,8 @@ fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                                 Some(_) => false,
                                 None => !place.current,
                             };
-                            let detail = place.unavailable.map(|reason| reason.label());
-                            let label = place.location.name(platform);
+                            let detail = place.unavailable.map(|reason| reason.label_in(lang));
+                            let label = place.location.name_in(platform, lang);
                             let item = crate::common::menu_item(
                                 ui, None, &label, detail, checked, enabled,
                             );
@@ -1100,15 +1260,19 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use app_core::{ActivityState, App, MessageAuthor, ViewKind, ViewNode};
+    use app_core::{ActivityState, App, MessageAuthor, ViewKind, ViewNode, i18n::Lang};
     use egui::{Id, Vec2, accesskit::Role, vec2};
-    use egui_kittest::{Harness, kittest::Queryable};
+    use egui_kittest::{
+        Harness,
+        kittest::{NodeT, Queryable},
+    };
 
     use super::super::{Kit, Place};
 
     fn leaf(id: &str, kind: ViewKind) -> ViewNode {
         ViewNode {
             id: id.to_owned(),
+            icon: None,
             kind,
             children: Vec::new(),
         }
@@ -1125,6 +1289,103 @@ mod tests {
                 warning: None,
             },
         )
+    }
+
+    const DETAILS: &str = "Claude Opus 5.6 \u{b7} 42 s \u{b7} 14:05";
+
+    /// The answer `message` once its turn ended, with the `sources` it
+    /// drew on.
+    fn ended(mut message: ViewNode, sources: &[&str]) -> ViewNode {
+        for sources in sources {
+            let id = format!("{}-sources", message.id);
+            message
+                .children
+                .push(leaf(&id, ViewKind::Markdown((*sources).to_owned())));
+        }
+        let id = format!("{}-details", message.id);
+        message
+            .children
+            .push(leaf(&id, ViewKind::Text(DETAILS.to_owned())));
+        message
+    }
+
+    /// Two turns that ended, each with an answer in Markdown.
+    fn answered() -> ViewNode {
+        let mut node = chat(0);
+        let rows = vec![
+            message("you1", MessageAuthor::You, "What grows in shade?"),
+            ended(
+                message("first", MessageAuthor::Other, "**Mint** does."),
+                &[],
+            ),
+            message("you2", MessageAuthor::You, "And in the sun?"),
+            ended(
+                message("second", MessageAuthor::Other, "*Basil* and `thyme`."),
+                &["Sources\n\n- [Herbs](https://example.com/herbs)"],
+            ),
+        ];
+        node.children.splice(0..0, rows);
+        node
+    }
+
+    /// The Copy buttons, top to bottom.
+    fn copies(harness: &Harness<'_>) -> Vec<egui::Rect> {
+        harness
+            .query_all_by_role_and_label(Role::Button, "Copy")
+            .map(|button| button.rect())
+            .collect()
+    }
+
+    /// What the last frame painted inside `rect`: each text there, and how
+    /// strong its ink is. A glyph from the icon font is one too.
+    fn painted(harness: &Harness<'_>, rect: egui::Rect) -> Vec<(String, u8)> {
+        fn texts(shape: &egui::Shape, rect: egui::Rect, found: &mut Vec<(String, u8)>) {
+            match shape {
+                egui::Shape::Vec(shapes) => {
+                    shapes.iter().for_each(|shape| texts(shape, rect, found));
+                }
+                egui::Shape::Text(text) => {
+                    let drawn = text.galley.rect.translate(text.pos.to_vec2());
+                    if rect.contains(drawn.center()) {
+                        let ink = text.override_text_color.unwrap_or(text.fallback_color);
+                        let ink = ink.gamma_multiply(text.opacity_factor);
+                        found.push((text.galley.text().to_owned(), ink.a()));
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut found = Vec::new();
+        for clipped in &harness.output().shapes {
+            texts(&clipped.shape, rect, &mut found);
+        }
+        found
+    }
+
+    /// Whether the footer whose button is at `button` paints anything, and
+    /// whether its details show.
+    fn footer(harness: &Harness<'_>, button: egui::Rect) -> (bool, bool) {
+        let strip = button.with_max_x(button.right() + 400.0);
+        let details = painted(harness, strip)
+            .iter()
+            .any(|(text, _)| text == DETAILS);
+        (inked(harness, button), details)
+    }
+
+    /// Whether the last frame painted a glyph inside `button`.
+    fn inked(harness: &Harness<'_>, button: egui::Rect) -> bool {
+        fn any(shape: &egui::Shape, rect: egui::Rect) -> bool {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().any(|shape| any(shape, rect)),
+                egui::Shape::Noop => false,
+                shape => {
+                    let drawn = shape.visual_bounding_rect();
+                    drawn.is_positive() && rect.expand(1.0).contains_rect(drawn)
+                }
+            }
+        }
+        let shapes = &harness.output().shapes;
+        shapes.iter().any(|clipped| any(&clipped.shape, button))
     }
 
     /// A chat long enough to scroll, with a composer under it.
@@ -1155,6 +1416,7 @@ mod tests {
         ));
         ViewNode {
             id: "chat".into(),
+            icon: None,
             kind: ViewKind::Conversation {
                 label: "Chat".into(),
             },
@@ -1196,43 +1458,113 @@ mod tests {
         builder: egui_kittest::HarnessBuilder<()>,
         size: Vec2,
     ) -> (tempfile::TempDir, Harness<'static>) {
-        let app_data = tempfile::tempdir().unwrap();
-        let mut app = App::launch(app_data.path());
-        let mut themed = false;
+        let (app_data, page) = page(view);
         let harness = builder
             .with_size(size)
             .with_pixels_per_point(2.0)
             .with_max_steps(240)
-            .build_ui(move |ui| {
-                if !themed {
-                    crate::theme::install(ui.ctx());
-                    themed = true;
-                }
-                let mut kit = Kit {
-                    window: Id::unique("window"),
-                    place: Place::Page("chat"),
-                    app: &mut app,
-                    events: Vec::new(),
-                    link: None,
-                    entered: false,
-                    depth: 0,
-                    inline: false,
-                    page_heading: false,
-                    page_period: false,
-                    quiet: false,
-                    side: false,
-                    anchors: Vec::new(),
-                    popup_open: false,
-                    in_popover: false,
-                    in_column: false,
-                    motion: super::Motion::default(),
-                };
-                let node = view.borrow().clone();
-                let page = crate::theme::Palette::of(ui.ctx()).background;
-                ui.painter().rect_filled(ui.clip_rect(), 0.0, page);
-                super::conversation(ui, &node, "Chat", &mut kit);
-            });
+            .build_ui(page);
         (app_data, harness)
+    }
+
+    /// What draws `view` as the AI page does.
+    fn page(view: Rc<RefCell<ViewNode>>) -> (tempfile::TempDir, impl FnMut(&mut egui::Ui)) {
+        let app_data = tempfile::tempdir().unwrap();
+        let app = Rc::new(RefCell::new(App::launch(app_data.path())));
+        (app_data, page_of(app, view))
+    }
+
+    /// [`page`] in the app `app`.
+    fn page_of(
+        app: Rc<RefCell<App>>,
+        view: Rc<RefCell<ViewNode>>,
+    ) -> impl FnMut(&mut egui::Ui) + 'static {
+        let mut themed = false;
+        move |ui: &mut egui::Ui| {
+            let mut app = app.borrow_mut();
+            if !themed {
+                crate::theme::install(ui.ctx());
+                themed = true;
+            }
+            let mut kit = Kit {
+                window: Id::unique("window"),
+                place: Place::Page("chat"),
+                app: &mut app,
+                events: Vec::new(),
+                link: None,
+                entered: false,
+                depth: 0,
+                inline: false,
+                page_heading: false,
+                page_period: false,
+                quiet: false,
+                side: false,
+                anchors: Vec::new(),
+                popup_open: false,
+                in_popover: false,
+                in_column: false,
+                motion: super::Motion::default(),
+            };
+            let node = view.borrow().clone();
+            let page = crate::theme::Palette::of(ui.ctx()).background;
+            ui.painter().rect_filled(ui.clip_rect(), 0.0, page);
+            super::conversation(ui, &node, "Chat", &mut kit);
+        }
+    }
+
+    /// A page on its own, without the accessibility tree a [`Harness`]
+    /// keeps. The app has none either until something on the computer asks
+    /// for it, such as a screen reader.
+    struct Plain {
+        ctx: egui::Context,
+        draw: Box<dyn FnMut(&mut egui::Ui)>,
+        time: f64,
+        size: Vec2,
+        _app_data: tempfile::TempDir,
+    }
+
+    impl Plain {
+        fn new(view: Rc<RefCell<ViewNode>>, size: Vec2) -> Self {
+            let (app_data, draw) = page(view);
+            Self {
+                ctx: egui::Context::default(),
+                draw: Box::new(draw),
+                time: 0.0,
+                size,
+                _app_data: app_data,
+            }
+        }
+
+        /// Draw the next of 120 frames a second.
+        fn step(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+            self.time += 1.0 / 120.0;
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
+                time: Some(self.time),
+                predicted_dt: 1.0 / 120.0,
+                events,
+                ..Default::default()
+            };
+            let viewport = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            viewport.native_pixels_per_point = Some(2.0);
+            let draw = &mut self.draw;
+            let mut output = self.ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| draw(ui));
+            });
+            output.textures_delta.clear();
+            output
+        }
+    }
+
+    /// The trackpad moves the messages by `delta`.
+    fn wheel(delta: f32) -> egui::Event {
+        egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, delta),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Trackpad,
+            modifiers: egui::Modifiers::NONE,
+        }
     }
 
     /// Two fingers on the trackpad move the messages by `delta` a frame
@@ -1296,6 +1628,15 @@ mod tests {
         > Water in the morning.\n\n\
         | Plant | Pot |\n|---|---|\n| Thyme | 15 cm |\n| Basil | 20 cm |\n\n\
         ## Next steps\n\nCheck the soil, then plant after the last frost.";
+
+    /// [`ANSWER`] in French.
+    const ANSWER_FR: &str = "Voici un plan\u{a0}:\n\n\
+        1. **Tomates** dans un endroit chaud\n\
+        2. *Basilic* à côté, voir [un guide](https://example.com/basil)\n\
+        3. `Thym` en sol sec\n\n\
+        > Arrosez le matin.\n\n\
+        | Plante | Pot |\n|---|---|\n| Thym | 15 cm |\n| Basilic | 20 cm |\n\n\
+        ## Étapes suivantes\n\nVérifiez le sol, puis plantez après le dernier gel.";
 
     #[test]
     fn a_finished_chat_stays_still_at_any_window_height() {
@@ -1385,14 +1726,7 @@ mod tests {
     fn copied(harness: &mut Harness<'_>) -> String {
         harness.event(egui::Event::Copy);
         harness.step();
-        let commands = &harness.output().platform_output.commands;
-        commands
-            .iter()
-            .find_map(|command| match command {
-                egui::OutputCommand::CopyText(text) => Some(text.clone()),
-                _ => None,
-            })
-            .unwrap_or_default()
+        sent(harness).unwrap_or_default()
     }
 
     #[test]
@@ -1648,6 +1982,7 @@ mod tests {
     fn step(id: &str, words: &str, state: ActivityState, children: Vec<ViewNode>) -> ViewNode {
         ViewNode {
             id: id.to_owned(),
+            icon: None,
             kind: ViewKind::Activity {
                 title: words.replace('|', "\u{2002}"),
                 state,
@@ -1660,76 +1995,132 @@ mod tests {
     /// when each change comes, in seconds, and what follows the first
     /// messages from then on.
     fn run() -> Vec<(f64, Vec<ViewNode>)> {
+        run_in(Lang::En)
+    }
+
+    /// [`run`] in `lang`, worded as `app-core` words it.
+    fn run_in(lang: Lang) -> Vec<(f64, Vec<ViewNode>)> {
         use ActivityState::{Done, Running};
-        let you = || message("ask", MessageAuthor::You, "When can I plant tomatoes?");
+        let say = |en: &'static str, fr: &'static str| match lang {
+            Lang::Fr => fr,
+            _ => en,
+        };
+        let question = say(
+            "When can I plant tomatoes?",
+            "Quand planter les tomates\u{a0}?",
+        );
+        let whole = say(ANSWER, ANSWER_FR);
+        let searched = say(
+            "Searched|the web for \u{201c}frost dates\u{201d}",
+            "Recherche web :|«\u{a0}dates de gel\u{a0}»",
+        );
+        let you = || message("ask", MessageAuthor::You, question);
         let thought = || {
-            let text = "I need the frost dates for the garden, then the plan.";
+            let text = say(
+                "I need the frost dates for the garden, then the plan.",
+                "Il me faut les dates de gel pour le jardin, puis le plan.",
+            );
             vec![leaf("thought-text", ViewKind::Markdown(text.into()))]
         };
         let thinking = |words: &str| step("thought", words, Running, thought());
         let found = |words: &str, more: Vec<ViewNode>| {
-            let mut steps = vec![step("thought-1", "Thought", Done, thought())];
+            let mut steps = vec![step(
+                "thought-1",
+                say("Thought", "Réflexion"),
+                Done,
+                thought(),
+            )];
             steps.extend(more);
             step("thought", words, Done, steps)
         };
-        let web = || {
+        let web = || step("c1", searched, Done, vec![]);
+        let read = || {
             step(
-                "c1",
-                "Searched|the web for \u{201c}frost dates\u{201d}",
+                "c2",
+                say("Read|Garden/Beds.md", "Lu :|Jardin/Planches.md"),
                 Done,
                 vec![],
             )
         };
-        let read = || step("c2", "Read|Garden/Beds.md", Done, vec![]);
         let answer = |text: &str| message("answer", MessageAuthor::Other, text);
         let mut run = vec![
             (0.2, vec![you()]),
             (
                 0.3,
-                vec![you(), step("thought", "Thinking", Running, vec![])],
+                vec![
+                    you(),
+                    step("thought", say("Thinking", "Réflexion"), Running, vec![]),
+                ],
             ),
             (
                 1.0,
-                vec![you(), thinking("Thinking \u{b7} Checking the dates")],
+                vec![
+                    you(),
+                    thinking(say(
+                        "Thinking \u{b7} Checking the dates",
+                        "Réflexion \u{b7} Vérification des dates",
+                    )),
+                ],
             ),
             (
                 2.0,
                 vec![
                     you(),
-                    found("Thought \u{b7} Checking the dates", vec![]),
-                    step("live-c1", "Searching the web", Running, vec![]),
+                    found(
+                        say(
+                            "Thought \u{b7} Checking the dates",
+                            "Réflexion \u{b7} Vérification des dates",
+                        ),
+                        vec![],
+                    ),
+                    step(
+                        "live-c1",
+                        say("Searching the web", "Recherche sur le web"),
+                        Running,
+                        vec![],
+                    ),
                 ],
             ),
             (
                 3.2,
                 vec![
                     you(),
-                    found(
-                        "Searched|the web for \u{201c}frost dates\u{201d}",
-                        vec![web()],
+                    found(searched, vec![web()]),
+                    step(
+                        "live-c2",
+                        say("Reading Garden/Beds.md", "Lecture de Jardin/Planches.md"),
+                        Running,
+                        vec![],
                     ),
-                    step("live-c2", "Reading Garden/Beds.md", Running, vec![]),
                 ],
             ),
             (
                 4.2,
                 vec![
                     you(),
-                    found("Searched|the web \u{b7} Read|1 file", vec![web(), read()]),
-                    step("live-2", "Thinking", Running, vec![]),
+                    found(
+                        say(
+                            "Searched|the web \u{b7} Read|1 file",
+                            "Recherche web effectuée \u{b7} Lu :|1 fichier",
+                        ),
+                        vec![web(), read()],
+                    ),
+                    step("live-2", say("Thinking", "Réflexion"), Running, vec![]),
                 ],
             ),
         ];
         let mut at = 5.0;
-        for end in (24..ANSWER.len()).step_by(24).chain([ANSWER.len()]) {
+        for end in (24..whole.len()).step_by(24).chain([whole.len()]) {
             let mut nodes = run[5].1.clone();
-            nodes.insert(2, answer(&ANSWER[..end]));
-            nodes[3] = step("live-3", "Working", Running, vec![]);
+            nodes.insert(2, answer(&whole[..whole.floor_char_boundary(end)]));
+            nodes[3] = step("live-3", say("Working", "En cours"), Running, vec![]);
             run.push((at, nodes));
             at += 0.15;
         }
         let mut nodes = run.last().unwrap().1.clone();
         nodes.pop();
+        let written = nodes.pop().unwrap();
+        nodes.push(ended(written, &[]));
         run.push((at + 0.2, nodes));
         run
     }
@@ -1822,6 +2213,140 @@ mod tests {
         assert!(closing.is_sorted_by(|one, next| one >= next), "{closing:?}");
     }
 
+    /// A chat of your question, a step that opens on its details, and an
+    /// answer, with `extra` before the message box.
+    fn stepped(extra: Vec<ViewNode>) -> ViewNode {
+        let text = "I need the frost dates.\n\nThen the plan.\n\nThen the beds.";
+        let inside = vec![leaf("inside", ViewKind::Markdown(text.into()))];
+        let mut node = chat(0);
+        let mut rows = vec![
+            message("ask", MessageAuthor::You, "When can I plant?"),
+            step("found", "Thought", ActivityState::Done, inside),
+            message("below", MessageAuthor::Other, "Soon."),
+        ];
+        rows.extend(extra);
+        node.children.splice(0..0, rows);
+        node
+    }
+
+    #[test]
+    fn a_step_opened_and_closed_midway_goes_back_smoothly() {
+        let view = Rc::new(RefCell::new(stepped(vec![])));
+        let (_app_data, mut harness) = harness_sized(view, vec2(640.0, 560.0));
+        harness.run();
+        let closed = top(&harness, "below");
+        let mut seen = vec![closed];
+        let mut play = |harness: &mut Harness<'_>, frames: usize| {
+            harness
+                .get_by_role_and_label(Role::Button, "Thought")
+                .click();
+            for _ in 0..frames {
+                harness.step();
+                seen.push(top(harness, "below"));
+            }
+            *seen.last().unwrap()
+        };
+        let open = play(&mut harness, 90);
+        assert!(open > closed + 60.0);
+        assert_eq!(play(&mut harness, 90), closed);
+        let midway = play(&mut harness, 10);
+        assert!(midway > closed && midway < open);
+        assert_eq!(play(&mut harness, 90), closed);
+        let most = seen.windows(2).map(|pair| (pair[1] - pair[0]).abs());
+        let most = most.fold(0.0, f32::max);
+        assert!(most < 10.0, "{most} points in one frame");
+        assert!(seen.iter().all(|at| (closed..=open).contains(at)));
+    }
+
+    #[test]
+    fn a_new_row_leaves_you_where_you_read() {
+        let view = Rc::new(RefCell::new(chat(12)));
+        let (_app_data, mut harness) = harness(view.clone());
+        harness.run();
+        harness.hover_at(egui::pos2(450.0, 200.0));
+        swipe(&mut harness, 30.0, 10);
+        harness.run();
+        let before = top(&harness, "m8");
+        let working = step("live", "Thinking", ActivityState::Running, vec![]);
+        view.borrow_mut().children.insert(12, working);
+        for _ in 0..60 {
+            harness.step();
+            assert_eq!(top(&harness, "m8"), before);
+        }
+        view.borrow_mut().children.remove(12);
+        for _ in 0..60 {
+            harness.step();
+            assert_eq!(top(&harness, "m8"), before);
+        }
+    }
+
+    #[test]
+    fn turning_motion_off_ends_every_move() {
+        let live = || step("live", "Thinking", ActivityState::Running, vec![]);
+        for closes in [false, true] {
+            let (first, then) = if closes {
+                (vec![live()], vec![])
+            } else {
+                (vec![], vec![live()])
+            };
+            let view = Rc::new(RefCell::new(stepped(first)));
+            let (_app_data, mut harness) = harness_sized(view.clone(), vec2(640.0, 200.0));
+            for _ in 0..60 {
+                harness.step();
+            }
+            *view.borrow_mut() = stepped(then);
+            for _ in 0..8 {
+                harness.step();
+            }
+            let midway = top(&harness, "below");
+            harness
+                .ctx
+                .all_styles_mut(|style| style.animation_time = 0.0);
+            harness.step();
+            let rest = top(&harness, "below");
+            assert_ne!(rest, midway, "it was moving");
+            for _ in 0..30 {
+                harness.step();
+                assert_eq!(top(&harness, "below"), rest);
+            }
+        }
+    }
+
+    #[test]
+    fn an_answer_reads_as_written_once_it_pauses_though_the_run_goes_on() {
+        let node = |text: &str| {
+            stepped(vec![
+                message("answer", MessageAuthor::Other, text),
+                step("live", "Working", ActivityState::Running, vec![]),
+            ])
+        };
+        for (text, coming) in [
+            ("TODO [optional]", "TODO"),
+            ("Use count(*)", "Use"),
+            ("See [the guide](https://exa", "See the guide"),
+        ] {
+            let mut bare = node("");
+            bare.children.remove(3);
+            let view = Rc::new(RefCell::new(bare));
+            let (_app_data, mut harness) = harness_sized(view.clone(), vec2(640.0, 560.0));
+            for _ in 0..60 {
+                harness.step();
+            }
+            let first = text.split(' ').next().unwrap();
+            for part in [first, text] {
+                *view.borrow_mut() = node(part);
+                for _ in 0..50 {
+                    harness.step();
+                }
+            }
+            assert!(harness.query_by_label(coming).is_some(), "{text} comes");
+            for _ in 0..90 {
+                harness.step();
+            }
+            assert!(harness.query_by_label(text).is_some(), "{text} rests");
+        }
+    }
+
     #[test]
     fn with_less_motion_a_chat_shows_everything_at_once() {
         let run = run();
@@ -1851,16 +2376,310 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_footer_shows_while_you_point_and_moves_nothing() {
+        let (_app_data, mut harness) = harness(Rc::new(RefCell::new(answered())));
+        harness.run();
+        let copy = copies(&harness);
+        assert_eq!(copy.len(), 2, "one under each answer");
+        let places = |harness: &Harness<'_>| {
+            let rows = ["you1", "first", "you2", "second"].map(|id| top(harness, id));
+            (rows, copies(harness))
+        };
+        let rest = places(&harness);
+        assert_eq!(footer(&harness, copy[0]), (false, false));
+        assert_eq!(footer(&harness, copy[1]), (true, false));
+
+        let article = |harness: &Harness<'_>, id: &str| {
+            harness.get_by_role_and_label(Role::Article, id).rect()
+        };
+        let older = article(&harness, "first");
+        // Over its text, in the gap above the button, and far beside it.
+        for point in [
+            older.left_center() + vec2(4.0, 0.0),
+            egui::pos2(copy[0].left() + 8.0, copy[0].top() - 4.0),
+            egui::pos2(700.0, copy[0].center().y),
+        ] {
+            harness.hover_at(point);
+            harness.step();
+            assert_eq!(footer(&harness, copy[0]), (true, true), "at {point}");
+            assert_eq!(footer(&harness, copy[1]), (true, false), "at {point}");
+            assert_eq!(places(&harness), rest, "at {point}");
+        }
+        // Over the newest answer's sources.
+        let sources = harness.get_by_label_contains("Herbs").rect();
+        assert!(copy[1].top() > sources.bottom(), "it's under the sources");
+        harness.hover_at(sources.center());
+        harness.step();
+        assert_eq!(footer(&harness, copy[0]), (false, false));
+        assert_eq!(footer(&harness, copy[1]), (true, true));
+        assert_eq!(places(&harness), rest);
+        // Over your own message.
+        let yours = article(&harness, "you2");
+        harness.hover_at(yours.center());
+        harness.step();
+        assert_eq!(footer(&harness, copy[0]), (false, false));
+        assert_eq!(footer(&harness, copy[1]), (true, false));
+        assert_eq!(places(&harness), rest);
+    }
+
+    #[test]
+    fn a_footer_shows_for_the_keyboard_and_says_its_details() {
+        let (_app_data, mut harness) = harness(Rc::new(RefCell::new(answered())));
+        harness.run();
+        let copy = copies(&harness);
+        let first = |harness: &Harness<'_>| {
+            let mut buttons = harness.query_all_by_role_and_label(Role::Button, "Copy");
+            buttons.next().unwrap().accesskit_node().description()
+        };
+        assert_eq!(first(&harness).as_deref(), Some(DETAILS));
+        harness
+            .query_all_by_role_and_label(Role::Button, "Copy")
+            .next()
+            .unwrap()
+            .focus();
+        harness.step();
+        harness.step();
+        assert_eq!(footer(&harness, copy[0]), (true, true));
+        harness.key_down(egui::Key::Enter);
+        harness.step();
+        assert_eq!(sent(&harness).as_deref(), Some("**Mint** does."));
+    }
+
+    #[test]
+    fn copy_copies_the_answer_as_written_and_says_so() {
+        let (_app_data, mut harness) = harness(Rc::new(RefCell::new(answered())));
+        harness.run();
+        let button = copies(&harness)[1];
+        let press = |harness: &mut Harness<'_>| {
+            harness.hover_at(button.center());
+            harness.step();
+            for pressed in [true, false] {
+                harness.event(egui::Event::PointerButton {
+                    pos: button.center(),
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+                harness.step();
+            }
+        };
+        let checked = |harness: &Harness<'_>| {
+            harness
+                .query_by_role_and_label(Role::Button, "Copied")
+                .is_some()
+        };
+        press(&mut harness);
+        let text = sent(&harness);
+        assert_eq!(text.as_deref(), Some("*Basil* and `thyme`."));
+        assert!(checked(&harness));
+        for _ in 0..600 {
+            harness.step();
+        }
+        assert!(!checked(&harness));
+        assert_eq!(copies(&harness).len(), 2);
+        assert_eq!(copies(&harness)[1], button);
+    }
+
+    #[test]
+    fn copied_stays_a_while_and_starts_over_with_each_press() {
+        let (_app_data, mut harness) = harness(Rc::new(RefCell::new(answered())));
+        harness.run();
+        let button = copies(&harness)[1].center();
+        let press = |harness: &mut Harness<'_>| {
+            harness.hover_at(button);
+            harness.drag_at(button);
+            harness.step();
+            harness.drop_at(button);
+            harness.step();
+        };
+        let copied = |harness: &Harness<'_>| {
+            let label = harness.query_by_role_and_label(Role::Button, "Copied");
+            label.is_some()
+        };
+        let stays = (super::footer::CHECK_STAYS * 120.0) as usize;
+        press(&mut harness);
+        for _ in 0..stays / 2 {
+            harness.step();
+        }
+        assert!(copied(&harness));
+        press(&mut harness);
+        for _ in 0..stays - 5 {
+            harness.step();
+            assert!(copied(&harness), "the second press starts it over");
+        }
+        for _ in 0..10 {
+            harness.step();
+        }
+        assert!(!copied(&harness));
+    }
+
+    /// The answer you copy is often not the newest, and its Copy only shows
+    /// while you point at it.
+    #[test]
+    fn the_check_stays_when_you_point_elsewhere_and_comes_to_rest() {
+        let (_app_data, mut harness) = harness(Rc::new(RefCell::new(answered())));
+        harness.run();
+        let older = copies(&harness)[0];
+        assert!(!inked(&harness, older));
+        harness.hover_at(older.center());
+        harness.drag_at(older.center());
+        harness.step();
+        harness.drop_at(older.center());
+        harness.step();
+        harness.hover_at(egui::pos2(1.0, 1.0));
+        for _ in 0..60 {
+            harness.step();
+        }
+        assert!(inked(&harness, older), "the check still shows");
+        for _ in 0..240 {
+            harness.step();
+        }
+        assert!(!inked(&harness, older));
+        harness.run();
+    }
+
+    #[test]
+    fn a_drag_across_a_footer_copies_only_the_messages() {
+        let (_app_data, mut harness) = harness(Rc::new(RefCell::new(answered())));
+        harness.run();
+        let button = copies(&harness)[0];
+        let from = harness.get_by_role_and_label(Role::Label, "Mint").rect();
+        let to = harness.get_by_role_and_label(Role::Label, "thyme").rect();
+        harness.hover_at(from.left_center());
+        harness.step();
+        harness.drag_at(from.left_center());
+        harness.step();
+        harness.hover_at(button.center());
+        harness.step();
+        harness.hover_at(to.right_center());
+        harness.step();
+        let copied = copied(&mut harness);
+        assert!(copied.starts_with("Mint does."), "{copied}");
+        assert!(copied.contains("And in the sun?"), "{copied}");
+        assert!(copied.ends_with("Basil and thyme."), "{copied}");
+        assert!(
+            !copied.contains("Claude") && !copied.contains("Copy"),
+            "{copied}"
+        );
+        assert_eq!(copied.lines().filter(|line| !line.is_empty()).count(), 3);
+    }
+
+    /// The footer comes once the answer is written out, over the room the
+    /// line under way leaves: what's above moves at most toward it.
+    #[test]
+    fn a_turn_that_ends_moves_nothing_and_fades_its_footer_in() {
+        for (height, sources) in [(900.0, false), (420.0, false), (900.0, true), (420.0, true)] {
+            let mut run = run();
+            if sources {
+                let nodes = &mut run.last_mut().unwrap().1;
+                let mut answer = nodes.pop().unwrap();
+                answer.children.clear();
+                nodes.push(ended(
+                    answer,
+                    &["Sources\n\n- [Frost](https://example.com)"],
+                ));
+            }
+            let end = run.last().unwrap().0;
+            let view = Rc::new(RefCell::new(standing(&run, 0.0)));
+            let (_app_data, mut harness) = harness_sized(view.clone(), vec2(640.0, height));
+            for frame in 0..(end * 120.0) as usize {
+                *view.borrow_mut() = standing(&run, frame as f64 / 120.0);
+                harness.step();
+                assert!(copies(&harness).is_empty(), "none while the run works");
+            }
+            let mut last = top(&harness, "answer");
+            let (mut moves, mut seen) = (Vec::new(), Vec::new());
+            *view.borrow_mut() = standing(&run, end + 1.0);
+            for _ in 0..120 {
+                harness.step();
+                let now = top(&harness, "answer");
+                moves.push(now - last);
+                last = now;
+                let button = copies(&harness)[0];
+                seen.push(inked(&harness, button));
+            }
+            let case = format!("{height} tall, sources {sources}: {moves:?}");
+            assert!(moves.iter().all(|moved| moved.abs() <= 6.0), "{case}");
+            let up = moves.iter().any(|moved| *moved < 0.0);
+            let down = moves.iter().any(|moved| *moved > 0.0);
+            assert!(!(up && down), "it goes one way: {case}");
+            if height > 800.0 {
+                assert!(!up && !down, "nothing scrolls, so nothing moves: {case}");
+            }
+            let shows = seen.iter().position(|seen| *seen).unwrap();
+            // The answer and its sources come first.
+            assert!((1..80).contains(&shows), "it shows on frame {shows}");
+            assert!(seen[shows..].iter().all(|seen| *seen), "and stays");
+        }
+    }
+
+    #[test]
+    fn a_new_run_keeps_the_copy_of_the_newest_answer() {
+        let view = Rc::new(RefCell::new(answered()));
+        let (_app_data, mut harness) = harness(view.clone());
+        harness.run();
+        let mut node = answered();
+        let composer = node.children.pop().unwrap();
+        node.children
+            .push(message("you3", MessageAuthor::You, "And by the pond?"));
+        node.children
+            .push(step("live", "Thinking", ActivityState::Running, vec![]));
+        node.children.push(composer);
+        *view.borrow_mut() = node;
+        for _ in 0..90 {
+            harness.step();
+            let copy = copies(&harness);
+            assert_eq!(copy.len(), 2);
+            assert_eq!(footer(&harness, copy[0]), (false, false));
+            assert_eq!(footer(&harness, copy[1]), (true, false));
+        }
+    }
+
+    /// The text the last frame put on the clipboard.
+    fn sent(harness: &Harness<'_>) -> Option<String> {
+        let commands = &harness.output().platform_output.commands;
+        commands.iter().find_map(|command| match command {
+            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            _ => None,
+        })
+    }
+
     /// Draw a run to one PNG file per frame in the folder `NOURA_FILM`, 60
-    /// a second, dark with `NOURA_THEME=dark`:
+    /// a second, dark with `NOURA_THEME=dark` and in French with
+    /// `NOURA_FILM_LANGUAGE=fr`:
     /// `cargo test -p app-ui --lib film -- --ignored`.
     #[test]
     #[ignore = "draws a run's motion to PNG files, which needs a GPU"]
     fn film() {
         let folder = std::path::PathBuf::from(std::env::var_os("NOURA_FILM").expect("a folder"));
         std::fs::create_dir_all(&folder).unwrap();
-        let run = run();
-        let view = Rc::new(RefCell::new(standing(&run, 0.0)));
+        let lang = match std::env::var("NOURA_FILM_LANGUAGE").as_deref() {
+            Ok("fr") => Lang::Fr,
+            _ => Lang::En,
+        };
+        let run = run_in(lang);
+        let standing = |at: f64| {
+            let mut node = standing(&run, at);
+            for child in &mut node.children {
+                match &mut child.kind {
+                    ViewKind::Composer { label, .. } if lang == Lang::Fr => {
+                        *label = "Écrire à Noura".into();
+                    }
+                    ViewKind::Message { text, .. } if lang == Lang::Fr => {
+                        *text = text
+                            .replace(
+                                "stabilizes the never type and the core Allocator trait",
+                                "stabilise le type never et le trait Allocator de core",
+                            )
+                            .replace("Announcing", "Annonce de");
+                    }
+                    _ => {}
+                }
+            }
+            node
+        };
+        let view = Rc::new(RefCell::new(standing(0.0)));
         let (_app_data, mut harness) = filmed(view.clone(), vec2(640.0, 560.0));
         let dark = std::env::var("NOURA_THEME").as_deref() == Ok("dark");
         let theme = if dark {
@@ -1869,13 +2688,278 @@ mod tests {
             egui::Theme::Light
         };
         harness.ctx.set_theme(theme);
-        let end = run.last().unwrap().0 + 1.0;
-        for frame in 0..(end * 60.0) as usize {
-            *view.borrow_mut() = standing(&run, frame as f64 / 60.0);
+        // You press Copy once the footer shows, then point elsewhere.
+        let press = ((run.last().unwrap().0 + 1.0) * 60.0) as usize;
+        for frame in 0..press + 150 {
+            *view.borrow_mut() = standing(frame as f64 / 60.0);
+            if frame + 20 == press {
+                let copy = copies(&harness).last().unwrap().center();
+                harness.hover_at(copy);
+            } else if frame == press || frame == press + 5 {
+                let pos = harness.ctx.input(|input| input.pointer.latest_pos());
+                harness.event(egui::Event::PointerButton {
+                    pos: pos.unwrap(),
+                    button: egui::PointerButton::Primary,
+                    pressed: frame == press,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            } else if frame == press + 40 {
+                harness.hover_at(egui::pos2(600.0, 20.0));
+            }
             harness.step();
             let image = harness.render().expect("the window renders");
             image.save(folder.join(format!("{frame:04}.png"))).unwrap();
         }
+    }
+
+    /// The messages out of view aren't drawn, and nobody can tell: a page
+    /// that has an accessibility tree, which draws them all, looks the same
+    /// on every frame.
+    #[test]
+    fn what_is_out_of_view_is_skipped_and_nothing_shows_it() {
+        let long = |streamed: &str, first: &str, runs: bool| {
+            let mut node = chat(0);
+            let composer = node.children.pop().unwrap();
+            for turn in 0..12 {
+                let you = format!("you{turn}");
+                let question = "What should I plant this spring?";
+                node.children
+                    .push(message(&you, MessageAuthor::You, question));
+                let text = if turn == 0 { first } else { ANSWER };
+                let answer = message(&format!("answer{turn}"), MessageAuthor::Other, text);
+                node.children.push(ended(answer, &[]));
+            }
+            if !streamed.is_empty() {
+                node.children
+                    .push(message("streamed", MessageAuthor::Other, streamed));
+            }
+            if runs {
+                node.children
+                    .push(step("live", "Working", ActivityState::Running, vec![]));
+                let mut waits = message("waits", MessageAuthor::You, "Only in the shade.");
+                if let ViewKind::Message { detail, .. } = &mut waits.kind {
+                    *detail = Some("Pending".to_owned());
+                }
+                node.children.push(waits);
+            }
+            node.children.push(composer);
+            node
+        };
+        let view = Rc::new(RefCell::new(long("", ANSWER, false)));
+        let size = vec2(700.0, 500.0);
+        let mut plain = Plain::new(view.clone(), size);
+        let mut whole = Plain::new(view.clone(), size);
+        whole.ctx.enable_accesskit();
+        let mut skipped = false;
+        let mut both = |events: Vec<egui::Event>, what: &str| {
+            let seen = [&mut plain, &mut whole].map(|page| {
+                let output = page.step(events.clone());
+                let shapes: Vec<egui::epaint::ClippedShape> = output
+                    .shapes
+                    .into_iter()
+                    .filter(|clipped| {
+                        let rect = clipped.shape.visual_bounding_rect();
+                        rect.intersect(clipped.clip_rect).is_positive()
+                    })
+                    .collect();
+                let pointer = output.platform_output.cursor_icon;
+                let copied = output.platform_output.commands.iter();
+                let copied: String = copied
+                    .filter_map(|command| match command {
+                        egui::OutputCommand::CopyText(text) => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect();
+                (shapes, pointer, copied)
+            });
+            assert!(seen[0] == seen[1], "{what} at {}", plain.time);
+            let widgets = |page: &Plain| -> usize {
+                page.ctx.viewport(|viewport| {
+                    let widgets = &viewport.prev_pass.widgets;
+                    let layers = widgets.layer_ids();
+                    layers.map(|layer| widgets.get_layer(layer).count()).sum()
+                })
+            };
+            skipped |= widgets(&plain) < widgets(&whole);
+            let [(shapes, _, copied), _] = seen;
+            let text = shapes.iter().rev().find_map(|clipped| {
+                let egui::Shape::Text(text) = &clipped.shape else {
+                    return None;
+                };
+                let found = text.galley.text().starts_with("Check the soil");
+                found.then(|| text.visual_bounding_rect().right_center())
+            });
+            (copied, text)
+        };
+        let point = |x: f32, y: f32| egui::Event::PointerMoved(egui::pos2(x, y));
+        let button = |x: f32, y: f32, pressed: bool| egui::Event::PointerButton {
+            pos: egui::pos2(x, y),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let key = |key: egui::Key, modifiers: egui::Modifiers| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        for _ in 0..30 {
+            both(vec![], "at rest");
+        }
+        both(vec![point(350.0, 200.0)], "pointing");
+        for delta in [40.0, -25.0, 90.0, 400.0, -130.0] {
+            for _ in 0..25 {
+                both(vec![wheel(delta)], "scrolling");
+            }
+        }
+        // An answer comes in at the end, seen from the middle and the end.
+        for wheels in [0.0, -900.0] {
+            for end in (0..ANSWER.len()).step_by(9) {
+                let text = ANSWER.get(..end).unwrap_or(ANSWER);
+                *view.borrow_mut() = long(text, ANSWER, true);
+                both(vec![wheel(wheels)], "streaming");
+            }
+        }
+        *view.borrow_mut() = long(ANSWER, ANSWER, false);
+        for _ in 0..90 {
+            both(vec![], "a run that ends");
+        }
+        // A message out of view changes, which moves the others.
+        *view.borrow_mut() = long(ANSWER, "Short now.", false);
+        for frame in 0..160 {
+            both(vec![wheel(if frame < 80 { 0.0 } else { 90.0 })], "a change");
+        }
+        // The keyboard goes from link to link and button to button.
+        for frame in 0..60 {
+            let modifiers = if frame % 20 < 10 {
+                egui::Modifiers::NONE
+            } else {
+                egui::Modifiers::SHIFT
+            };
+            both(vec![key(egui::Key::Tab, modifiers)], "Tab");
+            both(vec![], "Tab");
+        }
+        // Text gets selected past what shows, and stays selected.
+        for _ in 0..60 {
+            both(vec![wheel(-900.0)], "back to the end");
+        }
+        let (_, last) = both(vec![], "back to the end");
+        let start = last.expect("the end of an answer shows") - vec2(4.0, 0.0);
+        both(vec![point(start.x, start.y)], "selecting");
+        both(vec![button(start.x, start.y, true)], "selecting");
+        for _ in 0..80 {
+            both(vec![point(180.0, 2.0)], "selecting");
+        }
+        both(vec![button(180.0, 2.0, false)], "selected");
+        for delta in [300.0, -300.0] {
+            for _ in 0..20 {
+                both(vec![wheel(delta)], "selected");
+            }
+        }
+        let (copied, _) = both(vec![egui::Event::Copy], "copying");
+        assert!(copied.contains("Water in the morning."), "{copied:?}");
+        both(vec![button(690.0, 200.0, true)], "deselected");
+        both(vec![button(690.0, 200.0, false)], "deselected");
+        for _ in 0..20 {
+            both(vec![wheel(200.0)], "scrolling after");
+        }
+        assert!(skipped, "it draws them all");
+    }
+
+    /// The picture in a message out of view goes, which makes the message
+    /// shorter though its text stays: the page still looks as one that
+    /// draws every message, at the end and all the way up.
+    #[test]
+    fn a_message_out_of_view_whose_files_change_moves_nothing_later() {
+        let app_data = tempfile::tempdir().unwrap();
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("Garden");
+        std::fs::create_dir_all(&root).unwrap();
+        app_core::WorkspaceService::new(app_data.path())
+            .create(&root)
+            .unwrap();
+        let photo = root.join("photo.png");
+        image::RgbImage::new(40, 20).save(&photo).unwrap();
+        let app = Rc::new(RefCell::new(App::launch(app_data.path())));
+        let said = "Which bed is it?\n\n![[photo.png]]";
+        let wait_for = |there: bool| {
+            let from = std::time::Instant::now();
+            loop {
+                app.borrow_mut().poll();
+                let files = app.borrow().message_files(said);
+                if files.len() == 1 && files[0].path.is_some() == there {
+                    return;
+                }
+                assert!(from.elapsed().as_secs() < 60, "the files are never listed");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        wait_for(true);
+
+        let mut node = chat(0);
+        let composer = node.children.pop().unwrap();
+        for turn in 0..12 {
+            let text = if turn == 0 { said } else { "And now?" };
+            let id = format!("you{turn}");
+            node.children.push(message(&id, MessageAuthor::You, text));
+            let answer = message(&format!("answer{turn}"), MessageAuthor::Other, ANSWER);
+            node.children.push(ended(answer, &[]));
+        }
+        node.children.push(composer);
+        let view = Rc::new(RefCell::new(node));
+        let mut pages = [false, true].map(|whole| {
+            let ctx = egui::Context::default();
+            if whole {
+                ctx.enable_accesskit();
+            }
+            Plain {
+                ctx,
+                draw: Box::new(page_of(app.clone(), view.clone())),
+                time: 0.0,
+                size: vec2(700.0, 500.0),
+                _app_data: tempfile::tempdir().unwrap(),
+            }
+        });
+        let mut both = |delta: f32, what: &str| {
+            let seen = pages.each_mut().map(|page| {
+                let output = page.step(vec![
+                    egui::Event::PointerMoved(egui::pos2(350.0, 200.0)),
+                    wheel(delta),
+                ]);
+                let texts: Vec<(String, egui::Rect)> = output
+                    .shapes
+                    .iter()
+                    .filter_map(|clipped| match &clipped.shape {
+                        egui::Shape::Text(text) => {
+                            let rect = text.visual_bounding_rect();
+                            let shows =
+                                rect.is_finite() && rect.intersect(clipped.clip_rect).is_positive();
+                            shows.then(|| (text.galley.text().to_owned(), rect))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                texts
+            });
+            assert_eq!(seen[0], seen[1], "{what}");
+            seen[0].iter().any(|(text, _)| text == "Which bed is it?")
+        };
+        both(0.0, "pointing");
+        for _ in 0..30 {
+            assert!(!both(0.0, "at rest"));
+        }
+        std::fs::remove_file(&photo).unwrap();
+        wait_for(false);
+        for _ in 0..30 {
+            both(0.0, "the picture is gone");
+        }
+        let mut seen = false;
+        for _ in 0..200 {
+            seen |= both(60.0, "scrolling up");
+        }
+        assert!(seen, "it scrolls to the message");
     }
 
     /// Report the time each frame takes while chats of several lengths
@@ -1918,6 +3002,29 @@ mod tests {
                 node.children.push(composer);
                 node
             };
+            let whole = format!("{ANSWER}\n\n{ANSWER}\n\n{ANSWER}");
+            let view = Rc::new(RefCell::new(long("Done.")));
+            let mut plain = Plain::new(view.clone(), vec2(900.0, 700.0));
+            for _ in 0..60 {
+                plain.step(vec![]);
+            }
+            let mut frames = Vec::new();
+            for end in (0..whole.len()).step_by(4) {
+                *view.borrow_mut() = long(&whole[..end]);
+                let start = std::time::Instant::now();
+                plain.step(vec![]);
+                frames.push(start.elapsed());
+            }
+            report(&format!("{turns} turns, streaming, as the app"), frames);
+            plain.step(vec![egui::Event::PointerMoved(egui::pos2(450.0, 200.0))]);
+            let mut frames = Vec::new();
+            for _ in 0..200 {
+                let start = std::time::Instant::now();
+                plain.step(vec![wheel(12.0)]);
+                frames.push(start.elapsed());
+            }
+            report(&format!("{turns} turns, scrolling, as the app"), frames);
+
             let view = Rc::new(RefCell::new(long("Done.")));
             let (_app_data, mut harness) = harness_sized(view.clone(), vec2(900.0, 700.0));
             harness.run();
@@ -1945,7 +3052,6 @@ mod tests {
                 .get_by_role_and_label(Role::Button, "Scroll to end")
                 .click();
             harness.run();
-            let whole = format!("{ANSWER}\n\n{ANSWER}\n\n{ANSWER}");
             let mut frames = Vec::new();
             for end in (0..whole.len()).step_by(4) {
                 *view.borrow_mut() = long(&whole[..end]);

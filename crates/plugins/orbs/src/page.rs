@@ -3,11 +3,12 @@
 //! pill and side panel.
 
 use plugin_sdk::{
-    ActivityState, Event, MessageAuthor, Node, View,
+    ActivityState, Event, MessageAuthor, Node, Submission, View,
     ai::{
         self, Chat, ChatRun, FlowItem, Message, MessageKind, MessageStatus, Orb, OrbRunStatus,
         OrbState, Run, RunStatus,
     },
+    buttons::Icon as ButtonIcon,
     locale::{self, Lang},
     navigation::{self, SettingsSection},
 };
@@ -36,6 +37,30 @@ pub(crate) fn open_orb(state: &mut State, orbs: &[Orb]) -> Option<Orb> {
         .cloned();
     state.orb = picked.as_ref().map(|orb| orb.id.clone());
     picked
+}
+
+/// The ID of the composer `composer` of the Orb `orb`. Each Orb has its
+/// own, so what you wrote to one stays there.
+pub(crate) fn composer_id(composer: &str, orb: &str) -> String {
+    format!("{composer}:{orb}")
+}
+
+/// Whether `node` is the composer `composer`, whichever its Orb.
+pub(crate) fn is_composer(node: &str, composer: &str) -> bool {
+    node.split(':').next() == Some(composer)
+}
+
+/// What you wrote in the composer `composer` of a submission.
+pub(crate) fn written(submission: Submission, composer: &str) -> String {
+    submission
+        .fields
+        .into_iter()
+        .find(|field| is_composer(&field.node, composer))
+        .and_then(|field| match field.value {
+            plugin_sdk::Value::Multiline(text) => Some(text),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 fn read_thread(orb: &Orb) -> (Option<Chat>, Vec<Message>, Option<String>) {
@@ -94,14 +119,15 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
             Some(lang.pick(
                 "An AI agent that gets work done across your workspace and computer.",
                 "Un agent IA qui accomplit le travail dans votre espace et sur votre ordinateur.",
-                "Un agente de IA que hace el trabajo en tu espacio y en tu computadora.",
+                "Un agente de IA que hace el trabajo en tu espacio y en tu equipo.",
             )),
             None,
         );
-        view.button(
+        view.icon_button(
             empty,
             NEW_ORB_EMPTY,
             lang.pick("New orb", "Nouvel Orb", "Nuevo Orb"),
+            ButtonIcon::Create,
         );
         if providers.is_empty() {
             let connect = view.empty_state(
@@ -187,7 +213,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         if run.message_written {
             state.unsent.remove(&run.id);
         } else if !busy && let Some(message) = state.unsent.remove(&run.id) {
-            state.draft = message;
+            state.drafts.insert(orb.id.clone(), message);
         }
         draw_run_status(&mut view, talk, run, &providers);
     }
@@ -261,12 +287,13 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
             Lang::Fr => format!("Écrire à {}", orb.title),
             Lang::Es => format!("Escribir a {}", orb.title),
         };
-        attach(&orb, COMPOSER);
+        let box_id = composer_id(COMPOSER, &orb.id);
+        attach(&orb, &box_id);
         let composer = view.composer(
             talk,
-            COMPOSER,
+            &box_id,
             &placeholder,
-            &state.draft,
+            state.drafts.get(&orb.id).map_or("", String::as_str),
             lang.pick("Send", "Envoyer", "Enviar"),
         );
         if busy {
@@ -345,12 +372,13 @@ fn draw_messages(
     let waits = |item: &&FlowItem| matches!(item, FlowItem::Message(id) if pending.contains(id));
     let (waiting, shown): (Vec<_>, Vec<_>) = flow.iter().partition(waits);
     for item in shown.into_iter().chain(waiting) {
-        let id = match item {
+        let (id, details) = match item {
             FlowItem::Steps(steps) => {
                 steps::draw(view, talk, steps, messages);
                 continue;
             }
-            FlowItem::Message(id) => id,
+            FlowItem::Message(id) => (id, None),
+            FlowItem::Answer(answer) => (&answer.message, Some(answer.details.as_str())),
         };
         let Some(index) = messages.iter().position(|message| &message.id == id) else {
             continue;
@@ -359,21 +387,27 @@ fn draw_messages(
         if message.kind == MessageKind::User {
             draw_ended(view, index);
         }
-        draw_message(view, talk, message, pending, run, who, providers);
-        draw_sources(view, talk, messages, index);
+        let Some(shown) = draw_message(view, talk, message, pending, run, who, providers) else {
+            continue;
+        };
+        draw_sources(view, shown, messages, index);
+        if let Some(details) = details {
+            view.message_details(shown, &format!("{}-details", message.id), details);
+        }
     }
     draw_ended(view, messages.len());
 }
 
-/// The pages the answer at `index` drew on, under it once it's done.
-fn draw_sources(view: &mut View, talk: u32, messages: &[Message], index: usize) {
+/// The pages the answer at `index` drew on, under its text once it's
+/// done, as part of it: `shown` is its message node.
+fn draw_sources(view: &mut View, shown: u32, messages: &[Message], index: usize) {
     let answer = &messages[index];
     if answer.kind == MessageKind::Assistant
         && answer.status == MessageStatus::Completed
         && let found = steps::sources_for(messages, index)
-        && let Some(shown) = sources::sources_markdown(&found, &answer.content)
+        && let Some(sources) = sources::sources_markdown(&found, &answer.content)
     {
-        view.markdown(talk, &format!("{}-sources", answer.id), &shown);
+        view.message_markdown(shown, &format!("{}-sources", answer.id), &sources);
     }
 }
 
@@ -431,7 +465,7 @@ fn draw_message(
     run: Option<&Run>,
     who: &str,
     providers: &[ai::Provider],
-) {
+) -> Option<u32> {
     let lang = locale::lang();
     match message.kind {
         MessageKind::User => {
@@ -455,7 +489,7 @@ fn draw_message(
             // Until its first word, the line below says what the run does.
             let answers = message.status == MessageStatus::InProgress && streaming.is_some();
             if text.trim().is_empty() && (answers || message.status == MessageStatus::Completed) {
-                return;
+                return None;
             }
             let shown = view.message(talk, &message.id, MessageAuthor::Other, who, text);
             match message.status {
@@ -476,7 +510,7 @@ fn draw_message(
                         shown,
                         lang.pick(
                             "You turned off a plugin this answer used.",
-                            "Vous avez désactivé un module utilisé par cette réponse.",
+                            "Vous avez désactivé une extension utilisée par cette réponse.",
                             "Desactivaste un complemento que usó esta respuesta.",
                         ),
                     );
@@ -486,7 +520,7 @@ fn draw_message(
                         shown,
                         lang.pick(
                             "Noura stopped before this answer finished.",
-                            "Noura s'est arrêté avant la fin de cette réponse.",
+                            "Noura a cessé de fonctionner avant la fin de cette réponse.",
                             "Noura se detuvo antes de terminar esta respuesta.",
                         ),
                     );
@@ -508,6 +542,7 @@ fn draw_message(
                     }
                 }
             }
+            return Some(shown);
         }
         // The steps' lines show every other call.
         MessageKind::ToolCall => {
@@ -536,6 +571,7 @@ fn draw_message(
             );
         }
     }
+    None
 }
 
 fn summary_text(content: &str) -> &str {
@@ -583,7 +619,7 @@ fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provi
         RunStatus::Interrupted => Some(
             lang.pick(
                 "You turned off a plugin this answer relied on, so it stopped.",
-                "Vous avez désactivé un module utilisé par cette réponse, elle s'est arrêtée.",
+                "Vous avez désactivé une extension utilisée par cette réponse, elle s'est arrêtée.",
                 "Desactivaste un complemento necesario para esta respuesta y se detuvo.",
             )
             .to_owned(),
@@ -630,24 +666,15 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 .err()
                 .map(|error| reason(&error));
         }
-        Event::Pressed(node) if node == COMPOSER => stop(state),
+        Event::Pressed(node) if is_composer(&node, COMPOSER) => stop(state),
         Event::Pressed(node) if node.starts_with(CHOICE) => {
             if let Some(choice) = state.choices.get(&node).cloned() {
                 send(state, choice);
             }
         }
         Event::Pressed(node) if node == CONTINUE => go_on(state),
-        Event::Submitted(submission) if submission.node == COMPOSER => {
-            let message = submission
-                .fields
-                .into_iter()
-                .find(|field| field.node == COMPOSER)
-                .and_then(|field| match field.value {
-                    plugin_sdk::Value::Multiline(text) => Some(text),
-                    _ => None,
-                })
-                .unwrap_or_default();
-            send(state, message);
+        Event::Submitted(submission) if is_composer(&submission.node, COMPOSER) => {
+            send(state, written(submission, COMPOSER));
         }
         event => {
             if !crate::sidebar::handle(state, &event) {
@@ -713,11 +740,12 @@ pub(crate) fn says_something(message: &str, orb: &str) -> bool {
 pub(crate) fn send(state: &mut State, message: String) {
     state.notice = None;
     let Ok(orbs) = look::custom_orbs() else {
-        state.draft = message;
+        if let Some(orb) = state.orb.clone() {
+            state.drafts.insert(orb, message);
+        }
         return;
     };
     let Some(orb) = open_orb(state, &orbs) else {
-        state.draft = message;
         return;
     };
     if !says_something(&message, &orb.id) {
@@ -739,12 +767,12 @@ pub(crate) fn send(state: &mut State, message: String) {
             if !run.message_written {
                 state.unsent.insert(run.id.clone(), message);
             }
+            state.drafts.remove(&orb.id);
             state.runs.insert(orb.id, run.id);
-            state.draft.clear();
         }
         Err(error) => {
             state.notice = Some(reason(&error));
-            state.draft = message;
+            state.drafts.insert(orb.id, message);
         }
     }
 }

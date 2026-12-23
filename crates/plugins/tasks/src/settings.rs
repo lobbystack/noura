@@ -12,17 +12,17 @@ use serde_json::{Map, Value, json};
 
 use crate::{menus, views::Choice};
 
-/// The palette, in the order menus list it: each color, the name settings
-/// hold, and the name a menu shows. Matches the Calendar plugin's palette.
-pub(crate) const PALETTE: [(Color, &str, &str); 8] = [
-    (Color::Red, "red", "Red"),
-    (Color::Orange, "orange", "Orange"),
-    (Color::Yellow, "yellow", "Yellow"),
-    (Color::Green, "green", "Green"),
-    (Color::Blue, "blue", "Blue"),
-    (Color::Purple, "purple", "Purple"),
-    (Color::Brown, "brown", "Brown"),
-    (Color::Gray, "gray", "Gray"),
+/// The palette, in the order menus list it: each color and the name
+/// settings hold. Matches the Calendar plugin's palette.
+pub(crate) const PALETTE: [(Color, &str); 8] = [
+    (Color::Red, "red"),
+    (Color::Orange, "orange"),
+    (Color::Yellow, "yellow"),
+    (Color::Green, "green"),
+    (Color::Blue, "blue"),
+    (Color::Purple, "purple"),
+    (Color::Brown, "brown"),
+    (Color::Gray, "gray"),
 ];
 
 /// The order new lists take colors in.
@@ -55,16 +55,16 @@ pub(crate) const COLOR_LIST_ITEM: &str = "list-color:";
 pub(crate) fn color_named(name: &str) -> Option<Color> {
     PALETTE
         .iter()
-        .find(|(_, id, _)| *id == name)
-        .map(|(color, _, _)| *color)
+        .find(|(_, id)| *id == name)
+        .map(|(color, _)| *color)
 }
 
 /// The stored name for `color`.
 pub(crate) fn color_id(color: Color) -> &'static str {
     PALETTE
         .iter()
-        .find(|(known, _, _)| *known == color)
-        .map_or("blue", |(_, id, _)| id)
+        .find(|(known, _)| *known == color)
+        .map_or("blue", |(_, id)| id)
 }
 
 /// The workspace's tasks root folder (`Tasks` or existing lowercase `tasks`).

@@ -435,7 +435,8 @@ pub(crate) mod native {
                 };
                 submenu.append(built.as_ref())?;
             }
-            if spec.title == "Window" {
+            // Its title depends on the display language.
+            if spec.items.contains(&MenuItem::System(SystemItem::Minimize)) {
                 window_menu = Some(submenu.clone());
             }
             menu.append(&submenu)?;

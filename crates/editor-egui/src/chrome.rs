@@ -7,6 +7,7 @@
 //! (`tab/markdown_editor/widget/find.rs`, Unlicense; see
 //! `docs/provenance/lockbook-editor.md`), drawn with egui's own widgets.
 
+use crate::words::word;
 use editor_core::commands::Format;
 use editor_core::find::Find;
 use editor_core::keymap::{self, Command};
@@ -622,11 +623,11 @@ impl Editor {
     /// its shortcut in the tooltip.
     fn tool_button(&self, ui: &mut Ui, tool: &Tool, toggles: bool, enabled: bool) -> bool {
         let apple = self.edit.renderer.mac_keys();
-        let tooltip = named_with_shortcut(tool.name, tool.command, apple);
+        let tooltip = named_with_shortcut(word(ui.ctx(), tool.name), tool.command, apple);
         let pressed = toggles.then(|| self.pressed(tool.command));
         glyph_button(ui, self.edit.renderer.theme, &tool.glyph, pressed, enabled)
             .on_hover_text(tooltip)
-            .accessible_name(tool.name)
+            .accessible_name(word(ui.ctx(), tool.name))
             .clicked()
     }
 
@@ -641,7 +642,7 @@ impl Editor {
         let mut run = None;
         let builder = UiBuilder::new()
             .accessibility_role(Role::Toolbar)
-            .accessibility_label("Formatting");
+            .accessibility_label(word(ui.ctx(), "Formatting"));
         crate::node_bounds::bounded_scope(ui, builder, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
@@ -650,27 +651,33 @@ impl Editor {
                 let combo_spacing = ui.spacing().clone();
                 ui.spacing_mut().button_padding = vec2(8.0, 4.0);
                 let combo = egui::ComboBox::from_id_salt(self.id().with("paragraph-style"))
-                    .selected_text(Format::Heading(style).label())
+                    .selected_text(word(ui.ctx(), Format::Heading(style).label()))
                     .width(110.0)
                     .height(TOOLBAR_HEIGHT)
                     .show_ui(ui, |ui| {
                         for level in 0..=3 {
                             let format = Format::Heading(level);
-                            let tooltip =
-                                named_with_shortcut(format.label(), Command::Format(format), apple);
+                            let tooltip = named_with_shortcut(
+                                word(ui.ctx(), format.label()),
+                                Command::Format(format),
+                                apple,
+                            );
                             let item = ui
-                                .selectable_label(style == level, format.label())
+                                .selectable_label(style == level, word(ui.ctx(), format.label()))
                                 .on_hover_text(tooltip)
-                                .accessible_name(format.label());
+                                .accessible_name(word(ui.ctx(), format.label()));
                             if item.clicked() {
                                 run = Some(Command::Format(format));
                             }
                         }
                     });
                 *ui.spacing_mut() = combo_spacing;
-                let combo = combo.response.accessible_name("Paragraph style");
+                let combo = combo
+                    .response
+                    .accessible_name(word(ui.ctx(), "Paragraph style"));
+                let value = word(ui.ctx(), Format::Heading(style).label());
                 ui.ctx().accesskit_node_builder(combo.id, |node| {
-                    node.set_value(Format::Heading(style).label());
+                    node.set_value(value);
                 });
                 ui.separator();
                 for tool in inline_tools() {
@@ -753,7 +760,7 @@ impl Editor {
 
         let builder = UiBuilder::new()
             .accessibility_role(Role::Search)
-            .accessibility_label("Find and replace");
+            .accessibility_label(word(ui.ctx(), "Find and replace"));
         crate::node_bounds::bounded_scope(ui, builder, |ui| {
             Frame::new()
                 .inner_margin(Margin::symmetric(4, 2))
@@ -767,12 +774,12 @@ impl Editor {
                             .add(
                                 TextEdit::singleline(&mut bar.query)
                                     .id(query_id)
-                                    .hint_text("Find in note")
+                                    .hint_text(word(ui.ctx(), "Find in note"))
                                     .desired_width(220.0)
                                     .min_size(vec2(220.0, TOOLBAR_HEIGHT))
                                     .margin(Margin::symmetric(8, 5)),
                             )
-                            .accessible_name("Find in note");
+                            .accessible_name(word(ui.ctx(), "Find in note"));
                         query_changed = field.changed();
                         if std::mem::take(&mut bar.focus_query) {
                             field.request_focus();
@@ -784,7 +791,7 @@ impl Editor {
                                 .set_char_range(Some(CCursorRange::two(CCursor::new(0), end)));
                             state.store(ui.ctx(), query_id);
                         }
-                        let count_text = bar.find.count_label();
+                        let count_text = word(ui.ctx(), &bar.find.count_label()).to_owned();
                         let count_resp = ui
                             .allocate_ui_with_layout(
                                 vec2(FIND_COUNT_WIDTH, TOOLBAR_HEIGHT),
@@ -806,12 +813,12 @@ impl Editor {
                         });
                         let previous = glyph_button(ui, theme, &Icon::Up.into(), None, has_matches)
                             .on_hover_text(named_with_key(
-                                "Previous match",
+                                word(ui.ctx(), "Previous match"),
                                 Key::Enter,
                                 true,
                                 apple,
                             ))
-                            .accessible_name("Previous match");
+                            .accessible_name(word(ui.ctx(), "Previous match"));
                         if previous.clicked() {
                             step = Some(true);
                             // The keyboard stays in the query, so Enter and
@@ -819,37 +826,49 @@ impl Editor {
                             ui.memory_mut(|memory| memory.request_focus(query_id));
                         }
                         let next = glyph_button(ui, theme, &Icon::Down.into(), None, has_matches)
-                            .on_hover_text(named_with_key("Next match", Key::Enter, false, apple))
-                            .accessible_name("Next match");
+                            .on_hover_text(named_with_key(
+                                word(ui.ctx(), "Next match"),
+                                Key::Enter,
+                                false,
+                                apple,
+                            ))
+                            .accessible_name(word(ui.ctx(), "Next match"));
                         if next.clicked() {
                             step = Some(false);
                             ui.memory_mut(|memory| memory.request_focus(query_id));
                         }
                         let close_button = glyph_button(ui, theme, &Icon::Close.into(), None, true)
-                            .on_hover_text(named_with_key("Close", Key::Escape, false, apple))
-                            .accessible_name("Close");
+                            .on_hover_text(named_with_key(
+                                word(ui.ctx(), "Close"),
+                                Key::Escape,
+                                false,
+                                apple,
+                            ))
+                            .accessible_name(word(ui.ctx(), "Close"));
                         close |= close_button.clicked();
                     });
                     ui.horizontal(|ui| {
                         ui.add(
                             TextEdit::singleline(&mut bar.replacement)
                                 .id(replace_id)
-                                .hint_text("Replace with")
+                                .hint_text(word(ui.ctx(), "Replace with"))
                                 .desired_width(220.0)
                                 .min_size(vec2(220.0, TOOLBAR_HEIGHT))
                                 .margin(Margin::symmetric(8, 5)),
                         )
-                        .accessible_name("Replace with");
+                        .accessible_name(word(ui.ctx(), "Replace with"));
                         let one = ui
                             .add_enabled(
                                 has_matches,
-                                Button::new("Replace").min_size(vec2(0.0, TOOLBAR_HEIGHT)),
+                                Button::new(word(ui.ctx(), "Replace"))
+                                    .min_size(vec2(0.0, TOOLBAR_HEIGHT)),
                             )
                             .clicked();
                         let all = ui
                             .add_enabled(
                                 has_matches,
-                                Button::new("Replace all").min_size(vec2(0.0, TOOLBAR_HEIGHT)),
+                                Button::new(word(ui.ctx(), "Replace all"))
+                                    .min_size(vec2(0.0, TOOLBAR_HEIGHT)),
                             )
                             .clicked();
                         if one || all {
@@ -1012,16 +1031,20 @@ impl Editor {
                 popover_frame(theme).show(ui, |ui| {
                     let builder = UiBuilder::new()
                         .accessibility_role(Role::Toolbar)
-                        .accessibility_label("Selection formatting");
+                        .accessibility_label(word(ui.ctx(), "Selection formatting"));
                     crate::node_bounds::bounded_scope(ui, builder, |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 2.0;
                             for tool in tools {
-                                let hover = named_with_shortcut(tool.name, tool.command, apple);
+                                let hover = named_with_shortcut(
+                                    word(ui.ctx(), tool.name),
+                                    tool.command,
+                                    apple,
+                                );
                                 let pressed = Some(self.pressed(tool.command));
                                 let clicked = glyph_button(ui, theme, &tool.glyph, pressed, true)
                                     .on_hover_text(hover)
-                                    .accessible_name(tool.name)
+                                    .accessible_name(word(ui.ctx(), tool.name))
                                     .clicked();
                                 if clicked {
                                     run = Some(tool.command);

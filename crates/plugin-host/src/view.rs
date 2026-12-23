@@ -18,12 +18,12 @@
 //! host part for no Orb, or a view too large or deep to draw.
 //! [`check_rows`] does the same for the rows of a virtual list.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::{
-    ActivityState, Avatar, CalendarEntry, CalendarMode, Choice, Color, Column, EditableStyle,
-    HeadingLevel, HostKind, Icon, Item, ItemStatus, MessageAuthor, Node, NodeKind, PickerOption,
-    PickerSection, Value, VirtualRow,
+    ActivityState, Avatar, ButtonIcon, CalendarEntry, CalendarMode, Choice, Color, Column,
+    EditableStyle, HeadingLevel, HostKind, Icon, Item, ItemStatus, MessageAuthor, Node, NodeKind,
+    PickerOption, PickerSection, Value, VirtualRow,
 };
 
 /// The most nodes a view may hold.
@@ -43,12 +43,23 @@ pub struct View {
     root: ViewNode,
 }
 
+/// What a plugin drew: a view's nodes, and the icons it gave the buttons
+/// among them, by node ID.
+#[derive(Debug, Clone, Default)]
+pub struct Drawn {
+    pub nodes: Vec<Node>,
+    pub icons: HashMap<String, ButtonIcon>,
+}
+
 /// One node of a checked view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ViewNode {
     /// Unique within the view. Events name the node by it.
     pub id: String,
     pub kind: ViewKind,
+    /// The icon the plugin gave a button, or none when it said nothing
+    /// about it.
+    pub icon: Option<ButtonIcon>,
     /// The nodes a panel or a form lays out, a list's items, a table's
     /// rows, a board's columns, a column's cards, a calendar's entries or
     /// a menu's items. An
@@ -409,6 +420,24 @@ impl View {
         let mut seen = vec![false; nodes.len()];
         let root = build(&nodes, 0, &mut seen, 0, false)?;
         Ok(Self { root })
+    }
+
+    /// Check what a plugin drew, as [`Self::from_nodes`] does, and give its
+    /// buttons their icons.
+    pub fn from_drawn(drawn: Drawn) -> Result<Self, ViewError> {
+        fn give(node: &mut ViewNode, icons: &HashMap<String, ButtonIcon>) {
+            if matches!(node.kind, ViewKind::Button { .. }) {
+                node.icon = icons.get(&node.id).copied();
+            }
+            for child in &mut node.children {
+                give(child, icons);
+            }
+        }
+        let mut view = Self::from_nodes(drawn.nodes)?;
+        if !drawn.icons.is_empty() {
+            give(&mut view.root, &drawn.icons);
+        }
+        Ok(view)
     }
 
     pub fn root(&self) -> &ViewNode {
@@ -1218,9 +1247,36 @@ fn check_children(parent: &Node, nodes: &[Node]) -> Result<(), ViewError> {
             }
             Ok(())
         }
+        // Another author's message holds Markdown under its text, then its
+        // details last.
+        NodeKind::Message(message) => {
+            let last = parent.children.len().saturating_sub(1);
+            for (index, child) in children.enumerate() {
+                let child_id = &child.id;
+                if matches!(message.author, MessageAuthor::You) {
+                    return misplaced(format!(
+                        "The message {id} is yours and holds {child_id}; only another author's message holds nodes."
+                    ));
+                }
+                match child.kind {
+                    NodeKind::Markdown(_) if index < last => {}
+                    NodeKind::Markdown(_) | NodeKind::Text(_) if index == last => {}
+                    NodeKind::Text(_) => {
+                        return misplaced(format!(
+                            "The message {id} holds its details {child_id} before its last node."
+                        ));
+                    }
+                    _ => {
+                        return misplaced(format!(
+                            "The message {id} holds {child_id}, which isn't Markdown or a text."
+                        ));
+                    }
+                }
+            }
+            Ok(())
+        }
         NodeKind::Text(_)
         | NodeKind::Markdown(_)
-        | NodeKind::Message(_)
         | NodeKind::VirtualList(_)
         | NodeKind::Input(_)
         | NodeKind::NameField(_)
@@ -1464,6 +1520,7 @@ fn build(
     Ok(ViewNode {
         id: node.id.clone(),
         kind,
+        icon: None,
         children,
     })
 }

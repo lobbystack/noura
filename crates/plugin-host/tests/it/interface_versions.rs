@@ -33,6 +33,11 @@ fn a_plugin_built_against_0_1_0_runs_in_a_host_that_serves_a_later_version() {
             Ok(())
         })
         .expect("the function");
+    linker
+        .instance(&format!("noura:plugin/buttons@{LATER}"))
+        .expect("the interface")
+        .func_new("set-icon", |_store, _type, _arguments, _results| Ok(()))
+        .expect("the function");
     trap_foreign_imports(&mut linker, &component).expect("the other imports");
     let mut store = Store::new(&engine, 0);
     let instance = linker

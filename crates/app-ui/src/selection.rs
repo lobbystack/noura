@@ -45,7 +45,8 @@ pub(crate) fn dragging_from(ui: &Ui, area: Rect) -> Option<Pos2> {
     pointer.filter(|_| has_selection(ui))
 }
 
-fn has_selection(ui: &Ui) -> bool {
+/// Whether text of labels is selected.
+pub(crate) fn has_selection(ui: &Ui) -> bool {
     ui.ctx()
         .plugin::<LabelSelectionState>()
         .lock()

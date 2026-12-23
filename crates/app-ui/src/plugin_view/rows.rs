@@ -559,6 +559,7 @@ enum Kind<'a> {
 
 /// The rows of the list or table `list`, drawn at the cursor.
 fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind) {
+    let lang = crate::common::lang(ui.ctx());
     let columns = match kind {
         Kind::Table(columns) => Some(columns),
         Kind::List { .. } | Kind::Reorder => None,
@@ -701,6 +702,16 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
     }
     let tab_stop = tab_stop_of(&state);
     let selected_index = state.selected.as_ref().map(|(_, index)| *index);
+    if ui.data(|data| data.get_temp(super::reveal_id()).unwrap_or(false))
+        && let Some(index) = selected_index
+    {
+        let top = area.top() + index as f32 * ROW_HEIGHT;
+        ui.scroll_to_rect(
+            Rect::from_min_size(pos2(area.left(), top), vec2(area.width(), ROW_HEIGHT))
+                .expand2(vec2(0.0, crate::theme::SPACE_8)),
+            None,
+        );
+    }
 
     let palette = Palette::of(ui.ctx());
     let sidebar = matches!(kit.place, super::Place::Sidebar(_));
@@ -1038,7 +1049,14 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
             );
         }
         if active.target != active.from {
-            let label = format!("{} goes to position {}", active.label, active.target + 1);
+            let label = app_core::format_in!(
+                lang,
+                "{} goes to position {}",
+                "{0} va à la position {1}",
+                "{0} va a la posición {1}",
+                active.label,
+                active.target + 1
+            );
             let status_rect = Rect::from_min_size(
                 pos2(area.left(), area.top() + active.target as f32 * ROW_HEIGHT),
                 vec2(area.width(), 2.0),
@@ -1212,7 +1230,7 @@ fn paint_dragged_row(
                 box_rect,
                 corner,
                 palette.control,
-                Stroke::new(HAIRLINE, color.unwrap_or(palette.border)),
+                Stroke::new(HAIRLINE, color.unwrap_or(palette.box_edge)),
                 StrokeKind::Inside,
             );
         }
@@ -1241,7 +1259,10 @@ fn unavailable(ui: &mut Ui, area: Rect, reason: &str) {
         .max_rect(rect)
         .accessibility_role(Role::Alert);
     ui.bounded_scope(builder, |ui| {
-        ui.label(egui::RichText::new(reason).color(palette.destructive));
+        ui.label(
+            egui::RichText::new(crate::common::message(ui.ctx(), reason))
+                .color(palette.destructive),
+        );
     });
 }
 
@@ -1355,7 +1376,7 @@ pub(super) fn paint_checkbox_box(
         let stroke = match color {
             Some(color) => color,
             None if pressed || hovered => palette.brand,
-            None => palette.border,
+            None => palette.box_edge,
         };
         let stroke_width = if pressed || hovered { 1.5 } else { HAIRLINE };
         painter.rect(
@@ -1405,6 +1426,7 @@ fn more_button(
     sidebar: bool,
     palette: &Palette,
 ) -> Option<Pos2> {
+    let lang = crate::common::lang(ui.ctx());
     let ViewKind::Menu { label } = &menu.kind else {
         return None;
     };
@@ -1414,7 +1436,13 @@ fn more_button(
     // row, so it takes no stop in the Tab order. Its name says what it
     // is; the menu it opens is its description.
     let response = ui.interact(button, row_id.with("more"), Sense::CLICK);
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "More actions"));
+    response.widget_info(|| {
+        WidgetInfo::labeled(
+            Role::Button,
+            true,
+            lang.pick("More actions", "Autres actions", "Más acciones"),
+        )
+    });
     let menu_label = label.clone();
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_has_popup(HasPopup::Menu);
@@ -1454,17 +1482,28 @@ const DETAIL_GAP: f32 = SPACE_16;
 /// shows none.
 const MIN_DETAIL: f32 = 48.0;
 
+/// The room a row's detail keeps however long the label is, so a due date
+/// stays in sight beside a long title, while the label has [`MIN_LABEL`].
+const KEPT_DETAIL: f32 = 72.0;
+
+/// The least room a label keeps beside a detail.
+const MIN_LABEL: f32 = 96.0;
+
 /// How wide a row's label and its detail draw in `room`, from the widths
-/// they want. The label keeps its width while it fits, and the detail
-/// takes what's left after the gap between them, cut short, or none when
-/// that's under [`MIN_DETAIL`] and less than it wants.
+/// they want. The label keeps its width while it leaves the detail
+/// [`KEPT_DETAIL`], or all it wants when that's less, and is cut short
+/// otherwise. In a row too narrow for both, the detail takes what the label
+/// leaves, or none when that's under [`MIN_DETAIL`].
 fn label_and_detail(room: f32, label: f32, detail: Option<f32>) -> (f32, Option<f32>) {
     let Some(detail) = detail else {
         return (room, None);
     };
     let left = room - label.min(room) - DETAIL_GAP;
+    let kept = detail.min(KEPT_DETAIL);
     if left >= detail {
         (room - detail - DETAIL_GAP, Some(detail))
+    } else if left < kept && room - kept - DETAIL_GAP >= MIN_LABEL {
+        (room - kept - DETAIL_GAP, Some(kept))
     } else if left >= MIN_DETAIL {
         (label, Some(left))
     } else {
@@ -1653,14 +1692,14 @@ fn paint_row_with(
 mod tests {
     use egui::{Rect, pos2};
 
-    use super::{DETAIL_GAP, ROW_HEIGHT, label_and_detail, row_label, visible_rows};
+    use super::{DETAIL_GAP, KEPT_DETAIL, ROW_HEIGHT, label_and_detail, row_label, visible_rows};
 
     fn band(top: f32, bottom: f32) -> Rect {
         Rect::from_min_max(pos2(0.0, top), pos2(400.0, bottom))
     }
 
     #[test]
-    fn a_rows_label_keeps_its_width_and_its_detail_gives_way() {
+    fn a_rows_label_keeps_its_width_and_its_detail_keeps_some_room() {
         // Both fit, the label taking the room the detail leaves.
         assert_eq!(
             label_and_detail(300.0, 100.0, Some(80.0)),
@@ -1668,19 +1707,21 @@ mod tests {
         );
         // The detail is cut short to what the label leaves.
         assert_eq!(
-            label_and_detail(300.0, 200.0, Some(150.0)),
-            (200.0, Some(300.0 - 200.0 - DETAIL_GAP))
+            label_and_detail(300.0, 180.0, Some(150.0)),
+            (180.0, Some(300.0 - 180.0 - DETAIL_GAP))
         );
-        // Less than the least room shows no detail, and the label takes it
-        // all.
-        assert_eq!(label_and_detail(300.0, 260.0, Some(150.0)), (300.0, None));
-        // A short detail still shows whole in less than the least room.
+        // A long label is cut short to leave the detail its room.
         assert_eq!(
-            label_and_detail(300.0, 260.0, Some(20.0)),
+            label_and_detail(300.0, 260.0, Some(150.0)),
+            (300.0 - KEPT_DETAIL - DETAIL_GAP, Some(KEPT_DETAIL))
+        );
+        // A short detail shows whole beside a label longer than the row.
+        assert_eq!(
+            label_and_detail(300.0, 500.0, Some(20.0)),
             (300.0 - 20.0 - DETAIL_GAP, Some(20.0))
         );
-        // A label longer than the row is cut short and shows alone.
-        assert_eq!(label_and_detail(300.0, 500.0, Some(20.0)), (300.0, None));
+        // A row too narrow for both shows the label alone.
+        assert_eq!(label_and_detail(150.0, 140.0, Some(150.0)), (150.0, None));
         assert_eq!(label_and_detail(300.0, 120.0, None), (300.0, None));
     }
 

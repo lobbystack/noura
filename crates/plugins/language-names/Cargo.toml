@@ -1,0 +1,16 @@
+[package]
+name = "language-names"
+description = "Names for the language codes speech models use, in the languages Noura's interface speaks, for the Dictation and Transcription plugins."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# English names for ISO 639 codes, as Handy names them. Apache-2.0.
+isolang = { version = "2.4", default-features = false, features = ["english_names"] }
+plugin-sdk = { version = "0.7.1", path = "../../plugin-sdk" }
+
+[lints]
+workspace = true

@@ -139,6 +139,43 @@ pub fn duration(seconds: u64) -> String {
     }
 }
 
+/// What the footer under a finished answer says beside Copy, each part
+/// left out when unknown: the model that wrote it, how long its run
+/// worked, and when it finished, as `Claude Opus 5.6 · 42 s · 14:05`.
+pub fn answer_details(
+    model: Option<&str>,
+    worked: Option<&str>,
+    finished: Option<Timestamp>,
+    (now, zone): (Timestamp, &TimeZone),
+    lang: Lang,
+) -> String {
+    let finished = finished.map(|at| finished_at(at, now, zone, lang));
+    [model, worked, finished.as_deref()]
+        .into_iter()
+        .flatten()
+        .filter(|part| !part.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join(" \u{b7} ")
+}
+
+/// When something finished: its time if today, as `14:05`, else its date
+/// and time, as `Dec 21, 14:05`.
+pub fn finished_at(at: Timestamp, now: Timestamp, zone: &TimeZone, lang: Lang) -> String {
+    let local = at.to_zoned(zone.clone());
+    let date = local.date();
+    let today = now.to_zoned(zone.clone()).date();
+    let time = local.strftime("%H:%M").to_string();
+    if date == today {
+        return time;
+    }
+    let day = if date.year() == today.year() {
+        lang.format_short_date(date.month(), date.day())
+    } else {
+        lang.format_short_date_year(date.year(), date.month(), date.day())
+    };
+    format!("{day}, {time}")
+}
+
 /// The day `at` falls on relative to `now`, in `zone`, as Schedule rows
 /// show it (English default).
 pub fn day_label(at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
@@ -180,39 +217,86 @@ pub fn capability_lines(
     capabilities: &Capabilities,
     provider: &dyn Fn(&str) -> String,
     plugin_name: &dyn Fn(&str) -> String,
+    lang: Lang,
 ) -> Vec<String> {
     let mut lines = Vec::new();
     for tool in &capabilities.tools {
         if tool == EVERYTHING {
-            lines.push("Use Noura's tools".to_owned());
+            lines.push(
+                lang.pick(
+                    "Use Noura's tools",
+                    "Utiliser les outils de Noura",
+                    "Usar las herramientas de Noura",
+                )
+                .to_owned(),
+            );
         } else if let Some((plugin, name)) = tool.split_once("__") {
             let plugin = plugin_name(plugin);
             lines.push(if name == "*" {
-                format!("Use {plugin}")
+                crate::format_in!(lang, "Use {plugin}", "Utiliser {plugin}", "Usar {plugin}")
             } else {
-                format!("Use {plugin}: {name}")
+                crate::format_in!(
+                    lang,
+                    "Use {plugin}: {name}",
+                    "Utiliser {plugin} : {name}",
+                    "Usar {plugin}: {name}"
+                )
             });
         } else {
-            lines.push(format!("Use {tool}"));
+            lines.push(crate::format_in!(
+                lang,
+                "Use {tool}",
+                "Utiliser {tool}",
+                "Usar {tool}"
+            ));
         }
     }
     if capabilities.reads.is_empty() {
-        lines.push("Read the whole workspace".to_owned());
+        lines.push(
+            lang.pick(
+                "Read the whole workspace",
+                "Lire tout l'espace de travail",
+                "Leer todo el espacio de trabajo",
+            )
+            .to_owned(),
+        );
     }
     for read in &capabilities.reads {
-        lines.push(format!("Read {}", place_name(read)));
+        lines.push(crate::format_in!(
+            lang,
+            "Read {}",
+            "Lire {}",
+            "Leer {}",
+            place_name(read)
+        ));
     }
     for write in &capabilities.writes {
         lines.push(if write == EVERYTHING {
-            "Change files in the whole workspace".to_owned()
+            lang.pick(
+                "Change files in the whole workspace",
+                "Modifier les fichiers de tout l'espace de travail",
+                "Cambiar archivos en todo el espacio de trabajo",
+            )
+            .to_owned()
         } else {
-            format!("Change files in {}", place_name(write))
+            crate::format_in!(
+                lang,
+                "Change files in {}",
+                "Modifier les fichiers dans {}",
+                "Cambiar archivos en {}",
+                place_name(write)
+            )
         });
     }
     for trigger in &capabilities.triggers {
-        let words = trigger_words(trigger);
+        let words = trigger_words_in(trigger, lang);
         lines.push(if trigger.trim_start().starts_with("schedule ") {
-            format!("Run on a schedule: {words}")
+            crate::format_in!(
+                lang,
+                "Run on a schedule: {words}",
+                "Exécuter selon un horaire : {words}",
+                "Ejecutar según un horario: {words}"
+            )
         } else {
             // `When a meeting ends` reads `Run when a meeting ends`.
             let mut letters = words.chars();
@@ -220,29 +304,65 @@ pub fn capability_lines(
                 .next()
                 .map(|first| first.to_lowercase().chain(letters).collect())
                 .unwrap_or_default();
-            format!("Run {words}")
+            crate::format_in!(lang, "Run {words}", "Exécuter {words}", "Ejecutar {words}")
         });
     }
     for host in &capabilities.network {
-        lines.push(format!("Reach {host}"));
+        lines.push(crate::format_in!(
+            lang,
+            "Reach {host}",
+            "Joindre {host}",
+            "Conectarse con {host}"
+        ));
     }
     for connector in &capabilities.connectors {
-        lines.push(format!("Use {connector}"));
+        lines.push(crate::format_in!(
+            lang,
+            "Use {connector}",
+            "Utiliser {connector}",
+            "Usar {connector}"
+        ));
     }
     if capabilities.code {
-        lines.push("Run code".to_owned());
+        lines.push(
+            lang.pick("Run code", "Exécuter du code", "Ejecutar código")
+                .to_owned(),
+        );
     }
     if capabilities.browser {
-        lines.push("Use a browser".to_owned());
+        lines.push(
+            lang.pick(
+                "Use a browser",
+                "Utiliser un navigateur",
+                "Usar un navegador",
+            )
+            .to_owned(),
+        );
     }
     if capabilities.full_access {
-        lines.push("Full access".to_owned());
+        lines.push(
+            lang.pick("Full access", "Accès complet", "Acceso total")
+                .to_owned(),
+        );
     }
     if capabilities.approval == ApprovalMode::Auto {
-        lines.push("Stop asking before changes".to_owned());
+        lines.push(
+            lang.pick(
+                "Stop asking before changes",
+                "Ne plus demander avant de modifier",
+                "Dejar de preguntar antes de cambiar",
+            )
+            .to_owned(),
+        );
     }
     if let Some(id) = &capabilities.provider {
-        lines.push(format!("Use {}", provider(id)));
+        lines.push(crate::format_in!(
+            lang,
+            "Use {}",
+            "Utiliser {}",
+            "Usar {}",
+            provider(id)
+        ));
     }
     lines
 }
@@ -273,7 +393,7 @@ pub fn run_status_in(status: RunStatus, quiet: bool, lang: Lang) -> &'static str
 
 /// How Home says a run ended once Undo run took it back, localized for `lang`.
 pub fn undone_in(lang: Lang) -> &'static str {
-    lang.pick("Undone", "Annulé", "Deshecho")
+    lang.pick("Undone", "Modifications défaites", "Deshecho")
 }
 
 /// A plugin tool's names for the step table: its plugin's display name,
@@ -856,5 +976,34 @@ mod tests {
             crate::grants::Pause::UnknownDevice.reason_in(Lang::Es),
             "Un dispositivo no reconocido aprobó esto."
         );
+    }
+
+    #[test]
+    fn an_answer_says_its_model_how_long_and_when_in_each_language() {
+        let zone = TimeZone::fixed(jiff::tz::offset(-5));
+        let now: Timestamp = "2026-12-22T20:00:00Z".parse().unwrap();
+        let today: Timestamp = "2026-12-22T19:05:00Z".parse().unwrap();
+        let earlier: Timestamp = "2026-12-21T19:05:00Z".parse().unwrap();
+        let last_year: Timestamp = "2025-12-21T19:05:00Z".parse().unwrap();
+        let details = |model, worked, finished, lang| {
+            answer_details(model, worked, finished, (now, &zone), lang)
+        };
+        let opus = Some("Claude Opus 5.6");
+        assert_eq!(
+            details(opus, Some("42 s"), Some(today), Lang::En),
+            "Claude Opus 5.6 \u{b7} 42 s \u{b7} 14:05"
+        );
+        for (lang, day, year) in [
+            (Lang::En, "Dec 21, 14:05", "Dec 21, 2025, 14:05"),
+            (Lang::Fr, "21 déc., 14:05", "21 déc. 2025, 14:05"),
+            (Lang::Es, "21 dic, 14:05", "21 dic 2025, 14:05"),
+        ] {
+            assert_eq!(details(None, None, Some(earlier), lang), day, "{lang:?}");
+            assert_eq!(details(None, None, Some(last_year), lang), year, "{lang:?}");
+        }
+        // What isn't known is left out.
+        assert_eq!(details(opus, None, None, Lang::Fr), "Claude Opus 5.6");
+        assert_eq!(details(None, Some("2 min"), None, Lang::Es), "2 min");
+        assert_eq!(details(Some(" "), None, None, Lang::En), "");
     }
 }

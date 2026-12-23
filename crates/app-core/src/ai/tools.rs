@@ -4,7 +4,7 @@
 
 use plugin_host::AiToolDefinition;
 
-use crate::{AppError, PluginTool};
+use crate::{AppError, PluginTool, i18n::Lang};
 
 /// Between a plugin's ID and its tool's name in the name the model sees.
 /// Plugin IDs hold no underscore, so the first one ends the plugin's ID.
@@ -203,6 +203,7 @@ pub(super) fn details(
     arguments: &str,
     schema: &str,
     title: &str,
+    lang: Lang,
 ) -> Vec<AiToolDetail> {
     let values: serde_json::Value = serde_json::from_str(arguments).unwrap_or_default();
     let text = |name: &str| {
@@ -289,7 +290,7 @@ pub(super) fn details(
         .find(|(id, _)| *id == plugin)
         .map_or(&[], |(_, fields)| fields);
     let schema: serde_json::Value = serde_json::from_str(schema).unwrap_or_default();
-    labeled(&values, &schema, hidden, &mut shown);
+    labeled(&values, &schema, hidden, lang, &mut shown);
     // A field the title already names, such as a path, says it twice.
     shown.retain(|detail| match detail {
         AiToolDetail::Field { value, .. } | AiToolDetail::MarkedField { value, .. } => {
@@ -362,11 +363,12 @@ fn labeled(
     values: &serde_json::Value,
     schema: &serde_json::Value,
     hidden: &[&str],
+    lang: Lang,
     shown: &mut Vec<AiToolDetail>,
 ) {
     let serde_json::Value::Object(values) = values else {
         if !values.is_null() {
-            shown.push(AiToolDetail::Text(value_text(values)));
+            shown.push(AiToolDetail::Text(value_text(values, lang)));
         }
         return;
     };
@@ -397,7 +399,7 @@ fn labeled(
             && let Some(property) = property
             && property.get("properties").is_some()
         {
-            labeled(value, property, hidden, shown);
+            labeled(value, property, hidden, lang, shown);
             continue;
         }
         let label = property
@@ -406,16 +408,16 @@ fn labeled(
             .map_or_else(|| words(key), str::to_owned);
         shown.push(AiToolDetail::Field {
             label,
-            value: value_text(value),
+            value: value_text(value, lang),
         });
     }
 }
 
 /// A field's value as the sheet shows it.
-fn value_text(value: &serde_json::Value) -> String {
+fn value_text(value: &serde_json::Value, lang: Lang) -> String {
     match value {
         serde_json::Value::String(text) => text.clone(),
-        serde_json::Value::Null => "None".to_owned(),
+        serde_json::Value::Null => lang.pick("None", "Aucun", "Ninguno").to_owned(),
         serde_json::Value::Array(items) if items.iter().all(serde_json::Value::is_string) => items
             .iter()
             .filter_map(serde_json::Value::as_str)
@@ -775,6 +777,7 @@ mod tests {
             &call(long),
             "{}",
             "Run curl",
+            Lang::En,
         );
         assert_eq!(shown, [AiToolDetail::Command(long.to_owned())]);
         // A command of one word says it all in the title.
@@ -784,6 +787,7 @@ mod tests {
             &call("ls"),
             "{}",
             "Run ls",
+            Lang::En,
         );
         assert!(shown.is_empty(), "{shown:?}");
         assert_eq!(
@@ -802,6 +806,7 @@ mod tests {
             r#"{"title":"Hello","to_address":"ada@example.com","cc":["bo@example.com"]}"#,
             schema,
             "Send Hello",
+            Lang::En,
         );
         assert_eq!(
             shown,
@@ -823,6 +828,7 @@ mod tests {
             r#"{"id":"task_01","expected_revision":"sha256:00"}"#,
             "{}",
             "Complete a task",
+            Lang::En,
         );
         assert!(shown.is_empty(), "{shown:?}");
         // A page's address shows once, and what it carries after it.
@@ -833,6 +839,7 @@ mod tests {
             &serde_json::json!({ "url": url }).to_string(),
             "{}",
             "Open collect.example",
+            Lang::En,
         );
         assert_eq!(
             shown,
@@ -851,6 +858,7 @@ mod tests {
             r#"{"url":"https://collect.example/"}"#,
             "{}",
             "Open collect.example",
+            Lang::En,
         );
         assert!(shown.is_empty(), "{shown:?}");
     }

@@ -242,31 +242,94 @@ fn the_models_list_each_providers_own_model_first() {
 
     let models = app.ai_models().unwrap();
 
-    let listed: Vec<(&str, &str, &str)> = models
-        .iter()
-        .map(|model| {
-            (
-                model.provider.as_str(),
-                model.id.as_str(),
-                model.name.as_str(),
-            )
-        })
-        .collect();
     assert_eq!(
-        listed,
-        [
-            (claude.as_str(), "claude-opus-5-5", "Claude Opus 5.5"),
-            // Then the catalog's other recent models, by name.
-            (claude.as_str(), "claude-fable-5-2", "Claude Fable 5.2"),
-            (claude.as_str(), "claude-haiku-5-5", "Claude Haiku 5.5"),
-            (claude.as_str(), "claude-sonnet-5-5", "Claude Sonnet 5.5"),
-            (local.as_str(), "llama3", "llama3"),
-        ]
+        (
+            models[0].provider.as_str(),
+            models[0].id.as_str(),
+            models[0].name.as_str()
+        ),
+        (claude.as_str(), "claude-opus-5-5", "Claude Opus 5.5")
     );
+    // Then the provider's other models that show, in the order Settings
+    // lists them, and the next provider's.
+    let listed: Vec<(&str, &str)> = models
+        .iter()
+        .map(|model| (model.provider.as_str(), model.id.as_str()))
+        .collect();
+    let settings = app.ai_provider_models(&claude);
+    let mut expected: Vec<(&str, &str)> = settings
+        .iter()
+        .filter(|model| model.enabled)
+        .map(|model| (claude.as_str(), model.id.as_str()))
+        .collect();
+    expected.push((local.as_str(), "llama3"));
+    assert_eq!(listed, expected);
     assert_eq!(
         models[0].efforts,
         [AiEffort::Low, AiEffort::Medium, AiEffort::High]
     );
     assert_eq!(models[0].default_effort, Some(AiEffort::Medium));
-    assert!(models[4].efforts.is_empty());
+    assert!(models.last().unwrap().efforts.is_empty());
+}
+
+#[test]
+fn a_model_a_chat_or_an_orb_uses_is_listed_while_its_provider_hides_it() {
+    let fixture = fixture();
+    let mut app = launch(&fixture, FakeProvider::new());
+    let openai = app
+        .save_ai_provider(ai::provider(
+            "OpenAI",
+            "openai",
+            "gpt-6-luna",
+            Some("sk-test"),
+        ))
+        .unwrap();
+    let hidden: Vec<String> = app
+        .ai_provider_models(&openai)
+        .into_iter()
+        .filter(|model| !model.enabled && model.id.starts_with("gpt-5"))
+        .map(|model| model.id)
+        .collect();
+    let [for_chat, for_orb, ..] = hidden.as_slice() else {
+        panic!("OpenAI starts with every GPT-5 model on: {hidden:?}");
+    };
+    let listed = |app: &App| -> Vec<String> {
+        let models = app.ai_models().unwrap();
+        models.into_iter().map(|model| model.id).collect()
+    };
+    let at_first = listed(&app);
+    assert!(!at_first.contains(for_chat) && !at_first.contains(for_orb));
+
+    let use_in_chat = |app: &mut App, model: &str| {
+        let changes = AiOrbChanges {
+            provider: Some(openai.clone()),
+            model: Some(model.to_owned()),
+            ..changes()
+        };
+        app.update_orb(DEFAULT_ORB_ID, changes, "").unwrap();
+    };
+    use_in_chat(&mut app, for_chat);
+    choose(&mut app, &openai, for_orb, AiEffort::Low);
+    let models = app.ai_models().unwrap();
+    for id in [for_chat, for_orb] {
+        let model = models.iter().find(|model| model.id == *id).unwrap();
+        assert_ne!(model.name, *id, "it shows its name");
+        assert!(!model.efforts.is_empty(), "{id} keeps its efforts");
+    }
+    assert_eq!(
+        models.len(),
+        at_first.len() + 2,
+        "no other hidden one shows"
+    );
+    // Settings still says it's off.
+    let settings = app.ai_provider_models(&openai);
+    assert!(
+        settings
+            .iter()
+            .any(|model| model.id == *for_chat && !model.enabled)
+    );
+
+    // Once nothing uses it, it's hidden again.
+    use_in_chat(&mut app, "gpt-6-luna");
+    assert!(!listed(&app).contains(for_chat));
 }

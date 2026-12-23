@@ -547,8 +547,9 @@ fn a_run_you_start_takes_its_files_to_a_new_chat_or_the_orbs_thread() {
         let chat = started.unwrap().chat;
         let said = desk.said(&chat).remove(0);
         assert!(said.starts_with(&format!("Go\n\n![[{folder}")), "{said}");
-        let files = desk.app.message_files(&said);
-        assert!(files[0].path.is_some(), "{said}");
+        ai::wait_until(&mut desk.app, "the copy is listed", |app| {
+            app.message_files(&said)[0].path.is_some()
+        });
         assert!(desk.app.attachments("orbs", orb).is_empty());
     }
     assert_eq!(desk.attached().len(), 2);

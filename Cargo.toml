@@ -24,6 +24,7 @@ members = [
     "crates/plugins/chat",
     "crates/plugins/dictation",
     "crates/plugins/hello",
+    "crates/plugins/language-names",
     "crates/plugins/orbs",
     "crates/plugins/projects",
     "crates/plugins/tasks",
@@ -44,7 +45,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.7.1"
 edition = "2024"
 license = "MIT"
 rust-version = "1.99"

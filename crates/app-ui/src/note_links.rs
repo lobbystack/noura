@@ -6,14 +6,22 @@
 use app_core::{NoteEmbedState, NoteLinks, is_external_link};
 use editor_egui::resolvers::{EmbeddedNote, LinkResolver, LinkState, LinkSuggestion, ResolvedLink};
 
-/// What a link that names no file in the workspace says.
-const NOT_IN_WORKSPACE: &str = "No file matches this link.";
-
 /// Answers a note's editor about its links.
 pub(crate) struct WorkspaceLinks {
     pub(crate) links: NoteLinks,
     /// Draws another frame when an embedded note's read ends.
     pub(crate) ctx: egui::Context,
+}
+
+impl WorkspaceLinks {
+    /// What a link that names no file in the workspace says.
+    fn not_in_workspace(&self) -> &'static str {
+        crate::common::lang(&self.ctx).pick(
+            "No file matches this link.",
+            "Aucun fichier ne correspond à ce lien.",
+            "Ningún archivo coincide con este enlace.",
+        )
+    }
 }
 
 impl LinkResolver for WorkspaceLinks {
@@ -32,7 +40,7 @@ impl LinkResolver for WorkspaceLinks {
         match self.resolve_link(url) {
             Some(_) => LinkState::Normal,
             None => LinkState::Broken {
-                message: NOT_IN_WORKSPACE.into(),
+                message: self.not_in_workspace().into(),
             },
         }
     }
@@ -44,7 +52,7 @@ impl LinkResolver for WorkspaceLinks {
             LinkState::Normal
         } else {
             LinkState::Broken {
-                message: NOT_IN_WORKSPACE.into(),
+                message: self.not_in_workspace().into(),
             }
         }
     }

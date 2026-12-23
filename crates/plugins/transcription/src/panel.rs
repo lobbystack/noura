@@ -6,6 +6,7 @@
 
 use plugin_sdk::{
     Event, Node, Submission, Value, View,
+    buttons::Icon as ButtonIcon,
     locale::{self, Lang},
     navigation::{self, SettingsSection},
     objects::{self, Object},
@@ -155,7 +156,7 @@ fn stopped(view: &mut View, object: &Object) {
             Lang::Fr => format!("Ajouter à {title}"),
             Lang::Es => format!("Agregar a {title}"),
         };
-        view.button(View::ROOT, "use-project", &label);
+        view.icon_button(View::ROOT, "use-project", &label, ButtonIcon::Create);
     }
     if let Ok(tasks) = summarize::tasks_of(&object.id)
         && !tasks.is_empty()

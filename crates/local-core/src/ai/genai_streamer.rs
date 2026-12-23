@@ -303,7 +303,7 @@ fn message_from_parts(
                 parts.push(ContentPart::ToolCall(ToolCall {
                     call_id,
                     fn_name: sent_name(name),
-                    fn_arguments: arguments,
+                    fn_arguments: object_arguments(arguments),
                     thought_signatures: None,
                 }));
                 parts
@@ -360,6 +360,18 @@ pub(super) fn called_name(name: &str) -> String {
         WEB_SEARCH.to_owned()
     } else {
         name.to_owned()
+    }
+}
+
+/// A saved call's `arguments` as a request carries them. An answer cut off
+/// at its length limit can leave a call with half its arguments, kept as
+/// text, and Anthropic and Gemini refuse a request where they aren't an
+/// object.
+pub(super) fn object_arguments(arguments: serde_json::Value) -> serde_json::Value {
+    if arguments.is_object() {
+        arguments
+    } else {
+        serde_json::json!({})
     }
 }
 

@@ -6,7 +6,7 @@
 
 use serde_json::json;
 
-use super::genai_streamer::{called_name, sent_name};
+use super::genai_streamer::{called_name, object_arguments, sent_name};
 use super::*;
 
 /// Where Ollama listens when the provider names no address.
@@ -121,7 +121,10 @@ fn message(message: &AiTransportMessage) -> Value {
                 arguments,
             } => calls.push(json!({
                 "id": call_id,
-                "function": { "name": sent_name(name.clone()), "arguments": arguments },
+                "function": {
+                    "name": sent_name(name.clone()),
+                    "arguments": object_arguments(arguments.clone()),
+                },
             })),
             AiContentPart::ToolResult {
                 call_id,
@@ -278,6 +281,23 @@ mod tests {
                 Ok(AiProviderStreamEvent::TextDelta(text)),
             ] if thought == "Hm" && text == "Des carrés"
         ));
+    }
+
+    #[test]
+    fn a_call_cut_off_midway_goes_back_with_an_object() {
+        let call = |arguments: Value| {
+            message(&AiTransportMessage {
+                role: "assistant".to_owned(),
+                content: vec![AiContentPart::ToolCall {
+                    call_id: "a".to_owned(),
+                    name: "read".to_owned(),
+                    arguments,
+                }],
+            })["tool_calls"][0]["function"]["arguments"]
+                .clone()
+        };
+        assert_eq!(call(json!("{\"path\":\"A")), json!({}));
+        assert_eq!(call(json!({ "path": "A.md" })), json!({ "path": "A.md" }));
     }
 
     #[test]

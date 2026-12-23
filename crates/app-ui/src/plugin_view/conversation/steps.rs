@@ -8,7 +8,7 @@ use egui::{Id, Pos2, Rect, Sense, Ui, WidgetInfo, accesskit::Role, pos2, vec2};
 
 use super::{
     blocks,
-    motion::{fold, leaving, now, room, snapped},
+    motion::{fold, leaving, now, room, smooth, snapped},
     words::{self, Inks, Line},
 };
 use crate::{
@@ -23,8 +23,13 @@ use crate::{
 /// How tall a step's line is.
 const HEIGHT: f32 = 24.0;
 
-/// How long a step takes to open and close.
-const OPEN: f32 = 0.20;
+/// How long a step takes to open and close, in seconds. You asked for it,
+/// so it's quicker than a row that comes on its own.
+const OPEN: f32 = 0.22;
+
+/// The words of a line that closes are gone once this much of its room is.
+/// What follows has only crossed the space between the two by then.
+const WORDS_GO: f32 = 0.7;
 
 /// How strong a step's details show beside the answer.
 const DETAILS: f32 = 0.78;
@@ -215,6 +220,8 @@ pub(super) struct Leaving {
     pub since: f64,
     /// How much of the column it took last, with the room above it.
     pub took: f32,
+    /// How much of its room the footer of the row before it took over.
+    pub handed: f32,
 }
 
 impl Leaving {
@@ -227,6 +234,9 @@ impl Leaving {
     /// How much of the column it takes now, in rows `space` apart.
     pub fn takes(&self, ui: &Ui, space: f32) -> f32 {
         let share = self.share(ui);
+        if self.handed > 0.0 {
+            return snapped(ui, (space + HEIGHT - self.handed).max(0.0) * share);
+        }
         let above = match self.after {
             Some(_) => space + room(ui, space, 0.0, share),
             None => 0.0,
@@ -244,25 +254,31 @@ impl Leaving {
         let palette = Palette::of(ui.ctx());
         let space = ui.spacing().item_spacing.y;
         self.took = self.takes(ui, space);
-        if self.after.is_some() {
-            ui.add_space(room(ui, space, 0.0, share));
-        }
-        let top = ui.cursor().min;
+        let end = ui.cursor().min;
+        let top = if self.handed > 0.0 {
+            // The words leave from where they were, over the footer's room.
+            // Room added here would count, even where the line ends sooner.
+            end + vec2(0.0, room(ui, space, 0.0, share) - self.handed)
+        } else {
+            if self.after.is_some() {
+                ui.add_space(room(ui, space, 0.0, share));
+            }
+            ui.cursor().min
+        };
         let words_font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
-        let galley = ui.painter().layout_no_wrap(
-            line.words().to_owned(),
-            words_font,
-            // The words go well before the room they took does.
-            palette
-                .muted_foreground
-                .gamma_multiply((2.0 * share - 1.0).max(0.0)),
-        );
+        let room = ui.available_width();
+        let galley = words::layout(ui, line.words(), &words_font, room);
+        let strength = 1.0 - smooth((1.0 - share) / WORDS_GO);
+        let ink = palette.muted_foreground.gamma_multiply(strength);
         let place = pos2(top.x, top.y + (HEIGHT - galley.size().y) / 2.0);
-        ui.painter().galley(place, galley, palette.muted_foreground);
-        ui.advance_cursor_after_rect(Rect::from_min_size(
-            top,
-            vec2(0.0, snapped(ui, HEIGHT * share)),
-        ));
+        ui.painter()
+            .galley_with_override_text_color(place, galley, ink);
+        let takes = if self.handed > 0.0 {
+            Rect::from_min_size(end - vec2(0.0, space), vec2(0.0, self.took))
+        } else {
+            Rect::from_min_size(top, vec2(0.0, snapped(ui, HEIGHT * share)))
+        };
+        ui.advance_cursor_after_rect(takes);
         ui.ctx().request_repaint();
         false
     }

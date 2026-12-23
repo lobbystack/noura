@@ -199,7 +199,8 @@ impl App {
             1 => "Skipped 1 hidden file or link.".to_owned(),
             count => format!("Skipped {count} hidden files or links."),
         };
-        self.show_done(&title, skipped);
+        let stays = imported.skipped > 0;
+        self.show_done(&title, skipped, stays);
     }
 
     /// Whether `paths` is exactly the item at `relative_path` in the open
