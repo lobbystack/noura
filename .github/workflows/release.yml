@@ -538,7 +538,7 @@ jobs:
   # puts the previous one back and fails, and the release stays a draft.
   # docs/releasing.md explains the setup.
   deploy-server:
-    needs: [create-release, build]
+    needs: [create-release, build, sign-linux]
     environment: sync-server
     concurrency:
       group: deploy-sync-server

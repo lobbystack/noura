@@ -4,7 +4,7 @@ Push a version tag from `main`. The release workflow checks that CI passed on th
 
 ## Set up the release environment once
 
-The workflow's `build` job runs in a GitHub environment named `release`, and only that environment should hold the signing keys. Set it up in the repository settings:
+The workflow's `build` and `sign-linux` jobs run in a GitHub environment named `release`, and only that environment should hold the signing keys. Set it up in the repository settings:
 
 1. Open **Settings** > **Environments** and create an environment named `release`.
 2. Under **Deployment protection rules**, turn on **Required reviewers** and add the maintainers who approve releases. If you're the only maintainer, leave **Prevent self-review** off so you can approve your own release.
@@ -45,7 +45,7 @@ The updater key signs update bundles, not installers. Windows shows a SmartScree
 
 ### Create the Linux repository key
 
-One OpenPGP key signs Noura's apt, dnf, zypper and pacman repositories, the `.rpm` and the Arch package. Until its public half is in this repository, a release has no Linux repositories. The `build` job says so in a notice and publishes the usual files, and the `.deb` and the `.rpm` add no repository.
+One OpenPGP key signs Noura's apt, dnf, zypper and pacman repositories, the `.rpm` and the Arch package. Until its public half is in this repository, a release has no Linux repositories. The `sign-linux` job says so in a notice, the release holds the usual files, and the `.deb` and the `.rpm` add no repository. The website doesn't build without the public key either, because its install commands name the key's fingerprint.
 
 1. Create the key in a new folder outside the repository. It needs `gpg`, which `brew install gnupg` installs:
 
@@ -70,14 +70,16 @@ One OpenPGP key signs Noura's apt, dnf, zypper and pacman repositories, the `.rp
    cp ~/.noura/linux-repository/repository.asc apps/desktop/packaging/linux/repository.asc
    ```
 
-That commit turns the repositories on for good. From then on, the Linux `build` job signs a scratch file with the secrets before it compiles anything, and a missing or wrong secret stops the release before it's public. Don't remove `repository.asc` to get a release out: computers that already have the repository would find no index in it, and their update command would report an error.
+   The website build reads the fingerprint from this file, so there's nothing to copy into the docs. After the site deploys, compare the fingerprint in the [quickstart](https://noura.app/docs/getting-started/quickstart/) with the one the script printed.
+
+That commit turns the repositories on for good. From then on, the `sign-linux` job signs a scratch file with the secrets in its first minutes, and a missing or wrong secret stops the release before it's public. Don't remove `repository.asc` to get a release out: computers that already have the repository would find no index in it, and their update command would report an error.
 
 The key is RSA 4096, which each supported apt, rpm and pacman accepts, and it never expires. An expiry date would lock out every installed copy on that day, because a replacement key arrives through the updates the old key signs.
 
-- **If you replace the key**: append the new public key to `repository.asc`, keep signing with the old one, and release at least one version that way. Computers that install it accept both, and dnf and zypper ask people to approve the new one when it's first used. Then store the new private key and passphrase. pacman reads no key from the package, so people on Arch add the new one with the quickstart's first two commands.
+- **If you replace the key**: append the new public key to `repository.asc`, keep signing with the old one, and release at least one version that way. Computers that install it accept both, and dnf and zypper ask people to approve the new one when it's first used. Then store the new private key and passphrase. pacman reads no key from the package, so people on Arch add the new one with the quickstart's first two commands. While `repository.asc` holds both keys, the quickstart gives both fingerprints. Remove the old key from it once you've stopped supporting copies that only know that one.
 - **If you lose the private key**: restore it from the backup. Without a backup, create a new key, replace `repository.asc` and the secrets, and release. Computers refuse that release's repositories, so tell people to download the new `.deb` or `.rpm` once and install it over the old one, which replaces the key. People on Arch add the new key.
 - **If someone else gets the private key**: create a new key and follow the steps for a lost one, without the overlap. Publish `revocation.asc` with the announcement, because package managers don't look for revocations on their own.
-- **If you set an expiry date on the key anyway**: the check at the start of the `build` job fails once it passes. Extend the date with `gpg --quick-set-expire`, export the public key again and release it before that day. After it, treat the key as lost.
+- **If you set an expiry date on the key anyway**: the check at the start of the `sign-linux` job fails once it passes. Extend the date with `gpg --quick-set-expire`, export the public key again and release it before that day. After it, treat the key as lost.
 
 ### Rebuild the website after each release
 
@@ -143,12 +145,13 @@ If that server then fails to start, restore the backup by hand.
 
 The workflow in `.github/workflows/release.yml` runs these jobs in order:
 
-- **verify**: fails unless the tag equals `v` plus the workspace version and points to a commit on `main`, or on `release/<version>` for a release cut from an earlier commit of `main`. It then looks for a CI run that passed on the commit's tree, with `.github/scripts/ci-evidence.sh`. The pull request's run counts when the squash merge reproduced the tree it tested, so a tag pushed right after the merge passes at once. Otherwise **verify** waits up to 60 minutes for CI on `main` and fails unless it passes. A later push to `main` cancels that run, and **verify** then fails too: once CI on `main` is idle, run the cancelled run again with `gh run rerun`, then rerun **verify**.
-- **create-release**: creates a draft release for the tag.
+- **verify**: fails unless the tag equals `v` plus the workspace version, is newer than every public release, keeps the [Linux repositories](#linux-repositories) once they exist, and points to a commit on `main`, or on `release/<version>` for a release cut from an earlier commit of `main`. It then looks for a CI run that passed on the commit's tree, with `.github/scripts/ci-evidence.sh`. The pull request's run counts when the squash merge reproduced the tree it tested, so a tag pushed right after the merge passes at once. Otherwise **verify** waits up to 60 minutes for CI on `main` and fails unless it passes. A later push to `main` cancels that run, and **verify** then fails too: once CI on `main` is idle, run the cancelled run again with `gh run rerun`, then rerun **verify**.
+- **create-release**: creates a draft release for the tag, or reuses the draft of an earlier attempt. It stops if the release is already public, so **Re-run all jobs** can't replace files people downloaded.
 - **plugins**: builds Noura’s plugins once, with `scripts/build-shipped-plugins.sh`, so every platform’s app holds the same bytes and the same hashes.
-- **build**: waits for approval, then runs `scripts/package-desktop.sh --built-plugins` on each platform with the signing keys and uploads the packages, their updater signatures, the AppImage's `.zsync` file, and the license list to the draft. On Linux it also signs and uploads the [Linux repositories](#linux-repositories).
+- **build**: waits for approval, then runs `scripts/package-desktop.sh --built-plugins` on each platform with the signing keys and uploads the packages, their updater signatures, the AppImage's `.zsync` file, and the license list to the draft.
+- **sign-linux**: waits for the same approval as **build**, then for the Linux packages. It signs them and the indexes of the [Linux repositories](#linux-repositories) and uploads the result. [How the Linux key is kept apart](#how-the-linux-key-is-kept-apart) explains why it's a job of its own.
 - **deploy-server**: runs `.github/scripts/deploy-server.sh`, which [moves sync.noura.app to this commit's server](#let-a-release-update-syncnouraapp) and waits until `GET /version` names the commit. It builds the image first if CI didn't publish one. If the new server doesn't answer, the script puts the previous one back and fails. The release then stays a draft until you fix the cause and rerun the job.
-- **publish**: checks the Linux repositories against the packages, writes the update feed `latest.json` with `scripts/write-update-feed.sh`, records build provenance for every file, adds the stable file names below and the [plugin files](#plugins-people-download), checks each plugin file against its hash, publishes the release, and starts a website build so noura.app shows the new version.
+- **publish**: refuses a release that's already public, checks the Linux repositories against the packages, writes the update feed `latest.json` with `scripts/write-update-feed.sh`, records build provenance for every file, adds the stable file names below and the [plugin files](#plugins-people-download), checks each plugin file against its hash, publishes the release, and starts a website build so noura.app shows the new version.
 - **store-package**: builds the [Microsoft Store package](#publish-to-the-microsoft-store) once you've set the Store variables, and skips otherwise.
 
 | File                         | Platform                       |
@@ -461,9 +464,11 @@ The first time someone installs the `.deb` or the `.rpm`, its install script add
 - The `.deb` writes `/etc/apt/sources.list.d/noura.sources`. Its `Signed-By` line limits the key to this repository, and nothing goes into apt's trusted keyrings.
 - The `.rpm` writes `noura.repo` in `/etc/zypp/repos.d` when that folder exists, and otherwise in `/etc/yum.repos.d`. Its `gpgkey` line names the key. dnf and zypper show the key's fingerprint and ask before they first use it, then keep it in the RPM database. Until someone approves the key, an unattended `zypper dup` stops at Noura's repository and updates nothing. The quickstart therefore has people on openSUSE run `rpm --import` before they install.
 
-Both keep the key in `/usr/lib/noura/repository.asc`, so an upgrade can bring a new one. They also leave an empty file, `/var/lib/noura/repository-added`, and an install script that finds it changes nothing. An entry someone disabled, edited or deleted therefore stays that way. Removing the package deletes the entry, the key and that file. The next install starts over. A package can't change the RPM database while it's being removed, so dnf's and zypper's copy of the key stays there until someone removes it with `rpm -e`.
+Both keep the key in `/usr/lib/noura/repository.asc`, so an upgrade can bring a new one. They also leave a marker file, `/var/lib/noura/repository-added`, and an install script that finds it changes nothing. An entry someone disabled, edited or deleted therefore stays that way.
 
-pacman has no accepted way for a package to add a repository, so people on Arch add it once with the commands in the [quickstart](https://noura.app/docs/getting-started/quickstart/). `scripts/linux-repository-test/arch-commands.sh` holds the same commands for the test. Keep both the same.
+Neither package adds an entry when any other one already names `noura.app/linux`, even one that's turned off. apt stops working entirely when two entries give one repository different keys. The marker names the entry the script wrote and is empty when it wrote none. Removing the package deletes the key, the marker, and the entry the marker names, unless someone has replaced that entry with their own. The next install starts over. A package can't change the RPM database while it's being removed, so dnf's and zypper's copy of the key stays there until someone removes it with `rpm -e`.
+
+pacman has no accepted way for a package to add a repository, so people on Arch add it once with the commands in the [quickstart](https://noura.app/docs/getting-started/quickstart/). The commands trust the key by its fingerprint. Every key Noura makes carries the same address, so after a key change `hello@noura.app` would pick the old one. The test runs the commands from the quickstart itself.
 
 ### Where the repository files are
 
@@ -481,6 +486,8 @@ Follow these rules, because installed copies depend on them:
 
 - Keep the addresses on the left side of `_redirects`. The right side can change if the files move.
 - Don't delete the latest release, or mark an earlier one as the latest. The toolchain manifest is a prerelease, which GitHub never picks as the latest.
+- Cut a hotfix from a commit that has both `repository.asc` and the current `.github/workflows/release.yml`, with its scripts. A tag runs the workflow of its own commit, so an older commit skips the checks below and publishes a release without indexes. Everyone's system update then reports an error. If the fix belongs on an older version, bring those files over from `main` first, or don't approve the deployment.
+- Give a hotfix a version above the latest one. The workflow refuses to publish an older version, because the latest release also holds `latest.json` for the copies that update themselves.
 - Name assets with letters, digits, `.`, `_` and `-` only. GitHub renames others, and `scripts/check-linux-repository.sh` fails on them.
 
 ### Test the repositories
@@ -491,7 +498,25 @@ Run the test by hand after a change to the packages, the repositories or `_redir
 scripts/test-linux-repositories.sh
 ```
 
-It relabels the latest release's `.deb` as two versions and signs them with a throwaway key. Then it installs the first in a clean container of each distribution, publishes the second on an imitation of noura.app and GitHub, and runs the system's update command. It also checks that a changed index, a changed package and another key's signature are refused, that a disabled or deleted entry stays that way, and that removal cleans up. To test one distribution, add its name, such as `debian-13`.
+It relabels the latest release's `.deb` as two versions and signs them with a throwaway key and the tools a release uses. Then it installs the first in a clean container of each distribution, publishes the second on an imitation of noura.app and GitHub, and runs the system's update command. It also checks that a changed index, a changed package and another key's signature are refused, that a disabled or deleted entry stays that way, that an entry someone wrote survives installing and removing the package, that Arch accepts a new key, and that removal cleans up. To test one distribution, add its name, such as `debian-13`.
+
+`.github/scripts/release-guard-test.sh` tries the rules for versions, public releases and missing indexes without GitHub. CI runs it.
+
+### How the Linux key is kept apart
+
+The `build` job runs build scripts from every crate, several actions and tools it downloads. Any of them could leave a process behind or replace `gpg`, so that job never receives the Linux key. The `sign-linux` job gets a computer of its own, where nothing compiles and no cache is restored. It checks out seven files and runs `scripts/linux-repository.sh` in a container without a network. `scripts/linux-signing.Dockerfile` fixes the version of each tool in it.
+
+The job starts together with **build** and waits, because GitHub asks for approval each time a job in the `release` environment becomes ready. Starting both at once keeps that to one approval. If **sign-linux** fails, fix the cause and choose **Re-run failed jobs**. If you run a Linux build again on its own, **publish** refuses the draft, because the new `.rpm` isn't signed. Choose **Re-run all jobs** then.
+
+The signature proves that a package came from this workflow. It can't show that the build itself was clean.
+
+To move to newer tools, change the image's digest and the date in `scripts/linux-signing.Dockerfile`, and run `scripts/test-linux-repositories.sh`.
+
+### Known limits of the repositories
+
+- **An old index still counts as valid.** The indexes carry no expiry date. Someone who controls the network or noura.app can serve an earlier release's signed files. Ordinary updates with apt, dnf and pacman then keep the installed version, but `zypper dup`, `dnf distro-sync` and `pacman -Syuu` go back to the older one. The same person can also keep serving the current files so that a computer never hears of an update, and nothing warns about it. Changing a package or an index still fails the signature check.
+- **Expiry dates would need a renewal job.** The indexes would have to be signed again on a schedule, which means using the key without anyone's approval, and every computer would report an error if that job stopped. Noura doesn't do that.
+- **Some update commands fail while noura.app or GitHub is down.** `sudo zypper dup` and `sudo pacman -Syu` stop with an error that names Noura's repository, and update nothing on the computer until it's back or the person turns that repository off. `sudo apt update` reports a warning or an error, and `sudo apt upgrade` still installs other updates. dnf skips Noura's repository, because its entry sets `skip_if_unavailable`.
 
 ## Release checks in CI
 
