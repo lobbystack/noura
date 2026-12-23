@@ -993,13 +993,21 @@ fn segments(ui: &mut Ui, id: Id, extra: &Extra, palette: &Palette) -> Option<Str
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), SEGMENT), Sense::hover());
         let count = extra.choices.len() as f32;
         let gap = SPACE_2; // half-step: segments sit close, as one control
-        let width = (row.width() - gap * (count - 1.0)) / count;
         let text = font(ui.ctx(), SUPPORTING_SIZE, Weight::Medium);
+        let words: Vec<f32> = extra
+            .choices
+            .iter()
+            .map(|choice| {
+                line(ui, &choice.label, text.clone(), f32::INFINITY)
+                    .size()
+                    .x
+            })
+            .collect();
+        let widths = segment_widths(&words, row.width() - gap * (count - 1.0));
+        let mut left = row.left();
         for (at, choice) in extra.choices.iter().enumerate() {
-            let rect = Rect::from_min_size(
-                pos2(row.left() + at as f32 * (width + gap), row.top()),
-                vec2(width, SEGMENT),
-            );
+            let rect = Rect::from_min_size(pos2(left, row.top()), vec2(widths[at], SEGMENT));
+            left += widths[at] + gap;
             let response = ui.interact(rect, id.with(("segment", at)), Sense::click());
             let checked = extra.chosen.as_deref() == Some(choice.id.as_str());
             response.widget_info(|| {
@@ -1039,6 +1047,20 @@ fn segments(ui: &mut Ui, id: Id, extra: &Extra, palette: &Palette) -> Option<Str
         }
     });
     picked
+}
+
+/// How wide each segment of a row `room` wide is, for labels `words` wide:
+/// all the same, or when a label doesn't fit in that, as wide as each label
+/// needs with the rest shared out.
+fn segment_widths(words: &[f32], room: f32) -> Vec<f32> {
+    let count = words.len() as f32;
+    let same = room / count;
+    let spare = (room - words.iter().sum::<f32>()) / count;
+    let fits = words.iter().all(|word| word + SPACE_8 <= same);
+    if fits || spare < SPACE_8 {
+        return vec![same; words.len()];
+    }
+    words.iter().map(|word| word + spare).collect()
 }
 
 fn section_of(line: Line) -> usize {

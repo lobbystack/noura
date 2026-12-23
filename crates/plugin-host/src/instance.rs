@@ -49,15 +49,16 @@ use bindings::exports::noura::plugin::{
 pub use bindings::noura::plugin::ai::{
     Attachment as AiAttachment, AttachmentKind as AiAttachmentKind, ChangeKind as AiChangeKind,
     Chat as AiChat, ChatRun as AiChatRun, Completion as AiCompletion,
-    CompletionRequest as AiCompletionRequest, Effort as AiEffort, Failure as AiFailure,
-    FileChange as AiFileChange, FlowAnswer as AiFlowAnswer, FlowItem as AiFlowItem,
-    FlowStep as AiFlowStep, FlowSteps as AiFlowSteps, Message as AiMessage,
-    MessageKind as AiMessageKind, MessageStatus as AiMessageStatus, Model as AiModel, Orb as AiOrb,
-    OrbChanges as AiOrbChanges, OrbRun as AiOrbRun, OrbRunStatus as AiOrbRunStatus,
-    OrbStart as AiOrbStart, OrbState as AiOrbState, OrbsHome as AiOrbsHome, Place as AiPlace,
-    PlanItem as AiPlanItem, PlanState as AiPlanState, Provider as AiProvider, Request as AiRequest,
-    Retention as AiRetention, Run as AiRun, RunAuthor as AiRunAuthor, RunMessage as AiRunMessage,
-    RunRow as AiRunRow, RunStatus as AiRunStatus, RunStep as AiRunStep, RunView as AiRunView,
+    CompletionRequest as AiCompletionRequest, Effort as AiEffort, EffortLevel as AiEffortLevel,
+    Failure as AiFailure, FileChange as AiFileChange, FlowAnswer as AiFlowAnswer,
+    FlowItem as AiFlowItem, FlowStep as AiFlowStep, FlowSteps as AiFlowSteps, Message as AiMessage,
+    MessageKind as AiMessageKind, MessageStatus as AiMessageStatus, Model as AiModel,
+    ModelLevels as AiModelLevels, Orb as AiOrb, OrbChanges as AiOrbChanges, OrbRun as AiOrbRun,
+    OrbRunStatus as AiOrbRunStatus, OrbStart as AiOrbStart, OrbState as AiOrbState,
+    OrbsHome as AiOrbsHome, Place as AiPlace, PlanItem as AiPlanItem, PlanState as AiPlanState,
+    Provider as AiProvider, Request as AiRequest, Retention as AiRetention, Run as AiRun,
+    RunAuthor as AiRunAuthor, RunMessage as AiRunMessage, RunRow as AiRunRow,
+    RunStatus as AiRunStatus, RunStep as AiRunStep, RunView as AiRunView,
     ScheduleRow as AiScheduleRow, Source as AiSource, StepIcon as AiStepIcon,
     StepState as AiStepState, Suggestion as AiSuggestion, ThreadItem as AiThreadItem,
     ToolCall as AiToolCall, ToolDefinition as AiToolDefinition, ToolResult as AiToolResult,
@@ -984,6 +985,10 @@ impl ai::Host for HostState {
         self.with_ai(|ai| ai.models())
     }
 
+    fn levels(&mut self) -> Result<Vec<ai::ModelLevels>, types::Error> {
+        self.with_ai(|ai| ai.levels())
+    }
+
     fn chats(&mut self) -> Result<Vec<ai::Chat>, types::Error> {
         self.with_ai(|ai| ai.chats())
     }
@@ -1102,6 +1107,19 @@ impl ai::Host for HostState {
         expected_revision: String,
     ) -> Result<ai::Orb, types::Error> {
         self.with_ai(|ai| ai.update_orb(&id, changes, &expected_revision))
+    }
+
+    fn orb_level(&mut self, id: String) -> Result<Option<ai::EffortLevel>, types::Error> {
+        self.with_ai(|ai| ai.orb_level(&id))
+    }
+
+    fn set_orb_level(
+        &mut self,
+        id: String,
+        level: Option<ai::EffortLevel>,
+        expected_revision: String,
+    ) -> Result<ai::Orb, types::Error> {
+        self.with_ai(|ai| ai.set_orb_level(&id, level, &expected_revision))
     }
 
     fn set_orb_paused(

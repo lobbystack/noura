@@ -490,7 +490,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## models.dev (AI provider catalog)
 
-`crates/app-core/catalog/ai-providers.json` lists the AI providers Settings offers. `scripts/ai-providers.sh` writes it from the models.dev catalog. [The models.dev provenance record](docs/provenance/models-dev.md) lists what the script keeps and changes.
+`crates/app-core/catalog/ai-providers.json` lists the AI providers Settings offers. `scripts/ai-providers.sh` writes it from the models.dev catalog, and the app downloads newer lists of models from the same catalog. [The models.dev provenance record](docs/provenance/models-dev.md) lists what the script keeps and changes.
 
 MIT License
 

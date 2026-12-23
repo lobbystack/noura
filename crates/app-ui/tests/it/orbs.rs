@@ -13,7 +13,7 @@ use crate::support;
 use std::{future::Future, path::PathBuf, pin::Pin};
 
 use app_core::{
-    AiEffort, Platform,
+    AiEffort, AiEffortLevel, Platform,
     ai_client::{
         AiProviderEventStream, AiProviderStreamEvent, AiStreamer, ResolvedAiStreamRequest,
     },
@@ -371,9 +371,9 @@ fn the_panels_model_and_effort_menus_write_the_orbs_file() {
             .is_some()
     });
 
-    pick_model(harness, "Meetings", "Claude", "Claude Opus 5.5");
+    pick_model(harness, "Meetings", "Claude", "Claude Opus 5.6");
     wait_until(harness, |_| {
-        orb_file(&opened.root, "Meetings").contains("model: claude-opus-5-5")
+        orb_file(&opened.root, "Meetings").contains("model: claude-opus-5-6")
     });
     let harness = &mut opened.harness;
     let file = orb_file(&opened.root, "Meetings");
@@ -385,9 +385,9 @@ fn the_panels_model_and_effort_menus_write_the_orbs_file() {
             .is_some_and(|effort| effort.value().as_deref() == Some("Medium"))
     });
 
-    pick(harness, "Effort", "High");
+    pick(harness, "Effort", "Max");
     wait_until(harness, |_| {
-        orb_file(&opened.root, "Meetings").contains("effort: high")
+        orb_file(&opened.root, "Meetings").contains("effort: max")
     });
     let harness = &mut opened.harness;
     let meetings = harness
@@ -398,7 +398,7 @@ fn the_panels_model_and_effort_menus_write_the_orbs_file() {
         .into_iter()
         .find(|orb| orb.title == "Meetings")
         .unwrap();
-    assert_eq!(meetings.model.as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(meetings.model.as_deref(), Some("claude-opus-5-6"));
     assert_eq!(meetings.effort, Some(AiEffort::High));
 
     // Its triggers read as plain words, while its file keeps them as
@@ -436,11 +436,13 @@ fn the_panels_model_and_effort_menus_write_the_orbs_file() {
     assert!(orb_file(&opened.root, "Meetings").contains("- schedule 30 8 * * 1-5"));
     let harness = &mut opened.harness;
 
-    // A model that takes no effort drops it, and its menu goes.
+    // A model that takes no effort has no menu for it, and the choice stays
+    // for the next model.
     pick_model(harness, "Meetings", "Local", "llama3");
     wait_until(harness, |_| {
-        orb_file(&opened.root, "Meetings").contains("effort: null")
+        orb_file(&opened.root, "Meetings").contains("model: llama3")
     });
+    assert!(orb_file(&opened.root, "Meetings").contains("effort: max"));
     let harness = &mut opened.harness;
     wait_until(harness, |harness| {
         harness
@@ -738,7 +740,7 @@ fn the_model_picker_lists_recent_models_then_each_providers_under_its_name() {
     let sections = model_sections(harness);
     assert_eq!(sections[0].0, "Claude");
     assert!(
-        sections[0].1.contains(&"Claude Opus 5.5".to_owned()),
+        sections[0].1.contains(&"Claude Opus 5.6".to_owned()),
         "{sections:?}"
     );
     press(harness, Key::Escape);
@@ -783,12 +785,12 @@ fn a_model_and_an_effort_picked_in_chats_message_box_reach_the_default_orb() {
     harness
         .input_mut()
         .events
-        .push(Event::Text("opus 5.5".to_owned()));
+        .push(Event::Text("opus 5.6".to_owned()));
     settle(harness);
     harness
         .get_by_role_and_label(Role::ListBox, "Model")
         .get_by_role_and_label(Role::Group, "Claude")
-        .get_by_role_and_label(Role::ListBoxOption, "Claude Opus 5.5")
+        .get_by_role_and_label(Role::ListBoxOption, "Claude Opus 5.6")
         .click();
     // The popup stays open, and the model's efforts show in it.
     wait_until(harness, |harness| {
@@ -798,7 +800,7 @@ fn a_model_and_an_effort_picked_in_chats_message_box_reach_the_default_orb() {
     });
     assert_eq!(
         default_orb(harness).model.as_deref(),
-        Some("claude-opus-5-5")
+        Some("claude-opus-5-6")
     );
     assert_eq!(
         default_orb(harness).provider.as_deref(),
@@ -806,10 +808,11 @@ fn a_model_and_an_effort_picked_in_chats_message_box_reach_the_default_orb() {
     );
     harness
         .get_by_role_and_label(Role::RadioGroup, "Effort")
-        .get_by_role_and_label(Role::RadioButton, "High")
+        .get_by_role_and_label(Role::RadioButton, "Extra high")
         .click();
     wait_until(harness, |harness| {
-        default_orb(harness).effort == Some(AiEffort::High)
+        let level = harness.state().app().orb_level(&default_orb(harness).id);
+        level.unwrap() == Some(AiEffortLevel::ExtraHigh)
     });
     assert!(
         harness
@@ -822,7 +825,10 @@ fn a_model_and_an_effort_picked_in_chats_message_box_reach_the_default_orb() {
         .get_by_role_and_label(Role::Form, "Ask anything")
         .get_by_role_and_label(Role::ComboBox, "Model")
         .value();
-    assert_eq!(model.as_deref(), Some("Claude / Claude Opus 5.5 High"));
+    assert_eq!(
+        model.as_deref(),
+        Some("Claude / Claude Opus 5.6 Extra high")
+    );
 }
 
 #[test]
@@ -855,10 +861,10 @@ fn a_model_noura_cant_save_says_why_and_the_message_box_keeps_the_old_one() {
     harness
         .input_mut()
         .events
-        .push(Event::Text("opus 5.5".to_owned()));
+        .push(Event::Text("opus 5.6".to_owned()));
     settle(harness);
     harness
-        .get_by_role_and_label(Role::ListBoxOption, "Claude Opus 5.5")
+        .get_by_role_and_label(Role::ListBoxOption, "Claude Opus 5.6")
         .click();
     wait_until(harness, |harness| {
         harness.query_all(By::new().role(Role::Label)).any(|label| {

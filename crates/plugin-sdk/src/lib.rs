@@ -483,19 +483,20 @@ pub mod navigation {
 pub mod ai {
     pub use crate::noura::plugin::ai::{
         Attachment, AttachmentKind, ChangeKind, Chat, ChatRun, Completion, CompletionError,
-        CompletionRequest, Effort, Failure, FileChange, FlowAnswer, FlowItem, FlowStep, FlowSteps,
-        Message, MessageKind, MessageStatus, Model, Orb, OrbChanges, OrbRun, OrbRunStatus,
-        OrbStart, OrbState, OrbsHome, Place, PlanItem, PlanState, Provider, Request, Retention,
-        Run, RunAuthor, RunMessage, RunRow, RunStatus, RunStep, RunView, ScheduleRow, Source,
-        StepIcon, StepState, Suggestion, ThreadItem, ToolCall, ToolDefinition, ToolResult,
-        WebError, WebPage, WebResult, answer_tools, attach_to, attachments, chat_flow, chat_runs,
-        chats, complete, create_chat, create_orb, create_orb_from_request, delete_orb,
-        hide_suggestion, home, keep_orbs_running, models, orb_runs, orbs, orbs_held,
-        pending_messages, providers, read_chat, read_orb, read_run, read_run_view, rename_chat,
-        resume, review_orb, run_orb, run_tools, send, send_along, send_to_orb, set_orb_paused,
-        set_retention, sign_in_with_chatgpt, start_run, start_suggestion, stop, suggestions,
-        suggestions_due, tool_ask, tool_step, undo_run, update_orb, web_fetch, web_ready,
-        web_search, workspace_tools,
+        CompletionRequest, Effort, EffortLevel, Failure, FileChange, FlowAnswer, FlowItem,
+        FlowStep, FlowSteps, Message, MessageKind, MessageStatus, Model, ModelLevels, Orb,
+        OrbChanges, OrbRun, OrbRunStatus, OrbStart, OrbState, OrbsHome, Place, PlanItem, PlanState,
+        Provider, Request, Retention, Run, RunAuthor, RunMessage, RunRow, RunStatus, RunStep,
+        RunView, ScheduleRow, Source, StepIcon, StepState, Suggestion, ThreadItem, ToolCall,
+        ToolDefinition, ToolResult, WebError, WebPage, WebResult, answer_tools, attach_to,
+        attachments, chat_flow, chat_runs, chats, complete, create_chat, create_orb,
+        create_orb_from_request, delete_orb, hide_suggestion, home, keep_orbs_running, levels,
+        models, orb_level, orb_runs, orbs, orbs_held, pending_messages, providers, read_chat,
+        read_orb, read_run, read_run_view, rename_chat, resume, review_orb, run_orb, run_tools,
+        send, send_along, send_to_orb, set_orb_level, set_orb_paused, set_retention,
+        sign_in_with_chatgpt, start_run, start_suggestion, stop, suggestions, suggestions_due,
+        tool_ask, tool_step, undo_run, update_orb, web_fetch, web_ready, web_search,
+        workspace_tools,
     };
 }
 

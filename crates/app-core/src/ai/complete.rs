@@ -66,6 +66,7 @@ impl Ai {
             messages: vec![text("system", &instructions), text("user", &request.prompt)],
             tools: None,
             reasoning: None,
+            facts: super::models::asks(&self.model_list(), &provider, None, false).1,
             cache_after: None,
         };
         let client = lock(&self.client).clone();

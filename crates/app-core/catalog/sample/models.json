@@ -1,0 +1,160 @@
+{
+  "anthropic": [
+    {
+      "id": "claude-haiku-4-5",
+      "name": "Claude Haiku 4.5",
+      "contextWindow": 200000,
+      "toolCall": true,
+      "images": true,
+      "family": "claude-haiku",
+      "releaseDate": "2025-10-15",
+      "turnsOff": true,
+      "budget": true,
+      "maxOutput": 64000
+    },
+    {
+      "id": "claude-opus-5-6",
+      "name": "Claude Opus 5.6",
+      "contextWindow": 1000000,
+      "toolCall": true,
+      "images": true,
+      "family": "claude-opus",
+      "releaseDate": "2026-12-21",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "maxOutput": 128000
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5",
+      "contextWindow": 1000000,
+      "toolCall": true,
+      "images": true,
+      "family": "claude-sonnet",
+      "releaseDate": "2026-09-28",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "maxOutput": 128000
+    }
+  ],
+  "deepseek": [
+    {
+      "id": "deepseek-flash",
+      "name": "DeepSeek V4.1 Flash 1214",
+      "contextWindow": 1048576,
+      "toolCall": true,
+      "images": true,
+      "family": "deepseek-flash",
+      "releaseDate": "2026-12-14",
+      "efforts": [
+        "low",
+        "high",
+        "max"
+      ],
+      "turnsOff": true,
+      "maxOutput": 393216
+    },
+    {
+      "id": "odd-model",
+      "name": "odd-model",
+      "efforts": [
+        "low",
+        "max"
+      ]
+    }
+  ],
+  "google": [
+    {
+      "id": "gemini-4-hydrogen",
+      "name": "Gemini 4 Hydrogen",
+      "contextWindow": 1048576,
+      "toolCall": true,
+      "images": true,
+      "family": "gemini",
+      "releaseDate": "2026-11-12",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "maxOutput": 65536
+    },
+    {
+      "id": "gemini-helium",
+      "name": "Gemini Helium",
+      "contextWindow": 1048576,
+      "toolCall": true,
+      "images": true,
+      "family": "gemini",
+      "releaseDate": "2026-12-18",
+      "efforts": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "maxOutput": 65536
+    },
+    {
+      "id": "gemini-3-pro-image",
+      "name": "Nano Banana Pro",
+      "contextWindow": 65536,
+      "media": true,
+      "images": true,
+      "family": "nano-banana-pro",
+      "releaseDate": "2026-05-28",
+      "efforts": [
+        "low",
+        "high"
+      ],
+      "maxOutput": 32768
+    }
+  ],
+  "openai": [
+    {
+      "id": "gpt-5.2-pro",
+      "name": "GPT-5.2 Pro",
+      "contextWindow": 400000,
+      "toolCall": true,
+      "images": true,
+      "family": "gpt-pro",
+      "releaseDate": "2025-12-11",
+      "efforts": [
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "maxOutput": 128000
+    },
+    {
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "contextWindow": 1050000,
+      "toolCall": true,
+      "images": true,
+      "family": "gpt-luna",
+      "releaseDate": "2026-09-22",
+      "efforts": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "maxOutput": 128000
+    }
+  ]
+}

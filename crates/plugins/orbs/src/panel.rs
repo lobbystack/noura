@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use plugin_sdk::{
     EditableStyle, Event, GroupedPickerOption, PickerSection, Value, View,
-    ai::{self, Effort, Model, Orb, OrbChanges, OrbStart, OrbState, Provider},
+    ai::{self, Model, Orb, OrbChanges, OrbStart, OrbState, Provider},
     clock,
     locale::{self, Lang},
 };
@@ -220,22 +220,23 @@ pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb) {
                 listed.then_some(chosen_id.as_str()),
             );
         }
-        if !chosen.efforts.is_empty() {
-            let efforts: Vec<(&str, &str)> = chosen
-                .efforts
+        let levels = ai::levels().unwrap_or_default();
+        if let Some(known) = levels
+            .iter()
+            .find(|known| known.provider == chosen.provider && known.model == chosen.id)
+        {
+            let options: Vec<(&str, &str)> = known
+                .levels
                 .iter()
-                .map(|effort| (look::effort_id(*effort), look::effort_label(*effort)))
+                .map(|level| (look::level_id(*level), look::level_label(*level)))
                 .collect();
-            let effort = orb
-                .effort
-                .filter(|effort| chosen.efforts.contains(effort))
-                .or(chosen.default_effort);
+            let level = look::level_shown(known, ai::orb_level(&orb.id).ok().flatten());
             view.choice_input(
                 panel,
                 EFFORT,
                 lang.pick("Effort", "Effort", "Esfuerzo"),
-                &efforts,
-                effort.map(look::effort_id),
+                &options,
+                level.map(look::level_id),
             );
         }
     }
@@ -421,11 +422,10 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         }
         Event::Changed(field) if field.node == EFFORT => {
             if let Value::Choice(Some(id)) = field.value
-                && let Some(effort) = look::effort_named(&id)
+                && let Some(level) = look::level_named(&id)
             {
-                change(state, |_| OrbChanges {
-                    effort: Some(Some(effort)),
-                    ..no_changes()
+                change_with(state, |orb| {
+                    ai::set_orb_level(&orb.id, Some(level), &orb.revision)
                 });
             }
         }
@@ -508,25 +508,23 @@ pub(crate) fn handle(state: &mut State, event: Event) {
     }
 }
 
+/// The level you chose stays: a model without it answers at the nearest
+/// lower one it has.
 fn choose_model(state: &mut State, provider: &str, model: &str) {
-    let models = ai::models().unwrap_or_default();
-    let efforts: Vec<Effort> = models
-        .iter()
-        .find(|known| known.provider == provider && known.id == model)
-        .map(|known| known.efforts.clone())
-        .unwrap_or_default();
-    change(state, |orb| OrbChanges {
+    change(state, |_| OrbChanges {
         provider: Some(provider.to_owned()),
         model: Some(model.to_owned()),
-        effort: orb
-            .effort
-            .filter(|effort| !efforts.contains(effort))
-            .map(|_| None),
         ..no_changes()
     });
 }
 
 fn change(state: &mut State, changes: impl FnOnce(&Orb) -> OrbChanges) {
+    change_with(state, |orb| {
+        ai::update_orb(&orb.id, &changes(orb), &orb.revision)
+    });
+}
+
+fn change_with(state: &mut State, write: impl FnOnce(&Orb) -> Result<Orb, plugin_sdk::Error>) {
     let Ok(orbs) = look::custom_orbs() else {
         return;
     };
@@ -534,7 +532,7 @@ fn change(state: &mut State, changes: impl FnOnce(&Orb) -> OrbChanges) {
         return;
     };
     let was_running = orb.state != OrbState::Review;
-    state.panel_notice = match ai::update_orb(&orb.id, &changes(&orb), &orb.revision) {
+    state.panel_notice = match write(&orb) {
         Ok(changed) if was_running && changed.state == OrbState::Review => {
             ai::review_orb(&changed.id)
                 .err()

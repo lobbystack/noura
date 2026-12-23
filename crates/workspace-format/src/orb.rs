@@ -79,7 +79,7 @@ pub const ORB_SCHEMA: &str = r#"{"properties":[
   {"name":"color","kind":{"enum":["red","orange","yellow","green","blue","purple","brown","gray"]},"nullable":true},
   {"name":"provider","kind":"string","nullable":true},
   {"name":"model","kind":"string","nullable":true},
-  {"name":"effort","kind":{"enum":["off","low","medium","high"]},"nullable":true},
+  {"name":"effort","kind":{"enum":["off","low","medium","high","xhigh","max"]},"nullable":true},
   {"name":"tools","kind":{"list":"string"},"default":[]},
   {"name":"reads","kind":{"list":{"reference":"*"}},"default":[]},
   {"name":"writes","kind":{"list":"string"},"default":[]},
@@ -814,11 +814,21 @@ pub enum Effort {
     Low,
     Medium,
     High,
+    /// Extra high, for the models that have a level between high and max.
+    XHigh,
+    Max,
 }
 
 impl Effort {
     /// Every effort, from least to most.
-    pub const ALL: [Self; 4] = [Self::Off, Self::Low, Self::Medium, Self::High];
+    pub const ALL: [Self; 6] = [
+        Self::Off,
+        Self::Low,
+        Self::Medium,
+        Self::High,
+        Self::XHigh,
+        Self::Max,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -826,6 +836,8 @@ impl Effort {
             Self::Low => "low",
             Self::Medium => "medium",
             Self::High => "high",
+            Self::XHigh => "xhigh",
+            Self::Max => "max",
         }
     }
 

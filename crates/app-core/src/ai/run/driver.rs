@@ -1057,9 +1057,10 @@ impl Ai {
             .messages(tools);
         // The older part of the chat becomes a summary while the request
         // doesn't fit, in the middle of a turn too.
-        let limit = compact::limit(Self::window(provider));
+        let limit = compact::limit(self.window(provider));
         let offered = history::tools(tools);
         let takes_images = models::takes_images(
+            &self.model_list(),
             &provider.kind,
             provider.endpoint.as_deref(),
             &provider.model,
@@ -1092,14 +1093,8 @@ impl Ai {
             request.push(plan);
         }
         let characters = history::characters(&request);
-        let reasoning = answer.effort.and_then(|effort| {
-            models::reasoning(
-                &provider.kind,
-                &provider.model,
-                orbs::public_effort(effort),
-                answers_tools,
-            )
-        });
+        let (reasoning, _) =
+            models::asks(&self.model_list(), provider, answer.effort, answers_tools);
         let Some(frames) = self.open_stream(
             id,
             provider,

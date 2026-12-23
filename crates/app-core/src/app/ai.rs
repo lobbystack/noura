@@ -483,6 +483,13 @@ impl App {
     /// open workspace's expired chats go to the trash once an hour.
     pub(super) fn poll_ai(&mut self) -> bool {
         self.session.ai.expire_chats_if_due();
+        let plugins = self.session.plugins();
+        self.session.ai.refresh_models_if_due(|| {
+            plugins
+                .rows()
+                .iter()
+                .any(|row| row.running && row.uses_ai())
+        });
         let version = self.session.ai.version();
         if version == self.ai_seen {
             return false;

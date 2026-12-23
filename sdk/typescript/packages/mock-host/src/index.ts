@@ -861,6 +861,7 @@ export class MockHost {
 						efforts: [],
 					}));
 				},
+				levels: () => (ai(), []),
 				chats: () => {
 					ai();
 					return [];
@@ -1009,6 +1010,8 @@ export class MockHost {
 				sendToOrb: (id: string) => (ai(), notFound(id)),
 				runOrb: (id: string) => (ai(), notFound(id)),
 				updateOrb: (id: string) => (ai(), notFound(id)),
+				orbLevel: (id: string) => (ai(), notFound(id)),
+				setOrbLevel: (id: string) => (ai(), notFound(id)),
 				setOrbPaused: (id: string) => (ai(), notFound(id)),
 				deleteOrb: (id: string) => (ai(), notFound(id)),
 				orbsHeld: () => (ai(), false),

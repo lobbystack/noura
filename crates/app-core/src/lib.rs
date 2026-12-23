@@ -110,12 +110,12 @@ pub use ai::run::machine::RunState;
 pub use ai::skills::SkillRow;
 pub use ai::waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind};
 pub use ai::{
-    AiCatalogModel, AiCatalogProvider, AiProviderChoice, AiProviderInput, AiProviderModel,
-    AiProviderRow, AiQuestion, AiToolDetail, AiToolPrompt, ChangeKindView, DEFAULT_CONTEXT_WINDOW,
-    ExecutorKind, ExecutorPresence, FileChange, MoveFacts, MoveMenu, NEW_CHAT_TITLE, OrbTemplate,
-    OrbsHome, PlaceUnavailable, PlanItemView, PlanState, RunAuthor, RunLocation, RunMessage,
-    RunPlace, RunRow, RunSource, RunStep, RunStepState, RunView, ScheduleRow, StuckReason,
-    Suggestion, ThreadItem, WebSearchRow, ai_provider_catalog,
+    AiCatalogEffort, AiCatalogModel, AiCatalogProvider, AiProviderChoice, AiProviderInput,
+    AiProviderModel, AiProviderRow, AiQuestion, AiToolDetail, AiToolPrompt, ChangeKindView,
+    DEFAULT_CONTEXT_WINDOW, ExecutorKind, ExecutorPresence, FileChange, MODEL_LIST_URL, MoveFacts,
+    MoveMenu, NEW_CHAT_TITLE, OrbTemplate, OrbsHome, PlaceUnavailable, PlanItemView, PlanState,
+    RunAuthor, RunLocation, RunMessage, RunPlace, RunRow, RunSource, RunStep, RunStepState,
+    RunView, ScheduleRow, StuckReason, Suggestion, ThreadItem, WebSearchRow, ai_provider_catalog,
     chatgpt::{CHATGPT_PLANS_NEEDED, CHATGPT_USAGE_URL, ChatGptStatus},
     copy::{PluginWords, StepIcon, short_title, shorten},
     executor_presence_rid,
@@ -277,13 +277,13 @@ pub use pdf_links::{PdfDestination, PdfLink, PdfLinkTarget, PdfOutlineItem, PdfP
 #[cfg(feature = "test-hooks")]
 pub use plugin_host::fake_github;
 pub use plugin_host::{
-    ActivityState, AiChatRun, AiEffort, AiModel, AiOrb, AiOrbChanges, AiOrbRun, AiOrbRunStatus,
-    AiOrbStart, AiOrbState, Avatar as PluginAvatar, ButtonIcon, CalendarMode, Check as PluginCheck,
-    Choice, Color as PluginColor, Column, ColumnPress, EditableStyle, Event as PluginEvent, Field,
-    Grant, GroupedPickerOption, HeadingLevel, HostKind, Icon as PluginIcon, ItemStatus,
-    MessageAuthor, Move as PluginMove, Naming as PluginNaming, PickerOption, PickerSection,
-    SortOrder, Submission, Target, Value as InputValue, View, ViewKind, ViewNode, VirtualRow,
-    keys_from_label, keys_label,
+    ActivityState, AiChatRun, AiEffort, AiEffortLevel, AiModel, AiModelLevels, AiOrb, AiOrbChanges,
+    AiOrbRun, AiOrbRunStatus, AiOrbStart, AiOrbState, Avatar as PluginAvatar, ButtonIcon,
+    CalendarMode, Check as PluginCheck, Choice, Color as PluginColor, Column, ColumnPress,
+    EditableStyle, Event as PluginEvent, Field, Grant, GroupedPickerOption, HeadingLevel, HostKind,
+    Icon as PluginIcon, ItemStatus, MessageAuthor, Move as PluginMove, Naming as PluginNaming,
+    PickerOption, PickerSection, SortOrder, Submission, Target, Value as InputValue, View,
+    ViewKind, ViewNode, VirtualRow, keys_from_label, keys_label,
 };
 pub use plugin_inputs::{date_time_fields, date_time_value, date_value};
 pub use plugins::{

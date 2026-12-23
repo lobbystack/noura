@@ -61,6 +61,7 @@ async fn each_live_provider_answers_a_short_message() {
                 messages: vec![text("user", "Reply with the single word: ready")],
                 tools: None,
                 reasoning: None,
+                facts: local_core::AiModelFacts::default(),
                 cache_after: None,
             })
             .unwrap();

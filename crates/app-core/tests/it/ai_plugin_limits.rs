@@ -635,12 +635,19 @@ fn a_name_can_pass_for_no_other() {
         "Sun \u{202e}semit",
         "Sun \u{43b}\u{443}\u{43d}\u{430}",
     ];
-    for name in refused {
-        for place in ["name", "@page@", "@command@"] {
+    // Each try compiles the plugin, so the first name goes everywhere and
+    // the others take turns.
+    let places = ["name", "@page@", "@command@"];
+    let tries = |at: usize| match at {
+        0 => &places[..],
+        _ => std::slice::from_ref(&places[at % places.len()]),
+    };
+    for (at, name) in refused.into_iter().enumerate() {
+        for place in tries(at) {
             assert!(!try_name(&mut app, place, name), "{place} {name:?} got in");
         }
     }
-    for name in [
+    let accepted = [
         "M\u{e9}t\u{e9}o",
         "L'\u{e9}t\u{e9}",
         "\u{397}\u{3bc}\u{3b5}\u{3c1}\u{3bf}\u{3bb}\u{3cc}\u{3b3}\u{3b9}\u{3bf}",
@@ -649,8 +656,9 @@ fn a_name_can_pass_for_no_other() {
         "\u{41f}\u{43e}\u{433}\u{43e}\u{434}\u{430}",
         "\u{92e}\u{94c}\u{938}\u{92e}",
         "Sun & moon 2",
-    ] {
-        for place in ["name", "@page@", "@command@"] {
+    ];
+    for (at, name) in accepted.into_iter().enumerate() {
+        for place in tries(at) {
             assert!(
                 try_name(&mut app, place, name),
                 "{place} {name:?}: {}",

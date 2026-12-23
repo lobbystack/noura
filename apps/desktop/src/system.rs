@@ -68,6 +68,11 @@ impl System for DesktopSystem {
         opener::open(dunce::simplified(path)).map_err(io::Error::other)
     }
 
+    /// The models.dev catalog.
+    fn model_list_url(&self) -> Option<String> {
+        Some(app_core::MODEL_LIST_URL.to_owned())
+    }
+
     /// This computer's sandbox and the egress proxy, with the toolchains
     /// Noura's signed manifest pins.
     fn commands(&self) -> app_core::CommandHost {

@@ -167,6 +167,22 @@ pub enum AiReasoning {
     Low,
     Medium,
     High,
+    XHigh,
+    Max,
+}
+
+/// What the list of models says about a request's model, beyond how hard
+/// it reasons.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AiModelFacts {
+    /// The model takes each level by its name. The request then writes the
+    /// level as Anthropic's or Gemini's newest models take it, even for a
+    /// model `genai` doesn't know by name.
+    pub named_levels: bool,
+    /// The most tokens the model writes in one answer, its thinking
+    /// included. Anthropic's requests must give a limit.
+    pub max_output: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -182,6 +198,8 @@ pub struct AiStreamInput {
     /// How hard the model reasons, or none for the provider's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning: Option<AiReasoning>,
+    #[serde(default)]
+    pub facts: AiModelFacts,
     /// The index of the message the provider's prompt cache may end
     /// after: the messages up to it stay the same from one request to the
     /// next. A provider that takes a cache mark, such as Anthropic, gets
@@ -273,6 +291,7 @@ pub struct ResolvedAiStreamRequest {
     pub messages: Vec<AiTransportMessage>,
     pub tools: Vec<AiToolDefinition>,
     pub reasoning: Option<AiReasoning>,
+    pub facts: AiModelFacts,
     /// The message the prompt cache may end after, as
     /// [`AiStreamInput::cache_after`] says.
     pub cache_after: Option<usize>,
@@ -708,6 +727,7 @@ impl AiFoundation {
             messages: input.messages,
             tools: input.tools.unwrap_or_default(),
             reasoning: input.reasoning,
+            facts: input.facts,
             cache_after,
         };
         if plan {
@@ -1185,6 +1205,7 @@ mod tests {
                 input_schema: serde_json::json!({"type": "object", "properties": {"path": {"type": "string"}}}),
             }]),
             reasoning: None,
+            facts: AiModelFacts::default(),
             cache_after: None,
         }
     }
@@ -1543,10 +1564,42 @@ mod tests {
             AiReasoning::Low,
             AiReasoning::Medium,
             AiReasoning::High,
+            AiReasoning::XHigh,
+            AiReasoning::Max,
         ]
         .into_iter()
         .map(|reasoning| reasoning_effort(reasoning).to_string())
         .collect();
-        assert_eq!(keywords, ["zero", "minimal", "low", "medium", "high"]);
+        assert_eq!(
+            keywords,
+            ["zero", "minimal", "low", "medium", "high", "xhigh", "max"]
+        );
+    }
+
+    /// OpenAI's own address gets the Responses API, without what OpenAI
+    /// refuses for some keys and models.
+    #[test]
+    fn openai_itself_is_asked_through_the_responses_api() {
+        let openai = AiProviderConfig {
+            endpoint: None,
+            kind: "openai".into(),
+            ..enabled_provider()
+        };
+        let body = |provider: &AiProviderConfig, reasoning| {
+            genai_streamer::chat_options(provider, reasoning, AiModelFacts::default()).extra_body
+        };
+        assert_eq!(
+            body(&openai, Some(AiReasoning::Max)),
+            Some(serde_json::json!({ "reasoning": { "effort": "max" }, "include": [] }))
+        );
+        assert_eq!(
+            body(&openai, None),
+            Some(serde_json::json!({ "reasoning": null, "include": [] }))
+        );
+        let elsewhere = AiProviderConfig {
+            endpoint: Some("http://localhost:1234/v1/".into()),
+            ..openai
+        };
+        assert_eq!(body(&elsewhere, Some(AiReasoning::Max)), None);
     }
 }

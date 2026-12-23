@@ -596,3 +596,55 @@ fn another_chats_message_box_takes_over_the_keyboard() {
     assert!(text.is_focused());
     assert_eq!(text.value().as_deref(), Some("Which pots?"));
 }
+
+/// Six levels, the most a model has, read in full in each language in the
+/// narrowest window.
+#[test]
+fn every_level_fits_in_the_narrowest_window() {
+    for labels in [
+        ["Off", "Low", "Medium", "High", "Extra high", "Max"],
+        ["Désactivé", "Faible", "Moyen", "Élevé", "Très élevé", "Max"],
+        ["Desactivado", "Bajo", "Medio", "Alto", "Muy alto", "Máx."],
+    ] {
+        let mut picker = picker("agent/opus", Some("off"));
+        let ViewKind::Input { choices, .. } = &mut picker.children[0].kind else {
+            unreachable!();
+        };
+        *choices = ["off", "low", "medium", "high", "xhigh", "max"]
+            .iter()
+            .zip(labels)
+            .map(|(id, label)| Choice {
+                id: (*id).into(),
+                label: label.into(),
+            })
+            .collect();
+        let (_data, mut harness) = harness(chat("", picker, Vec::new()), vec2(360.0, 640.0));
+        open(&mut harness);
+        let mut right = 0.0;
+        for label in labels {
+            let segment = harness
+                .get_by_role_and_label(Role::RadioButton, label)
+                .rect();
+            let text = {
+                let text = crate::theme::font(
+                    &harness.ctx,
+                    crate::theme::SUPPORTING_SIZE,
+                    crate::theme::Weight::Medium,
+                );
+                harness.ctx.fonts_mut(|fonts| {
+                    fonts
+                        .layout_no_wrap(label.to_owned(), text, egui::Color32::WHITE)
+                        .size()
+                        .x
+                })
+            };
+            assert!(
+                segment.width() >= text + 8.0,
+                "{label}: {segment} for {text}"
+            );
+            assert!(segment.left() >= right, "{label} overlaps");
+            right = segment.right();
+        }
+        assert!(right <= 360.0);
+    }
+}

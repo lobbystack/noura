@@ -60,6 +60,7 @@ Nobody reviews a plugin you install from GitHub, and the install dialog warns yo
 - **Keys**: the operating system's credential store holds each key under the profile's `org.noura.ai.<id>` service, and Noura reads it only when a request starts. Keys never reach plugins, workspace files, SQLite or logs.
 - **Endpoints**: a provider address must use HTTPS, or HTTP to a loopback address.
 - **Errors**: a plugin sees a stable code and a fixed message, never the provider's response body or headers.
+- **List of models**: Noura downloads the public models.dev catalog about once a day while AI is in use. It can add, change and remove models, but never where a provider's requests and key go. The request names no person, provider, model or workspace. [The AI runtime](../architecture/ai-runtime.md#the-list-of-models) lists the limits.
 - **ChatGPT sign-in**: Noura checks the ID token's signature, issuer, audience, expiry and nonce, and keeps the tokens in the credential store.
 
 A provider sees everything you send it. Noura can't limit what the provider keeps.

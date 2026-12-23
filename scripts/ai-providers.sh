@@ -2,13 +2,13 @@
 # Writes crates/app-core/catalog/ai-providers.json, the AI providers
 # Settings offers to connect with only a key, from the models.dev
 # catalog, which lists each provider's address and models in one file.
-# Pass a saved copy of api.json to work offline; otherwise it downloads
-# https://models.dev/api.json. Every provider it leaves out goes to stderr
-# with the reason. docs/provenance/models-dev.md describes the rules.
+# Pass a saved copy of api.json, and the day it was saved if not today, to
+# work offline; otherwise it downloads https://models.dev/api.json. Every
+# provider it leaves out goes to stderr with the reason. docs/provenance/models-dev.md describes the rules.
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-out="$repo/crates/app-core/catalog/ai-providers.json"
+out="${NOURA_CATALOG_OUT:-$repo/crates/app-core/catalog/ai-providers.json}"
 
 for tool in curl jq; do
   if ! command -v "$tool" >/dev/null; then
@@ -17,6 +17,7 @@ for tool in curl jq; do
   fi
 done
 
+day="${2:-$(date -u +%F)}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 if [ $# -ge 1 ]; then
@@ -82,13 +83,27 @@ jq '
 
   def slash: if endswith("/") then . else . + "/" end;
 
+  # The levels of reasoning a model takes by name, from least to most.
+  def efforts: [(.reasoning_options // [])[] | select(.type == "effort") | (.values // [])[]] as $has
+    | [("none", "minimal", "low", "medium", "high", "xhigh", "max") | select(. as $level | $has | index($level))];
+
+  # Whether models.dev gives a model the reasoning option `$type`.
+  def reasons($type): any((.reasoning_options // [])[]; .type == $type);
+
+  # The most tokens a model writes in one answer.
+  def output: (.limit.output // 0) as $o
+    | if $o > 0 and $o < 4294967296 then $o else null end;
+
   # One model as the catalog keeps it: its ID, name, context window,
   # whether it calls tools, whether it is made for media, whether it takes
-  # images, its family and its release date. Noura uses all but the ID, the
-  # window and the images to choose the models it shows at first.
+  # images, its family, its release date, the levels it reasons at, whether
+  # its reasoning turns off, whether it takes a budget of tokens for it, and
+  # the most it writes. Noura uses the name, the tools, the media, the family
+  # and the date to choose the models it shows at first. The app reads
+  # downloads by the same rules in crates/app-core/src/ai/model_list.rs.
   def entry_model:
     .id as $model_id
-    | {id: .id, name: ((.name // .id) | sub(" *\\(latest\\)"; "") | if . == "" then $model_id else . end)}
+    | {id: .id, name: ((.name // .id) | sub(" *\\(latest\\)"; "") | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "") | if . == "" then $model_id else . end)}
     + (context(.) as $c | if $c then {contextWindow: $c} else {} end)
     + (if .tool_call == true then {toolCall: true} else {} end)
     + (if media then {media: true} else {} end)
@@ -96,7 +111,11 @@ jq '
     + (if (.family | type) == "string" and .family != "" then {family: .family} else {} end)
     + (if (.release_date | type) == "string"
           and (.release_date | test("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$"))
-       then {releaseDate: .release_date} else {} end);
+       then {releaseDate: .release_date} else {} end)
+    + (efforts as $e | if ($e | length) > 0 then {efforts: $e} else {} end)
+    + (if reasons("toggle") then {turnsOff: true} else {} end)
+    + (if reasons("budget_tokens") then {budget: true} else {} end)
+    + (output as $o | if $o then {maxOutput: $o} else {} end);
 
   # The text models that are not deprecated, by name, and the default
   # model `$default` even when models.dev lists it as deprecated or not at
@@ -175,4 +194,6 @@ jq -r '
     | "  {\n" + join(",\n") + "\n  }";
   "[\n" + ([.kept | sort_by((.name | ascii_downcase), .id)[] | provider] | join(",\n")) + "\n]"
 ' "$work/deduped.json" > "$out"
+# The app prefers whichever is newer: this copy or its last download.
+printf '%s\n' "$day" > "${out%.json}.date"
 echo "Wrote $(jq length "$out") providers to ${out#"$repo/"}." >&2

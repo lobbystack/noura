@@ -355,6 +355,7 @@ dependencies = [
  "block2 0.6.2",
  "collab-sandbox",
  "editor-core",
+ "flate2",
  "futures",
  "hayro",
  "image",

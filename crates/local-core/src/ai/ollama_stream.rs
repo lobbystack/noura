@@ -100,7 +100,7 @@ pub(super) fn request_body(request: &ResolvedAiStreamRequest) -> Value {
             AiReasoning::Zero => json!(false),
             AiReasoning::Minimal | AiReasoning::Low => json!("low"),
             AiReasoning::Medium => json!("medium"),
-            AiReasoning::High => json!("high"),
+            AiReasoning::High | AiReasoning::XHigh | AiReasoning::Max => json!("high"),
         };
     }
     body

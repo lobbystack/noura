@@ -5,11 +5,12 @@
 use std::fmt;
 
 use crate::{
-    AiAttachment, AiChat, AiChatRun, AiCompletion, AiCompletionRequest, AiFailure, AiFlowItem,
-    AiMessage, AiModel, AiOrb, AiOrbChanges, AiOrbRun, AiOrbsHome, AiProvider, AiRequest,
-    AiRetention, AiRun, AiRunView, AiSuggestion, AiToolDefinition, AiToolResult, AiWebPage,
-    AiWebResult, ConfigError, ConfigScope, MenuBarEntry, Notification, PasteMethod, Recording,
-    RecordingOptions, ShortcutState, SpeechMicrophone, SpeechModel, SpeechPreferences,
+    AiAttachment, AiChat, AiChatRun, AiCompletion, AiCompletionRequest, AiEffortLevel, AiFailure,
+    AiFlowItem, AiMessage, AiModel, AiModelLevels, AiOrb, AiOrbChanges, AiOrbRun, AiOrbsHome,
+    AiProvider, AiRequest, AiRetention, AiRun, AiRunView, AiSuggestion, AiToolDefinition,
+    AiToolResult, AiWebPage, AiWebResult, ConfigError, ConfigScope, MenuBarEntry, Notification,
+    PasteMethod, Recording, RecordingOptions, ShortcutState, SpeechMicrophone, SpeechModel,
+    SpeechPreferences,
 };
 
 /// A workspace-relative path that crossed the plugin boundary: not empty,
@@ -411,6 +412,12 @@ pub trait AiChats: Send + Sync {
             .collect())
     }
 
+    /// The levels of reasoning each of those models takes, without the
+    /// models that take none.
+    fn levels(&self) -> Result<Vec<AiModelLevels>, ServiceError> {
+        Ok(Vec::new())
+    }
+
     /// The workspace's chats, the one changed last first.
     fn chats(&self) -> Result<Vec<AiChat>, ServiceError>;
 
@@ -552,6 +559,22 @@ pub trait AiChats: Send + Sync {
         &self,
         id: &str,
         _changes: AiOrbChanges,
+        _expected_revision: &str,
+    ) -> Result<AiOrb, ServiceError> {
+        Err(ServiceError::NotFound(id.to_owned()))
+    }
+
+    /// How hard the Orb `id`'s model reasons, as you chose it.
+    fn orb_level(&self, id: &str) -> Result<Option<AiEffortLevel>, ServiceError> {
+        Err(ServiceError::NotFound(id.to_owned()))
+    }
+
+    /// Set how hard the Orb `id`'s model reasons, when its file still
+    /// holds `expected_revision`.
+    fn set_orb_level(
+        &self,
+        id: &str,
+        _level: Option<AiEffortLevel>,
         _expected_revision: &str,
     ) -> Result<AiOrb, ServiceError> {
         Err(ServiceError::NotFound(id.to_owned()))

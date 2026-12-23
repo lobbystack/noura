@@ -25,6 +25,30 @@ impl App {
         self.session.ai.models().map_err(orb_error)
     }
 
+    /// The levels of reasoning each of those models takes, without those
+    /// that take none.
+    pub fn ai_model_levels(&self) -> Result<Vec<crate::AiModelLevels>, AppError> {
+        self.session.ai.levels().map_err(orb_error)
+    }
+
+    /// How hard the model of the Orb `id` reasons, as you chose it.
+    pub fn orb_level(&self, id: &str) -> Result<Option<crate::AiEffortLevel>, AppError> {
+        self.session.ai.orb_level(id).map_err(orb_error)
+    }
+
+    /// Set how hard the model of the Orb `id` reasons, or clear it.
+    pub fn set_orb_level(
+        &mut self,
+        id: &str,
+        level: Option<crate::AiEffortLevel>,
+        expected_revision: &str,
+    ) -> Result<AiOrb, AppError> {
+        self.session
+            .ai
+            .set_orb_level(id, level, expected_revision)
+            .map_err(orb_error)
+    }
+
     /// Create an Orb named `title` in `Orbs/<title>/`.
     pub fn create_orb(&mut self, title: &str) -> Result<AiOrb, AppError> {
         self.session.ai.create_orb(title).map_err(orb_error)

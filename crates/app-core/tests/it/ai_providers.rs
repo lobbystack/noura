@@ -391,15 +391,13 @@ fn a_catalog_providers_models_stay_as_you_chose() {
 
     let id = app.connect_ai_provider("neuralwatt", KEY).unwrap();
     let first = &app.ai_models().unwrap()[0];
-    assert_eq!(
-        (first.id.as_str(), first.name.as_str()),
-        ("kimi-k3.1-pro", "Kimi K3.1 Pro")
-    );
+    let own = entry.models.iter().find(|model| model.id == entry.model);
+    assert_eq!((&first.id, &first.name), (&entry.model, &own.unwrap().name));
 
     // Settings lists every model, with whether it shows.
     let settings = app.ai_provider_models(&id);
     assert_eq!(settings.len(), entry.models.len());
-    assert_eq!(settings[0].id, "kimi-k3.1-pro");
+    assert_eq!(settings[0].id, entry.model);
     assert!(settings[0].default && settings[1..].iter().all(|model| !model.default));
     let shown: Vec<&str> = settings
         .iter()
@@ -442,7 +440,7 @@ fn a_catalog_providers_models_stay_as_you_chose() {
     // The provider's own model always shows, and a model it doesn't
     // offer can't be chosen.
     let own = app
-        .set_ai_model_enabled(&id, "kimi-k3.1-pro", false)
+        .set_ai_model_enabled(&id, &entry.model, false)
         .unwrap_err();
     assert_eq!(own.code, "model_required");
     for enabled in [true, false] {
@@ -561,13 +559,14 @@ fn a_provider_outside_the_catalog_shows_every_model_it_offers() {
         [
             "claude-sonnet-5-5",
             "claude-fable-5-2",
-            "claude-opus-5-5",
-            "claude-haiku-5-5"
+            "claude-haiku-5-5",
+            "claude-opus-5-6",
+            "claude-sonnet-5-6"
         ]
     );
     app.set_ai_model_enabled(&proxy, "claude-fable-5-2", false)
         .unwrap();
-    assert_eq!(picker_models(&app, &proxy).len(), 3);
+    assert_eq!(picker_models(&app, &proxy).len(), 4);
 }
 
 /// Provider settings saved before you could choose models load, with the
@@ -577,9 +576,14 @@ fn settings_saved_before_model_choices_load() {
     let fixture = Fixture::new(&[]);
     let folder = fixture.app_data.path().join("ai");
     std::fs::create_dir_all(&folder).unwrap();
+    let entry = app_core::ai_provider_catalog()
+        .iter()
+        .find(|entry| entry.id == "neuralwatt")
+        .unwrap();
+    let saved = r#"[{"id":"neuralwatt","kind":"openai","displayName":"Neuralwatt","model":"MODEL","endpoint":"https://api.neuralwatt.com/v1/","enabled":true,"contextWindow":1048560}]"#;
     std::fs::write(
         folder.join("providers.json"),
-        r#"[{"id":"neuralwatt","kind":"openai","displayName":"Neuralwatt","model":"kimi-k3.1-pro","endpoint":"https://api.neuralwatt.com/v1/","enabled":true,"contextWindow":1048560}]"#,
+        saved.replace("MODEL", &entry.model),
     )
     .unwrap();
     let app = fixture.app_with(on_2026_12_02());

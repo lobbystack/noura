@@ -4,45 +4,42 @@
 //! reads at most, its context window, which decides when a run's chat
 //! needs a summary.
 //!
-//! The efforts follow each provider's documentation as of November 2026.
-//! Anthropic: Claude 4.6 and later take `output_config.effort` with
+//! The [`ModelList`] says which levels a model takes, its window, whether it
+//! takes images and how much it writes, so a model that came out after this
+//! Noura works in full. What it doesn't say, such as the level a model
+//! reasons at by default, or what an unlisted model takes, comes from the
+//! tables here, which follow each provider's documentation as of December
+//! 2026. Anthropic: Claude 4.6 and later take `output_config.effort` with
 //! adaptive thinking, Claude 5 and Fable think by default and some reject
 //! `thinking: disabled`, older Claude 4 models take a thinking budget.
-//! OpenAI: GPT-5.1 and later take `reasoning_effort` `none` to `high`,
-//! GPT-5 `minimal` to `high`, and the o-series `low` to `high`. Gemini 2.5
-//! takes a thinking budget and Gemini 3 and later a thinking level, and
-//! Grok 3 Mini takes `low` or `high`. `genai` writes each provider's own
+//! OpenAI: GPT-5.1 and later take `none` to `high`, GPT-5 `minimal` to
+//! `high`, and the o-series `low` to `high`. Gemini 2.5 takes a thinking
+//! budget and Gemini 3 and later a thinking level, and Grok 3 Mini takes
+//! `low` or `high`. The provider client writes each provider's own
 //! parameter from the [`AiReasoning`] a request carries.
 
 use std::{
     cmp::Reverse,
-    collections::{BTreeSet, HashMap, HashSet},
-    sync::LazyLock,
+    collections::{BTreeSet, HashMap},
 };
 
 use jiff::{Timestamp, civil::Date};
-use local_core::{AiProviderConfig, AiReasoning};
-use plugin_host::{AiEffort, AiModel};
+use local_core::{AiModelFacts, AiProviderConfig, AiReasoning};
+use plugin_host::{AiEffort, AiEffortLevel, AiModel, AiModelLevels};
+use workspace_format::orb::Effort;
 
-use super::catalog::{AiCatalogModel, ai_provider_catalog, catalog_entry};
-
-/// Anthropic's current models, which Noura lists beside its own model for
-/// an Anthropic provider that matches no catalog entry, such as one at a
-/// proxy's address.
-const ANTHROPIC_MODELS: [&str; 4] = [
-    "claude-fable-5-2",
-    "claude-opus-5-5",
-    "claude-sonnet-5-5",
-    "claude-haiku-5-5",
-];
+use super::{
+    catalog::{AiCatalogEffort, AiCatalogModel},
+    model_list::ModelList,
+};
 
 /// The context window Noura counts on for a model it doesn't know and
 /// whose provider reports none, in tokens.
 pub(crate) const FALLBACK_WINDOW: u32 = 8_192;
 
-/// The context window of each model Noura offers or suggests by name, by
-/// provider kind, in tokens, as each provider's model pages said on
-/// 2026-12-12. OpenAI's other kinds read OpenAI's entries.
+/// The context window of each model Noura suggests by name, by provider
+/// kind, in tokens, as each provider's model pages said on 2026-12-12, for
+/// when the list has none. OpenAI's other kinds read OpenAI's entries.
 const WINDOWS: [(&str, &str, u32); 10] = [
     ("anthropic", "claude-fable-5-2", 1_000_000),
     ("anthropic", "claude-opus-5-5", 1_000_000),
@@ -57,37 +54,23 @@ const WINDOWS: [(&str, &str, u32); 10] = [
 ];
 
 /// The context window of the model `model` of a provider of `kind` at
-/// `endpoint`: the one you `set` for the provider, then the one Noura
-/// checked for the model, then the models.dev catalog's, then the one
-/// the provider `reported`, then [`FALLBACK_WINDOW`].
+/// `endpoint`: the one you `set` for the provider, then the `list`'s, then
+/// the one Noura knows by name, then the one the provider `reported`, then
+/// [`FALLBACK_WINDOW`].
 pub(crate) fn context_window(
+    list: &ModelList,
     kind: &str,
     endpoint: Option<&str>,
     model: &str,
     set: Option<u32>,
     reported: Option<u32>,
 ) -> u32 {
+    let listed = || list.find(kind, endpoint, model)?.context_window;
     set.filter(|window| *window > 0)
+        .or_else(|| listed().filter(|window| *window > 0))
         .or_else(|| known_window(kind, model))
-        .or_else(|| catalog_window(kind, endpoint, model))
         .or(reported.filter(|window| *window > 0))
         .unwrap_or(FALLBACK_WINDOW)
-}
-
-/// The context window the models.dev catalog gives the model `model` of
-/// the entry a provider of `kind` at `endpoint` matches. OpenAI's other
-/// kinds at OpenAI's own address read OpenAI's entry.
-fn catalog_window(kind: &str, endpoint: Option<&str>, model: &str) -> Option<u32> {
-    let kind = match (kind, endpoint) {
-        ("openai_resp" | "chatgpt", None) => "openai",
-        (kind, _) => kind,
-    };
-    catalog_entry(kind, endpoint)?
-        .models
-        .iter()
-        .find(|known| known.id == model)?
-        .context_window
-        .filter(|window| *window > 0)
 }
 
 /// The context window Noura knows for the model `model` of a provider of
@@ -118,21 +101,16 @@ fn known_window(kind: &str, model: &str) -> Option<u32> {
     })
 }
 
-const OFF_TO_HIGH: &[AiEffort] = &[
-    AiEffort::Off,
-    AiEffort::Low,
-    AiEffort::Medium,
-    AiEffort::High,
-];
-const LOW_TO_HIGH: &[AiEffort] = &[AiEffort::Low, AiEffort::Medium, AiEffort::High];
-const LOW_OR_HIGH: &[AiEffort] = &[AiEffort::Low, AiEffort::High];
+const OFF_TO_HIGH: &[Effort] = &[Effort::Off, Effort::Low, Effort::Medium, Effort::High];
+const LOW_TO_HIGH: &[Effort] = &[Effort::Low, Effort::Medium, Effort::High];
+const LOW_OR_HIGH: &[Effort] = &[Effort::Low, Effort::High];
 
 /// The efforts a model takes, from least to most, and the one it reasons
 /// with when none is chosen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Efforts {
-    pub(crate) efforts: &'static [AiEffort],
-    pub(crate) default: Option<AiEffort>,
+    pub(crate) efforts: Vec<Effort>,
+    pub(crate) default: Option<Effort>,
     /// How Off reaches the provider: no reasoning, or the least it allows.
     off: AiReasoning,
     /// The model reasons only when a request asks it to. A request that
@@ -140,14 +118,26 @@ pub(crate) struct Efforts {
     /// answer's reasoning blocks only in memory, so a run resumed after a
     /// quit would send its tool results without them.
     asked: bool,
+    /// The model takes each level by its name, not as a budget of tokens.
+    named: bool,
 }
 
-const fn efforts(efforts: &'static [AiEffort], default: Option<AiEffort>) -> Efforts {
+fn efforts(efforts: &[Effort], default: Option<Effort>) -> Efforts {
     Efforts {
-        efforts,
+        efforts: efforts.to_vec(),
         default,
         off: AiReasoning::Zero,
         asked: false,
+        named: false,
+    }
+}
+
+impl Efforts {
+    /// The effort a request asks for when you chose `chosen`: that one, or
+    /// the nearest lower one the model has, or its lowest.
+    fn nearest(&self, chosen: Effort) -> Option<Effort> {
+        let lower = self.efforts.iter().rev().find(|effort| **effort <= chosen);
+        lower.or(self.efforts.first()).copied()
     }
 }
 
@@ -161,14 +151,19 @@ pub(crate) struct Offered {
 }
 
 /// The models `provider` offers at `now`: its own model first, then the
-/// others of the catalog entry it matches by kind and address, by name. A
-/// provider that matches none, such as an Ollama server, offers its own
-/// model, and an Anthropic one also Anthropic's current models.
+/// others the `list` has for the catalog entry it matches by kind and
+/// address, by name. A provider that matches none, such as an Ollama server,
+/// offers its own model, and an Anthropic one at another address also
+/// Anthropic's current models.
 ///
 /// The pickers show the provider's own model, and any other you chose to
 /// show and didn't hide. [`shown_at_first`] decides for the models you
 /// didn't choose for.
-pub(crate) fn offered(provider: &AiProviderConfig, now: Timestamp) -> Vec<Offered> {
+pub(crate) fn offered(
+    list: &ModelList,
+    provider: &AiProviderConfig,
+    now: Timestamp,
+) -> Vec<Offered> {
     let kind = provider.kind.as_str();
     let shown = |id: &str, at_first: bool| {
         id == provider.model
@@ -187,21 +182,15 @@ pub(crate) fn offered(provider: &AiProviderConfig, now: Timestamp) -> Vec<Offere
             shown: shown(id, at_first),
         }
     };
-    let Some(entry) = catalog_entry(kind, provider.endpoint.as_deref()) else {
-        let known: &[&str] = match kind {
-            "anthropic" => &ANTHROPIC_MODELS,
-            _ => &[],
-        };
-        let mut offered = vec![named(&provider.model, None, None, true)];
-        offered.extend(
-            known
-                .iter()
-                .filter(|id| **id != provider.model)
-                .map(|id| named(id, None, None, true)),
-        );
-        return offered;
+    let matching = list.entry(kind, provider.endpoint.as_deref());
+    let Some(entry) = matching.or_else(|| {
+        (kind == "anthropic")
+            .then(|| list.entry(kind, None))
+            .flatten()
+    }) else {
+        return vec![named(&provider.model, None, None, true)];
     };
-    let at_first = shown_at_first(&entry.models, now);
+    let at_first = shown_at_first(list, entry.models, now);
     let own = entry.models.iter().find(|model| model.id == provider.model);
     let mut offered = vec![named(
         &provider.model,
@@ -214,7 +203,10 @@ pub(crate) fn offered(provider: &AiProviderConfig, now: Timestamp) -> Vec<Offere
             .models
             .iter()
             .zip(at_first)
-            .filter(|(model, _)| model.id != provider.model)
+            // An address Noura doesn't know may lack Anthropic's older ones.
+            .filter(|(model, at_first)| {
+                model.id != provider.model && (matching.is_some() || *at_first)
+            })
             .map(|(model, at_first)| {
                 named(&model.id, Some(&model.name), model.context_window, at_first)
             }),
@@ -260,7 +252,12 @@ const HEAD_START: u64 = 60;
 /// - [`MOST`] others come first. The catalog doesn't say what people use, so
 ///   how many of its providers offer some version of a model stands in for
 ///   it, divided by its age, as a new model had less time to spread.
-pub(crate) fn shown_at_first(models: &[AiCatalogModel], now: Timestamp) -> Vec<bool> {
+pub(crate) fn shown_at_first(
+    list: &ModelList,
+    models: &[AiCatalogModel],
+    now: Timestamp,
+) -> Vec<bool> {
+    let offered_by = list.offers();
     let chats = |model: &AiCatalogModel| !model.media && !researches(model);
     let none_chat = !models.iter().any(chats);
     let fits = |model: &AiCatalogModel| none_chat || chats(model);
@@ -293,10 +290,10 @@ pub(crate) fn shown_at_first(models: &[AiCatalogModel], now: Timestamp) -> Vec<b
     let mut ranked: Vec<Ranked> = Vec::new();
     let newest = lines.values().filter_map(|(_, released)| *released).max();
     for (line, (index, released)) in &lines {
-        let offers = OFFERS.get(line).copied().unwrap_or(1);
-        let variant = lines
-            .keys()
-            .any(|other| other.varies(line) && OFFERS.get(other).copied().unwrap_or(1) > offers);
+        let offers = offered_by.get(line).copied().unwrap_or(1);
+        let variant = lines.keys().any(|other| {
+            other.varies(line) && offered_by.get(other).copied().unwrap_or(1) > offers
+        });
         if variant {
             continue;
         }
@@ -363,7 +360,7 @@ struct Ranked {
 /// its version, its size or what's in parentheses. `Claude Opus 5.5` and
 /// `Anthropic: Claude Opus 5 (new)` share one.
 #[derive(PartialEq, Eq, Hash)]
-struct Line {
+pub(super) struct Line {
     family: Option<String>,
     words: BTreeSet<String>,
 }
@@ -378,7 +375,7 @@ impl Line {
     }
 }
 
-fn line(model: &AiCatalogModel) -> Line {
+pub(super) fn line(model: &AiCatalogModel) -> Line {
     // Some names start with the maker, as `OpenAI: ` or `openai/`.
     let name = model.name.rsplit('/').next().unwrap_or(&model.name);
     let name = name.rsplit(": ").next().unwrap_or(name);
@@ -415,18 +412,6 @@ fn line(model: &AiCatalogModel) -> Line {
     }
 }
 
-/// How many of the catalog's providers offer some version of each model.
-static OFFERS: LazyLock<HashMap<Line, usize>> = LazyLock::new(|| {
-    let mut offers = HashMap::new();
-    for provider in ai_provider_catalog() {
-        let lines: HashSet<Line> = provider.models.iter().map(line).collect();
-        for line in lines {
-            *offers.entry(line).or_default() += 1;
-        }
-    }
-    offers
-});
-
 /// The day `model` came out, or the first of the month it did. A day after
 /// `today` counts as today: the provider lists the model already.
 fn released(model: &AiCatalogModel, today: Date) -> Option<Date> {
@@ -444,41 +429,129 @@ pub(crate) type Used = (Option<String>, String);
 
 /// The models of `providers` the pickers show at `now`, provider by
 /// provider, each one's own model first. One that a chat or an Orb uses, in
-/// `used`, is there even while its provider hides it, so a picker can name
-/// it and set its effort.
+/// `used`, is there even while its provider hides it or the `list` doesn't
+/// have it anymore, so a picker can name it and set its effort.
 pub(crate) fn models(
+    list: &ModelList,
     providers: &[AiProviderConfig],
     used: &[Used],
     now: Timestamp,
-) -> Vec<AiModel> {
-    let uses = |provider: &AiProviderConfig, model: &str| {
-        used.iter().any(|(chosen, used)| {
-            let chosen = chosen
-                .as_deref()
-                .and_then(|chosen| providers.iter().find(|provider| provider.id == chosen))
-                .or(providers.first());
-            used == model && chosen.is_some_and(|chosen| chosen.id == provider.id)
-        })
-    };
-    let mut models: Vec<AiModel> = Vec::new();
+) -> Vec<Listed> {
+    let mut models: Vec<Listed> = Vec::new();
     for provider in providers {
-        for model in offered(provider, now) {
-            if !model.shown && !uses(provider, &model.id) {
-                continue;
+        let used: Vec<&str> = used
+            .iter()
+            .filter(|(chosen, _)| {
+                let chosen = chosen
+                    .as_deref()
+                    .and_then(|chosen| providers.iter().find(|provider| provider.id == chosen))
+                    .or(providers.first());
+                chosen.is_some_and(|chosen| chosen.id == provider.id)
+            })
+            .map(|(_, model)| model.as_str())
+            .collect();
+        let mut offered = offered(list, provider, now);
+        offered.retain(|model| model.shown || used.contains(&model.id.as_str()));
+        for id in used {
+            if !offered.iter().any(|model| model.id == id) {
+                offered.push(Offered {
+                    id: id.to_owned(),
+                    name: name(&provider.kind, id),
+                    context_window: None,
+                    shown: true,
+                });
             }
-            let efforts = efforts_of(&provider.kind, &model.id);
-            models.push(AiModel {
-                provider: provider.id.clone(),
-                id: model.id,
-                name: model.name,
-                efforts: efforts
-                    .map(|known| known.efforts.to_vec())
-                    .unwrap_or_default(),
-                default_effort: efforts.and_then(|known| known.default),
-            });
         }
+        models.extend(offered.into_iter().map(|model| Listed {
+            provider: provider.id.clone(),
+            efforts: efforts_of(
+                list,
+                &provider.kind,
+                provider.endpoint.as_deref(),
+                &model.id,
+            ),
+            id: model.id,
+            name: model.name,
+        }));
     }
     models
+}
+
+/// A model the plugins' pickers list, with the efforts it takes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Listed {
+    pub(crate) provider: String,
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) efforts: Option<Efforts>,
+}
+
+impl Listed {
+    /// The model as `models` gives it, with the efforts up to High.
+    pub(crate) fn model(self) -> AiModel {
+        let known = self.efforts.as_ref();
+        AiModel {
+            provider: self.provider,
+            id: self.id,
+            name: self.name,
+            efforts: known
+                .map(|known| {
+                    let old = known
+                        .efforts
+                        .iter()
+                        .filter(|effort| **effort <= Effort::High);
+                    old.map(|effort| public_effort(*effort)).collect()
+                })
+                .unwrap_or_default(),
+            default_effort: known.and_then(|known| known.default).map(public_effort),
+        }
+    }
+
+    /// All its levels, or none when Noura can't set how hard it reasons.
+    pub(crate) fn levels(self) -> Option<AiModelLevels> {
+        let known = self.efforts?;
+        Some(AiModelLevels {
+            provider: self.provider,
+            model: self.id,
+            levels: known.efforts.iter().copied().map(public_level).collect(),
+            default_level: known.default.map(public_level),
+        })
+    }
+}
+
+/// An effort as `effort` in the `ai` interface names it. Its first version
+/// ends at High, so a higher one reads as High.
+pub(super) fn public_effort(effort: Effort) -> AiEffort {
+    match effort {
+        Effort::Off => AiEffort::Off,
+        Effort::Low => AiEffort::Low,
+        Effort::Medium => AiEffort::Medium,
+        Effort::High | Effort::XHigh | Effort::Max => AiEffort::High,
+    }
+}
+
+/// An effort as `effort-level` in the `ai` interface names it.
+pub(super) fn public_level(effort: Effort) -> AiEffortLevel {
+    match effort {
+        Effort::Off => AiEffortLevel::Off,
+        Effort::Low => AiEffortLevel::Low,
+        Effort::Medium => AiEffortLevel::Medium,
+        Effort::High => AiEffortLevel::High,
+        Effort::XHigh => AiEffortLevel::ExtraHigh,
+        Effort::Max => AiEffortLevel::Max,
+    }
+}
+
+/// A level of the `ai` interface as an Orb's file names it.
+pub(super) fn file_level(level: AiEffortLevel) -> Effort {
+    match level {
+        AiEffortLevel::Off => Effort::Off,
+        AiEffortLevel::Low => Effort::Low,
+        AiEffortLevel::Medium => Effort::Medium,
+        AiEffortLevel::High => Effort::High,
+        AiEffortLevel::ExtraHigh => Effort::XHigh,
+        AiEffortLevel::Max => Effort::Max,
+    }
 }
 
 /// The name Noura shows for the model `id` of a provider of `kind`, such
@@ -503,51 +576,77 @@ pub(crate) fn name(kind: &str, id: &str) -> String {
     }
 }
 
-/// What the request asks the provider for when the model `model` of a
-/// provider of `kind` reasons with `effort`, or none when the model takes
-/// no such setting. `answers_tools` says the request answers the model's
-/// tool calls.
-pub(crate) fn reasoning(
-    kind: &str,
-    model: &str,
-    effort: AiEffort,
+/// What a request to `provider`'s model says of its reasoning when you chose
+/// `effort`, and what the `list` says of the model. The reasoning is none
+/// when you chose no effort or the model takes no such setting.
+/// `answers_tools` says the request answers the model's tool calls.
+pub(crate) fn asks(
+    list: &ModelList,
+    provider: &AiProviderConfig,
+    effort: Option<Effort>,
     answers_tools: bool,
-) -> Option<AiReasoning> {
-    let known = efforts_of(kind, model)?;
-    if !known.efforts.contains(&effort) || (known.asked && answers_tools) {
-        return None;
-    }
-    Some(match effort {
-        AiEffort::Off => known.off,
-        AiEffort::Low => AiReasoning::Low,
-        AiEffort::Medium => AiReasoning::Medium,
-        AiEffort::High => AiReasoning::High,
-    })
+) -> (Option<AiReasoning>, AiModelFacts) {
+    let (kind, endpoint) = (provider.kind.as_str(), provider.endpoint.as_deref());
+    let known = efforts_of(list, kind, endpoint, &provider.model);
+    // An answer takes no more than half the window, so the chat fits.
+    let window = context_window(
+        list,
+        kind,
+        endpoint,
+        &provider.model,
+        provider.context_window,
+        None,
+    );
+    let max_output = list
+        .find(kind, endpoint, &provider.model)
+        .and_then(|model| model.max_output)
+        .map(|most| most.min(MOST_OUTPUT))
+        .filter(|most| *most <= window / 2);
+    let facts = AiModelFacts {
+        named_levels: known.as_ref().is_some_and(|known| known.named),
+        max_output,
+    };
+    let reasoning = effort.zip(known).and_then(|(effort, known)| {
+        if known.asked && answers_tools {
+            return None;
+        }
+        Some(match known.nearest(effort)? {
+            Effort::Off => known.off,
+            Effort::Low => AiReasoning::Low,
+            Effort::Medium => AiReasoning::Medium,
+            Effort::High => AiReasoning::High,
+            Effort::XHigh => AiReasoning::XHigh,
+            Effort::Max => AiReasoning::Max,
+        })
+    });
+    (reasoning, facts)
 }
+
+/// The most tokens Noura lets a model write in one answer, its thinking
+/// included: what Anthropic's models write at most without a beta.
+const MOST_OUTPUT: u32 = 128_000;
 
 /// Whether the model `model` of a provider of `kind` at `endpoint` takes
 /// images in a request; one that doesn't gets a note in place of an image.
-/// The provider's catalog entry says, then for a model it doesn't list, such
-/// as one of a server of your own or of a ChatGPT plan, the entry of the
-/// kind's maker, then what Noura knows by name. Noura's client for Cohere
+/// The `list` says, then what Noura knows by name. Noura's client for Cohere
 /// leaves images out of a request, so its models never do.
-pub(crate) fn takes_images(kind: &str, endpoint: Option<&str>, model: &str) -> bool {
+pub(crate) fn takes_images(
+    list: &ModelList,
+    kind: &str,
+    endpoint: Option<&str>,
+    model: &str,
+) -> bool {
     if kind == "cohere" {
         return false;
     }
-    let listed = |kind: &str, endpoint: Option<&str>, id: &str| {
-        let entry = catalog_entry(kind, endpoint)?;
-        let model = entry.models.iter().find(|model| model.id == id)?;
-        Some(model.images)
-    };
+    if let Some(known) = list.find(kind, endpoint, model) {
+        return known.images;
+    }
     let maker = match kind {
         "chatgpt" | "openai_resp" => "openai",
         kind => kind,
     };
-    let name = model.rsplit('/').next().unwrap_or(model);
-    listed(kind, endpoint, model)
-        .or_else(|| listed(maker, None, name))
-        .unwrap_or_else(|| known_to_take_images(maker, name))
+    known_to_take_images(maker, model.rsplit('/').next().unwrap_or(model))
 }
 
 /// Whether the name `model` is one of a maker's models that take images:
@@ -570,16 +669,99 @@ fn known_to_take_images(kind: &str, model: &str) -> bool {
     }
 }
 
-/// The efforts the model `model` of a provider of `kind` takes, or none
-/// when Noura can't set how hard it reasons.
-pub(crate) fn efforts_of(kind: &str, model: &str) -> Option<Efforts> {
+/// The efforts the model `model` of a provider of `kind` at `endpoint`
+/// takes, or none when Noura can't set how hard it reasons: the levels the
+/// `list` gives it, or what Noura knows by name.
+pub(crate) fn efforts_of(
+    list: &ModelList,
+    kind: &str,
+    endpoint: Option<&str>,
+    model: &str,
+) -> Option<Efforts> {
+    // The client for Cohere sends no effort.
+    if kind == "cohere" {
+        return None;
+    }
+    let known = by_name(kind, model);
+    let Some(listed) = list
+        .find(kind, endpoint, model)
+        .filter(|listed| !listed.efforts.is_empty())
+    else {
+        return known;
+    };
+    let has = |level| listed.efforts.contains(&level);
+    let off = if has(AiCatalogEffort::None) || (kind == "anthropic" && listed.turns_off) {
+        Some(AiReasoning::Zero)
+    } else {
+        // The least a model that always reasons does.
+        has(AiCatalogEffort::Minimal).then_some(AiReasoning::Minimal)
+    };
+    let mut levels: Vec<Effort> = off.iter().map(|_| Effort::Off).collect();
+    levels.extend(listed.efforts.iter().filter_map(|level| match level {
+        AiCatalogEffort::None | AiCatalogEffort::Minimal => None,
+        AiCatalogEffort::Low => Some(Effort::Low),
+        AiCatalogEffort::Medium => Some(Effort::Medium),
+        AiCatalogEffort::High => Some(Effort::High),
+        AiCatalogEffort::XHigh => Some(Effort::XHigh),
+        AiCatalogEffort::Max => Some(Effort::Max),
+    }));
+    Some(Efforts {
+        default: default_effort(kind, model)
+            .or(known.as_ref().and_then(|known| known.default))
+            .filter(|default| levels.contains(default)),
+        off: off.unwrap_or(AiReasoning::Zero),
+        asked: known.is_some_and(|known| known.asked),
+        // Claude Opus 4.5 takes a level only beside a budget. Only models
+        // with adaptive thinking go past High.
+        named: !listed.budget || has(AiCatalogEffort::XHigh) || has(AiCatalogEffort::Max),
+        efforts: levels,
+    })
+}
+
+/// The effort OpenAI's and Google's models reason with when a request names
+/// none, as their documentation says, where the tables below don't.
+fn default_effort(kind: &str, model: &str) -> Option<Effort> {
+    match kind {
+        "openai" | "openai_resp" | "chatgpt" => {
+            let version = model.strip_prefix("gpt-")?.split('-').next()?;
+            let (major, minor) = version.split_once('.').unwrap_or((version, "0"));
+            let version: (u32, u32) = (major.parse().ok()?, minor.parse().ok()?);
+            let answers_first = ((5, 1)..(5, 5)).contains(&version);
+            Some(
+                if answers_first && !model.contains("-pro") && !model.contains("codex") {
+                    Effort::Off
+                } else {
+                    Effort::Medium
+                },
+            )
+        }
+        "gemini" => {
+            let has = |part: &str| model.contains(part);
+            if has("flash-lite") {
+                Some(Effort::Off)
+            } else if has("gemini-3-flash") {
+                Some(Effort::High)
+            } else if has("flash") || has("carbon") {
+                Some(Effort::Medium)
+            } else {
+                ["pro", "neon", "helium", "hydrogen"]
+                    .iter()
+                    .any(|name| has(name))
+                    .then_some(Effort::High)
+            }
+        }
+        _ => None,
+    }
+}
+
+/// The efforts Noura knows a model takes by its name, for one the list
+/// doesn't have or gives no levels.
+fn by_name(kind: &str, model: &str) -> Option<Efforts> {
     match kind {
         "anthropic" => anthropic(model),
-        "openai" | "openai_resp" | "chatgpt" => openai(model, kind != "openai"),
+        "openai" | "openai_resp" | "chatgpt" => openai(model),
         "gemini" => gemini(model),
-        "xai" if model.starts_with("grok-3-mini") => {
-            Some(efforts(LOW_OR_HIGH, Some(AiEffort::Low)))
-        }
+        "xai" if model.starts_with("grok-3-mini") => Some(efforts(LOW_OR_HIGH, Some(Effort::Low))),
         _ => None,
     }
 }
@@ -641,8 +823,8 @@ impl Claude {
     }
 }
 
-/// Claude 5 and Fable reason by default and take an effort; Opus 5.5 and
-/// Sonnet 5.5 refuse `thinking: disabled`, so they offer no Off. Claude
+/// Claude 5 and Fable reason by default and take an effort; Opus and Sonnet
+/// from 5.5 on refuse `thinking: disabled`, so they offer no Off. Claude
 /// 4.6 to 4.8 reason only when asked, with an effort and adaptive
 /// thinking; Opus 4.5 takes an effort without thinking; older Claude 4
 /// and Claude 3.7 Sonnet take a thinking budget.
@@ -652,14 +834,15 @@ fn anthropic(model: &str) -> Option<Efforts> {
         asked: true,
         ..efforts
     };
-    let high = Some(AiEffort::High);
-    let medium = Some(AiEffort::Medium);
-    let off = Some(AiEffort::Off);
+    let high = Some(Effort::High);
+    let medium = Some(Effort::Medium);
+    let off = Some(Effort::Off);
     Some(match (claude.family, claude.version) {
         (Family::Fable | Family::Mythos, _) => efforts(LOW_TO_HIGH, high),
         (Family::Opus, version) if version >= (5, 5) => efforts(LOW_TO_HIGH, medium),
         (Family::Opus, (5, _)) => efforts(LOW_TO_HIGH, high),
-        (Family::Sonnet, version) if version >= (5, 5) => efforts(LOW_TO_HIGH, high),
+        (Family::Sonnet, version) if version >= (5, 6) => efforts(LOW_TO_HIGH, medium),
+        (Family::Sonnet, (5, 5)) => efforts(LOW_TO_HIGH, high),
         (Family::Sonnet, (5, _)) => efforts(OFF_TO_HIGH, high),
         (Family::Haiku, (major, _)) if major >= 5 => efforts(OFF_TO_HIGH, medium),
         (Family::Opus, (4, 5)) => efforts(LOW_TO_HIGH, high),
@@ -671,41 +854,33 @@ fn anthropic(model: &str) -> Option<Efforts> {
     })
 }
 
-/// GPT-5.1 and later reason with `none` by default; GPT-5 turns down to
-/// `minimal` at least. The Responses interface takes no `none` through
-/// `genai`, so it offers no Off for them. The o-series take `low` to
-/// `high`.
-fn openai(model: &str, responses: bool) -> Option<Efforts> {
+/// GPT-5.1 and later take `none`; GPT-5 turns down to `minimal` at least.
+/// The o-series take `low` to `high`.
+fn openai(model: &str) -> Option<Efforts> {
     if model.contains("-chat") {
         return None;
     }
-    let medium = Some(AiEffort::Medium);
+    let default = default_effort("openai", model);
     if let Some(rest) = model.strip_prefix("gpt-5") {
         let versioned = rest.starts_with('.');
         return Some(if versioned && model.contains("codex") {
-            efforts(LOW_TO_HIGH, medium)
-        } else if versioned && responses {
-            efforts(LOW_TO_HIGH, Some(AiEffort::Low))
+            efforts(LOW_TO_HIGH, default)
         } else if versioned {
-            efforts(OFF_TO_HIGH, Some(AiEffort::Off))
+            efforts(OFF_TO_HIGH, default)
         } else {
             Efforts {
                 off: AiReasoning::Minimal,
-                ..efforts(OFF_TO_HIGH, medium)
+                ..efforts(OFF_TO_HIGH, default)
             }
         });
     }
     if model.starts_with("gpt-6") {
-        return Some(if responses {
-            efforts(LOW_TO_HIGH, Some(AiEffort::Low))
-        } else {
-            efforts(OFF_TO_HIGH, Some(AiEffort::Off))
-        });
+        return Some(efforts(OFF_TO_HIGH, default));
     }
     let reasoning = ["o1", "o3", "o3-mini", "o3-pro", "o4-mini"]
         .iter()
         .any(|name| model == *name || model.strip_prefix(name).is_some_and(dated));
-    reasoning.then(|| efforts(LOW_TO_HIGH, medium))
+    reasoning.then(|| efforts(LOW_TO_HIGH, Some(Effort::Medium)))
 }
 
 /// Whether `rest` is a date after a model's name, as in `o3-2025-04-16`.
@@ -725,7 +900,7 @@ fn gemini(model: &str) -> Option<Efforts> {
     let version = model.strip_prefix("gemini-")?;
     let major: u32 = version.split(['.', '-']).next()?.parse().ok()?;
     if major >= 3 {
-        return Some(efforts(LOW_OR_HIGH, Some(AiEffort::High)));
+        return Some(efforts(LOW_OR_HIGH, Some(Effort::High)));
     }
     version
         .starts_with("2.5")
@@ -736,134 +911,252 @@ fn gemini(model: &str) -> Option<Efforts> {
 mod tests {
     use super::*;
 
-    fn offered(kind: &str, model: &str) -> (Vec<AiEffort>, Option<AiEffort>) {
-        efforts_of(kind, model).map_or((Vec::new(), None), |known| {
-            (known.efforts.to_vec(), known.default)
-        })
+    use std::collections::HashSet;
+
+    fn list() -> std::sync::Arc<ModelList> {
+        ModelList::bundled()
+    }
+
+    /// The efforts Noura knows by name, when the list doesn't say.
+    fn unlisted(kind: &str, model: &str) -> (Vec<Effort>, Option<Effort>) {
+        by_name(kind, model).map_or((Vec::new(), None), |known| (known.efforts, known.default))
     }
 
     #[test]
     fn claude_models_take_the_efforts_their_generation_allows() {
-        use AiEffort::{High, Low, Medium, Off};
+        use Effort::{High, Low, Medium, Off};
+        let claude = |model| unlisted("anthropic", model);
         assert_eq!(
-            offered("anthropic", "claude-opus-5-5"),
+            claude("claude-opus-5-5"),
             (vec![Low, Medium, High], Some(Medium))
         );
         assert_eq!(
-            offered("anthropic", "claude-sonnet-5-5"),
+            claude("claude-sonnet-5-5"),
             (vec![Low, Medium, High], Some(High))
         );
         assert_eq!(
-            offered("anthropic", "claude-haiku-5-5"),
+            claude("claude-sonnet-5-6"),
+            (vec![Low, Medium, High], Some(Medium))
+        );
+        assert_eq!(
+            claude("claude-haiku-5-5"),
             (vec![Off, Low, Medium, High], Some(Medium))
         );
         assert_eq!(
-            offered("anthropic", "claude-fable-5-2"),
+            claude("claude-fable-5-2"),
             (vec![Low, Medium, High], Some(High))
         );
         assert_eq!(
-            offered("anthropic", "claude-opus-4-8"),
+            claude("claude-opus-4-8"),
             (vec![Off, Low, Medium, High], Some(Off))
         );
         assert_eq!(
-            offered("anthropic", "claude-sonnet-4-5-20250929"),
+            claude("claude-sonnet-4-5-20250929"),
             (vec![Off, Low, Medium, High], Some(Off))
         );
         assert_eq!(
-            offered("anthropic", "claude-3-7-sonnet-20250219"),
+            claude("claude-3-7-sonnet-20250219"),
             (vec![Off, Low, Medium, High], Some(Off))
         );
-        assert_eq!(offered("anthropic", "claude-3-5-haiku-20241022").0, []);
-        assert_eq!(offered("anthropic", "my-proxy-model").0, []);
+        assert_eq!(claude("claude-3-5-haiku-20241022").0, []);
+        assert_eq!(claude("my-proxy-model").0, []);
     }
 
     #[test]
     fn openai_reasoning_models_take_reasoning_effort() {
-        use AiEffort::{High, Low, Medium, Off};
+        use Effort::{High, Low, Medium, Off};
+        let openai = |model| unlisted("openai", model);
+        assert_eq!(openai("gpt-5.1"), (vec![Off, Low, Medium, High], Some(Off)));
         assert_eq!(
-            offered("openai", "gpt-5.1"),
-            (vec![Off, Low, Medium, High], Some(Off))
-        );
-        assert_eq!(
-            offered("openai", "gpt-5-mini"),
+            openai("gpt-5.5"),
             (vec![Off, Low, Medium, High], Some(Medium))
         );
         assert_eq!(
-            offered("openai", "o4-mini"),
+            openai("gpt-5-mini"),
+            (vec![Off, Low, Medium, High], Some(Medium))
+        );
+        assert_eq!(openai("o4-mini"), (vec![Low, Medium, High], Some(Medium)));
+        assert_eq!(
+            openai("o3-2025-04-16"),
             (vec![Low, Medium, High], Some(Medium))
+        );
+        assert_eq!(openai("gpt-4.1-mini").0, []);
+        assert_eq!(openai("gpt-5.1-chat-latest").0, []);
+        assert_eq!(openai("o1-mini").0, []);
+    }
+
+    /// What the bundled list gives today's models, with the defaults the
+    /// providers document.
+    #[test]
+    fn listed_models_take_every_level_they_have() {
+        use Effort::{High, Low, Max, Medium, Off, XHigh};
+        let listed = |kind: &str, model: &str| {
+            let known = efforts_of(&list(), kind, None, model).expect(model);
+            (known.efforts, known.default)
+        };
+        let five = vec![Low, Medium, High, XHigh, Max];
+        for model in ["claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5"] {
+            assert_eq!(
+                listed("anthropic", model),
+                (five.clone(), Some(Medium)),
+                "{model}"
+            );
+        }
+        assert_eq!(
+            listed("anthropic", "claude-sonnet-5-5"),
+            (five.clone(), Some(High))
         );
         assert_eq!(
-            offered("openai", "o3-2025-04-16"),
-            (vec![Low, Medium, High], Some(Medium))
+            listed("anthropic", "claude-haiku-5-5"),
+            (vec![Off, Low, Medium, High, XHigh, Max], Some(Medium))
         );
-        assert_eq!(offered("openai", "gpt-4.1-mini").0, []);
-        assert_eq!(offered("openai", "gpt-5.1-chat-latest").0, []);
-        assert_eq!(offered("openai", "o1-mini").0, []);
-        assert_eq!(offered("openai_resp", "gpt-5.1").0, [Low, Medium, High]);
+        assert_eq!(
+            listed("anthropic", "claude-opus-4-6"),
+            (vec![Off, Low, Medium, High, Max], Some(Off))
+        );
+        for kind in ["openai", "openai_resp", "chatgpt"] {
+            assert_eq!(
+                listed(kind, "gpt-6-luna"),
+                (vec![Off, Low, Medium, High, XHigh, Max], Some(Medium)),
+                "{kind}"
+            );
+        }
+        assert_eq!(listed("openai", "gpt-6.3-astra"), (five, Some(Medium)));
+        assert_eq!(
+            listed("gemini", "gemini-4-hydrogen"),
+            (vec![Low, Medium, High, XHigh], Some(High))
+        );
+        assert_eq!(listed("deepseek", "deepseek-flash").0, [Low, High, Max]);
+        // The client for Cohere sends no effort.
+        let cohere = catalog("cohere");
+        for model in &cohere.models {
+            assert_eq!(efforts_of(&list(), "cohere", None, &model.id), None);
+        }
+    }
+
+    /// A request to `model` of a provider of `kind`, which you set to
+    /// `effort`.
+    fn asked(kind: &str, model: &str, effort: Effort, answers_tools: bool) -> Option<AiReasoning> {
+        asks(
+            &list(),
+            &provider("a", kind, model, None),
+            Some(effort),
+            answers_tools,
+        )
+        .0
     }
 
     #[test]
-    fn off_reaches_each_provider_in_its_own_terms() {
-        assert_eq!(
-            reasoning("openai", "gpt-5.1", AiEffort::Off, false),
-            Some(AiReasoning::Zero)
-        );
-        assert_eq!(
-            reasoning("openai", "gpt-5", AiEffort::Off, false),
-            Some(AiReasoning::Minimal)
-        );
-        assert_eq!(
-            reasoning("anthropic", "claude-haiku-5-5", AiEffort::Off, false),
-            Some(AiReasoning::Zero)
-        );
-        // Opus 5.5 can't turn reasoning off.
-        assert_eq!(
-            reasoning("anthropic", "claude-opus-5-5", AiEffort::Off, false),
-            None
-        );
-        assert_eq!(
-            reasoning("xai", "grok-3-mini", AiEffort::Medium, false),
-            None
-        );
-        assert_eq!(reasoning("ollama", "llama3", AiEffort::High, false), None);
+    fn each_level_reaches_the_provider_or_the_nearest_lower_one_does() {
+        for (kind, model, effort, sent) in [
+            (
+                "anthropic",
+                "claude-sonnet-5-6",
+                Effort::Max,
+                AiReasoning::Max,
+            ),
+            (
+                "anthropic",
+                "claude-sonnet-5-6",
+                Effort::XHigh,
+                AiReasoning::XHigh,
+            ),
+            // Opus 4.6 has Max and no Extra high.
+            (
+                "anthropic",
+                "claude-opus-4-6",
+                Effort::XHigh,
+                AiReasoning::High,
+            ),
+            (
+                "gemini",
+                "gemini-4-hydrogen",
+                Effort::Max,
+                AiReasoning::XHigh,
+            ),
+            (
+                "deepseek",
+                "deepseek-flash",
+                Effort::Medium,
+                AiReasoning::Low,
+            ),
+            ("openai", "gpt-6-luna", Effort::Off, AiReasoning::Zero),
+            ("openai", "gpt-5", Effort::Off, AiReasoning::Minimal),
+            ("openai", "gpt-5", Effort::Max, AiReasoning::High),
+            (
+                "anthropic",
+                "claude-haiku-5-5",
+                Effort::Off,
+                AiReasoning::Zero,
+            ),
+            // Opus 5.5 can't turn reasoning off.
+            (
+                "anthropic",
+                "claude-opus-5-5",
+                Effort::Off,
+                AiReasoning::Low,
+            ),
+            ("xai", "grok-3-mini", Effort::Medium, AiReasoning::Low),
+        ] {
+            assert_eq!(
+                asked(kind, model, effort, false),
+                Some(sent),
+                "{model} {effort:?}"
+            );
+        }
+        assert_eq!(asked("ollama", "llama3", Effort::High, false), None);
     }
 
     #[test]
     fn a_model_that_reasons_only_when_asked_answers_its_tool_calls_without() {
         assert_eq!(
-            reasoning("anthropic", "claude-opus-4-8", AiEffort::High, false),
+            asked("anthropic", "claude-opus-4-8", Effort::High, false),
             Some(AiReasoning::High)
         );
         assert_eq!(
-            reasoning("anthropic", "claude-opus-4-8", AiEffort::High, true),
+            asked("anthropic", "claude-opus-4-8", Effort::High, true),
             None
         );
         // Claude 5 reasons with each request anyway.
         assert_eq!(
-            reasoning("anthropic", "claude-sonnet-5-5", AiEffort::Low, true),
+            asked("anthropic", "claude-sonnet-5-5", Effort::Low, true),
             Some(AiReasoning::Low)
         );
     }
 
     #[test]
     fn gemini_takes_a_budget_before_3_and_a_level_after() {
-        use AiEffort::{High, Low, Medium};
+        use Effort::{High, Low, Medium};
         assert_eq!(
-            offered("gemini", "gemini-2.5-flash"),
+            unlisted("gemini", "gemini-2.5-flash"),
             (vec![Low, Medium, High], None)
         );
         assert_eq!(
-            offered("gemini", "gemini-3-pro"),
+            unlisted("gemini", "gemini-3-pro"),
             (vec![Low, High], Some(High))
         );
-        assert_eq!(offered("gemini", "gemini-2.0-flash").0, []);
+        assert_eq!(unlisted("gemini", "gemini-2.0-flash").0, []);
+    }
+
+    /// A model has room to think and answer, and never more than half its
+    /// window.
+    #[test]
+    fn a_request_leaves_room_for_the_answer() {
+        let mut claude = provider("a", "anthropic", "claude-sonnet-5-6", None);
+        let facts = |provider: &AiProviderConfig| asks(&list(), provider, None, false).1;
+        assert_eq!(facts(&claude).max_output, Some(128_000));
+        assert!(facts(&claude).named_levels);
+        claude.context_window = Some(100_000);
+        assert_eq!(facts(&claude).max_output, None);
+        claude.context_window = None;
+        claude.model = "claude-opus-4-5".into();
+        assert!(!facts(&claude).named_levels, "it takes a budget");
+        claude.model = "my-proxy-model".into();
+        assert_eq!(facts(&claude), AiModelFacts::default());
     }
 
     #[test]
     fn every_catalog_model_has_a_window() {
-        for id in ANTHROPIC_MODELS {
-            assert!(known_window("anthropic", id).is_some(), "{id}");
-        }
         // Each native provider's suggested model, but OpenRouter's, which
         // picks a model per request, and those whose window no page
         // confirmed.
@@ -884,7 +1177,7 @@ mod tests {
             );
         }
         for (kind, model, window) in WINDOWS {
-            assert_eq!(context_window(kind, None, model, None, None), window);
+            assert_eq!(known_window(kind, model), Some(window), "{model}");
         }
         assert_eq!(known_window("chatgpt", "gpt-6-luna"), Some(1_050_000));
         assert_eq!(
@@ -913,21 +1206,28 @@ mod tests {
             .find_map(|model| Some((model.id.as_str(), model.context_window?)))
             .expect("a Neuralwatt model with a window");
         assert_eq!(
-            context_window(&entry.kind, endpoint, model, None, Some(4_096)),
+            context_window(&list(), &entry.kind, endpoint, model, None, Some(4_096)),
             window
         );
         assert_eq!(
-            context_window(&entry.kind, endpoint, model, Some(32_000), None),
+            context_window(&list(), &entry.kind, endpoint, model, Some(32_000), None),
             32_000
         );
         // The same model at another address matches no entry.
         assert_eq!(
-            context_window(&entry.kind, LOCAL, model, None, Some(4_096)),
+            context_window(&list(), &entry.kind, LOCAL, model, None, Some(4_096)),
             4_096
         );
         // A model the entry doesn't list takes what the provider reports.
         assert_eq!(
-            context_window(&entry.kind, endpoint, "not-listed", None, Some(4_096)),
+            context_window(
+                &list(),
+                &entry.kind,
+                endpoint,
+                "not-listed",
+                None,
+                Some(4_096)
+            ),
             4_096
         );
         // Every catalog model with a window reads it, unless Noura checked
@@ -942,6 +1242,7 @@ mod tests {
                 }
                 assert_eq!(
                     context_window(
+                        &list(),
                         &entry.kind,
                         entry.endpoint.as_deref(),
                         &model.id,
@@ -961,25 +1262,39 @@ mod tests {
     fn unknown_models_fall_back() {
         // Your setting for the provider comes first.
         assert_eq!(
-            context_window("anthropic", None, "claude-opus-5-5", Some(32_000), None),
+            context_window(
+                &list(),
+                "anthropic",
+                None,
+                "claude-opus-5-5",
+                Some(32_000),
+                None
+            ),
             32_000
         );
         // A model Noura doesn't know takes what its provider reports.
         assert_eq!(
-            context_window("ollama", LOCAL, "llama3", None, Some(131_072)),
+            context_window(&list(), "ollama", LOCAL, "llama3", None, Some(131_072)),
             131_072
         );
         assert_eq!(
-            context_window("ollama", LOCAL, "llama3", None, None),
+            context_window(&list(), "ollama", LOCAL, "llama3", None, None),
             FALLBACK_WINDOW
         );
         assert_eq!(
-            context_window("anthropic", None, "my-proxy-model", None, None),
+            context_window(&list(), "anthropic", None, "my-proxy-model", None, None),
             FALLBACK_WINDOW
         );
         // What the provider reports never overrides what Noura knows.
         assert_eq!(
-            context_window("anthropic", None, "claude-haiku-5-5", None, Some(4_096)),
+            context_window(
+                &list(),
+                "anthropic",
+                None,
+                "claude-haiku-5-5",
+                None,
+                Some(4_096)
+            ),
             1_000_000
         );
     }
@@ -1031,6 +1346,7 @@ mod tests {
     fn each_provider_lists_its_own_model_first() {
         let proxy = Some("https://claude.example.com/v1/");
         let listed = models(
+            &list(),
             &[
                 provider("claude", "anthropic", "claude-sonnet-5-5", proxy),
                 provider(
@@ -1047,18 +1363,23 @@ mod tests {
             .iter()
             .map(|model| (model.provider.as_str(), model.id.as_str()))
             .collect();
+        // An address Noura doesn't know gets Anthropic's current models.
+        assert_eq!(ids[0], ("claude", "claude-sonnet-5-5"));
+        assert_eq!(ids.last(), Some(&("local", "llama3")));
+        for family in ["fable", "opus", "sonnet", "haiku"] {
+            let has = |(_, id): &&(&str, &str)| id.contains(family);
+            assert_eq!(ids[1..].iter().filter(has).count(), 1, "{family}");
+        }
+        assert_eq!(listed.last().unwrap().efforts, None);
+        let model = listed[0].clone().model();
+        assert_eq!(model.default_effort, Some(AiEffort::High));
+        // The first version of the interface ends at High.
         assert_eq!(
-            ids,
-            [
-                ("claude", "claude-sonnet-5-5"),
-                ("claude", "claude-fable-5-2"),
-                ("claude", "claude-opus-5-5"),
-                ("claude", "claude-haiku-5-5"),
-                ("local", "llama3"),
-            ]
+            model.efforts,
+            [AiEffort::Low, AiEffort::Medium, AiEffort::High]
         );
-        assert!(listed[4].efforts.is_empty());
-        assert_eq!(listed[0].default_effort, Some(AiEffort::High));
+        let levels = listed[0].clone().levels().unwrap().levels;
+        assert_eq!(levels.last(), Some(&AiEffortLevel::Max));
     }
 
     /// A model you show or hide stays that way whatever shows at first,
@@ -1072,7 +1393,7 @@ mod tests {
             "kimi-k3.1-pro",
             entry.endpoint.as_deref(),
         );
-        let listed_all = super::offered(&neuralwatt, today());
+        let listed_all = super::offered(&list(), &neuralwatt, today());
         assert_eq!(listed_all.len(), entry.models.len());
         assert_eq!(
             (listed_all[0].id.as_str(), listed_all[0].name.as_str()),
@@ -1083,13 +1404,13 @@ mod tests {
         for model in &listed_all[1..] {
             neuralwatt.shown_models = vec![model.id.clone()];
             neuralwatt.hidden_models = vec!["kimi-k3.1-pro".into()];
-            let listed = models(std::slice::from_ref(&neuralwatt), &[], today());
+            let listed = models(&list(), std::slice::from_ref(&neuralwatt), &[], today());
             assert!(listed.iter().any(|listed| listed.id == model.id));
             assert_eq!(listed[0].id, "kimi-k3.1-pro");
 
             neuralwatt.shown_models = Vec::new();
             neuralwatt.hidden_models = vec![model.id.clone()];
-            let listed = models(std::slice::from_ref(&neuralwatt), &[], today());
+            let listed = models(&list(), std::slice::from_ref(&neuralwatt), &[], today());
             assert!(!listed.iter().any(|listed| listed.id == model.id));
         }
     }
@@ -1099,6 +1420,7 @@ mod tests {
     #[test]
     fn the_anthropic_entry_names_models_the_catalog_leaves_unnamed() {
         let listed = super::offered(
+            &list(),
             &provider("a", "anthropic", "claude-sonnet-4-5", None),
             today(),
         );
@@ -1118,13 +1440,18 @@ mod tests {
             images: false,
             family: family.map(str::to_owned),
             release_date: date.map(str::to_owned),
+            ..AiCatalogModel::default()
         }
     }
 
     /// The names of the `models` that show at first, today.
     fn first(models: &[AiCatalogModel]) -> Vec<&str> {
-        let shown = shown_at_first(models, today());
-        assert_eq!(shown, shown_at_first(models, today()), "it never varies");
+        let shown = shown_at_first(&list(), models, today());
+        assert_eq!(
+            shown,
+            shown_at_first(&list(), models, today()),
+            "it never varies"
+        );
         assert_eq!(shown.len(), models.len());
         let shown = models.iter().zip(shown).filter(|(_, shown)| *shown);
         shown.map(|(model, _)| model.name.as_str()).collect()
@@ -1168,7 +1495,7 @@ mod tests {
         assert_eq!(first(&few), ["Chat 1"]);
 
         for entry in super::super::ai_provider_catalog() {
-            let shown = shown_at_first(&entry.models, today());
+            let shown = shown_at_first(&list(), &entry.models, today());
             for (model, shown) in entry.models.iter().zip(shown) {
                 assert!(!(shown && model.media), "{}: {}", entry.id, model.name);
             }
@@ -1215,7 +1542,7 @@ mod tests {
             if entry.models.iter().all(researches) {
                 continue;
             }
-            let shown = shown_at_first(&entry.models, today());
+            let shown = shown_at_first(&list(), &entry.models, today());
             for (model, shown) in entry.models.iter().zip(shown) {
                 assert!(
                     !(shown && researches(model)),
@@ -1289,11 +1616,13 @@ mod tests {
 
     #[test]
     fn a_variant_gives_way_to_the_model_more_providers_have() {
+        let list = list();
+        let offers = list.offers();
         for entry in super::super::ai_provider_catalog() {
             if entry.models.len() <= FEW {
                 continue;
             }
-            let shown = shown_at_first(&entry.models, today());
+            let shown = shown_at_first(&list, &entry.models, today());
             let lines: Vec<Line> = (entry.models.iter().zip(shown))
                 .filter(|(_, shown)| *shown)
                 .map(|(model, _)| line(model))
@@ -1301,7 +1630,7 @@ mod tests {
             for (at, one) in lines.iter().enumerate() {
                 for other in &lines[at + 1..] {
                     assert!(
-                        !one.varies(other) || OFFERS[one] == OFFERS[other],
+                        !one.varies(other) || offers[one] == offers[other],
                         "{}: {:?} and {:?}",
                         entry.id,
                         one.words,
@@ -1316,12 +1645,14 @@ mod tests {
     /// offer, so what people know is there.
     #[test]
     fn the_largest_providers_show_what_most_providers_offer() {
+        let list = list();
+        let offers = list.offers();
         let mut entries: Vec<_> = super::super::ai_provider_catalog().iter().collect();
         entries.sort_by_key(|entry| Reverse(entry.models.len()));
-        let mut lines: Vec<(&Line, &usize)> = OFFERS.iter().collect();
+        let mut lines: Vec<(&Line, &usize)> = offers.iter().collect();
         lines.sort_by_key(|(_, offers)| Reverse(**offers));
         for entry in &entries[..4] {
-            let shown = shown_at_first(&entry.models, today());
+            let shown = shown_at_first(&list, &entry.models, today());
             let has: HashSet<Line> = (entry.models.iter().zip(shown))
                 .filter(|(_, shown)| *shown)
                 .map(|(model, _)| line(model))
@@ -1340,7 +1671,12 @@ mod tests {
         let mut with = Vec::new();
         for entry in super::super::ai_provider_catalog() {
             let own = entry.models.iter().find(|model| model.id == entry.model);
-            let takes = takes_images(&entry.kind, entry.endpoint.as_deref(), &entry.model);
+            let takes = takes_images(
+                &list(),
+                &entry.kind,
+                entry.endpoint.as_deref(),
+                &entry.model,
+            );
             assert_eq!(
                 takes,
                 own.unwrap().images && entry.kind != "cohere",
@@ -1366,19 +1702,25 @@ mod tests {
                 "xai"
             ]
         );
-        assert!(takes_images("chatgpt", None, "gpt-6-luna"));
-        assert!(!takes_images("openai", None, "o3-mini"));
-        assert!(!takes_images("cohere", None, "command-a-vision-07-2025"));
+        assert!(takes_images(&list(), "chatgpt", None, "gpt-6-luna"));
+        assert!(!takes_images(&list(), "openai", None, "o3-mini"));
+        assert!(!takes_images(
+            &list(),
+            "cohere",
+            None,
+            "command-a-vision-07-2025"
+        ));
         // A server of your own.
         let own = Some("http://localhost:8080/v1/");
-        assert!(takes_images("openai", own, "gpt-6-luna"));
-        assert!(!takes_images("openai", own, "my-model"));
+        assert!(takes_images(&list(), "openai", own, "gpt-6-luna"));
+        assert!(!takes_images(&list(), "openai", own, "my-model"));
         assert!(takes_images(
+            &list(),
             "anthropic",
             None,
             "claude-sonnet-5-5-20260901"
         ));
-        assert!(!takes_images("ollama", None, "llama3"));
+        assert!(!takes_images(&list(), "ollama", None, "llama3"));
     }
 
     #[test]
@@ -1391,7 +1733,7 @@ mod tests {
             entry.endpoint.as_deref(),
         );
         let listed = |provider: &AiProviderConfig, now: &str| -> HashMap<String, bool> {
-            let offered = super::offered(provider, now.parse().unwrap());
+            let offered = super::offered(&list(), provider, now.parse().unwrap());
             let shown = offered.into_iter().map(|model| (model.id, model.shown));
             shown.collect()
         };

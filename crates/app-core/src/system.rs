@@ -155,6 +155,13 @@ pub trait System: Send + Sync {
         None
     }
 
+    /// Where the public list of AI models is, for Noura to download about
+    /// once a day while something uses it, or none to never ask. The
+    /// desktop app gives [`MODEL_LIST_URL`](crate::MODEL_LIST_URL).
+    fn model_list_url(&self) -> Option<String> {
+        None
+    }
+
     /// What this computer runs an Orb's commands with: its sandbox, the
     /// egress proxy and, in the desktop app, the toolchains Noura's
     /// manifest pins. The default has no toolchains.

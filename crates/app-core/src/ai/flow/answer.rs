@@ -153,7 +153,7 @@ impl Ai {
             .iter()
             .find(|known| Some(known.id.as_str()) == provider)
         {
-            Some(provider) => models::offered(provider, self.system.now())
+            Some(provider) => models::offered(&self.model_list(), provider, self.system.now())
                 .into_iter()
                 .find(|offered| offered.id == model)
                 .map_or_else(

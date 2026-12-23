@@ -520,7 +520,8 @@ interface ai {
     failure: option<failure>,
   }
 
-  // How hard a model reasons before it answers.
+  // How hard a model reasons before it answers, up to `high`. Some models
+  // go further: `effort-level` names every level.
   enum effort {
     // No reasoning, for a model that can answer without it.
     off,
@@ -539,7 +540,8 @@ interface ai {
     // know it.
     name: string,
     // The efforts Noura can ask it for, from least to most. Empty for a
-    // model whose reasoning Noura can't set.
+    // model whose reasoning Noura can't set. `levels` also has the
+    // levels above `high`.
     efforts: list<effort>,
     // The effort it reasons with when none is chosen.
     default-effort: option<effort>,
@@ -552,6 +554,35 @@ interface ai {
   // provider in the order `providers` lists them, each provider's own
   // model first.
   models: func() -> result<list<model>, error>;
+
+  // How hard a model reasons before it answers, with the levels above
+  // `high` that some models have.
+  enum effort-level {
+    // No reasoning, or the least the model allows.
+    off,
+    low,
+    medium,
+    high,
+    extra-high,
+    max,
+  }
+
+  // The levels one of the models `models` lists takes.
+  record model-levels {
+    // The provider's ID.
+    provider: string,
+    // The model's ID.
+    model: string,
+    // From least to most. A model may skip some, such as `medium`.
+    levels: list<effort-level>,
+    // The level it reasons at when none is chosen, or none when Noura
+    // doesn't know it.
+    default-level: option<effort-level>,
+  }
+
+  // The levels of each model `models` lists, in the same order. It leaves
+  // out a model whose reasoning Noura can't set.
+  levels: func() -> result<list<model-levels>, error>;
 
   // The workspace's chats, the one changed last first.
   chats: func() -> result<list<chat>, error>;
@@ -696,6 +727,7 @@ interface ai {
     // The model they ask in place of the provider's own, or none.
     model: option<string>,
     // How hard that model reasons, or none for the model's own default.
+    // An Orb set above `high` reads as `high`; `orb-level` has its level.
     effort: option<effort>,
     state: orb-state,
     // The ID of its thread, once its first message went out.
@@ -799,7 +831,9 @@ interface ai {
     color: option<string>,
     provider: option<string>,
     model: option<string>,
-    // A new effort, or none inside to clear it.
+    // A new effort, or none inside to clear it. `high` leaves an Orb set
+    // above `high` as it is, since `orb` shows that as `high`;
+    // `set-orb-level` sets any level.
     effort: option<option<effort>>,
     tools: option<list<string>>,
     triggers: option<list<string>>,
@@ -851,6 +885,15 @@ interface ai {
   // has no file: it takes a provider, a model and an effort, which this
   // device keeps, and refuses other changes.
   update-orb: func(id: string, changes: orb-changes, expected-revision: string) -> result<orb, error>;
+
+  // How hard the Orb's model reasons, as you chose it, or none for the
+  // model's own default. When its model lacks the level, Noura asks for the
+  // nearest lower one the model has, or its lowest.
+  orb-level: func(id: string) -> result<option<effort-level>, error>;
+
+  // Set how hard the Orb's model reasons, or clear it with none. Fails with
+  // `revision-conflict` as `update-orb` does. The default Orb takes it too.
+  set-orb-level: func(id: string, level: option<effort-level>, expected-revision: string) -> result<orb, error>;
 
   // Pause the Orb, so its triggers don't fire, or let them fire again.
   // Fails with `revision-conflict` as `update-orb` does.

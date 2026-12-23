@@ -40,7 +40,9 @@
               "off",
               "low",
               "medium",
-              "high"
+              "high",
+              "xhigh",
+              "max"
             ]
           },
           "nullable": true
@@ -603,9 +605,63 @@
       }
     },
     {
+      "name": "the effort xhigh",
+      "path": "Orbs/Writing coach/Writing coach.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb\neffort: xhigh\n---\n",
+      "valid": true,
+      "orb": {
+        "title": "Writing coach",
+        "instructions": "",
+        "avatar": null,
+        "color": null,
+        "model": null,
+        "effort": "xhigh",
+        "tools": [],
+        "reads": [],
+        "writes": [],
+        "memory": null,
+        "triggers": [],
+        "network": [],
+        "connectors": [],
+        "code": false,
+        "browser": false,
+        "full_access": false,
+        "approval": "auto",
+        "paused": false,
+        "env": []
+      }
+    },
+    {
+      "name": "the effort max",
+      "path": "Orbs/Writing coach/Writing coach.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb\neffort: max\n---\n",
+      "valid": true,
+      "orb": {
+        "title": "Writing coach",
+        "instructions": "",
+        "avatar": null,
+        "color": null,
+        "model": null,
+        "effort": "max",
+        "tools": [],
+        "reads": [],
+        "writes": [],
+        "memory": null,
+        "triggers": [],
+        "network": [],
+        "connectors": [],
+        "code": false,
+        "browser": false,
+        "full_access": false,
+        "approval": "auto",
+        "paused": false,
+        "env": []
+      }
+    },
+    {
       "name": "an effort outside the list",
       "path": "Orbs/Bad/Bad.md",
-      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\neffort: max\n---\n",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\neffort: extreme\n---\n",
       "valid": false,
       "problem": {
         "property": "effort",

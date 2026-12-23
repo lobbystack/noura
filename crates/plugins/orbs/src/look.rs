@@ -3,7 +3,7 @@
 
 use plugin_sdk::{
     Avatar, Color,
-    ai::{self, Effort, Orb, OrbRunStatus, OrbState},
+    ai::{self, EffortLevel, ModelLevels, Orb, OrbRunStatus, OrbState},
     locale::{self, Lang},
 };
 
@@ -81,29 +81,52 @@ pub(crate) fn status(orb: &Orb, failed: bool) -> Option<(&'static str, Color)> {
     }
 }
 
-pub(crate) fn effort_id(effort: Effort) -> &'static str {
-    match effort {
-        Effort::Off => "off",
-        Effort::Low => "low",
-        Effort::Medium => "medium",
-        Effort::High => "high",
+/// A level's choice ID.
+pub(crate) fn level_id(level: EffortLevel) -> &'static str {
+    match level {
+        EffortLevel::Off => "off",
+        EffortLevel::Low => "low",
+        EffortLevel::Medium => "medium",
+        EffortLevel::High => "high",
+        EffortLevel::ExtraHigh => "xhigh",
+        EffortLevel::Max => "max",
     }
 }
 
-pub(crate) fn effort_label(effort: Effort) -> &'static str {
+pub(crate) fn level_label(level: EffortLevel) -> &'static str {
     let lang = locale::lang();
-    match effort {
-        Effort::Off => lang.pick("Off", "Désactivé", "Desactivado"),
-        Effort::Low => lang.pick("Low", "Faible", "Bajo"),
-        Effort::Medium => lang.pick("Medium", "Moyen", "Medio"),
-        Effort::High => lang.pick("High", "Élevé", "Alto"),
+    match level {
+        EffortLevel::Off => lang.pick("Off", "Désactivé", "Desactivado"),
+        EffortLevel::Low => lang.pick("Low", "Faible", "Bajo"),
+        EffortLevel::Medium => lang.pick("Medium", "Moyen", "Medio"),
+        EffortLevel::High => lang.pick("High", "Élevé", "Alto"),
+        EffortLevel::ExtraHigh => lang.pick("Extra high", "Très élevé", "Muy alto"),
+        EffortLevel::Max => lang.pick("Max", "Max", "Máx."),
     }
 }
 
-pub(crate) fn effort_named(id: &str) -> Option<Effort> {
-    [Effort::Off, Effort::Low, Effort::Medium, Effort::High]
-        .into_iter()
-        .find(|effort| effort_id(*effort) == id)
+pub(crate) fn level_named(id: &str) -> Option<EffortLevel> {
+    [
+        EffortLevel::Off,
+        EffortLevel::Low,
+        EffortLevel::Medium,
+        EffortLevel::High,
+        EffortLevel::ExtraHigh,
+        EffortLevel::Max,
+    ]
+    .into_iter()
+    .find(|level| level_id(*level) == id)
+}
+
+/// The level of `model` a request asks for when you chose `chosen`: that
+/// one, the nearest lower one the model has, or its lowest. With none
+/// chosen, the model's own default.
+pub(crate) fn level_shown(model: &ModelLevels, chosen: Option<EffortLevel>) -> Option<EffortLevel> {
+    let Some(chosen) = chosen else {
+        return model.default_level;
+    };
+    let lower = model.levels.iter().rev().find(|level| **level <= chosen);
+    lower.or(model.levels.first()).copied()
 }
 
 pub(crate) fn run_status(status: OrbRunStatus, quiet: bool) -> &'static str {

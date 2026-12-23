@@ -1,8 +1,8 @@
 //! Shared identifiers and formatting helpers for plain chats: the internal
-//! default Orb handle, effort labels, and provider/model choice keys.
+//! default Orb handle, effort levels, and provider/model choice keys.
 
 use plugin_sdk::{
-    ai::{self, Effort, Orb, OrbState},
+    ai::{self, EffortLevel, ModelLevels, Orb, OrbState},
     locale,
 };
 
@@ -29,30 +29,52 @@ pub(crate) fn default_orb() -> Orb {
     }
 }
 
-/// An effort's choice ID.
-pub(crate) fn effort_id(effort: Effort) -> &'static str {
-    match effort {
-        Effort::Off => "off",
-        Effort::Low => "low",
-        Effort::Medium => "medium",
-        Effort::High => "high",
+/// A level's choice ID.
+pub(crate) fn level_id(level: EffortLevel) -> &'static str {
+    match level {
+        EffortLevel::Off => "off",
+        EffortLevel::Low => "low",
+        EffortLevel::Medium => "medium",
+        EffortLevel::High => "high",
+        EffortLevel::ExtraHigh => "xhigh",
+        EffortLevel::Max => "max",
     }
 }
 
-pub(crate) fn effort_label(effort: Effort) -> &'static str {
+pub(crate) fn level_label(level: EffortLevel) -> &'static str {
     let lang = locale::lang();
-    match effort {
-        Effort::Off => lang.pick("Off", "Désactivé", "Desactivado"),
-        Effort::Low => lang.pick("Low", "Faible", "Bajo"),
-        Effort::Medium => lang.pick("Medium", "Moyen", "Medio"),
-        Effort::High => lang.pick("High", "Élevé", "Alto"),
+    match level {
+        EffortLevel::Off => lang.pick("Off", "Désactivé", "Desactivado"),
+        EffortLevel::Low => lang.pick("Low", "Faible", "Bajo"),
+        EffortLevel::Medium => lang.pick("Medium", "Moyen", "Medio"),
+        EffortLevel::High => lang.pick("High", "Élevé", "Alto"),
+        EffortLevel::ExtraHigh => lang.pick("Extra high", "Très élevé", "Muy alto"),
+        EffortLevel::Max => lang.pick("Max", "Max", "Máx."),
     }
 }
 
-pub(crate) fn effort_named(id: &str) -> Option<Effort> {
-    [Effort::Off, Effort::Low, Effort::Medium, Effort::High]
-        .into_iter()
-        .find(|effort| effort_id(*effort) == id)
+pub(crate) fn level_named(id: &str) -> Option<EffortLevel> {
+    [
+        EffortLevel::Off,
+        EffortLevel::Low,
+        EffortLevel::Medium,
+        EffortLevel::High,
+        EffortLevel::ExtraHigh,
+        EffortLevel::Max,
+    ]
+    .into_iter()
+    .find(|level| level_id(*level) == id)
+}
+
+/// The level of `model` a request asks for when you chose `chosen`: that
+/// one, the nearest lower one the model has, or its lowest. With none
+/// chosen, the model's own default.
+pub(crate) fn level_shown(model: &ModelLevels, chosen: Option<EffortLevel>) -> Option<EffortLevel> {
+    let Some(chosen) = chosen else {
+        return model.default_level;
+    };
+    let lower = model.levels.iter().rev().find(|level| **level <= chosen);
+    lower.or(model.levels.first()).copied()
 }
 
 /// The models' choice ID for `model` of `provider`: both, as JSON, so
@@ -89,5 +111,29 @@ mod tests {
             Some(("my \"claude\"".to_owned(), "claude-opus-5-5".to_owned()))
         );
         assert_eq!(model_named("claude-opus-5-5"), None);
+    }
+}
+
+#[cfg(test)]
+mod level_tests {
+    use super::*;
+
+    #[test]
+    fn a_level_the_model_lacks_shows_as_the_nearest_lower_one() {
+        use EffortLevel::{High, Low, Max, Medium, Off};
+        let model = ModelLevels {
+            provider: "p".into(),
+            model: "m".into(),
+            levels: vec![Low, High, Max],
+            default_level: Some(High),
+        };
+        assert_eq!(level_shown(&model, Some(Max)), Some(Max));
+        assert_eq!(
+            level_shown(&model, Some(EffortLevel::ExtraHigh)),
+            Some(High)
+        );
+        assert_eq!(level_shown(&model, Some(Medium)), Some(Low));
+        assert_eq!(level_shown(&model, Some(Off)), Some(Low));
+        assert_eq!(level_shown(&model, None), Some(High));
     }
 }

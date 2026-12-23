@@ -8,13 +8,20 @@
 //! A provider genai connects to natively has no address of its own. Any
 //! other has the base address its requests go to, ending in `/` so the
 //! client's request paths join onto it.
+//!
+//! The providers, their addresses and the client each one's requests go
+//! through come only from this compiled-in copy. A newer download changes
+//! nothing but the models: see [`super::model_list`].
 
 use std::sync::LazyLock;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// The catalog file `scripts/ai-providers.sh` writes.
 const CATALOG_JSON: &str = include_str!("../../catalog/ai-providers.json");
+
+/// The day the script read models.dev, as `YYYY-MM-DD`.
+pub(crate) const CATALOG_DATE: &str = include_str!("../../catalog/ai-providers.date");
 
 /// One provider in the catalog.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -41,8 +48,23 @@ pub struct AiCatalogProvider {
     pub models: Vec<AiCatalogModel>,
 }
 
+/// A level of reasoning, as providers and models.dev name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AiCatalogEffort {
+    /// No reasoning.
+    None,
+    /// The least a model reasons, when it can't answer without any.
+    Minimal,
+    Low,
+    Medium,
+    High,
+    XHigh,
+    Max,
+}
+
 /// One model of a catalog provider.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AiCatalogModel {
     /// The ID requests name it by, such as `kimi-k3.1-pro`.
@@ -51,25 +73,45 @@ pub struct AiCatalogModel {
     /// doesn't list it.
     pub name: String,
     /// Its context window in tokens, when the catalog knows it.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window: Option<u32>,
     /// Whether models.dev says it calls tools.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub tool_call: bool,
     /// Whether it's made for images, audio or video, by what models.dev
     /// says it puts out.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub media: bool,
     /// Whether models.dev says it takes images in a request.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub images: bool,
     /// The family models.dev groups it in, such as `kimi-pro`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub family: Option<String>,
     /// The day it came out as `YYYY-MM-DD`, or the month as `YYYY-MM`,
     /// when models.dev says.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_date: Option<String>,
+    /// The levels of reasoning it takes by name, from least to most.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub efforts: Vec<AiCatalogEffort>,
+    /// Whether its reasoning turns off apart from its levels.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub turns_off: bool,
+    /// Whether it takes a budget of tokens for its reasoning.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub budget: bool,
+    /// The most tokens it writes in one answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_output: Option<u32>,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde calls it with a reference"
+)]
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 static CATALOG: LazyLock<Vec<AiCatalogProvider>> = LazyLock::new(|| {

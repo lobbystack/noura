@@ -67,6 +67,7 @@ mod images;
 pub(crate) mod location;
 pub(crate) mod mcp;
 mod mentions;
+mod model_list;
 pub(crate) mod models;
 mod notes;
 pub(crate) mod notices;
@@ -90,7 +91,7 @@ pub(crate) mod waiting;
 mod web;
 mod yours;
 
-pub use catalog::{AiCatalogModel, AiCatalogProvider, ai_provider_catalog};
+pub use catalog::{AiCatalogEffort, AiCatalogModel, AiCatalogProvider, ai_provider_catalog};
 pub use home::{OrbsHome, RunRow};
 #[cfg(feature = "test-hooks")]
 pub use location::TestPlace;
@@ -98,6 +99,7 @@ pub use location::{
     ExecutorKind, ExecutorPresence, Location as RunLocation, MoveFacts, MoveMenu,
     Place as RunPlace, StuckReason, Unavailable as PlaceUnavailable, executor_presence_rid,
 };
+pub use model_list::MODEL_LIST_URL;
 pub use orbs::OrbTemplate;
 pub use plugin_host::{
     AiChangeKind as ChangeKindView, AiFileChange as FileChange, AiPlanItem as PlanItemView,
@@ -594,6 +596,8 @@ pub(crate) struct Ai {
     language: Arc<std::sync::RwLock<crate::LanguageChoice>>,
     /// Drives the provider requests.
     runtime: tokio::runtime::Runtime,
+    /// The models each provider has.
+    model_lists: Arc<model_list::ModelLists>,
     /// Talks to the providers: `genai`, or a fake in tests.
     client: Mutex<Arc<dyn AiStreamer>>,
     /// The tools of the plugins running in the open workspace.
@@ -842,8 +846,10 @@ impl Ai {
             credentials.clone(),
             runtime.handle().clone(),
         ));
+        let model_lists = model_list::ModelLists::new(app_data, system.model_list_url());
         let ai = Arc::new(Self {
             store,
+            model_lists,
             system,
             language,
             runtime,
@@ -1252,7 +1258,7 @@ impl Ai {
         let Some(provider) = providers.iter().find(|provider| provider.id == id) else {
             return Vec::new();
         };
-        models::offered(provider, self.system.now())
+        models::offered(&self.model_list(), provider, self.system.now())
             .into_iter()
             .map(|model| AiProviderModel {
                 enabled: model.shown,
@@ -1294,7 +1300,7 @@ impl Ai {
                 "That provider isn't set up anymore.",
             ));
         };
-        let offered = models::offered(&provider, self.system.now());
+        let offered = models::offered(&self.model_list(), &provider, self.system.now());
         if ids
             .iter()
             .any(|model| !offered.iter().any(|offered| offered.id == *model))
@@ -2489,10 +2495,11 @@ impl Ai {
     }
 
     /// The context window of `provider`'s model: the one you set, the
-    /// model's own as Noura or the models.dev catalog knows it, or
+    /// model's own as the list of models or Noura knows it, or
     /// [`DEFAULT_CONTEXT_WINDOW`].
-    fn window(provider: &AiProviderConfig) -> u32 {
+    fn window(&self, provider: &AiProviderConfig) -> u32 {
         models::context_window(
+            &self.model_list(),
             &provider.kind,
             provider.endpoint.as_deref(),
             &provider.model,
@@ -2607,6 +2614,7 @@ impl Ai {
             messages,
             tools,
             reasoning,
+            facts: models::asks(&self.model_list(), provider, None, false).1,
             cache_after,
         };
         let client = lock(&self.client).clone();
@@ -2830,6 +2838,21 @@ impl Ai {
     /// by provider in the order [`Self::providers`] lists them, each one's
     /// own first, with those that chats and Orbs use.
     pub(crate) fn models(&self) -> Result<Vec<plugin_host::AiModel>, ServiceError> {
+        let listed = self.listed_models()?;
+        Ok(listed.into_iter().map(models::Listed::model).collect())
+    }
+
+    /// The levels of reasoning each of [`Self::models`] takes, without
+    /// those that take none.
+    pub(crate) fn levels(&self) -> Result<Vec<plugin_host::AiModelLevels>, ServiceError> {
+        let listed = self.listed_models()?;
+        Ok(listed
+            .into_iter()
+            .filter_map(models::Listed::levels)
+            .collect())
+    }
+
+    fn listed_models(&self) -> Result<Vec<models::Listed>, ServiceError> {
         let store = self
             .store()
             .map_err(|error| ServiceError::Failed(error.message))?;
@@ -2840,6 +2863,7 @@ impl Ai {
             .filter(|provider| provider.enabled)
             .collect();
         Ok(models::models(
+            &self.model_list(),
             &providers,
             &self.used_models(),
             self.system.now(),
@@ -3096,6 +3120,10 @@ impl AiChats for Access {
         self.ai.models()
     }
 
+    fn levels(&self) -> Result<Vec<plugin_host::AiModelLevels>, ServiceError> {
+        self.ai.levels()
+    }
+
     fn chats(&self) -> Result<Vec<AiChat>, ServiceError> {
         self.ai.chats()
     }
@@ -3264,6 +3292,19 @@ impl AiChats for Access {
             expected_revision,
             &orbs::Editor::Plugin(self.plugin.clone()),
         )
+    }
+
+    fn orb_level(&self, id: &str) -> Result<Option<plugin_host::AiEffortLevel>, ServiceError> {
+        self.ai.orb_level(id)
+    }
+
+    fn set_orb_level(
+        &self,
+        id: &str,
+        level: Option<plugin_host::AiEffortLevel>,
+        expected_revision: &str,
+    ) -> Result<plugin_host::AiOrb, ServiceError> {
+        self.ai.set_orb_level(id, level, expected_revision)
     }
 
     fn set_orb_paused(

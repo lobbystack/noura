@@ -1215,7 +1215,8 @@ A message you sent and its answer, as it streams in.
 
 #### <a id="effort"></a>`enum effort`
 
-How hard a model reasons before it answers.
+How hard a model reasons before it answers, up to `high`. Some models
+go further: `effort-level` names every level.
 
 ##### Enum Cases
 
@@ -1244,10 +1245,47 @@ A model one of your providers answers with.
 
 - <a id="model.efforts"></a>`efforts`: list<[`effort`](#effort)>
   <p>The efforts Noura can ask it for, from least to most. Empty for a
-  model whose reasoning Noura can't set.
+  model whose reasoning Noura can't set. `levels` also has the
+  levels above `high`.
 
 - <a id="model.default_effort"></a>`default-effort`: option<[`effort`](#effort)>
   <p>The effort it reasons with when none is chosen.
+
+
+#### <a id="effort_level"></a>`enum effort-level`
+
+How hard a model reasons before it answers, with the levels above
+`high` that some models have.
+
+##### Enum Cases
+
+- <a id="effort_level.off"></a>`off`
+  <p>No reasoning, or the least the model allows.
+
+- <a id="effort_level.low"></a>`low`
+- <a id="effort_level.medium"></a>`medium`
+- <a id="effort_level.high"></a>`high`
+- <a id="effort_level.extra_high"></a>`extra-high`
+- <a id="effort_level.max"></a>`max`
+
+#### <a id="model_levels"></a>`record model-levels`
+
+The levels one of the models `models` lists takes.
+
+##### Record Fields
+
+- <a id="model_levels.provider"></a>`provider`: `string`
+  <p>The provider's ID.
+
+- <a id="model_levels.model"></a>`model`: `string`
+  <p>The model's ID.
+
+- <a id="model_levels.levels"></a>`levels`: list<[`effort-level`](#effort_level)>
+  <p>From least to most. A model may skip some, such as `medium`.
+
+- <a id="model_levels.default_level"></a>`default-level`: option<[`effort-level`](#effort_level)>
+  <p>The level it reasons at when none is chosen, or none when Noura
+  doesn't know it.
 
 
 #### <a id="orb_state"></a>`enum orb-state`
@@ -1322,6 +1360,7 @@ An Orb, as its file holds it.
 
 - <a id="orb.effort"></a>`effort`: option<[`effort`](#effort)>
   <p>How hard that model reasons, or none for the model's own default.
+  An Orb set above `high` reads as `high`; `orb-level` has its level.
 
 - <a id="orb.state"></a>`state`: [`orb-state`](#orb_state)
 - <a id="orb.thread"></a>`thread`: option<`string`>
@@ -1420,7 +1459,9 @@ What `update-orb` changes. A field left none stays as it is.
 - <a id="orb_changes.provider"></a>`provider`: option<`string`>
 - <a id="orb_changes.model"></a>`model`: option<`string`>
 - <a id="orb_changes.effort"></a>`effort`: option<option<[`effort`](#effort)>>
-  <p>A new effort, or none inside to clear it.
+  <p>A new effort, or none inside to clear it. `high` leaves an Orb set
+  above `high` as it is, since `orb` shows that as `high`;
+  `set-orb-level` sets any level.
 
 - <a id="orb_changes.tools"></a>`tools`: option<list<`string`>>
 - <a id="orb_changes.triggers"></a>`triggers`: option<list<`string`>>
@@ -2039,6 +2080,15 @@ model first.
 
 - <a id="models.0"></a> result<list<[`model`](#model)>, [`error`](#error)>
 
+#### <a id="levels"></a>`levels: func`
+
+The levels of each model `models` lists, in the same order. It leaves
+out a model whose reasoning Noura can't set.
+
+##### Return values
+
+- <a id="levels.0"></a> result<list<[`model-levels`](#model_levels)>, [`error`](#error)>
+
 #### <a id="chats"></a>`chats: func`
 
 The workspace's chats, the one changed last first.
@@ -2360,6 +2410,35 @@ device keeps, and refuses other changes.
 ##### Return values
 
 - <a id="update_orb.0"></a> result<[`orb`](#orb), [`error`](#error)>
+
+#### <a id="orb_level"></a>`orb-level: func`
+
+How hard the Orb's model reasons, as you chose it, or none for the
+model's own default. When its model lacks the level, Noura asks for the
+nearest lower one the model has, or its lowest.
+
+##### Params
+
+- <a id="orb_level.id"></a>`id`: `string`
+
+##### Return values
+
+- <a id="orb_level.0"></a> result<option<[`effort-level`](#effort_level)>, [`error`](#error)>
+
+#### <a id="set_orb_level"></a>`set-orb-level: func`
+
+Set how hard the Orb's model reasons, or clear it with none. Fails with
+`revision-conflict` as `update-orb` does. The default Orb takes it too.
+
+##### Params
+
+- <a id="set_orb_level.id"></a>`id`: `string`
+- <a id="set_orb_level.level"></a>`level`: option<[`effort-level`](#effort_level)>
+- <a id="set_orb_level.expected_revision"></a>`expected-revision`: `string`
+
+##### Return values
+
+- <a id="set_orb_level.0"></a> result<[`orb`](#orb), [`error`](#error)>
 
 #### <a id="set_orb_paused"></a>`set-orb-paused: func`
 

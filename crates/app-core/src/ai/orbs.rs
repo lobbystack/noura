@@ -31,8 +31,8 @@ use local_core::{
     ChatMessageKind, ChatMessageStatus, CoreError, CreateObjectInput, ObjectPatch, WorkspaceEngine,
 };
 use plugin_host::{
-    AiChat, AiEffort, AiMessage, AiOrb, AiOrbChanges, AiOrbRun, AiOrbRunStatus, AiOrbStart,
-    AiOrbState, AiRun, AiToolCall, AiToolDefinition, KERNEL_PLUGIN_ID, PropertyProblem,
+    AiChat, AiEffort, AiEffortLevel, AiMessage, AiOrb, AiOrbChanges, AiOrbRun, AiOrbRunStatus,
+    AiOrbStart, AiOrbState, AiRun, AiToolCall, AiToolDefinition, KERNEL_PLUGIN_ID, PropertyProblem,
     ServiceError,
 };
 use serde_json::{Value, json};
@@ -41,7 +41,9 @@ use workspace_format::{
     orb::{self, Effort, Orb, OrbProblem, OrbRun, RunStatus, StartedBy, ToolPattern},
 };
 
-use super::{Ai, Ask, Record, Run, lock, notes, run::machine::Limits, service_error, tools};
+use super::{
+    Ai, Ask, Record, Run, lock, models, notes, run::machine::Limits, service_error, tools,
+};
 use crate::PluginTool;
 use crate::grants::Pause;
 
@@ -531,7 +533,7 @@ impl Ai {
             color: None,
             provider: default.provider.clone(),
             model: default.model.clone(),
-            effort: default.effort().map(public_effort),
+            effort: default.effort().map(models::public_effort),
             state: if plain_working {
                 AiOrbState::Working
             } else {
@@ -614,7 +616,7 @@ impl Ai {
             color: orb.color.clone(),
             provider: orb.provider.clone(),
             model: orb.model.clone(),
-            effort: orb.effort.map(public_effort),
+            effort: orb.effort.map(models::public_effort),
             state,
             thread,
             tools: orb.tools.iter().map(ToString::to_string).collect(),
@@ -2020,6 +2022,11 @@ impl Ai {
         if object.revision != expected_revision {
             return Err(ServiceError::RevisionConflict(id.to_owned()));
         }
+        let mut changes = changes;
+        changes.effort = kept_effort(
+            changes.effort,
+            orb::read_orb(&object).ok().and_then(|orb| orb.effort),
+        );
         let optional = |value: Option<String>| {
             value.map(|value| {
                 let value = value.trim().to_owned();
@@ -2030,7 +2037,6 @@ impl Ai {
                 }
             })
         };
-        let mut changes = changes;
         if let Some(triggers) = changes.triggers.take() {
             let normalized: Vec<String> = triggers
                 .into_iter()
@@ -2178,9 +2184,7 @@ impl Ai {
             let value = value.trim().to_owned();
             (!value.is_empty()).then_some(value)
         };
-        {
-            let mut settings = lock(&self.default_orb);
-            let mut next = settings.current().clone();
+        self.change_default_orb(|next| {
             if let Some(provider) = provider {
                 next.provider = cleared(provider);
             }
@@ -2197,9 +2201,22 @@ impl Ai {
                 }
                 next.model = model;
             }
-            if let Some(effort) = effort {
+            if let Some(effort) = kept_effort(effort, next.effort()) {
                 next.set_effort(effort.map(file_effort));
             }
+            Ok(())
+        })
+    }
+
+    /// Save the default Orb's settings as `change` leaves them.
+    fn change_default_orb(
+        &self,
+        change: impl FnOnce(&mut settings::DefaultOrb) -> Result<(), ServiceError>,
+    ) -> Result<AiOrb, ServiceError> {
+        {
+            let mut settings = lock(&self.default_orb);
+            let mut next = settings.current().clone();
+            change(&mut next)?;
             settings.save(next).map_err(|error| {
                 tracing::warn!(%error, "the default Orb's settings weren't saved");
                 ServiceError::Failed("Noura couldn't save that on this computer.".to_owned())
@@ -2207,6 +2224,44 @@ impl Ai {
         }
         self.changed();
         Ok(self.orbs()?.remove(0))
+    }
+
+    /// How hard the model of the Orb `id` reasons, as you chose it.
+    pub(crate) fn orb_level(&self, id: &str) -> Result<Option<AiEffortLevel>, ServiceError> {
+        if id == orb::DEFAULT_ORB_ID {
+            let effort = lock(&self.default_orb).current().effort();
+            return Ok(effort.map(models::public_level));
+        }
+        let object = self
+            .orb_engine()?
+            .read_object(id)
+            .map_err(|error| orb_error(error, id))?;
+        if object.object_type != orb::ORB_TYPE {
+            return Err(ServiceError::NotFound(id.to_owned()));
+        }
+        let orb = orb::read_orb(&object).map_err(|problem| problem_error(&problem))?;
+        Ok(orb.effort.map(models::public_level))
+    }
+
+    /// Set how hard the model of the Orb `id` reasons, or clear it. That
+    /// asks for nothing its grant doesn't allow, so it needs no review.
+    pub(crate) fn set_orb_level(
+        &self,
+        id: &str,
+        level: Option<AiEffortLevel>,
+        expected_revision: &str,
+    ) -> Result<AiOrb, ServiceError> {
+        let effort = level.map(models::file_level);
+        if id == orb::DEFAULT_ORB_ID {
+            return self.change_default_orb(|next| {
+                next.set_effort(effort);
+                Ok(())
+            });
+        }
+        let effort = effort.map_or(Value::Null, |effort| {
+            Value::String(effort.as_str().to_owned())
+        });
+        self.set_orb_property(id, "effort", effort, expected_revision)
     }
 
     /// The model and effort a plain chat's run asks `provider` with: the
@@ -2236,6 +2291,18 @@ impl Ai {
         paused: bool,
         expected_revision: &str,
     ) -> Result<AiOrb, ServiceError> {
+        self.set_orb_property(id, "paused", Value::Bool(paused), expected_revision)
+    }
+
+    /// Write one property that its grant doesn't cover to the Orb `id`'s
+    /// file.
+    fn set_orb_property(
+        &self,
+        id: &str,
+        name: &str,
+        value: Value,
+        expected_revision: &str,
+    ) -> Result<AiOrb, ServiceError> {
         let engine = self.orb_engine()?;
         let object = engine
             .read_object(id)
@@ -2249,7 +2316,7 @@ impl Ai {
                 ObjectPatch {
                     title: None,
                     body: None,
-                    properties: record_properties(&[("paused", Value::Bool(paused))]),
+                    properties: record_properties(&[(name, value)]),
                     remove_properties: Vec::new(),
                     expected_revision: expected_revision.to_owned(),
                 },
@@ -2293,14 +2360,12 @@ impl Ai {
     }
 }
 
-/// An effort as the `ai` interface names it.
-pub(super) fn public_effort(effort: Effort) -> AiEffort {
-    match effort {
-        Effort::Off => AiEffort::Off,
-        Effort::Low => AiEffort::Low,
-        Effort::Medium => AiEffort::Medium,
-        Effort::High => AiEffort::High,
-    }
+/// The change `effort` that `update-orb` makes to an Orb set to `now`. An
+/// interface without the levels above High shows them as High, so a plugin
+/// that sends High back means the level as it is.
+fn kept_effort(effort: Option<Option<AiEffort>>, now: Option<Effort>) -> Option<Option<AiEffort>> {
+    let high = effort == Some(Some(AiEffort::High));
+    effort.filter(|_| !(high && now.is_some_and(|now| now > Effort::High)))
 }
 
 /// An effort as an Orb's file names it.

@@ -2152,6 +2152,64 @@ fn the_access_levels_render_in_light_and_dark() {
     }
 }
 
+/// Chat's model popup with every level of Claude Sonnet 5.6, set to Extra
+/// high, then the Orb panel's menu.
+#[test]
+#[ignore = "draws PNG files with a GPU, to look at"]
+fn the_levels_of_a_model_render_in_light_dark_and_french() {
+    use app_core::{AiEffortLevel, AiOrbChanges, LanguageChoice};
+    for (theme, language) in [
+        (Theme::Light, LanguageChoice::En),
+        (Theme::Dark, LanguageChoice::En),
+        (Theme::Light, LanguageChoice::Fr),
+        (Theme::Light, LanguageChoice::Es),
+    ] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        let shipped = [support::plugins::CHAT, support::plugins::ORBS];
+        if stage.install(&shipped, true).is_none() {
+            return;
+        }
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        let app = harness.state_mut().app_mut();
+        app.set_language(language);
+        let claude = app
+            .save_ai_provider(app_core::AiProviderInput {
+                name: "Anthropic".into(),
+                kind: "anthropic".into(),
+                model: "claude-sonnet-5-6".into(),
+                enabled: true,
+                key: Some("sk-ant-test".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        let changes = AiOrbChanges {
+            title: None,
+            instructions: None,
+            avatar: None,
+            color: None,
+            provider: Some(claude),
+            model: Some("claude-sonnet-5-6".into()),
+            effort: None,
+            tools: None,
+            triggers: None,
+        };
+        let id = support::orbs::DEFAULT_ORB;
+        app.update_orb(id, changes, "").unwrap();
+        app.set_orb_level(id, Some(AiEffortLevel::ExtraHigh), "")
+            .unwrap();
+        support::kit::open_page(&mut harness, "Chat");
+        harness.run_steps(40);
+        let model = match language {
+            LanguageChoice::Fr => "Modèle",
+            LanguageChoice::Es => "Modelo",
+            _ => "Model",
+        };
+        harness.get_by_role_and_label(Role::ComboBox, model).click();
+        harness.run_steps(40);
+        save(&mut harness, &format!("chat-levels-{model}"), theme);
+    }
+}
+
 /// A chat whose run works on another device, wide and narrow, then a run's
 /// own page on this one and on another.
 #[test]
