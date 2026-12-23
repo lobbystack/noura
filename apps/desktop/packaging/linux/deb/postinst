@@ -1,0 +1,28 @@
+#!/bin/sh
+# Add Noura's apt repository the first time the package is installed, so apt
+# brings new versions. The marker keeps later upgrades from putting back an
+# entry someone changed or deleted.
+set -e
+
+key=/usr/lib/noura/repository.asc
+entry=/etc/apt/sources.list.d/noura.sources
+marker=/var/lib/noura/repository-added
+
+if [ "$1" = configure ] && [ -f "$key" ] && [ ! -e "$marker" ]; then
+  if [ -d "${entry%/*}" ] && [ ! -e "$entry" ]; then
+    cat > "$entry.new" << EOF
+# Added by the noura package. Set Enabled to no, or delete this file, and
+# upgrades leave it that way.
+Types: deb
+URIs: https://noura.app/linux/
+Suites: deb/
+Architectures: $(dpkg --print-architecture)
+Signed-By: $key
+Enabled: yes
+EOF
+    chmod 0644 "$entry.new"
+    mv "$entry.new" "$entry"
+  fi
+  mkdir -p "${marker%/*}"
+  : > "$marker"
+fi

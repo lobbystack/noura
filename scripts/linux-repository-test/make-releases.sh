@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Runs in scripts/test-linux-repositories.sh's Ubuntu 22.04 container. Makes
+# the releases the imitation server publishes, and folders of files that
+# replace a release's own, as someone who changed them would.
+set -euo pipefail
+
+package() { /noura/scripts/package-linux.sh /noura.deb "$@"; }
+sign() {
+  NOURA_LINUX_REPO_PUBLIC_KEY="/keys/$1/repository.asc" \
+    NOURA_LINUX_REPO_PRIVATE_KEY="$(cat "/keys/$1/private.asc")" \
+    NOURA_LINUX_REPO_PASSPHRASE="$(cat "/keys/$1/passphrase")" \
+    /noura/scripts/linux-repository.sh build "$2" "$3"
+}
+# Change one byte in the middle, so the size stays the same.
+damage() {
+  python3 - "$1" "$2" << 'EOF'
+import sys
+data = bytearray(open(sys.argv[1], "rb").read())
+data[len(data) // 2] ^= 1
+open(sys.argv[2], "wb").write(data)
+EOF
+}
+
+NOURA_LINUX_REPO_PUBLIC_KEY=/none package 9.0.0 /releases/no-key
+for version in 9.0.1 9.0.2; do
+  NOURA_LINUX_REPO_PUBLIC_KEY=/keys/ours/repository.asc package "$version" "/releases/v$version"
+  sign ours "/releases/v$version" "$version"
+done
+
+cd /releases
+mkdir changed-index changed-list changed-package other-key
+for file in InRelease Release repomd.xml noura.db; do
+  damage "v9.0.2/$file" "changed-index/$file"
+done
+for file in Packages Packages.gz primary.xml.gz; do
+  damage "v9.0.2/$file" "changed-list/$file"
+done
+for file in v9.0.2/*.deb v9.0.2/*.rpm v9.0.2/*.pkg.tar.zst; do
+  damage "$file" "changed-package/${file##*/}"
+done
+# The same packages and valid indexes, signed by a key nobody trusts.
+cp v9.0.2/*.deb v9.0.2/*.rpm v9.0.2/*.pkg.tar.zst other-key/
+sign other other-key 9.0.2
+chmod -R a+rX /releases

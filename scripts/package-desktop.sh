@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Build the desktop app in release mode and package it with cargo-packager
 # for this operating system: an app bundle and a .dmg on macOS, an .msi on
-# Windows, and a .deb and an AppImage on Linux. Packages land in
-# target/<triple>/release or target/release.
+# Windows, and an AppImage, a .deb, a .rpm and an Arch package on Linux.
+# scripts/package-linux.sh makes the last three from the files cargo-packager
+# staged. Packages land in target/<triple>/release or target/release.
 #
 # Needs cargo-packager and cargo-about on PATH, and the wasm32-wasip2 Rust
 # target. cargo-about writes the third-party license list every package
 # ships, and scripts/build-shipped-plugins.sh builds the plugins: the ones
 # each package holds, and the ones the app downloads, whose hashes go into
-# the app. Linux on x86_64 also needs zsyncmake, from Ubuntu's zsync package,
+# the app. Linux needs bsdtar, from Ubuntu's libarchive-tools package. On
+# x86_64 it also needs zsyncmake, from Ubuntu's zsync package,
 # and gets Noura-Linux.AppImage.zsync, which AppImage managers use to update
 # the AppImage.
 #
@@ -104,6 +106,10 @@ case "$host" in
     ;;
   *-windows-msvc) formats=wix ;;
   *-linux-gnu)
+    if ! command -v bsdtar > /dev/null; then
+      echo "bsdtar is missing. Install Ubuntu's libarchive-tools package." >&2
+      exit 1
+    fi
     formats=deb,appimage
     prepare_apprun "${host%%-*}"
     describe_appimage "${host%%-*}"
@@ -154,5 +160,13 @@ else
   generate_licenses "$host"
   cargo build --release --locked -p desktop
   "${packager[@]}" --release -p desktop --formats "$formats"
-  if [[ "$host" = x86_64-*-linux-gnu ]]; then write_zsync; fi
+  case "$host" in
+    x86_64-*-linux-gnu)
+      write_zsync
+      scripts/package-linux.sh "target/release/noura_${version}_amd64.deb" "$version" target/release
+      ;;
+    aarch64-*-linux-gnu)
+      scripts/package-linux.sh "target/release/noura_${version}_arm64.deb" "$version" target/release
+      ;;
+  esac
 fi

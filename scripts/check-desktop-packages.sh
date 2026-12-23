@@ -11,6 +11,8 @@
 # and let it record, and its Info.plist must hold the recording usage keys.
 # On Linux the AppImage must also carry its version, its update information
 # and a matching .zsync file, and the .deb must not claim to be an AppImage.
+# scripts/check-linux-packages.sh compares the .deb with the .rpm and the Arch
+# package, which this doesn't install.
 #
 # macOS mounts the .dmg and copies the app out, Windows installs the .msi,
 # and Linux installs the .deb and runs the AppImage. Linux needs a display:
@@ -242,6 +244,11 @@ case "$(uname -s)" in
     deb="$(find_one '*.deb')"
     sudo apt-get install -y "./$deb"
     check "$(basename "$deb")" off /usr/bin/noura
+    # Releases have packages for x86_64 alone.
+    if [ "$(uname -m)" = x86_64 ]; then
+      scripts/check-linux-packages.sh "$(dirname "$deb")" \
+        "$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
+    fi
     appimage="$(find_one '*.AppImage')"
     chmod +x "$appimage"
     # The host's graphics drivers need the host's Wayland and xkbcommon, so
