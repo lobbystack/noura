@@ -619,7 +619,7 @@ fn a_large_workspace_opens_and_follows_changes() {
             let after = harness.state().app().plugin_work_for_testing(PAGE);
             println!(
                 "{count} files, {folder}: {:?} a change, {} draws, {} link reads",
-                (after.on_changes - before.on_changes) / 5,
+                after.on_changes.saturating_sub(before.on_changes) / 5,
                 after.draws - before.draws,
                 after.links_read - before.links_read
             );
