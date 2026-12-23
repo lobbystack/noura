@@ -246,6 +246,18 @@ impl Signal {
         state.nudged = false;
         !state.stop && state.generation == generation
     }
+
+    /// Whether the runner of `generation` still serves the open workspace.
+    fn is_current(&self, generation: u64) -> bool {
+        lock(&self.state).generation == generation
+    }
+
+    /// Retire the runner of the workspace that's about to close, so no
+    /// check of its own reads the next one.
+    pub(crate) fn retire(&self) {
+        self.next_generation();
+        self.wake.notify_all();
+    }
 }
 
 impl State {
@@ -361,6 +373,14 @@ impl State {
         for path in changed {
             self.watch(&path, now);
         }
+    }
+
+    /// Forget what happened up to `now`, while no trigger may fire, so it
+    /// starts nothing once they may.
+    fn discard(&mut self, now: Timestamp) {
+        self.drain(now);
+        self.events.clear();
+        self.watched.clear();
     }
 
     /// The files to keep over a quit.
@@ -555,7 +575,7 @@ impl Ai {
                     let settled = lock(&ai.orb_triggers)
                         .opened
                         .is_some_and(|opened| opened.elapsed() >= STARTUP_GRACE);
-                    ai.check_orbs_with(settled);
+                    ai.check_orbs_with(settled, Some(generation));
                     tick = lock(&ai.orb_triggers).next_tick(ai.system.now());
                 }
             });
@@ -573,12 +593,13 @@ impl Ai {
     /// missed schedules, and start the Orbs that waiting events name.
     #[cfg(feature = "test-hooks")]
     pub(crate) fn check_orbs(self: &Arc<Self>) {
-        self.check_orbs_with(true);
+        self.check_orbs_with(true, None);
     }
 
     /// Check the triggers: only the waiting events, or everything once the
-    /// plugins had time to start.
-    fn check_orbs_with(self: &Arc<Self>, everything: bool) {
+    /// plugins had time to start. `runner` is the generation of the runner
+    /// that checks.
+    fn check_orbs_with(self: &Arc<Self>, everything: bool, runner: Option<u64>) {
         if self.executor_role() == crate::ExecutorRole::ClientOnly {
             lock(&self.orb_triggers).events.clear();
             return;
@@ -587,6 +608,11 @@ impl Ai {
         let Ok(engine) = self.engine() else {
             return;
         };
+        // The workspace may have changed since the runner woke, and what
+        // waits still belongs to the one before.
+        if runner.is_some_and(|generation| !self.orb_signal.is_current(generation)) {
+            return;
+        }
         let orbs_enabled = engine
             .manifest()
             .enabled_plugins
@@ -604,10 +630,7 @@ impl Ai {
             }
         }
         if !orbs_enabled {
-            let mut state = lock(&self.orb_triggers);
-            state.events.clear();
-            state.watched.clear();
-            drop(state);
+            lock(&self.orb_triggers).discard(self.system.now());
             self.save_waiting_files(false);
             return;
         }
@@ -646,9 +669,7 @@ impl Ai {
             self.fire_events(&engine, &ready, &keys);
             self.fire_watches(&engine, &ready);
         } else {
-            let mut state = lock(&self.orb_triggers);
-            state.events.clear();
-            state.watched.clear();
+            lock(&self.orb_triggers).discard(self.system.now());
         }
         self.save_waiting_files(false);
         if everything {

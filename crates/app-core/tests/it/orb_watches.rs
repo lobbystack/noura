@@ -500,3 +500,103 @@ fn another_devices_typing_starts_one_run_once_it_stops() {
     watched.report(&["Inbox/Transcript.md"]);
     assert_eq!(watched.runs(), 2);
 }
+
+/// A plugin saves the notes it makes itself, such as a transcript, so
+/// nobody types in them, and they wait 5 seconds.
+#[test]
+fn a_file_noura_writes_itself_waits_5_seconds() {
+    let mut watched = Watched::new(says_done());
+    let engine = watched.app.workspace_engine().unwrap();
+    engine.create_file("Inbox/Standup.wav", b"RIFF").unwrap();
+    watched.app.check_orbs();
+    watched.later(4);
+    watched.app.check_orbs();
+    assert_eq!(watched.started(), 0);
+    watched.later(1);
+    watched.app.check_orbs();
+    assert_eq!(watched.started(), 1);
+    assert_eq!(watched.runs(), 1);
+}
+
+/// What changes while the Orbs plugin is off is no news once it's back.
+#[test]
+fn a_change_while_orbs_are_off_starts_no_run_later() {
+    let mut watched = Watched::new(says_done());
+    let orbs = |on| app_core::PluginAction::SetEnabled(on);
+    watched.app.act_on_plugin("orbs", orbs(false));
+    let engine = watched.app.workspace_engine().unwrap();
+    engine.create_file("Inbox/Off.txt", b"Off").unwrap();
+    watched.app.check_orbs();
+    watched.app.act_on_plugin("orbs", orbs(true));
+    assert_eq!(watched.runs(), 0);
+    engine.create_file("Inbox/On.txt", b"On").unwrap();
+    assert_eq!(watched.runs(), 1);
+}
+
+/// The same while Noura holds the Orbs because you were away.
+#[test]
+fn a_change_while_orbs_are_held_starts_no_run_later() {
+    let mut watched = Watched::new(says_done());
+    watched.later(8 * 24 * 60 * 60);
+    watched.app.check_orbs();
+    assert!(watched.app.orbs_held());
+    let engine = watched.app.workspace_engine().unwrap();
+    engine.create_file("Inbox/Held.txt", b"Held").unwrap();
+    watched.app.check_orbs();
+    watched.app.keep_orbs_running(true).unwrap();
+    assert_eq!(watched.runs(), 0);
+    engine.create_file("Inbox/Back.txt", b"Back").unwrap();
+    assert_eq!(watched.runs(), 1);
+}
+
+/// A change that waits when you open another workspace has its run once
+/// you come back, and starts nothing in the other one.
+#[test]
+fn a_change_waits_while_another_workspace_is_open() {
+    let mut watched = Watched::with(&[(LEAD, "Hello\n")], says_done());
+    let home = watched.fixture.root.clone();
+    let note = watched.open(LEAD);
+    watched.type_into(note, "More\n");
+    let other = watched.fixture.outside().join("Other");
+    std::fs::create_dir_all(other.join("Inbox")).unwrap();
+    std::fs::write(other.join(LEAD), "Another workspace's\n").unwrap();
+    watched.app.create_workspace(other.clone());
+    settle(&mut watched.app);
+    watched.app.check_orbs();
+    let shown = watched.app.workspace_engine().unwrap().root().to_owned();
+    assert_eq!(shown, other.canonicalize().unwrap());
+    assert!(
+        watched
+            .app
+            .orbs()
+            .is_ok_and(|orbs| orbs.iter().all(|orb| orb.id != MEETINGS))
+    );
+
+    watched.app.open_folder(home);
+    settle(&mut watched.app);
+    assert_eq!(watched.runs(), 1);
+}
+
+/// Quitting from the first-run dialog has nothing to keep, and leaves the
+/// changes that wait in a workspace alone.
+#[test]
+fn quitting_with_no_workspace_open_keeps_what_waits_elsewhere() {
+    let watched = Watched::with(&[(LEAD, "Hello\n")], says_done());
+    let Watched {
+        fixture,
+        system,
+        mut app,
+    } = watched;
+    app.note_watched_files(&[LEAD.to_owned()]);
+    drop(app);
+    let app_data = fixture.app_data.path();
+    let waiting = app_data.join("ai/orb-watches.json");
+    let before = std::fs::read(&waiting).unwrap();
+    assert!(String::from_utf8_lossy(&before).contains(LEAD));
+    std::fs::remove_file(app_data.join("recent-workspaces.json")).unwrap();
+    app = App::launch_with(app_data, system);
+    settle(&mut app);
+    assert!(app.workspace_engine().is_none());
+    drop(app);
+    assert_eq!(std::fs::read(&waiting).unwrap(), before);
+}
