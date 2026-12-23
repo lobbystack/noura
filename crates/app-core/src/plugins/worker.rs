@@ -18,7 +18,7 @@ use plugin_host::{
     VirtualRow,
 };
 
-use super::{PluginView, Wake, navigation::Navigator};
+use super::{PluginView, Wake, navigation::Navigator, shown::Shown};
 use crate::session::WindowKey;
 
 /// Something for a running plugin to do.
@@ -34,6 +34,9 @@ pub(super) enum Job {
     Command(String, Option<WindowKey>),
     /// Draw the plugin's views again.
     Redraw,
+    /// Files changed, or a page that missed such a change came on screen:
+    /// draw the plugin's views again, without the pages nobody looks at.
+    FilesChanged,
     /// Hand the plugin a kernel event, such as a shortcut press, which
     /// counts as something you did, then draw its views.
     Kernel(plugin_host::KernelEvent),
@@ -66,6 +69,7 @@ impl Job {
             Self::Event(..) => "event",
             Self::Command(..) => "command",
             Self::Redraw => "redraw",
+            Self::FilesChanged => "files-changed",
             Self::Kernel(_) => "kernel-event",
             Self::Panel(..) => "panel",
             Self::PanelEvent(..) => "panel-event",
@@ -173,7 +177,7 @@ pub(super) struct Outcome {
     pub(super) refused_types: Option<Vec<String>>,
     /// Every view the plugin draws, as drawn now, or none when the job
     /// only drew a panel.
-    pub(super) views: Option<BTreeMap<Surface, PluginView>>,
+    pub(super) views: Option<Drawn>,
     /// The properties panel the job drew.
     pub(super) panel: Option<PanelDrawn>,
     /// The rows of a virtual list the job fetched.
@@ -188,6 +192,13 @@ pub(super) struct Outcome {
     /// Why the job's event or command failed: the view the event happened
     /// in, or none for a command, and the reason in words.
     pub(super) failed: Option<(Option<Surface>, String)>,
+}
+
+/// The views a job drew.
+pub(super) struct Drawn {
+    pub(super) views: BTreeMap<Surface, PluginView>,
+    /// The pages it left as they were, since nobody looks at them.
+    pub(super) skipped: Vec<Surface>,
 }
 
 /// What a plugin was doing when it failed.
@@ -212,6 +223,10 @@ pub(super) struct Worker {
     pub(super) wake: Option<Wake>,
     /// Set while a [`Job::Redraw`] waits, so the service queues no more.
     pub(super) redraw_queued: Arc<AtomicBool>,
+    /// The same for a [`Job::FilesChanged`].
+    pub(super) files_queued: Arc<AtomicBool>,
+    /// Which of the plugin's pages are on screen.
+    pub(super) shown: Arc<Shown>,
     /// The plugin's settings, which tell whether a change came from
     /// outside it.
     pub(super) settings: Arc<super::config::PluginSettings>,
@@ -232,6 +247,7 @@ impl Worker {
             let mut acted = true;
             let mut draws = true;
             let mut panels_again = false;
+            let files_changed = matches!(job, Job::FilesChanged);
             match job {
                 Job::Refresh => {
                     acted = false;
@@ -330,6 +346,10 @@ impl Worker {
                     panels_again = true;
                     self.redraw_queued.store(false, Ordering::Relaxed);
                 }
+                Job::FilesChanged => {
+                    acted = false;
+                    panels_again = true;
+                }
                 Job::ConfigChanged(scope) => {
                     acted = false;
                     // The plugin's own save, or a change it already loaded,
@@ -344,15 +364,35 @@ impl Worker {
                 }
             }
             let drawing = Instant::now();
-            let views = draws.then(|| draw(&self.plugin, &registrations));
+            let views = draws.then(|| {
+                let all = registrations.surfaces();
+                let surfaces = self.shown.drawing(all.clone(), files_changed);
+                // Only now, so a page that wants its draw queues no second.
+                if files_changed {
+                    self.files_queued.store(false, Ordering::Relaxed);
+                }
+                let skipped = all
+                    .into_iter()
+                    .filter(|surface| !surfaces.contains(surface))
+                    .collect();
+                Drawn {
+                    views: draw(&self.plugin, surfaces),
+                    skipped,
+                }
+            });
             tracing::debug!(
                 plugin = %self.id,
                 job = name,
-                surfaces = if draws { registrations.surfaces().len() } else { 0 },
+                surfaces = views.as_ref().map_or(0, |drawn| drawn.views.len()),
+                skipped = views.as_ref().map_or(0, |drawn| drawn.skipped.len()),
                 took = ?started.elapsed(),
                 drawing = ?drawing.elapsed(),
                 "a plugin ran a job"
             );
+            #[cfg(feature = "test-hooks")]
+            if files_changed {
+                self.shown.worked(started.elapsed());
+            }
             let outcome = Outcome {
                 id: self.id.clone(),
                 generation: self.generation,
@@ -507,11 +547,9 @@ fn dedup_by<T>(items: &mut Vec<T>, key: impl Fn(&T) -> String) {
     items.retain(|item| seen.insert(key(item)));
 }
 
-/// Draw every view the plugin registered, in one pass that reads each
-/// object list once. A page whose sidebar section holds no nodes adds no
-/// section.
-fn draw(plugin: &RunningPlugin, registrations: &Registrations) -> BTreeMap<Surface, PluginView> {
-    let surfaces = registrations.surfaces();
+/// Draw the views at `surfaces`, in one pass that reads each object list
+/// once. A page whose sidebar section holds no nodes adds no section.
+fn draw(plugin: &RunningPlugin, surfaces: Vec<Surface>) -> BTreeMap<Surface, PluginView> {
     let drawn = plugin.render_surfaces(&surfaces);
     surfaces
         .into_iter()

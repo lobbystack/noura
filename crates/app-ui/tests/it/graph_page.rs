@@ -463,6 +463,113 @@ fn pages_closed_leave_no_graph_behind() {
     );
 }
 
+const PAGE: &str = "plugin:graph:graph";
+
+/// How many times the page was drawn, and the links read for it.
+fn work(harness: &Ui) -> (u64, u64) {
+    let work = harness.state().app().plugin_work_for_testing(PAGE);
+    (work.draws, work.links_read)
+}
+
+/// Write `path` as another app does, and wait until Noura has it.
+fn change(harness: &mut Ui, path: &str) {
+    write(harness, path, "Nothing links here.\n");
+    let name = path.trim_end_matches(".md").to_owned();
+    until(harness, "the file tree has the file", |harness| {
+        harness
+            .query_all_by_role(Role::TreeItem)
+            .any(|item| item.accesskit_node().label().as_deref() == Some(&name))
+    });
+    rest(harness);
+}
+
+/// Changes while nobody looks at the Graph page cost no draw and no look
+/// at the links, after the one that may be on its way.
+fn costs_nothing(harness: &mut Ui, folder: &str) {
+    change(harness, &format!("{folder} first.md"));
+    let before = work(harness);
+    for name in ["one", "two", "three"] {
+        change(harness, &format!("{folder} {name}.md"));
+    }
+    assert_eq!(work(harness), before);
+}
+
+fn stayed(before: &[(String, [f32; 2])], after: &[(String, [f32; 2])]) -> usize {
+    before.iter().filter(|dot| after.contains(dot)).count()
+}
+
+#[test]
+fn a_graph_in_a_background_tab_costs_nothing_until_it_shows() {
+    let Some(mut harness) = open(garden()) else {
+        return;
+    };
+    let app = harness.state_mut().app_mut();
+    let graph = app.active_tab().unwrap().id();
+    app.open_page_in_new_tab("files");
+    rest(&mut harness);
+    let dots = harness.state().graph_dots();
+    costs_nothing(&mut harness, "Tab");
+
+    harness.state_mut().app_mut().activate_tab(graph);
+    until(&mut harness, "every new note shows", |harness| {
+        names(harness).len() == dots.len() + 4
+    });
+    rest(&mut harness);
+    assert!(stayed(&dots, &harness.state().graph_dots()) >= 4);
+
+    // On screen again, it follows the files again.
+    write(&harness, "Live.md", "[[Seeds]]\n");
+    until(&mut harness, "the new note shows", |harness| {
+        names(harness).contains(&"Live".to_owned())
+    });
+}
+
+#[test]
+fn a_closed_graph_costs_nothing_and_opens_with_its_dots_where_they_were() {
+    let Some(mut harness) = open(garden()) else {
+        return;
+    };
+    let dots = harness.state().graph_dots();
+    let app = harness.state_mut().app_mut();
+    let graph = app.active_tab().unwrap().id();
+    app.open_page_in_new_tab("files");
+    app.close_tab(graph);
+    rest(&mut harness);
+    costs_nothing(&mut harness, "Closed");
+
+    harness.state_mut().app_mut().open_page_in_new_tab(PAGE);
+    until(&mut harness, "every new note shows", |harness| {
+        names(harness).len() == dots.len() + 4
+    });
+    rest(&mut harness);
+    assert!(stayed(&dots, &harness.state().graph_dots()) >= 4);
+}
+
+#[test]
+fn a_graph_in_the_side_panel_follows_the_files_while_it_shows() {
+    let Some(mut harness) = open(garden()) else {
+        return;
+    };
+    let app = harness.state_mut().app_mut();
+    let graph = app.active_tab().unwrap().id();
+    app.open_page_in_new_tab("files");
+    app.close_tab(graph);
+    app.open_page_in_side_panel(PAGE);
+    rest(&mut harness);
+    write(&harness, "Beside.md", "[[Seeds]]\n");
+    until(&mut harness, "the new note shows", |harness| {
+        names(harness).contains(&"Beside".to_owned())
+    });
+
+    harness.state_mut().app_mut().set_side_panel_shown(false);
+    rest(&mut harness);
+    costs_nothing(&mut harness, "Panel");
+    harness.state_mut().app_mut().set_side_panel_shown(true);
+    until(&mut harness, "every new note shows", |harness| {
+        names(harness).len() == 5 + 1 + 4
+    });
+}
+
 /// `cargo test --release -p app-ui --test it graph_page::a_large -- --ignored --nocapture`,
 /// with the plugin built for release too.
 #[test]
@@ -500,5 +607,31 @@ fn a_large_workspace_opens_and_follows_changes() {
             harness.step();
         }
         println!("{count} files: a still frame {:?}", start.elapsed() / 20);
+
+        // The plugin's own work on a change, with its page open and closed.
+        let per_change = |harness: &mut Ui, folder: &str| {
+            let before = harness.state().app().plugin_work_for_testing(PAGE);
+            for change in 0..5 {
+                write(harness, &format!("{folder}{change}.md"), "[[N100]]\n");
+                rest(harness);
+                rest(harness);
+            }
+            let after = harness.state().app().plugin_work_for_testing(PAGE);
+            println!(
+                "{count} files, {folder}: {:?} a change, {} draws, {} link reads",
+                (after.on_changes - before.on_changes) / 5,
+                after.draws - before.draws,
+                after.links_read - before.links_read
+            );
+        };
+        per_change(&mut harness, "Open");
+        let app = harness.state_mut().app_mut();
+        let graph = app.active_tab().unwrap().id();
+        app.open_page_in_new_tab("files");
+        app.close_tab(graph);
+        write(&harness, "Between.md", "");
+        rest(&mut harness);
+        rest(&mut harness);
+        per_change(&mut harness, "Closed");
     }
 }
