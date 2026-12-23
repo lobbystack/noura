@@ -41,6 +41,10 @@ jobs:
         run: .github/scripts/ci-changes.sh
         env:
           GH_TOKEN: ${{ github.token }}
+      # Takes seconds, and nothing else runs the release's rules before a
+      # release does.
+      - name: Test the release rules
+        run: .github/scripts/release-guard-test.sh
 
   secret-scan:
     runs-on: ubuntu-latest

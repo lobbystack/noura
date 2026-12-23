@@ -83,6 +83,8 @@ affects_packages() {
 affects_website() {
   case "$1" in
     apps/website/* | package.json | bun.lock | prettier.config.js | .prettierignore) return 0 ;;
+    # The install commands name this key's fingerprint.
+    apps/desktop/packaging/linux/repository.asc) return 0 ;;
     .github/*) return 0 ;;
     *) return 1 ;;
   esac
