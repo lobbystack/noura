@@ -489,3 +489,19 @@ fn settings_plugins_orbs_and_platform_callbacks() {
     assert!(snapshot.workspace.is_some());
     assert!(app.flush().is_ok());
 }
+
+#[test]
+fn a_workspace_asked_for_while_the_last_one_reopens_still_opens() {
+    let paths = paths();
+    let garden = paths.documents.join("Garden");
+    let (app, _platform) = launch(&paths);
+    app.create_workspace(garden.to_string_lossy().into_owned())
+        .unwrap();
+    drop(app);
+
+    let (app, _platform) = launch(&paths);
+    let work = paths.documents.join("Work");
+    app.create_workspace(work.to_string_lossy().into_owned())
+        .unwrap();
+    assert_eq!(app.snapshot().workspace.unwrap().name, "Work");
+}

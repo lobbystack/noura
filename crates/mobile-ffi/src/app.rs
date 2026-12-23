@@ -282,7 +282,7 @@ impl MobileApp {
     pub fn open_workspace(&self, folder_path: String) -> Result<AppSnapshot, MobileError> {
         let target = parse_folder(&folder_path)?;
         let mut inner = self.lock();
-        inner.app.poll();
+        settle(&mut inner)?;
         if inner
             .app
             .workspace()
@@ -301,6 +301,7 @@ impl MobileApp {
     pub fn create_workspace(&self, folder_path: String) -> Result<AppSnapshot, MobileError> {
         let target = parse_folder(&folder_path)?;
         let mut inner = self.lock();
+        settle(&mut inner)?;
         inner.app.dismiss_notice();
         inner.app.create_workspace(target.clone());
         self.wait_for_workspace(&mut inner, Some(&target), None)?;
@@ -310,7 +311,7 @@ impl MobileApp {
     /// Open a workspace from the recent list.
     pub fn open_recent(&self, workspace_id: String) -> Result<AppSnapshot, MobileError> {
         let mut inner = self.lock();
-        inner.app.poll();
+        settle(&mut inner)?;
         if inner
             .app
             .workspace()
@@ -2480,6 +2481,22 @@ impl MobileApp {
             }
             thread::sleep(Duration::from_millis(5));
         }
+    }
+}
+
+/// Wait for the workspace the launch reopens. The app drops a request to open
+/// another one until then.
+fn settle(inner: &mut Inner) -> Result<(), MobileError> {
+    let deadline = Instant::now() + OPEN_TIMEOUT;
+    loop {
+        inner.app.poll();
+        if !matches!(inner.app.screen(), app_core::Screen::Loading) {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(opening_timeout(inner));
+        }
+        thread::sleep(Duration::from_millis(5));
     }
 }
 
