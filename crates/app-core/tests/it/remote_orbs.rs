@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use app_core::{
     AiOrbRunStatus, App, ExecutorKind, ExecutorPresence, ExecutorRole, LeaseError, LeaseSite,
-    LeaseTransport, RunLocation, approvals::ApprovalScope,
+    LeaseTransport, RunLocation, approvals::ApprovalScope, i18n::Lang,
 };
 use serde_json::json;
 use sync_key_envelope::v2::DeviceKeys;
@@ -421,6 +421,156 @@ fn executor_presence_surfaces_online_places() {
             .iter()
             .any(|place| matches!(place, RunLocation::Device { id, .. } if id == &studio_id))
     );
+}
+
+/// While the desktop works in a chat, a plugin on the phone sees the run as
+/// its record and its messages say, names the desktop, and stops it.
+/// Looking at the chat settles nothing the desktop still writes.
+#[test]
+fn a_run_the_desktop_works_on_reads_and_stops_from_the_phone() {
+    let fixture = fixture();
+    let server = Arc::new(LeaseServer::default());
+    let desktop_keys = keys(7);
+    let device = desktop_keys.device().to_hex();
+    let mut phone = phone(&fixture, Some(&server));
+    let mut desktop = desktop(&fixture, reading_secret());
+    desktop.set_lease_site(Some(site(&server, desktop_keys)));
+    let run = phone
+        .send_to_orb(MEETINGS, "Read the secret note.")
+        .unwrap();
+    desktop.check_orbs();
+    plugins::wait_until(&mut desktop, "desktop pauses at approval gate", |app| {
+        !app.ai_waiting_approvals().is_empty()
+    });
+    let place = |app: &App| {
+        let view = app.ai_chats("orbs").read_run_view(&run.id).unwrap();
+        view.row.place.unwrap()
+    };
+    assert_eq!(place(&desktop).id, app_core::copy::THIS_DEVICE);
+    assert_eq!(
+        place(&phone).name,
+        format!("Computer {}", &device[..8]),
+        "a computer that's offline"
+    );
+    phone.set_executor_presence(vec![ExecutorPresence {
+        device_id: device.clone(),
+        label: "Studio Mac".to_owned(),
+        kind: ExecutorKind::Desktop,
+        sandboxed: true,
+        active_runs: 1,
+    }]);
+    assert_eq!(place(&phone).id, device);
+    let chip = |app: &App| {
+        let menu = app.run_move_menu(&run.id).unwrap();
+        [Lang::En, Lang::Fr, Lang::Es].map(|lang| menu.chip(app_core::Platform::MacOs, lang))
+    };
+    assert_eq!(
+        chip(&phone),
+        [
+            "Running on Studio Mac",
+            "En cours sur Studio Mac",
+            "En ejecución en Studio Mac",
+        ]
+    );
+    assert_eq!(chip(&desktop)[0], "This Mac");
+
+    let chats = phone.ai_chats("orbs");
+    let status = |app: &App| {
+        let engine = app.workspace_engine().unwrap();
+        let read = engine.read_chat(&run.chat).unwrap();
+        let call = read
+            .messages
+            .iter()
+            .find(|message| message.tool_name.as_deref() == Some("read"));
+        call.unwrap().status.clone()
+    };
+    let before = status(&desktop);
+    assert_eq!(before, local_core::ChatMessageStatus::InProgress);
+    chats.read_chat(&run.chat).unwrap();
+    assert_eq!(
+        chats.read_run(&run.id).unwrap().status,
+        plugin_host::AiRunStatus::Streaming
+    );
+    let flow = chats.chat_flow(&run.chat, "en-US").unwrap();
+    let Some(plugin_host::AiFlowItem::Steps(line)) = flow.last() else {
+        panic!("the chat ends with what the run does: {flow:?}");
+    };
+    assert_eq!(line.state, plugin_host::AiStepState::Running);
+    assert_eq!(line.words, "Reading Notes/Secret.md");
+    assert_eq!(status(&desktop), before);
+
+    chats.stop(&run.id).unwrap();
+    plugins::wait_until(&mut desktop, "desktop cancels on remote stop", |app| {
+        app.orb_runs(MEETINGS, 10)
+            .is_ok_and(|runs| runs[0].status == AiOrbRunStatus::Cancelled)
+    });
+    plugins::wait_until(&mut phone, "the phone reads that it ended", |app| {
+        let ended = app.ai_chats("orbs").read_run(&run.id).is_err();
+        ended && chip(app)[0] == "Studio Mac"
+    });
+}
+
+/// A computer that opens a workspace takes up no run another one works on:
+/// not a plain chat's, and not one of an Orb it may not run. One without an
+/// ID can't tell whose they are, and settles them as its own.
+#[test]
+fn a_computer_that_opens_leaves_the_runs_of_another() {
+    let runs = [
+        ("orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b", orb::DEFAULT_ORB_ID),
+        ("orb-run_01jd8x3k9q2m7v4c6b1n0p5r8c", MEETINGS),
+    ];
+    for synced in [true, false] {
+        let fixture = fixture();
+        for (id, orb) in runs {
+            let record = format!(
+                "---\nid: {id}\ntype: orb-run\norb_id: {orb}\n\
+                 chat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\n\
+                 status: running\nexecutor: {}\nstarted: 2026-12-20T14:00:00Z\n---\n",
+                "ab".repeat(16),
+            );
+            crate::support::write(
+                &fixture.root,
+                &format!("Chats/Runs/{id}.md"),
+                record.as_bytes(),
+            );
+        }
+        let provider = reading_secret();
+        let mut app = desktop(&fixture, provider.clone());
+        app.set_device_id(synced.then(|| "cd".repeat(16)));
+        app.check_orbs();
+        let expected = if synced {
+            RunStatus::Running
+        } else {
+            RunStatus::Interrupted
+        };
+        for (id, _) in runs {
+            assert_eq!(read_run_record(&fixture, id).status, expected, "{id}");
+        }
+        assert!(provider.requests().is_empty());
+    }
+}
+
+/// A plain chat's run on another computer is Chat's own there too.
+#[test]
+fn only_chat_reaches_a_plain_chats_run_on_another_computer() {
+    let id = "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b";
+    let record = format!(
+        "---\nid: {id}\ntype: orb-run\norb_id: {}\n\
+         chat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\n\
+         executor: {}\nstarted: 2026-12-20T14:00:00Z\n---\n",
+        orb::DEFAULT_ORB_ID,
+        "ab".repeat(16),
+    );
+    let fixture = Fixture::new(&[(&format!("Chats/Runs/{id}.md"), record.as_bytes())]);
+    let app = phone(&fixture, None);
+    let chat = app.ai_chats("chat");
+    assert!(chat.read_run(id).is_ok());
+    let other = app.ai_chats("orbs");
+    assert!(other.read_run(id).is_err());
+    assert!(other.stop(id).is_err());
+    assert!(!read_run_record(&fixture, id).stop_requested);
+    chat.stop(id).unwrap();
+    assert!(read_run_record(&fixture, id).stop_requested);
 }
 
 /// A phone queues a message for the desktop with its files beside the

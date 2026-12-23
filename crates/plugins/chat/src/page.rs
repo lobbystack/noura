@@ -125,10 +125,13 @@ fn current_run(state: &State) -> Option<Run> {
 /// Whether the run `run` works on another device or moves to one, which is
 /// all its location is worth a line for.
 fn elsewhere(run: &str) -> bool {
-    ai::read_run_view(run)
-        .ok()
-        .and_then(|view| view.row.place)
-        .is_some_and(|place| place.id != THIS_DEVICE)
+    ai::read_run_view(run).is_ok_and(|view| away(&view))
+}
+
+/// Whether the run `view` shows is on another device or on its way there.
+pub(crate) fn away(view: &ai::RunView) -> bool {
+    let place = view.row.place.as_ref();
+    place.is_some_and(|place| place.id != THIS_DEVICE)
 }
 
 pub(crate) fn render(state: &mut State) -> Vec<Node> {

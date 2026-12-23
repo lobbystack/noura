@@ -225,8 +225,14 @@ impl Ai {
         Ok((free, queued))
     }
 
+    /// Whether a device other than this one ran `record`. A device
+    /// without an ID can't tell, so to it a run is its own.
+    pub(super) fn left_elsewhere(&self, record: &OrbRun) -> bool {
+        self.executor_value().is_string() && !self.ran_here(record)
+    }
+
     /// Whether this device ran `record`, as far as the record says.
-    fn ran_here(&self, record: &OrbRun) -> bool {
+    pub(super) fn ran_here(&self, record: &OrbRun) -> bool {
         record.executor.is_none() || self.executor_value().as_str() == record.executor.as_deref()
     }
 

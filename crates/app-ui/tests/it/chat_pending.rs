@@ -258,6 +258,9 @@ pub const AWAY: &str = "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b";
 /// The room before a small button's words.
 const CHIP_INSET: f32 = 12.0;
 
+/// This computer, once its workspace syncs.
+pub const HERE: &str = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd";
+
 const AWAY_DEVICE: &str = "abababababababababababababababab";
 
 /// The other computer, for this one to know by name.
@@ -279,6 +282,7 @@ pub fn away() -> Vec<(String, String)> {
     let chat = "chat_01jd8x3k9q2m7v4c6b1n0p5r8c";
     let times = format!("created: {now}\nupdated: {now}\n");
     let message = "chat-message_01jd8x3k9q2m7v4c6b1n0p5r81";
+    let answer = "chat-message_01jd8x3k9q2m7v4c6b1n0p5r82";
     vec![
         (
             format!("{folder}/chat.md"),
@@ -293,6 +297,15 @@ pub fn away() -> Vec<(String, String)> {
                 "---\nid: {message}\ntype: chat-message\nchat_id: {chat}\nrun_id: {AWAY}\n\
                  kind: user\nstatus: completed\ncontent_type: text/markdown\n{times}---\n\n\
                  Tidy the garden notes.\n"
+            ),
+        ),
+        (
+            format!("{folder}/messages/2026-12-22/{answer}.md"),
+            format!(
+                "---\nid: {answer}\ntype: chat-message\nchat_id: {chat}\nrun_id: {AWAY}\n\
+                 kind: assistant\nstatus: in-progress\ncontent_type: text/markdown\n\
+                 provider_id: local\nmodel_id: llama3\n{times}---\n\n\
+                 I'll sort them by bed.\n"
             ),
         ),
         (
@@ -311,7 +324,7 @@ fn places(harness: &Ui) -> Vec<(String, egui::Rect)> {
     harness
         .query_all(By::new().role(Role::Button))
         .filter_map(|node| Some((node.accesskit_node().label()?, node.rect())))
-        .filter(|(label, _)| label.starts_with("Run on"))
+        .filter(|(label, _)| label.starts_with("Run on") || label.starts_with("Running on"))
         .collect()
 }
 
@@ -333,6 +346,7 @@ fn a_chat_says_where_its_run_works_only_when_that_is_elsewhere() {
         return;
     };
     let harness = &mut opened.harness;
+    app(harness).set_device_id(Some(HERE.to_owned()));
     app(harness).set_orb_places(vec![away_place()]);
     crate::support::kit::open_page(harness, "Chat");
     wait_until(harness, |harness| !places(harness).is_empty());
@@ -341,7 +355,7 @@ fn a_chat_says_where_its_run_works_only_when_that_is_elsewhere() {
         settle(harness);
         let shown = places(harness);
         assert_eq!(shown.len(), 1);
-        assert_eq!(shown[0].0, "Run on: Studio Mac");
+        assert_eq!(shown[0].0, "Running on Studio Mac");
         // Its words start where the message box does.
         let column = harness.get_by_role_and_label(Role::Form, CHAT_BOX).rect();
         let words = shown[0].1.left() + CHIP_INSET;
@@ -350,6 +364,12 @@ fn a_chat_says_where_its_run_works_only_when_that_is_elsewhere() {
             "at {width}: {words} {column:?}"
         );
     }
+
+    // It says what the run does and stops it, as for one that works here.
+    shows(harness, "I'll sort them by bed.");
+    assert!(has(harness, "Working"));
+    assert!(!has(harness, "Not finished."));
+    assert_eq!(buttons(harness, CHAT_BOX), ["Stop"]);
 
     // On the run's own page it stands in line with what's over and under it.
     app(harness).open_ai_run(
@@ -361,18 +381,62 @@ fn a_chat_says_where_its_run_works_only_when_that_is_elsewhere() {
         }),
         false,
     );
-    shows(harness, "Running");
+    shows(harness, "Tidy the garden");
     wait_until(harness, |harness| !places(harness).is_empty());
-    let status = harness
+    // The place says that it runs, so nothing else does.
+    assert!(!has(harness, "Running"));
+    let title = harness
         .query_all(By::new().role(Role::Label))
-        .find(|node| node.accesskit_node().value().as_deref() == Some("Running"))
+        .find(|node| node.accesskit_node().value().as_deref() == Some("Tidy the garden"))
         .unwrap()
         .rect();
     let chip = places(harness)[0].1;
     let stop = harness.get_by_role_and_label(Role::Button, "Stop").rect();
-    assert!((chip.left() + CHIP_INSET - status.left()).abs() < 1.0);
-    assert!((stop.left() - status.left()).abs() < 1.0, "{stop:?}");
+    assert!((chip.left() + CHIP_INSET - title.left()).abs() < 1.0);
+    assert!((stop.left() - title.left()).abs() < 1.0, "{stop:?}");
     assert!(stop.top() >= chip.bottom(), "{stop:?} {chip:?}");
+}
+
+/// Stop in a chat whose run works on another computer asks that computer
+/// to stop it, and so does Stop on the run's own page.
+#[test]
+fn stop_reaches_a_run_on_another_computer() {
+    for page in ["chat", "run"] {
+        let Some(mut opened) = opened(Setup {
+            provider: true,
+            files: away(),
+            ..Setup::default()
+        }) else {
+            return;
+        };
+        let harness = &mut opened.harness;
+        app(harness).set_device_id(Some(HERE.to_owned()));
+        app(harness).set_orb_places(vec![away_place()]);
+        crate::support::kit::open_page(harness, "Chat");
+        wait_until(harness, |harness| !places(harness).is_empty());
+        if page == "run" {
+            app(harness).open_ai_run(
+                DEFAULT_ORB,
+                Some(&app_core::RunRef {
+                    run: AWAY.to_owned(),
+                    chat: "chat_01jd8x3k9q2m7v4c6b1n0p5r8c".to_owned(),
+                    title: "Tidy the garden".to_owned(),
+                }),
+                false,
+            );
+            shows(harness, "Tidy the garden");
+        }
+        harness.get_by_role_and_label(Role::Button, "Stop").click();
+        let record = opened.root.join(&away()[3].0);
+        wait_until(&mut opened.harness, |_| {
+            std::fs::read_to_string(&record)
+                .unwrap()
+                .contains("stop_requested: true")
+        });
+        // Nothing here settled what the other computer still writes.
+        let answer = std::fs::read_to_string(opened.root.join(&away()[2].0)).unwrap();
+        assert!(answer.contains("status: in-progress"), "{answer}");
+    }
 }
 
 #[test]

@@ -105,7 +105,9 @@ fn draw(
             .size(Size::Sm)
             .show(ui)
     };
-    let name = if composer {
+    let name = if menu.works_elsewhere {
+        chip.clone()
+    } else if composer {
         lang.pick("Run on", "Exécuter sur", "Ejecutar en")
             .to_owned()
     } else {

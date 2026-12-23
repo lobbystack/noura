@@ -438,7 +438,8 @@ impl Ai {
         receiver: &Receiver<Event>,
     ) -> Option<Event> {
         let mut waited = std::time::Duration::ZERO;
-        let poll_remote = self.leases_run(id);
+        // In a workspace that syncs, another device can ask for a stop.
+        let poll_remote = self.leases_run(id) || self.executor_value().is_string();
         loop {
             #[cfg(feature = "test-hooks")]
             if local.stopped.load(Ordering::SeqCst) {

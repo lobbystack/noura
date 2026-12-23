@@ -37,7 +37,10 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
     state.new_chat = false;
     view.pill(View::ROOT, PILL, "Chat", None, true);
     view.text(View::ROOT, "run-title", &shown.row.title);
-    view.text(View::ROOT, "run-status", &shown.row.status_label);
+    // Where it works, on the line under this, says that it does.
+    if !page::away(&shown) || ai::read_run(run).is_err() {
+        view.text(View::ROOT, "run-status", &shown.row.status_label);
+    }
     view.run_location(View::ROOT, "run-location", run);
     let lang = locale::lang();
     if shown.can_stop {

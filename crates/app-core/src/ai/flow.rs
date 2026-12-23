@@ -181,6 +181,7 @@ impl Ai {
             let ids = messages.iter().map(|message| message.id.as_str());
             (live, state.thinking.before(ids))
         };
+        let live = live.or_else(|| self.live_elsewhere(&engine, id, messages));
         let mut ended = lock(&self.drawn).take_ended(id);
         ended.worded_with(lang, &owned);
         let mut items = flow(
@@ -200,6 +201,25 @@ impl Ai {
             }
         }
         Ok(items)
+    }
+
+    /// The run that works in the chat `id` on another device, as far as
+    /// the chat's `messages` say.
+    fn live_elsewhere(
+        &self,
+        engine: &local_core::WorkspaceEngine,
+        id: &str,
+        messages: &[ChatMessage],
+    ) -> Option<Live> {
+        let run = self.works_elsewhere(engine, id)?;
+        let answer = super::location::answer_under_way(messages, &run.id);
+        Some(Live {
+            message: answer.map(|answer| answer.id.clone()),
+            text: answer.map_or_else(String::new, |answer| answer.content.clone()),
+            id: run.id,
+            asking: None,
+            asking_inside: false,
+        })
     }
 }
 

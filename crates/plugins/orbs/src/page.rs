@@ -15,6 +15,8 @@ use plugin_sdk::{
 
 use crate::{State, failures, look, panel, reason, sources, steps};
 
+/// The ID of this device as a place.
+const THIS_DEVICE: &str = "this-device";
 pub(crate) const PILL: &str = "orb-pill";
 const NEW_ORB_EMPTY: &str = "new-orb-empty";
 const CHATGPT: &str = "orb-chatgpt";
@@ -75,15 +77,20 @@ fn current_run(state: &State, orb: &Orb) -> Option<Run> {
     if sent.as_ref().is_some_and(busy) {
         return sent;
     }
-    if orb.state != OrbState::Working {
-        return sent;
-    }
     ai::orb_runs(&orb.id, 1)
         .ok()
         .and_then(|runs| runs.into_iter().next())
         .filter(|run| run.status == OrbRunStatus::Running)
         .and_then(|run| ai::read_run(&run.id).ok())
+        .filter(busy)
         .or(sent)
+}
+
+/// Whether the run `view` shows is on another device or on its way there,
+/// which is all its location is worth a line for.
+pub(crate) fn away(view: &ai::RunView) -> bool {
+    let place = view.row.place.as_ref();
+    place.is_some_and(|place| place.id != THIS_DEVICE)
 }
 
 pub(crate) fn render(state: &mut State) -> Vec<Node> {
@@ -175,6 +182,11 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         Some(look::avatar(&orb)),
         state.panel,
     );
+    if let Some(run) = run.as_ref().filter(|_| busy)
+        && ai::read_run_view(&run.id).is_ok_and(|view| away(&view))
+    {
+        view.run_location(View::ROOT, "run-location", &run.id);
+    }
     view.waiting(View::ROOT, "orb-waiting");
     let talk = view.conversation(View::ROOT, CONVERSATION, &orb.title);
     if let Some(problem) = &problem {

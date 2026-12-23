@@ -2711,17 +2711,16 @@ impl Ai {
     }
 
     fn read_run(&self, id: &str) -> Result<AiRun, ServiceError> {
-        lock(&self.state)
-            .runs
-            .get(id)
-            .map(|run| {
-                let mut run = run.public();
-                if let Some(failure) = &mut run.failure {
-                    failure.message = self.lang().message(&failure.message).into_owned();
-                }
-                run
-            })
-            .ok_or_else(|| ServiceError::NotFound(id.to_owned()))
+        let run = lock(&self.state).runs.get(id).map(Run::public);
+        let Some(mut run) = run else {
+            return self
+                .read_elsewhere(id)
+                .ok_or_else(|| ServiceError::NotFound(id.to_owned()));
+        };
+        if let Some(failure) = &mut run.failure {
+            failure.message = self.lang().message(&failure.message).into_owned();
+        }
+        Ok(run)
     }
 
     /// Stop the run `id`: its stream ends, and the calls that haven't run
@@ -2861,7 +2860,8 @@ impl Ai {
                 || state.recovering.contains(id)
         };
         let read = self.read_to_draw(&engine, || {
-            if live {
+            // Another device's run still writes what's in progress.
+            if live || self.works_elsewhere(&engine, id).is_some() {
                 return engine.read_chat(id);
             }
             engine.recover_interrupted_chat(id).or_else(|error| {
@@ -3379,7 +3379,11 @@ impl Access {
         let state = lock(&self.ai.state);
         match state.runs.get(id) {
             Some(run) if run.plugin == self.plugin || run.orb.is_some() => Ok(()),
-            _ => Err(ServiceError::NotFound(id.to_owned())),
+            Some(_) => Err(ServiceError::NotFound(id.to_owned())),
+            None => {
+                drop(state);
+                self.ai.own_elsewhere(&self.plugin, id)
+            }
         }
     }
 }

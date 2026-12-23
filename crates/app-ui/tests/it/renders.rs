@@ -2086,7 +2086,7 @@ fn pending_messages_render_in_light_and_dark() {
 #[test]
 #[ignore = "draws PNG files with a GPU, to look at"]
 fn places_over_a_conversation_render_in_light_and_dark() {
-    use crate::chat_pending::{AWAY, away, away_place};
+    use crate::chat_pending::{AWAY, HERE, away, away_place};
     for theme in [Theme::Light, Theme::Dark] {
         let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
         let shipped = [support::plugins::CHAT, support::plugins::ORBS];
@@ -2110,6 +2110,10 @@ fn places_over_a_conversation_render_in_light_and_dark() {
             .state_mut()
             .app_mut()
             .set_orb_places(vec![away_place()]);
+        harness
+            .state_mut()
+            .app_mut()
+            .set_device_id(Some(HERE.to_owned()));
         support::kit::open_page(&mut harness, "Chat");
         harness.run_steps(40);
         save(&mut harness, "chat-away", theme);
