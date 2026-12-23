@@ -207,6 +207,11 @@ impl Placer {
     fn run(mut self) {
         let mut first = true;
         while let Some(source) = self.next() {
+            // A plugin draws again after every change to the files, most of
+            // which leave the picture as it was.
+            if !first && *source == *self.shared.lock().now.picture.source {
+                continue;
+            }
             let mut picture = Arc::new(GraphPicture::new(source));
             let mut changed = self.changed(&picture);
             // A name, a kind or a dot back where it was shows at once. A
