@@ -2569,7 +2569,7 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 			lead: 'Linux has great text editors and terminals, yet finding one free, MIT open-source app with plain Markdown folders, native Tasks, and a real Calendar felt impossible. Noura was born on Linux to fix that gap across Linux, macOS, Windows, and future mobile.',
 			heroVisual: {
 				src: '/blog/noura-for-linux.webp',
-				alt: 'Noura for Linux desktop packages including AppImage, Flatpak, .deb, and .rpm built in Rust for Wayland and X11',
+				alt: 'Noura for Linux desktop packages including AppImage, .deb, .rpm, and Arch, built in Rust for Wayland and X11',
 				caption:
 					'Noura builds to a native MIT-licensed Rust binary on Linux and works directly on a normal folder of Markdown files.',
 				width: 1200,
@@ -2722,7 +2722,7 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 			lead: 'Linux offre d’excellents éditeurs de texte, mais manquait d’un outil libre sous licence MIT réunissant dossiers Markdown, tâches et vrai calendrier gratuits. Noura est né sur Linux pour relier Linux, macOS, Windows et bientôt le mobile sans enfermement.',
 			heroVisual: {
 				src: '/blog/noura-for-linux.webp',
-				alt: 'Paquets Linux de Noura incluant AppImage, Flatpak, .deb et .rpm compilés en Rust pour Wayland et X11',
+				alt: 'Paquets Linux de Noura incluant AppImage, .deb, .rpm et Arch, compilés en Rust pour Wayland et X11',
 				caption:
 					'Noura est un binaire Rust natif sous licence MIT qui travaille directement sur un répertoire Linux de fichiers Markdown ordinaires.',
 				width: 1200,
@@ -2876,7 +2876,7 @@ export const blogPosts: Record<BlogSlug, Record<Locale, BlogPost>> = {
 			lead: 'Linux tiene editores de texto y terminales excelentes, pero encontrar una sola app gratis y de código abierto bajo licencia MIT con carpetas Markdown simples, Tareas nativas y un Calendario real parecía imposible. Noura nació en Linux para cerrar ese vacío en Linux, macOS, Windows y futuro móvil.',
 			heroVisual: {
 				src: '/blog/noura-for-linux.webp',
-				alt: 'Paquetes de escritorio de Noura para Linux incluyendo AppImage, Flatpak, .deb y .rpm compilados en Rust para Wayland y X11',
+				alt: 'Paquetes de escritorio de Noura para Linux incluyendo AppImage, .deb, .rpm y Arch, compilados en Rust para Wayland y X11',
 				caption:
 					'Noura se compila en un binario nativo de Rust bajo licencia MIT para Linux y trabaja directamente sobre una carpeta normal de archivos Markdown.',
 				width: 1200,

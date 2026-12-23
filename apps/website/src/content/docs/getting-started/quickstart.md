@@ -22,12 +22,26 @@ Download the installer for your operating system. Each link points to the newest
 | Windows | Windows 10 and 11 | [Noura-Windows.msi](https://github.com/lobbystack/noura/releases/latest/download/Noura-Windows.msi) |
 | Linux | `x86_64` AppImage | [Noura-Linux.AppImage](https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.AppImage) |
 | Linux | Debian/Ubuntu `.deb` | [Noura-Linux.deb](https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.deb) |
+| Linux | Fedora/openSUSE `.rpm` | [Noura-Linux.rpm](https://github.com/lobbystack/noura/releases/latest/download/Noura-Linux.rpm) |
 
 Run the installer for your platform:
 
 1. On macOS, open `Noura-macOS.dmg` and drag Noura into **Applications**. If you’re testing an unsigned or ad hoc build and macOS blocks the first launch, open **System Settings** > **Privacy & Security** and select **Open Anyway**.
 2. On Windows, run `Noura-Windows.msi`. If Windows SmartScreen shows a warning, select **More info**, then **Run anyway**.
-3. On Linux, install `Noura-Linux.deb`, or make `Noura-Linux.AppImage` executable and run it.
+3. On Linux, install `Noura-Linux.deb` or `Noura-Linux.rpm`, or make `Noura-Linux.AppImage` executable and run it.
+
+### Install on Arch Linux
+
+Add Noura’s signed repository once, and install Noura from it:
+
+```sh
+curl -fsSL https://noura.app/linux/arch/noura.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key hello@noura.app
+printf '\n[noura]\nSigLevel = Required\nServer = https://noura.app/linux/arch\n' | sudo tee -a /etc/pacman.conf
+sudo pacman -Syu noura
+```
+
+`sudo pacman -Syu` then updates Noura with the rest of your system.
 
 ## Open or create a workspace
 
