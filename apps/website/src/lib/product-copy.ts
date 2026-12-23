@@ -242,7 +242,7 @@ const en: ProductCopy = {
 			icon: OrbIcon,
 			label: 'Long-running Orbs',
 			title: 'Proactive agents stored as Markdown files',
-			body: 'Define an Orb in plain Markdown to run on schedules, watch files, or follow up after meeting transcriptions finish. Orbs keep persistent Markdown memory, run inside an OS sandbox, pause behind device-signed approvals, and support remote review from mobile.',
+			body: 'Define an Orb in plain Markdown to run on schedules, watch files, or follow up after meeting transcriptions finish. Orbs keep persistent Markdown memory, run inside an OS sandbox, and pause for your device-signed approval before risky steps.',
 			facts: [
 				'Inspect, edit, or version every Orb and its memory file in Git.',
 				'Device-signed approval gates and Undo run keep risky steps under your control.',
@@ -607,7 +607,7 @@ const fr: ProductCopy = {
 			icon: OrbIcon,
 			label: 'Orbs autonomes',
 			title: 'Des agents proactifs stockés en fichiers Markdown',
-			body: 'Définissez un Orb en Markdown pour tourner selon un horaire, surveiller vos fichiers ou faire le suivi après une transcription. Chaque Orb garde une mémoire persistante en Markdown, tourne en bac à sable système, pause devant une approbation signée et se pilote depuis votre téléphone.',
+			body: 'Définissez un Orb en Markdown pour tourner selon un horaire, surveiller vos fichiers ou faire le suivi après une transcription. Chaque Orb garde une mémoire persistante en Markdown, tourne en bac à sable système et attend votre approbation signée avant tout geste risqué.',
 			facts: [
 				'Relisez, modifiez ou versionnez chaque Orb et sa mémoire dans Git.',
 				'Les approbations signées par l’appareil et l’annulation d’exécution gardent chaque geste sous contrôle.',
@@ -978,7 +978,7 @@ const es: ProductCopy = {
 			icon: OrbIcon,
 			label: 'Orbs autónomos',
 			title: 'Agentes proactivos guardados en archivos Markdown',
-			body: 'Define un Orb en Markdown para correr según un horario, vigilar archivos o dar seguimiento al terminar una transcripción. Los Orbs guardan memoria persistente en Markdown, corren en un entorno aislado, pausan ante aprobaciones firmadas y se revisan también desde el móvil.',
+			body: 'Define un Orb en Markdown para correr según un horario, vigilar archivos o dar seguimiento al terminar una transcripción. Los Orbs guardan memoria persistente en Markdown, corren en un entorno aislado y esperan tu aprobación firmada antes de cada paso riesgoso.',
 			facts: [
 				'Inspecciona, edita o versiona cada Orb y su archivo de memoria en Git.',
 				'Las aprobaciones firmadas por tu dispositivo y Deshacer mantienen el control en cada paso.',

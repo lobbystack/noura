@@ -102,7 +102,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 			},
 			{
 				title: 'OS sandboxing and device-signed approvals',
-				body: 'Orbs run shell commands inside an OS sandbox with taint tracking and can only call the tools listed in their Markdown file. Before deleting files, stepping outside scope, or contacting a new external site, Noura pauses for your device-signed approval on desktop or mobile.',
+				body: 'Orbs run shell commands inside an OS sandbox with taint tracking and can only call the tools listed in their Markdown file. Before deleting files, stepping outside scope, or contacting a new external site, Noura pauses for your device-signed approval.',
 			},
 			{
 				title: 'Your models, two-way MCP, zero markup',
@@ -191,7 +191,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 			},
 			{
 				title: 'Bac à sable système et approbations signées',
-				body: 'Les Orbs lancent leurs commandes dans un bac à sable système avec suivi de contamination et n’appellent que les outils autorisés dans leur fichier Markdown. Avant de supprimer des fichiers, de sortir du périmètre ou de joindre un nouveau site externe, Noura attend votre approbation signée sur ordinateur ou téléphone.',
+				body: 'Les Orbs lancent leurs commandes dans un bac à sable système avec suivi de contamination et n’appellent que les outils autorisés dans leur fichier Markdown. Avant de supprimer des fichiers, de sortir du périmètre ou de joindre un nouveau site externe, Noura attend votre approbation signée.',
 			},
 			{
 				title: 'Vos modèles, MCP bidirectionnel, zéro marge',
@@ -283,7 +283,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 			},
 			{
 				title: 'Entorno aislado del sistema y aprobaciones firmadas',
-				body: 'Los Orbs ejecutan comandos dentro de un entorno aislado del sistema con rastreo de riesgo y solo llaman las herramientas listadas en su archivo Markdown. Antes de borrar archivos, salir del alcance o contactar un sitio nuevo, Noura espera tu aprobación firmada desde escritorio o móvil.',
+				body: 'Los Orbs ejecutan comandos dentro de un entorno aislado del sistema con rastreo de riesgo y solo llaman las herramientas listadas en su archivo Markdown. Antes de borrar archivos, salir del alcance o contactar un sitio nuevo, Noura espera tu aprobación firmada.',
 			},
 			{
 				title: 'Tus modelos, MCP bidireccional, cero margen',

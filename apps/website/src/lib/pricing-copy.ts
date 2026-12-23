@@ -201,7 +201,7 @@ const en: PricingCopy = {
 		},
 		{
 			title: 'Turn on sync',
-			body: 'In Settings > Sync and devices, choose Turn on sync.',
+			body: 'In Settings > Sync, choose Turn on sync.',
 		},
 	],
 	faqKicker: 'FAQ',
@@ -395,11 +395,11 @@ const fr: PricingCopy = {
 		},
 		{
 			title: 'Vous connecter',
-			body: 'L’application est en anglais pour l’instant. Dans Settings > Account, choisissez «\u00a0Sign in with your browser\u00a0». Un nouveau compte commence avec le forfait Gratuit.',
+			body: 'Dans Réglages > Compte, choisissez «\u00a0Se connecter avec le navigateur\u00a0». Un nouveau compte commence avec le forfait Gratuit.',
 		},
 		{
 			title: 'Activer la synchronisation',
-			body: 'Dans Settings > Sync and devices, choisissez «\u00a0Turn on sync\u00a0».',
+			body: 'Dans Réglages > Synchronisation, choisissez «\u00a0Activer la synchronisation\u00a0».',
 		},
 	],
 	faqKicker: 'FAQ',
@@ -598,11 +598,11 @@ const es: PricingCopy = {
 		},
 		{
 			title: 'Inicia sesión',
-			body: 'La aplicación está en inglés por ahora. En Settings > Account, elige "Sign in with your browser". Cada cuenta nueva empieza en el plan Gratis.',
+			body: 'En Ajustes > Cuenta, elige "Iniciar sesión con el navegador". Cada cuenta nueva empieza en el plan Gratis.',
 		},
 		{
 			title: 'Activa la sincronización',
-			body: 'En Settings > Sync and devices, elige "Turn on sync".',
+			body: 'En Ajustes > Sincronización, elige "Activar sincronización".',
 		},
 	],
 	faqKicker: 'FAQ',

@@ -159,7 +159,7 @@ const en: SolutionsCopy = {
 			},
 			{
 				title: 'OS sandbox and device-signed approvals',
-				body: 'Orbs execute shell commands inside an OS sandbox with taint tracking. Destructive edits, out-of-scope writes, or new external calls wait for your approval on desktop or mobile.',
+				body: 'Orbs execute shell commands inside an OS sandbox with taint tracking. Destructive edits, out-of-scope writes, or new external calls wait for your approval.',
 			},
 			{
 				title: 'Bring any model, zero credit tax',
@@ -295,7 +295,7 @@ const en: SolutionsCopy = {
 				{
 					title: 'Approve sensitive actions on your device',
 					detail:
-						'Let Orbs run commands in an OS sandbox and review device-signed approval prompts from desktop or mobile.',
+						'Let Orbs run commands in an OS sandbox and review device-signed approval prompts on your computer.',
 				},
 			],
 			ctaLabel: 'Download Noura free',
@@ -539,7 +539,7 @@ const fr: SolutionsCopy = {
 			},
 			{
 				title: 'Bac à sable système et approbations signées',
-				body: 'Les Orbs exécutent leurs commandes dans un bac à sable système avec suivi de contamination. Toute suppression, écriture hors périmètre ou connexion externe nouvelle attend votre feu vert sur ordinateur ou téléphone.',
+				body: 'Les Orbs exécutent leurs commandes dans un bac à sable système avec suivi de contamination. Toute suppression, écriture hors périmètre ou connexion externe nouvelle attend votre feu vert.',
 			},
 			{
 				title: 'Vos propres modèles, zéro marge sur les jetons',
@@ -684,7 +684,7 @@ const fr: SolutionsCopy = {
 				{
 					title: 'Approuver les étapes sensibles sur votre appareil',
 					detail:
-						'Laissez l’Orb travailler en bac à sable système et validez ses demandes signées depuis votre poste ou votre téléphone.',
+						'Laissez l’Orb travailler en bac à sable système et validez ses demandes signées sur votre ordinateur.',
 				},
 			],
 			ctaLabel: 'Télécharger Noura gratuitement',
@@ -933,7 +933,7 @@ const es: SolutionsCopy = {
 			},
 			{
 				title: 'Entorno aislado del sistema y aprobaciones firmadas',
-				body: 'Los Orbs corren comandos dentro de un entorno aislado del sistema con rastreo de riesgo. Borrar archivos, escribir fuera de alcance o contactar un servicio nuevo espera tu aprobación en escritorio o móvil.',
+				body: 'Los Orbs corren comandos dentro de un entorno aislado del sistema con rastreo de riesgo. Borrar archivos, escribir fuera de alcance o contactar un servicio nuevo espera tu aprobación.',
 			},
 			{
 				title: 'Trae cualquier modelo, sin recargo por créditos',
@@ -1079,7 +1079,7 @@ const es: SolutionsCopy = {
 				{
 					title: 'Aprueba los pasos delicados en tu dispositivo',
 					detail:
-						'Deja que los Orbs ejecuten comandos en un entorno aislado y revisa aprobaciones firmadas desde escritorio o móvil.',
+						'Deja que los Orbs ejecuten comandos en un entorno aislado y revisa aprobaciones firmadas en tu ordenador.',
 				},
 			],
 			ctaLabel: 'Descargar Noura gratis',

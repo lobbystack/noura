@@ -174,7 +174,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'OS sandbox and device-signed approvals',
-				body: 'Every shell command runs inside an OS sandbox with taint tracking. Before an Orb deletes files, writes outside its scope, or contacts a new external site, it pauses for your device-signed approval on desktop or mobile.',
+				body: 'Every shell command runs inside an OS sandbox with taint tracking. Before an Orb deletes files, writes outside its scope, or contacts a new external site, it pauses for your device-signed approval.',
 			},
 			{
 				title: 'Your models, zero metered credit tax',
@@ -193,7 +193,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Review runs and approve sensitive steps',
-				body: 'Let Orbs prepare briefings and update routine lists automatically while confirming destructive or external actions from your computer or phone.',
+				body: 'Let Orbs prepare briefings and update routine lists automatically while confirming destructive or external actions on your computer.',
 			},
 		],
 		guarantees: [
@@ -217,7 +217,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				question: 'How does Noura keep autonomous commands safe?',
 				answer:
-					'Each Orb can only call the tools listed in its file and executes commands inside an OS sandbox with Rule of Two taint protection. Deleting files, stepping outside scope, or reaching a new external host requires your explicit approval on desktop or mobile.',
+					'Each Orb can only call the tools listed in its file and executes commands inside an OS sandbox with Rule of Two taint protection. Deleting files, stepping outside scope, or reaching a new external host requires your explicit approval.',
 			},
 			{
 				question: 'Can I run Orbs offline without paying for cloud tokens?',
@@ -521,7 +521,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Fast local search that never traps your data',
-				body: 'Find quotes across hundreds of papers and notes in milliseconds. Delete the local search cache anytime and Noura rebuilds it straight from your Markdown files.',
+				body: 'Find quotes across all your notes in milliseconds, and papers by filename. Delete the local search cache anytime and Noura rebuilds it straight from your Markdown files.',
 			},
 		],
 		stepsHeading: ['Start with your', 'existing notes folder.'],
@@ -856,7 +856,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Fast search across all courses',
-				body: 'Look up a theorem or term in the command palette to find both the lecture note and the handout offline.',
+				body: 'Look up a theorem or term in the command palette to find every lecture note that mentions it, offline.',
 			},
 			{
 				title: 'Local voice review',
@@ -1126,7 +1126,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Bac à sable système et approbations signées',
-				body: 'Chaque commande shell tourne dans un bac à sable système avec suivi de contamination. Avant de supprimer des fichiers, d’écrire hors périmètre ou de joindre un nouveau site externe, l’Orb pause pour votre approbation signée sur ordinateur ou téléphone.',
+				body: 'Chaque commande shell tourne dans un bac à sable système avec suivi de contamination. Avant de supprimer des fichiers, d’écrire hors périmètre ou de joindre un nouveau site externe, l’Orb pause pour votre approbation signée.',
 			},
 			{
 				title: 'Vos propres modèles, zéro taxe en crédits',
@@ -1145,7 +1145,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Réviser les exécutions et approuver les gestes sensibles',
-				body: 'Laissez les Orbs préparer bilans et mises à jour courantes tout en validant les actions destructrices ou externes depuis votre ordinateur ou votre téléphone.',
+				body: 'Laissez les Orbs préparer bilans et mises à jour courantes tout en validant les actions destructrices ou externes sur votre ordinateur.',
 			},
 		],
 		guarantees: [
@@ -1169,7 +1169,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				question: 'Comment Noura encadre-t-il les commandes autonomes\u00a0?',
 				answer:
-					'Chaque Orb ne peut appeler que les outils listés dans son fichier et lance ses commandes dans un bac à sable système avec protection contre la contamination. Supprimer des fichiers, sortir du périmètre ou contacter un nouvel hôte exige votre validation explicite sur ordinateur ou mobile.',
+					'Chaque Orb ne peut appeler que les outils listés dans son fichier et lance ses commandes dans un bac à sable système avec protection contre la contamination. Supprimer des fichiers, sortir du périmètre ou contacter un nouvel hôte exige votre validation explicite.',
 			},
 			{
 				question: 'Puis-je exécuter des Orbs hors ligne sans payer de jetons infonuagiques\u00a0?',
@@ -1475,7 +1475,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Recherche locale rapide sans enfermement',
-				body: 'Retrouvez citations et articles en millisecondes. Supprimez le cache de recherche local en tout temps\u00a0: Noura le reconstruit directement depuis vos fichiers Markdown.',
+				body: 'Retrouvez une citation dans vos notes en quelques millisecondes, et un article par son nom de fichier. Supprimez le cache de recherche local en tout temps\u00a0: Noura le reconstruit directement depuis vos fichiers Markdown.',
 			},
 		],
 		stepsHeading: ['Partez de votre dossier', 'de notes existant.'],
@@ -1820,7 +1820,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Recherche rapide sur toute la session',
-				body: 'Trouvez un théorème ou un terme dans la palette de commandes pour ouvrir la note de cours et le document associé hors ligne.',
+				body: 'Trouvez un théorème ou un terme dans la palette de commandes pour retrouver, hors ligne, chaque note de cours qui le mentionne.',
 			},
 			{
 				title: 'Révision par transcription locale',
@@ -2094,7 +2094,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Entorno aislado del sistema y aprobaciones firmadas',
-				body: 'Cada comando corre en un entorno aislado del sistema con rastreo de riesgo. Antes de borrar archivos, escribir fuera de alcance o contactar un sitio nuevo, el Orb pausa para pedir tu aprobación firmada desde escritorio o móvil.',
+				body: 'Cada comando corre en un entorno aislado del sistema con rastreo de riesgo. Antes de borrar archivos, escribir fuera de alcance o contactar un sitio nuevo, el Orb pausa para pedir tu aprobación firmada.',
 			},
 			{
 				title: 'Tus modelos, sin recargo por créditos',
@@ -2113,7 +2113,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Revisa ejecuciones y aprueba pasos delicados',
-				body: 'Deja que los Orbs preparen resúmenes y actualicen listas de rutina automáticamente mientras confirmas acciones destructivas o externas desde tu equipo o teléfono.',
+				body: 'Deja que los Orbs preparen resúmenes y actualicen listas de rutina automáticamente mientras confirmas acciones destructivas o externas en tu equipo.',
 			},
 		],
 		guarantees: [
@@ -2137,7 +2137,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				question: '¿Cómo mantiene seguros Noura los comandos autónomos?',
 				answer:
-					'Cada Orb solo puede llamar las herramientas listadas en su archivo y corre comandos dentro de un entorno aislado del sistema con protección frente a datos no confiables. Borrar archivos, salir de su alcance o conectar un sitio nuevo requiere tu aprobación explícita en escritorio o móvil.',
+					'Cada Orb solo puede llamar las herramientas listadas en su archivo y corre comandos dentro de un entorno aislado del sistema con protección frente a datos no confiables. Borrar archivos, salir de su alcance o conectar un sitio nuevo requiere tu aprobación explícita.',
 			},
 			{
 				question: '¿Puedo correr Orbs sin conexión y sin pagar tokens en la nube?',
@@ -2442,7 +2442,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Búsqueda local rápida que nunca encierra tus datos',
-				body: 'Encuentra citas entre cientos de artículos y notas en milisegundos. Borra la caché local de búsqueda cuando quieras y Noura la reconstruye desde tus archivos Markdown.',
+				body: 'Encuentra citas en todas tus notas en milisegundos, y artículos por su nombre de archivo. Borra la caché local de búsqueda cuando quieras y Noura la reconstruye desde tus archivos Markdown.',
 			},
 		],
 		stepsHeading: ['Empieza con tu', 'carpeta de notas actual.'],
@@ -2782,7 +2782,7 @@ const es: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Búsqueda rápida en todas las materias',
-				body: 'Busca un teorema o término en la paleta de comandos para encontrar el apunte de clase y el material de apoyo sin conexión.',
+				body: 'Busca un teorema o término en la paleta de comandos para encontrar, sin conexión, cada apunte de clase que lo menciona.',
 			},
 			{
 				title: 'Repaso con voz local',

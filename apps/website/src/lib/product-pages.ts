@@ -287,11 +287,11 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			'Markdown tasks with owners, due dates, and source links for teams and Orbs.',
 		title: 'Shared Markdown Tasks Plugin · Noura',
 		description:
-			'Capture tasks in an inbox, set owners, priorities, and due dates, and link work back to notes. Each task stays a readable Markdown file both teammates and Orbs can update.',
+			'Capture tasks, set owners, priorities, and due dates, and link work back to notes. Each task stays a readable Markdown file both teammates and Orbs can update.',
 		category: 'Planning',
 		heading: ['Tasks tied to context.', 'Shared by people and Orbs.'],
 		intro:
-			'Capture follow-ups in an inbox, set owners, priorities, and due dates, and link each task to the meeting note or project brief where it started. Every task is its own plain Markdown file on disk.',
+			'Capture follow-ups, set owners, priorities, and due dates, and link each task to the meeting note or project brief where it started. Every task is its own plain Markdown file on disk.',
 		visual: {
 			kind: 'screen',
 			file: 'tasks',
@@ -299,8 +299,8 @@ const en: Record<ProductSlug, ProductDetailData> = {
 		},
 		pillars: [
 			{
-				title: 'Inbox to assigned work',
-				body: 'Drop quick follow-ups into the inbox, then set owners, priorities, due dates, and project links when planning the week.',
+				title: 'From quick capture to assigned work',
+				body: 'Add quick follow-ups to Tasks, then set owners, priorities, due dates, and project links when planning the week.',
 			},
 			{
 				title: 'Direct links to source notes',
@@ -560,7 +560,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 		darkFacts: [
 			'Zero AI credit markup from Noura on any provider or local model.',
 			'Cloud providers receive only what Chat reads; Ollama keeps everything offline.',
-			'Keyless web search cites its sources and can be switched off per workspace.',
+			'Keyless web search cites its sources and can be switched off on each computer.',
 			'Turn the Chat plugin off completely in any folder anytime.',
 		],
 		darkPart: 'ai-chat',
@@ -588,7 +588,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Can Chat delete files or contact external sites without asking?',
 				answer:
-					'No. In Auto mode, Noura pauses for approval before deleting a file, stepping outside scope, or contacting a new host. Turn on Ask mode in Settings > Plugins > Chat to confirm every change.',
+					'No. In Auto mode, Noura pauses for approval before deleting a file, stepping outside scope, or contacting a new host. You can also set a chat to ask before every change.',
 			},
 		],
 		related: ['orbs', 'plugins', 'mcp'],
@@ -600,11 +600,11 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			'Long-running autonomous Markdown agents with schedules, file watchers, OS sandboxing, and device-signed approvals.',
 		title: 'Orbs: Long-Running Autonomous AI Agents in Markdown · Noura',
 		description:
-			'Delegate recurring routines, daily briefings, file-watched triage, and call follow-ups to autonomous Orbs stored as plain Markdown files. OS-sandboxed, device-signed approvals, mobile control, and zero metered AI credit tax.',
+			'Delegate recurring routines, daily briefings, file-watched triage, and call follow-ups to autonomous Orbs stored as plain Markdown files. OS-sandboxed, device-signed approvals, and zero metered AI credit tax.',
 		category: 'AI & agents',
 		heading: ['Long-running AI agents', 'inside your Markdown folder.'],
 		intro:
-			'An Orb is a proactive, long-running agent defined as a plain Markdown file in your workspace. Run Orbs on schedules, react to file changes or finished call transcripts, keep persistent Markdown memory, run commands inside an OS sandbox, and review device-signed approvals from desktop or mobile with zero metered credit tax.',
+			'An Orb is a proactive, long-running agent defined as a plain Markdown file in your workspace. Run Orbs on schedules, react to file changes or finished call transcripts, keep persistent Markdown memory, run commands inside an OS sandbox, and approve risky steps on your computer with zero metered credit tax.',
 		visual: { kind: 'part', name: 'ai-chat' },
 		pillars: [
 			{
@@ -616,8 +616,8 @@ const en: Record<ProductSlug, ProductDetailData> = {
 				body: 'Commands run inside an OS sandbox with taint tracking for untrusted inputs. Orbs pause behind device-signed approval gates before deleting files, widening access, or contacting unseen hosts.',
 			},
 			{
-				title: 'Markdown memory and mobile control',
-				body: 'Every Orb saves persistent memory and run logs as plain Markdown you can read or version in Git. Review status and approve or hold paused runs remotely from your phone.',
+				title: 'Markdown memory and run logs',
+				body: 'Every Orb saves persistent memory and run logs as plain Markdown you can read or version in Git. Check an Orb’s progress and answer its approval requests on your computer.',
 			},
 		],
 		howHeading: ['Autonomous work', 'you can inspect and undo.'],
@@ -633,7 +633,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 				body: 'Orbs read your notes, tasks, and calendar, run sandboxed shell checks, call external tools over Code Mode MCP, and update their persistent Markdown memory file.',
 			},
 			{
-				title: 'Approve from desktop or mobile, or undo',
+				title: 'Approve, deny, or undo',
 				body: 'Approve or hold any paused gate with a signature from your device, inspect every changed file in your folder, and use Undo run to reverse a completed run cleanly.',
 			},
 		],
@@ -657,7 +657,6 @@ When a meeting transcription finishes, create a task for each commitment.`,
 		darkFacts: [
 			'Runs on your hardware in an OS sandbox rather than a third-party cloud VM.',
 			'Device-signed capability grants and taint tracking guard against risky or injected actions.',
-			'Approve, hold, or inspect active runs remotely from mobile when away from your desk.',
 			'Undo run reverses the files an Orb changed in one click.',
 		],
 		faqs: [
@@ -670,11 +669,6 @@ When a meeting transcription finishes, create a task for each commitment.`,
 				question: 'How does Noura prevent an Orb from doing something destructive?',
 				answer:
 					'Each Orb declares an explicit tool list, executes shell commands inside an OS sandbox, tracks tainted external content, and pauses for a device-signed approval before deleting files, widening scope, or hitting an unseen host. You can also set any Orb to Ask mode to confirm every edit, or click Undo run afterward.',
-			},
-			{
-				question: 'Can I review and approve an Orb when I am away from my computer?',
-				answer:
-					'Yes. Orbs support remote review and control from mobile so you can check progress and approve or hold waiting gates from your phone.',
 			},
 			{
 				question: 'Where do Orb definitions and memory live?',
@@ -1301,11 +1295,11 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			'Tâches Markdown avec responsables, échéances et liens source pour votre équipe et vos Orbs.',
 		title: 'Extension Tâches partagées en Markdown · Noura',
 		description:
-			'Capturez vos tâches dans une boîte de réception, assignez responsables, priorités et échéances, et reliez chaque livrable à sa note. Chaque tâche reste un fichier Markdown modifiable par votre équipe et vos Orbs.',
+			'Capturez vos tâches, assignez responsables, priorités et échéances, et reliez chaque livrable à sa note. Chaque tâche reste un fichier Markdown modifiable par votre équipe et vos Orbs.',
 		category: 'Planification',
 		heading: ['Tâches reliées au contexte.', 'Partagées avec vos Orbs.'],
 		intro:
-			'Capturez les suivis dans une boîte de réception, fixez responsables, priorités et échéances, puis reliez chaque tâche au compte rendu ou à la fiche de projet d’origine. Chaque tâche vit dans son propre fichier Markdown sur disque.',
+			'Capturez les suivis, fixez responsables, priorités et échéances, puis reliez chaque tâche au compte rendu ou à la fiche de projet d’origine. Chaque tâche vit dans son propre fichier Markdown sur disque.',
 		visual: {
 			kind: 'screen',
 			file: 'tasks',
@@ -1313,8 +1307,8 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 		},
 		pillars: [
 			{
-				title: 'De la boîte de réception au travail assigné',
-				body: 'Notez vite vos rappels dans la boîte de réception, puis attribuez responsables, priorités, échéances et projets en planifiant la semaine.',
+				title: 'De la note rapide au travail assigné',
+				body: 'Notez vite vos rappels dans Tâches, puis attribuez responsables, priorités, échéances et projets en planifiant la semaine.',
 			},
 			{
 				title: 'Liens directs vers les notes sources',
@@ -1575,7 +1569,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 		darkFacts: [
 			'Zéro marge de Noura sur les jetons, quel que soit le fournisseur ou modèle local.',
 			'Les fournisseurs infonuagiques reçoivent uniquement ce que le Chat lit; Ollama garde tout hors ligne.',
-			'La recherche web sans clé cite ses sources et se désactive espace par espace.',
+			'La recherche web sans clé cite ses sources et se désactive sur chaque ordinateur.',
 			'Vous pouvez éteindre l’extension Chat dans n’importe quel dossier.',
 		],
 		darkPart: 'ai-chat',
@@ -1603,7 +1597,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Le Chat peut-il supprimer un fichier ou joindre un site sans demander\u00a0?',
 				answer:
-					'Non. En mode Auto, Noura pause pour approbation avant toute suppression, sortie de portée ou connexion à un nouvel hôte. Activez le mode Ask dans Paramètres > Extensions > Chat pour confirmer chaque modification.',
+					'Non. En mode Auto, Noura pause pour approbation avant toute suppression, sortie de portée ou connexion à un nouvel hôte. Vous pouvez aussi régler un clavardage pour qu’il demande avant chaque modification.',
 			},
 		],
 		related: ['orbs', 'plugins', 'mcp'],
@@ -1615,11 +1609,11 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			'Agents Markdown autonomes avec horaires, surveillance de fichiers, bac à sable système et approbations signées.',
 		title: 'Orbs : agents IA autonomes de longue durée en Markdown · Noura',
 		description:
-			'Confiez routines, points du matin, tri de fichiers et suivis d’appels à des Orbs définis en Markdown. Bac à sable système, approbations signées par l’appareil, contrôle mobile et zéro crédit IA.',
+			'Confiez routines, points du matin, tri de fichiers et suivis d’appels à des Orbs définis en Markdown. Bac à sable système, approbations signées par l’appareil et zéro crédit IA.',
 		category: 'IA et agents',
 		heading: ['Des agents IA autonomes', 'dans votre dossier Markdown.'],
 		intro:
-			'Un Orb est un agent proactif défini dans un simple fichier Markdown de votre espace. Faites-le tourner selon un horaire, réagir aux changements de fichiers ou aux transcriptions terminées, garder une mémoire persistante en Markdown, lancer des commandes en bac à sable système et soumettre ses approbations signées sur ordinateur ou mobile sans aucune taxe en crédits.',
+			'Un Orb est un agent proactif défini dans un simple fichier Markdown de votre espace. Faites-le tourner selon un horaire, réagir aux changements de fichiers ou aux transcriptions terminées, garder une mémoire persistante en Markdown, lancer des commandes en bac à sable système et vous demander d’approuver les gestes risqués sur votre ordinateur, sans aucune taxe en crédits.',
 		visual: { kind: 'part', name: 'ai-chat' },
 		pillars: [
 			{
@@ -1631,8 +1625,8 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 				body: 'Les commandes tournent en bac à sable système avec suivi de contamination des données externes. Les Orbs pausent devant une approbation signée sur votre appareil avant de supprimer, d’élargir l’accès ou de joindre un hôte inconnu.',
 			},
 			{
-				title: 'Mémoire en Markdown et contrôle mobile',
-				body: 'Chaque Orb enregistre sa mémoire persistante et ses journaux en Markdown ordinaire lisible dans Git. Suivez l’avancement et approuvez ou mettez en pause une étape depuis votre téléphone.',
+				title: 'Mémoire et journaux en Markdown',
+				body: 'Chaque Orb enregistre sa mémoire persistante et ses journaux en Markdown ordinaire lisible dans Git. Suivez l’avancement d’un Orb et répondez à ses demandes d’approbation sur votre ordinateur.',
 			},
 		],
 		howHeading: ['Du travail autonome', 'lisible et réversible.'],
@@ -1648,7 +1642,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 				body: 'L’Orb lit vos notes, tâches et calendrier, lance des vérifications en bac à sable, appelle des outils externes via MCP en mode code et met à jour sa mémoire Markdown.',
 			},
 			{
-				title: 'Approuver sur ordinateur ou mobile, ou annuler',
+				title: 'Approuver, refuser ou annuler',
 				body: 'Approuvez ou bloquez toute étape en attente avec une signature de votre appareil, inspectez chaque fichier modifié et cliquez sur Annuler l’exécution pour revenir en arrière.',
 			},
 		],
@@ -1672,7 +1666,6 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 		darkFacts: [
 			'Tourne sur votre matériel en bac à sable système plutôt que sur un serveur tiers.',
 			'Autorisations signées par l’appareil et suivi de contamination contre les contenus piégés.',
-			'Approuvez, mettez en pause ou inspectez les exécutions à distance depuis votre téléphone.',
 			'Annuler l’exécution rétablit en un clic les fichiers modifiés par un Orb.',
 		],
 		faqs: [
@@ -1685,11 +1678,6 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 				question: 'Comment Noura empêche-t-il un Orb de faire une action destructrice\u00a0?',
 				answer:
 					'Chaque Orb déclare sa liste précise d’outils, exécute ses commandes en bac à sable système, suit les données externes non fiables et pause pour une approbation signée avant de supprimer des fichiers, d’élargir sa portée ou de contacter un nouvel hôte. Vous pouvez aussi activer le mode Ask pour tout confirmer ou annuler l’exécution ensuite.',
-			},
-			{
-				question: 'Puis-je approuver un Orb lorsque je ne suis pas à mon bureau\u00a0?',
-				answer:
-					'Oui. Les Orbs prennent en charge la revue et le contrôle à distance depuis mobile pour vérifier l’état et approuver ou bloquer une étape depuis votre téléphone.',
 			},
 			{
 				question: 'Où vivent la définition et la mémoire d’un Orb\u00a0?',
@@ -2316,11 +2304,11 @@ const es: Record<ProductSlug, ProductDetailData> = {
 			'Tareas en Markdown con responsables, vencimientos y enlaces de origen para tu equipo y tus Orbs.',
 		title: 'Plugin de tareas compartidas en Markdown · Noura',
 		description:
-			'Captura tareas en una bandeja, asigna responsables, prioridades y fechas límite, y vincula pendientes a tus notas. Cada tarea es un archivo Markdown que tu equipo y tus Orbs actualizan.',
+			'Captura tareas, asigna responsables, prioridades y fechas límite, y vincula pendientes a tus notas. Cada tarea es un archivo Markdown que tu equipo y tus Orbs actualizan.',
 		category: 'Planificación',
 		heading: ['Tareas ligadas al contexto.', 'Compartidas con tus Orbs.'],
 		intro:
-			'Captura pendientes en una bandeja de entrada, asigna responsables, prioridades y fechas límite, y enlaza cada tarea con la minuta o documento donde nació. Cada tarea vive en su propio archivo Markdown plano en tu disco.',
+			'Captura pendientes, asigna responsables, prioridades y fechas límite, y enlaza cada tarea con la minuta o documento donde nació. Cada tarea vive en su propio archivo Markdown plano en tu disco.',
 		visual: {
 			kind: 'screen',
 			file: 'tasks',
@@ -2328,8 +2316,8 @@ const es: Record<ProductSlug, ProductDetailData> = {
 		},
 		pillars: [
 			{
-				title: 'De la bandeja al trabajo asignado',
-				body: 'Anota pendientes rápidos en la bandeja y define responsables, prioridades, fechas límite y enlaces de proyecto al organizar tu semana.',
+				title: 'De la nota rápida al trabajo asignado',
+				body: 'Anota pendientes rápidos en Tareas y define responsables, prioridades, fechas límite y enlaces de proyecto al organizar tu semana.',
 			},
 			{
 				title: 'Enlaces directos a la nota de origen',
@@ -2590,7 +2578,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 		darkFacts: [
 			'Cero margen de Noura sobre tokens con cualquier proveedor o modelo local.',
 			'Los proveedores en la nube reciben solo lo que lee el Chat; Ollama mantiene todo sin conexión.',
-			'La búsqueda web sin clave cita sus fuentes y puede apagarse por espacio.',
+			'La búsqueda web sin clave cita sus fuentes y puede apagarse en cada ordenador.',
 			'Puedes desactivar por completo el plugin Chat en cualquier carpeta.',
 		],
 		darkPart: 'ai-chat',
@@ -2618,7 +2606,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: '¿El Chat puede borrar archivos o contactar sitios externos sin preguntar?',
 				answer:
-					'No. En modo Auto, Noura se detiene a pedir aprobación antes de borrar un archivo, salir del alcance o contactar un sitio nuevo. Activa el modo Ask en Settings > Plugins > Chat para confirmar cada cambio.',
+					'No. En modo Auto, Noura se detiene a pedir aprobación antes de borrar un archivo, salir del alcance o contactar un sitio nuevo. También puedes configurar un chat para que pregunte antes de cada cambio.',
 			},
 		],
 		related: ['orbs', 'plugins', 'mcp'],
@@ -2630,11 +2618,11 @@ const es: Record<ProductSlug, ProductDetailData> = {
 			'Agentes Markdown autónomos de larga duración con horarios, vigilancia de archivos, entorno aislado y aprobaciones firmadas.',
 		title: 'Orbs: agentes autónomos de IA en Markdown · Noura',
 		description:
-			'Delega rutinas, resúmenes diarios, triaje al cambiar archivos y seguimientos de llamadas a Orbs en Markdown plano. Entorno aislado del sistema, aprobaciones firmadas, control móvil y cero créditos de IA.',
+			'Delega rutinas, resúmenes diarios, triaje al cambiar archivos y seguimientos de llamadas a Orbs en Markdown plano. Entorno aislado del sistema, aprobaciones firmadas y cero créditos de IA.',
 		category: 'IA y agentes',
 		heading: ['Agentes autónomos de IA', 'dentro de tu carpeta Markdown.'],
 		intro:
-			'Un Orb es un agente proactivo de larga duración definido en un archivo Markdown plano de tu espacio. Ejecuta Orbs según horarios, reacciona a cambios de archivos o transcripciones terminadas, mantiene memoria persistente en Markdown, corre comandos en un entorno aislado del sistema y permite revisar aprobaciones firmadas desde escritorio o móvil sin recargo de créditos.',
+			'Un Orb es un agente proactivo de larga duración definido en un archivo Markdown plano de tu espacio. Ejecuta Orbs según horarios, reacciona a cambios de archivos o transcripciones terminadas, mantiene memoria persistente en Markdown, corre comandos en un entorno aislado del sistema y te pide aprobar los pasos riesgosos en tu ordenador, sin recargo de créditos.',
 		visual: { kind: 'part', name: 'ai-chat' },
 		pillars: [
 			{
@@ -2646,8 +2634,8 @@ const es: Record<ProductSlug, ProductDetailData> = {
 				body: 'Los comandos corren dentro de un entorno aislado del sistema con rastreo de contenido externo no confiable. Los Orbs se detienen ante aprobaciones firmadas en tu dispositivo antes de borrar archivos, ampliar accesos o contactar sitios nuevos.',
 			},
 			{
-				title: 'Memoria en Markdown y control móvil',
-				body: 'Cada Orb guarda memoria persistente y registros en Markdown plano que puedes leer o versionar en Git. Revisa el estado y aprueba o pausa pasos pendientes desde tu teléfono.',
+				title: 'Memoria y registros en Markdown',
+				body: 'Cada Orb guarda memoria persistente y registros en Markdown plano que puedes leer o versionar en Git. Sigue el avance de un Orb y responde a sus solicitudes de aprobación en tu ordenador.',
 			},
 		],
 		howHeading: ['Trabajo autónomo', 'que puedes auditar y deshacer.'],
@@ -2663,7 +2651,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 				body: 'El Orb lee tus notas, tareas y calendario, corre comprobaciones en entorno aislado, llama herramientas externas por MCP en modo código y actualiza su memoria en Markdown.',
 			},
 			{
-				title: 'Aprueba desde escritorio o móvil, o deshaz',
+				title: 'Aprueba, deniega o deshaz',
 				body: 'Aprueba o detén cualquier paso pendiente con firma de tu dispositivo, revisa cada archivo modificado en tu carpeta y usa Deshacer ejecución para revertir cambios al instante.',
 			},
 		],
@@ -2687,7 +2675,6 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 		darkFacts: [
 			'Corre en tu hardware dentro de un entorno aislado del sistema, no en la nube de terceros.',
 			'Permisos firmados por tu dispositivo y rastreo de contenido no confiable contra acciones riesgosas.',
-			'Aprueba, pausa o revisa ejecuciones activas desde el móvil cuando estás lejos del ordenador.',
 			'Deshacer ejecución revierte en un clic los archivos modificados por un Orb.',
 		],
 		faqs: [
@@ -2700,11 +2687,6 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 				question: '¿Cómo evita Noura que un Orb haga una acción destructiva?',
 				answer:
 					'Cada Orb declara su lista exacta de herramientas, corre comandos en un entorno aislado del sistema, rastrea entradas externas no confiables y se detiene a pedir aprobación firmada antes de borrar archivos, ampliar su alcance o contactar un sitio nuevo. También puedes activar el modo Ask para confirmar cada edición o usar Deshacer ejecución.',
-			},
-			{
-				question: '¿Puedo revisar y aprobar un Orb cuando no estoy en mi ordenador?',
-				answer:
-					'Sí. Los Orbs admiten revisión y control remoto desde móvil para seguir avances y aprobar o pausar solicitudes desde tu teléfono.',
 			},
 			{
 				question: '¿Dónde se guardan la definición y la memoria de un Orb?',

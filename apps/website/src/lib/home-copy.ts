@@ -147,7 +147,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				id: 'orbs',
 				title: 'Long-running Orbs',
-				body: 'Define proactive agents in plain Markdown to run on a schedule, watch files, or follow up after meetings. Orbs keep persistent Markdown memory, run commands in an OS sandbox, pause behind device-signed approval gates, and let you review runs from mobile.',
+				body: 'Define proactive agents in plain Markdown to run on a schedule, watch files, or follow up after meetings. Orbs keep persistent Markdown memory, run commands in an OS sandbox, and pause for your device-signed approval before risky steps.',
 				href: '/product/orbs/',
 				linkLabel: 'Explore Orbs',
 			},
@@ -213,7 +213,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'How are Orbs different from regular AI chat?',
 				answer:
-					'Chat is interactive when you want to work through notes, tasks, shell commands, or build a custom plugin together. Orbs are long-running autonomous agents defined as Markdown files: they run on schedules or after workspace events like finished calls, keep persistent Markdown memory, execute inside an OS sandbox, and pause behind device-signed approval gates you can also review from mobile.',
+					'Chat is interactive when you want to work through notes, tasks, shell commands, or build a custom plugin together. Orbs are long-running autonomous agents defined as Markdown files: they run on schedules or after workspace events like finished calls, keep persistent Markdown memory, execute inside an OS sandbox, and pause behind device-signed approval gates.',
 			},
 			{
 				question: 'Can my team share one workspace without paying per seat?',
@@ -351,7 +351,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				id: 'orbs',
 				title: 'Des Orbs autonomes dans la durée',
-				body: 'Définissez des agents proactifs en Markdown pour tourner selon un horaire, surveiller vos fichiers ou faire le suivi après une réunion. Chaque Orb conserve sa mémoire en Markdown, exécute ses commandes en bac à sable, pause devant une approbation signée par votre appareil et se pilote aussi depuis votre téléphone.',
+				body: 'Définissez des agents proactifs en Markdown pour tourner selon un horaire, surveiller vos fichiers ou faire le suivi après une réunion. Chaque Orb conserve sa mémoire en Markdown, exécute ses commandes en bac à sable et attend votre approbation signée avant tout geste risqué.',
 				href: '/fr/product/orbs/',
 				linkLabel: 'Explorer les Orbs',
 			},
@@ -417,7 +417,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'Quelle est la différence entre les Orbs et un simple clavardage IA?',
 				answer:
-					'Le Chat est interactif lorsque vous travaillez sur vos fichiers, vos tâches ou une nouvelle extension en direct. Les Orbs sont des agents autonomes définis en Markdown : ils tournent selon un horaire ou après un événement comme une fin de réunion, tiennent une mémoire persistante en Markdown, tournent dans un bac à sable système et attendent une approbation signée par votre appareil, y compris à distance depuis un téléphone.',
+					'Le Chat est interactif lorsque vous travaillez sur vos fichiers, vos tâches ou une nouvelle extension en direct. Les Orbs sont des agents autonomes définis en Markdown : ils tournent selon un horaire ou après un événement comme une fin de réunion, tiennent une mémoire persistante en Markdown, tournent dans un bac à sable système et attendent une approbation signée par votre appareil.',
 			},
 			{
 				question: 'Mon équipe peut-elle partager un espace sans payer par siège?',
@@ -557,7 +557,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				id: 'orbs',
 				title: 'Orbs autónomos de larga duración',
-				body: 'Define agentes proactivos en Markdown para correr según un horario, vigilar archivos o dar seguimiento tras una reunión. Cada Orb guarda memoria persistente en Markdown, corre comandos en un entorno aislado, pausa ante aprobaciones firmadas por tu dispositivo y te permite revisar ejecuciones desde el móvil.',
+				body: 'Define agentes proactivos en Markdown para correr según un horario, vigilar archivos o dar seguimiento tras una reunión. Cada Orb guarda memoria persistente en Markdown, corre comandos en un entorno aislado y espera tu aprobación firmada antes de cada paso riesgoso.',
 				href: '/es/product/orbs/',
 				linkLabel: 'Explorar Orbs',
 			},
@@ -623,7 +623,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: '¿En qué se diferencian los Orbs de un chat de IA normal?',
 				answer:
-					'El Chat es interactivo cuando trabajas en vivo sobre archivos, tareas o creas un plugin nuevo. Los Orbs son agentes autónomos definidos en archivos Markdown: corren según un horario o tras eventos como el fin de una reunión, mantienen memoria persistente en Markdown, se ejecutan en un entorno aislado del sistema y se detienen ante aprobaciones firmadas por tu dispositivo que también puedes revisar desde el móvil.',
+					'El Chat es interactivo cuando trabajas en vivo sobre archivos, tareas o creas un plugin nuevo. Los Orbs son agentes autónomos definidos en archivos Markdown: corren según un horario o tras eventos como el fin de una reunión, mantienen memoria persistente en Markdown, se ejecutan en un entorno aislado del sistema y se detienen ante aprobaciones firmadas por tu dispositivo.',
 			},
 			{
 				question: '¿Puede mi equipo compartir un espacio sin pagar por usuario?',

@@ -20,7 +20,7 @@ A save finishes only after the updated bytes reach disk. Delete the local cache 
 
 Because your workspace is plain Markdown, AI reads and updates your notes, tasks, projects, and schedules directly. Noura has two ways to work with AI:
 
-- **Orbs**: autonomous AI teammates like OpenClaw, Grok Bot, and Meta Muse. Each Orb is defined in a Markdown file that runs on schedules, when files change (such as a finished meeting transcript), or on demand. They pick up open tasks, check folders and logs, run shell commands inside an operating system sandbox, send briefings, and keep persistent Markdown memory. Before deleting files or contacting a new host, an Orb pauses behind a device-signed approval gate you can review on desktop or mobile.
+- **Orbs**: autonomous AI teammates like OpenClaw, Grok Bot, and Meta Muse. Each Orb is defined in a Markdown file that runs on schedules, when files change (such as a finished meeting transcript), or on demand. They pick up open tasks, check folders and logs, run shell commands inside an operating system sandbox, send briefings, and keep persistent Markdown memory. Before deleting files or contacting a new host, an Orb pauses until you approve on your computer.
 - **Chat**: a minimal AI harness like Pi running directly on your folder. Give it a task and it reads and edits files, runs shell commands in an operating system sandbox, calls external tools over MCP, and builds new plugins for Noura.
 
 Connect your own API keys for 300+ providers, sign in with ChatGPT Plus or Pro, or run local models offline through Ollama. Noura charges no AI credit markup. Credentials stay in your operating system keychain, never in workspace files, caches, logs, or sync snapshots.
