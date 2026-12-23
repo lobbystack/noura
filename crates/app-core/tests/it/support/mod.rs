@@ -77,6 +77,8 @@ pub struct FakeSystem {
     /// The credential vault of another computer, in place of the one
     /// every test shares.
     keychain: Mutex<Option<Arc<dyn local_core::CredentialVault>>>,
+    /// The language the system runs in.
+    pub locale: Mutex<String>,
     /// The account's home folder, which holds its Documents folder.
     pub home: Mutex<Option<PathBuf>>,
 }
@@ -239,6 +241,7 @@ impl FakeSystem {
             real_engine: Mutex::new(None),
             audio: speech::audio::FakeAudio::new(),
             keychain: Mutex::new(None),
+            locale: Mutex::new("en-US".to_owned()),
             home: Mutex::new(None),
         })
     }
@@ -309,6 +312,10 @@ impl System for FakeSystem {
             notifier: self.notifier.clone(),
             ..app_core::SpeechDevices::fake()
         }
+    }
+
+    fn locale(&self) -> Option<String> {
+        Some(self.locale.lock().unwrap().clone())
     }
 
     fn home_folder(&self) -> Option<PathBuf> {

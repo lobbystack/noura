@@ -680,7 +680,7 @@ fn search_bar(ui: &mut Ui, filter: &mut SpeechModelFilter, lang: Lang) {
 /// The title and, across from it, the language the grades are for.
 fn title_row(ui: &mut Ui, app: &mut App) -> Option<Result<(), app_core::AppError>> {
     let lang = app.lang();
-    let language = app.speech_language().unwrap_or_else(|| "en".to_owned());
+    let language = app.speech_languages().swap_remove(0);
     let mut chosen = None;
     ui.horizontal(|ui| {
         field_label(ui, lang.pick("Models", "Modèles", "Modelos"));

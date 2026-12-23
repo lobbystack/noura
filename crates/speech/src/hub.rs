@@ -28,6 +28,9 @@ pub struct SpeechConfig {
     pub indicator: Arc<dyn Indicator>,
     pub player: Arc<dyn Player>,
     pub catalog: &'static Catalog,
+    /// The languages to expect until you set the one you speak, as
+    /// ISO 639-1 codes, the likeliest first.
+    pub languages: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
     #[cfg(feature = "download")]
     pub download: crate::download::DownloadOptions,
     /// How often Noura checks whether another app turned the microphone
@@ -224,14 +227,26 @@ impl Speech {
         self.model_path(model).is_file()
     }
 
-    /// The languages you speak: the device's language, or English.
-    fn languages(&self, language: Option<&str>) -> Vec<String> {
-        vec![
-            language
-                .map(str::to_owned)
-                .or_else(|| self.state.lock().language.clone())
-                .unwrap_or_else(|| "en".to_owned()),
-        ]
+    /// The languages to recommend a model for: `language`, or the one you
+    /// set. Until you set one, every expected language if some model
+    /// hears them all, or the likeliest that one does.
+    pub fn languages(&self, language: Option<&str>) -> Vec<String> {
+        let set = language
+            .map(str::to_owned)
+            .or_else(|| self.state.lock().language.clone());
+        if let Some(set) = set {
+            return vec![set];
+        }
+        let expected = (self.config.languages)();
+        let heard = |languages: &[String]| self.catalog().recommended(languages).is_some();
+        if heard(&expected) {
+            return expected;
+        }
+        expected
+            .into_iter()
+            .map(|language| vec![language])
+            .find(|language| heard(language))
+            .unwrap_or_else(|| vec!["en".to_owned()])
     }
 
     /// Every model, downloaded ones first, then the curated ones.

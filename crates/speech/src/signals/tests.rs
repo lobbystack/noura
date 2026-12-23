@@ -140,6 +140,7 @@ fn open_with(
         indicator: stage.clone(),
         player: stage.clone(),
         catalog: catalog(),
+        languages: Arc::new(|| vec!["en".to_owned()]),
         #[cfg(feature = "download")]
         download: crate::download::DownloadOptions::default(),
         microphone_watch: None,

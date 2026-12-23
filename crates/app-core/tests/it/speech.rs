@@ -348,6 +348,46 @@ fn settings_sorts_the_catalog_into_sections_graded_for_english_and_your_language
 }
 
 #[test]
+fn the_recommended_model_hears_nouras_language_and_the_computers() {
+    use app_core::LanguageChoice;
+    let recommended = |app: &app_core::App| {
+        let page = app.speech_models(&SpeechModelFilter::default());
+        let yours = section(&page, SpeechModelSection::ForYourLanguages).unwrap();
+        assert!(yours[0].recommended);
+        (yours[0].name.clone(), page.languages)
+    };
+    let open = |locale: &str| {
+        let fixture = Fixture::new(&[]);
+        let system = FakeSystem::new();
+        *system.locale.lock().unwrap() = locale.to_owned();
+        (fixture.app_with(system), fixture)
+    };
+    let english = "Parakeet Unified English 0.6B".to_owned();
+    let ultra = "Parakeet Ultra".to_owned();
+    let columns = |codes: &[&str]| codes.iter().map(|code| (*code).to_owned()).collect();
+
+    let (mut app, _fixture) = open("en-US");
+    assert_eq!(recommended(&app), (english.clone(), columns(&["en"])));
+    for (choice, code) in [(LanguageChoice::Fr, "fr"), (LanguageChoice::Es, "es")] {
+        let before = app.speech_version();
+        app.set_language(choice);
+        assert_eq!(recommended(&app), (ultra.clone(), columns(&["en", code])));
+        assert_eq!(app.speech_languages()[0], code);
+        assert_ne!(app.speech_version(), before, "Settings draws again");
+    }
+    // Nobody set a speech language, and nothing did it for them.
+    assert_eq!(app.speech_language(), None);
+
+    let (mut app, _fixture) = open("fr-CA");
+    assert_eq!(recommended(&app), (ultra.clone(), columns(&["en", "fr"])));
+    app.set_language(LanguageChoice::En);
+    assert_eq!(recommended(&app), (ultra, columns(&["en", "fr"])));
+    // The language you choose wins.
+    app.set_speech_language(Some("en")).unwrap();
+    assert_eq!(recommended(&app), (english, columns(&["en"])));
+}
+
+#[test]
 fn search_and_the_filters_narrow_the_models_and_hide_empty_sections() {
     let fixture = Fixture::new(&[]);
     let app = fixture.app();

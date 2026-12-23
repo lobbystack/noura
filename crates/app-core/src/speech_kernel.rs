@@ -174,7 +174,11 @@ pub(crate) struct SpeechKernel {
 }
 
 impl SpeechKernel {
-    pub(crate) fn new(app_data: &std::path::Path, devices: SpeechDevices) -> Arc<Self> {
+    pub(crate) fn new(
+        app_data: &std::path::Path,
+        devices: SpeechDevices,
+        languages: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
+    ) -> Arc<Self> {
         let speech = Speech::open(SpeechConfig {
             folder: app_data.join("speech"),
             engine: devices.engine,
@@ -183,6 +187,7 @@ impl SpeechKernel {
             indicator: devices.indicator,
             player: devices.player,
             catalog: speech::catalog::catalog(),
+            languages,
             download: speech::download::DownloadOptions {
                 endpoint: devices.download_endpoint,
                 ..speech::download::DownloadOptions::default()
@@ -249,6 +254,13 @@ impl SpeechKernel {
         self.wake();
     }
 
+    /// The models or the recommendation changed: Settings and every plugin
+    /// that holds `speech` draw again.
+    pub(crate) fn models_changed(&self) {
+        self.pending.lock().push((String::new(), None));
+        self.changed();
+    }
+
     pub(crate) fn version(&self) -> u64 {
         self.version.load(Ordering::SeqCst)
     }
@@ -269,10 +281,7 @@ impl SpeechKernel {
                 self.pending.lock().push((String::new(), Some(event)));
             }
             Event::Models => {
-                // A model finished downloading or went: Settings and every
-                // plugin that holds `speech` draw again.
-                self.pending.lock().push((String::new(), None));
-                self.changed();
+                self.models_changed();
             }
         }
         self.wake();

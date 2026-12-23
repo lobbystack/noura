@@ -199,6 +199,7 @@ fn open() -> Option<(tempfile::TempDir, Arc<FakeAudio>, Arc<Speech>)> {
         indicator: Arc::new(speech::signals::NoIndicator),
         player: Arc::new(Quiet),
         catalog: catalog(),
+        languages: Arc::new(|| vec!["en".to_owned()]),
         download: speech::download::DownloadOptions::default(),
         microphone_watch: None,
     });

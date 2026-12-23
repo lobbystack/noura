@@ -8,7 +8,7 @@ Models live in the app data folder on this device, never in the workspace, and n
 
 ## Functions
 
-- `models()`: the models in Noura's catalog, the downloaded ones first. Each has an `id`, such as `parakeet-ultra`, a `name`, its `languages`, its `size` in bytes, whether it shows text while you speak (`streaming`), whether it translates into English (`translation`), whether it's `downloaded` and whether Noura `recommended` it for your language. The catalog holds only models whose license allows commercial use.
+- `models()`: the models in Noura's catalog, the downloaded ones first. Each has an `id`, such as `parakeet-ultra`, a `name`, its `languages`, its `size` in bytes, whether it shows text while you speak (`streaming`), whether it translates into English (`translation`), whether it's `downloaded` and whether Noura `recommended` it for your language. Until you set a speech language, that's the language Noura shows and your computer's. The catalog holds only models whose license allows commercial use.
 - `microphones()`: the microphones this computer has now, each with an `id`, a `name` and whether it's the default (`isDefault`).
 - `readPreferences()` and `setPreferences(preferences)`: your plugin's choices on this device: a `model`, a `microphone`, whether recordings hear the system audio (`systemAudio`) and a `language`. Leave one out for Noura's recommendation or the computer's default. Noura keeps them in the app data folder.
 - `start(options)`: start a recording and get its ID. Pass the `sources`, `microphone` and `system-audio`, and optionally a `model`, a `microphone` and a `language` in place of your preferences. It throws `failed` when the model isn't downloaded or a microphone can't open.
