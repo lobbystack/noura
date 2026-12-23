@@ -60,7 +60,7 @@ fn a_package_without_plugins_fails_its_smoke_run_and_names_them() {
 
     assert!(!output.status.success(), "{output:?}");
     let line = plugins_line(&output);
-    for name in ["AI", "Calendar", "Projects", "Tasks"] {
+    for name in ["Calendar", "Chat", "Orbs", "Projects", "Tasks"] {
         assert!(line.contains(name), "{line}");
     }
     assert!(

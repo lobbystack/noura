@@ -105,7 +105,9 @@
 		modèles vocaux proviennent de
 		<a href="https://huggingface.co/privacy">Hugging Face</a>, Chrome for
 		Testing provient de l’espace de stockage Chrome for Testing de Google, et
-		Python, uv et Node proviennent de leurs éditeurs sur GitHub et nodejs.org.
+		Python, uv, Node et le compilateur d’extensions
+		<code>componentize-qjs</code> (téléchargé uniquement lorsque l’IA bâtit une
+		extension) proviennent de leurs éditeurs sur GitHub Releases et nodejs.org.
 		Ces hôtes reçoivent votre adresse IP et des détails de base sur la requête.
 		L’application récupère sa liste d’outils signée sur GitHub à son démarrage
 		et environ une fois par jour, et vérifie chaque téléchargement par rapport à
@@ -211,11 +213,14 @@
 			Si vous continuez avec ChatGPT, c’est OpenAI qui gère cette connexion.
 		</li>
 		<li>
-			<strong>Outils d’IA externes.</strong> Si vous connectez un assistant d’IA à
-			Noura par le Model Context Protocol (MCP), cet assistant peut lire et modifier
-			votre espace de travail sur votre appareil. Noura ne vous demande votre accord
-			pour aucune de ses actions. La politique de confidentialité de l’assistant couvre
-			ce qu’il envoie à son fournisseur.
+			<strong>Outils d’IA externes et serveurs MCP.</strong> Si vous connectez un
+			assistant d’IA externe à Noura par le Model Context Protocol (MCP), cet assistant
+			peut lire et modifier votre espace de travail sur votre appareil sans demande
+			d’accord, selon sa propre politique de confidentialité. Si vous configurez
+			des serveurs MCP sortants pour le Chat ou les Orbs, Noura conserve leurs
+			identifiants dans le gestionnaire d’identifiants de votre système
+			d’exploitation et communique directement de votre appareil avec les
+			serveurs que vous configurez; nous ne recevons jamais ces échanges.
 		</li>
 	</ul>
 
@@ -571,8 +576,8 @@
 				<td>GitHub</td>
 				<td>
 					Le code, les versions publiées, le manifeste d’outils, les fichiers de
-					version de Python et d’uv, et les mises à jour. Il reçoit votre
-					adresse IP de votre appareil.
+					version de Python, d’uv et de <code>componentize-qjs</code>, et les
+					mises à jour. Il reçoit votre adresse IP de votre appareil.
 				</td>
 				<td>États-Unis</td>
 			</tr>

@@ -370,7 +370,7 @@ pub(crate) struct McpManager {
     path: PathBuf,
     credentials: Arc<dyn CredentialStore>,
     configs: Mutex<Vec<McpServerConfig>>,
-    sessions: tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<PooledSession>>>>,
+    sessions: Arc<tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<PooledSession>>>>>,
     runtime: tokio::runtime::Handle,
 }
 
@@ -386,8 +386,20 @@ impl McpManager {
             path,
             credentials,
             configs: Mutex::new(configs),
-            sessions: tokio::sync::Mutex::new(HashMap::new()),
+            sessions: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             runtime,
+        }
+    }
+
+    fn run_blocking<F>(&self, future: F)
+    where
+        F: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let runtime = self.runtime.clone();
+        if tokio::runtime::Handle::try_current().is_ok() {
+            let _ = std::thread::spawn(move || runtime.block_on(future)).join();
+        } else {
+            runtime.block_on(future);
         }
     }
 
@@ -410,9 +422,9 @@ impl McpManager {
         };
         write_configs(&self.path, &updated)?;
         // Drop any cached session so the next call picks up the updated config.
-        let runtime = self.runtime.clone();
-        runtime.block_on(async {
-            if let Some(session) = self.sessions.lock().await.remove(&id) {
+        let sessions = self.sessions.clone();
+        self.run_blocking(async move {
+            if let Some(session) = sessions.lock().await.remove(&id) {
                 let mut guard = session.lock().await;
                 let _ = guard.service.close().await;
             }
@@ -455,9 +467,10 @@ impl McpManager {
             .set(&secret_ref(server_id, key), value)
             .map_err(|_| "Couldn't save the MCP secret in the keychain.".to_owned())?;
         // Reset any cached session so it reconnects with the rotated secret.
-        let runtime = self.runtime.clone();
-        runtime.block_on(async {
-            if let Some(session) = self.sessions.lock().await.remove(server_id) {
+        let sessions = self.sessions.clone();
+        let server_id = server_id.to_owned();
+        self.run_blocking(async move {
+            if let Some(session) = sessions.lock().await.remove(&server_id) {
                 let mut guard = session.lock().await;
                 let _ = guard.service.close().await;
             }
@@ -526,9 +539,9 @@ impl McpManager {
     }
 
     pub(crate) fn shutdown(&self) {
-        let runtime = self.runtime.clone();
-        runtime.block_on(async {
-            let drained: Vec<_> = self.sessions.lock().await.drain().map(|(_, s)| s).collect();
+        let sessions = self.sessions.clone();
+        self.run_blocking(async move {
+            let drained: Vec<_> = sessions.lock().await.drain().map(|(_, s)| s).collect();
             for session in drained {
                 let mut guard = session.lock().await;
                 let _ = guard.service.close().await;

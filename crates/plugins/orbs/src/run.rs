@@ -36,7 +36,6 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
     let label = orb.map_or("Orbs", |orb| orb.title.as_str());
     let avatar = orb.map(look::avatar);
     if let Some(orb) = orb {
-        state.home = false;
         state.orb = Some(orb.id.clone());
     }
     view.pill(View::ROOT, page::PILL, label, avatar, true);

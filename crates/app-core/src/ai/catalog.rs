@@ -1,5 +1,5 @@
 //! The providers Settings offers to connect with only a key: the models.dev
-//! catalog OpenCode uses, compiled in. `scripts/ai-providers.sh` writes
+//! catalog, compiled in. `scripts/ai-providers.sh` writes
 //! `catalog/ai-providers.json` from it, keeping each provider Noura's
 //! provider client reaches with a key at a fixed HTTPS address, and
 //! `docs/provenance/models-dev.md` records the rules.

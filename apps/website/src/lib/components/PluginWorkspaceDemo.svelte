@@ -8,17 +8,24 @@
 	import CalendarIcon from '$lib/components/icons/calendar.svelte';
 	import CheckSquareIcon from '$lib/components/icons/check-square.svelte';
 	import KanbanIcon from '$lib/components/icons/kanban.svelte';
-	import MicIcon from '$lib/components/icons/mic.svelte';
-	import RadioIcon from '$lib/components/icons/radio.svelte';
 	import MessageSquareIcon from '$lib/components/icons/message-square.svelte';
+	import MicIcon from '$lib/components/icons/mic.svelte';
+	import OrbIcon from '$lib/components/icons/orb.svelte';
+	import RadioIcon from '$lib/components/icons/radio.svelte';
 	import StickyNoteIcon from '$lib/components/icons/sticky-note.svelte';
 
 	let { locale = 'en' }: { locale?: Locale } = $props();
 
 	type PluginId =
-		'tasks' | 'projects' | 'calendar' | 'ai' | 'dictation' | 'transcription';
+		| 'tasks'
+		| 'projects'
+		| 'calendar'
+		| 'chat'
+		| 'orbs'
+		| 'dictation'
+		| 'transcription';
 
-	type PresetId = 'simple' | 'student' | 'team' | 'full';
+	type PresetId = 'team' | 'simple' | 'solo' | 'full';
 
 	interface PluginOption {
 		id: PluginId;
@@ -33,8 +40,8 @@
 			{
 				id: 'tasks',
 				name: 'Tasks',
-				purpose: 'Inbox and due dates',
-				aiAction: 'create & update tasks',
+				purpose: 'Inbox, owners, and due dates',
+				aiAction: 'create and update tasks',
 				icon: CheckSquareIcon,
 			},
 			{
@@ -52,11 +59,18 @@
 				icon: CalendarIcon,
 			},
 			{
-				id: 'ai',
-				name: 'AI chat',
-				purpose: 'Chat and scheduled Orbs',
+				id: 'chat',
+				name: 'Chat',
+				purpose: 'Interactive workspace harness',
 				aiAction: '',
 				icon: MessageSquareIcon,
+			},
+			{
+				id: 'orbs',
+				name: 'Orbs',
+				purpose: 'Scheduled autonomous agents',
+				aiAction: '',
+				icon: OrbIcon,
 			},
 			{
 				id: 'dictation',
@@ -68,7 +82,7 @@
 			{
 				id: 'transcription',
 				name: 'Transcription',
-				purpose: 'Meeting and lecture notes',
+				purpose: 'Meeting and call transcripts',
 				aiAction: 'summarize transcripts',
 				icon: RadioIcon,
 			},
@@ -96,11 +110,18 @@
 				icon: CalendarIcon,
 			},
 			{
-				id: 'ai',
-				name: 'Clavardage IA',
-				purpose: 'Clavardage et Orbs planifiés',
+				id: 'chat',
+				name: 'Chat',
+				purpose: 'Assistant interactif sur vos fichiers',
 				aiAction: '',
 				icon: MessageSquareIcon,
+			},
+			{
+				id: 'orbs',
+				name: 'Orbs',
+				purpose: 'Agents autonomes planifiés',
+				aiAction: '',
+				icon: OrbIcon,
 			},
 			{
 				id: 'dictation',
@@ -112,7 +133,7 @@
 			{
 				id: 'transcription',
 				name: 'Transcription',
-				purpose: 'Notes de réunion et de cours',
+				purpose: 'Notes de réunion et d’appels',
 				aiAction: 'résumer les transcriptions',
 				icon: RadioIcon,
 			},
@@ -121,7 +142,7 @@
 			{
 				id: 'tasks',
 				name: 'Tareas',
-				purpose: 'Bandeja y vencimientos',
+				purpose: 'Bandeja, responsables y vencimientos',
 				aiAction: 'crear y actualizar tareas',
 				icon: CheckSquareIcon,
 			},
@@ -140,11 +161,18 @@
 				icon: CalendarIcon,
 			},
 			{
-				id: 'ai',
-				name: 'Chat de IA',
-				purpose: 'Chat y Orbs programados',
+				id: 'chat',
+				name: 'Chat',
+				purpose: 'Asistente interactivo sobre tus archivos',
 				aiAction: '',
 				icon: MessageSquareIcon,
+			},
+			{
+				id: 'orbs',
+				name: 'Orbs',
+				purpose: 'Agentes autónomos programados',
+				aiAction: '',
+				icon: OrbIcon,
 			},
 			{
 				id: 'dictation',
@@ -156,7 +184,7 @@
 			{
 				id: 'transcription',
 				name: 'Transcripción',
-				purpose: 'Notas de reuniones y clases',
+				purpose: 'Notas de reuniones y llamadas',
 				aiAction: 'resumir transcripciones',
 				icon: RadioIcon,
 			},
@@ -178,6 +206,13 @@
 		>
 	> = {
 		en: {
+			team: {
+				label: 'Team + AI',
+				active: ['tasks', 'projects', 'calendar', 'chat', 'orbs'],
+				screen: 'ai',
+				screenAlt:
+					'Noura AI working on team relaunch tasks and creating a new task file directly in the folder',
+			},
 			simple: {
 				label: 'Simple notes',
 				active: [],
@@ -185,35 +220,36 @@
 				screenAlt:
 					'Clean Markdown note editor beside the workspace file sidebar',
 			},
-			student: {
-				label: 'Student',
-				active: ['tasks', 'calendar', 'transcription'],
-				screen: 'calendar',
-				screenAlt:
-					'Calendar view displaying scheduled events and course deadlines',
-			},
-			team: {
-				label: 'Small team',
-				active: ['tasks', 'projects', 'calendar', 'ai'],
+			solo: {
+				label: 'Solo builder',
+				active: ['tasks', 'calendar', 'chat', 'orbs', 'dictation'],
 				screen: 'tasks',
 				screenAlt: 'Project tasks grouped by due date with a detail pane',
 			},
 			full: {
-				label: 'Full stack',
+				label: 'Full workspace',
 				active: [
 					'tasks',
 					'projects',
 					'calendar',
-					'ai',
+					'chat',
+					'orbs',
 					'dictation',
 					'transcription',
 				],
-				screen: 'ai',
+				screen: 'calendar',
 				screenAlt:
-					'AI chat in Noura reading a note and creating a scheduled task',
+					'Calendar view displaying scheduled events and project deadlines',
 			},
 		},
 		fr: {
+			team: {
+				label: 'Équipe + IA',
+				active: ['tasks', 'projects', 'calendar', 'chat', 'orbs'],
+				screen: 'ai',
+				screenAlt:
+					'L’IA de Noura lisant une note d’équipe et ajoutant une tâche planifiée dans le dossier',
+			},
 			simple: {
 				label: 'Notes simples',
 				active: [],
@@ -221,36 +257,37 @@
 				screenAlt:
 					'Éditeur Markdown épuré à côté de la barre latérale des fichiers',
 			},
-			student: {
-				label: 'Étudiant',
-				active: ['tasks', 'calendar', 'transcription'],
-				screen: 'calendar',
-				screenAlt:
-					'Vue calendrier affichant cours, événements et dates d’examens',
-			},
-			team: {
-				label: 'Petite équipe',
-				active: ['tasks', 'projects', 'calendar', 'ai'],
+			solo: {
+				label: 'Créateur solo',
+				active: ['tasks', 'calendar', 'chat', 'orbs', 'dictation'],
 				screen: 'tasks',
 				screenAlt:
 					'Tâches de projet regroupées par échéance avec panneau de détail',
 			},
 			full: {
-				label: 'Complet',
+				label: 'Espace complet',
 				active: [
 					'tasks',
 					'projects',
 					'calendar',
-					'ai',
+					'chat',
+					'orbs',
 					'dictation',
 					'transcription',
 				],
-				screen: 'ai',
+				screen: 'calendar',
 				screenAlt:
-					'Clavardage IA dans Noura lisant une note et créant une tâche planifiée',
+					'Vue calendrier affichant événements d’équipe et échéances de projets',
 			},
 		},
 		es: {
+			team: {
+				label: 'Equipo + IA',
+				active: ['tasks', 'projects', 'calendar', 'chat', 'orbs'],
+				screen: 'ai',
+				screenAlt:
+					'La IA de Noura leyendo una nota de equipo y creando una tarea programada en la carpeta',
+			},
 			simple: {
 				label: 'Notas simples',
 				active: [],
@@ -258,33 +295,27 @@
 				screenAlt:
 					'Editor de Markdown limpio junto a la barra lateral de archivos',
 			},
-			student: {
-				label: 'Estudiantes',
-				active: ['tasks', 'calendar', 'transcription'],
-				screen: 'calendar',
-				screenAlt:
-					'Vista de calendario con clases, eventos y fechas de entrega',
-			},
-			team: {
-				label: 'Equipo pequeño',
-				active: ['tasks', 'projects', 'calendar', 'ai'],
+			solo: {
+				label: 'Creador solo',
+				active: ['tasks', 'calendar', 'chat', 'orbs', 'dictation'],
 				screen: 'tasks',
 				screenAlt:
 					'Tareas de proyecto agrupadas por vencimiento con panel de detalle',
 			},
 			full: {
-				label: 'Completo',
+				label: 'Espacio completo',
 				active: [
 					'tasks',
 					'projects',
 					'calendar',
-					'ai',
+					'chat',
+					'orbs',
 					'dictation',
 					'transcription',
 				],
-				screen: 'ai',
+				screen: 'calendar',
 				screenAlt:
-					'Chat de IA en Noura leyendo una nota y creando una tarea programada',
+					'Vista de calendario con eventos de equipo y fechas de entrega',
 			},
 		},
 	};
@@ -296,16 +327,17 @@
 		tasks: true,
 		projects: true,
 		calendar: true,
-		ai: true,
+		chat: true,
+		orbs: true,
 		dictation: false,
 		transcription: false,
 	});
 
 	function selectPreset(next: string) {
 		if (
-			next !== 'simple' &&
-			next !== 'student' &&
 			next !== 'team' &&
+			next !== 'simple' &&
+			next !== 'solo' &&
 			next !== 'full'
 		) {
 			return;
@@ -316,7 +348,8 @@
 			tasks: set.has('tasks'),
 			projects: set.has('projects'),
 			calendar: set.has('calendar'),
-			ai: set.has('ai'),
+			chat: set.has('chat'),
+			orbs: set.has('orbs'),
 			dictation: set.has('dictation'),
 			transcription: set.has('transcription'),
 		};
@@ -329,35 +362,86 @@
 	const currentPreset = $derived(presets[activePreset]);
 	const enabledPlugins = $derived(plugins.filter((p) => enabled[p.id]));
 
-	const aiSummaryOff: Record<Locale, string> = {
-		en: 'AI is turned off for this folder.',
-		fr: 'L’IA est désactivée pour ce dossier.',
-		es: 'La IA está desactivada para esta carpeta.',
-	};
-	const aiSummaryNotesOnly: Record<Locale, string> = {
-		en: 'AI reads and edits Markdown notes, and Noura asks before consequential actions.',
-		fr: 'L’IA lit et modifie vos notes Markdown; Noura demande avant toute action conséquente.',
-		es: 'La IA lee y edita tus notas en Markdown; Noura pregunta antes de cualquier acción importante.',
-	};
-	const aiSummaryWithExtras: Record<Locale, (extras: string) => string> = {
-		en: (extras) =>
-			`AI reads notes and can ${extras}; Noura asks before consequential actions.`,
-		fr: (extras) =>
-			`L’IA lit vos notes et peut ${extras}; Noura demande avant toute action conséquente.`,
-		es: (extras) =>
-			`La IA lee tus notas y puede ${extras}; Noura pregunta antes de cualquier acción importante.`,
+	const summaryByLocale: Record<
+		Locale,
+		{
+			off: string;
+			bothNotesOnly: string;
+			bothExtras: (extras: string) => string;
+			chatNotesOnly: string;
+			chatExtras: (extras: string) => string;
+			orbsNotesOnly: string;
+			orbsExtras: (extras: string) => string;
+		}
+	> = {
+		en: {
+			off: 'Chat and Orbs are turned off for this folder.',
+			bothNotesOnly:
+				'Chat and Orbs work directly on your notes, and risky actions pause for approval.',
+			bothExtras: (extras) =>
+				`Chat and Orbs read notes and can ${extras}. Risky actions pause for device-signed approval.`,
+			chatNotesOnly:
+				'Chat reads and edits your Markdown notes, pausing before consequential changes.',
+			chatExtras: (extras) =>
+				`Chat reads notes and can ${extras}, pausing before consequential changes.`,
+			orbsNotesOnly:
+				'Orbs run on schedules and file events across your notes behind device-signed approval gates.',
+			orbsExtras: (extras) =>
+				`Orbs run on schedules and events to ${extras}, pausing behind device-signed approval gates.`,
+		},
+		fr: {
+			off: 'Le Chat et les Orbs sont désactivés pour ce dossier.',
+			bothNotesOnly:
+				'Le Chat et les Orbs agissent sur vos notes, et tout geste risqué attend votre approbation.',
+			bothExtras: (extras) =>
+				`Le Chat et les Orbs lisent vos notes et peuvent ${extras}. Les gestes risqués attendent une approbation signée.`,
+			chatNotesOnly:
+				'Le Chat lit et modifie vos notes Markdown en demandant avant tout changement conséquent.',
+			chatExtras: (extras) =>
+				`Le Chat lit vos notes et peut ${extras}, en demandant avant tout changement conséquent.`,
+			orbsNotesOnly:
+				'Les Orbs tournent selon un horaire ou un événement sur vos notes avec approbations signées par votre appareil.',
+			orbsExtras: (extras) =>
+				`Les Orbs tournent selon un horaire ou un événement pour ${extras}, avec approbations signées par votre appareil.`,
+		},
+		es: {
+			off: 'El Chat y los Orbs están desactivados para esta carpeta.',
+			bothNotesOnly:
+				'El Chat y los Orbs trabajan sobre tus notas y pausan ante cualquier acción riesgosa.',
+			bothExtras: (extras) =>
+				`El Chat y los Orbs leen tus notas y pueden ${extras}. Las acciones riesgosas piden aprobación firmada.`,
+			chatNotesOnly:
+				'El Chat lee y edita tus notas en Markdown, pidiendo permiso antes de cambios importantes.',
+			chatExtras: (extras) =>
+				`El Chat lee tus notas y puede ${extras}, pidiendo permiso antes de cambios importantes.`,
+			orbsNotesOnly:
+				'Los Orbs corren por horario y eventos sobre tus notas detrás de aprobaciones firmadas en tu dispositivo.',
+			orbsExtras: (extras) =>
+				`Los Orbs corren por horario y eventos para ${extras}, pausando ante aprobaciones firmadas en tu dispositivo.`,
+		},
 	};
 
 	const aiSummary = $derived.by(() => {
-		if (!enabled.ai) {
-			return aiSummaryOff[locale];
-		}
+		const copy = summaryByLocale[locale];
 		const extras = enabledPlugins
-			.filter((p) => p.id !== 'ai' && p.aiAction)
+			.filter((p) => p.id !== 'chat' && p.id !== 'orbs' && p.aiAction)
 			.map((p) => p.aiAction);
+		if (!enabled.chat && !enabled.orbs) {
+			return copy.off;
+		}
+		if (enabled.chat && enabled.orbs) {
+			return extras.length === 0
+				? copy.bothNotesOnly
+				: copy.bothExtras(extras.join(', '));
+		}
+		if (enabled.chat) {
+			return extras.length === 0
+				? copy.chatNotesOnly
+				: copy.chatExtras(extras.join(', '));
+		}
 		return extras.length === 0
-			? aiSummaryNotesOnly[locale]
-			: aiSummaryWithExtras[locale](extras.join(', '));
+			? copy.orbsNotesOnly
+			: copy.orbsExtras(extras.join(', '));
 	});
 
 	const uiByLocale: Record<
@@ -414,7 +498,7 @@
 		class="grid gap-8 rounded-3xl bg-gradient-to-b from-[#fbfbfe] to-[#f4f3f9] p-6 shadow-[0_0_0_1px_rgba(38,34,40,0.05)] md:p-8 lg:grid-cols-[0.88fr_1.12fr] lg:items-center"
 	>
 		<div class="flex flex-col">
-			<div class="flex items-center justify-between gap-3 pb-3.5">
+			<div class="flex items-center justify-between gap-3 pb-3">
 				<span class="flex items-center gap-3">
 					<StickyNoteIcon class="size-4 shrink-0 text-foreground" />
 					<span>
@@ -439,7 +523,7 @@
 						type="button"
 						aria-pressed={isOn}
 						onclick={() => togglePlugin(plugin.id)}
-						class="flex cursor-pointer items-center justify-between gap-3 py-3 text-left transition-opacity hover:opacity-80"
+						class="flex cursor-pointer items-center justify-between gap-3 py-2.5 text-left transition-opacity hover:opacity-80"
 					>
 						<span class="flex min-w-0 items-center gap-3">
 							<PluginIcon
@@ -468,7 +552,7 @@
 							class={cn(
 								'flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors',
 								isOn
-									? 'justify-end bg-primary'
+									? 'justify-end bg-brand'
 									: 'justify-start bg-foreground/15',
 							)}
 						>
@@ -479,7 +563,7 @@
 			</div>
 
 			<p
-				class="mt-4 mb-0 border-t border-border pt-4 text-xs leading-relaxed text-muted-foreground"
+				class="mt-3.5 mb-0 border-t border-border pt-3.5 text-xs leading-relaxed text-muted-foreground"
 			>
 				{aiSummary}
 			</p>

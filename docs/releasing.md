@@ -72,17 +72,90 @@ The workflow in `.github/workflows/release.yml` runs these jobs in order:
 
 - **verify**: fails unless the tag equals `v` plus the workspace version and points to a commit on `main`, or on `release/<version>` for a release cut from an earlier commit of `main`. It then looks for a CI run that passed on the commit's tree, with `.github/scripts/ci-evidence.sh`. The pull request's run counts when the squash merge reproduced the tree it tested, so a tag pushed right after the merge passes at once. Otherwise **verify** waits up to 60 minutes for CI on `main` and fails unless it passes. A later push to `main` cancels that run, and **verify** then fails too: once CI on `main` is idle, run the cancelled run again with `gh run rerun`, then rerun **verify**.
 - **create-release**: creates a draft release for the tag.
-- **build**: waits for approval, then runs `scripts/package-desktop.sh` on each platform with the signing keys and uploads the packages, their updater signatures, and the license list to the draft.
+- **build**: waits for approval, then runs `scripts/package-desktop.sh` on each platform with the signing keys and uploads the packages, their updater signatures, the AppImage's `.zsync` file, and the license list to the draft.
 - **publish**: writes the update feed `latest.json` with `scripts/write-update-feed.sh`, records build provenance for every file, adds the stable file names below, publishes the release, and starts a website build so noura.app shows the new version.
+- **store-package**: builds the [Microsoft Store package](#publish-to-the-microsoft-store) once you've set the Store variables, and skips otherwise.
 
-| File                   | Platform                       |
-| ---------------------- | ------------------------------ |
-| `Noura-macOS.dmg`      | macOS, Apple silicon and Intel |
-| `Noura-Windows.msi`    | Windows 10 and 11              |
-| `Noura-Linux.AppImage` | Linux x86_64                   |
-| `Noura-Linux.deb`      | Debian and Ubuntu              |
+| File                         | Platform                       |
+| ---------------------------- | ------------------------------ |
+| `Noura-macOS.dmg`            | macOS, Apple silicon and Intel |
+| `Noura-Windows.msi`          | Windows 10 and 11              |
+| `Noura-Linux.AppImage`       | Linux x86_64                   |
+| `Noura-Linux.AppImage.zsync` | AppImage managers, on Linux    |
+| `Noura-Linux.deb`            | Debian and Ubuntu              |
 
 The website links to `releases/latest/download/<file>`, so its buttons serve the newest release without a site change.
+
+## Publish to the Microsoft Store
+
+The Store signs the package it distributes, so Windows shows no SmartScreen warning for a copy installed from there. The Store package holds the same `noura.exe`, plugins and license list as the `.msi`, plus the Visual C++ runtime. This section covers the one-time setup, each upload, and the test to run before the first one.
+
+### Turn on the Store package once
+
+The release workflow builds no Store package until you finish these steps, and every other file publishes as usual. The run shows a notice that says the Store variables aren't set.
+
+1. In [Partner Center](https://partner.microsoft.com/dashboard), reserve the name Noura as an MSIX or PWA app.
+2. Open the app's **Product identity** page and copy these three values:
+
+   | Value in Partner Center | Repository variable |
+   | --- | --- |
+   | `Package/Identity/Name` | `STORE_IDENTITY_NAME` |
+   | `Package/Identity/Publisher`, which starts with `CN=` | `STORE_PUBLISHER` |
+   | `Package/Properties/PublisherDisplayName` | `STORE_PUBLISHER_DISPLAY_NAME` |
+
+3. Store each value as a repository variable, not in a file:
+
+   ```bash
+   gh variable set STORE_IDENTITY_NAME --body 'your_identity_name'
+   gh variable set STORE_PUBLISHER --body 'your_publisher'
+   gh variable set STORE_PUBLISHER_DISPLAY_NAME --body 'your_publisher_display_name'
+   ```
+
+The values aren't secret: every installed copy of the package shows them. If you set some of them but not all, or leave a placeholder, the `store-package` job stops and names the value to fix. The release itself still succeeds.
+
+### Upload a release
+
+The `store-package` job starts after `publish`, so it can't delay a release or fail one. It downloads the release's `Noura-Windows.msi`, repackages its files with `scripts/package-msix.sh`, and attaches the result to the workflow run.
+
+1. Open the release's workflow run and download the `microsoft-store-package` artifact.
+2. In Partner Center, start an update of the app and upload the `.msix` from the artifact. It's unsigned, and the Store signs it after certification.
+3. Fill in **What's new in this version** for each language, then submit.
+
+If the job fails, the release is still complete. Fix the cause and rerun the job.
+
+### Version numbers in the Store
+
+The Store refuses a version that starts with 0 and reserves the fourth number. `scripts/package-msix.sh` adds one to the first number and ends with 0, so Noura 0.7.0 is 1.7.0.0 in the Store and Noura 1.0.0 will be 2.0.0.0. Keep this rule after 1.0, because the Store never accepts a lower version than the last one.
+
+### What differs in a Store copy
+
+One `noura.exe` serves both downloads. It asks Windows at launch whether it runs from a package, and changes these things when it does:
+
+- **Updates**: the Store installs them, and Noura's own updater stays off.
+- **App data**: it goes in `%LOCALAPPDATA%\Packages\<package family name>\LocalCache\Noura`, which Windows deletes with the package. On its first launch, a Store copy copies the `.msi`'s folder, `%LOCALAPPDATA%\noura\Noura\data`, and keeps its settings and sign-in. The `.msi` keeps its own settings but asks for sign-in again if you go back to it, because two copies can't share one sync device.
+- **Orbs' sandbox**: Windows makes a packaged app's sandbox a child of its package, so commands could read and write everything in the package's folder. `crates/orb-runtime/src/policy.rs` denies that folder and grants only the run's own folders inside it.
+- **MCP**: AI tools start Noura through its `noura.exe` alias, because the package's folder changes with each version.
+- **Open at login**: Noura uses the startup task `NouraAtLogin` in `apps/desktop/packaging/windows/AppxManifest.xml`.
+
+### Test the package
+
+Run the `Windows Store test` workflow by hand before the first submission, and after a change to the manifest, the sandbox or the app data folder:
+
+```bash
+gh workflow run windows-store-test.yml --ref <branch>
+```
+
+Nothing else starts this workflow: no push, pull request or release runs it. It takes about an hour. It builds the package, signs it with a throwaway certificate, and installs it on Windows 11 for ARM and on Windows Server. It then opens a workspace, runs an Orb's commands in the sandbox, opens a page in an Orb's browser, and starts the MCP server. It also installs the `.msi`, moves to the Store copy, runs both, and removes each in turn. The run's summary lists each check, and its artifacts hold Noura's logs. Only the Windows 11 runner has to pass the sandbox checks, because Windows Server has no sandbox.
+
+The `screenshots` artifact holds the Store listing's pictures in English, French and Spanish, taken from the installed package on a made-up workspace. To take them again without a build, give the workflow an earlier run's number, from its address:
+
+```bash
+gh workflow run windows-store-test.yml -f package_run=1234567890123
+```
+
+The pictures show the app and the made-up workspace as that run built them, so a change to either needs a full run first. GitHub keeps the package for 7 days.
+
+After you change the brand icon, run `scripts/generate-windows-tiles.sh` to redraw the package's images. It needs ImageMagick.
 
 ## Publish the toolchain manifest
 
@@ -157,6 +230,8 @@ cargo install cargo-about --version 0.9.2 --locked
 
 Builds for Intel and AMD processors, including the Intel half of `--universal`, also need [NASM](https://nasm.us) 2.14 or newer on your `PATH`. rav1d, which decodes AVIF images, assembles its x86 code with it. Install it with `brew install nasm`, `sudo apt-get install nasm` or `choco install nasm`.
 
+On Linux x86_64, install zsync too, with `sudo apt-get install zsync`. It writes the AppImage's `.zsync` file.
+
 The packages also need the WebAssembly target for the plugins:
 
 ```bash
@@ -205,11 +280,23 @@ When you quit Noura, it waits up to 30 seconds after its windows close for write
 
 On macOS the update replaces the app bundle. On Windows the `.msi` installer ends the running app as soon as it starts, so Noura keeps the update until its windows have closed and its writes have finished. Noura then starts the installer, which opens the new version when it's done.
 
-On Linux, only the AppImage updates itself. The `.deb` package runs without the updater, so people who use it install each new version from the website. Development builds never update themselves.
+On Linux, only the AppImage updates itself. The `.deb` package runs without the updater, so people who use it install each new version from the website. The Microsoft Store updates the copies it installed. Development builds never update themselves.
+
+### AppImage managers
+
+The AppImage also tells managers such as [AppManager](https://github.com/kem-a/AppManager) and [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) where to find new versions. Noura's updater works the same with or without one, and both install the same bytes. `scripts/package-desktop.sh` adds three things:
+
+- **Desktop entry keys**: `X-AppImage-Version`, from the version in `Cargo.toml`, and `X-AppImage-Homepage`. The homepage comes from `apps/desktop/packaging/appimage/noura.desktop`, which replaces cargo-packager's entry in the AppImage and leaves the `.deb` as it was. AppManager reads the version again after Noura updates itself, so it doesn't offer the same update twice.
+- **Update information**: `gh-releases-zsync|lobbystack|noura|latest|Noura-Linux.AppImage.zsync`, in the AppImage's `.upd_info` section. The updater signature covers it, so never change an AppImage after cargo-packager signs it.
+- **`Noura-Linux.AppImage.zsync`**: the checksums a manager needs to download only the parts that changed.
+
+The update information names `Noura-Linux.AppImage` because AppImageUpdate saves an update under the name in the `.zsync` file. A copy downloaded from noura.app therefore keeps its path, and so do its launchers and MCP settings. Don't rename that file or drop it from a release: installed copies look for this exact name.
+
+`X-AppImage-Name`, `X-AppImage-Arch` and `X-AppImage-UpdateURL` are left out. No manager checked in December 2026 reads the first two, and AppManager replaces the third with the update information.
 
 ## Release checks in CI
 
-The `packages` job in `.github/workflows/ci.yml` runs on every pull request that changes more than the website or prose, and on `main` when CI hasn't passed on that tree yet. On macOS, Windows, and Ubuntu 22.04, it builds each package, signs it with a throwaway updater key, and runs `scripts/check-desktop-packages.sh`. The check fails unless each installed app draws its first window, finds its license list, starts every plugin that ships with Noura and runs the collaboration sandbox. It also checks that the `.dmg`, the `.msi` and the AppImage update themselves and the `.deb` doesn't. The macOS app in CI has the ad hoc signature and entitlements of a release without Apple secrets, so a signature that stops plugins from running fails CI before a release does.
+The `packages` job in `.github/workflows/ci.yml` runs on every pull request that changes more than the website or prose, and on `main` when CI hasn't passed on that tree yet. On macOS, Windows, and Ubuntu 22.04, it builds each package, signs it with a throwaway updater key, and runs `scripts/check-desktop-packages.sh`. The check fails unless each installed app draws its first window, finds its license list, starts every plugin that ships with Noura and runs the collaboration sandbox. It also checks that the `.dmg`, the `.msi` and the AppImage update themselves and the `.deb` doesn't. On Linux it fails when the AppImage's desktop entry, update information or `.zsync` file is missing or wrong, and the **publish** job compares the `.zsync` file with the AppImage once more before a release goes public. The macOS app in CI has the ad hoc signature and entitlements of a release without Apple secrets, so a signature that stops plugins from running fails CI before a release does.
 
 The desktop crate's tests run the real updater against a feed served on a local port. They check that it accepts a bundle signed with the expected key and rejects a changed bundle or another key's signature.
 

@@ -595,7 +595,7 @@ pub(crate) struct Ai {
     /// Materialized read-only bundled docs folder (`$NOURA_DOCS`).
     docs_dir: Option<PathBuf>,
     /// Plugin service for validating, installing, and hot-loading approved plugins.
-    plugins: Mutex<Option<crate::plugins::PluginService>>,
+    plugins: Mutex<Option<crate::plugins::WeakPluginService>>,
     /// Who widened each Orb from this device without signing for it.
     orb_edits: orbs::edits::Edits,
     /// This device's signed grants for Orbs.
@@ -854,7 +854,7 @@ impl Ai {
         ai
     }
 
-    pub(crate) fn set_plugins(&self, plugins: crate::plugins::PluginService) {
+    pub(crate) fn set_plugins(&self, plugins: crate::plugins::WeakPluginService) {
         *lock(&self.plugins) = Some(plugins);
     }
 

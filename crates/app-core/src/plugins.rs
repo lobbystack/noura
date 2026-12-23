@@ -64,7 +64,7 @@ use navigation::{Navigator, Openings};
 pub(crate) use navigation::{Opening, SystemClock, SystemLocale};
 use reload::{Reload, Watcher};
 pub use service::{PluginAction, PluginSource};
-pub(crate) use service::{PluginInput, PluginService, Shortcuts, ViewAt};
+pub(crate) use service::{PluginInput, PluginService, Shortcuts, ViewAt, WeakPluginService};
 use worker::{Doing, Job, Outcome, Registrations, RowsFetched, ToolEntry, Worker};
 
 /// Where the plugin host keeps installed plugins and their compiled code,

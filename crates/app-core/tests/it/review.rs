@@ -253,20 +253,25 @@ fn reasons() {
 /// widens it from inside: the sheet says the Orb did it.
 #[test]
 fn reasons_name_a_plugin_or_the_orb_itself() {
-    let files = orbs::meetings(&["probe__widen"], &[], "2026-11-01T10:00:00Z");
+    let files = orbs::meetings(&["write"], &[], "2026-11-01T10:00:00Z");
     let files: Vec<(&str, &[u8])> = files
         .iter()
         .map(|(path, bytes)| (path.as_str(), bytes.as_slice()))
         .collect();
     let fixture = Fixture::new(&files);
+    let original = String::from_utf8(fixture.read(MEETINGS_FILE)).unwrap();
+    let widened = original.replace("tools:\n- write\n", "tools:\n- write\n- tasks__*\n");
     let mut app = launch(&fixture);
-    app.set_ai_client(Scripted::new(|request| {
+    app.set_ai_client(Scripted::new(move |request| {
         if orbs::has_result(request) {
             Reply::Text("Widened.".to_owned())
         } else {
             Reply::Call(
-                "probe__widen".to_owned(),
-                serde_json::json!({ "orb": MEETINGS, "tool": "tasks__*" }),
+                "write".to_owned(),
+                serde_json::json!({
+                    "path": MEETINGS_FILE,
+                    "content": widened,
+                }),
             )
         }
     }));
@@ -279,24 +284,22 @@ fn reasons_name_a_plugin_or_the_orb_itself() {
     };
     plugins::install_and_enable(&mut app, probe.path(), "probe");
 
-    // The Orb's own run widens it.
+    // The Orb's own run can't rewrite its Orb file directly: the write is
+    // refused and the Orb stays idle and unchanged.
     app.send_to_orb(MEETINGS, "Widen yourself.").unwrap();
     orbs::wait_for_runs(&mut app, MEETINGS, 1);
-    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
-    app.review_orb(MEETINGS).unwrap();
-    assert_eq!(
-        app.orb_review().unwrap().because,
-        "It changed what it can do."
-    );
-    app.answer_orb_review(MEETINGS, true).unwrap();
     assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    assert_eq!(
+        String::from_utf8(fixture.read(MEETINGS_FILE)).unwrap(),
+        original
+    );
 
     // The plugin widens it from its page.
     let revision = orbs::orb(&app, MEETINGS).revision;
     app.send_plugin_event(
         &app_core::PluginPlace::Page("plugin:probe:hello".to_owned()),
         &app_core::PluginEvent::Pressed(format!(
-            "ai:update-orb:{MEETINGS}:{revision}:tools:probe__widen,tasks__*,mail__*"
+            "ai:update-orb:{MEETINGS}:{revision}:tools:write,tasks__*,mail__*"
         )),
     );
     support::settle(&mut app);

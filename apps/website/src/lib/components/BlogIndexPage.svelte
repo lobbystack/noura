@@ -76,7 +76,7 @@
 		<div class="mx-auto max-w-[780px] text-center">
 			<h1
 				id="blog-index-heading"
-				class="mx-auto mb-5 text-[clamp(44px,5.6vw,74px)] leading-[1.05] font-[560] tracking-[-0.05em] text-balance"
+				class="mx-auto mb-5 text-[clamp(44px,5.6vw,74px)] leading-[1.12] font-[560] tracking-[-0.05em] text-balance"
 			>
 				{copy.heading[0]}
 				<em class="brand-gradient-text">{copy.heading[1]}</em>

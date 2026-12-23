@@ -18,7 +18,6 @@ use crate::support::{
     ai::{self, Request},
     commands::{self as fake_commands, Fake, FakeNet, Script},
     orbs::{self, Reply, Scripted},
-    plugins::{self, PluginFolder},
     web::{FakeWeb, FakeWebClient},
 };
 
@@ -176,27 +175,6 @@ fn assert_search_asks(asked: &[Asked], label: &str) {
     );
 }
 
-fn install_tasks_with_network(app: &mut App, id: &str) -> Option<PluginFolder> {
-    let component = plugins::built("tasks_plugin")?;
-    let manifest = format!(
-        "{}\n[[capabilities]]\nname = \"network\"\nhosts = [\"api.example.com\"]\n",
-        crate::support::tasks::MANIFEST
-    );
-    let folder = PluginFolder::new(&manifest, "tasks_plugin.wasm", &component);
-    plugins::install_and_enable(app, folder.path(), id);
-    Some(folder)
-}
-
-fn install_mcp_tasks(app: &mut App) -> Option<PluginFolder> {
-    let component = plugins::built("tasks_plugin")?;
-    let manifest = crate::support::tasks::MANIFEST
-        .replace("id = \"tasks\"", "id = \"mcp\"")
-        .replace("name = \"Tasks\"", "name = \"MCP\"");
-    let folder = PluginFolder::new(&manifest, "tasks_plugin.wasm", &component);
-    plugins::install_and_enable(app, folder.path(), "mcp");
-    Some(folder)
-}
-
 fn shared_engine(app: &App, member_files: &[&str]) -> Arc<WorkspaceEngine> {
     let engine = app.workspace_engine().unwrap();
     engine.set_sync_people(
@@ -271,36 +249,6 @@ fn each_source_taints() {
     shared_engine(&app, &["Notes/Inbox.md"]);
     let asked = send(&mut app, "Read my inbox.");
     assert_search_asks(&asked, "member");
-
-    // Plugin: a task list's result.
-    let fixture = gate_fixture("", &[]);
-    let provider = calling(vec![
-        ("tasks__list", json!({})),
-        ("read", json!({ "path": SECRET })),
-        ("web_search", json!({ "query": CANARY })),
-    ]);
-    let (mut app, _) = launch(&fixture, provider);
-    app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
-    let Some(_tasks) = crate::support::tasks::with_tasks(&mut app) else {
-        return;
-    };
-    let asked = send(&mut app, "Check my tasks.");
-    assert_search_asks(&asked, "plugin");
-
-    // MCP: a tool result from the MCP client, labelled mcp.
-    let fixture = gate_fixture("", &[]);
-    let provider = calling(vec![
-        ("mcp__list", json!({})),
-        ("read", json!({ "path": SECRET })),
-        ("web_search", json!({ "query": CANARY })),
-    ]);
-    let (mut app, _) = launch(&fixture, provider);
-    app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
-    let Some(_mcp) = install_mcp_tasks(&mut app) else {
-        return;
-    };
-    let asked = send(&mut app, "Check my tasks.");
-    assert_search_asks(&asked, "mcp");
 
     // Command: output from a command that reached the network.
     let fixture = gate_fixture("code: true\nnetwork:\n- news.example\n", &[]);
@@ -677,66 +625,6 @@ fn tainted_fetch_asks() {
 }
 
 /// A plugin that holds the network capability asks when a tainted run's
-/// arguments carry workspace text; a plugin without it doesn't.
-#[test]
-fn networked_plugin_args_ask() {
-    let fixture = gate_fixture("", &[]);
-    let provider = calling(vec![
-        (
-            "web_fetch",
-            json!({ "url": "https://news.example/tomatoes" }),
-        ),
-        ("read", json!({ "path": SECRET })),
-        ("tasks__list", json!({ "assignee": CANARY })),
-    ]);
-    let (mut app, _) = launch(&fixture, provider);
-    app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
-    let Some(_tasks) = install_tasks_with_network(&mut app, "tasks") else {
-        return;
-    };
-    let asked = send(
-        &mut app,
-        "Read https://news.example/tomatoes and list my tasks.",
-    );
-    let found = asked
-        .iter()
-        .find(|ask| ask.title == "List tasks")
-        .unwrap_or_else(|| panic!("the networked plugin didn't ask: {asked:?}"));
-    assert!(found.shows(CANARY), "{:?}", found.details);
-    assert!(
-        found
-            .details
-            .iter()
-            .any(|detail| matches!(detail, AiToolDetail::Sentence(line) if line.starts_with("Sends text from Notes/Secret.md to Tasks."))),
-        "{:?}",
-        found.details
-    );
-
-    // The same call to a plugin without the network capability runs.
-    let fixture = gate_fixture("", &[]);
-    let provider = calling(vec![
-        (
-            "web_fetch",
-            json!({ "url": "https://news.example/tomatoes" }),
-        ),
-        ("read", json!({ "path": SECRET })),
-        ("tasks__list", json!({ "assignee": CANARY })),
-    ]);
-    let (mut app, _) = launch(&fixture, provider);
-    app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
-    let Some(_tasks) = crate::support::tasks::with_tasks(&mut app) else {
-        return;
-    };
-    let asked = send(
-        &mut app,
-        "Read https://news.example/tomatoes and list my tasks.",
-    );
-    assert!(
-        asked.is_empty(),
-        "a plugin without network asked: {asked:?}"
-    );
-}
-
 /// Before untrusted content every one of these calls works as it does
 /// today: searches, unseen fetches, plugin network arguments and sharing
 /// into a wider domain run; a new command host still asks.
@@ -772,19 +660,6 @@ fn trusted_runs_work_as_today() {
     assert!(web.calls().contains(&crate::support::web::WebCall::Fetch(
         "https://built.example/page".to_owned()
     )));
-
-    // A networked plugin's arguments carrying workspace text run.
-    let fixture = gate_fixture("", &[]);
-    let provider = calling(vec![
-        ("read", json!({ "path": SECRET })),
-        ("tasks__list", json!({ "assignee": CANARY })),
-    ]);
-    let (mut app, _) = launch(&fixture, provider);
-    let Some(_tasks) = install_tasks_with_network(&mut app, "tasks") else {
-        return;
-    };
-    let asked = send(&mut app, "Check my code.");
-    assert!(asked.is_empty(), "a trusted plugin call asked: {asked:?}");
 
     // Sharing into a wider domain without untrusted content runs.
     let fixture = gate_fixture(

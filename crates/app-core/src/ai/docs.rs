@@ -153,6 +153,7 @@ pub(crate) fn materialize(app_data: &Path) -> std::io::Result<PathBuf> {
                     std::fs::set_permissions(&target, perms.clone())?;
                 }
                 #[cfg(not(unix))]
+                #[allow(clippy::permissions_set_readonly_false)]
                 {
                     perms.set_readonly(false);
                     std::fs::set_permissions(&target, perms)?;

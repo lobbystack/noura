@@ -39,10 +39,10 @@ use support::{
 const MESSAGE: &str = "Ask anything";
 
 /// What you ask the default Orb in each test.
-const ASKED: &str = "Add a task to water the tomatoes";
+const ASKED: &str = "Add a note to water the tomatoes";
 
-/// The sheet before Tasks' create.
-const CREATE: &str = "Create a task";
+/// The sheet before writing the note.
+const CREATE: &str = "Change Notes/Water the tomatoes.md";
 
 /// The part of Allow that opens its menu.
 const MORE: &str = "More ways to allow";
@@ -224,13 +224,16 @@ fn send(harness: &mut Ui, text: &str) {
     settle(harness);
 }
 
-/// The default Orb asked to create the task Water the tomatoes.
+/// The default Orb asked to write the note Water the tomatoes.
 fn asking_to_create() -> Option<Sheet> {
     let mut sheet = chat(
         &[],
         vec![(
-            "tasks__create",
-            serde_json::json!({ "title": "Water the tomatoes" }),
+            "write",
+            serde_json::json!({
+                "path": "Notes/Water the tomatoes.md",
+                "content": "Water the tomatoes.\n",
+            }),
         )],
         |harness| send(harness, ASKED),
     )?;
@@ -322,22 +325,10 @@ fn the_sheet_reads_in_words_and_escape_denies() {
     let dialog = harness.get_by_role_and_label(Role::AlertDialog, CREATE);
     assert_eq!(
         shown(&dialog),
-        [
-            CREATE,
-            &format!("Noura · {ASKED}"),
-            "Title",
-            "Water the tomatoes"
-        ]
+        [CREATE, &format!("Noura · {ASKED}"), "Water the tomatoes.\n",]
     );
     let all = words(&dialog);
-    for raw in [
-        "title",
-        "create",
-        "tasks",
-        "Tasks",
-        "Tasks · create",
-        "Noura · create",
-    ] {
+    for raw in ["content", "path", "write", "Noura · write"] {
         assert!(!all.iter().any(|word| word == raw), "{raw} in {all:?}");
     }
     assert!(
@@ -356,7 +347,7 @@ fn the_sheet_reads_in_words_and_escape_denies() {
 
     press(harness, Key::Escape);
     wait_until_answered(harness, CREATE);
-    assert!(!sheet.workspace.join("Tasks/Water the tomatoes.md").exists());
+    assert!(!sheet.workspace.join("Notes/Water the tomatoes.md").exists());
     assert!(records(&sheet.workspace).is_empty());
 }
 
@@ -430,7 +421,7 @@ fn allow_and_its_menu_sign_each_scope() {
         );
         release.store(true, Ordering::SeqCst);
         wait_until_answered(harness, CREATE);
-        assert!(workspace.join("Tasks/Water the tomatoes.md").exists());
+        assert!(workspace.join("Notes/Water the tomatoes.md").exists());
     }
 }
 

@@ -1,6 +1,6 @@
-//! The Orbs page's sidebar section: Home (when custom Orbs exist), custom
-//! Orbs with avatar, status dot, and context menu, and New orb. The
-//! internal default Orb is never shown here.
+//! The Orbs page's sidebar section: custom Orbs with avatar, status dot,
+//! and context menu, and New orb. The internal default Orb is never shown
+//! here.
 
 use plugin_sdk::{
     Event, Node, View,
@@ -10,8 +10,6 @@ use plugin_sdk::{
 
 use crate::{State, look, reason};
 
-const HOME_LIST: &str = "orbs-home";
-const HOME_ITEM: &str = "home";
 const NEW_ORB: &str = "new-orb";
 const ORB_NAME: &str = "orb-new-name";
 const ORB_RENAME: &str = "orb-rename";
@@ -37,22 +35,6 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
     let mut view = View::panel("orbs-sidebar", Some("Orbs"));
     match look::custom_orbs() {
         Ok(orbs) if !orbs.is_empty() => {
-            let home_list = view.list(
-                View::ROOT,
-                HOME_LIST,
-                lang.pick("Overview", "Vue d'ensemble", "Resumen"),
-            );
-            view.open_on_click(home_list);
-            view.item(
-                home_list,
-                HOME_ITEM,
-                lang.pick("Home", "Accueil", "Inicio"),
-                None,
-            );
-            if state.home && state.orb.is_none() {
-                view.select(home_list, HOME_ITEM);
-            }
-
             let list = view.list(View::ROOT, ORBS, "Orbs");
             view.open_on_click(list);
             for orb in &orbs {
@@ -76,9 +58,12 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
                     draw_orb_menu(&mut view, item, orb);
                 }
             }
-            if let Some(shown_orb) = state.orb.as_deref()
-                && orbs.iter().any(|orb| orb.id == shown_orb)
-            {
+            let selected = state
+                .orb
+                .as_deref()
+                .filter(|shown| orbs.iter().any(|orb| orb.id == *shown))
+                .or_else(|| orbs.first().map(|orb| orb.id.as_str()));
+            if let Some(shown_orb) = selected {
                 view.select(list, shown_orb);
             }
         }
@@ -174,7 +159,6 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
             state.naming = false;
             match ai::create_orb(&naming.name) {
                 Ok(orb) => {
-                    state.home = false;
                     state.orb = Some(orb.id);
                     state.routine_custom = false;
                     state.notice = None;
@@ -186,19 +170,7 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
             }
         }
         Event::Cancelled(node) if node == ORB_NAME => state.naming = false,
-        Event::Selected(target) | Event::Activated(target) if target.node == HOME_LIST => {
-            state.home = true;
-            state.orb = None;
-            state.panel = false;
-            state.routine_custom = false;
-            state.notice = None;
-            state.panel_notice = None;
-            state.naming = false;
-            state.renaming_orb = None;
-            state.run = None;
-        }
         Event::Selected(target) | Event::Activated(target) if target.node == ORBS => {
-            state.home = false;
             state.orb = Some(target.item.clone());
             state.routine_custom = false;
             state.notice = None;
@@ -214,7 +186,6 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
                     .map(|(id, revision)| (id.to_owned(), revision.to_owned()))
             };
             if let Some(id) = node.strip_prefix(ORB_MENU_SETTINGS) {
-                state.home = false;
                 state.orb = Some(id.to_owned());
                 state.run = None;
                 state.panel = true;
@@ -229,7 +200,6 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
             } else if let Some(id) = node.strip_prefix(ORB_MENU_RUN) {
                 match ai::run_orb(id) {
                     Ok(run) => {
-                        state.home = false;
                         state.orb = Some(id.to_owned());
                         state.notice = None;
                         state.panel_notice = None;
@@ -255,7 +225,6 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
                         state.sidebar_notice = None;
                         if state.orb.as_deref() == Some(id.as_str()) {
                             state.orb = None;
-                            state.home = true;
                             state.panel = false;
                             state.run = None;
                         }

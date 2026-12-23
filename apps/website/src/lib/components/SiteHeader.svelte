@@ -23,19 +23,18 @@
 	import CalendarIcon from '$lib/components/icons/calendar.svelte';
 	import CheckSquareIcon from '$lib/components/icons/check-square.svelte';
 	import CodeIcon from '$lib/components/icons/code.svelte';
-	import CpuIcon from '$lib/components/icons/cpu.svelte';
 	import FileTextIcon from '$lib/components/icons/file-text.svelte';
 	import InfoIcon from '$lib/components/icons/info.svelte';
 	import KanbanIcon from '$lib/components/icons/kanban.svelte';
 	import LayoutGridIcon from '$lib/components/icons/layout-grid.svelte';
 	import MenuIcon from '$lib/components/icons/menu.svelte';
+	import MessageSquareIcon from '$lib/components/icons/message-square.svelte';
 	import MicIcon from '$lib/components/icons/mic.svelte';
+	import OrbIcon from '$lib/components/icons/orb.svelte';
 	import PlugIcon from '$lib/components/icons/plug.svelte';
 	import RadioIcon from '$lib/components/icons/radio.svelte';
 	import RefreshCwIcon from '$lib/components/icons/refresh-cw.svelte';
-	import SearchIcon from '$lib/components/icons/search.svelte';
 	import ShieldCheckIcon from '$lib/components/icons/shield-check.svelte';
-	import MessageSquareIcon from '$lib/components/icons/message-square.svelte';
 	import StickyNoteIcon from '$lib/components/icons/sticky-note.svelte';
 
 	interface MenuItem {
@@ -113,7 +112,7 @@
 			docs: 'Docs',
 			docsDesc: 'Guides, self-hosting, plugins, and workspace format.',
 			blog: 'Blog',
-			blogDesc: 'Product comparisons, architecture notes, and workflow essays.',
+			blogDesc: 'Product comparisons, architecture notes, and practical guides.',
 			about: 'About',
 			aboutDesc: 'Mission, local-first principles, and company details.',
 			account: 'Account',
@@ -156,7 +155,7 @@
 			docsDesc: 'Guías, autoalojamiento, complementos y formato de archivos.',
 			blog: 'Blog',
 			blogDesc:
-				'Comparativas, notas de arquitectura y guías de flujo de trabajo.',
+				'Comparativas, notas de arquitectura y guías prácticas.',
 			about: 'Acerca de',
 			aboutDesc: 'Misión, principios locales e información de la empresa.',
 			account: 'Cuenta',
@@ -173,35 +172,45 @@
 	const productColumnsByLocale = $derived<Record<Locale, ReadonlyArray<MenuColumn>>>({
 		en: [
 			{
-				heading: 'Workspace',
+				heading: 'AI & agents',
 				items: [
 					{
-						label: 'Markdown notes',
-						href: productHref('notes'),
-						icon: StickyNoteIcon,
+						label: 'Orbs',
+						href: productHref('orbs'),
+						icon: OrbIcon,
 					},
 					{
-						label: 'Files & PDFs',
-						href: productHref('files'),
-						icon: FileTextIcon,
+						label: 'AI chat',
+						href: productHref('ai'),
+						icon: MessageSquareIcon,
 					},
 					{
-						label: 'Full-text search',
-						href: productHref('search'),
-						icon: SearchIcon,
+						label: 'MCP & external tools',
+						href: productHref('mcp'),
+						icon: CodeIcon,
+					},
+					{
+						label: 'Plugins',
+						href: productHref('plugins'),
+						icon: PlugIcon,
 					},
 				],
 			},
 			{
-				heading: 'Planning',
+				heading: 'Workspace',
 				items: [
 					{
-						label: 'Tasks & inbox',
+						label: 'Notes & docs',
+						href: productHref('notes'),
+						icon: StickyNoteIcon,
+					},
+					{
+						label: 'Tasks',
 						href: productHref('tasks'),
 						icon: CheckSquareIcon,
 					},
 					{
-						label: 'Project boards',
+						label: 'Projects',
 						href: productHref('projects'),
 						icon: KanbanIcon,
 					},
@@ -213,17 +222,12 @@
 				],
 			},
 			{
-				heading: 'AI & voice',
+				heading: 'Files & voice',
 				items: [
 					{
-						label: 'AI chat',
-						href: productHref('ai'),
-						icon: MessageSquareIcon,
-					},
-					{
-						label: 'Orbs',
-						href: productHref('orbs'),
-						icon: CpuIcon,
+						label: 'Files & PDFs',
+						href: productHref('files'),
+						icon: FileTextIcon,
 					},
 					{
 						label: 'Local dictation',
@@ -238,22 +242,12 @@
 				],
 			},
 			{
-				heading: 'Platform',
+				heading: 'Sync & platform',
 				items: [
 					{
 						label: 'All features',
 						href: paths.product,
 						icon: LayoutGridIcon,
-					},
-					{
-						label: 'Wasm plugins',
-						href: productHref('plugins'),
-						icon: PlugIcon,
-					},
-					{
-						label: 'MCP server',
-						href: productHref('mcp'),
-						icon: CodeIcon,
 					},
 					{
 						label: 'Encrypted sync',
@@ -271,35 +265,45 @@
 		],
 		fr: [
 			{
-				heading: 'Espace',
+				heading: 'IA et agents',
 				items: [
 					{
-						label: 'Notes Markdown',
-						href: productHref('notes'),
-						icon: StickyNoteIcon,
+						label: 'Orbs',
+						href: productHref('orbs'),
+						icon: OrbIcon,
 					},
 					{
-						label: 'Fichiers et PDF',
-						href: productHref('files'),
-						icon: FileTextIcon,
+						label: 'Chat IA',
+						href: productHref('ai'),
+						icon: MessageSquareIcon,
 					},
 					{
-						label: 'Recherche plein texte',
-						href: productHref('search'),
-						icon: SearchIcon,
+						label: 'MCP et outils externes',
+						href: productHref('mcp'),
+						icon: CodeIcon,
+					},
+					{
+						label: 'Extensions',
+						href: productHref('plugins'),
+						icon: PlugIcon,
 					},
 				],
 			},
 			{
-				heading: 'Planification',
+				heading: 'Espace',
 				items: [
 					{
-						label: 'Tâches et boîte',
+						label: 'Notes et docs',
+						href: productHref('notes'),
+						icon: StickyNoteIcon,
+					},
+					{
+						label: 'Tâches',
 						href: productHref('tasks'),
 						icon: CheckSquareIcon,
 					},
 					{
-						label: 'Tableaux de projet',
+						label: 'Projets',
 						href: productHref('projects'),
 						icon: KanbanIcon,
 					},
@@ -311,17 +315,12 @@
 				],
 			},
 			{
-				heading: 'IA et voix',
+				heading: 'Fichiers et voix',
 				items: [
 					{
-						label: 'Clavardage IA',
-						href: productHref('ai'),
-						icon: MessageSquareIcon,
-					},
-					{
-						label: 'Orbs',
-						href: productHref('orbs'),
-						icon: CpuIcon,
+						label: 'Fichiers et PDF',
+						href: productHref('files'),
+						icon: FileTextIcon,
 					},
 					{
 						label: 'Dictée locale',
@@ -336,22 +335,12 @@
 				],
 			},
 			{
-				heading: 'Plateforme',
+				heading: 'Synchro et plateforme',
 				items: [
 					{
 						label: 'Toutes les fonctions',
 						href: paths.product,
 						icon: LayoutGridIcon,
-					},
-					{
-						label: 'Extensions Wasm',
-						href: productHref('plugins'),
-						icon: PlugIcon,
-					},
-					{
-						label: 'Serveur MCP',
-						href: productHref('mcp'),
-						icon: CodeIcon,
 					},
 					{
 						label: 'Synchro chiffrée',
@@ -369,35 +358,45 @@
 		],
 		es: [
 			{
-				heading: 'Espacio',
+				heading: 'IA y agentes',
 				items: [
 					{
-						label: 'Notas en Markdown',
-						href: productHref('notes'),
-						icon: StickyNoteIcon,
+						label: 'Orbs',
+						href: productHref('orbs'),
+						icon: OrbIcon,
 					},
 					{
-						label: 'Archivos y PDF',
-						href: productHref('files'),
-						icon: FileTextIcon,
+						label: 'Chat de IA',
+						href: productHref('ai'),
+						icon: MessageSquareIcon,
 					},
 					{
-						label: 'Búsqueda de texto',
-						href: productHref('search'),
-						icon: SearchIcon,
+						label: 'MCP y herramientas',
+						href: productHref('mcp'),
+						icon: CodeIcon,
+					},
+					{
+						label: 'Plugins',
+						href: productHref('plugins'),
+						icon: PlugIcon,
 					},
 				],
 			},
 			{
-				heading: 'Planificación',
+				heading: 'Espacio',
 				items: [
 					{
-						label: 'Tareas y bandeja',
+						label: 'Notas y docs',
+						href: productHref('notes'),
+						icon: StickyNoteIcon,
+					},
+					{
+						label: 'Tareas',
 						href: productHref('tasks'),
 						icon: CheckSquareIcon,
 					},
 					{
-						label: 'Tableros de proyecto',
+						label: 'Proyectos',
 						href: productHref('projects'),
 						icon: KanbanIcon,
 					},
@@ -409,17 +408,12 @@
 				],
 			},
 			{
-				heading: 'IA y voz',
+				heading: 'Archivos y voz',
 				items: [
 					{
-						label: 'Chat de IA',
-						href: productHref('ai'),
-						icon: MessageSquareIcon,
-					},
-					{
-						label: 'Orbs',
-						href: productHref('orbs'),
-						icon: CpuIcon,
+						label: 'Archivos y PDF',
+						href: productHref('files'),
+						icon: FileTextIcon,
 					},
 					{
 						label: 'Dictado local',
@@ -434,22 +428,12 @@
 				],
 			},
 			{
-				heading: 'Plataforma',
+				heading: 'Sincronización y base',
 				items: [
 					{
 						label: 'Todas las funciones',
 						href: paths.product,
 						icon: LayoutGridIcon,
-					},
-					{
-						label: 'Complementos Wasm',
-						href: productHref('plugins'),
-						icon: PlugIcon,
-					},
-					{
-						label: 'Servidor MCP',
-						href: productHref('mcp'),
-						icon: CodeIcon,
 					},
 					{
 						label: 'Sincronización cifrada',
@@ -474,19 +458,19 @@
 			{
 				heading: 'Audiences',
 				items: [
-					{ label: 'Students', href: solutionHref('students') },
 					{
-						label: 'Small businesses',
+						label: 'Teams & small businesses',
 						href: solutionHref('small-business'),
-					},
-					{
-						label: 'Solo & researchers',
-						href: solutionHref('solo'),
 					},
 					{
 						label: 'Developers & AI builders',
 						href: solutionHref('developers'),
 					},
+					{
+						label: 'Solo & researchers',
+						href: solutionHref('solo'),
+					},
+					{ label: 'Students', href: solutionHref('students') },
 					{
 						label: 'Linux users',
 						href: solutionHref('linux'),
@@ -495,11 +479,15 @@
 				more: { label: 'See all solutions', href: paths.solutions },
 			},
 			{
-				heading: 'Workflows',
+				heading: 'Use cases',
 				items: [
 					{
-						label: 'Course notes & deadlines',
-						href: solutionHref('course-notes'),
+						label: 'Long-running AI agents',
+						href: solutionHref('ai-agents'),
+					},
+					{
+						label: 'Local AI & MCP',
+						href: solutionHref('local-ai'),
 					},
 					{
 						label: 'Team projects & boards',
@@ -510,8 +498,8 @@
 						href: solutionHref('voice-workflows'),
 					},
 					{
-						label: 'Local AI & MCP',
-						href: solutionHref('local-ai'),
+						label: 'Course notes & deadlines',
+						href: solutionHref('course-notes'),
 					},
 				],
 			},
@@ -535,19 +523,19 @@
 			{
 				heading: 'Profils',
 				items: [
-					{ label: 'Étudiants', href: solutionHref('students') },
 					{
-						label: 'Petites entreprises',
+						label: 'Équipes et PME',
 						href: solutionHref('small-business'),
-					},
-					{
-						label: 'Autonomes et recherche',
-						href: solutionHref('solo'),
 					},
 					{
 						label: 'Développeurs et IA',
 						href: solutionHref('developers'),
 					},
+					{
+						label: 'Autonomes et recherche',
+						href: solutionHref('solo'),
+					},
+					{ label: 'Étudiants', href: solutionHref('students') },
 					{
 						label: 'Utilisateurs Linux',
 						href: solutionHref('linux'),
@@ -559,8 +547,12 @@
 				heading: 'Usages',
 				items: [
 					{
-						label: 'Notes de cours et examens',
-						href: solutionHref('course-notes'),
+						label: 'Agents IA autonomes',
+						href: solutionHref('ai-agents'),
+					},
+					{
+						label: 'IA locale et MCP',
+						href: solutionHref('local-ai'),
 					},
 					{
 						label: 'Projets d’équipe',
@@ -571,8 +563,8 @@
 						href: solutionHref('voice-workflows'),
 					},
 					{
-						label: 'IA locale et MCP',
-						href: solutionHref('local-ai'),
+						label: 'Notes de cours et examens',
+						href: solutionHref('course-notes'),
 					},
 				],
 			},
@@ -599,19 +591,19 @@
 			{
 				heading: 'Perfiles',
 				items: [
-					{ label: 'Estudiantes', href: solutionHref('students') },
 					{
-						label: 'Pequeñas empresas',
+						label: 'Equipos y pymes',
 						href: solutionHref('small-business'),
-					},
-					{
-						label: 'Autónomos e investigación',
-						href: solutionHref('solo'),
 					},
 					{
 						label: 'Desarrolladores e IA',
 						href: solutionHref('developers'),
 					},
+					{
+						label: 'Autónomos e investigación',
+						href: solutionHref('solo'),
+					},
+					{ label: 'Estudiantes', href: solutionHref('students') },
 					{
 						label: 'Usuarios de Linux',
 						href: solutionHref('linux'),
@@ -620,11 +612,15 @@
 				more: { label: 'Ver todas las soluciones', href: paths.solutions },
 			},
 			{
-				heading: 'Flujos de trabajo',
+				heading: 'Usos',
 				items: [
 					{
-						label: 'Apuntes y entregas',
-						href: solutionHref('course-notes'),
+						label: 'Agentes de IA autónomos',
+						href: solutionHref('ai-agents'),
+					},
+					{
+						label: 'IA local y MCP',
+						href: solutionHref('local-ai'),
 					},
 					{
 						label: 'Proyectos en equipo',
@@ -635,8 +631,8 @@
 						href: solutionHref('voice-workflows'),
 					},
 					{
-						label: 'IA local y MCP',
-						href: solutionHref('local-ai'),
+						label: 'Apuntes y entregas',
+						href: solutionHref('course-notes'),
 					},
 				],
 			},
@@ -666,50 +662,50 @@
 	const featuredSolutionsByLocale = $derived<Record<Locale, ReadonlyArray<FeaturedCard>>>({
 		en: [
 			{
-				title: 'Small businesses',
+				title: 'Teams & small businesses',
 				meta: 'Up to 20 members',
-				body: 'Notes, project boards, and encrypted sync from $4/mo yearly.',
+				body: 'Shared Markdown brain, boards, and E2EE sync from $4/mo yearly.',
 				href: solutionHref('small-business'),
 				icon: BriefcaseIcon,
 			},
 			{
-				title: 'Students',
-				meta: 'Free',
-				body: 'Offline Markdown notes, PDFs, calendar, and shared groups.',
-				href: solutionHref('students'),
-				icon: BookOpenIcon,
+				title: 'Long-running AI agents',
+				meta: 'Free with your keys',
+				body: 'Schedule Orbs in a local sandbox with zero metered credit tax.',
+				href: solutionHref('ai-agents'),
+				icon: OrbIcon,
 			},
 		],
 		fr: [
 			{
-				title: 'Petites entreprises',
+				title: 'Équipes et PME',
 				meta: 'Jusqu’à 20 membres',
-				body: 'Notes, projets et synchro chiffrée dès 4\u00a0$ US/mois.',
+				body: 'Cerveau Markdown partagé et synchro chiffrée dès 4\u00a0$\u00a0US/mois.',
 				href: solutionHref('small-business'),
 				icon: BriefcaseIcon,
 			},
 			{
-				title: 'Étudiants',
-				meta: 'Gratuit',
-				body: 'Notes hors ligne, PDF, calendrier et travaux jusqu’à 4.',
-				href: solutionHref('students'),
-				icon: BookOpenIcon,
+				title: 'Agents IA autonomes',
+				meta: 'Gratuit avec vos clés',
+				body: 'Planifiez des Orbs en bac à sable local sans taxe en crédits.',
+				href: solutionHref('ai-agents'),
+				icon: OrbIcon,
 			},
 		],
 		es: [
 			{
-				title: 'Pequeñas empresas',
+				title: 'Equipos y pymes',
 				meta: 'Hasta 20 miembros',
-				body: 'Notas, tableros y sincronización cifrada desde 4\u00a0US$/mes.',
+				body: 'Cerebro Markdown compartido y sincronización desde $4\u00a0USD/mes.',
 				href: solutionHref('small-business'),
 				icon: BriefcaseIcon,
 			},
 			{
-				title: 'Estudiantes',
-				meta: 'Gratis',
-				body: 'Notas en Markdown sin conexión, PDF, calendario y grupos.',
-				href: solutionHref('students'),
-				icon: BookOpenIcon,
+				title: 'Agentes de IA autónomos',
+				meta: 'Gratis con tus claves',
+				body: 'Programa Orbs en un entorno local aislado sin créditos medidos.',
+				href: solutionHref('ai-agents'),
+				icon: OrbIcon,
 			},
 		],
 	});

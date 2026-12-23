@@ -381,6 +381,22 @@ async fn each_platform_starts_its_tools() {
             installed.version,
             started.elapsed()
         );
+        if *tool == Tool::ComponentizeQjs {
+            // componentize-qjs 0.6.2 accepts --help rather than --version.
+            let output = std::process::Command::new(&installed.executable)
+                .arg("--help")
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{tool}: {output:?}");
+            let help = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            println!("{tool}: {}", help.lines().next().unwrap_or_default());
+            assert!(help.contains("componentize-qjs"), "{tool}: {help}");
+            continue;
+        }
         let printed = version_of(*tool, &installed.executable);
         println!("{tool}: {printed}");
         assert!(printed.contains(&toolchain.version), "{tool}: {printed}");

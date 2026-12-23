@@ -28,7 +28,7 @@ use futures::StreamExt;
 use support::{
     FakePicker, FakeSystem, create_workspace, harness_with,
     kit::{Ui, focused, open_page},
-    plugins::{self, CHAT, ORBS, TASKS, TRANSCRIPTION},
+    plugins::{self, CHAT, ORBS, TRANSCRIPTION},
     press, set_up_provider, settle, wait_until,
 };
 
@@ -978,17 +978,22 @@ struct Tooled {
     _folders: (tempfile::TempDir, tempfile::TempDir),
 }
 
-/// A workspace with the Tasks and AI plugins on and the provider Local
-/// set up, opened on the AI page, with the message sent that makes the
-/// model ask to create the task Water the tomatoes, once Noura asks.
+const NOTE_PATH: &str = "Notes/Water the tomatoes.md";
+
+/// A workspace with the Chat plugin on and the provider Local set up,
+/// opened on the AI page, with the message sent that makes the model ask
+/// to write the note Water the tomatoes, once Noura asks.
 fn asking_for_a_tool() -> Option<Tooled> {
-    asking_with(serde_json::json!({ "title": "Water the tomatoes" }))
+    asking_with(serde_json::json!({
+        "path": NOTE_PATH,
+        "content": "Twice a week.",
+    }))
 }
 
-/// As [`asking_for_a_tool`], with the model asking to create a task with
+/// As [`asking_for_a_tool`], with the model asking to write a note with
 /// `arguments`.
 fn asking_with(arguments: serde_json::Value) -> Option<Tooled> {
-    let mut tooled = calling("tasks__create", arguments, true)?;
+    let mut tooled = calling("write", arguments, true)?;
     wait_until(&mut tooled.harness, |harness| {
         harness
             .query_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
@@ -997,16 +1002,18 @@ fn asking_with(arguments: serde_json::Value) -> Option<Tooled> {
     Some(tooled)
 }
 
-/// A workspace with the Tasks and AI plugins on, the provider Local set
-/// up, and Ask before the AI changes your workspace as `ask` says, opened
-/// on the AI page, with the message sent that makes the model call the
-/// Tasks tool `tool` with `arguments`.
+/// A workspace with the Chat plugin on, the provider Local set up, and
+/// Ask before the AI changes your workspace as `ask` says, opened on the
+/// AI page, with the message sent that makes the model call `tool` with
+/// `arguments`.
 fn calling(tool: &'static str, arguments: serde_json::Value, ask: bool) -> Option<Tooled> {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let workspace = parent.path().join("Garden");
     create_workspace(app_data.path(), &workspace);
-    plugins::install_shipped(app_data.path(), parent.path(), &[TASKS, CHAT], true)?;
+    std::fs::create_dir_all(workspace.join("Notes")).unwrap();
+    std::fs::write(workspace.join("Notes/Garden.md"), "Tomatoes.\n").unwrap();
+    plugins::install_shipped(app_data.path(), parent.path(), &[CHAT], true)?;
     set_up_provider(app_data.path());
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
@@ -1025,7 +1032,7 @@ fn calling(tool: &'static str, arguments: serde_json::Value, ask: bool) -> Optio
             .query_by_role_and_label(Role::Form, MESSAGE)
             .is_some()
     });
-    send(&mut harness, "Add a task to water the tomatoes");
+    send(&mut harness, "Add a note to water the tomatoes");
     Some(Tooled {
         harness,
         provider,
@@ -1034,17 +1041,12 @@ fn calling(tool: &'static str, arguments: serde_json::Value, ask: bool) -> Optio
     })
 }
 
-/// The approval sheet before a call to Tasks' create, as its title names
-/// the action.
-const TOOL_PROMPT: &str = "Create a task";
-
-/// The sheet before a call to Tasks' list.
-const LIST_PROMPT: &str = "List tasks";
+/// The approval sheet before a call to write `NOTE_PATH`.
+const TOOL_PROMPT: &str = "Change Notes/Water the tomatoes.md";
 
 /// The approval sheet: its title is the action in the kernel's words,
-/// with the Orb and the run under it, then the call's fields by their
-/// labels. It opens on Deny, Escape denies, and the call shows as a row
-/// that says so.
+/// with the Orb and the run under it, then the call's content. It opens
+/// on Deny, Escape denies, and the call shows as a row that says so.
 #[test]
 fn noura_s_tool_prompt_names_the_action_and_escape_denies() {
     let Some(mut tooled) = asking_for_a_tool() else {
@@ -1053,16 +1055,13 @@ fn noura_s_tool_prompt_names_the_action_and_escape_denies() {
     let harness = &mut tooled.harness;
     let dialog = harness.get_by_role_and_label(Role::AlertDialog, TOOL_PROMPT);
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
-    // The tool's description, written for the model, stays out of it, and
-    // so do its plugin's and its own names.
     let shown = texts(dialog.query_all(By::new().role(Role::Label)));
     assert_eq!(
         shown,
         [
             TOOL_PROMPT,
-            "Noura · Add a task to water the tomatoes",
-            "Title",
-            "Water the tomatoes",
+            "Noura · Add a note to water the tomatoes",
+            "Twice a week.",
         ],
     );
     dialog.get_by_role_and_label(Role::Button, "Deny");
@@ -1078,7 +1077,8 @@ fn noura_s_tool_prompt_names_the_action_and_escape_denies() {
     });
     // The call shows as a quiet row that says you denied it, and opens to
     // say what that did and what the model asked for.
-    let row = harness.get_by_role_and_label(Role::Button, "Create a task");
+    let row_label = "Writing Notes/Water the tomatoes.md";
+    let row = harness.get_by_role_and_label(Role::Button, row_label);
     assert_eq!(
         row.accesskit_node().description().as_deref(),
         Some("Denied")
@@ -1090,19 +1090,14 @@ fn noura_s_tool_prompt_names_the_action_and_escape_denies() {
     assert!(all_labels(harness).contains(&"You denied this call, so it didn't run.".to_owned()));
     assert_eq!(
         harness
-            .get_by_role_and_label(Role::Button, "Create a task")
+            .get_by_role_and_label(Role::Button, row_label)
             .accesskit_node()
             .data()
             .is_expanded(),
         Some(true)
     );
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
-    assert!(
-        !tooled
-            .workspace
-            .join("Tasks/Water the tomatoes.md")
-            .exists()
-    );
+    assert!(!tooled.workspace.join(NOTE_PATH).exists());
     assert_eq!(tooled.provider.requests.load(Ordering::SeqCst), 2);
 }
 
@@ -1150,12 +1145,7 @@ fn a_click_outside_the_sheet_denies() {
             .is_none()
             && all_labels(harness).contains(&"Done.".to_owned())
     });
-    assert!(
-        !tooled
-            .workspace
-            .join("Tasks/Water the tomatoes.md")
-            .exists()
-    );
+    assert!(!tooled.workspace.join(NOTE_PATH).exists());
     assert!(approval_records(&tooled.workspace).is_empty());
 }
 
@@ -1183,38 +1173,43 @@ fn ran_without_a_prompt(harness: &mut Ui, row: &str) {
 
 #[test]
 fn by_default_a_read_only_tool_runs_without_a_prompt() {
-    let Some(mut tooled) = calling("tasks__list", serde_json::json!({}), true) else {
+    let Some(mut tooled) = calling(
+        "read",
+        serde_json::json!({ "path": "Notes/Garden.md" }),
+        true,
+    ) else {
         return;
     };
     assert!(tooled.harness.state().app().ai_asks_before_changes());
-    ran_without_a_prompt(&mut tooled.harness, "Listed tasks");
+    ran_without_a_prompt(&mut tooled.harness, "Read Notes/Garden.md");
     assert_eq!(tooled.provider.requests.load(Ordering::SeqCst), 2);
 }
 
 #[test]
 fn with_asking_off_a_write_tool_runs_without_a_prompt_and_shows_what_it_did() {
-    let arguments = serde_json::json!({ "title": "Water the tomatoes" });
-    let Some(mut tooled) = calling("tasks__create", arguments, false) else {
+    let arguments = serde_json::json!({
+        "path": NOTE_PATH,
+        "content": "Twice a week.\n",
+    });
+    let Some(mut tooled) = calling("write", arguments, false) else {
         return;
     };
-    ran_without_a_prompt(&mut tooled.harness, "Created a task");
-    assert!(
-        tooled
-            .workspace
-            .join("Tasks/Water the tomatoes.md")
-            .exists()
-    );
+    ran_without_a_prompt(&mut tooled.harness, "Created Notes/Water the tomatoes.md");
+    assert!(tooled.workspace.join(NOTE_PATH).exists());
 }
 
 #[test]
 fn undo_run_shows_under_a_run_that_changed_files_and_reverses_it() {
-    let arguments = serde_json::json!({ "title": "Water the tomatoes" });
-    let Some(mut tooled) = calling("tasks__create", arguments, false) else {
+    let arguments = serde_json::json!({
+        "path": NOTE_PATH,
+        "content": "Twice a week.\n",
+    });
+    let Some(mut tooled) = calling("write", arguments, false) else {
         return;
     };
-    ran_without_a_prompt(&mut tooled.harness, "Created a task");
-    let task = tooled.workspace.join("Tasks/Water the tomatoes.md");
-    assert!(task.exists());
+    ran_without_a_prompt(&mut tooled.harness, "Created Notes/Water the tomatoes.md");
+    let note = tooled.workspace.join(NOTE_PATH);
+    assert!(note.exists());
     let harness = &mut tooled.harness;
     wait_until(harness, |harness| {
         harness
@@ -1233,27 +1228,30 @@ fn undo_run_shows_under_a_run_that_changed_files_and_reverses_it() {
                 .query_by_role_and_label(Role::Button, "Undo run")
                 .is_none()
     });
-    assert!(!task.exists());
+    assert!(!note.exists());
 }
 
 #[test]
 fn an_undo_names_the_files_that_changed_after_the_run() {
-    let arguments = serde_json::json!({ "title": "Water the tomatoes" });
-    let Some(mut tooled) = calling("tasks__create", arguments, false) else {
+    let arguments = serde_json::json!({
+        "path": NOTE_PATH,
+        "content": "Twice a week.\n",
+    });
+    let Some(mut tooled) = calling("write", arguments, false) else {
         return;
     };
-    ran_without_a_prompt(&mut tooled.harness, "Created a task");
+    ran_without_a_prompt(&mut tooled.harness, "Created Notes/Water the tomatoes.md");
     let harness = &mut tooled.harness;
     wait_until(harness, |harness| {
         harness
             .query_by_role_and_label(Role::Button, "Undo run")
             .is_some()
     });
-    // You change the task in another app after the run.
-    let task = tooled.workspace.join("Tasks/Water the tomatoes.md");
-    let mut text = std::fs::read_to_string(&task).unwrap();
-    text.push_str("Twice a week.\n");
-    std::fs::write(&task, &text).unwrap();
+    // You change the note in another app after the run.
+    let note = tooled.workspace.join(NOTE_PATH);
+    let mut text = std::fs::read_to_string(&note).unwrap();
+    text.push_str("Check soil first.\n");
+    std::fs::write(&note, &text).unwrap();
 
     let harness = &mut tooled.harness;
     harness
@@ -1261,185 +1259,10 @@ fn an_undo_names_the_files_that_changed_after_the_run() {
         .click();
     settle(harness);
     wait_until(harness, |harness| {
-        all_labels(harness)
-            .contains(&"Kept Tasks/Water the tomatoes.md: it changed after the run.".to_owned())
+        all_labels(harness).contains(&format!("Kept {NOTE_PATH}: it changed after the run."))
     });
     assert!(all_labels(harness).contains(&"Undone".to_owned()));
-    assert_eq!(std::fs::read_to_string(&task).unwrap(), text);
-}
-
-/// A provider that asks to list the tasks in answer to each message, and
-/// says Done. once it has the list.
-#[derive(Default)]
-struct ListsEachTime {
-    requests: AtomicUsize,
-}
-
-impl AiStreamer for ListsEachTime {
-    fn stream(
-        &self,
-        _request: ResolvedAiStreamRequest,
-    ) -> Pin<Box<dyn Future<Output = Result<AiProviderEventStream>> + Send + '_>> {
-        let index = self.requests.fetch_add(1, Ordering::SeqCst);
-        Box::pin(async move {
-            let events = if index.is_multiple_of(2) {
-                vec![Ok(AiProviderStreamEvent::Completed {
-                    usage: None,
-                    stop_reason: None,
-                    tool_calls: vec![AiToolCall {
-                        call_id: format!("call_{index}"),
-                        name: "tasks__list".into(),
-                        arguments: serde_json::json!({}),
-                    }],
-                })]
-            } else {
-                vec![
-                    Ok(AiProviderStreamEvent::TextDelta("Done.".into())),
-                    Ok(AiProviderStreamEvent::Completed {
-                        usage: None,
-                        stop_reason: None,
-                        tool_calls: Vec::new(),
-                    }),
-                ]
-            };
-            let stream: AiProviderEventStream = Box::pin(futures::stream::iter(events));
-            Ok(stream)
-        })
-    }
-}
-
-/// Click the button `label` in Settings, scrolling to it first.
-fn click_in_settings(harness: &mut Ui, label: &str) {
-    harness
-        .get_by_role_and_label(Role::Dialog, "Settings")
-        .get_by_role_and_label(Role::Button, label)
-        .scroll_to_me();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Dialog, "Settings")
-        .get_by_role_and_label(Role::Button, label)
-        .click();
-    settle(harness);
-}
-
-#[test]
-fn a_read_only_tool_a_new_build_claims_asks_until_you_allow_the_build() {
-    let Some(component) = plugins::built(TASKS.library) else {
-        return;
-    };
-    let app_data = tempfile::tempdir().unwrap();
-    let parent = tempfile::tempdir().unwrap();
-    create_workspace(app_data.path(), &parent.path().join("Garden"));
-    // Tasks as an earlier build that claimed no tool only reads.
-    let claimed = "read-only = [\"list\"]\n";
-    assert!(TASKS.manifest.contains(claimed));
-    let earlier = TASKS.manifest.replace(claimed, "");
-    let entry = format!("{}.wasm", TASKS.library);
-    let tasks = plugins::folder(parent.path(), &earlier, &entry, &component);
-    plugins::install_and_enable(app_data.path(), &tasks, "tasks");
-    let ai = tempfile::tempdir().unwrap();
-    if plugins::install_shipped(app_data.path(), ai.path(), &[CHAT], true).is_none() {
-        return;
-    }
-    set_up_provider(app_data.path());
-    let system = FakeSystem::new(Platform::current());
-    let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
-    let provider = Arc::new(ListsEachTime::default());
-    let app = harness.state_mut().app_mut();
-    app.set_ai_client(provider.clone());
-    // A read the build claims but you never approved counts as a change,
-    // which asks while the chat asks before changes.
-    app.set_ai_asks_before_changes(true).unwrap();
-    settle(&mut harness);
-    open_page(&mut harness, "Chat");
-    wait_until(&mut harness, |harness| {
-        harness
-            .query_by_role_and_label(Role::Form, MESSAGE)
-            .is_some()
-    });
-
-    send(&mut harness, "What's on my list?");
-    wait_until(&mut harness, |harness| {
-        harness
-            .query_by_role_and_label(Role::AlertDialog, LIST_PROMPT)
-            .is_some()
-    });
-    let shown = texts(
-        harness
-            .get_by_role_and_label(Role::AlertDialog, LIST_PROMPT)
-            .query_all(By::new().role(Role::Label)),
-    );
-    assert_eq!(shown, [LIST_PROMPT, "Noura · What's on my list?"]);
-    harness
-        .get_by_role_and_label(Role::AlertDialog, LIST_PROMPT)
-        .get_by_role_and_label(Role::Button, "Allow")
-        .click();
-    wait_until(&mut harness, |harness| {
-        all_labels(harness).contains(&"Done.".to_owned())
-    });
-
-    // The new build claims list only reads. Its review names the tool,
-    // and nothing changes until you allow it.
-    std::fs::write(tasks.join("plugin.toml"), TASKS.manifest).unwrap();
-    wait_until(&mut harness, |harness| {
-        harness
-            .state()
-            .app()
-            .plugins()
-            .iter()
-            .any(|row| row.id == "tasks" && !row.update.is_empty())
-    });
-    harness
-        .get_by_role_and_label(Role::Button, "Settings")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Dialog, "Settings")
-        .get_by_role_and_label(Role::Button, "Plugins")
-        .click();
-    harness.run();
-    click_in_settings(&mut harness, "Tasks settings");
-    let pending = texts(
-        harness
-            .get_by_role_and_label(Role::Dialog, "Settings")
-            .get_by_role_and_label(Role::Group, "Pending update")
-            .query_all(By::new().role(Role::Label)),
-    );
-    assert!(
-        pending.contains(&"Run without asking: list.".to_owned()),
-        "{pending:?}"
-    );
-    click_in_settings(&mut harness, "Allow and install");
-    wait_until(&mut harness, |harness| {
-        harness
-            .state()
-            .app()
-            .plugin_tools()
-            .iter()
-            .any(|tool| tool.plugin_id == "tasks" && tool.name == "list" && tool.read_only)
-    });
-    press(&mut harness, Key::Escape);
-    wait_until(&mut harness, |harness| {
-        harness
-            .query_by_role_and_label(Role::Dialog, "Settings")
-            .is_none()
-    });
-
-    send(&mut harness, "And now?");
-    wait_until(&mut harness, |harness| {
-        assert!(
-            harness
-                .query_by_role_and_label(Role::AlertDialog, LIST_PROMPT)
-                .is_none(),
-            "Noura asks about nothing"
-        );
-        provider.requests.load(Ordering::SeqCst) == 4
-            && all_labels(harness)
-                .iter()
-                .filter(|label| *label == "Done.")
-                .count()
-                == 2
-    });
+    assert_eq!(std::fs::read_to_string(&note).unwrap(), text);
 }
 
 #[test]
@@ -1459,12 +1282,7 @@ fn tab_and_enter_allow_the_call_once() {
             .is_none()
             && all_labels(harness).contains(&"Done.".to_owned())
     });
-    assert!(
-        tooled
-            .workspace
-            .join("Tasks/Water the tomatoes.md")
-            .exists()
-    );
+    assert!(tooled.workspace.join(NOTE_PATH).exists());
 }
 
 /// A model that answers from your notes: it searches them for
@@ -1606,8 +1424,8 @@ fn a_chat_answers_from_a_note_it_searched_for_and_read_without_a_prompt() {
 fn a_long_input_scrolls_and_keeps_deny_and_allow_once_in_view() {
     let body = "Water the tomatoes at dawn, before the sun reaches the bed. ".repeat(120);
     let Some(mut tooled) = asking_with(serde_json::json!({
-        "title": "Water the tomatoes",
-        "body": body,
+        "path": NOTE_PATH,
+        "content": body,
     })) else {
         return;
     };

@@ -124,14 +124,14 @@ pub(crate) async fn open<B: Backend>(
     let channels: Channels = state.channels.clone();
     let relays = state.relays.clone();
     let room_key = (workspace, session.account, lease);
+    // Join before returning 101 so peers cannot miss frames sent right after
+    // both upgrades complete.
+    let (open, stopping) = channels.enter();
+    let room = relays.join(room_key);
     Ok(upgrade
         .max_message_size(MAX_RELAY_FRAME)
         .max_frame_size(MAX_RELAY_FRAME)
-        .on_upgrade(move |socket| {
-            let (open, stopping) = channels.enter();
-            let room = relays.join(room_key);
-            run(socket, room, idle, stopping, slot, open)
-        }))
+        .on_upgrade(move |socket| run(socket, room, idle, stopping, slot, open)))
 }
 
 async fn run(

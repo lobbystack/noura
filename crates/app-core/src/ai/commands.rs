@@ -1100,10 +1100,12 @@ impl Ai {
             if registry.is_dir() {
                 let scratch_cargo = commands.folders.scratch().join(".cargo");
                 if std::fs::create_dir_all(&scratch_cargo).is_ok() {
-                    let link = scratch_cargo.join("registry");
                     #[cfg(unix)]
-                    if !link.exists() {
-                        let _ = std::os::unix::fs::symlink(&registry, &link);
+                    {
+                        let link = scratch_cargo.join("registry");
+                        if !link.exists() {
+                            let _ = std::os::unix::fs::symlink(&registry, &link);
+                        }
                     }
                     rust_env.push((
                         "CARGO_HOME".into(),

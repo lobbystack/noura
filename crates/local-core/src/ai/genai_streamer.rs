@@ -296,8 +296,8 @@ fn message_from_parts(
                     .collect();
                 parts.push(ContentPart::ToolCall(ToolCall {
                     call_id,
-                    fn_name: name,
-                    fn_arguments: arguments,
+                    fn_name: sent_name(name),
+                    fn_arguments: object_arguments(arguments),
                     thought_signatures: None,
                 }));
                 parts
@@ -312,7 +312,7 @@ fn message_from_parts(
                 content,
             } => vec![ContentPart::ToolResponse(ToolResponse {
                 call_id,
-                fn_name: name,
+                fn_name: name.map(sent_name),
                 content,
             })],
         })
@@ -331,8 +331,46 @@ fn message_from_parts(
     }
 }
 
+/// Noura's web search, and the name a request has for it. `genai` takes a
+/// tool named `web_search` for the provider's own search and sends that
+/// instead to Anthropic and the OpenAI Responses API. It would run on the
+/// provider's servers, where Noura can't ask you first, show the search or
+/// keep it in the chat, and the model's next answer would deny it ran.
+const WEB_SEARCH: &str = "web_search";
+const SENT_WEB_SEARCH: &str = "noura_web_search";
+
+/// The name a request has for the tool `name`.
+fn sent_name(name: String) -> String {
+    if name == WEB_SEARCH {
+        SENT_WEB_SEARCH.to_owned()
+    } else {
+        name
+    }
+}
+
+/// The tool a model calls by `name`, the other way around.
+fn called_name(name: &str) -> String {
+    if name == SENT_WEB_SEARCH {
+        WEB_SEARCH.to_owned()
+    } else {
+        name.to_owned()
+    }
+}
+
+/// A saved call's `arguments` as a request carries them. An answer cut off
+/// at its length limit can leave a call with half its arguments, kept as
+/// text, and Anthropic and Gemini refuse a request where they aren't an
+/// object.
+fn object_arguments(arguments: serde_json::Value) -> serde_json::Value {
+    if arguments.is_object() {
+        arguments
+    } else {
+        serde_json::json!({})
+    }
+}
+
 fn tool_from_definition(tool: AiToolDefinition) -> Tool {
-    let mut defined = Tool::new(tool.name).with_schema(tool.input_schema);
+    let mut defined = Tool::new(sent_name(tool.name)).with_schema(tool.input_schema);
     defined.description = tool.description;
     defined
 }
@@ -352,7 +390,7 @@ pub(super) fn reasoning_effort(reasoning: AiReasoning) -> ReasoningEffort {
 fn tool_call_from_genai(call: &ToolCall) -> AiToolCall {
     AiToolCall {
         call_id: call.call_id.clone(),
-        name: call.fn_name.clone(),
+        name: called_name(&call.fn_name),
         arguments: call.fn_arguments.clone(),
     }
 }

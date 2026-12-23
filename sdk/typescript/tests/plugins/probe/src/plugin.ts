@@ -164,7 +164,7 @@ const CALLS: Record<string, () => unknown> = {
 	'ai-workspace-tools': () => workspaceTools().map((tool) => tool.name),
 	'ai-note-tools': () =>
 		workspaceTools()
-			.filter((tool) => tool.name.startsWith('noura__'))
+			.filter((tool) => ['read', 'write', 'edit', 'ask'].includes(tool.name))
 			.map((tool) => ({ ...tool, inputSchema: JSON.parse(tool.inputSchema) })),
 	'ai-web-ready': () => webReady(),
 	'ai-web-search': () => webSearch('tomatoes', 3),

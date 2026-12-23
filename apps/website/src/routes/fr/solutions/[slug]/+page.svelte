@@ -12,7 +12,7 @@
 	pageData={data.pageData}
 	canonical={`${siteConfig.marketingUrl}fr/solutions/${data.pageData.slug}/`}
 	links={{
-		download: resolve('/#download'),
+		download: resolve('/fr/#download'),
 		pricing: resolve('/fr/pricing/'),
 		product: resolve('/fr/product/'),
 		solutions: resolve('/fr/solutions/'),

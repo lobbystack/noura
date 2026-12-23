@@ -332,7 +332,7 @@ fn state_resumes_on_another_device() {
     // checkpoint and messages written, on one engine.
     let file = orbs::orb_file(
         MEETINGS,
-        "tools:\n- probe__echo\nwrites:\n- '*'\n",
+        "tools:\n- write\napproval: ask\nwrites:\n- '*'\n",
         "You do the task.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -345,8 +345,11 @@ fn state_resumes_on_another_device() {
             .count();
         if results < 2 {
             Reply::Call(
-                "probe__echo".to_owned(),
-                serde_json::json!({ "text": "hi" }),
+                "write".to_owned(),
+                serde_json::json!({
+                    "path": format!("Notes/Hi-{results}.md"),
+                    "content": "hi\n",
+                }),
             )
         } else {
             Reply::Text("Done.".to_owned())

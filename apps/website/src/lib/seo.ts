@@ -4,7 +4,7 @@ import { siteConfig } from '$lib/site-config';
 
 export type JsonLd = Record<string, unknown>;
 
-export const SITE_UPDATED_ISO = '2026-12-07';
+export const SITE_UPDATED_ISO = '2026-12-21';
 
 export function serializeJsonLd(data: JsonLd): string {
 	return JSON.stringify(data).replace(/</g, '\\u003c');
@@ -78,7 +78,7 @@ const appCopyByLocale: Record<
 > = {
 	en: {
 		description:
-			'Open-source, local-first plain Markdown workspace for humans and AI. Ships with built-in plugins for tasks, projects, calendar, dictation, meeting transcription, and AI, and extends with custom or Orb-built plugins in one folder you own.',
+			'Open-source, local-first Markdown workspace and shared brain for teams and long-running AI agents. Ships with built-in plugins for Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, and Orbs, plus two-way MCP and AI-built custom plugins in one folder you own.',
 		desktopOffer: 'Noura Desktop App (MIT)',
 		freeOffer: 'Hosted Encrypted Sync · Free',
 		standardOffer: 'Hosted Encrypted Sync · Standard (yearly)',
@@ -86,7 +86,7 @@ const appCopyByLocale: Record<
 	},
 	fr: {
 		description:
-			'Espace de travail local et libre en Markdown ordinaire pour les humains et l’IA. Livré avec des extensions intégrées pour tâches, projets, calendrier, dictée, transcription et IA, et extensible par d’autres extensions ou des Orbs dans un seul dossier à vous.',
+			'Espace de travail local et libre en Markdown ordinaire servant de cerveau partagé pour les équipes et les agents IA autonomes. Livré avec Tâches, Projets, Calendrier, Dictée, Transcription, Chat et Orbs, plus MCP bidirectionnel et création d’extensions dans un dossier à vous.',
 		desktopOffer: 'Application de bureau Noura (MIT)',
 		freeOffer: 'Synchronisation chiffrée · Gratuit',
 		standardOffer: 'Synchronisation chiffrée · Standard (annuel)',
@@ -94,7 +94,7 @@ const appCopyByLocale: Record<
 	},
 	es: {
 		description:
-			'Espacio de trabajo local y de código abierto en Markdown plano para personas e IA. Incluye complementos integrados de tareas, proyectos, calendario, dictado, transcripción de reuniones e IA, y se amplía con otros complementos u Orbs dentro de una sola carpeta tuya.',
+			'Espacio de trabajo local y de código abierto en Markdown plano que sirve de cerebro compartido para equipos y agentes de IA autónomos. Incluye Tareas, Proyectos, Calendario, Dictado, Transcripción, Chat y Orbs, además de MCP bidireccional y plugins hechos a medida en una carpeta tuya.',
 		desktopOffer: 'Aplicación de escritorio Noura (MIT)',
 		freeOffer: 'Sincronización cifrada · Gratis',
 		standardOffer: 'Sincronización cifrada · Standard (anual)',
@@ -114,7 +114,7 @@ export function softwareApplicationSchema(
 		'@id': `${siteConfig.marketingUrl}#app`,
 		name: 'Noura',
 		applicationCategory: 'ProductivityApplication',
-		applicationSubCategory: 'Note-taking and task management',
+		applicationSubCategory: 'Collaborative workspace and AI agent software',
 		operatingSystem: 'macOS, Windows, Linux',
 		isAccessibleForFree: true,
 		license: 'https://opensource.org/license/mit',

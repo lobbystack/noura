@@ -1647,6 +1647,7 @@ impl Ai {
             let name = target.tool.as_str();
             match name {
                 "web_search" => (Some("web".to_owned()), "web_search".to_owned()),
+                "mcp_call" => (Some("mcp".to_owned()), "mcp_call".to_owned()),
                 "web_fetch" => {
                     let source = serde_json::from_str::<Value>(content)
                         .ok()

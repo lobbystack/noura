@@ -234,17 +234,22 @@ fn new_orb_names_an_orb_and_the_sidebar_lists_each_with_how_it_stands() {
         .unwrap();
     wait_until(harness, |harness| orbs(harness) == ["Meetings, Paused"]);
 
-    // Home shows once a custom Orb exists.
-    harness
-        .get_by_role_and_label(Role::ListBox, "Overview")
-        .get_by_role_and_label(Role::ListBoxOption, "Home")
-        .click();
-    settle(harness);
-    wait_until(harness, |harness| {
+    // Opening Orbs with a custom Orb shows the Orb directly with no Overview/Home row.
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ListBox, "Overview")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ListBoxOption, "Home")
+            .is_none()
+    );
+    assert!(
         harness
             .query_by_role_and_label(Role::Heading, "Home")
-            .is_some()
-    });
+            .is_none()
+    );
 }
 
 #[test]

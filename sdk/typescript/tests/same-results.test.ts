@@ -398,32 +398,20 @@ describe.each(HOSTS)('a plugin that declares ai, on %s', (_name, start) => {
 		});
 	});
 
-	test("offers the model the tools of the plugins on in the workspace, then Noura's own", async (context) => {
+	test("offers the model Noura's own tools", async (context) => {
 		if (!host) return context.skip();
 		expect(await probe(host, 'ai-workspace-tools')).toEqual({
-			ok: [
-				'probe__probe',
-				'noura__search_notes',
-				'noura__list_notes',
-				'noura__read',
-				'noura__write',
-				'noura__edit',
-				'noura__plan',
-				'noura__ask',
-			],
+			ok: ['read', 'write', 'edit', 'ask'],
 		});
 		// The mock host's copy of the note tools matches Noura's.
 		const notes = (await probe(host, 'ai-note-tools')) as {
 			ok: { name: string; description: string; inputSchema: unknown }[];
 		};
 		expect(notes.ok.map((tool) => tool.name)).toEqual([
-			'noura__search_notes',
-			'noura__list_notes',
-			'noura__read',
-			'noura__write',
-			'noura__edit',
-			'noura__plan',
-			'noura__ask',
+			'read',
+			'write',
+			'edit',
+			'ask',
 		]);
 		notesSeen.push(notes.ok);
 		expect(notes.ok).toEqual(notesSeen[0]);

@@ -61,12 +61,22 @@ fn stops_mid_stream() {
         ai::wait_until(&mut app, "the request leaves", |_| {
             provider.requests().len() == 1
         });
-        let echo = |call: &str| AiToolCall {
+        let write = |call: &str, name: &str| AiToolCall {
             call_id: call.into(),
-            name: "echoer__echo".into(),
-            arguments: serde_json::json!({ "text": "hi" }),
+            name: "write".into(),
+            arguments: serde_json::json!({
+                "path": format!("Notes/{name}.md"),
+                "content": "hi\n",
+            }),
         };
-        provider.call_tools(0, vec![echo("call_1"), echo("call_2"), echo("call_3")]);
+        provider.call_tools(
+            0,
+            vec![
+                write("call_1", "One"),
+                write("call_2", "Two"),
+                write("call_3", "Three"),
+            ],
+        );
         ai::tool_prompt(&mut app);
     } else {
         ai::send(&mut app, "Plan the garden", &id);
@@ -144,6 +154,9 @@ impl Stopped {
         folders.push(ai::with_ai(&mut app, &FakeProvider::new())?);
         app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
             .unwrap();
+        if tools {
+            app.set_ai_asks_before_changes(true).unwrap();
+        }
         support::settle(&mut app);
         app.close_window();
         drop(app);
@@ -158,6 +171,7 @@ impl Stopped {
     fn relaunch(&self, provider: &std::sync::Arc<FakeProvider>) -> App {
         let mut app = self.fixture.app_with(FakeSystem::new());
         app.set_ai_client(provider.clone());
+        app.check_orbs();
         ai::wait_until(&mut app, "the chat is listed", |app| {
             ai::chat_ids(app).len() == 1
         });
@@ -240,9 +254,9 @@ fn a_call_that_never_started_asks_again_and_one_beside_its_own_result_never_runs
     // second's names another tool and the third's another run, so neither
     // is theirs.
     for (call, tool, run) in [
-        ("call_1", "echoer__echo", None),
-        ("call_2", "echoer__other", None),
-        ("call_3", "echoer__echo", Some("run_other")),
+        ("call_1", "write", None),
+        ("call_2", "edit", None),
+        ("call_3", "write", Some("run_other")),
     ] {
         let text = calls
             .iter()

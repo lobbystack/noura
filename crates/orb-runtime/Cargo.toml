@@ -55,14 +55,14 @@ required-features = ["manifest-tool"]
 libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [dev-dependencies]
 # Signs fixture manifests with test keys.
 minisign.workspace = true
 tempfile.workspace = true
 # The browser tests send Chrome through the real egress proxy.
-local-core = { version = "0.6.1", path = "../local-core" }
+local-core = { version = "0.7.1", path = "../local-core" }
 # The browser tests read Chrome's process tree and its memory.
 sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 

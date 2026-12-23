@@ -17,7 +17,7 @@
 
 	const words = {
 		en: {
-			tagline: 'The open workspace for humans and AI.',
+			tagline: 'The open workspace for teams and AI agents.',
 			product: 'Product',
 			overview: 'Features',
 			solutions: 'Solutions',
@@ -42,7 +42,7 @@
 			free: 'The Noura app is free and open source.',
 		},
 		fr: {
-			tagline: 'L’espace de travail ouvert pour les humains et l’IA.',
+			tagline: 'L’espace de travail ouvert pour les équipes et les agents IA.',
 			product: 'Produit',
 			overview: 'Fonctionnalités',
 			solutions: 'Solutions',
@@ -67,7 +67,7 @@
 			free: 'L’application Noura est gratuite et libre.',
 		},
 		es: {
-			tagline: 'El espacio de trabajo abierto para personas e IA.',
+			tagline: 'El espacio de trabajo abierto para equipos y agentes de IA.',
 			product: 'Producto',
 			overview: 'Funciones',
 			solutions: 'Soluciones',

@@ -171,7 +171,7 @@
 			<div class="mx-auto max-w-[820px] text-center">
 				<h1
 					id="detail-hero-heading"
-					class="mx-auto mb-5 text-[clamp(42px,5.6vw,72px)] leading-[1.05] font-[560] tracking-[-0.05em] text-balance"
+					class="mx-auto mb-5 text-[clamp(42px,5.6vw,72px)] leading-[1.12] font-[560] tracking-[-0.05em] text-balance"
 				>
 					{pageData.heading[0]}
 					<em class="brand-gradient-text">{pageData.heading[1]}</em>

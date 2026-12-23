@@ -63,7 +63,7 @@ When a scheduled run finds nothing to do, answer only HEARTBEAT_OK.
 Today: 2026-11-16 (Monday)
 Workspace: {workspace}
 Model: llama3
-OS: macos
+OS: {os}
 Plugins: calendar, dictation, projects, tasks, transcription
 Docs: {docs}
 </environment>

@@ -76,6 +76,8 @@ fn shown(request: &Request, root: &Path) -> String {
         .map(|line| {
             if line.starts_with("Docs: ") {
                 "Docs: {docs}".to_owned()
+            } else if line.starts_with("OS: ") {
+                "OS: {os}".to_owned()
             } else {
                 line.to_owned()
             }

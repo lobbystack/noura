@@ -67,25 +67,28 @@ export interface PricingCopy {
 }
 
 const en: PricingCopy = {
-	title: 'Free Desktop App & Encrypted Sync Pricing · Noura',
+	title: 'Free MIT App, Zero AI Credit Tax & Encrypted Sync Pricing · Noura',
 	description:
-		'The Noura app is free. Sync is optional and end-to-end encrypted: Free with 100 MB, Standard from $4 a month, and Plus from $8 a month, in US dollars.',
+		'The Noura desktop app, plugins, Chat, and BYOK or Ollama Orbs are free under MIT with zero AI credit tax. Optional E2EE sync starts at $0 (4 members), $4/mo yearly (20 members), or self-host free.',
 	kicker: 'Pricing',
-	heading: ['The app is free.', 'Sync is optional.'],
+	heading: ['Free app and AI agents.', 'Optional encrypted sync.'],
 	intro:
-		'The app runs offline and costs nothing. Add end-to-end encrypted sync to keep your workspaces on all your computers and share them with the people you invite.',
+		'The MIT desktop app, all built-in plugins, and Chat and Orbs with your own API keys or local Ollama models cost $0, with zero metered AI credit tax. Add optional end-to-end encrypted sync from $0 for up to 4 members or $4 a month billed yearly for up to 20, or self-host the MIT sync server free forever.',
 	periodLegend: 'Billing period',
 	periods: { year: 'Yearly', month: 'Monthly' },
 	save: 'Save 20%',
 	plans: {
-		free: { name: 'Free', summary: 'Sync one workspace on all your devices.' },
+		free: {
+			name: 'Free',
+			summary: 'Sync one workspace across unlimited devices and up to 4 members.',
+		},
 		standard: {
 			name: 'Standard',
-			summary: 'For one workspace that has outgrown 100 MB.',
+			summary: 'One shared workspace up to 1 GB and 20 members.',
 		},
 		plus: {
 			name: 'Plus',
-			summary: 'For several workspaces, or files up to 200 MB.',
+			summary: 'Up to 10 workspaces, 20 members each, and files up to 200 MB.',
 		},
 	},
 	freePrice: 'with a free account',
@@ -118,12 +121,12 @@ const en: PricingCopy = {
 	includedHeading: 'Every plan includes',
 	included: [
 		'End-to-end encryption',
-		'Unlimited devices',
-		'Version history, kept within your storage',
+		'Unlimited devices and version history',
+		'Zero AI credit tax (BYOK or Ollama)',
 		'Joining other people’s workspaces, free',
 	],
 	finePrint: [
-		'Prices in US dollars, per person. Our payment partner adds sales tax or VAT at checkout where it applies. Read the ',
+		'Prices in US dollars, per account. Our payment partner adds sales tax or VAT at checkout where it applies. Read the ',
 		'subscription terms',
 		' and the ',
 		'refund policy',
@@ -161,7 +164,7 @@ const en: PricingCopy = {
 		{
 			term: 'Price',
 			detail:
-				'In US dollars, per person, as listed above. Our payment partner adds sales tax or VAT where it applies, and checkout shows the total before you pay. There are no other fees.',
+				'In US dollars, per account, as listed above. Our payment partner adds sales tax or VAT where it applies, and checkout shows the total before you pay. There are no other fees.',
 		},
 		{
 			term: 'Billing and renewal',
@@ -202,13 +205,18 @@ const en: PricingCopy = {
 		},
 	],
 	faqKicker: 'FAQ',
-	faqHeading: 'Questions about sync.',
+	faqHeading: 'Questions about pricing, AI, and sync.',
 	faqMore: 'Something else? Email',
 	faqs: [
 		{
+			question: 'Do I pay Noura for AI credits or Orbs?',
+			answer:
+				'No. Interactive Chat, long-running Orbs, built-in plugins, and two-way MCP are included free in the MIT desktop app. Connect your own API keys for 300+ providers, sign in with ChatGPT Plus or Pro, or run local Ollama models offline. Noura adds zero token markup and sells no AI credit packs.',
+		},
+		{
 			question: 'Do I need an account?',
 			answer:
-				'Not for the app. Noura works offline with no account. Sync needs a free account: an email address, plus a passkey or email sign-in links.',
+				'Not for the app. Noura works offline with no account. Hosted sync needs a free account: an email address, plus a passkey or email sign-in links.',
 		},
 		{
 			question: 'What counts toward my storage?',
@@ -216,9 +224,9 @@ const en: PricingCopy = {
 				'The encrypted files of the workspaces you own, including their version history. A workspace you join counts toward its owner’s storage, not yours.',
 		},
 		{
-			question: 'Can I share a workspace?',
+			question: 'Can I share a workspace without paying per seat?',
 			answer:
-				'Yes. Invite people from the app. Joining someone else’s workspace is free on all three plans and uses none of your storage. A Free workspace holds up to 4 members, and a Standard or Plus workspace up to 20.',
+				'Yes. Invite people directly from the app. Joining someone else’s workspace is free on all three plans and uses none of your storage. One owner on Free can invite up to 4 members, and one owner on Standard ($4/mo yearly) or Plus ($8/mo yearly) can invite up to 20.',
 		},
 		{
 			question: 'What happens if I go over my limit?',
@@ -234,12 +242,12 @@ const en: PricingCopy = {
 		{
 			question: 'Do prices include tax?',
 			answer:
-				'No. Prices are in US dollars, per person, and our payment partner adds sales tax or VAT at checkout where it applies.',
+				'No. Prices are in US dollars, per account, and our payment partner adds sales tax or VAT at checkout where it applies.',
 		},
 		{
 			question: 'Can I host sync myself?',
 			answer:
-				'Yes. The sync server is open source under the MIT license, like the app. Run it on your own machine and these plans don’t apply.',
+				'Yes. The sync server is open source under the MIT license, like the app. Run it on your own machine free forever and these hosted plans do not apply.',
 			link: { label: 'Self-hosting guide', target: { href: 'selfHosting' } },
 		},
 		{
@@ -252,32 +260,33 @@ const en: PricingCopy = {
 };
 
 const fr: PricingCopy = {
-	title: 'Tarifs : application gratuite et synchro chiffrée · Noura',
+	title: 'Tarifs : app MIT gratuite, zéro taxe IA et synchro chiffrée · Noura',
 	description:
-		'Application Noura gratuite et libre. Synchronisation chiffrée facultative : Gratuit (100 Mo), Standard dès 4 $ US/mois et Plus dès 8 $ US/mois.',
+		'Application Noura, extensions, Chat et Orbs (clés API ou Ollama) gratuits sous licence MIT, sans taxe en crédits IA. Synchro chiffrée dès 0\u00a0$ (4 membres), 4\u00a0$\u00a0US/mois annuel (20 membres) ou auto-hébergement gratuit.',
 	kicker: 'Tarifs',
 	heading: [
-		'L’application est gratuite.',
-		'La synchronisation est facultative.',
+		'App et agents IA gratuits.',
+		'Synchro chiffrée facultative.',
 	],
 	intro:
-		'L’application fonctionne hors ligne et ne coûte rien. Ajoutez la synchronisation chiffrée de bout en bout pour retrouver vos espaces de travail sur tous vos ordinateurs et les partager avec les personnes que vous invitez.',
+		'L’application de bureau MIT, toutes les extensions intégrées ainsi que le Chat et les Orbs avec vos clés API ou Ollama coûtent 0\u00a0$, sans taxe en crédits IA. Ajoutez la synchronisation chiffrée dès 0\u00a0$ jusqu’à 4\u00a0membres ou 4\u00a0$\u00a0US par mois en facturation annuelle jusqu’à 20\u00a0membres, ou auto-hébergez le serveur MIT gratuitement pour toujours.',
 	periodLegend: 'Période de facturation',
 	periods: { year: 'Annuel', month: 'Mensuel' },
-	save: 'Économisez 20 %',
+	save: 'Économisez 20\u00a0%',
 	plans: {
 		free: {
 			name: 'Gratuit',
-			summary: 'Synchronisez un espace de travail sur tous vos appareils.',
+			summary:
+				'Synchronisez un espace sur tous vos appareils, jusqu’à 4 membres.',
 		},
 		standard: {
 			name: 'Standard',
-			summary: 'Pour un espace de travail qui dépasse 100\u00a0Mo.',
+			summary: 'Un espace partagé jusqu’à 1\u00a0Go et 20 membres.',
 		},
 		plus: {
 			name: 'Plus',
 			summary:
-				'Pour plusieurs espaces de travail, ou des fichiers jusqu’à 200\u00a0Mo.',
+				'Jusqu’à 10 espaces, 20 membres chacun et fichiers jusqu’à 200\u00a0Mo.',
 		},
 	},
 	freePrice: 'avec un compte gratuit',
@@ -304,18 +313,18 @@ const fr: PricingCopy = {
 	],
 	addon: (period, monthly, yearlyTotal) =>
 		period === 'year'
-			? `Plus avec 100 Go : ${monthly} par mois, facturé ${yearlyTotal} par année.`
-			: `Plus avec 100 Go : ${monthly} par mois, facturé mensuellement.`,
-	addonLink: 'Choisir 100 Go',
+			? `Plus avec 100\u00a0Go\u00a0: ${monthly} par mois, facturé ${yearlyTotal} par année.`
+			: `Plus avec 100\u00a0Go\u00a0: ${monthly} par mois, facturé mensuellement.`,
+	addonLink: 'Choisir 100\u00a0Go',
 	includedHeading: 'Inclus dans tous les forfaits',
 	included: [
 		'Chiffrement de bout en bout',
-		'Appareils illimités',
-		'Historique des versions, compris dans votre stockage',
-		'Accès sans frais aux espaces de travail des autres',
+		'Appareils illimités et historique des versions',
+		'Zéro taxe en crédits IA (vos clés ou Ollama)',
+		'Accès sans frais aux espaces des autres',
 	],
 	finePrint: [
-		'Prix en dollars américains, par personne. Notre partenaire de paiement ajoute les taxes de vente ou la TVA applicables au moment du paiement. Consultez les ',
+		'Prix en dollars américains, par compte. Notre partenaire de paiement ajoute les taxes de vente ou la TVA applicables au moment du paiement. Consultez les ',
 		'conditions d’abonnement',
 		' et la ',
 		'politique de remboursement',
@@ -339,8 +348,8 @@ const fr: PricingCopy = {
 	},
 	compareNote: (period, amount) =>
 		period === 'year'
-			? `Plus avec 100 Go coûte ${amount} par année. Votre stockage compte les espaces de travail dont vous êtes propriétaire.`
-			: `Plus avec 100 Go coûte ${amount} par mois. Votre stockage compte les espaces de travail dont vous êtes propriétaire.`,
+			? `Plus avec 100\u00a0Go coûte ${amount} par année. Votre stockage compte les espaces de travail dont vous êtes propriétaire.`
+			: `Plus avec 100\u00a0Go coûte ${amount} par mois. Votre stockage compte les espaces de travail dont vous êtes propriétaire.`,
 	saleHeading: 'Avant d’acheter',
 	saleIntro: 'Vous acceptez ces conditions quand vous payez un forfait.',
 	saleSeller: 'Commerçant',
@@ -353,7 +362,7 @@ const fr: PricingCopy = {
 		{
 			term: 'Prix',
 			detail:
-				'En dollars américains, par personne, comme indiqué plus haut. Notre partenaire de paiement ajoute les taxes de vente ou la TVA s’il y a lieu, et le total s’affiche avant que vous payiez. Aucuns autres frais ne s’appliquent.',
+				'En dollars américains, par compte, comme indiqué plus haut. Notre partenaire de paiement ajoute les taxes de vente ou la TVA s’il y a lieu, et le total s’affiche avant que vous payiez. Aucuns autres frais ne s’appliquent.',
 		},
 		{
 			term: 'Facturation et renouvellement',
@@ -368,7 +377,7 @@ const fr: PricingCopy = {
 		{
 			term: 'Remboursements',
 			detail:
-				'Vous obtenez le remboursement complet de tout paiement si vous le demandez dans les 14 jours. Dans l’Union européenne et au Royaume-Uni, vous avez 14\u00a0jours après l’achat pour vous rétracter. Tout remboursement met fin à l’abonnement et fait passer votre compte au forfait Gratuit.',
+				'Vous obtenez le remboursement complet de tout paiement si vous le demandez dans les 14\u00a0jours. Dans l’Union européenne et au Royaume-Uni, vous avez 14\u00a0jours après l’achat pour vous rétracter. Tout remboursement met fin à l’abonnement et fait passer votre compte au forfait Gratuit.',
 		},
 		{
 			term: 'Paiement',
@@ -386,62 +395,67 @@ const fr: PricingCopy = {
 		},
 		{
 			title: 'Vous connecter',
-			body: 'L’application est en anglais pour l’instant. Dans Settings > Account, choisissez « Sign in with your browser ». Un nouveau compte commence avec le forfait Gratuit.',
+			body: 'L’application est en anglais pour l’instant. Dans Settings > Account, choisissez «\u00a0Sign in with your browser\u00a0». Un nouveau compte commence avec le forfait Gratuit.',
 		},
 		{
 			title: 'Activer la synchronisation',
-			body: 'Dans Settings > Sync and devices, choisissez « Turn on sync ».',
+			body: 'Dans Settings > Sync and devices, choisissez «\u00a0Turn on sync\u00a0».',
 		},
 	],
 	faqKicker: 'FAQ',
-	faqHeading: 'Questions sur la synchronisation.',
+	faqHeading: 'Questions sur les tarifs, l’IA et la synchro.',
 	faqMore: 'Une autre question? Écrivez à',
 	faqs: [
 		{
-			question: 'Ai-je besoin d’un compte?',
+			question: 'Dois-je payer Noura pour des crédits IA ou les Orbs\u00a0?',
 			answer:
-				'Pas pour l’application. Noura fonctionne hors ligne, sans compte. La synchronisation exige un compte gratuit : une adresse courriel, avec une clé d’accès ou des liens de connexion envoyés par courriel.',
+				'Non. Le Chat interactif, les Orbs autonomes, les extensions intégrées et le MCP bidirectionnel sont inclus gratuitement dans l’application de bureau sous licence MIT. Branchez vos clés API pour plus de 300 fournisseurs, utilisez ChatGPT Plus ou Pro ou lancez Ollama hors ligne. Noura n’ajoute aucune marge sur les jetons et ne vend aucun forfait de crédits IA.',
 		},
 		{
-			question: 'Qu’est-ce qui compte dans mon stockage?',
+			question: 'Ai-je besoin d’un compte\u00a0?',
+			answer:
+				'Pas pour l’application. Noura fonctionne hors ligne, sans compte. La synchronisation hébergée exige un compte gratuit\u00a0: une adresse courriel, avec une clé d’accès ou des liens de connexion envoyés par courriel.',
+		},
+		{
+			question: 'Qu’est-ce qui compte dans mon stockage\u00a0?',
 			answer:
 				'Les fichiers chiffrés des espaces de travail dont vous êtes propriétaire, historique des versions compris. Un espace de travail que vous rejoignez compte dans le stockage de son propriétaire, pas dans le vôtre.',
 		},
 		{
-			question: 'Puis-je partager un espace de travail?',
+			question: 'Puis-je partager un espace sans payer par siège\u00a0?',
 			answer:
-				'Oui. Invitez des personnes depuis l’application. Rejoindre l’espace de travail de quelqu’un d’autre est gratuit avec les trois forfaits et n’utilise pas votre stockage. Un espace Gratuit accueille jusqu’à 4 membres, et un espace Standard ou Plus, jusqu’à 20.',
+				'Oui. Invitez des personnes depuis l’application. Rejoindre l’espace de quelqu’un d’autre est gratuit sur les trois forfaits et n’utilise pas votre stockage. Un propriétaire sur Gratuit accueille jusqu’à 4\u00a0membres, et sur Standard (4\u00a0$\u00a0US/mois annuel) ou Plus (8\u00a0$\u00a0US/mois annuel), jusqu’à 20.',
 		},
 		{
-			question: 'Que se passe-t-il si je dépasse ma limite?',
+			question: 'Que se passe-t-il si je dépasse ma limite\u00a0?',
 			answer:
 				'Si vous utilisez plus de stockage que votre forfait n’en comprend, la synchronisation met les nouvelles modifications en attente jusqu’à ce que vous libériez de l’espace ou changiez de forfait. Vos fichiers restent sur votre ordinateur, et vous pouvez continuer à y travailler. Si vous possédez plus d’espaces de travail qu’un forfait plus petit n’en permet, les espaces en trop passent en lecture seule et sont fermés après 90\u00a0jours, à moins que vous changiez de forfait. Les membres gardent leurs dossiers locaux.',
 		},
 		{
-			question: 'Comment résilier, et puis-je être remboursé?',
+			question: 'Comment résilier, et puis-je être remboursé\u00a0?',
 			answer:
-				'Résiliez en tout temps avec le bouton «\u00a0Résilier le forfait\u00a0» de votre compte sur sync.noura.app. Votre forfait reste actif jusqu’à la fin de la période payée, puis passe au forfait Gratuit. Si vous habitez au Québec, vous pouvez plutôt choisir «\u00a0Mettre fin aujourd’hui\u00a0» et obtenir le remboursement de la partie non utilisée. Si vous le demandez dans les 14 jours suivant un paiement, nous le remboursons en entier, et votre compte passe au forfait Gratuit.',
+				'Résiliez en tout temps avec le bouton «\u00a0Résilier le forfait\u00a0» de votre compte sur sync.noura.app. Votre forfait reste actif jusqu’à la fin de la période payée, puis passe au forfait Gratuit. Si vous habitez au Québec, vous pouvez plutôt choisir «\u00a0Mettre fin aujourd’hui\u00a0» et obtenir le remboursement de la partie non utilisée. Si vous le demandez dans les 14\u00a0jours suivant un paiement, nous le remboursons en entier, et votre compte passe au forfait Gratuit.',
 			link: {
 				label: 'Politique de remboursement',
 				target: { route: 'refunds' },
 			},
 		},
 		{
-			question: 'Les prix incluent-ils les taxes?',
+			question: 'Les prix incluent-ils les taxes\u00a0?',
 			answer:
-				'Non. Les prix sont en dollars américains, par personne, et notre partenaire de paiement ajoute les taxes de vente ou la TVA applicables au moment du paiement.',
+				'Non. Les prix sont en dollars américains, par compte, et notre partenaire de paiement ajoute les taxes de vente ou la TVA applicables au moment du paiement.',
 		},
 		{
-			question: 'Puis-je héberger la synchronisation moi-même?',
+			question: 'Puis-je héberger la synchronisation moi-même\u00a0?',
 			answer:
-				'Oui. Le serveur de synchronisation est libre, sous licence MIT, comme l’application. Installez-le sur votre propre machine; ces forfaits ne s’appliquent alors pas.',
+				'Oui. Le serveur de synchronisation est libre, sous licence MIT, comme l’application. Installez-le sur votre propre machine gratuitement pour toujours; ces forfaits hébergés ne s’appliquent alors pas.',
 			link: {
 				label: 'Guide d’auto-hébergement (en anglais)',
 				target: { href: 'selfHosting' },
 			},
 		},
 		{
-			question: 'Pouvez-vous lire mon espace de travail?',
+			question: 'Pouvez-vous lire mon espace de travail\u00a0?',
 			answer:
 				'Non. Vos appareils chiffrent chaque fichier avant qu’il ne les quitte, et les clés restent sur vos appareils et ceux de vos membres. Le serveur conserve des données chiffrées et ce qu’il lui faut pour les synchroniser, comme leur taille et la liste des membres d’un espace de travail.',
 			link: {
@@ -453,28 +467,29 @@ const fr: PricingCopy = {
 };
 
 const es: PricingCopy = {
-	title: 'Precios: app gratuita y sincronización cifrada · Noura',
+	title: 'Precios: app MIT gratis, cero recargo IA y sincronización cifrada · Noura',
 	description:
-		'La aplicación de Noura es gratis. La sincronización es opcional y cifrada de extremo a extremo: Gratis con 100 MB, Estándar desde $4 USD al mes y Plus desde $8 USD al mes.',
+		'La app de escritorio MIT, los plugins, Chat y Orbs con tus claves u Ollama son gratis y sin recargo por créditos de IA. Sincronización cifrada desde $0 (4 miembros), $4 USD/mes anual (20 miembros) o autoalojamiento gratis.',
 	kicker: 'Precios',
-	heading: ['La aplicación es gratis.', 'La sincronización es opcional.'],
+	heading: ['App y agentes de IA gratis.', 'Sincronización cifrada opcional.'],
 	intro:
-		'La aplicación funciona sin conexión y no cuesta nada. Añade sincronización cifrada de extremo a extremo para mantener tus espacios de trabajo en todos tus equipos y compartirlos con quienes invites.',
+		'La aplicación de escritorio MIT, todos los plugins integrados y Chat y Orbs con tus propias claves API u Ollama cuestan $0, con cero recargo por créditos de IA. Añade sincronización cifrada de extremo a extremo desde $0 hasta para 4 miembros o $4 USD al mes con facturación anual hasta para 20, o autoaloja el servidor MIT gratis para siempre.',
 	periodLegend: 'Periodo de facturación',
 	periods: { year: 'Anual', month: 'Mensual' },
 	save: 'Ahorra 20%',
 	plans: {
 		free: {
 			name: 'Gratis',
-			summary: 'Sincroniza un espacio de trabajo en todos tus dispositivos.',
+			summary:
+				'Sincroniza un espacio en dispositivos ilimitados y hasta 4 miembros.',
 		},
 		standard: {
 			name: 'Estándar',
-			summary: 'Para un espacio de trabajo que ya superó los 100 MB.',
+			summary: 'Un espacio compartido de hasta 1 GB y 20 miembros.',
 		},
 		plus: {
 			name: 'Plus',
-			summary: 'Para varios espacios de trabajo o archivos de hasta 200 MB.',
+			summary: 'Hasta 10 espacios, 20 miembros cada uno y archivos de hasta 200 MB.',
 		},
 	},
 	freePrice: 'con una cuenta gratuita',
@@ -507,12 +522,12 @@ const es: PricingCopy = {
 	includedHeading: 'Todos los planes incluyen',
 	included: [
 		'Cifrado de extremo a extremo',
-		'Dispositivos ilimitados',
-		'Historial de versiones dentro de tu almacenamiento',
+		'Dispositivos ilimitados e historial de versiones',
+		'Cero recargo por créditos de IA (tus claves u Ollama)',
 		'Unirte gratis a espacios de otras personas',
 	],
 	finePrint: [
-		'Precios en dólares estadounidenses, por persona. Nuestro socio de pagos añade impuestos de venta o IVA al finalizar la compra cuando corresponde. Consulta los ',
+		'Precios en dólares estadounidenses, por cuenta. Nuestro socio de pagos añade impuestos de venta o IVA al finalizar la compra cuando corresponde. Consulta los ',
 		'términos de suscripción',
 		' y la ',
 		'política de reembolso',
@@ -550,7 +565,7 @@ const es: PricingCopy = {
 		{
 			term: 'Precio',
 			detail:
-				'En dólares estadounidenses, por persona, tal como se muestra arriba. Nuestro socio de pagos añade impuestos de venta o IVA cuando corresponde y muestra el total antes de pagar. No hay cargos adicionales.',
+				'En dólares estadounidenses, por cuenta, tal como se muestra arriba. Nuestro socio de pagos añade impuestos de venta o IVA cuando corresponde y muestra el total antes de pagar. No hay cargos adicionales.',
 		},
 		{
 			term: 'Facturación y renovación',
@@ -591,13 +606,18 @@ const es: PricingCopy = {
 		},
 	],
 	faqKicker: 'FAQ',
-	faqHeading: 'Preguntas sobre la sincronización.',
+	faqHeading: 'Preguntas sobre precios, IA y sincronización.',
 	faqMore: '¿Tienes otra duda? Escribe a',
 	faqs: [
 		{
+			question: '¿Tengo que pagar a Noura por créditos de IA u Orbs?',
+			answer:
+				'No. El Chat interactivo, los Orbs autónomos, los plugins integrados y el MCP bidireccional vienen incluidos gratis en la aplicación de escritorio bajo licencia MIT. Conecta tus propias claves API para más de 300 proveedores, inicia sesión con ChatGPT Plus o Pro o corre Ollama sin conexión. Noura añade cero recargo por tokens y no vende paquetes de créditos de IA.',
+		},
+		{
 			question: '¿Necesito una cuenta?',
 			answer:
-				'No para la aplicación. Noura funciona sin conexión y sin cuenta. La sincronización requiere una cuenta gratuita: un correo electrónico, más una llave de acceso o enlaces de inicio de sesión por correo.',
+				'No para la aplicación. Noura funciona sin conexión y sin cuenta. La sincronización alojada requiere una cuenta gratuita: un correo electrónico, más una llave de acceso o enlaces de inicio de sesión por correo.',
 		},
 		{
 			question: '¿Qué cuenta dentro de mi almacenamiento?',
@@ -605,9 +625,9 @@ const es: PricingCopy = {
 				'Los archivos cifrados de los espacios de trabajo que te pertenecen, incluido su historial de versiones. Un espacio al que te unes cuenta en el almacenamiento de su propietario, no en el tuyo.',
 		},
 		{
-			question: '¿Puedo compartir un espacio de trabajo?',
+			question: '¿Puedo compartir un espacio sin pagar por asiento?',
 			answer:
-				'Sí. Invita a otras personas desde la aplicación. Unirse al espacio de alguien más es gratis en los tres planes y no consume tu almacenamiento. Un espacio Gratis admite hasta 4 miembros, y uno Estándar o Plus hasta 20.',
+				'Sí. Invita a otras personas desde la aplicación. Unirse al espacio de alguien más es gratis en los tres planes y no consume tu almacenamiento. Un titular en Gratis puede invitar hasta a 4 miembros, y en Estándar ($4 USD/mes anual) o Plus ($8 USD/mes anual), hasta a 20.',
 		},
 		{
 			question: '¿Qué pasa si supero mi límite?',
@@ -623,12 +643,12 @@ const es: PricingCopy = {
 		{
 			question: '¿Los precios incluyen impuestos?',
 			answer:
-				'No. Los precios están en dólares estadounidenses, por persona, y nuestro socio de pagos añade impuestos de venta o IVA al finalizar la compra cuando corresponde.',
+				'No. Los precios están en dólares estadounidenses, por cuenta, y nuestro socio de pagos añade impuestos de venta o IVA al finalizar la compra cuando corresponde.',
 		},
 		{
 			question: '¿Puedo alojar la sincronización por mi cuenta?',
 			answer:
-				'Sí. El servidor de sincronización es de código abierto bajo licencia MIT, igual que la aplicación. Ejecútalo en tu propio servidor y estos planes no se aplican.',
+				'Sí. El servidor de sincronización es de código abierto bajo licencia MIT, igual que la aplicación. Ejecútalo gratis en tu propio servidor para siempre y estos planes alojados no se aplican.',
 			link: {
 				label: 'Guía de autoalojamiento',
 				target: { href: 'selfHosting' },

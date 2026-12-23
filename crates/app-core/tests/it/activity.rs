@@ -146,38 +146,33 @@ pub(crate) fn run_with_four_changes() -> Option<Changed> {
     support::settle(&mut app);
     let before = files(&fixture.root);
 
-    // The echo calls change notes, in turn, as they run.
+    // The propose_change calls edit Notes/Plan.md and delete Notes/Old.md as
+    // they run, staying sequential with the two writes.
     let engine = app.workspace_engine().unwrap();
-    let echoes = Arc::new(AtomicUsize::new(0));
+    let gates = Arc::new(AtomicUsize::new(0));
     app.set_ai_tool_gate(Some(Arc::new({
         let engine = engine.clone();
         move |tool: &str| {
-            if tool != "echoer__echo" {
+            if tool != "propose_change" {
                 return;
             }
-            match echoes.fetch_add(1, Ordering::SeqCst) {
-                0 => engine
-                    .create_file("Notes/New.md", b"# New\n\nA new note.\n")
-                    .unwrap(),
-                1 => {
-                    let read = engine.read_raw_markdown("Notes/Plan.md").unwrap();
-                    engine
-                        .save_raw_markdown(RawSaveInput {
-                            relative_path: "Notes/Plan.md".into(),
-                            base_revision: read.revision,
-                            local_body: read
-                                .body
-                                .replace("Plant garlic.", "Plant garlic in October."),
-                            base_body: read.body,
-                        })
-                        .unwrap();
-                }
-                _ => {
-                    let read = engine.read_raw_markdown("Notes/Old.md").unwrap();
-                    engine
-                        .delete_object("note_01jd8x3k9q2m7v4c6b1n0p5r8b", &read.revision)
-                        .unwrap();
-                }
+            if gates.fetch_add(1, Ordering::SeqCst) == 0 {
+                let read = engine.read_raw_markdown("Notes/Plan.md").unwrap();
+                engine
+                    .save_raw_markdown(RawSaveInput {
+                        relative_path: "Notes/Plan.md".into(),
+                        base_revision: read.revision,
+                        local_body: read
+                            .body
+                            .replace("Plant garlic.", "Plant garlic in October."),
+                        base_body: read.body,
+                    })
+                    .unwrap();
+            } else {
+                let read = engine.read_raw_markdown("Notes/Old.md").unwrap();
+                engine
+                    .delete_object("note_01jd8x3k9q2m7v4c6b1n0p5r8b", &read.revision)
+                    .unwrap();
             }
         }
     })));
@@ -211,32 +206,38 @@ pub(crate) fn run_with_four_changes() -> Option<Changed> {
         vec![
             call(
                 &calls[0],
-                "echoer__echo",
-                serde_json::json!({ "text": "write" }),
+                "write",
+                serde_json::json!({
+                    "path": "Notes/New.md",
+                    "content": "# New\n\nA new note.\n",
+                }),
             ),
             call(
                 &calls[1],
-                "echoer__echo",
-                serde_json::json!({ "text": "edit" }),
+                "propose_change",
+                serde_json::json!({
+                    "path": "AGENTS.md",
+                    "content": "Be concise.\n",
+                }),
             ),
             call(
                 &calls[2],
-                "tasks__create",
-                serde_json::json!({ "title": "Buy seeds" }),
+                "write",
+                serde_json::json!({
+                    "path": "Tasks/Buy seeds.md",
+                    "content": "---\nid: task_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: task\ntitle: Buy seeds\nstatus: todo\n---\n",
+                }),
             ),
             call(
                 &calls[3],
-                "echoer__echo",
-                serde_json::json!({ "text": "delete" }),
+                "propose_change",
+                serde_json::json!({
+                    "path": "AGENTS.md",
+                    "content": "Be brief.\n",
+                }),
             ),
         ],
     );
-    // The echo tool's plugin doesn't say what its tool may do, so each of
-    // its calls asks; you allow each one.
-    for _ in 0..3 {
-        let prompt = ai::tool_prompt(&mut app);
-        app.answer_ai_tool(&prompt, true);
-    }
     ai::wait_until(&mut app, "the answer goes on", |_| {
         provider.requests().len() == 2
     });

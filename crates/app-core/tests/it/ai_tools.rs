@@ -1,14 +1,12 @@
 //! Seam 1: tools in AI chats. Noura runs every call the model asks for
 //! itself, writes each to the chat, and carries its result back to the
 //! model in the same run, written to the chat before the next request
-//! leaves. A plain chat offers the tools that plugins on in the workspace
-//! register, such as the Tasks plugin's, and Noura's note tools. While a
-//! chat asks before changes, a call to a tool that may change the
-//! workspace waits for Noura's prompt: it runs only once you allow it, and
-//! a denial, Stop or another workspace keeps it from running. A tool its
-//! manifest lists as read-only, and that you approved as one, never asks.
-//! A plain chat starts in Auto mode, where such changes run without a
-//! prompt.
+//! leaves. A plain chat offers Noura's bare file and shell tools rather
+//! than plugin tools. While a chat asks before changes, a call to a tool
+//! that may change the workspace waits for Noura's prompt: it runs only
+//! once you allow it, and a denial, Stop or another workspace keeps it
+//! from running. A plain chat starts in Auto mode, where such changes
+//! run without a prompt.
 
 use crate::support;
 use std::{sync::Arc, time::Duration};
@@ -18,7 +16,7 @@ use local_core::AiToolCall;
 use support::{
     FakeSystem, Fixture,
     ai::{self, FakeProvider},
-    plugins, tasks,
+    plugins,
 };
 
 /// Press the probe's button `node` on its page `hello`, and return the
@@ -229,32 +227,21 @@ fn a_call_to_a_tool_the_run_didn_t_offer_fails_without_a_prompt() {
     assert_eq!(result["error"]["code"], "tool-not-found", "{result}");
 }
 
-/// The Tasks plugin and the AI plugin on, with the provider Local set up.
+/// The Chat plugin on, with the provider Local set up.
 /// The app comes first, so it closes before its folders go.
 struct Tooled {
     app: App,
     provider: Arc<FakeProvider>,
     id: String,
-    _plugins: (plugins::PluginFolder, plugins::PluginFolder),
+    _chat: plugins::PluginFolder,
     fixture: Fixture,
 }
 
 impl Tooled {
     fn new() -> Option<Self> {
-        Self::with_tasks_manifest(tasks::MANIFEST)
-    }
-
-    /// [`Tooled::new`] with the Tasks plugin installed under `manifest`.
-    fn with_tasks_manifest(manifest: &str) -> Option<Self> {
-        let fixture = Fixture::new(&[]);
+        let fixture = Fixture::new(&[("Notes/Garden.md", b"Tomatoes.\n")]);
         let mut app = fixture.app_with(FakeSystem::new());
         let provider = FakeProvider::new();
-        let component = plugins::built("tasks_plugin")?;
-        let tasks = plugins::PluginFolder::new(manifest, "tasks_plugin.wasm", &component);
-        plugins::install_and_enable(&mut app, tasks.path(), "tasks");
-        plugins::wait_until(&mut app, "the Tasks page shows", |app| {
-            app.plugin_frame().page(tasks::PAGE).cloned().is_some()
-        });
         let chat = ai::with_ai(&mut app, &provider)?;
         let id = app
             .save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
@@ -267,7 +254,7 @@ impl Tooled {
             app,
             provider,
             id,
-            _plugins: (tasks, chat),
+            _chat: chat,
             fixture,
         })
     }
@@ -305,23 +292,26 @@ impl Tooled {
         );
     }
 
-    /// End request `index` with a call that creates the task Water the
+    /// End request `index` with a call that writes the note Water the
     /// tomatoes.
-    fn create(&self, index: usize, call: &str) {
+    fn write_note(&self, index: usize, call: &str) {
         self.call(
             index,
             call,
-            "tasks__create",
-            serde_json::json!({ "title": "Water the tomatoes" }),
+            "write",
+            serde_json::json!({
+                "path": NOTE_PATH,
+                "content": "status: todo\n",
+            }),
         );
     }
 
-    fn task_file(&self) -> String {
-        String::from_utf8(self.fixture.read("Tasks/Water the tomatoes.md")).unwrap()
+    fn note_file(&self) -> String {
+        String::from_utf8(self.fixture.read(NOTE_PATH)).unwrap()
     }
 
-    fn has_task(&self) -> bool {
-        self.fixture.exists("Tasks/Water the tomatoes.md")
+    fn has_note(&self) -> bool {
+        self.fixture.exists(NOTE_PATH)
     }
 
     fn result(&mut self, call: &str) -> serde_json::Value {
@@ -349,32 +339,38 @@ impl Tooled {
     }
 }
 
+const NOTE_PATH: &str = "Notes/Water the tomatoes.md";
+
 #[test]
-fn with_asking_off_the_model_creates_and_completes_a_real_task_without_a_prompt() {
+fn with_asking_off_the_model_writes_and_edits_a_note_without_a_prompt() {
     let Some(mut tooled) = Tooled::without_asking() else {
         return;
     };
-    tooled.send("Add a task to water the tomatoes, then check it off", 0);
-    tooled.create(0, "call_1");
+    tooled.send("Add a note to water the tomatoes, then mark it done", 0);
+    tooled.write_note(0, "call_1");
     let created = tooled.result("call_1");
     assert_eq!(
         tooled.app.ai_tool_prompt(),
         None,
         "Noura asks about nothing"
     );
-    let task = created["id"].as_str().unwrap().to_owned();
-    let revision = created["revision"].as_str().unwrap().to_owned();
-    assert!(tooled.task_file().contains("status: todo"));
+    assert_eq!(created["path"], NOTE_PATH, "{created}");
+    assert_eq!(created["created"], true, "{created}");
+    assert!(tooled.note_file().contains("status: todo"));
 
     tooled.wait_for_request(1);
     tooled.call(
         1,
         "call_2",
-        "tasks__complete",
-        serde_json::json!({ "id": task, "expected_revision": revision }),
+        "edit",
+        serde_json::json!({
+            "path": NOTE_PATH,
+            "edits": [{ "oldText": "status: todo", "newText": "status: done" }],
+        }),
     );
-    let completed = tooled.result("call_2");
-    assert_eq!(completed["properties"]["status"], "done", "{completed}");
+    let edited = tooled.result("call_2");
+    assert_eq!(edited["path"], NOTE_PATH, "{edited}");
+    assert!(tooled.note_file().contains("status: done"));
     assert_eq!(tooled.app.ai_tool_prompt(), None);
     tooled.wait_for_request(2);
     tooled.provider.say(2, "Done.");
@@ -387,8 +383,8 @@ fn with_asking_off_the_model_creates_and_completes_a_real_task_without_a_prompt(
     assert_eq!(
         ai::activities(&tooled.app),
         [
-            ("Created a task".to_owned(), ActivityState::Done),
-            ("Completed a task".to_owned(), ActivityState::Done),
+            (format!("Created {NOTE_PATH}"), ActivityState::Done),
+            (format!("Edited {NOTE_PATH}"), ActivityState::Done),
         ]
     );
 }
@@ -397,7 +393,7 @@ fn with_asking_off_the_model_creates_and_completes_a_real_task_without_a_prompt(
 fn a_plain_chat_starts_in_auto_mode() {
     let fixture = Fixture::new(&[]);
     let app = fixture.app_with(FakeSystem::new());
-    // Auto: a change you can undo, such as a new task, runs without a
+    // Auto: a change you can undo, such as a new note, runs without a
     // prompt, as the test with asking off shows.
     assert!(!app.ai_asks_before_changes());
 }
@@ -408,10 +404,15 @@ fn asking_before_changes_runs_a_read_only_tool_without_a_prompt_and_a_write_asks
         return;
     };
     assert!(tooled.app.ai_asks_before_changes());
-    tooled.send("What's on my list?", 0);
-    tooled.call(0, "call_1", "tasks__list", serde_json::json!({}));
-    let listed = tooled.result("call_1");
-    assert!(listed["tasks"].is_array(), "{listed}");
+    tooled.send("What's in my garden note?", 0);
+    tooled.call(
+        0,
+        "call_1",
+        "read",
+        serde_json::json!({ "path": "Notes/Garden.md" }),
+    );
+    let read = tooled.result("call_1");
+    assert_eq!(read["body"], "Tomatoes.\n", "{read}");
     assert_eq!(
         tooled.app.ai_tool_prompt(),
         None,
@@ -420,90 +421,11 @@ fn asking_before_changes_runs_a_read_only_tool_without_a_prompt_and_a_write_asks
     tooled.wait_for_request(1);
 
     // A tool that changes the workspace still asks.
-    tooled.create(1, "call_2");
+    tooled.write_note(1, "call_2");
     let prompt = ai::tool_prompt(&mut tooled.app);
-    assert_eq!(prompt.tool, "create");
-    assert!(!tooled.has_task());
-}
-
-/// Whether the Tasks plugin's `list` tool runs without asking.
-fn list_read_only(app: &App) -> bool {
-    app.plugin_tools()
-        .iter()
-        .any(|tool| tool.plugin_id == "tasks" && tool.name == "list" && tool.read_only)
-}
-
-#[test]
-fn a_read_only_tool_a_new_build_claims_asks_until_you_approve_the_build() {
-    let without = tasks::MANIFEST.replace("read-only = [\"list\"]\n", "");
-    assert_ne!(without, tasks::MANIFEST);
-    let Some(mut tooled) = Tooled::with_tasks_manifest(&without) else {
-        return;
-    };
-    tooled.send("What's on my list?", 0);
-    tooled.call(0, "call_1", "tasks__list", serde_json::json!({}));
-    let prompt = ai::tool_prompt(&mut tooled.app);
-    assert_eq!(prompt.tool, "list");
-    tooled.app.answer_ai_tool(&prompt, true);
-    assert!(tooled.result("call_1")["tasks"].is_array());
-    tooled.wait_for_request(1);
-
-    // A new build claims list only reads. It waits for you, and until
-    // then list asks.
-    tooled
-        ._plugins
-        .0
-        .write("plugin.toml", tasks::MANIFEST.as_bytes());
-    plugins::wait_until(&mut tooled.app, "the build waits for approval", |app| {
-        app.plugins()
-            .iter()
-            .any(|row| row.id == "tasks" && !row.update.is_empty())
-    });
-    tooled.call(1, "call_2", "tasks__list", serde_json::json!({}));
-    let prompt = ai::tool_prompt(&mut tooled.app);
-    assert_eq!(prompt.tool, "list");
-    tooled.app.answer_ai_tool(&prompt, true);
-    assert!(tooled.result("call_2")["tasks"].is_array());
-    tooled.wait_for_request(2);
-
-    assert!(
-        tooled
-            .app
-            .act_on_plugin("tasks", PluginAction::ApproveUpdate)
-    );
-    plugins::wait_until(&mut tooled.app, "list runs without asking", list_read_only);
-    tooled.call(2, "call_3", "tasks__list", serde_json::json!({}));
-    assert!(tooled.result("call_3")["tasks"].is_array());
-    assert_eq!(
-        tooled.app.ai_tool_prompt(),
-        None,
-        "Noura asks about nothing"
-    );
-}
-
-#[test]
-fn a_read_only_tool_you_took_back_asks_again() {
-    let Some(mut tooled) = Tooled::new() else {
-        return;
-    };
-    assert!(list_read_only(&tooled.app));
-    assert!(tooled.app.act_on_plugin(
-        "tasks",
-        PluginAction::Revoke(app_core::Grant::ReadOnly("list".into()))
-    ));
-    plugins::wait_until(&mut tooled.app, "list asks again", |app| {
-        !list_read_only(app)
-    });
-
-    tooled.send("What's on my list?", 0);
-    tooled.call(0, "call_1", "tasks__list", serde_json::json!({}));
-    let prompt = ai::tool_prompt(&mut tooled.app);
-    assert_eq!(prompt.tool, "list");
-    tooled.app.answer_ai_tool(&prompt, false);
-    assert_eq!(
-        tooled.result("call_1"),
-        serde_json::json!({ "denied": true })
-    );
+    assert_eq!(prompt.tool, "write");
+    assert_eq!(prompt.heading, format!("Change {NOTE_PATH}"));
+    assert!(!tooled.has_note());
 }
 
 #[test]
@@ -511,53 +433,53 @@ fn turning_asking_off_runs_the_call_the_prompt_waits_on() {
     let Some(mut tooled) = Tooled::new() else {
         return;
     };
-    tooled.send("Add a task to water the tomatoes", 0);
-    tooled.create(0, "call_1");
+    tooled.send("Add a note to water the tomatoes", 0);
+    tooled.write_note(0, "call_1");
     ai::tool_prompt(&mut tooled.app);
-    assert!(!tooled.has_task());
+    assert!(!tooled.has_note());
 
     tooled.app.set_ai_asks_before_changes(false).unwrap();
     let created = tooled.result("call_1");
-    assert!(created["id"].as_str().unwrap().starts_with("task_"));
-    assert!(tooled.has_task());
+    assert_eq!(created["path"], NOTE_PATH, "{created}");
+    assert!(tooled.has_note());
     assert_eq!(tooled.app.ai_tool_prompt(), None);
 }
 
 #[test]
-fn the_model_creates_and_completes_a_real_task_once_you_allow_each_call() {
+fn the_model_writes_and_edits_a_note_once_you_allow_each_call() {
     let Some(mut tooled) = Tooled::new() else {
         return;
     };
-    tooled.send("Add a task to water the tomatoes, then check it off", 0);
+    tooled.send("Add a note to water the tomatoes, then mark it done", 0);
     let offered = tooled.provider.requests()[0].tools.clone();
+    for tool in ai::NOTE_TOOLS {
+        assert!(offered.contains(&tool.to_owned()), "{tool}: {offered:?}");
+    }
     assert!(
-        offered.contains(&"tasks__create".to_owned())
-            && offered.contains(&"tasks__complete".to_owned()),
+        !offered.iter().any(|tool| tool.starts_with("tasks__")),
         "{offered:?}"
     );
 
-    tooled.create(0, "call_1");
+    tooled.write_note(0, "call_1");
     let prompt = ai::tool_prompt(&mut tooled.app);
-    assert_eq!(prompt.tool, "create");
-    assert_eq!(prompt.plugin_id, "tasks");
-    assert_eq!(prompt.plugin_name, "Tasks");
-    assert_eq!(prompt.input, "{\n  \"title\": \"Water the tomatoes\"\n}");
-    assert!(!tooled.has_task(), "nothing runs before you allow it");
+    assert_eq!(prompt.tool, "write");
+    assert_eq!(prompt.plugin_id, "noura");
+    assert_eq!(prompt.plugin_name, "Noura");
+    assert_eq!(prompt.heading, format!("Change {NOTE_PATH}"));
+    assert!(!tooled.has_note(), "nothing runs before you allow it");
     tooled.app.answer_ai_tool(&prompt, true);
 
     let created = tooled.result("call_1");
-    let task = created["id"].as_str().unwrap().to_owned();
-    let revision = created["revision"].as_str().unwrap().to_owned();
-    assert!(task.starts_with("task_"), "{created}");
-    assert!(tooled.task_file().contains("status: todo"));
+    assert_eq!(created["path"], NOTE_PATH, "{created}");
+    assert!(tooled.note_file().contains("status: todo"));
 
     tooled.wait_for_request(1);
     let carried = tooled.provider.requests()[1].messages.clone();
     assert_eq!(
         carried[0],
-        "user: Add a task to water the tomatoes, then check it off"
+        "user: Add a note to water the tomatoes, then mark it done"
     );
-    assert!(carried[1].starts_with("assistant: call call_1 tasks__create"));
+    assert!(carried[1].starts_with("assistant: call call_1 write"));
     assert!(
         carried[2].starts_with("tool: result call_1 {"),
         "{carried:?}"
@@ -565,16 +487,19 @@ fn the_model_creates_and_completes_a_real_task_once_you_allow_each_call() {
     tooled.call(
         1,
         "call_2",
-        "tasks__complete",
-        serde_json::json!({ "id": task, "expected_revision": revision }),
+        "edit",
+        serde_json::json!({
+            "path": NOTE_PATH,
+            "edits": [{ "oldText": "status: todo", "newText": "status: done" }],
+        }),
     );
     let prompt = ai::tool_prompt(&mut tooled.app);
-    assert_eq!(prompt.tool, "complete");
+    assert_eq!(prompt.tool, "edit");
     tooled.app.answer_ai_tool(&prompt, true);
 
-    let completed = tooled.result("call_2");
-    assert_eq!(completed["properties"]["status"], "done", "{completed}");
-    assert!(tooled.task_file().contains("status: done"));
+    let edited = tooled.result("call_2");
+    assert_eq!(edited["path"], NOTE_PATH, "{edited}");
+    assert!(tooled.note_file().contains("status: done"));
     tooled.wait_for_request(2);
     tooled.provider.say(2, "Done.");
     tooled.provider.finish(2);
@@ -588,8 +513,8 @@ fn a_denied_call_never_runs_and_the_model_hears_so() {
     let Some(mut tooled) = Tooled::new() else {
         return;
     };
-    tooled.send("Add a task to water the tomatoes", 0);
-    tooled.create(0, "call_1");
+    tooled.send("Add a note to water the tomatoes", 0);
+    tooled.write_note(0, "call_1");
     let prompt = ai::tool_prompt(&mut tooled.app);
     tooled.app.answer_ai_tool(&prompt, false);
 
@@ -598,7 +523,7 @@ fn a_denied_call_never_runs_and_the_model_hears_so() {
         serde_json::json!({ "denied": true })
     );
     tooled.call_ending("call_1", "completed");
-    assert!(!tooled.has_task());
+    assert!(!tooled.has_note());
     // The model hears the denial and answers again.
     tooled.wait_for_request(1);
     assert_eq!(tooled.app.ai_tool_prompt(), None);
@@ -613,11 +538,11 @@ fn stop_while_noura_asks_denies_the_call_and_ends_the_run() {
     let Some(mut tooled) = Tooled::new() else {
         return;
     };
-    tooled.send("Add a task to water the tomatoes", 0);
-    tooled.create(0, "call_1");
+    tooled.send("Add a note to water the tomatoes", 0);
+    tooled.write_note(0, "call_1");
     ai::tool_prompt(&mut tooled.app);
     ai::wait_until(&mut tooled.app, "the call waits for you", |app| {
-        ai::activities(app) == [("Create a task".to_owned(), ActivityState::Waiting)]
+        ai::activities(app) == [(format!("Writing {NOTE_PATH}"), ActivityState::Waiting)]
     });
 
     ai::stop(&mut tooled.app);
@@ -629,7 +554,7 @@ fn stop_while_noura_asks_denies_the_call_and_ends_the_run() {
     ai::wait_until(&mut tooled.app, "the chat takes a message again", |app| {
         ai::buttons(app).is_empty() && app.ai_tool_prompt().is_none()
     });
-    assert!(!tooled.has_task());
+    assert!(!tooled.has_note());
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(tooled.provider.requests().len(), 1, "no request follows");
 }
@@ -639,8 +564,8 @@ fn opening_another_workspace_while_noura_asks_denies_the_call() {
     let Some(mut tooled) = Tooled::new() else {
         return;
     };
-    tooled.send("Add a task to water the tomatoes", 0);
-    tooled.create(0, "call_1");
+    tooled.send("Add a note to water the tomatoes", 0);
+    tooled.write_note(0, "call_1");
     ai::tool_prompt(&mut tooled.app);
 
     let other = tooled.fixture.outside();
@@ -657,7 +582,7 @@ fn opening_another_workspace_while_noura_asks_denies_the_call() {
         tooled.result("call_1"),
         serde_json::json!({ "denied": true })
     );
-    assert!(!tooled.has_task());
+    assert!(!tooled.has_note());
     assert_eq!(tooled.provider.requests().len(), 1);
 }
 
@@ -666,8 +591,8 @@ fn the_call_is_on_disk_in_progress_before_it_runs_and_its_result_after() {
     let Some(mut tooled) = Tooled::new() else {
         return;
     };
-    tooled.send("Add a task to water the tomatoes", 0);
-    tooled.create(0, "call_1");
+    tooled.send("Add a note to water the tomatoes", 0);
+    tooled.write_note(0, "call_1");
     let prompt = ai::tool_prompt(&mut tooled.app);
 
     let call = tooled.call_file("call_1");
@@ -677,7 +602,7 @@ fn the_call_is_on_disk_in_progress_before_it_runs_and_its_result_after() {
     );
     assert_eq!(
         ai::frontmatter(&call, "tool_name").as_deref(),
-        Some("tasks__create")
+        Some("write")
     );
     assert!(
         !ai::message_files(&tooled.fixture.root)
@@ -688,7 +613,7 @@ fn the_call_is_on_disk_in_progress_before_it_runs_and_its_result_after() {
 
     tooled.app.answer_ai_tool(&prompt, true);
     tooled.result("call_1");
-    assert!(tooled.has_task());
+    assert!(tooled.has_note());
     tooled.call_ending("call_1", "completed");
 }
 
@@ -697,48 +622,38 @@ fn a_tool_write_with_a_stale_revision_fails_and_keeps_the_file() {
     let Some(mut tooled) = Tooled::new() else {
         return;
     };
-    tooled.send("Add a task to water the tomatoes, then check it off", 0);
-    tooled.create(0, "call_1");
+    tooled.send("Add a note to water the tomatoes, then mark it done", 0);
+    tooled.write_note(0, "call_1");
     let prompt = ai::tool_prompt(&mut tooled.app);
     tooled.app.answer_ai_tool(&prompt, true);
-    let created = tooled.result("call_1");
-    let task = created["id"].as_str().unwrap().to_owned();
-    let revision = created["revision"].as_str().unwrap().to_owned();
+    tooled.result("call_1");
 
-    // Another app changes the task after the model read it.
+    // Another app changes the note after the model wrote it.
     let edited = tooled
-        .task_file()
+        .note_file()
         .replace("status: todo", "status: in-progress");
-    std::fs::write(
-        tooled.fixture.root.join("Tasks/Water the tomatoes.md"),
-        &edited,
-    )
-    .unwrap();
+    std::fs::write(tooled.fixture.root.join(NOTE_PATH), &edited).unwrap();
     tooled.wait_for_request(1);
     tooled.call(
         1,
         "call_2",
-        "tasks__complete",
-        serde_json::json!({ "id": task, "expected_revision": revision }),
+        "edit",
+        serde_json::json!({
+            "path": NOTE_PATH,
+            "edits": [{ "oldText": "status: todo", "newText": "status: done" }],
+        }),
     );
     let prompt = ai::tool_prompt(&mut tooled.app);
     tooled.app.answer_ai_tool(&prompt, true);
 
     let refused = tooled.result("call_2");
-    assert_eq!(refused["error"]["code"], "tool-failed", "{refused}");
-    assert!(
-        refused["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("revision_conflict"),
-        "{refused}"
-    );
+    assert_eq!(refused["error"]["code"], "file_changed", "{refused}");
     let call = tooled.call_ending("call_2", "failed");
     assert_eq!(
         ai::frontmatter(&call, "error_code").as_deref(),
-        Some("tool-failed")
+        Some("file_changed")
     );
-    assert_eq!(tooled.task_file(), edited, "the outside edit stays");
+    assert_eq!(tooled.note_file(), edited, "the outside edit stays");
 }
 
 /// The files under the chat's folders whose `kind` is `kind`, once one has
@@ -756,15 +671,13 @@ fn message_with(app: &mut App, root: &std::path::Path, kind: &str, status: &str)
     find(root).unwrap()
 }
 
-const STOPPED: &str = "You turned off a plugin this answer relied on, so it stopped.";
-
 #[test]
 fn turning_off_a_plugin_mid_answer_ends_the_run_as_interrupted_and_keeps_its_files() {
     let Some(mut tooled) = Tooled::new() else {
         return;
     };
-    tooled.send("Add a task to water the tomatoes", 0);
-    tooled.create(0, "call_1");
+    tooled.send("Add a note to water the tomatoes", 0);
+    tooled.write_note(0, "call_1");
     let prompt = ai::tool_prompt(&mut tooled.app);
     tooled.app.answer_ai_tool(&prompt, true);
     tooled.result("call_1");
@@ -777,7 +690,7 @@ fn turning_off_a_plugin_mid_answer_ends_the_run_as_interrupted_and_keeps_its_fil
     assert!(
         tooled
             .app
-            .act_on_plugin("tasks", PluginAction::SetEnabled(false))
+            .act_on_plugin("chat", PluginAction::SetEnabled(false))
     );
     support::settle(&mut tooled.app);
 
@@ -792,23 +705,11 @@ fn turning_off_a_plugin_mid_answer_ends_the_run_as_interrupted_and_keeps_its_fil
         Some("plugin-disabled")
     );
     assert!(answer.ends_with("\nI added\n"), "{answer}");
-    // The task it made stays, and Undo run can take it back.
-    ai::wait_until(&mut tooled.app, "the page says why", |app| {
-        ai::lines(app).contains(&STOPPED.to_owned()) && ai::buttons(app) == ["Undo run"]
-    });
     assert!(
         tooled.provider.cancelled(1),
         "the provider saw the request end"
     );
-    assert!(tooled.has_task(), "the plugin's files stay");
-
-    // The next message offers the model no Tasks tool.
-    tooled.send("Thanks", 2);
-    let offered = tooled.provider.requests()[2].tools.clone();
-    assert!(
-        !offered.iter().any(|tool| tool.starts_with("tasks__")),
-        "{offered:?}"
-    );
+    assert!(tooled.has_note(), "the note it made stays");
 }
 
 #[test]
@@ -830,27 +731,33 @@ fn turning_off_a_plugin_while_its_call_waits_interrupts_the_call_and_never_runs_
     let id = app
         .save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
         .unwrap();
+    app.set_ai_asks_before_changes(true).unwrap();
     support::settle(&mut app);
-    ai::send(&mut app, "Echo hi", &id);
+    ai::send(&mut app, "Add a note to water the tomatoes", &id);
     ai::wait_until(&mut app, "the request leaves", |_| {
         provider.requests().len() == 1
     });
-    assert_eq!(
-        provider.requests()[0].tools,
-        ai::chat_tools(&["echoer__echo", "echoer__widen"])
+    // Plain chats do not offer plugin tools.
+    let offered = &provider.requests()[0].tools;
+    assert!(
+        !offered.iter().any(|tool| tool.starts_with("echoer__")),
+        "{offered:?}"
     );
     provider.call_tools(
         0,
         vec![AiToolCall {
             call_id: "call_1".into(),
-            name: "echoer__echo".into(),
-            arguments: serde_json::json!({ "text": "hi" }),
+            name: "write".into(),
+            arguments: serde_json::json!({
+                "path": NOTE_PATH,
+                "content": "status: todo\n",
+            }),
         }],
     );
     let prompt = ai::tool_prompt(&mut app);
-    assert_eq!(prompt.plugin_id, "echoer");
+    assert_eq!(prompt.plugin_id, "noura");
 
-    assert!(app.act_on_plugin("echoer", PluginAction::SetEnabled(false)));
+    assert!(app.act_on_plugin("chat", PluginAction::SetEnabled(false)));
     support::settle(&mut app);
 
     let call = message_with(&mut app, &fixture.root, "tool-call", "interrupted");
@@ -860,9 +767,48 @@ fn turning_off_a_plugin_while_its_call_waits_interrupts_the_call_and_never_runs_
     );
     let result = ai::tool_result(&mut app, &fixture.root, "call_1");
     assert_eq!(result["error"]["code"], "plugin-disabled", "{result}");
-    ai::wait_until(&mut app, "the page says why", |app| {
-        ai::lines(app).contains(&STOPPED.to_owned())
-    });
     assert_eq!(app.ai_tool_prompt(), None);
+    assert!(!fixture.exists(NOTE_PATH));
     assert_eq!(provider.requests().len(), 1, "no request follows");
+}
+
+/// Chat has no tool of the Tasks plugin. It makes a task by writing its
+/// Markdown file, as the bundled format guide tells it to, and Undo run
+/// takes the task away again.
+#[test]
+fn a_plain_chat_makes_a_task_by_writing_its_file() {
+    const TASK_PATH: &str = "Tasks/Water the tomatoes.md";
+    let Some(mut tooled) = Tooled::without_asking() else {
+        return;
+    };
+    tooled.send("Add a task to water the tomatoes", 0);
+    tooled.call(
+        0,
+        "call_1",
+        "write",
+        serde_json::json!({
+            "path": TASK_PATH,
+            "content": "---\ntype: task\nstatus: todo\ndue: 2026-12-26\n---\n",
+        }),
+    );
+    let created = tooled.result("call_1");
+    assert_eq!(created["created"], true, "{created}");
+    tooled.wait_for_request(1);
+    tooled.provider.say(1, "I added Water the tomatoes.");
+    tooled.provider.finish(1);
+    ai::wait_until(&mut tooled.app, "the answer ends", |app| {
+        ai::buttons(app) == ["Undo run"]
+    });
+    assert_eq!(
+        ai::activities(&tooled.app),
+        [(format!("Created {TASK_PATH}"), ActivityState::Done)]
+    );
+    let bytes = tooled.fixture.read(TASK_PATH);
+    let workspace_format::ParsedMarkdown::Managed(task) =
+        workspace_format::parse_markdown(TASK_PATH, &bytes)
+    else {
+        panic!("the file isn't a task");
+    };
+    assert_eq!(task.object_type, "task");
+    assert!(task.id.starts_with("task_"), "{}", task.id);
 }

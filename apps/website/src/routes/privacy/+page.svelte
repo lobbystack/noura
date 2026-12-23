@@ -92,11 +92,13 @@
 	<p>
 		Some features download files on first use. Speech models come from
 		<a href="https://huggingface.co/privacy">Hugging Face</a>, Chrome for
-		Testing comes from Google's Chrome for Testing storage, and Python, uv and
-		Node come from their publishers on GitHub and nodejs.org. Those hosts
-		receive your IP address and basic request details. The app fetches its
-		signed toolchain list from GitHub when it starts and about once a day, and
-		checks each download against that list or the hash pinned in the app.
+		Testing comes from Google's Chrome for Testing storage, and Python, uv,
+		Node, and the <code>componentize-qjs</code> plugin compiler (downloaded only
+		when AI builds a plugin) come from their publishers on GitHub Releases and
+		nodejs.org. Those hosts receive your IP address and basic request details.
+		The app fetches its signed toolchain list from GitHub when it starts and
+		about once a day, and checks each download against that list or the hash
+		pinned in the app.
 	</p>
 
 	<h3>When you use the desktop app</h3>
@@ -180,10 +182,13 @@
 			with ChatGPT, OpenAI handles that sign-in.
 		</li>
 		<li>
-			<strong>External AI tools.</strong> If you connect an AI assistant to Noura
-			through the Model Context Protocol (MCP), that assistant can read and change
-			your workspace on your device. Noura doesn't ask before any of its actions.
-			The assistant's own privacy policy covers what it sends to its provider.
+			<strong>External AI tools and MCP servers.</strong> If you connect an external
+			AI assistant to Noura through the Model Context Protocol (MCP), that assistant
+			can read and change your workspace on your device without confirmation prompts,
+			under its own privacy policy. If you configure outbound MCP servers for Chat
+			or Orbs, Noura stores their credentials in your operating system's credential
+			store and talks directly from your device to the servers you configure; we
+			never receive that traffic.
 		</li>
 	</ul>
 
@@ -489,8 +494,9 @@
 			<tr>
 				<td>GitHub</td>
 				<td>
-					Code, releases, toolchain manifest, Python and uv release files, and
-					update downloads. It gets your IP address from your device.
+					Code, releases, toolchain manifest, Python, uv, and
+					<code>componentize-qjs</code> release files, and update downloads. It
+					gets your IP address from your device.
 				</td>
 				<td>United States</td>
 			</tr>

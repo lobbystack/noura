@@ -9,7 +9,7 @@ platforms = ["desktop", "mobile"]
 [[capabilities]]
 name = "object-types"
 
-# The Orbs page, Home, and the list of Orbs.
+# The Orbs page and the list of Orbs.
 [[capabilities]]
 name = "views"
 

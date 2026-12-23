@@ -1,7 +1,6 @@
 //! The Orbs page: a Create your first Orb empty state when the workspace
-//! has no custom Orbs yet, Home (Waiting for you, Running, Scheduled,
-//! Suggested, Activity) when Orbs exist, or an Orb's own conversation
-//! thread with its pill and side panel.
+//! has no custom Orbs yet, or an Orb's own conversation thread with its
+//! pill and side panel.
 
 use std::collections::BTreeMap;
 
@@ -9,7 +8,7 @@ use plugin_sdk::{
     ActivityState, Event, MessageAuthor, Node, View,
     ai::{
         self, Chat, ChatRun, Message, MessageKind, MessageStatus, Orb, OrbRunStatus, OrbState, Run,
-        RunRow, RunStatus,
+        RunStatus,
     },
     locale::{self, Lang},
     navigation::{self, SettingsSection},
@@ -23,13 +22,6 @@ const CHATGPT: &str = "orb-chatgpt";
 const OTHER_PROVIDERS: &str = "orb-other-providers";
 const CONVERSATION: &str = "conversation";
 const RUN_CARD: &str = "run-card:";
-const HOME_RUN: &str = "home-run:";
-const SCHEDULED_LIST: &str = "home-scheduled";
-const ROUTINE_RUN: &str = "home-routine-run:";
-const ROUTINE_PAUSE: &str = "home-routine-pause:";
-const START_SUGGESTION: &str = "home-suggestion-start:";
-const HIDE_SUGGESTION: &str = "home-suggestion-hide:";
-const SHOW_ALL: &str = "home-suggestions-more";
 const COMPOSER: &str = "composer";
 const CONTINUE: &str = "continue";
 const RUN_LIMIT: &str = "run_limit_";
@@ -44,10 +36,9 @@ pub(crate) fn open_orb(state: &mut State, orbs: &[Orb]) -> Option<Orb> {
         .orb
         .as_ref()
         .and_then(|id| orbs.iter().find(|orb| &orb.id == id))
+        .or_else(|| orbs.first())
         .cloned();
-    if picked.is_none() {
-        state.orb = None;
-    }
+    state.orb = picked.as_ref().map(|orb| orb.id.clone());
     picked
 }
 
@@ -78,7 +69,6 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     if let Some(run) = state.run.clone() {
         return crate::run::render(state, &run);
     }
-    let _ = ai::suggestions_due();
     let mut view = View::panel("orbs", Some("Orbs"));
     let providers = match ai::providers() {
         Ok(providers) => providers,
@@ -106,9 +96,9 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
                 "Crea tu primer Orb",
             ),
             Some(lang.pick(
-                "An Orb runs on a schedule or when events happen in your workspace.",
-                "Un Orb s'exécute selon un horaire ou lors d'événements dans votre espace.",
-                "Un Orb se ejecuta según un horario o cuando ocurren eventos en tu espacio.",
+                "An AI agent that gets work done across your workspace and computer.",
+                "Un agent IA qui accomplit le travail dans votre espace et sur votre ordinateur.",
+                "Un agente de IA que hace el trabajo en tu espacio y en tu computadora.",
             )),
             None,
         );
@@ -151,8 +141,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         return view.into_nodes();
     }
     let Some(orb) = open_orb(state, &orbs) else {
-        state.home = true;
-        return render_home(view, state, &orbs, &providers);
+        return view.into_nodes();
     };
     let (chat, messages, problem) = read_thread(&orb);
     let run = current_run(state, &orb);
@@ -282,212 +271,6 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         panel::draw(&mut view, state, &orb);
     }
     view.into_nodes()
-}
-
-fn render_home(
-    mut view: View,
-    state: &State,
-    orbs: &[Orb],
-    providers: &[ai::Provider],
-) -> Vec<Node> {
-    let lang = locale::lang();
-    view.section_heading(
-        View::ROOT,
-        "home-heading",
-        lang.pick("Home", "Accueil", "Inicio"),
-        None,
-    );
-    view.waiting(View::ROOT, "orb-waiting");
-    if providers.is_empty() {
-        let connect = view.empty_state(
-            View::ROOT,
-            "no-providers",
-            lang.pick(
-                "Connect a provider",
-                "Connectez un fournisseur",
-                "Conecta un proveedor",
-            ),
-            None,
-            None,
-        );
-        view.button(
-            connect,
-            CHATGPT,
-            lang.pick(
-                "Sign in with ChatGPT",
-                "Se connecter avec ChatGPT",
-                "Iniciar sesión con ChatGPT",
-            ),
-        );
-        view.button(
-            connect,
-            OTHER_PROVIDERS,
-            lang.pick(
-                "Other providers",
-                "Autres fournisseurs",
-                "Otros proveedores",
-            ),
-        );
-    }
-    if let Some(notice) = &state.notice {
-        view.text(View::ROOT, "home-notice", notice);
-    }
-    let Ok(home) = ai::home() else {
-        return view.into_nodes();
-    };
-    let running: Vec<&RunRow> = home
-        .running
-        .iter()
-        .filter(|row| row.orb != look::DEFAULT_ORB)
-        .collect();
-    if !running.is_empty() {
-        let count = u32::try_from(running.len()).ok();
-        let section = view.section(
-            View::ROOT,
-            "home-running",
-            lang.pick("Running", "En cours", "En ejecución"),
-            count,
-            None,
-        );
-        for row in running {
-            draw_home_run(&mut view, section, row);
-        }
-    }
-    let scheduled: Vec<&ai::ScheduleRow> = home
-        .scheduled
-        .iter()
-        .filter(|row| row.orb != look::DEFAULT_ORB)
-        .collect();
-    if !scheduled.is_empty() {
-        let count = u32::try_from(scheduled.len()).ok();
-        let scheduled_label = lang.pick("Scheduled", "Planifiés", "Programados");
-        let section = view.section(
-            View::ROOT,
-            "home-scheduled-section",
-            scheduled_label,
-            count,
-            None,
-        );
-        let list = view.list(section, SCHEDULED_LIST, scheduled_label);
-        view.open_on_click(list);
-        for (index, row) in scheduled.iter().enumerate() {
-            let name = orbs
-                .iter()
-                .find(|orb| orb.id == row.orb)
-                .map_or(row.orb.as_str(), |orb| orb.title.as_str());
-            let detail = format!("{} · {}", row.words, row.next_day);
-            let item = view.item(list, &format!("{index}:{}", row.orb), name, Some(&detail));
-            let menu = view.menu(
-                item,
-                &format!("home-routine-menu-{index}"),
-                lang.pick(
-                    "Routine options",
-                    "Options de la routine",
-                    "Opciones de la rutina",
-                ),
-            );
-            view.menu_item(
-                menu,
-                &format!("{ROUTINE_RUN}{}", row.orb),
-                lang.pick("Run now", "Exécuter", "Ejecutar ahora"),
-                true,
-            );
-            view.menu_item(
-                menu,
-                &format!("{ROUTINE_PAUSE}{}", row.orb),
-                lang.pick("Pause", "Mettre en pause", "Pausar"),
-                !row.paused,
-            );
-        }
-    }
-    let suggested = if state.suggestion_open {
-        ai::suggestions().unwrap_or_default()
-    } else {
-        home.suggested
-    };
-    if !suggested.is_empty() {
-        let count = u32::try_from(suggested.len()).ok();
-        let section = view.section(
-            View::ROOT,
-            "home-suggested",
-            lang.pick("Suggested", "Suggestions", "Sugerencias"),
-            count,
-            None,
-        );
-        for suggestion in &suggested {
-            view.text(
-                section,
-                &format!("home-suggestion-title-{}", suggestion.id),
-                &suggestion.title,
-            );
-            view.text(
-                section,
-                &format!("home-suggestion-reason-{}", suggestion.id),
-                &suggestion.reason,
-            );
-            view.button(
-                section,
-                &format!("{START_SUGGESTION}{}", suggestion.id),
-                lang.pick("Start", "Démarrer", "Iniciar"),
-            );
-            view.button(
-                section,
-                &format!("{HIDE_SUGGESTION}{}", suggestion.id),
-                lang.pick("Hide", "Masquer", "Ocultar"),
-            );
-        }
-        if home.suggested_more && !state.suggestion_open {
-            view.button(
-                section,
-                SHOW_ALL,
-                lang.pick("Show all", "Tout afficher", "Ver todo"),
-            );
-        }
-    }
-    let done: Vec<&RunRow> = home
-        .done
-        .iter()
-        .filter(|row| row.orb != look::DEFAULT_ORB)
-        .collect();
-    if !done.is_empty() {
-        let count = u32::try_from(done.len()).ok();
-        let section = view.section(
-            View::ROOT,
-            "home-activity",
-            lang.pick("Activity", "Activité", "Actividad"),
-            count,
-            None,
-        );
-        for row in done {
-            draw_home_run(&mut view, section, row);
-        }
-    }
-    view.into_nodes()
-}
-
-fn draw_home_run(view: &mut View, section: u32, row: &RunRow) {
-    let state = match row.status {
-        OrbRunStatus::Running => ActivityState::Running,
-        OrbRunStatus::Succeeded => ActivityState::Done,
-        OrbRunStatus::Failed => ActivityState::Failed,
-        OrbRunStatus::Interrupted | OrbRunStatus::Cancelled => ActivityState::Stopped,
-    };
-    let subtitle = row
-        .step
-        .as_deref()
-        .filter(|step| !step.trim().is_empty())
-        .unwrap_or(&row.status_label);
-    view.link_row(
-        section,
-        &format!("{HOME_RUN}{}", row.id),
-        plugin_sdk::LinkRow {
-            title: row.title.clone(),
-            subtitle: Some(subtitle.to_owned()),
-            state: Some(state),
-            chip: row.place.as_ref().map(|place| place.name.clone()),
-            detail: Some(row.duration.clone()),
-        },
-    );
 }
 
 fn open_question(messages: &[Message]) -> Option<(String, Vec<String>)> {
@@ -1049,53 +832,6 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         Event::Pressed(node) if node.starts_with(RUN_CARD) => {
             state.run = Some(node[RUN_CARD.len()..].to_owned());
             state.notice = None;
-        }
-        Event::Pressed(node) if node.starts_with(HOME_RUN) => {
-            state.run = Some(node[HOME_RUN.len()..].to_owned());
-            state.notice = None;
-        }
-        Event::Activated(target) if target.node == SCHEDULED_LIST => {
-            let orb_id = target
-                .item
-                .split_once(':')
-                .map_or(target.item.as_str(), |(_, id)| id);
-            state.home = false;
-            state.orb = Some(orb_id.to_owned());
-            state.run = None;
-            state.notice = None;
-        }
-        Event::Chosen(node) if node.starts_with(ROUTINE_RUN) => {
-            let orb_id = &node[ROUTINE_RUN.len()..];
-            match ai::run_orb(orb_id) {
-                Ok(run) => {
-                    state.notice = None;
-                    state.home = false;
-                    state.orb = Some(orb_id.to_owned());
-                    state.runs.insert(orb_id.to_owned(), run.id.clone());
-                    state.run = Some(run.id);
-                }
-                Err(error) => state.notice = Some(reason(&error)),
-            }
-        }
-        Event::Chosen(node) if node.starts_with(ROUTINE_PAUSE) => {
-            let orb_id = &node[ROUTINE_PAUSE.len()..];
-            if let Ok(orbs) = look::custom_orbs()
-                && let Some(known) = orbs.iter().find(|known| known.id == orb_id)
-            {
-                let paused = !matches!(known.state, OrbState::Paused);
-                state.notice = ai::set_orb_paused(orb_id, paused, &known.revision)
-                    .err()
-                    .map(|error| reason(&error));
-            }
-        }
-        Event::Pressed(node) if node == SHOW_ALL => state.suggestion_open = true,
-        Event::Pressed(node) if node.starts_with(START_SUGGESTION) => {
-            crate::panel::start_suggestion(state, &node[START_SUGGESTION.len()..]);
-        }
-        Event::Pressed(node) if node.starts_with(HIDE_SUGGESTION) => {
-            state.notice = ai::hide_suggestion(&node[HIDE_SUGGESTION.len()..])
-                .err()
-                .map(|error| reason(&error));
         }
         Event::Pressed(node) if node == CHATGPT => {
             state.notice = ai::sign_in_with_chatgpt().err().map(|error| reason(&error));

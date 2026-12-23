@@ -17,7 +17,7 @@ use std::{
     collections::BTreeMap,
     ops::Range,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc::Receiver},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, Weak, mpsc::Receiver},
 };
 
 use plugin_host::{Event, Grant, KernelEvent, ObjectTypes, VirtualRow};
@@ -131,12 +131,34 @@ pub(crate) struct PluginService {
     frame: Arc<Mutex<Arc<PluginFrame>>>,
 }
 
+#[derive(Clone)]
+pub(crate) struct WeakPluginService {
+    plugins: Weak<Mutex<Plugins>>,
+    frame: Weak<Mutex<Arc<PluginFrame>>>,
+}
+
+impl WeakPluginService {
+    pub(crate) fn upgrade(&self) -> Option<PluginService> {
+        Some(PluginService {
+            plugins: self.plugins.upgrade()?,
+            frame: self.frame.upgrade()?,
+        })
+    }
+}
+
 impl PluginService {
     pub(crate) fn new(plugins: Plugins) -> Self {
         let frame = Arc::new(plugins.frame());
         Self {
             plugins: Arc::new(Mutex::new(plugins)),
             frame: Arc::new(Mutex::new(frame)),
+        }
+    }
+
+    pub(crate) fn downgrade(&self) -> WeakPluginService {
+        WeakPluginService {
+            plugins: Arc::downgrade(&self.plugins),
+            frame: Arc::downgrade(&self.frame),
         }
     }
 

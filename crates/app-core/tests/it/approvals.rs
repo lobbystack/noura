@@ -123,6 +123,14 @@ const TABLE: &[(&str, Class, [&str; 5])] = &[
         ["runs", "asks", "runs", "runs", "runs"],
     ),
     ("ask", Class::Read, ["runs"; 5]),
+    ("propose_change", Class::Read, ["runs"; 5]),
+    ("propose_plugin", Class::Read, ["runs"; 5]),
+    ("mcp_search", Class::Read, ["runs"; 5]),
+    (
+        "mcp_call",
+        Class::Consequential,
+        ["asks", "asks", "runs", "asks", "runs"],
+    ),
     // A command's own line asks on a computer without a sandbox, as
     // `commands` and `no_sandbox_asks_every_time` show.
     (
@@ -320,7 +328,7 @@ const SECRET: &str = "Notes/Secret.md";
 fn fixture(lines: &str) -> Fixture {
     let file = orbs::orb_file(
         MEETINGS,
-        &format!("tools:\n- '*'\n- tasks__create\nreads:\n- '[[Garden]]'\n{lines}"),
+        &format!("tools:\n- '*'\nreads:\n- '[[Garden]]'\nwrites:\n- '[[Garden]]'\n{lines}"),
         "You keep notes.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -397,46 +405,47 @@ fn reads_of_the_note(app: &mut App, fixture: &Fixture) -> usize {
 
 #[test]
 fn auto_and_ask() {
-    // Auto: the task, a change you can undo, runs; the read outside asks.
+    // Auto: the note, a change you can undo, runs; the read outside asks.
     let fixture = fixture("");
+    const NOTE_PATH: &str = "Projects/Garden/Water the tomatoes.md";
     let provider = Scripted::new(|request| match results_since_you(request) {
         0 => Reply::Call(
-            "tasks__create".to_owned(),
-            serde_json::json!({ "title": "Water the tomatoes" }),
+            "write".to_owned(),
+            serde_json::json!({
+                "path": NOTE_PATH,
+                "content": "Water the tomatoes.\n",
+            }),
         ),
         1 => Reply::Call("read".to_owned(), serde_json::json!({ "path": SECRET })),
         _ => Reply::Text("Done.".to_owned()),
     });
     let (mut app, _) = launch(&fixture, provider.clone());
-    let Some(_tasks) = support::tasks::with_tasks(&mut app) else {
-        return;
-    };
     let prompt = ask(&mut app);
     assert_eq!(prompt.title, "Read Notes/Secret.md");
-    assert!(fixture.exists("Tasks/Water the tomatoes.md"));
+    assert!(fixture.exists(NOTE_PATH));
     app.answer_ai_approval(&prompt, None).unwrap();
     finished(&mut app, 1);
 
-    // Ask: the task asks too.
+    // Ask: the note write asks too.
     let fixture = fixture_in_ask_mode();
     let (mut app, _) = launch(&fixture, provider);
-    let Some(_tasks) = support::tasks::with_tasks(&mut app) else {
-        return;
-    };
     let prompt = ask(&mut app);
-    assert_eq!(prompt.title, "Create a task");
+    assert_eq!(prompt.title, format!("Change {NOTE_PATH}"));
     assert_eq!(prompt.orb, "Meetings");
-    assert_eq!(prompt.plugin_name, "Tasks");
+    assert_eq!(prompt.plugin_name, "Noura");
     assert_eq!(
         prompt.fields,
-        [("title".to_owned(), "Water the tomatoes".to_owned())]
+        [
+            ("path".to_owned(), NOTE_PATH.to_owned()),
+            ("content".to_owned(), "Water the tomatoes.\n".to_owned()),
+        ]
     );
-    assert!(!fixture.exists("Tasks/Water the tomatoes.md"));
+    assert!(!fixture.exists(NOTE_PATH));
     app.answer_ai_approval(&prompt, Some(ApprovalScope::Once))
         .unwrap();
     let prompt = ai::tool_prompt(&mut app);
     assert_eq!(prompt.title, "Read Notes/Secret.md");
-    assert!(fixture.exists("Tasks/Water the tomatoes.md"));
+    assert!(fixture.exists(NOTE_PATH));
     app.answer_ai_approval(&prompt, None).unwrap();
     finished(&mut app, 1);
 }

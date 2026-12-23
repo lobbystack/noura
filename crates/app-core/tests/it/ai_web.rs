@@ -427,16 +427,11 @@ fn one_answer_mixes_web_and_workspace_tools_and_only_the_change_asks() {
     chat.app.set_ai_asks_before_changes(true).unwrap();
     let offered = |chat: &Searching, index: usize| {
         let tools = chat.provider.requests()[index].tools.clone();
-        for name in [
-            "tasks__create",
-            "tasks__complete",
-            "web_search",
-            "web_fetch",
-        ] {
+        for name in ["write", "edit", "web_search", "web_fetch"] {
             assert!(tools.iter().any(|tool| tool == name), "{name}: {tools:?}");
         }
     };
-    chat.send("Find a tomato guide and add a task");
+    chat.send("Find a tomato guide and add a note");
     chat.requests(1);
     offered(&chat, 0);
 
@@ -451,8 +446,11 @@ fn one_answer_mixes_web_and_workspace_tools_and_only_the_change_asks() {
         vec![
             AiToolCall {
                 call_id: "call_2".into(),
-                name: "tasks__create".into(),
-                arguments: json!({ "title": "Water the tomatoes" }),
+                name: "write".into(),
+                arguments: json!({
+                    "path": "Notes/Water the tomatoes.md",
+                    "content": "Water the tomatoes.\n",
+                }),
             },
             AiToolCall {
                 call_id: "call_3".into(),
@@ -462,7 +460,7 @@ fn one_answer_mixes_web_and_workspace_tools_and_only_the_change_asks() {
         ],
     );
     let prompt = ai::tool_prompt(&mut chat.app);
-    assert_eq!(prompt.tool, "create");
+    assert_eq!(prompt.tool, "write");
     chat.app.answer_ai_tool(&prompt, true);
     chat.requests(3);
     assert!(chat.result(2, "call_2").get("error").is_none());
@@ -473,7 +471,7 @@ fn one_answer_mixes_web_and_workspace_tools_and_only_the_change_asks() {
     assert!(
         chat.files()
             .iter()
-            .any(|text| text.contains("tool_name: tasks__create")),
+            .any(|text| text.contains("tool_name: write")),
     );
 }
 

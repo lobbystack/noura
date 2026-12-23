@@ -159,4 +159,8 @@ pub struct Invite<'a> {
 /// decrypts it with the keys in the fragment and fills the page.
 #[derive(Template)]
 #[template(path = "share.html")]
-pub struct Share;
+pub struct Share {
+    /// The link's token hash in hex, which names the link in a report. The
+    /// server lists and revokes links by it, and it opens nothing.
+    pub id: String,
+}

@@ -914,7 +914,6 @@ impl Ai {
                 .read_chat(&record.chat_id)
                 .map(|read| read.messages)
                 .unwrap_or_default();
-            lock(&self.state).recovering.remove(&record.chat_id);
             let orb = (!plain)
                 .then(|| super::read(engine, &record.orb_id).ok())
                 .flatten();
@@ -944,6 +943,7 @@ impl Ai {
                 }
                 // Its messages read as the quit left them.
                 let _ = engine.recover_interrupted_chat(&record.chat_id);
+                lock(&ai.state).recovering.remove(&record.chat_id);
             };
             if !resumable {
                 interrupted(self);
@@ -964,6 +964,7 @@ impl Ai {
                 &[("resumed", Value::from(record.resumed + 1))],
             ) {
                 tracing::warn!(code = %error.code, "a run wasn't taken up");
+                lock(&self.state).recovering.remove(&record.chat_id);
                 continue;
             }
             let saved = Record::of(&record);
@@ -997,6 +998,7 @@ impl Ai {
                     self.add_plain_run(&record.id, &record.chat_id, &provider, tools, saved);
                 }
             }
+            lock(&self.state).recovering.remove(&record.chat_id);
             if let Some(run) = lock(&self.state).runs.get_mut(&record.id) {
                 run.limits = Limits::run(record.started_by != StartedBy::You);
             }

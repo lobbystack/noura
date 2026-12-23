@@ -1,9 +1,8 @@
 //! The Orbs plugin. It registers the `orb` and `orb-run` object types and
 //! adds the Orbs page for autonomous agents that run on schedules or
 //! workspace events. With no custom Orbs yet, the page opens on a Create
-//! your first Orb empty state. Once Orbs exist, the sidebar lists Home
-//! (Waiting for you, Running, Scheduled, Suggested, Activity), every
-//! custom Orb, and New orb.
+//! your first Orb empty state. Once Orbs exist, the sidebar lists every
+//! custom Orb and New orb, and opens the first Orb directly.
 //!
 //! Build it with `crates/plugin-sdk/build-plugins.sh`, then install the
 //! folder holding `plugin.toml` and the built `orbs_plugin.wasm`.
@@ -33,9 +32,6 @@ const PAGE: &str = "orbs";
 
 /// What the Orbs page remembers between calls.
 struct State {
-    /// Whether Home is shown (when custom Orbs exist and no specific Orb is
-    /// picked).
-    home: bool,
     /// The custom Orb the page shows, if one is picked.
     orb: Option<String>,
     /// Whether the Orb's side panel shows.
@@ -68,7 +64,6 @@ struct State {
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
-    home: true,
     orb: None,
     panel: false,
     routine_custom: false,
@@ -162,7 +157,6 @@ impl Plugin for OrbsPlugin {
             && opening.orb != look::DEFAULT_ORB
         {
             let mut state = state();
-            state.home = false;
             state.orb = Some(opening.orb);
             state.run = Some(opening.run);
             state.notice = None;

@@ -169,12 +169,12 @@ jobs:
       - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         with: { tool: 'cargo-packager@0.11.8,cargo-about@0.9.2' }
       # libfuse2 runs AppImages, including the tools cargo-packager uses to
-      # build one. Xvfb and Mesa give the app a display and a GPU for the
-      # check before upload.
+      # build one. zsync writes the AppImage's .zsync file. Xvfb and Mesa
+      # give the app a display and a GPU for the check before upload.
       - name: Install the Linux packaging and display tools
         if: runner.os == 'Linux'
         run: |
-          scripts/apt-install.sh libfuse2 xvfb mesa-vulkan-drivers libegl1 libxkbcommon-x11-0
+          scripts/apt-install.sh libfuse2 zsync xvfb mesa-vulkan-drivers libegl1 libxkbcommon-x11-0
       # Apple signing is optional. Without a Developer ID certificate the app
       # is signed ad hoc, and macOS asks people to approve it on first launch.
       - name: Load the Apple signing credentials when configured
@@ -277,7 +277,7 @@ jobs:
               # The app archive has no version in its name; add one.
               *.app.tar.gz) cp "$file" "upload/Noura_${version}_universal.app.tar.gz" ;;
               *.app.tar.gz.sig) cp "$file" "upload/Noura_${version}_universal.app.tar.gz.sig" ;;
-              *.dmg | *.msi | *.msi.sig | *.deb | *.AppImage | *.AppImage.sig) cp "$file" upload/ ;;
+              *.dmg | *.msi | *.msi.sig | *.deb | *.AppImage | *.AppImage.sig | *.AppImage.zsync) cp "$file" upload/ ;;
             esac
           done
           cp apps/desktop/packaging/THIRD_PARTY_LICENSES.html \
@@ -304,8 +304,10 @@ jobs:
           set -euo pipefail
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D dist
           # A rerun finds the stable copies and the feed from the last
-          # attempt. Drop them so each pattern below matches one file.
-          rm -f dist/Noura-* dist/latest.json
+          # attempt. Drop them so each pattern below matches one file. The
+          # build job uploads Noura-Linux.AppImage.zsync, so that one stays.
+          rm -f dist/Noura-macOS.dmg dist/Noura-Windows.msi \
+            dist/Noura-Linux.AppImage dist/Noura-Linux.deb dist/latest.json
 
           # The website links to releases/latest/download/<stable name>.
           stable() {
@@ -321,6 +323,11 @@ jobs:
           stable '*.msi' Noura-Windows.msi
           stable '*.AppImage' Noura-Linux.AppImage
           stable '*_amd64.deb' Noura-Linux.deb
+
+          # AppImage managers fetch the .zsync file and then the AppImage it
+          # names, so a mismatch would break their updates.
+          scripts/check-appimage-zsync.sh stable/Noura-Linux.AppImage \
+            dist/Noura-Linux.AppImage.zsync
 
           # Installed apps read latest.json from the latest release.
           scripts/write-update-feed.sh "${TAG#v}" \
@@ -354,3 +361,42 @@ jobs:
             exit 0
           fi
           curl --fail --silent --show-error -X POST "$WEBSITE_DEPLOY_HOOK" > /dev/null
+      # The store-package job below skips itself without its variables.
+      - name: Say that there's no Microsoft Store package
+        if: vars.STORE_IDENTITY_NAME == '' && vars.STORE_PUBLISHER == '' && vars.STORE_PUBLISHER_DISPLAY_NAME == ''
+        run: echo "::notice::The Microsoft Store variables aren't set, so this release has no Store package. docs/releasing.md explains how to turn it on."
+
+  # The Microsoft Store package, made from the .msi the release published.
+  # It stays off until a repository variable below is set, and it starts
+  # after the release is public, so it can't delay a release or fail one.
+  # docs/releasing.md explains the variables and the upload.
+  store-package:
+    needs: [create-release, publish]
+    if: vars.STORE_IDENTITY_NAME != '' || vars.STORE_PUBLISHER != '' || vars.STORE_PUBLISHER_DISPLAY_NAME != ''
+    continue-on-error: true
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Package the release for the Microsoft Store
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+          STORE_IDENTITY_NAME: ${{ vars.STORE_IDENTITY_NAME }}
+          STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+          STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.STORE_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p Noura-Windows.msi
+          scripts/package-msix.sh --msi Noura-Windows.msi --version "${TAG#v}" \
+            --out "store/Noura_${TAG#v}_x64.msix"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: microsoft-store-package
+          path: store/*.msix
+          if-no-files-found: error
+          retention-days: 90

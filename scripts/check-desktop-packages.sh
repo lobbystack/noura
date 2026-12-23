@@ -7,6 +7,8 @@
 # runs the code Wasmtime compiles. On macOS the app must first be signed
 # with the hardened runtime and the entitlements that let that code run
 # and let it record, and its Info.plist must hold the recording usage keys.
+# On Linux the AppImage must also carry its version, its update information
+# and a matching .zsync file, and the .deb must not claim to be an AppImage.
 #
 # macOS mounts the .dmg and copies the app out, Windows installs the .msi,
 # and Linux installs the .deb and runs the AppImage. Linux needs a display:
@@ -116,6 +118,41 @@ check() {
   }
 }
 
+# What AppImage managers read to find and install new versions. $1 is the
+# AppImage and $2 the folder it was extracted to. The .deb is installed.
+check_appimage_metadata() {
+  local appimage="$1" root="$2" name version expected actual
+  name="$(basename "$appimage")"
+  version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
+  expected="X-AppImage-Homepage=https://noura.app
+X-AppImage-Version=$version"
+  actual="$(grep '^X-AppImage-' "$root/noura.desktop" | sort || true)"
+  if [ "$actual" != "$expected" ]; then
+    echo "::error::$name's desktop entry should have these AppImage keys:"
+    echo "$expected"
+    echo "It has:"
+    echo "$actual"
+    exit 1
+  fi
+  # apps/desktop/packaging/appimage/noura.desktop replaces the entry
+  # cargo-packager writes, which the .deb ships. Nothing else may differ, and
+  # the .deb has no AppImage keys. cargo-packager leaves a space after Exec.
+  if ! diff <(sed -e 's/ *$//' -e '/^$/d' /usr/share/applications/noura.desktop | sort) \
+    <(sed -e 's/ *$//' -e '/^$/d' -e '/^X-AppImage-/d' "$root/noura.desktop" | sort); then
+    echo "::error::The desktop entries in $name (>) and the .deb (<) differ in more than the AppImage keys."
+    exit 1
+  fi
+  # Releases have an AppImage for x86_64 alone.
+  if [ "$(uname -m)" != x86_64 ]; then return 0; fi
+  expected="gh-releases-zsync|lobbystack|noura|latest|Noura-Linux.AppImage.zsync"
+  actual="$("$appimage" --appimage-updateinformation)"
+  if [ "$actual" != "$expected" ]; then
+    echo "::error::$name has the update information '$actual' instead of '$expected'."
+    exit 1
+  fi
+  scripts/check-appimage-zsync.sh "$appimage" "$(dirname "$appimage")/Noura-Linux.AppImage.zsync"
+}
+
 work="$(mktemp -d)"
 case "$(uname -s)" in
   Darwin)
@@ -206,6 +243,7 @@ case "$(uname -s)" in
       echo "::error::$(basename "$appimage") bundles libraries it must take from the system: $bundled"
       exit 1
     fi
+    check_appimage_metadata "$appimage_path" "$work/squashfs-root"
     check "$(basename "$appimage")" on "./$appimage"
     ;;
   *)

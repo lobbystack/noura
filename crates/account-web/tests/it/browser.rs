@@ -636,6 +636,16 @@ async fn a_browser_with_no_account_opens_a_share_link() {
         html.contains("<h1>Steps</h1>") && html.contains("<strong>May</strong>"),
         "{html}"
     );
+    // A report names the note by its public ID. It holds neither the link's
+    // token nor its keys, and nothing from the note.
+    let report: String = eval(&page, "document.querySelector('[data-share-report]').href").await;
+    assert_eq!(
+        report,
+        format!(
+            "mailto:hello@noura.app?subject=Report%20shared%20note&body=Note%20ID%3A%20{}",
+            to_hex(&link.hash().0)
+        )
+    );
     let images: u32 = eval(&page, "document.querySelectorAll('img').length").await;
     assert_eq!(images, 0, "embedded images stay out");
     tokio::time::sleep(Duration::from_millis(300)).await;

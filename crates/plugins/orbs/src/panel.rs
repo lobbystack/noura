@@ -558,7 +558,6 @@ pub(crate) fn start_suggestion(state: &mut State, id: &str) {
     state.panel_notice = None;
     match ai::start_suggestion(id) {
         Ok(run) => {
-            state.home = false;
             state.orb = None;
             state.panel = false;
             state.runs.insert(run.chat.clone(), run.id.clone());

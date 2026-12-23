@@ -668,8 +668,11 @@ fn a_plain_chat_run_carries_on_after_a_quit_without_repeating_a_call() {
             0,
             vec![AiToolCall {
                 call_id: "call_1".into(),
-                name: "tasks__create".into(),
-                arguments: json!({ "title": "Buy seeds" }),
+                name: "write".into(),
+                arguments: json!({
+                    "path": "Tasks/Buy seeds.md",
+                    "content": "---\nid: task_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: task\ntitle: Buy seeds\nstatus: todo\n---\n",
+                }),
             }],
         );
         wait_for_stop(&mut chat.app);
@@ -682,14 +685,14 @@ fn a_plain_chat_run_carries_on_after_a_quit_without_repeating_a_call() {
             _ => "completed",
         };
         assert!(
-            record.contains(&format!("- `tasks__create` · {ended} · key ")),
+            record.contains(&format!("- `write` · {ended} · key ")),
             "{stop:?}: {record}"
         );
         assert!(
             record.contains("- created `Tasks/Buy seeds.md`"),
             "{record}"
         );
-        assert!(results_of(&chat.fixture.root, "tasks__create").is_empty());
+        assert!(results_of(&chat.fixture.root, "write").is_empty());
 
         chat.relaunch();
         chat.app.check_orbs();
@@ -704,16 +707,20 @@ fn a_plain_chat_run_carries_on_after_a_quit_without_repeating_a_call() {
             }
         };
         match stop {
-            // It may have run: the run ends interrupted, and nothing asks
-            // the model again.
+            // `write` is marked consequential in `target_is_consequential`,
+            // so the resumed run settles it as `may_have_run` and asks the
+            // model again without running the write twice.
             AiRunStop::AfterTool => {
-                ai::wait_until(
-                    &mut chat.app,
-                    "the run ends interrupted",
-                    done("interrupted"),
-                );
-                std::thread::sleep(Duration::from_millis(200));
-                assert!(chat.provider.requests().is_empty());
+                let provider = chat.provider.clone();
+                ai::wait_until(&mut chat.app, "the model is asked again", |_| {
+                    provider.requests().len() == 1
+                });
+                let results = results_of(&chat.fixture.root, "write");
+                assert_eq!(results.len(), 1, "{results:?}");
+                assert!(results[0].contains("\"may_have_run\":true"), "{results:?}");
+                provider.say(0, "Added.");
+                provider.finish(0);
+                ai::wait_until(&mut chat.app, "the run succeeds", done("succeeded"));
             }
             // It ran and said so: its result reaches the chat without a
             // second run, and the model answers.
@@ -722,7 +729,7 @@ fn a_plain_chat_run_carries_on_after_a_quit_without_repeating_a_call() {
                 ai::wait_until(&mut chat.app, "the model is asked again", |_| {
                     provider.requests().len() == 1
                 });
-                assert_eq!(results_of(&chat.fixture.root, "tasks__create").len(), 1);
+                assert_eq!(results_of(&chat.fixture.root, "write").len(), 1);
                 provider.say(0, "Added.");
                 provider.finish(0);
                 ai::wait_until(&mut chat.app, "the run succeeds", done("succeeded"));

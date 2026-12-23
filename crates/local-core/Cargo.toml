@@ -11,6 +11,17 @@ rust-version.workspace = true
 test-hooks = []
 # Lets tests record which folders a mutation syncs. Test builds only.
 durability-probe = []
+# Builds the programs of the Windows Store test workflow: the checks it runs
+# from inside Noura's package, and the workspace in the Store's screenshots.
+package-check = []
+
+[[example]]
+name = "package-check"
+required-features = ["package-check"]
+
+[[example]]
+name = "store-workspace"
+required-features = ["package-check"]
 
 [dependencies]
 base64.workspace = true
@@ -45,7 +56,7 @@ tracing.workspace = true
 ulid = { workspace = true, features = ["std"] }
 uuid.workspace = true
 url.workspace = true
-workspace-format = { version = "0.6.1", path = "../workspace-format" }
+workspace-format = { version = "0.7.1", path = "../workspace-format" }
 
 [dev-dependencies]
 # The sync file tests record which folders a write syncs.
@@ -56,7 +67,7 @@ tempfile.workspace = true
 trash.workspace = true
 # Each run's staged workspace, whose changes the write-back brings in
 # (ADR 0011).
-orb-runtime = { version = "0.6.1", path = "../orb-runtime" }
+orb-runtime = { version = "0.7.1", path = "../orb-runtime" }
 # keyring refuses to build for iOS and has no Android backend in this
 # version; phones use the platform keychain directly.
 keyring.workspace = true
@@ -67,7 +78,7 @@ atomicwrites = "=0.4.4"
 # machine (`CRED_PERSIST_LOCAL_MACHINE`), which keyring's own entries don't
 # offer; keyring 4 builds on this crate.
 keyring-core = "=1.0.0"
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Security"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx", "Win32_Security"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 # The data protection keychain (`kSecUseDataProtectionKeychain`) holds the v2

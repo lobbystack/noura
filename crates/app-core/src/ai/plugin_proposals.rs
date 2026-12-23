@@ -187,7 +187,10 @@ impl Ai {
                 details: json!({ "reason": "orb_cannot_propose_plugin" }),
             };
         }
-        let Some(plugins) = lock(&self.plugins).clone() else {
+        let Some(plugins) = lock(&self.plugins)
+            .as_ref()
+            .and_then(crate::plugins::WeakPluginService::upgrade)
+        else {
             return Settled::Failed {
                 code: super::tools::TOOL_FAILED,
                 message: "The plugin service isn't available.".to_owned(),
@@ -325,7 +328,10 @@ impl Ai {
     /// Approve a staged plugin proposal: install it, record its approved
     /// capabilities, enable it in the open workspace, and hot-load it live.
     pub(crate) fn approve_plugin_proposal(&self, id: &str) -> Result<PluginProposal, ServiceError> {
-        let Some(plugins) = lock(&self.plugins).clone() else {
+        let Some(plugins) = lock(&self.plugins)
+            .as_ref()
+            .and_then(crate::plugins::WeakPluginService::upgrade)
+        else {
             return Err(ServiceError::Failed(
                 "The plugin service isn't available.".to_owned(),
             ));

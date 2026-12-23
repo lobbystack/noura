@@ -169,10 +169,10 @@ export const KERNEL_TYPES: readonly string[] = ['note', 'workspace'];
 export const PLUGIN_TYPES: Readonly<Record<string, string>> = {
 	task: 'tasks',
 	project: 'projects',
-	chat: 'ai',
-	'chat-message': 'ai',
-	orb: 'ai',
-	'orb-run': 'ai',
+	chat: 'chat',
+	'chat-message': 'chat',
+	orb: 'orbs',
+	'orb-run': 'orbs',
 	transcription: 'transcription',
 	transcript: 'transcription',
 	'transcription-settings': 'transcription',
@@ -226,50 +226,11 @@ function notFound(id: string): never {
  */
 const NOTE_TOOLS: ToolDefinition[] = [
 	{
-		name: 'noura__search_notes',
-		description:
-			'Search the text and titles of the notes and other files in the workspace. ' +
-			'Every word must match, and a partial word matches the start of a word. ' +
-			"Returns each hit's title, path, type, folder and the text around the match, " +
-			'best match first.',
-		inputSchema: JSON.stringify({
-			type: 'object',
-			properties: {
-				query: { type: 'string', minLength: 1 },
-				folder: {
-					type: 'string',
-					description:
-						'Only files in this folder and its subfolders, such as Notes/Ideas.',
-				},
-				limit: { type: 'integer', minimum: 1, maximum: 20 },
-			},
-			required: ['query'],
-			additionalProperties: false,
-		}),
-	},
-	{
-		name: 'noura__list_notes',
-		description:
-			'List the folders and Markdown files directly inside a workspace folder, or at ' +
-			'the top of the workspace when no folder is given.',
-		inputSchema: JSON.stringify({
-			type: 'object',
-			properties: {
-				folder: {
-					type: 'string',
-					description: "A folder's path, such as Notes/Ideas.",
-				},
-			},
-			additionalProperties: false,
-		}),
-	},
-	{
-		name: 'noura__read',
+		name: 'read',
 		description:
 			'Read a note or object in the workspace by its title or link, such as [[Weekly ' +
-			'sync]], or by its path from a search or a listing. Returns its title, path, ' +
-			'revision, properties and Markdown body, a text file\'s text, or the image a PNG, ' +
-			'JPEG, GIF or WebP file holds.',
+			'sync]], or by its path. Returns its title, path, revision, properties and Markdown ' +
+			"body, a text file's text, or the image a PNG, JPEG, GIF or WebP file holds.",
 		inputSchema: JSON.stringify({
 			type: 'object',
 			properties: {
@@ -280,7 +241,7 @@ const NOTE_TOOLS: ToolDefinition[] = [
 		}),
 	},
 	{
-		name: 'noura__write',
+		name: 'write',
 		description:
 			'Create or replace a Markdown or text file in the workspace. Read a file before ' +
 			'you replace it. For a note, content without frontmatter replaces its body and keeps ' +
@@ -300,7 +261,7 @@ const NOTE_TOOLS: ToolDefinition[] = [
 		}),
 	},
 	{
-		name: 'noura__edit',
+		name: 'edit',
 		description:
 			'Replace exact text in a file you read. Each oldText must appear exactly once in ' +
 			"the file, and every other byte stays as it was. Returns the file's new revision.",
@@ -328,33 +289,7 @@ const NOTE_TOOLS: ToolDefinition[] = [
 		}),
 	},
 	{
-		name: 'noura__plan',
-		description:
-			'Rewrite your plan for this chat, a checklist Noura shows you at the end of each ' +
-			'request. Send every item, done or not, in order.',
-		inputSchema: JSON.stringify({
-			type: 'object',
-			properties: {
-				items: {
-					type: 'array',
-					maxItems: 50,
-					items: {
-						type: 'object',
-						properties: {
-							text: { type: 'string', minLength: 1, maxLength: 500 },
-							done: { type: 'boolean' },
-						},
-						required: ['text', 'done'],
-						additionalProperties: false,
-					},
-				},
-			},
-			required: ['items'],
-			additionalProperties: false,
-		}),
-	},
-	{
-		name: 'noura__ask',
+		name: 'ask',
 		description:
 			"Ask the person a question when you can't go on without their answer, then stop. " +
 			'Their answer comes as their next message.',
@@ -944,7 +879,7 @@ export class MockHost {
 				},
 				workspaceTools: () => {
 					ai();
-					return [...this.modelTools, ...NOTE_TOOLS].map((tool) => ({
+					return NOTE_TOOLS.map((tool) => ({
 						...tool,
 					}));
 				},

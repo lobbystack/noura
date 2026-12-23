@@ -212,6 +212,7 @@ fn a_tool_round_after_a_summary_asks_for_no_second_summary() {
     let mut input = ai::provider("Local", "ollama", "llama3", None);
     input.context_window = Some(WINDOW);
     let id = app.save_ai_provider(input).unwrap();
+    app.set_ai_asks_before_changes(true).unwrap();
     support::settle(&mut app);
     ai::chat_once(
         &mut app,
@@ -236,8 +237,11 @@ fn a_tool_round_after_a_summary_asks_for_no_second_summary() {
         2,
         vec![AiToolCall {
             call_id: "call_1".into(),
-            name: "echoer__echo".into(),
-            arguments: serde_json::json!({ "text": "hi" }),
+            name: "write".into(),
+            arguments: serde_json::json!({
+                "path": "Notes/Hi.md",
+                "content": "hi\n",
+            }),
         }],
     );
     let prompt = ai::tool_prompt(&mut app);

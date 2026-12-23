@@ -57,7 +57,7 @@ Answer in French.
 Today: 2026-11-16 (Monday)
 Workspace: {workspace}
 Model: llama3
-OS: macos
+OS: {os}
 Plugins: calendar, chat, dictation, orbs, projects, tasks, transcription
 Docs: {docs}
 </environment>

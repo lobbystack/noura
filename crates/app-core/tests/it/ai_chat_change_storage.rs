@@ -14,6 +14,7 @@ use local_core::AiToolCall;
 use support::{
     FakeSystem, Fixture,
     ai::{self, FakeProvider},
+    commands::{Fake, FakeNet, Script},
     counting::SUMMARY_PREFIX,
     plugins, tasks,
 };
@@ -89,8 +90,11 @@ fn a_tool_result_a_crash_cut_between_its_two_files_completes_on_the_next_read() 
         0,
         vec![AiToolCall {
             call_id: "call_1".into(),
-            name: "tasks__create".into(),
-            arguments: serde_json::json!({ "title": "Water the tomatoes" }),
+            name: "write".into(),
+            arguments: serde_json::json!({
+                "path": "Notes/Water the tomatoes.md",
+                "content": "Water the tomatoes.\n",
+            }),
         }],
     );
     let prompt = ai::tool_prompt(&mut app);
@@ -562,6 +566,10 @@ fn a_summary_and_a_tool_result_reach_the_disk_while_the_index_refuses_writes() {
     let mut input = ai::provider("Local", "ollama", "llama3", None);
     input.context_window = Some(30_000);
     let id = app.save_ai_provider(input).unwrap();
+    let _fake = Fake::new(&system, |_| Script::prints("hi\n", 0));
+    let net = FakeNet::new("");
+    app.set_command_host(_fake.host(orb_runtime::SandboxStatus::Sandboxed, &net));
+    app.set_ai_asks_before_changes(true).unwrap();
     support::settle(&mut app);
     let root = fixture.root.clone();
     ai::chat_once(
@@ -627,8 +635,8 @@ fn a_summary_and_a_tool_result_reach_the_disk_while_the_index_refuses_writes() {
         2,
         vec![AiToolCall {
             call_id: "call_1".into(),
-            name: "echoer__echo".into(),
-            arguments: serde_json::json!({ "text": "hi" }),
+            name: "bash".into(),
+            arguments: serde_json::json!({ "command": "echo hi" }),
         }],
     );
     let prompt = ai::tool_prompt(&mut app);
@@ -637,7 +645,7 @@ fn a_summary_and_a_tool_result_reach_the_disk_while_the_index_refuses_writes() {
     ai::wait_until(&mut app, "the result is on disk", |_| {
         of_kind(&root, "tool-result").iter().any(|text| {
             let body = ai::body(text);
-            body.contains("\"text\":\"hi\"") && body.contains("\"untrusted\":\"plugin\"")
+            body.contains("hi")
         })
     });
     ai::wait_until(&mut app, "the answer fails", failed);
@@ -648,12 +656,9 @@ fn a_summary_and_a_tool_result_reach_the_disk_while_the_index_refuses_writes() {
         .into_iter()
         .filter(|(path, _)| path.contains("/Runs/"))
         .map(|(_, text)| text)
-        .find(|text| text.contains("echoer__echo"))
+        .find(|text| text.contains("`bash`"))
         .unwrap();
-    assert!(
-        record.contains("- `echoer__echo` · completed · key "),
-        "{record}"
-    );
+    assert!(record.contains("- `bash` · completed · key "), "{record}");
 
     // Then the call reads as completed beside its result.
     take_index_writes(&connection);
@@ -661,10 +666,7 @@ fn a_summary_and_a_tool_result_reach_the_disk_while_the_index_refuses_writes() {
     ai::open_chat(&mut app, &chat);
     let shown = |app: &App| {
         let lines = ai::lines(app);
-        lines.contains(&format!("md: {SUMMARY}"))
-            && lines.iter().any(|line| {
-                line.contains("\"text\": \"hi\"") && line.contains("\"untrusted\": \"plugin\"")
-            })
+        lines.contains(&format!("md: {SUMMARY}")) && lines.iter().any(|line| line.contains("hi"))
     };
     ai::wait_until(&mut app, "the chat shows the result", shown);
     let calls = of_kind(&root, "tool-call");

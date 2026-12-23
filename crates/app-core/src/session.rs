@@ -353,7 +353,7 @@ impl Session {
             }));
             plugins.set_speech(speech.clone());
             let plugin_service = PluginService::new(plugins);
-            ai.set_plugins(plugin_service.clone());
+            ai.set_plugins(plugin_service.downgrade());
             let services = Services {
                 writes,
                 updates,

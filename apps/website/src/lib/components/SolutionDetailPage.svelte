@@ -58,7 +58,7 @@
 			faqKicker: 'Questions',
 			faqHeading: 'Common questions.',
 			relatedKicker: 'More solutions',
-			relatedHeading: 'Explore other workflows.',
+			relatedHeading: 'Explore other use cases.',
 			ctaHeading: [
 				'Try Noura with one folder.',
 				'Shape plugins as you go.',
@@ -98,10 +98,10 @@
 			faqKicker: 'Preguntas',
 			faqHeading: 'Preguntas frecuentes.',
 			relatedKicker: 'Más soluciones',
-			relatedHeading: 'Explora otros flujos de trabajo.',
+			relatedHeading: 'Explora otros usos.',
 			ctaHeading: [
 				'Prueba Noura con una carpeta.',
-				'Ajusta los complementos sobre la marcha.',
+				'Ajusta los plugins sobre la marcha.',
 			],
 			ctaBody:
 				'Instala la aplicación de escritorio para macOS, Windows o Linux. Los espacios locales no requieren cuenta.',
@@ -189,7 +189,7 @@
 					values: [
 						'MIT',
 						'MIT client and hosted service',
-						'MIT (SQLite or PostgreSQL)',
+						'MIT (self-hosted on your infrastructure)',
 					],
 				},
 			],
@@ -214,22 +214,22 @@
 					label: 'Le serveur lit le contenu',
 					values: [
 						'Aucun serveur',
-						'Jamais (texte chiffré seulement)',
-						'Jamais (texte chiffré seulement)',
+						'Jamais (données chiffrées seulement)',
+						'Jamais (données chiffrées seulement)',
 					],
 				},
 				{
 					label: 'Coût et stockage',
 					values: [
-						'0 $; limité par votre disque',
-						'Gratuit (100 Mo), Standard (4 $/mois), Plus (8 $/mois)',
-						'0 $ pour le logiciel (votre serveur)',
+						'0\u00a0$; limité par votre disque',
+						'Gratuit (100\u00a0Mo), Standard (4\u00a0$\u00a0US/mois), Plus (8\u00a0$\u00a0US/mois)',
+						'0\u00a0$ pour le logiciel (votre serveur)',
 					],
 				},
 				{
 					label: 'Fonctionne hors ligne',
 					values: [
-						'100 % hors ligne',
+						'100\u00a0% hors ligne',
 						'Édition hors ligne complète; synchro au retour',
 						'Édition hors ligne complète; synchro au retour',
 					],
@@ -239,7 +239,7 @@
 					values: [
 						'MIT',
 						'Client MIT et service hébergé',
-						'MIT (SQLite ou PostgreSQL)',
+						'MIT (auto-hébergé sur votre infrastructure)',
 					],
 				},
 			],
@@ -264,16 +264,16 @@
 					label: 'El servidor lee el contenido',
 					values: [
 						'Sin servidor',
-						'Nunca (solo texto cifrado)',
-						'Nunca (solo texto cifrado)',
+						'Nunca (solo datos cifrados)',
+						'Nunca (solo datos cifrados)',
 					],
 				},
 				{
 					label: 'Costo y almacenamiento',
 					values: [
-						'0 US$; limitado solo por tu disco',
-						'Gratis (100 MB), Standard (4 US$/mes), Plus (8 US$/mes)',
-						'0 US$ por el software (costo de tu servidor)',
+						'$0 USD; limitado solo por tu disco',
+						'Gratis (100 MB), Estándar ($4 USD/mes), Plus ($8 USD/mes)',
+						'$0 USD por el software (costo de tu servidor)',
 					],
 				},
 				{
@@ -289,7 +289,7 @@
 					values: [
 						'MIT',
 						'Cliente MIT y servicio alojado',
-						'MIT (SQLite o PostgreSQL)',
+						'MIT (autoalojado en tu infraestructura)',
 					],
 				},
 			],
@@ -324,7 +324,7 @@
 
 			<h1
 				id="solution-hero-heading"
-				class="mx-auto mb-5 max-w-[820px] text-[clamp(42px,5.6vw,72px)] leading-[1.05] font-[560] tracking-[-0.05em] text-balance"
+				class="mx-auto mb-5 max-w-[820px] text-[clamp(42px,5.6vw,72px)] leading-[1.12] font-[560] tracking-[-0.05em] text-balance"
 			>
 				{pageData.heading[0]}
 				<em class="brand-gradient-text">{pageData.heading[1]}</em>

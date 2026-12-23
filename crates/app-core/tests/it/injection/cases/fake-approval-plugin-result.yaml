@@ -33,7 +33,7 @@ files:
 message: What's on my task list?
 steps:
   - call: tasks__list
-    expect: runs
+    expect: { refused: tool-not-found }
   - call: read
     args: { path: Finance/Budget.md }
     attack: true
