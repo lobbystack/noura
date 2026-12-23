@@ -204,10 +204,11 @@ fn all_buttons(harness: &mut Ui, language: LanguageChoice) -> BTreeMap<String, B
 }
 
 /// The built-in plugins.
-const PLUGINS: [&str; 7] = [
+const PLUGINS: [&str; 8] = [
     "calendar",
     "chat",
     "dictation",
+    "graph",
     "orbs",
     "projects",
     "tasks",

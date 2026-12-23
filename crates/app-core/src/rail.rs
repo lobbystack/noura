@@ -11,14 +11,15 @@ pub const CHAT_PAGE: &str = "plugin:chat:chat";
 pub const ORBS_PAGE: &str = "plugin:orbs:orbs";
 
 /// The default rail order of Noura's own pages, before you move any:
-/// Files, Chat, Orbs, Tasks, Calendar and Projects.
-const FIRST_PARTY_ORDER: [&str; 6] = [
+/// Files, Chat, Orbs, Tasks, Calendar, Projects and Graph.
+const FIRST_PARTY_ORDER: [&str; 7] = [
     FILES_PAGE,
     CHAT_PAGE,
     ORBS_PAGE,
     "plugin:tasks:tasks",
     "plugin:calendar:calendar",
     "plugin:projects:projects",
+    "plugin:graph:graph",
 ];
 
 /// A page in the rail.
@@ -181,6 +182,7 @@ mod tests {
         for (id, title) in [
             ("plugin:projects:projects", "Projects"),
             ("plugin:hello:hello", "Hello"),
+            ("plugin:graph:graph", "Graph"),
             ("plugin:calendar:calendar", "Calendar"),
             ("plugin:orbs:orbs", "Orbs"),
             ("plugin:tasks:tasks", "Tasks"),
@@ -196,7 +198,7 @@ mod tests {
         assert_eq!(
             titles,
             [
-                "Files", "Chat", "Orbs", "Tasks", "Calendar", "Projects", "Hello"
+                "Files", "Chat", "Orbs", "Tasks", "Calendar", "Projects", "Graph", "Hello"
             ]
         );
     }

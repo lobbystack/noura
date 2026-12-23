@@ -8,8 +8,8 @@ use crate::{
     AiAttachment, AiChat, AiChatRun, AiCompletion, AiCompletionRequest, AiFailure, AiFlowItem,
     AiMessage, AiModel, AiOrb, AiOrbChanges, AiOrbRun, AiOrbsHome, AiProvider, AiRequest,
     AiRetention, AiRun, AiRunView, AiSuggestion, AiToolDefinition, AiToolResult, AiWebPage,
-    AiWebResult, ConfigError, ConfigScope, MenuBarEntry, Notification, PasteMethod, Recording,
-    RecordingOptions, ShortcutState, SpeechMicrophone, SpeechModel, SpeechPreferences,
+    AiWebResult, ConfigError, ConfigScope, LinkGraph, MenuBarEntry, Notification, PasteMethod,
+    Recording, RecordingOptions, ShortcutState, SpeechMicrophone, SpeechModel, SpeechPreferences,
 };
 
 /// A workspace-relative path that crossed the plugin boundary: not empty,
@@ -139,6 +139,11 @@ pub trait WorkspaceReads: Send + Sync {
     /// as `[[Garden]]`.
     fn link_to(&self, id: &str) -> Result<String, ServiceError> {
         Err(ServiceError::NotFound(id.to_owned()))
+    }
+
+    /// The workspace's files and the links between them.
+    fn link_graph(&self) -> Result<LinkGraph, ServiceError> {
+        Ok(LinkGraph::default())
     }
 
     /// The object `link` leads to from the file at `from`, or from the top

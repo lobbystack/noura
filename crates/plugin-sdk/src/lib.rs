@@ -406,6 +406,31 @@ pub mod buttons {
     }
 }
 
+/// The links between the workspace's files. Needs the `workspace-read`
+/// capability.
+pub mod links {
+    pub use crate::noura::plugin::links::{LinkGraph, LinkedFile, every};
+}
+
+/// Drawing dots and the lines between them, which Noura places. Needs the
+/// `views` capability.
+pub mod graph {
+    pub use crate::noura::plugin::graph::{Dot, Kind, Picture};
+
+    /// Draw `picture` in the panel `node` of the page being drawn, as
+    /// [`View::graph`](crate::View::graph) does. A build for another
+    /// target than WebAssembly has no host, so it does nothing.
+    pub fn draw(node: &str, picture: &Picture) -> Result<(), crate::Error> {
+        #[cfg(target_family = "wasm")]
+        return crate::noura::plugin::graph::draw(node, picture);
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let _ = (node, picture);
+            Ok(())
+        }
+    }
+}
+
 /// Opening an object in the note editor, one of the plugin's own pages or
 /// a section of Settings in the window you acted in, and moving an object
 /// of the plugin's own types to the trash there. Needs the `views` capability,
@@ -1133,6 +1158,14 @@ impl View {
             icon,
         };
         self.add(parent, id, NodeKind::Heading(heading))
+    }
+
+    /// End the page with a graph, which fills what the page has left:
+    /// `label` names it for screen readers. Add nothing after it. It fails
+    /// when `picture` breaks one of [`graph::draw`]'s rules.
+    pub fn graph(&mut self, id: &str, label: &str, picture: &graph::Picture) -> Result<u32, Error> {
+        graph::draw(id, picture)?;
+        Ok(self.add(Self::ROOT, id, NodeKind::Panel(Some(label.to_owned()))))
     }
 
     /// Add what an empty page or section shows: its title, a line that

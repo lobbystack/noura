@@ -277,10 +277,11 @@ impl std::fmt::Debug for PluginInstall {
 
 /// The plugins every package of Noura ships: each one's ID, which names
 /// its folder, and its name.
-pub const SHIPPED_PLUGINS: [(&str, &str); 7] = [
+pub const SHIPPED_PLUGINS: [(&str, &str); 8] = [
     ("calendar", "Calendar"),
     ("chat", "Chat"),
     ("dictation", "Dictation"),
+    ("graph", "Graph"),
     ("orbs", "Orbs"),
     ("projects", "Projects"),
     ("tasks", "Tasks"),

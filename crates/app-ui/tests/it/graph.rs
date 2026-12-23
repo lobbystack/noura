@@ -2,11 +2,14 @@
 //! a short film, and times it. All of it runs only when asked, like the
 //! `renders` tests.
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use app_core::{
-    Platform,
-    graph::{GraphFile, GraphPicture},
+    Platform, PluginColor,
+    graph::{Dot, DotKind, GraphPicture, Picture},
 };
 use app_ui::graph::GraphCanvas;
 use egui::{Event, Modifiers, PointerButton, Pos2, Theme, accesskit::Role, pos2, vec2};
@@ -16,15 +19,17 @@ use crate::{
     graph_workspaces,
     renders::{theme_name, write_png},
     support::{
+        plugins::GRAPH,
         scenes::{Draw, Stage, Ui, WINDOW_SIZE, scale},
         settle,
     },
 };
 
 fn open(stage: Stage, theme: Theme) -> Ui {
-    let stage = stage
-        .platform(Platform::MacOs)
-        .on_launch(|app| app.register_page("graph", "Graph"));
+    let stage = stage.platform(Platform::MacOs);
+    stage
+        .install(&[GRAPH], true)
+        .expect("the Graph plugin is built");
     let mut harness = stage.draw(Draw::Window { theme, gpu: true }).harness;
     harness
         .get_by_role_and_label(Role::Navigation, "Pages")
@@ -277,16 +282,31 @@ fn made_up(files: usize, links: usize) -> GraphPicture {
             pairs.insert([a.min(b) as u32, a.max(b) as u32]);
         }
     }
-    let kinds = ["note", "note", "note", "task", "note", "event", "project"];
-    let made = (0..files)
-        .map(|file| GraphFile {
-            label: format!("A file named {file}"),
-            path: Some(format!("{file}.md")),
-            kind: kinds[file % kinds.len()].to_owned(),
-        })
-        .collect();
-    let ids = (0..files as u64).map(|id| id * 7_919 % 1_000_003).collect();
-    GraphPicture::new(made, pairs.into_iter().collect(), ids)
+    let kinds = [0, 0, 0, 1, 0, 2, 3];
+    let kind = |id: &str, color| DotKind {
+        id: id.to_owned(),
+        label: id.to_owned(),
+        color,
+        shown: true,
+    };
+    GraphPicture::new(Arc::new(Picture {
+        kinds: vec![
+            kind("Notes", None),
+            kind("Tasks", Some(PluginColor::Orange)),
+            kind("Events", Some(PluginColor::Blue)),
+            kind("Projects", Some(PluginColor::Green)),
+        ],
+        dots: (0..files)
+            .map(|file| Dot {
+                id: format!("{file}.md"),
+                label: format!("A file named {file}"),
+                kind: kinds[file % kinds.len()],
+                path: Some(format!("{file}.md")),
+                faint: false,
+            })
+            .collect(),
+        lines: pairs.into_iter().map(|[from, to]| (from, to)).collect(),
+    }))
 }
 
 /// `cargo test --release -p app-ui --test it graph::a_moving -- --ignored --nocapture`

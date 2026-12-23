@@ -4988,6 +4988,14 @@ name = "graph-layout"
 version = "0.7.1"
 
 [[package]]
+name = "graph-plugin"
+version = "0.7.1"
+dependencies = [
+ "plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
 name = "group"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

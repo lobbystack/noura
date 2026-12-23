@@ -25,9 +25,6 @@ impl PageKind {
         if page_id == FILES_PAGE {
             return Self::Files;
         }
-        if page_id == "graph" {
-            return Self::Graph;
-        }
         crate::plugins::split_page_id(page_id)
             .map_or(Self::Other, |(plugin, _)| Self::of_plugin(plugin))
     }

@@ -260,6 +260,94 @@ interface buttons {
   set-icon: func(node: string, icon: icon);
 }
 
+// The links between the open workspace's files. Needs the
+// `workspace-read` capability.
+interface links {
+  use types.{error};
+
+  record linked-file {
+    // Its workspace-relative path, or for a missing file, the path the
+    // link writes.
+    path: string,
+    // The stable ID and the type of the object it holds.
+    id: option<string>,
+    object-type: option<string>,
+    // A link names it, but the workspace has no such file.
+    missing: bool,
+  }
+
+  record link-graph {
+    files: list<linked-file>,
+    // Pairs of places in `files`, each pair once: `[[links]]`, Markdown
+    // links, and properties that hold another object's ID, such as a
+    // task's project.
+    links: list<tuple<u32, u32>>,
+    // The workspace holds more than one answer does, which is 50,000 files
+    // and 200,000 links. The files with the most links are here, and the
+    // rest aren't.
+    cut: bool,
+  }
+
+  // Every Markdown file, every other file one links to, and the links
+  // between them. The files of chats and Orbs stay out, and so do ignored
+  // files.
+  every: func() -> result<link-graph, error>;
+}
+
+// Draws dots and the lines between them on a plane you pan and zoom. The
+// plugin says what the dots are; Noura places and draws them. Needs the
+// `views` capability.
+interface graph {
+  use types.{error};
+  use ui.{color};
+
+  // A kind of dot, which the legend names.
+  record kind {
+    // Unique within the graph.
+    id: string,
+    label: string,
+    // Noura's own color when none. A page of dots draws each palette color
+    // calmer than a button does.
+    color: option<color>,
+    // Whether its dots show. The legend's switch for it sends the view
+    // `checked`, with the graph's node ID as the node and the kind's ID as
+    // the item. A kind may have no dots, for a switch whose dots the plugin
+    // adds and leaves out by itself.
+    shown: bool,
+  }
+
+  record dot {
+    // Unique within the graph. It stays the same from one drawing to the
+    // next, such as an object's stable ID, so the dot keeps its place.
+    id: string,
+    label: string,
+    // Its place in `kinds`.
+    kind: u32,
+    // The file a click opens, as a link to it would. A path the workspace
+    // doesn't hold does what a link to a missing file does.
+    path: option<string>,
+    // It draws as a faint ring, such as for a missing file.
+    faint: bool,
+  }
+
+  record picture {
+    kinds: list<kind>,
+    dots: list<dot>,
+    // Pairs of places in `dots`.
+    lines: list<tuple<u32, u32>>,
+  }
+
+  // Draw `picture` in the panel `node` of the page being drawn. The panel
+  // holds nothing else, and it's the last thing in the page's own panel, so
+  // the graph fills what the page has left. Call it each time you draw the
+  // page, from the function that returns the view. Between two drawings
+  // only the dots around a change move. A picture holds at most 32 kinds,
+  // 50,000 dots and 200,000 lines; a larger one, or one whose IDs repeat or
+  // whose places lead nowhere, fails with `failed`, and Noura draws nothing
+  // for it.
+  draw: func(node: string, picture: picture) -> result<_, error>;
+}
+
 // Shows things in the window you acted in, and moves objects to the trash
 // there. Needs the `views` capability. Noura acts once the call returns,
 // and only for a call that answers something you did: an event in one of
@@ -2970,6 +3058,8 @@ world plugin {
   import clock;
   import locale;
   import buttons;
+  import links;
+  import graph;
   import navigation;
   import ai;
   import speech;

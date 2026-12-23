@@ -14,10 +14,11 @@ use wasmtime::{Engine, Store, UpdateDeadline};
 
 use crate::{
     AiChats, Capability, ClockReading, DeviceClock, DeviceLocale, Drawn, EntryKind, Limits, Listed,
-    MAX_NODES, MenuBarService, Navigation, NewObject, NotificationService, ObjectChanges,
-    ObjectRead, ObjectRecord, ObjectTypes, PasteService, PluginConfig, PluginEvents,
+    MAX_DOTS, MAX_LINES, MAX_NODES, MenuBarService, Navigation, NewObject, NotificationService,
+    ObjectChanges, ObjectRead, ObjectRecord, ObjectTypes, PasteService, PluginConfig, PluginEvents,
     PropertyProblem, Router, SERVICE_WRITTEN_TYPES, ServiceError, ShortcutService, SpeechService,
     TypeError, WorkspaceObjects, WorkspacePath, WorkspaceReads,
+    graph::check_picture,
     object_types::type_of_id,
     runtime::{EpochTicker, Failure, StoreLimiter, deadline_ticks},
 };
@@ -66,6 +67,7 @@ pub use bindings::noura::plugin::ai::{
 pub use bindings::noura::plugin::buttons::Icon as ButtonIcon;
 pub use bindings::noura::plugin::config::{ConfigError, Scope as ConfigScope};
 pub use bindings::noura::plugin::global_shortcuts::Shortcut as ShortcutState;
+pub use bindings::noura::plugin::graph::{Dot, Kind as DotKind, Picture};
 pub use bindings::noura::plugin::menu_bar::{Entry as MenuBarEntry, EntryKind as MenuBarEntryKind};
 pub use bindings::noura::plugin::navigation::{Placement, SettingsSection};
 pub use bindings::noura::plugin::notifications::{Action as NotificationAction, Notification};
@@ -85,8 +87,8 @@ pub use bindings::noura::plugin::ui::{
     Status as ItemStatus, Submission, Table, Target, Value, VirtualList, VirtualRow,
 };
 use bindings::noura::plugin::{
-    ai, buttons, clock, command_calls, config, events, global_shortcuts, locale, menu_bar,
-    navigation, network, notifications, objects, paste, speech, types, workspace,
+    ai, buttons, clock, command_calls, config, events, global_shortcuts, graph, links, locale,
+    menu_bar, navigation, network, notifications, objects, paste, speech, types, workspace,
 };
 
 /// The capability behind object types, their panels and object writes.
@@ -247,6 +249,8 @@ pub(crate) struct HostState {
     /// The icons of the buttons in the view the plugin draws now, by node
     /// ID.
     icons: HashMap<String, ButtonIcon>,
+    /// The graph of the view the plugin draws now, and the node it's in.
+    graph: Option<(String, Arc<Picture>)>,
 }
 
 /// The object lists a plugin read while it draws its views, by type, each
@@ -878,6 +882,38 @@ impl buttons::Host for HostState {
         if self.icons.len() < MAX_NODES || self.icons.contains_key(&node) {
             self.icons.insert(node, icon);
         }
+    }
+}
+
+impl links::Host for HostState {
+    fn every(&mut self) -> Result<links::LinkGraph, types::Error> {
+        let mut graph = self.with_workspace(|workspace| workspace.link_graph())?;
+        graph.limit(MAX_DOTS, MAX_LINES);
+        Ok(links::LinkGraph {
+            files: graph
+                .files
+                .into_iter()
+                .map(|file| links::LinkedFile {
+                    path: file.path,
+                    id: file.object_id,
+                    object_type: file.object_type,
+                    missing: file.missing,
+                })
+                .collect(),
+            links: graph.links,
+            cut: graph.cut,
+        })
+    }
+}
+
+impl graph::Host for HostState {
+    fn draw(&mut self, node: String, picture: Picture) -> Result<(), types::Error> {
+        if !self.holds("views") {
+            return Err(types::Error::CapabilityNotDeclared("views".to_owned()));
+        }
+        check_picture(&picture).map_err(types::Error::Failed)?;
+        self.graph = Some((node, Arc::new(picture)));
+        Ok(())
     }
 }
 
@@ -1567,6 +1603,7 @@ impl PluginInstance {
             instance: owner.token,
             lists: None,
             icons: HashMap::new(),
+            graph: None,
         };
         let mut store = Store::new(engine, state);
         store.limiter(|state| &mut state.limiter);
@@ -1685,15 +1722,20 @@ impl PluginInstance {
     }
 
     /// What `render` draws, with the icons the plugin gives its buttons
-    /// meanwhile.
+    /// and the graph it draws meanwhile.
     pub(crate) fn drawn(
         &mut self,
         render: impl FnOnce(&mut Self) -> Result<Vec<Node>, PluginError>,
     ) -> Result<Drawn, PluginError> {
         self.store.data_mut().icons.clear();
+        self.store.data_mut().graph = None;
         let nodes = render(self)?;
-        let icons = std::mem::take(&mut self.store.data_mut().icons);
-        Ok(Drawn { nodes, icons })
+        let state = self.store.data_mut();
+        Ok(Drawn {
+            nodes,
+            icons: std::mem::take(&mut state.icons),
+            graph: state.graph.take(),
+        })
     }
 
     /// Fails unless the plugin holds `capability`.

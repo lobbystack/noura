@@ -91,6 +91,28 @@ impl WorkspaceReads for WorkspaceReader {
             .map_err(|error| service_error(&error, id))
     }
 
+    fn link_graph(&self) -> Result<plugin_host::LinkGraph, ServiceError> {
+        let graph = self
+            .0
+            .engine()
+            .link_graph()
+            .map_err(|error| service_error(&error, ""))?;
+        Ok(plugin_host::LinkGraph {
+            files: graph
+                .files
+                .into_iter()
+                .map(|file| plugin_host::LinkedFile {
+                    path: file.path,
+                    object_id: file.object_id,
+                    object_type: file.object_type,
+                    missing: file.missing,
+                })
+                .collect(),
+            links: graph.links,
+            cut: false,
+        })
+    }
+
     fn resolve_link(
         &self,
         link: &str,

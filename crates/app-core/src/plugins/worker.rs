@@ -413,9 +413,12 @@ fn draw_panel(plugin: &RunningPlugin, object: &str) -> PluginView {
 
 /// The view `drawn` makes, or why it can't be drawn. Only a page has the
 /// `rows` that fetch a virtual list's rows, so a view `elsewhere` can't
-/// hold one.
+/// hold one, nor a graph, which fills a page.
 fn checked(drawn: plugin_host::Drawn, elsewhere: &str) -> PluginView {
     let view = View::from_drawn(drawn).map_err(|error| error.to_string())?;
+    if view.graph().is_some() {
+        return Err(format!("A graph can't show {elsewhere}."));
+    }
     match super::virtual_list_in(view.root()) {
         Some(list) => Err(format!("The virtual list {list} can't show {elsewhere}.")),
         None => Ok(view),

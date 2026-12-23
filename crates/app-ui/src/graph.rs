@@ -1,21 +1,25 @@
-//! The graph: the workspace's files as dots and their links as lines, on
-//! a plane you pan, zoom and pull at. `app-core` places the dots in the
-//! background; this draws them, and draws nothing while nothing moves.
+//! A plugin's graph: dots and the lines between them, on a plane you pan,
+//! zoom and pull at. `app-core` places the dots in the background; this
+//! draws them, and draws nothing while nothing moves.
 //!
 //! Lines, dots and light go into one mesh with one small texture that
 //! holds a disc of each size and a soft light, so a dot takes four
 //! vertices, stays smooth at every size, and a picture of 5,000 files
 //! takes one draw call.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::HashMap, sync::Arc};
 
 use app_core::{
-    App, OpenAs, PluginColor,
-    graph::{Drag, GraphPicture, GraphWork, Point},
+    OpenAs, PluginColor,
+    graph::{Dot, Drag, GraphPicture, GraphWork, Picture, Point, folded},
+    i18n::Lang,
 };
 use egui::{
-    Color32, Event, Galley, Id, Mesh, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Response,
-    Sense, Shape, Ui, Vec2, epaint::Vertex, pos2, vec2,
+    Color32, Event, EventFilter, Galley, Id, Key, Mesh, MouseWheelSource, MouseWheelUnit, Pos2,
+    Rect, Response, Sense, Shape, Ui, UiBuilder, Vec2, WidgetInfo,
+    accesskit::{Action, Role},
+    epaint::Vertex,
+    pos2, vec2,
 };
 
 use crate::{
@@ -34,15 +38,24 @@ const FIT_ZOOM: f32 = 2.5;
 /// How fast things ease to where they go, per second.
 const MOVE: f32 = 11.0;
 const LIGHT: f32 = 16.0;
-/// The kind that stands for files with no links, in the legend.
-const UNLINKED: &str = "unlinked";
-const MISSING: &str = "missing";
+/// The most dots a screen reader lists. Finding narrows them.
+const MOST_LISTED: usize = 200;
+
+/// What you did in the graph.
+#[derive(Default)]
+pub(crate) struct Acts {
+    /// The dot you opened, and how.
+    pub(crate) open: Option<(Dot, OpenAs)>,
+    /// A linked dot's file, whose links the opened one's path starts from.
+    pub(crate) from: Option<String>,
+    /// The kind you turned on or off in the legend.
+    pub(crate) switched: Option<(String, bool)>,
+}
 
 /// One graph in one tab.
 pub(crate) struct GraphView {
     work: Option<GraphWork>,
     version: u64,
-    done: bool,
     picture: Arc<GraphPicture>,
     /// Where each dot goes, and where it is on its way there.
     places: Arc<Vec<Point>>,
@@ -51,6 +64,8 @@ pub(crate) struct GraphView {
     ranked: Vec<u32>,
     /// How lit each dot is while something is pointed at or searched.
     light: Vec<f32>,
+    /// How far each dot is in: a new one fades in.
+    here: Vec<f32>,
     /// How much of its name each dot shows.
     names: Vec<f32>,
     sizes: Vec<Vec2>,
@@ -70,11 +85,21 @@ pub(crate) struct GraphView {
     fits: bool,
     refit: bool,
     pointed: Option<u32>,
+    /// The dot the keyboard is on.
+    current: Option<u32>,
+    /// Whether the keyboard is in the graph and shows where.
+    keyed: bool,
     drag: Option<Drag>,
+    /// Where the dots were before you pulled one.
+    before_drag: Arc<Vec<Point>>,
     grab: Vec2,
     glide: Vec2,
     query: String,
-    hidden: BTreeSet<String>,
+    /// Which dots the words searched last match.
+    found: Option<(String, Vec<bool>)>,
+    /// The kinds the legend turned on or off that the plugin hasn't drawn
+    /// yet.
+    switched: HashMap<String, bool>,
     visible: Vec<bool>,
     stale: bool,
 }
@@ -105,43 +130,33 @@ impl Camera {
     }
 }
 
-/// What color a kind of file draws in.
-fn kind_color(ctx: &egui::Context, palette: &Palette, kind: &str) -> Color32 {
-    let color = match kind {
-        "note" => return palette.brand,
-        "task" => PluginColor::Green,
-        "project" => PluginColor::Orange,
-        "event" => PluginColor::Red,
-        "transcription" => PluginColor::Blue,
-        "person" => PluginColor::Yellow,
-        _ => PluginColor::Gray,
-    };
-    // A page of dots holds far more color than a button does, so each
-    // leans a little toward Noura's own and they read as one set.
-    let color = mix(theme::plugin_color(ctx, color), palette.brand, 0.14);
-    mix(color, palette.background, 0.06)
+/// The color of a kind the plugin gives `color`: Noura's own for none.
+fn kind_color(ctx: &egui::Context, palette: &Palette, color: Option<PluginColor>) -> Color32 {
+    color.map_or(palette.brand, |color| tone(ctx, color))
 }
 
-fn kind_name(lang: app_core::i18n::Lang, kind: &str) -> String {
-    match kind {
-        "note" => lang.pick("Notes", "Notes", "Notas").into(),
-        "task" => lang.pick("Tasks", "Tâches", "Tareas").into(),
-        "project" => lang.pick("Projects", "Projets", "Proyectos").into(),
-        "event" => lang.pick("Events", "Événements", "Eventos").into(),
-        "transcription" => lang
-            .pick("Transcriptions", "Transcriptions", "Transcripciones")
-            .into(),
-        "file" => lang.pick("Files", "Fichiers", "Archivos").into(),
-        MISSING => lang.pick("Missing", "Manquants", "Faltan").into(),
-        UNLINKED => lang.pick("Unlinked", "Sans lien", "Sin enlaces").into(),
-        other => {
-            let mut letters = other.chars();
-            letters
-                .next()
-                .map(|first| first.to_uppercase().collect::<String>() + letters.as_str())
-                .unwrap_or_default()
-        }
-    }
+/// A palette color as a page full of dots draws it: calmer than on a
+/// button, and each lighter or darker than the next, so the kinds stay
+/// apart for people who see red and green alike, and next to Noura's own
+/// color.
+fn tone(ctx: &egui::Context, color: PluginColor) -> Color32 {
+    let [light, night] = match color {
+        PluginColor::Red => [0xCB564E, 0xE07A72],
+        PluginColor::Orange => [0xD9822B, 0xC98035],
+        PluginColor::Yellow => [0xC39F2B, 0xE8D27A],
+        PluginColor::Green => [0x5FA37F, 0xA8E6C2],
+        PluginColor::Blue => [0x1FB2DE, 0x62C6F5],
+        PluginColor::Purple => [0xA5479C, 0xD680B1],
+        PluginColor::Brown => [0x86694A, 0x94795A],
+        PluginColor::Gray => [0x64646A, 0x6C6B78],
+    };
+    let hex: u32 = if ctx.theme() == egui::Theme::Dark {
+        night
+    } else {
+        light
+    };
+    let [_, red, green, blue] = hex.to_be_bytes();
+    Color32::from_rgb(red, green, blue)
 }
 
 /// `amount` of the way to a target after `seconds`, at `rate` a second.
@@ -398,12 +413,12 @@ impl Default for GraphView {
         Self {
             work: None,
             version: 0,
-            done: false,
             picture: Arc::default(),
             places: Arc::default(),
             shown: Vec::new(),
             ranked: Vec::new(),
             light: Vec::new(),
+            here: Vec::new(),
             names: Vec::new(),
             sizes: Vec::new(),
             sides: Vec::new(),
@@ -417,11 +432,15 @@ impl Default for GraphView {
             fits: false,
             refit: false,
             pointed: None,
+            current: None,
+            keyed: false,
             drag: None,
+            before_drag: Arc::default(),
             grab: Vec2::ZERO,
             glide: Vec2::ZERO,
             query: String::new(),
-            hidden: BTreeSet::new(),
+            found: None,
+            switched: HashMap::new(),
             visible: Vec::new(),
             stale: false,
         }
@@ -438,12 +457,15 @@ impl GraphView {
             ..Self::default()
         };
         view.take(Arc::new(picture), Arc::new(places), true);
+        view.here.fill(1.0);
         view
     }
 
-    fn take(&mut self, picture: Arc<GraphPicture>, places: Arc<Vec<Point>>, done: bool) {
+    /// Show `picture` with its dots at `places`. What a dot had, such as
+    /// its light and the keyboard, stays with it.
+    fn take(&mut self, picture: Arc<GraphPicture>, places: Arc<Vec<Point>>, whole: bool) {
         if !Arc::ptr_eq(&self.picture, &picture) {
-            let count = picture.files.len();
+            let count = picture.dots().len();
             self.ranked = (0..count as u32).collect();
             self.ranked.sort_by_key(|node| {
                 let node = *node as usize;
@@ -452,71 +474,131 @@ impl GraphView {
                     picture.graph.ids[node],
                 )
             });
-            self.shown = places.to_vec();
-            self.light = vec![1.0; count];
-            self.names = vec![0.0; count];
+            let old = std::mem::replace(&mut self.picture, picture.clone());
+            let same = old.graph.ids == picture.graph.ids;
+            let before: HashMap<u64, u32> = if same {
+                HashMap::new()
+            } else {
+                old.graph.ids.iter().copied().zip(0..).collect()
+            };
+            let was = |node: usize| {
+                if same {
+                    Some(node)
+                } else {
+                    let id = picture.graph.ids[node];
+                    before.get(&id).map(|old| *old as usize)
+                }
+            };
+            fn carried<T: Copy>(
+                count: usize,
+                old: &[T],
+                was: impl Fn(usize) -> Option<usize>,
+                new: impl Fn(usize) -> T,
+            ) -> Vec<T> {
+                (0..count)
+                    .map(|node| {
+                        was(node)
+                            .and_then(|old_node| old.get(old_node).copied())
+                            .unwrap_or_else(|| new(node))
+                    })
+                    .collect()
+            }
+            self.shown = carried(count, &self.shown, was, |node| places[node]);
+            self.light = carried(count, &self.light, was, |_| 1.0);
+            self.here = carried(count, &self.here, was, |_| 0.0);
+            self.names = carried(count, &self.names, was, |_| 0.0);
+            self.sides = carried(count, &self.sides, was, |_| Side::Below);
+            // A name may be a new one.
             self.sizes = vec![Vec2::ZERO; count];
-            self.sides = vec![Side::Below; count];
             // One file in thirty, and only those that gather others.
             self.major = self
                 .ranked
                 .get(count / 30)
                 .map_or(5, |node| picture.degrees[*node as usize].max(5));
-            self.picture = picture;
-            self.pointed = None;
-            self.drag = None;
-            self.fits = true;
-            self.aim = None;
+            let now = |node: Option<u32>| {
+                let id = *old.graph.ids.get(node? as usize)?;
+                let found = picture.graph.ids.iter().position(|other| *other == id)?;
+                Some(found as u32)
+            };
+            self.pointed = now(self.pointed);
+            self.current = now(self.current);
+            self.drag = self
+                .drag
+                .as_ref()
+                .and_then(|drag| now(Some(drag.node())))
+                .map(|node| Drag::new(node, &places, &picture.near));
+            self.before_drag = places.clone();
+            // A switch waits until the plugin draws what it says.
+            let kinds = &picture.source.kinds;
+            self.switched
+                .retain(|id, on| kinds.iter().any(|kind| kind.id == *id && kind.shown != *on));
+            self.found = None;
             self.stale = true;
         }
         self.places = places;
-        self.done = done;
-        self.refit = self.fits;
+        self.leave_out();
+        // The camera follows a new picture, and one that grew off the page,
+        // until you take over.
+        self.refit = self.fits && (whole || self.page.is_some_and(|page| self.leaves(page)));
     }
 
-    /// Follow the background work, and leave out what the legend hides.
-    fn follow(&mut self, ui: &Ui, app: Option<&App>) {
-        if self.work.is_none()
-            && self.picture.files.is_empty()
-            && let Some(app) = app
-        {
-            self.work = app.start_graph();
-        }
-        if let Some(work) = &self.work {
-            let now = work.now();
-            if now.version != self.version {
-                let first = self.version == 0;
-                self.version = now.version;
-                self.take(now.picture, now.places, now.done);
-                self.leave_out();
-                if first && let Some(aim) = self.fit(ui.max_rect()) {
-                    self.camera = aim;
-                }
+    /// Whether the camera leaves out a dot that should show.
+    fn leaves(&self, page: Rect) -> bool {
+        (0..self.places.len() as u32).any(|node| {
+            self.is_visible(node)
+                && !page.contains(self.camera.screen(page, self.places[node as usize]))
+        })
+    }
+
+    /// Show the plugin's `picture`, which `start` starts placing when it's
+    /// the first.
+    pub(crate) fn follow(&mut self, picture: &Arc<Picture>, start: impl FnOnce() -> GraphWork) {
+        let work = self.work.get_or_insert_with(start);
+        work.show(picture);
+        let now = work.now();
+        if now.version != self.version {
+            let first = self.version == 0;
+            self.version = now.version;
+            if first {
+                self.fits = true;
             }
-            if self.done {
-                self.work = None;
-            } else {
-                ui.ctx()
-                    .request_repaint_after(std::time::Duration::from_millis(16));
+            self.take(now.picture, now.places, now.whole);
+            if first {
+                // It opens on the picture rather than moving to it.
+                self.aim = None;
+                self.camera = Camera {
+                    zoom: 0.0,
+                    ..Camera::default()
+                };
             }
         }
-        self.leave_out();
     }
 
     /// Work out which dots show, when the picture or the legend changed.
     fn leave_out(&mut self) {
-        if std::mem::take(&mut self.stale) || self.visible.len() != self.picture.files.len() {
+        if std::mem::take(&mut self.stale) || self.visible.len() != self.picture.dots().len() {
+            let shown: Vec<bool> = self
+                .picture
+                .source
+                .kinds
+                .iter()
+                .map(|kind| self.is_on(&kind.id, kind.shown))
+                .collect();
             self.visible = self
                 .picture
-                .files
+                .dots()
                 .iter()
-                .zip(&self.picture.degrees)
-                .map(|(file, links)| {
-                    !self.hidden.contains(&file.kind)
-                        && (*links > 0 || !self.hidden.contains(UNLINKED))
-                })
+                .map(|dot| shown[dot.kind as usize])
                 .collect();
+            if self.current.is_some_and(|node| !self.is_visible(node)) {
+                self.current = None;
+            }
         }
+    }
+
+    /// Whether the legend's switch for the kind `id` is on.
+    fn is_on(&self, id: &str, shown: bool) -> bool {
+        self.switched.get(id).copied().unwrap_or(shown)
     }
 
     fn is_visible(&self, node: u32) -> bool {
@@ -652,6 +734,12 @@ impl GraphView {
         }
         if std::mem::take(&mut self.refit) && self.fits {
             self.aim = self.fit(page);
+            if self.camera.zoom == 0.0
+                && let Some(aim) = self.aim.take()
+            {
+                self.camera = aim;
+                moved = true;
+            }
         }
         if let Some(aim) = self.aim {
             let part = if still { 1.0 } else { ease(MOVE, seconds) };
@@ -673,7 +761,7 @@ impl GraphView {
         let still = theme::prefers_reduced_motion(ui.ctx());
         let part = |rate| if still { 1.0 } else { ease(rate, seconds) };
         let mut moving = false;
-        if self.appeared < 1.0 && !self.picture.files.is_empty() {
+        if self.appeared < 1.0 && !self.picture.dots().is_empty() {
             self.appeared = if still {
                 1.0
             } else {
@@ -692,9 +780,18 @@ impl GraphView {
                 *shown = *place;
             }
         }
-        let query = self.query.trim().to_lowercase();
-        let focus = self.drag.as_ref().map(Drag::node).or(self.pointed);
-        let wanted = if focus.is_some() || !query.is_empty() {
+        let step = part(9.0);
+        for here in &mut self.here {
+            if *here < 0.99 {
+                *here += (1.0 - *here) * step;
+                moving = true;
+            } else {
+                *here = 1.0;
+            }
+        }
+        self.find();
+        let focus = self.focus();
+        let wanted = if focus.is_some() || self.found.is_some() {
             1.0
         } else {
             0.0
@@ -721,8 +818,8 @@ impl GraphView {
                 }
             }
             None => {
-                for (lit, file) in lit.iter_mut().zip(&self.picture.files) {
-                    *lit = file.label.to_lowercase().contains(&query);
+                if let Some((_, found)) = &self.found {
+                    lit.clone_from(found);
                 }
             }
         }
@@ -743,7 +840,17 @@ impl GraphView {
 
     /// How strongly a dot shows, from 0 to 1.
     fn strength(&self, node: u32) -> f32 {
-        1.0 - self.dimmed * (1.0 - self.light[node as usize]) * 0.8
+        (1.0 - self.dimmed * (1.0 - self.light[node as usize]) * 0.8) * self.here[node as usize]
+    }
+
+    /// The dot that shows its links: the one you pull or point at, or else
+    /// the one the keyboard is on.
+    fn focus(&self) -> Option<u32> {
+        self.drag
+            .as_ref()
+            .map(Drag::node)
+            .or(self.pointed)
+            .or(self.current.filter(|_| self.keyed))
     }
 
     fn draw(&mut self, ui: &mut Ui, page: Rect, seconds: f32) -> bool {
@@ -752,21 +859,17 @@ impl GraphView {
         let dark = ctx.theme() == egui::Theme::Dark;
         let mut brush = Brush::new(&ctx);
         let picture = self.picture.clone();
-        let colors: Vec<Color32> = {
-            let mut known: Vec<(&str, Color32)> = Vec::new();
-            picture
-                .files
-                .iter()
-                .map(|file| {
-                    if let Some((_, color)) = known.iter().find(|(kind, _)| *kind == file.kind) {
-                        return *color;
-                    }
-                    let color = kind_color(&ctx, &palette, &file.kind);
-                    known.push((&file.kind, color));
-                    color
-                })
-                .collect()
-        };
+        let kinds: Vec<Color32> = picture
+            .source
+            .kinds
+            .iter()
+            .map(|kind| kind_color(&ctx, &palette, kind.color))
+            .collect();
+        let colors: Vec<Color32> = picture
+            .dots()
+            .iter()
+            .map(|dot| kinds[dot.kind as usize])
+            .collect();
         let arrive = smooth(self.appeared);
         let camera = Camera {
             zoom: self.camera.zoom * (0.95 + 0.05 * arrive),
@@ -777,8 +880,8 @@ impl GraphView {
             .iter()
             .map(|at| camera.screen(page, *at))
             .collect();
-        let focus = self.drag.as_ref().map(Drag::node).or(self.pointed);
-        let searching = focus.is_none() && !self.query.trim().is_empty();
+        let focus = self.focus();
+        let searching = focus.is_none() && self.found.is_some();
         let zoom = camera.zoom;
 
         // Soft light behind the most linked files.
@@ -833,7 +936,8 @@ impl GraphView {
             let length = (from - to).length() / zoom;
             let far = (130.0 / length.max(1.0)).sqrt().clamp(0.34, 1.0);
             let quiet = 1.0 - self.dimmed * 0.72;
-            let part = base * far * quiet * arrive;
+            let new = self.here[i].min(self.here[j]);
+            let part = base * far * quiet * arrive * new;
             if lit > 0.01 {
                 lit_lines.push((i, j, lit));
             }
@@ -880,7 +984,7 @@ impl GraphView {
             if radius > 1.6 {
                 brush.dot(at, radius + clear, palette.background);
             }
-            if picture.files[index].path.is_none() {
+            if picture.dots()[index].faint {
                 let line = (radius * 0.28).clamp(0.8, 1.5);
                 brush.ring(at, (radius - line / 2.0).max(1.0), line, color);
             } else {
@@ -1101,7 +1205,7 @@ impl GraphView {
     }
 
     fn name(&self, ui: &Ui, index: usize) -> Arc<Galley> {
-        let label = &self.picture.files[index].label;
+        let label = &self.picture.dots()[index].label;
         let text = if label.chars().count() > 34 {
             let cut: String = label.chars().take(32).collect();
             format!("{}\u{2026}", cut.trim_end())
@@ -1117,76 +1221,56 @@ impl GraphView {
             .layout_no_wrap(text, font, Color32::PLACEHOLDER)
     }
 
-    /// The kinds the picture holds, those with the most files first.
-    fn kinds(&self) -> Vec<String> {
-        let mut counts: Vec<(String, usize)> = Vec::new();
-        for file in &self.picture.files {
-            match counts.iter_mut().find(|(kind, _)| *kind == file.kind) {
-                Some((_, count)) => *count += 1,
-                None => counts.push((file.kind.clone(), 1)),
-            }
-        }
-        counts.sort_by(|(a, m), (b, n)| {
-            let last = |kind: &str| kind == MISSING;
-            last(a).cmp(&last(b)).then(n.cmp(m)).then(a.cmp(b))
-        });
-        let mut kinds: Vec<String> = counts.into_iter().map(|(kind, _)| kind).collect();
-        if self.picture.degrees.contains(&0) {
-            kinds.push(UNLINKED.to_owned());
-        }
-        kinds
-    }
-
-    /// The legend, which also turns each kind on and off.
-    fn legend(&mut self, ui: &mut Ui, page: Rect) {
+    /// The legend, which also turns each kind on and off. It takes more
+    /// rows on a narrow page.
+    fn legend(&mut self, ui: &mut Ui, page: Rect, acts: &mut Acts) {
+        const DOT: f32 = 8.0;
         let ctx = ui.ctx().clone();
         let palette = Palette::of(&ctx);
-        let lang = crate::common::lang(&ctx);
-        let kinds = self.kinds();
+        let picture = self.picture.clone();
+        let kinds = &picture.source.kinds;
+        self.bars[0] = Rect::NOTHING;
         if kinds.len() < 2 {
             return;
         }
+        // A kind of rings alone shows one, and a switch with no dots of its
+        // own shows a fainter dot.
+        let mut looks = vec![(false, false); kinds.len()];
+        for dot in picture.dots() {
+            let (full, ring) = &mut looks[dot.kind as usize];
+            *full |= !dot.faint;
+            *ring |= dot.faint;
+        }
         let font = theme::font(&ctx, SUPPORTING_SIZE, Weight::Medium);
-        let names: Vec<(String, Arc<Galley>)> = kinds
-            .into_iter()
-            .map(|kind| {
-                let name = kind_name(lang, &kind);
-                let galley = ui
-                    .painter()
-                    .layout_no_wrap(name, font.clone(), Color32::PLACEHOLDER);
-                (kind, galley)
-            })
-            .collect();
-        const DOT: f32 = 8.0;
-        let item = |galley: &Galley| SPACE_8 + DOT + SPACE_8 + galley.size().x + SPACE_8;
-        let width: f32 = names.iter().map(|(_, galley)| item(galley)).sum();
+        let room = (page.width() - (SPACE_16 + SPACE_4) * 2.0).max(SPACE_48);
+        let mut width: f32 = 0.0;
+        let mut at = Vec2::ZERO;
+        let mut items = Vec::new();
+        for kind in kinds {
+            let most = room - DOT - SPACE_8 * 3.0;
+            let galley = crate::plugin_view::line(ui, &kind.label, font.clone(), most);
+            let wide = SPACE_8 + DOT + SPACE_8 + galley.size().x + SPACE_8;
+            if at.x > 0.0 && at.x + wide > room {
+                at = vec2(0.0, at.y + ROW_HEIGHT);
+            }
+            items.push((at, wide, galley));
+            at.x += wide;
+            width = width.max(at.x);
+        }
+        let size = vec2(width, at.y + ROW_HEIGHT) + Vec2::splat(SPACE_4 * 2.0);
         let bar = Rect::from_min_size(
-            pos2(
-                page.left() + SPACE_16,
-                page.bottom() - SPACE_16 - ROW_HEIGHT - SPACE_4 * 2.0,
-            ),
-            vec2(width + SPACE_4 * 2.0, ROW_HEIGHT + SPACE_4 * 2.0),
+            pos2(page.left() + SPACE_16, page.bottom() - SPACE_16 - size.y),
+            size,
         );
         self.bars[0] = bar;
         floating(ui, bar, &palette);
-        let mut left = bar.left() + SPACE_4;
-        for (kind, galley) in names {
-            let rect = Rect::from_min_size(
-                pos2(left, bar.top() + SPACE_4),
-                vec2(item(&galley), ROW_HEIGHT),
-            );
-            left = rect.right();
-            let id = ui.scope_id().with(("graph-kind", &kind));
+        for ((kind, look), (at, wide, galley)) in kinds.iter().zip(looks).zip(items) {
+            let rect =
+                Rect::from_min_size(bar.min + Vec2::splat(SPACE_4) + at, vec2(wide, ROW_HEIGHT));
+            let id = ui.scope_id().with(("graph-kind", &kind.id));
             let response = ui.interact(rect, id, Sense::click());
-            let on = !self.hidden.contains(&kind);
-            response.widget_info(|| {
-                egui::WidgetInfo::selected(
-                    egui::accesskit::Role::CheckBox,
-                    true,
-                    on,
-                    kind_name(lang, &kind),
-                )
-            });
+            let on = self.is_on(&kind.id, kind.shown);
+            response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, &kind.label));
             let painter = ui.painter();
             if response.hovered() {
                 painter.rect_filled(
@@ -1195,13 +1279,15 @@ impl GraphView {
                     palette.foreground.gamma_multiply(0.05),
                 );
             }
-            let color = if kind == UNLINKED {
-                palette.muted_foreground.gamma_multiply(0.6)
-            } else {
-                kind_color(&ctx, &palette, &kind)
+            if response.has_focus() {
+                crate::common::focus_ring(painter, rect, theme::control_radius(), &palette);
+            }
+            let color = match look {
+                (false, false) => palette.muted_foreground.gamma_multiply(0.6),
+                _ => kind_color(&ctx, &palette, kind.color),
             };
             let at = pos2(rect.left() + SPACE_8 + DOT / 2.0, rect.center().y);
-            if on && kind != MISSING {
+            if on && look != (false, true) {
                 painter.circle_filled(at, DOT / 2.0, color);
             } else {
                 let color = if on { color } else { color.gamma_multiply(0.5) };
@@ -1212,30 +1298,53 @@ impl GraphView {
             } else {
                 palette.muted_foreground.gamma_multiply(0.7)
             };
-            painter.galley_with_override_text_color(
-                pos2(
-                    at.x + DOT / 2.0 + SPACE_8,
-                    rect.center().y - galley.size().y / 2.0,
-                ),
-                galley,
-                text,
+            let from = pos2(
+                at.x + DOT / 2.0 + SPACE_8,
+                rect.center().y - galley.size().y / 2.0,
             );
+            // A line through it says it's off without its color.
+            if !on {
+                let middle = rect.center().y + 0.5;
+                painter.hline(
+                    from.x..=from.x + galley.size().x,
+                    middle,
+                    egui::Stroke::new(HAIRLINE, text),
+                );
+            }
+            painter.galley_with_override_text_color(from, galley, text);
             if response.clicked() {
-                if !self.hidden.remove(&kind) {
-                    self.hidden.insert(kind);
-                }
+                self.switched.insert(kind.id.clone(), !on);
+                acts.switched = Some((kind.id.clone(), !on));
                 self.stale = true;
             }
         }
     }
 
-    /// The field that lights the files whose names match.
-    fn search(&mut self, ui: &mut Ui, page: Rect) {
+    /// Match the dots' names against what you typed, once per word and
+    /// picture.
+    fn find(&mut self) {
+        let query = folded(self.query.trim());
+        if query.is_empty() {
+            self.found = None;
+        } else if self.found.as_ref().is_none_or(|(last, _)| *last != query) {
+            let dots = self.picture.dots().iter();
+            let found = dots
+                .map(|dot| folded(&dot.label).contains(&query))
+                .collect();
+            self.found = Some((query, found));
+        }
+    }
+
+    /// The field that lights the dots whose names match. Return or the
+    /// down arrow takes the keyboard to the first of them.
+    fn search(&mut self, ui: &mut Ui, page: Rect, canvas: Id) {
+        const WIDTH: f32 = 208.0;
         let palette = Palette::of(ui.ctx());
         let lang = crate::common::lang(ui.ctx());
+        let width = WIDTH.min(page.width() - SPACE_16 * 2.0);
         let bar = Rect::from_min_size(
-            pos2(page.right() - SPACE_16 - 208.0, page.top() + SPACE_16),
-            vec2(208.0, ROW_HEIGHT + SPACE_4 * 2.0),
+            pos2(page.right() - SPACE_16 - width, page.top() + SPACE_16),
+            vec2(width, ROW_HEIGHT + SPACE_4 * 2.0),
         );
         self.bars[1] = bar;
         floating(ui, bar, &palette);
@@ -1254,62 +1363,121 @@ impl GraphView {
             pos2(bar.right() - SPACE_12, bar.bottom()),
         );
         let find = lang.pick("Find", "Rechercher", "Buscar");
+        let id = ui.scope_id().with("graph-find");
+        // The field would take Return and the arrow, so they're read first.
+        let onward = ui.memory(|memory| memory.has_focus(id))
+            && ui.input_mut(|input| {
+                input.consume_key(egui::Modifiers::NONE, Key::Enter)
+                    || input.consume_key(egui::Modifiers::NONE, Key::ArrowDown)
+            });
         let edit = egui::TextEdit::singleline(&mut self.query)
-            .id(ui.scope_id().with("graph-find"))
+            .id(id)
             .frame(egui::Frame::NONE)
             .align(egui::Align2::LEFT_CENTER)
             .hint_text(find)
             .desired_width(field.width());
         let response = ui.put(field, edit);
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::accesskit::Role::SearchInput, true, find)
-        });
-        if response.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+        response.widget_info(|| WidgetInfo::labeled(Role::SearchInput, true, find));
+        if response.has_focus() && ui.input(|input| input.key_pressed(Key::Escape)) {
             self.query.clear();
         }
-    }
-
-    /// Draw the graph over the rest of `ui`, and open what you click in
-    /// `app`.
-    pub(crate) fn show(&mut self, ui: &mut Ui, mut app: Option<&mut App>) {
-        let page = ui.available_rect_before_wrap();
-        self.page = Some(page);
-        self.follow(ui, app.as_deref());
-        let seconds = ui.input(|input| input.stable_dt).min(0.05);
-        let id: Id = ui.scope_id().with("graph");
-        let canvas = ui.interact(page, id, Sense::click_and_drag());
-        ui.advance_cursor_after_rect(page);
-        if !self.picture.files.is_empty() {
-            self.act(ui, page, &canvas, seconds, &mut app);
+        self.find();
+        if onward && let Some(first) = self.listed(1).first() {
+            self.current = Some(*first);
+            self.reveal(page);
+            ui.memory_mut(|memory| memory.request_focus(canvas));
         }
-        let mut moving = self.navigate(ui, page, &canvas, seconds);
-        moving |= self.settle(ui, seconds);
-        moving |= self.draw(ui, page, seconds);
-        if !self.picture.files.is_empty() {
-            self.legend(ui, page);
-            self.search(ui, page);
-        }
-        if moving || self.stale {
+        if response.changed() {
             ui.ctx().request_repaint();
         }
     }
 
+    /// The dots that show and match what you typed, those with the most
+    /// links first, up to `most`.
+    fn listed(&self, most: usize) -> Vec<u32> {
+        let found = self.found.as_ref().map(|(_, found)| found);
+        self.ranked
+            .iter()
+            .copied()
+            .filter(|node| self.is_visible(*node))
+            .filter(|node| found.is_none_or(|found| found[*node as usize]))
+            .take(most)
+            .collect()
+    }
+
+    /// Bring the dot the keyboard is on into the page, clear of its edges.
+    fn reveal(&mut self, page: Rect) {
+        let Some(node) = self.current else { return };
+        let [x, y] = self.places[node as usize];
+        let camera = self.aim.unwrap_or(self.camera);
+        let at = camera.screen(page, [x, y]);
+        let room = page.shrink2(vec2(page.width() * 0.12, page.height() * 0.16));
+        if !room.contains(at) {
+            self.fits = false;
+            self.glide = Vec2::ZERO;
+            self.aim = Some(Camera {
+                center: camera.center + (at - room.clamp(at)) / camera.zoom,
+                ..camera
+            });
+        }
+    }
+
+    /// Draw the graph over the rest of `ui`, named `label`, and return what
+    /// you did in it.
+    pub(crate) fn show(&mut self, ui: &mut Ui, label: &str) -> Acts {
+        let mut acts = Acts::default();
+        let page = ui.available_rect_before_wrap();
+        let seconds = ui.input(|input| input.stable_dt).min(0.05);
+        let id: Id = ui.scope_id().with("graph");
+        let canvas = ui.interact(page, id, Sense::click_and_drag());
+        ui.advance_cursor_after_rect(page);
+        if self.page.replace(page).is_none_or(|last| last != page) {
+            self.refit |= self.fits;
+        }
+        self.leave_out();
+        let some = !self.picture.dots().is_empty();
+        if some {
+            self.act(ui, page, &canvas, seconds, &mut acts);
+            self.walk(ui, page, &canvas, &mut acts);
+        }
+        let mut moving = self.navigate(ui, page, &canvas, seconds);
+        moving |= self.settle(ui, seconds);
+        moving |= self.draw(ui, page, seconds);
+        if some {
+            self.describe(ui, page, &canvas, label, &mut acts);
+            self.legend(ui, page, &mut acts);
+            self.search(ui, page, canvas.id);
+        }
+        if moving || self.stale {
+            ui.ctx().request_repaint();
+        }
+        if let Some((dot, _)) = &acts.open {
+            acts.from = self.beside(&dot.id);
+        }
+        acts
+    }
+
+    /// The file a dot's links come from: that of a dot it has a line to.
+    fn beside(&self, id: &str) -> Option<String> {
+        let dots = self.picture.dots();
+        let node = dots.iter().position(|dot| dot.id == id)?;
+        let mut near = self.picture.near.of(node as u32).iter();
+        near.find_map(|other| {
+            let dot = &dots[*other as usize];
+            (!dot.faint).then(|| dot.path.clone()).flatten()
+        })
+    }
+
     /// Point at, pull and open dots.
-    fn act(
-        &mut self,
-        ui: &Ui,
-        page: Rect,
-        canvas: &Response,
-        seconds: f32,
-        app: &mut Option<&mut App>,
-    ) {
+    fn act(&mut self, ui: &Ui, page: Rect, canvas: &Response, seconds: f32, acts: &mut Acts) {
         if canvas.is_pointer_button_down_on() {
             self.glide = Vec2::ZERO;
         }
-        if canvas.drag_started()
+        if canvas.drag_started_by(egui::PointerButton::Primary)
             && let Some(from) = ui.input(|input| input.pointer.press_origin())
             && let Some(node) = self.at(page, from)
         {
+            self.before_drag = self.places.clone();
             self.drag = Some(Drag::new(node, &self.places, &self.picture.near));
             let at = self.places[node as usize];
             self.grab = vec2(at[0], at[1]) - self.camera.plane(page, from);
@@ -1326,6 +1494,16 @@ impl GraphView {
             self.shown[node] = places[node];
             if !canvas.dragged() && !moving {
                 self.drag = None;
+                if let Some(work) = &self.work {
+                    let ids = &self.picture.graph.ids;
+                    let before = self.before_drag.iter();
+                    let moved = ids.iter().zip(self.places.iter()).zip(before);
+                    work.keep(
+                        moved
+                            .filter(|((_, now), before)| now != before)
+                            .map(|((id, now), _)| (*id, *now)),
+                    );
+                }
             }
             ui.ctx().request_repaint();
         }
@@ -1342,18 +1520,238 @@ impl GraphView {
                 egui::CursorIcon::PointingHand
             });
         }
-        if canvas.clicked()
-            && let Some(node) = self.pointed
-            && let Some(path) = &self.picture.files[node as usize].path
-            && let Some(app) = app
-        {
-            let how = if ui.input(|input| input.modifiers.command) {
-                OpenAs::Kept
-            } else {
-                OpenAs::Preview
-            };
-            app.open_file(path, how);
+        if canvas.clicked() {
+            canvas.request_focus();
+            self.current = self.pointed;
         }
+        // As a link in a note: Cmd-click, Ctrl-click and a middle click
+        // open a tab of its own.
+        let kept = canvas.middle_clicked() || ui.input(|input| input.modifiers.command);
+        if (canvas.clicked() || canvas.middle_clicked())
+            && let Some(node) = self.pointed
+        {
+            self.open(node, kept, acts);
+        }
+    }
+
+    fn open(&self, node: u32, kept: bool, acts: &mut Acts) {
+        let dot = &self.picture.dots()[node as usize];
+        if dot.path.is_some() {
+            let how = if kept { OpenAs::Kept } else { OpenAs::Preview };
+            acts.open = Some((dot.clone(), how));
+        }
+    }
+
+    /// Walk the dots with the arrow keys: to a linked dot on that side, or
+    /// else the nearest one there. Return opens, plus and minus zoom, zero
+    /// shows everything and Escape lets go.
+    fn walk(&mut self, ui: &Ui, page: Rect, canvas: &Response, acts: &mut Acts) {
+        let focused = canvas.has_focus();
+        self.keyed = focused && crate::common::focus_visible(ui.ctx());
+        if !focused {
+            return;
+        }
+        ui.memory_mut(|memory| {
+            memory.set_focus_lock_filter(
+                canvas.id,
+                EventFilter {
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    escape: self.current.is_some(),
+                    ..EventFilter::default()
+                },
+            );
+        });
+        let pressed = |key| ui.input(|input| input.modifiers.is_none() && input.key_pressed(key));
+        for (key, side) in [
+            (Key::ArrowLeft, vec2(-1.0, 0.0)),
+            (Key::ArrowRight, vec2(1.0, 0.0)),
+            (Key::ArrowUp, vec2(0.0, -1.0)),
+            (Key::ArrowDown, vec2(0.0, 1.0)),
+        ] {
+            if pressed(key) {
+                self.current = match self.current {
+                    Some(from) => self.beyond(from, side).or(Some(from)),
+                    None => self.listed(1).first().copied(),
+                };
+                self.reveal(page);
+            }
+        }
+        if pressed(Key::Escape) {
+            self.current = None;
+        }
+        for (keys, by) in [
+            (&[Key::Plus, Key::Equals][..], 1.25),
+            (&[Key::Minus][..], 0.8),
+        ] {
+            if keys.iter().any(|key| pressed(*key)) {
+                let camera = self.aim.unwrap_or(self.camera);
+                self.fits = false;
+                self.aim = Some(Camera {
+                    zoom: (camera.zoom * by).clamp(*ZOOM.start(), *ZOOM.end()),
+                    ..camera
+                });
+            }
+        }
+        if pressed(Key::Num0) {
+            self.fits = true;
+            self.aim = self.fit(page);
+        }
+        let (enter, kept) = ui.input(|input| {
+            let enter = input.key_pressed(Key::Enter);
+            (enter, input.modifiers.command)
+        });
+        if enter && let Some(node) = self.current {
+            self.open(node, kept, acts);
+        }
+    }
+
+    /// The dot past `from` toward `side`: the nearest linked one, or the
+    /// nearest of all when no link leads there.
+    fn beyond(&self, from: u32, side: Vec2) -> Option<u32> {
+        let [x, y] = self.places[from as usize];
+        // How far a dot is, counting what's off to the side as further.
+        let far = |node: u32| {
+            let [to_x, to_y] = self.places[node as usize];
+            let away = vec2(to_x - x, to_y - y);
+            let along = away.dot(side);
+            (node != from && self.is_visible(node) && along > 0.5 * away.length() && along > 0.0)
+                .then(|| 2.0 * away.length() - along)
+        };
+        let nearest = |nodes: &mut dyn Iterator<Item = u32>| {
+            nodes
+                .filter_map(|node| Some((far(node)?, node)))
+                .min_by(|(a, _), (b, _)| a.total_cmp(b))
+                .map(|(_, node)| node)
+        };
+        nearest(&mut self.picture.near.of(from).iter().copied())
+            .or_else(|| nearest(&mut (0..self.places.len() as u32)))
+    }
+
+    /// Tell a screen reader what the graph holds: the dot the keyboard is
+    /// on, and a list of the dots with what each has lines to. Built only
+    /// while something reads it.
+    fn describe(
+        &mut self,
+        ui: &mut Ui,
+        page: Rect,
+        canvas: &Response,
+        label: &str,
+        acts: &mut Acts,
+    ) {
+        let lang = crate::common::lang(ui.ctx());
+        let current = self.current.map(|node| {
+            let dot = &self.picture.dots()[node as usize];
+            format!("{}, {}", dot.label, self.linked_to(node, lang))
+        });
+        let read = ui.ctx().accesskit_node_builder(canvas.id, |node| {
+            node.set_role(Role::Canvas);
+            node.set_label(label);
+            node.set_live(egui::accesskit::Live::Polite);
+            if let Some(current) = current {
+                node.set_value(current);
+            }
+        });
+        if read.is_none() {
+            return;
+        }
+        let nodes = self.listed(MOST_LISTED);
+        let asked = |id: Id, action| {
+            ui.ctx()
+                .input(|input| input.has_accesskit_action_request(id, action))
+        };
+        let list = ui.scope_id().with("graph-files");
+        let item = |node: u32| list.with(&self.picture.dots()[node as usize].id);
+        let focus = nodes
+            .iter()
+            .copied()
+            .find(|node| asked(item(*node), Action::Focus));
+        let open = nodes
+            .iter()
+            .copied()
+            .find(|node| asked(item(*node), Action::Click));
+        let builder = UiBuilder::new()
+            .scope_id(list)
+            .max_rect(page)
+            .accessibility_role(Role::List)
+            .accessibility_label(lang.pick("Files", "Fichiers", "Archivos"));
+        ui.scope_builder(builder, |ui| {
+            for node in &nodes {
+                let at = self.camera.screen(page, self.places[*node as usize]);
+                let rect = Rect::from_center_size(at, Vec2::splat(self.radius(*node) * 2.0));
+                let response = ui.interact(rect.intersect(page), item(*node), Sense::hover());
+                let label = &self.picture.dots()[*node as usize].label;
+                response.widget_info(|| WidgetInfo::labeled(Role::ListItem, true, label));
+                ui.ctx().accesskit_node_builder(response.id, |builder| {
+                    builder.set_description(self.linked_to(*node, lang));
+                    builder.add_action(Action::Click);
+                    builder.add_action(Action::Focus);
+                });
+            }
+        });
+        if let Some(node) = focus {
+            self.current = Some(node);
+            self.reveal(page);
+            canvas.request_focus();
+        }
+        if let Some(node) = open {
+            self.open(node, false, acts);
+        }
+    }
+
+    /// What the dot `node` has lines to, in words.
+    fn linked_to(&self, node: u32, lang: Lang) -> String {
+        const MOST: usize = 12;
+        let near: Vec<u32> = {
+            let near = self.picture.near.of(node).iter().copied();
+            near.filter(|other| self.is_visible(*other)).collect()
+        };
+        if near.is_empty() {
+            return lang
+                .pick("no links", "aucun lien", "sin enlaces")
+                .to_owned();
+        }
+        let names: Vec<&str> = near
+            .iter()
+            .take(MOST)
+            .map(|other| self.picture.dots()[*other as usize].label.as_str())
+            .collect();
+        let names = names.join(", ");
+        let more = near.len().saturating_sub(MOST);
+        match (lang, more) {
+            (Lang::En, 0) => format!("linked with {names}"),
+            (Lang::Fr, 0) => format!("lié à {names}"),
+            (Lang::Es, 0) => format!("enlazado con {names}"),
+            (Lang::En, more) => format!("linked with {names} and {more} more"),
+            (Lang::Fr, more) => format!("lié à {names} et {more} de plus"),
+            (Lang::Es, more) => format!("enlazado con {names} y {more} más"),
+        }
+    }
+}
+
+/// The graphs open in tabs.
+#[derive(Default)]
+pub(crate) struct Graphs {
+    tabs: HashMap<app_core::TabId, GraphView>,
+}
+
+impl Graphs {
+    /// Forget the graphs of the tabs that closed or show something else.
+    pub(crate) fn retain(&mut self, app: &app_core::App) {
+        self.tabs.retain(|tab, _| {
+            app.tabs().iter().chain(app.side_tabs()).any(|open| {
+                open.id() == *tab && !matches!(open.content(), app_core::TabContent::File { .. })
+            })
+        });
+    }
+
+    pub(crate) fn of(&mut self, tab: app_core::TabId) -> &mut GraphView {
+        self.tabs.entry(tab).or_default()
+    }
+
+    /// Forget the graph in `tab`, as when its page shows none.
+    pub(crate) fn forget(&mut self, tab: app_core::TabId) {
+        self.tabs.remove(&tab);
     }
 }
 
@@ -1362,14 +1760,30 @@ impl crate::NouraUi {
     /// for tests.
     #[doc(hidden)]
     pub fn graph_dot(&self, name: &str) -> Option<Pos2> {
-        self.graphs.values().find_map(|view| {
+        self.graphs.tabs.values().find_map(|view| {
             let node = view
                 .picture
-                .files
+                .dots()
                 .iter()
-                .position(|file| file.label == name)?;
-            Some(view.camera.screen(view.page?, view.shown[node]))
+                .position(|dot| dot.label == name)?;
+            view.is_visible(node as u32)
+                .then_some(view.camera.screen(view.page?, view.shown[node]))
         })
+    }
+
+    /// The names of the dots that show in the graph drawn last, and where
+    /// each goes on the graph's own plane, for tests.
+    #[doc(hidden)]
+    pub fn graph_dots(&self) -> Vec<(String, Point)> {
+        let views = self.graphs.tabs.values();
+        views
+            .flat_map(|view| {
+                let dots = view.picture.dots().iter().zip(view.places.iter());
+                dots.zip(&view.visible)
+                    .filter(|(_, visible)| **visible)
+                    .map(|((dot, at), _)| (dot.label.clone(), *at))
+            })
+            .collect()
     }
 }
 
@@ -1436,7 +1850,7 @@ impl GraphCanvas {
     }
 
     pub fn show(&mut self, ui: &mut Ui) {
-        self.0.show(ui, None);
+        self.0.show(ui, "Graph");
     }
 
     /// Where the most linked dot is on screen.
