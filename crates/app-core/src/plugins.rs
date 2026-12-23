@@ -61,7 +61,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AppError, Workspace, ai::Ai, plugin_objects::ObjectStore, session::WindowKey, store::JsonStore,
 };
-pub(crate) use built::{Access, BuildGrant, BuildsToUndo, Installing};
+pub(crate) use built::{Access, BuildGrant, BuildsToUndo, Installing, NotInstalled};
 pub use frame::PluginFrame;
 use navigation::{LinkSources, Navigator, Openings};
 pub(crate) use navigation::{Opening, SystemClock, SystemLocale};
@@ -1830,6 +1830,9 @@ impl Plugins {
         let saved = approved.clone();
         self.save_records(|records| {
             if let Some(record) = records.plugins.get_mut(id) {
+                if let Some(built) = &mut record.built_by_ai {
+                    built.note_withheld(&saved, &declared);
+                }
                 record.approved = saved;
             }
         })?;

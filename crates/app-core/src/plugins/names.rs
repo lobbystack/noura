@@ -15,6 +15,50 @@ const MAX_TITLE: usize = 80;
 /// The word only Noura's own names hold.
 const OURS: &str = "Noura";
 
+/// The names of Noura's plugins and screens beside the sections of its
+/// settings, in English, French and Spanish.
+const TAKEN: [[&str; 3]; 14] = [
+    ["Calendar", "Calendrier", "Calendario"],
+    ["Chat", "Chat", "Chat"],
+    ["Dictation", "Dict\u{e9}e", "Dictado"],
+    ["Orbs", "Orbs", "Orbs"],
+    ["Projects", "Projets", "Proyectos"],
+    ["Tasks", "T\u{e2}ches", "Tareas"],
+    ["Transcription", "Transcription", "Transcripci\u{f3}n"],
+    ["Files", "Fichiers", "Archivos"],
+    [
+        "Inbox",
+        "Bo\u{ee}te de r\u{e9}ception",
+        "Bandeja de entrada",
+    ],
+    [
+        "Needs attention",
+        "\u{c0} v\u{e9}rifier",
+        "Requiere atenci\u{f3}n",
+    ],
+    ["Notes", "Notes", "Notas"],
+    ["Search", "Rechercher", "Buscar"],
+    ["Settings", "R\u{e9}glages", "Ajustes"],
+    ["Waiting for you", "En attente", "Esperando tu respuesta"],
+];
+
+/// Whether `name` looks like the name of one of Noura's plugins or screens
+/// in any language.
+pub(super) fn is_taken(name: &str) -> bool {
+    let name = keys(name);
+    let sections = crate::settings::SECTIONS.iter().flat_map(|section| {
+        crate::i18n::Lang::ALL
+            .iter()
+            .filter_map(|lang| crate::settings::section_title_in(section, *lang))
+    });
+    TAKEN
+        .iter()
+        .flatten()
+        .copied()
+        .chain(sections)
+        .any(|taken| alike(&name, &keys(taken)))
+}
+
 /// Where a name shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Place {
@@ -142,6 +186,26 @@ mod tests {
             ("\u{5929}\u{6c17}", "\u{5929}"),
         ] {
             assert!(!alike(&keys(one), &keys(other)), "{one} and {other}");
+        }
+    }
+
+    #[test]
+    fn each_shipped_plugin_name_is_taken() {
+        for (id, name) in crate::SHIPPED_PLUGINS {
+            assert!(is_taken(name), "{name}");
+            let path = format!("{}/../plugins/{id}/plugin.toml", env!("CARGO_MANIFEST_DIR"));
+            let text = std::fs::read_to_string(path).unwrap();
+            let manifest = plugin_host::PluginManifest::parse(&text).unwrap();
+            for lang in crate::i18n::Lang::ALL {
+                let name = manifest.localized_name(lang.code());
+                assert!(is_taken(name), "{name}");
+            }
+        }
+        for name in ["Voix", "Espace de travail", "Complementos", "AI"] {
+            assert!(is_taken(name), "{name}");
+        }
+        for name in ["Weather", "M\u{e9}t\u{e9}o", "Plantas", "Task timer"] {
+            assert!(!is_taken(name), "{name}");
         }
     }
 

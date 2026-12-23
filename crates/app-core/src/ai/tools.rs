@@ -624,6 +624,9 @@ pub(super) enum Settled {
 /// The error code a tool call records when it couldn't run.
 pub(super) const PLUGIN_DISABLED: &str = "plugin-disabled";
 pub(super) const TOOL_FAILED: &str = "tool-failed";
+/// A plugin the AI built failed once it started with its permissions. What it
+/// says may hold what it read, so the result is untrusted.
+pub(super) const PLUGIN_FAILED: &str = "plugin-failed";
 pub(super) const TOOL_NOT_FOUND: &str = "tool-not-found";
 pub(super) const INTERRUPTED: &str = "orb_interrupted";
 pub(super) const RUN_LIMIT: &str = "run_limit";

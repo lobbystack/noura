@@ -76,7 +76,7 @@ pub enum PluginReach {
     Workspace,
     /// It keeps objects of its own, though its Orb changes only a part.
     OwnFiles,
-    /// It reads everything and writes, in a workspace with folders that
+    /// It reads and writes files, in a workspace with folders that
     /// only some members read.
     Shares,
     /// It takes over a type that this many files here have already.
@@ -105,7 +105,9 @@ impl PluginBuild {
     /// What the question says: where the plugin reaches, or only that it
     /// installs. [`crate::i18n::Lang::action`] translates it.
     fn action(&self) -> String {
-        let name = &self.name;
+        // A name can read as a sentence, so it stands in quotation marks,
+        // which no name holds.
+        let name = format!("\u{201c}{}\u{201d}", self.name);
         if self.reaches.is_empty() {
             return if self.updates {
                 format!("Update {name}?")
@@ -126,7 +128,7 @@ impl PluginBuild {
                 }
                 PluginReach::Workspace => "read your whole workspace".to_owned(),
                 PluginReach::OwnFiles => "add, change and trash its own files".to_owned(),
-                PluginReach::Shares => "read the whole workspace and write files".to_owned(),
+                PluginReach::Shares => "read and write files in this workspace".to_owned(),
                 PluginReach::Existing(1) => "change 1 file that is already here".to_owned(),
                 PluginReach::Existing(count) => {
                     format!("change {count} files that are already here")

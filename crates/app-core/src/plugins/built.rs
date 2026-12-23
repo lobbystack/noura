@@ -129,21 +129,23 @@ struct Replaced {
     record: Record,
 }
 
-impl Replaced {
-    /// Its record without what you took away since, `withheld`.
-    fn without(&self, withheld: Vec<Capability>) -> Record {
-        let mut record = self.record.clone();
-        record.approved = Capability::added(&withheld, &record.approved);
-        for capability in &mut record.approved {
-            if let Capability::Commands { targets } = capability {
-                targets.retain(|target| !withholds(&withheld, target));
-            }
+/// The record `last` of an earlier build without what you took away since,
+/// which the record `now` of the plugin holds.
+fn without_withheld(mut last: Record, now: Option<&Record>) -> Record {
+    let withheld = now
+        .and_then(|record| record.built_by_ai.as_ref())
+        .map(|built| built.withheld.clone())
+        .unwrap_or_default();
+    last.approved = Capability::added(&withheld, &last.approved);
+    for capability in &mut last.approved {
+        if let Capability::Commands { targets } = capability {
+            targets.retain(|target| !withholds(&withheld, target));
         }
-        if let Some(built) = &mut record.built_by_ai {
-            built.withheld = withheld;
-        }
-        record
     }
+    if let Some(built) = &mut last.built_by_ai {
+        built.withheld = withheld;
+    }
+    last
 }
 
 /// What Undo run can do with a plugin its run installed.
@@ -156,6 +158,13 @@ enum Undo<'a> {
 }
 
 impl AiBuilt {
+    /// Note what you took away once you approve `approved` of what the
+    /// build declares, `declared`. It's saved with the change, since the
+    /// build may be starting: it stays gone if the last one comes back.
+    pub(super) fn note_withheld(&mut self, approved: &[Capability], declared: &[Capability]) {
+        self.withheld = withheld_from(approved, declared, &self.withheld);
+    }
+
     fn undo(&self, run: &str) -> Option<Undo<'_>> {
         if !self.runs.iter().any(|known| known == run) {
             return None;
@@ -207,14 +216,37 @@ pub(crate) struct Installing<'a> {
     pub(crate) engine: &'a WorkspaceEngine,
     /// Why the run may not install it now, asked right before it does.
     pub(crate) refusal: &'a dyn Fn() -> Option<String>,
+    /// Called once every plugin's types are read, for a test to hold the
+    /// install there.
+    pub(crate) listed: &'a dyn Fn(),
+}
+
+/// Why nothing installed, for the model.
+#[derive(Debug)]
+pub(crate) enum NotInstalled {
+    /// Noura refused it.
+    Refused(String),
+    /// The build started with its permissions and failed, so the reason may
+    /// hold what the plugin read.
+    Failed(String),
+}
+
+impl From<String> for NotInstalled {
+    fn from(message: String) -> Self {
+        Self::Refused(message)
+    }
+}
+
+impl From<&str> for NotInstalled {
+    fn from(message: &str) -> Self {
+        Self::Refused(message.to_owned())
+    }
 }
 
 /// How an install ended.
 #[derive(Debug, Clone)]
 pub(crate) struct BuildInstalled {
     pub(crate) enabled: bool,
-    /// The titles of the pages it added to the rail.
-    pub(crate) pages: Vec<String>,
     /// The names of the capabilities it declares and doesn't have.
     pub(crate) without: Vec<String>,
 }
@@ -281,6 +313,18 @@ fn new_to(record: &Record, withheld: &[Capability], declared: &[Capability]) -> 
     added
 }
 
+/// What you took away once you approve `approved` of what the build declares,
+/// `declared`, with what you had taken away `before`.
+fn withheld_from(
+    approved: &[Capability],
+    declared: &[Capability],
+    before: &[Capability],
+) -> Vec<Capability> {
+    let mut withheld = Capability::added(approved, &approvable(declared));
+    Capability::approve(&mut withheld, &Capability::added(approved, before));
+    withheld
+}
+
 /// Whether you took away the command target `target`, or one that shares a
 /// call with it: `tasks` stands for each of its commands.
 fn withholds(withheld: &[Capability], target: &str) -> bool {
@@ -307,9 +351,9 @@ fn refusal(manifest: &PluginManifest) -> Option<String> {
         if let Some(problem) = names::problem(&name, Place::Name) {
             return Some(problem);
         }
-        if passes_for_shipped(&name) {
+        if names::is_taken(&name) {
             return Some(format!(
-                "A plugin named {name} ships with Noura. Give your plugin another name."
+                "Noura uses the name {name} itself. Give your plugin another name."
             ));
         }
     }
@@ -347,13 +391,6 @@ fn shown_names(manifest: &PluginManifest) -> BTreeSet<String> {
         .map(|lang| manifest.localized_name(lang.code()).trim().to_owned())
         .chain([manifest.name.trim().to_owned()])
         .collect()
-}
-
-fn passes_for_shipped(name: &str) -> bool {
-    let keys = names::keys(name);
-    SHIPPED_PLUGINS
-        .iter()
-        .any(|(_, shipped)| names::alike(&keys, &names::keys(shipped)))
 }
 
 /// Turn the records of the plugins you approved in Noura 0.7, which it
@@ -565,8 +602,11 @@ impl Plugins {
                 continue;
             }
             let found = names::problem(title, Place::Title).or_else(|| {
-                (passes_for_shipped(title) || self.passes_for(id, title).is_some()).then(|| {
-                    format!("The title {title} looks like another plugin's name. Use another one.")
+                (names::is_taken(title) || self.passes_for(id, title).is_some()).then(|| {
+                    format!(
+                        "The title {title} looks like a name of Noura's or of another plugin. \
+                         Use another one."
+                    )
                 })
             });
             if let Some(found) = found {
@@ -616,16 +656,14 @@ impl Plugins {
         let declared = self
             .manifests
             .get(id)
-            .map(|manifest| approvable(&manifest.capabilities))
+            .map(|manifest| manifest.capabilities.as_slice())
             .unwrap_or_default();
-        let mut withheld = Capability::added(&record.approved, &declared);
         let before = record
             .built_by_ai
             .as_ref()
             .map(|built| built.withheld.as_slice())
             .unwrap_or_default();
-        Capability::approve(&mut withheld, &Capability::added(&record.approved, before));
-        withheld
+        withheld_from(&record.approved, declared, before)
     }
 
     /// Put `candidate` in place of the last build, or as a new plugin the
@@ -636,23 +674,24 @@ impl Plugins {
         candidate: &Candidate,
         types: &Types,
         installing: Installing<'_>,
-    ) -> Result<Begun, String> {
+    ) -> Result<Begun, NotInstalled> {
         let Installing {
             grant,
             check: answered,
             triggered,
             engine,
             refusal,
+            listed: _,
         } = installing;
         if !self
             .workspace
             .as_ref()
             .is_some_and(|workspace| std::ptr::eq(workspace.engine(), engine))
         {
-            return Err("The person opened another workspace, so nothing installed.".to_owned());
+            return Err("The person opened another workspace, so nothing installed.".into());
         }
         if let Some(refusal) = refusal() {
-            return Err(refusal);
+            return Err(refusal.into());
         }
         let manifest = candidate.manifest();
         let id = manifest.id.clone();
@@ -666,7 +705,7 @@ impl Plugins {
         {
             return Err(
                 "The plugin's permissions changed while this ran. Call install_plugin again."
-                    .to_owned(),
+                    .into(),
             );
         }
         let host = self.host().map_err(|error| error.message)?;
@@ -728,7 +767,7 @@ impl Plugins {
             });
         if let Err(error) = begun {
             self.put_back(&host, &id, previous);
-            return Err(error.message);
+            return Err(error.message.into());
         }
         if self.enabled().contains(&id) {
             self.start(&id);
@@ -736,7 +775,7 @@ impl Plugins {
                 && !self.running.contains_key(&id)
             {
                 self.put_back(&host, &id, previous);
-                return Err(problem);
+                return Err(NotInstalled::Failed(problem));
             }
         }
         self.changed();
@@ -747,7 +786,7 @@ impl Plugins {
     }
 
     /// Undo [`Self::begin_build`]: the last build and its record run
-    /// again, or the new plugin goes.
+    /// again, or the new plugin goes. What you took back since stays gone.
     fn put_back(&mut self, host: &PluginHost, id: &str, previous: Option<Previous>) {
         self.stop(id);
         self.problems.remove(id);
@@ -758,7 +797,8 @@ impl Plugins {
                 }
                 self.manifests
                     .insert(id.to_owned(), previous.candidate.manifest().clone());
-                Some(previous.record)
+                let now = self.records.plugins.get(id);
+                Some(without_withheld(previous.record, now))
             }
             None => {
                 if let Err(error) = host.uninstall(id) {
@@ -818,16 +858,10 @@ impl Plugins {
                         })
                         .is_ok()
                 });
-            let withheld = self
-                .records
-                .plugins
-                .get(&id)
-                .and_then(|record| record.built_by_ai.as_ref())
-                .map(|built| built.withheld.clone())
-                .unwrap_or_default();
+            let record = without_withheld(last.record, self.records.plugins.get(&id));
             let saved = self.save_records(|records| {
                 if back {
-                    records.plugins.insert(id.clone(), last.without(withheld));
+                    records.plugins.insert(id.clone(), record);
                 } else if let Some(built) = records
                     .plugins
                     .get_mut(&id)
@@ -928,18 +962,6 @@ impl Plugins {
         };
         BuildInstalled {
             enabled: self.enabled().iter().any(|enabled| enabled == id),
-            pages: self
-                .running
-                .get(id)
-                .map(|running| {
-                    running
-                        .registrations
-                        .pages
-                        .iter()
-                        .map(|page| page.title.clone())
-                        .collect()
-                })
-                .unwrap_or_default(),
             without,
         }
     }
@@ -1093,9 +1115,7 @@ impl Plugins {
                 self.tidy_previous(&id);
                 continue;
             };
-            // What you took back since stays gone.
-            let withheld = self.withheld(&id);
-            let record = replaced.without(withheld);
+            let record = replaced.record.clone();
             host.update(&candidate)
                 .map_err(|error| super::from_install(&error))?;
             self.put_back(host, &id, Some(Previous { candidate, record }));
@@ -1233,7 +1253,7 @@ impl PluginService {
         &self,
         candidate: &Candidate,
         installing: Installing<'_>,
-    ) -> Result<BuildInstalled, String> {
+    ) -> Result<BuildInstalled, NotInstalled> {
         struct Turn<'a>(&'a PluginService, &'a str);
         impl Drop for Turn<'_> {
             fn drop(&mut self) {
@@ -1246,10 +1266,12 @@ impl PluginService {
             return Err(format!(
                 "Another run is already installing {id}. Wait for it, then call install_plugin \
                  again."
-            ));
+            )
+            .into());
         }
         let _turn = Turn(self, &id);
         let types = self.types_beside(candidate)?;
+        (installing.listed)();
         let begun = self.with(|plugins| plugins.begin_build(candidate, &types, installing))?;
         let result = match begun.generation {
             Some(generation) => self.wait_for_start(&id, generation, begun.previous),
@@ -1265,7 +1287,7 @@ impl PluginService {
         id: &str,
         generation: u64,
         previous: Option<Previous>,
-    ) -> Result<(), String> {
+    ) -> Result<(), NotInstalled> {
         let deadline = Instant::now() + STARTING;
         let failure = loop {
             let starting = self.with(|plugins| {
@@ -1275,7 +1297,7 @@ impl PluginService {
             match starting {
                 Starting::Ready => return Ok(()),
                 Starting::Changed => {
-                    return Err("The person changed the plugin while it started.".to_owned());
+                    return Err("The person changed the plugin while it started.".into());
                 }
                 Starting::Failed(message) => break message,
                 Starting::Waiting if Instant::now() >= deadline => {
@@ -1300,9 +1322,9 @@ impl PluginService {
             plugins.put_back(&host, id, previous);
             Ok(())
         })?;
-        Err(format!(
+        Err(NotInstalled::Failed(format!(
             "The plugin installed but didn't start: {failure} {kept}"
-        ))
+        )))
     }
 
     /// Whether the run `run` installed a build.

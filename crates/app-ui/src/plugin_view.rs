@@ -277,8 +277,9 @@ struct Kit<'a> {
     app: &'a mut App,
     /// What happened in the view this frame, oldest first.
     events: Vec<PluginEvent>,
-    /// The link clicked in a Markdown node.
-    link: Option<String>,
+    /// The web address of a link clicked this frame, when you should see it
+    /// before it opens.
+    link_to_confirm: Option<String>,
     /// Enter left a single-line text input this frame, which submits the
     /// form around it.
     entered: bool,
@@ -317,6 +318,15 @@ struct Kit<'a> {
 }
 
 impl Kit<'_> {
+    /// Open the web address `url` of a link you clicked, once you saw it
+    /// when it should ask.
+    fn open_link(&mut self, url: &str) {
+        let place = self.place.plugin_place();
+        if let Some(url) = self.app.open_plugin_link(&place, url) {
+            self.link_to_confirm = Some(url);
+        }
+    }
+
     /// The ID of the widget that draws the node `node` of this view in
     /// this window.
     fn id(&self, node: &str) -> Id {
@@ -487,7 +497,7 @@ pub(crate) fn show_settings(ui: &mut Ui, app: &mut App, pass: Pass, section_id: 
 }
 
 /// Draw `view` at `place`, then hand what happened in it to its plugin,
-/// oldest first, and open the link clicked.
+/// oldest first, and show the address of a link clicked that needs your word.
 fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: &PluginView) {
     let (events, link) = draw(ui, app, window, place, view);
     let shown = place.plugin_place();
@@ -496,11 +506,7 @@ fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: &Plugin
     }
     let asked = Id::unique(("plugin-link", window, format!("{shown:?}")));
     if let Some(url) = link {
-        if app.plugin_link_asks(&shown, &url) {
-            ui.data_mut(|data| data.insert_temp(asked, url));
-        } else {
-            app.open_link(&url);
-        }
+        ui.data_mut(|data| data.insert_temp(asked, url));
     }
     let url = ui.data(|data| data.get_temp::<String>(asked));
     if let Some(url) = url
@@ -554,7 +560,8 @@ fn link_dialog(ui: &mut Ui, id: Id, url: &str, lang: Lang) -> Option<bool> {
 }
 
 /// Draw `view` at `place`, or the reason it can't be drawn, and return
-/// what happened in it this frame, oldest first, and the link clicked.
+/// what happened in it this frame, oldest first, and the address of a link
+/// clicked that you should see before it opens.
 fn draw(
     ui: &mut Ui,
     app: &mut App,
@@ -574,7 +581,7 @@ fn draw(
         place,
         app,
         events: Vec::new(),
-        link: None,
+        link_to_confirm: None,
         entered: false,
         depth: 0,
         inline: false,
@@ -604,7 +611,7 @@ fn draw(
             popover::popover(ui, popover, &mut kit);
         }
     });
-    (kit.events, kit.link)
+    (kit.events, kit.link_to_confirm)
 }
 
 /// The reason a view can't be drawn, where the view would be.
@@ -885,7 +892,7 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         }
         ViewKind::Markdown(text) => {
             if let Some(url) = markdown::show(ui, text) {
-                kit.link = Some(url);
+                kit.open_link(&url);
             }
         }
         ViewKind::Button { label } => menu::button(ui, node, label, kit),

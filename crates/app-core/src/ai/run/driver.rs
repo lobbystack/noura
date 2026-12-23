@@ -1681,6 +1681,13 @@ impl Ai {
                         .unwrap_or_else(|| "web_fetch".to_owned());
                     (Some("web".to_owned()), source)
                 }
+                "install_plugin" => match settled {
+                    tools::Settled::Failed {
+                        code: tools::PLUGIN_FAILED,
+                        ..
+                    } => (Some("plugin".to_owned()), "a plugin".to_owned()),
+                    _ => (None, String::new()),
+                },
                 "bash" | "bash_poll" => match gates::result_label(content) {
                     Some(label) => (Some(label), "bash".to_owned()),
                     None => (None, String::new()),

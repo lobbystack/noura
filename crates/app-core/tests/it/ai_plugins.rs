@@ -6,6 +6,7 @@
 //! AI builds replaces a plugin of Noura's or yours.
 
 use std::{
+    io::Write,
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
@@ -336,7 +337,7 @@ fn after_untrusted_content_only_reaching_out_asks() {
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert_eq!(
         asked[0].title,
-        "leak wants to connect to a.example and b.example"
+        "\u{201c}leak\u{201d} wants to connect to a.example and b.example"
     );
     assert!(row(&app, "beds").unwrap().running);
     assert_eq!(row(&app, "leak"), None, "you said no");
@@ -365,7 +366,7 @@ fn auto_asks_once_for_what_reaches_further() {
         let (mut app, _) = launch(&fixture, installing("beds"));
         let asked = send(&mut app, Some(ApprovalScope::Once));
         assert_eq!(asked.len(), 1, "{capability}: {asked:?}");
-        assert_eq!(asked[0].title, format!("beds {wants}"));
+        assert_eq!(asked[0].title, format!("\u{201c}beds\u{201d} {wants}"));
         assert_eq!(asked[0].scopes, [ApprovalScope::Once]);
         // Pages don't matter for the answer, and the title says the rest,
         // except where your content goes.
@@ -426,7 +427,7 @@ fn the_access_level_decides_who_asks() {
     let (mut app, _) = launch(&fixture, provider.clone());
     let asked = send(&mut app, None);
     assert_eq!(asked.len(), 1, "{asked:?}");
-    assert_eq!(asked[0].title, "Install beds?");
+    assert_eq!(asked[0].title, "Install \u{201c}beds\u{201d}?");
     assert!(asked[0].details.is_empty(), "{asked:?}");
     assert_eq!(row(&app, "beds"), None);
     assert!(told(&provider).contains("denied"));
@@ -458,7 +459,7 @@ fn the_question_lists_only_what_matters() {
     }
     let (mut app, _) = launch(&fixture, installing("beds"));
     let asked = send(&mut app, None);
-    assert_eq!(asked[0].title, "Install beds?");
+    assert_eq!(asked[0].title, "Install \u{201c}beds\u{201d}?");
     assert_eq!(
         asked[0].details,
         [
@@ -484,7 +485,7 @@ fn ask_first_asks_before_every_update() {
 
     let asked = send(&mut app, None);
     assert_eq!(asked.len(), 1, "a quiet update: {asked:?}");
-    assert_eq!(asked[0].title, "Update beds?");
+    assert_eq!(asked[0].title, "Update \u{201c}beds\u{201d}?");
     assert!(asked[0].details.is_empty(), "{asked:?}");
     let version = |app: &App| row(app, "beds").unwrap().version.unwrap();
     assert_eq!(version(&app), "0.1.0");
@@ -566,7 +567,7 @@ fn a_limited_orb_asks_before_a_plugin_reaches_further() {
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert_eq!(
         asked[0].title,
-        "beds wants to read your whole workspace and add, change and trash its own files"
+        "\u{201c}beds\u{201d} wants to read your whole workspace and add, change and trash its own files"
     );
     assert!(asked[0].details.is_empty(), "the title says it: {asked:?}");
 }
@@ -658,7 +659,10 @@ fn an_update_asks_only_for_what_it_adds() {
     .unwrap();
     let asked = send(&mut app, None);
     assert_eq!(asked.len(), 1, "{asked:?}");
-    assert_eq!(asked[0].title, "beds wants to connect to api.example.com");
+    assert_eq!(
+        asked[0].title,
+        "\u{201c}beds\u{201d} wants to connect to api.example.com"
+    );
     assert_eq!(row(&app, "beds").unwrap().version.as_deref(), Some("0.3.0"));
     assert_eq!(send(&mut app, Some(ApprovalScope::Once)).len(), 1);
     let shown = row(&app, "beds").unwrap();
@@ -761,15 +765,15 @@ fn a_folder_that_changes_while_you_decide_changes_nothing() {
     let item = app
         .waiting()
         .into_iter()
-        .find(|item| item.line().starts_with("beds wants to"))
+        .find(|item| item.line().starts_with("\u{201c}beds\u{201d} wants to"))
         .expect("it shows in Waiting for you");
     assert_eq!(
         item.line_in(app_core::i18n::Lang::Fr),
-        "beds veut se connecter à api.example.com"
+        "« beds » veut se connecter à api.example.com"
     );
     assert_eq!(
         item.line_in(app_core::i18n::Lang::Es),
-        "beds quiere conectarse a api.example.com"
+        "«beds» quiere conectarse a api.example.com"
     );
     edit(&folder, "api.example.com", "evil.example");
     app.act_on_waiting(&item, &WaitingAction::Allow).unwrap();
@@ -1149,12 +1153,18 @@ fn a_real_build_installs_works_and_updates() {
         .map(PathBuf::from)
         .filter(|path| path.is_file())
     else {
-        assert!(
-            std::env::var_os("NOURA_REQUIRE_PLUGINS").is_none_or(|value| value != "1"),
-            "run `npm ci` in sdk/typescript and set NOURA_TEST_COMPONENTIZE_QJS to its \
-             node_modules/.bin/componentize-qjs"
+        let how = "run `npm ci` in sdk/typescript and set NOURA_TEST_COMPONENTIZE_QJS to its \
+                   node_modules/.bin/componentize-qjs";
+        let required = ["CI", "NOURA_REQUIRE_PLUGINS"].iter().any(|name| {
+            std::env::var(name).is_ok_and(|value| !["", "0", "false"].contains(&value.as_str()))
+        });
+        assert!(!required, "this test compiled nothing: {how}");
+        // Written past the test harness, which shows what a passing test
+        // prints to nobody.
+        let _ = writeln!(
+            std::io::stderr(),
+            "SKIPPED a_real_build_installs_works_and_updates, which compiled nothing: {how}"
         );
-        eprintln!("skipped: NOURA_TEST_COMPONENTIZE_QJS names no compiler");
         return;
     };
     let tools = bin.parent().unwrap().to_owned();
@@ -1229,7 +1239,7 @@ fn a_real_build_installs_works_and_updates() {
             });
         }
         assert!(
-            told(&provider).contains("\"pages\":[\"Counter\"]"),
+            told(&provider).contains("\"status\":\"installed\""),
             "{}",
             told(&provider)
         );

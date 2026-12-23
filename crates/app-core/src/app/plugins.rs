@@ -269,12 +269,21 @@ impl App {
         self.plugins_changed();
     }
 
-    /// Whether the web link `url`, which you clicked in the plugin's view at
-    /// `place`, shows its whole address before it opens: the AI built the
-    /// plugin, which may not reach the link's host.
-    pub fn plugin_link_asks(&self, place: &PluginPlace, url: &str) -> bool {
+    /// Open the web address `url`, which you clicked in the plugin's view at
+    /// `place`, or return it when you should see the whole of it first: the
+    /// AI built the plugin, which may not reach its host. Every web address
+    /// in a plugin's view opens through here.
+    #[must_use = "an address it returns opens once you confirm it"]
+    pub fn open_plugin_link(&mut self, place: &PluginPlace, url: &str) -> Option<String> {
         let object = self.object_at(place);
-        view_at(place, object.as_ref()).is_some_and(|at| self.session.plugins().link_asks(at, url))
+        // A view that is gone tells nothing about its plugin.
+        let asks = view_at(place, object.as_ref())
+            .is_none_or(|at| self.session.plugins().link_asks(at, url));
+        if asks {
+            return Some(url.to_owned());
+        }
+        self.open_link(url);
+        None
     }
 
     /// The type and ID of the object whose properties panel `place` is.

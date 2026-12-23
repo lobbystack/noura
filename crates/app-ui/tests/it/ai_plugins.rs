@@ -37,9 +37,12 @@ name = "network"
 hosts = ["api.sunrise-sunset.org"]
 "#;
 
+/// Where the link in a text field leads, with what the plugin read.
+const WRITTEN: &str = "https://example.com/?d=private";
+
 const ASKED: &str = "Build a plugin that shows sunrise and sunset";
-const UPDATE: &str = "Update Sun times?";
-const QUESTION: &str = "Sun times wants to connect to api.sunrise-sunset.org";
+const UPDATE: &str = "Update \u{201c}Sun times\u{201d}?";
+const QUESTION: &str = "\u{201c}Sun times\u{201d} wants to connect to api.sunrise-sunset.org";
 
 /// A chat whose AI built the plugin Sun times and asks to install it, or
 /// `None` when the plugins aren't built.
@@ -73,7 +76,25 @@ fn asking(how: Draw) -> Option<Scene> {
 /// The page of a plugin with a Markdown link to example.com, which may
 /// reach `host`, built by the AI or by someone else.
 fn linking(host: Option<&str>, built_by_ai: bool, how: Draw) -> Option<Scene> {
-    let component = built("probe_plugin")?;
+    showing(built("probe_plugin")?, host, built_by_ai, how)
+}
+
+/// The page of a plugin whose text field holds a `[[link]]` to example.com.
+fn writing(host: Option<&str>, built_by_ai: bool, how: Draw) -> Option<Scene> {
+    let mut component = built("shape_plugin")?;
+    let marker = b"@field@";
+    let at = component
+        .windows(marker.len())
+        .position(|window| window == marker)
+        .expect("the component holds the marker")
+        + marker.len();
+    let text = format!("[[{WRITTEN}|Read more]]");
+    component[at..at + text.len()].copy_from_slice(text.as_bytes());
+    showing(component, host, built_by_ai, how)
+}
+
+/// The app with the plugin Probe, whose component is `component`.
+fn showing(component: Vec<u8>, host: Option<&str>, built_by_ai: bool, how: Draw) -> Option<Scene> {
     let network = host.map_or(String::new(), |host| {
         format!("\n[[capabilities]]\nname = \"network\"\nhosts = [\"{host}\"]\n")
     });
@@ -98,14 +119,17 @@ fn linking(host: Option<&str>, built_by_ai: bool, how: Draw) -> Option<Scene> {
 
 /// Click the link on the page [`linking`] opens.
 fn click_link(harness: &mut support::kit::Ui) {
+    click_on(harness, "Markdown", "the guide");
+}
+
+/// Open the page `page` and click its link `link`.
+fn click_on(harness: &mut support::kit::Ui, page: &str, link: &str) {
     harness
         .get_by_role_and_label(Role::Navigation, "Pages")
-        .get_by_role_and_label(Role::Link, "Markdown")
+        .get_by_role_and_label(Role::Link, page)
         .click();
     settle(harness);
-    harness
-        .get_by_role_and_label(Role::Link, "the guide")
-        .click();
+    harness.get_by_role_and_label(Role::Link, link).click();
     settle(harness);
 }
 
@@ -228,49 +252,53 @@ fn you_allow_what_it_wants_then_find_its_page_and_its_badge() {
     assert!(pages.query_by_role_and_label(Role::Link, "Hello").is_none());
 }
 
-/// A link on its page says where it leads before it opens, unless the
-/// plugin may reach that host. A plugin you chose yourself opens it at once.
+/// A link on its page says where it leads before it opens, in a text as in a
+/// field, unless the plugin may reach that host. A plugin you chose yourself
+/// opens it at once.
 #[test]
 fn a_link_that_leaves_its_hosts_shows_the_whole_address() {
-    const LINK: &str = "https://example.com/guide";
     const DIALOG: &str = "Open this link?";
-    for (host, built_by_ai) in [(Some("example.com"), true), (None, true), (None, false)] {
-        let Some(mut scene) = linking(
-            host,
-            built_by_ai,
-            Draw::Window {
+    type Page = fn(Option<&str>, bool, Draw) -> Option<Scene>;
+    let pages: [(Page, &str, &str, &str); 2] = [
+        (
+            linking,
+            "Markdown",
+            "the guide",
+            "https://example.com/guide",
+        ),
+        (writing, "Shape", "Read more", WRITTEN),
+    ];
+    for (draw, page, words, link) in pages {
+        for (host, built_by_ai) in [(Some("example.com"), true), (None, true), (None, false)] {
+            let window = Draw::Window {
                 theme: Theme::Light,
                 gpu: false,
-            },
-        ) else {
-            return;
-        };
-        let opened = scene.system.clone();
-        let harness = &mut scene.harness;
-        let asks = host.is_none() && built_by_ai;
-        for button in ["Cancel", "Open"] {
-            click_link(harness);
-            assert_eq!(opened.calls().contains(&format!("browse {LINK}")), !asks);
-            if !asks {
-                break;
-            }
-            let dialog = harness.get_by_role_and_label(Role::Dialog, DIALOG);
-            assert!(shown(&dialog).contains(&LINK.to_owned()));
-            assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
-            harness
-                .get_by_role_and_label(Role::Dialog, DIALOG)
-                .get_by_role_and_label(Role::Button, button)
-                .click();
-            settle(harness);
-            assert!(
+            };
+            let Some(mut scene) = draw(host, built_by_ai, window) else {
+                return;
+            };
+            let opened = scene.system.clone();
+            let browsed = || opened.calls().contains(&format!("browse {link}"));
+            let harness = &mut scene.harness;
+            let asks = host.is_none() && built_by_ai;
+            for button in ["Cancel", "Open"] {
+                click_on(harness, page, words);
+                assert_eq!(browsed(), !asks, "{page}, {host:?}, by AI: {built_by_ai}");
+                if !asks {
+                    break;
+                }
+                let dialog = harness.get_by_role_and_label(Role::Dialog, DIALOG);
+                assert!(shown(&dialog).contains(&link.to_owned()));
+                assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
                 harness
-                    .query_by_role_and_label(Role::Dialog, DIALOG)
-                    .is_none()
-            );
-            assert_eq!(
-                opened.calls().contains(&format!("browse {LINK}")),
-                button == "Open"
-            );
+                    .get_by_role_and_label(Role::Dialog, DIALOG)
+                    .get_by_role_and_label(Role::Button, button)
+                    .click();
+                settle(harness);
+                let dialog = harness.query_by_role_and_label(Role::Dialog, DIALOG);
+                assert!(dialog.is_none());
+                assert_eq!(browsed(), button == "Open");
+            }
         }
     }
 }

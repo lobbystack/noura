@@ -56,13 +56,15 @@ The run's access level and everything the plugin could do after the install deci
 | Show pages and settings, offer tools, notify you, keep its own objects, read the workspace, run commands of Tasks and Projects | Installs | Asks | Installs |
 | Use `network`, `ai`, `speech`, `paste` or commands of any other plugin | Asks | Asks | Installs |
 
-An update follows the same table, because it replaces the code behind what you allowed. In Auto, the run that got your yes installs the plugin again without a question while the permissions stay exactly the same and the run has read nothing untrusted since. That lets the AI fix a build that doesn't start.
+Asking comes before the install, not before the code runs. Noura starts each build once without permissions to check it, at every access level, Ask first included.
+
+An update follows the same table, because it replaces the code behind what you allowed. In Auto, the run that got your yes installs the plugin again without a question while the permissions stay exactly the same and the run has taken in nothing untrusted since. A command still running that reached the network counts as untrusted, and so does what a build says when it fails with its permissions.
 
 Auto also asks when:
 
 - the Orb's `reads` are limited and the plugin would read the whole workspace
 - the Orb's `reads` or `writes` are limited and the plugin would keep its own objects or run commands of Tasks or Projects. An Orb without `writes` may change nothing, so it counts as limited
-- the workspace syncs and has folders only some members can read, and the plugin would both read the workspace and write files. It could copy private text to where the others read it
+- the workspace syncs and has folders only some members can read, and the plugin would both read and write files. It could copy private text to where the others read it. A command of another plugin counts as both, those of Tasks and Projects included
 - the workspace already has files of an object type the plugin would take over. The question says how many
 
 The question's title names what's new, and the lines under it name the rest of what the plugin can reach, read and change. It offers Allow once, for the build with that digest. It waits like any other approval and shows in Waiting for you, so a run you didn't start waits there too.
@@ -80,9 +82,9 @@ Right before the install, with the plugins locked, Noura checks again that the r
 | Get back what you revoked, or a command that shares a call with it, such as `tasks` after you revoked `tasks/create` | The record keeps it as `withheld` |
 | Register an object type that Noura or another installed plugin declares, turned on or off | It could change that plugin's files |
 | Register a type it didn't list when it was installed | Nobody checked that type |
-| Use a name, or a title of a page, section, settings page, command or shortcut, that looks like Noura's or another plugin's | You might take it for the other one |
+| Use a name, or a title of a page, section, settings page, command or shortcut, that looks like one of Noura's plugins or screens in English, French or Spanish, or like another plugin's | You might take it for the other one |
 | Offer tools to AI apps you connect over MCP | Those apps don't show where a tool comes from |
-| Open an address outside its approved hosts from its code. A link you click shows the whole address first | An address can carry text out |
+| Open an address outside its approved hosts from its code. A link you click, in a text or a field, shows the whole address first | An address can carry text out |
 
 Names compare by how they look (Unicode's confusable skeletons), and each is written in one script, so `Météo` and `天気のメモ` work and a Latin name with one Cyrillic letter doesn't. A title that a plugin changes later to a refused one shows the plugin's own name instead.
 
@@ -94,7 +96,7 @@ A build's files must be regular files inside its folder. The manifest takes up t
 
 ### What can go wrong
 
-Noura reads the folder once and compiles those bytes. It starts them without permissions to read their object types, then asks. After the install, it waits until the plugin draws its views. A build that doesn't compile, load, start or draw returns the reason to the AI, and the last working build and its grants come back. A new plugin that fails leaves nothing behind.
+Noura reads the folder once and compiles those bytes. It starts them once without permissions, to check that they start and to read their object types, then asks. After the install, it waits until the plugin draws its views. A build that doesn't compile, load, start or draw returns the reason to the AI, and the last working build and its grants come back, without what you revoked meanwhile. Once the build has its permissions, the reason may hold what the plugin read, so that result is labeled `plugin`. A new plugin that fails leaves nothing behind.
 
 If Noura quits before the new build has started, the last build comes back at the next launch. It waits in `plugins/previous` until then.
 

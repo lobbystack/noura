@@ -14,18 +14,23 @@ use workspace_format::orb::{self, ApprovalMode, EVERYTHING, Orb, StartedBy};
 
 use super::{
     Ai, lock, orbs,
-    tools::{Settled, TOOL_FAILED},
+    tools::{PLUGIN_FAILED, Settled, TOOL_FAILED},
 };
 use crate::{
     approvals::{self, Decision, Effect, Facts, PluginBuild, PluginReach, Reason, Touch},
-    plugins::{Access, BuildGrant, BuildsToUndo, Installing, PluginService, WeakPluginService},
+    plugins::{
+        Access, BuildGrant, BuildsToUndo, Installing, NotInstalled, PluginService,
+        WeakPluginService,
+    },
 };
 
 /// The tool's name.
 pub(super) const INSTALL_PLUGIN: &str = "install_plugin";
 
 /// The plugins whose commands a build may run without a question: Tasks
-/// and Projects keep what they do in workspace files.
+/// and Projects keep what they do in workspace files. Those commands read
+/// and change files, so a build that has them reads and writes: see
+/// [`reads`] and [`writes`].
 const OPEN_TARGETS: [&str; 2] = ["tasks", "projects"];
 
 pub(super) fn definition() -> AiToolDefinition {
@@ -151,14 +156,28 @@ fn reaches(capabilities: &[Capability], orb: Option<&Orb>, private: bool) -> Vec
             _ => None,
         });
     }
-    let writes = Capability::holds(capabilities, "object-types")
-        || capabilities.iter().any(
-            |capability| matches!(capability, Capability::Commands { targets } if !targets.is_empty()),
-        );
-    if private && writes && Capability::holds(capabilities, "workspace-read") {
+    if private && reads(capabilities) && writes(capabilities) {
         reaches.push(PluginReach::Shares);
     }
     reaches
+}
+
+/// Whether a plugin that holds `capabilities` runs commands of another one.
+fn runs_commands(capabilities: &[Capability]) -> bool {
+    capabilities.iter().any(
+        |capability| matches!(capability, Capability::Commands { targets } if !targets.is_empty()),
+    )
+}
+
+/// Whether it reads workspace files, itself or by a command, which answers
+/// with what it read.
+fn reads(capabilities: &[Capability]) -> bool {
+    Capability::holds(capabilities, "workspace-read") || runs_commands(capabilities)
+}
+
+/// Whether it changes workspace files, itself or by a command.
+fn writes(capabilities: &[Capability]) -> bool {
+    Capability::holds(capabilities, "object-types") || runs_commands(capabilities)
 }
 
 /// Where `after` reaches that `before` doesn't, for the question's title.
@@ -203,6 +222,7 @@ fn new_reaches(before: &[PluginReach], after: &[PluginReach]) -> Vec<PluginReach
 /// and so does the rest, such as its pages.
 fn notes(capabilities: &[Capability], reaches: &[PluginReach]) -> Vec<String> {
     let shares = reaches.contains(&PluginReach::Shares);
+    let reads_all = Capability::holds(capabilities, "workspace-read");
     let titled = |grant: &Grant| {
         reaches.iter().any(|reach| match (reach, grant) {
             (PluginReach::Hosts(hosts), Grant::Host(host)) => hosts.contains(host),
@@ -238,7 +258,7 @@ fn notes(capabilities: &[Capability], reaches: &[PluginReach]) -> Vec<String> {
                 notes.extend(capability.grants().into_iter().filter_map(|(grant, line)| {
                     let said = titled(&grant)
                         || (matches!(capability, Capability::Commands { .. })
-                            && (shares || !matches!(grant, Grant::Target(_))));
+                            && ((shares && reads_all) || !matches!(grant, Grant::Target(_))));
                     (!said).then_some(line)
                 }));
             }
@@ -332,8 +352,12 @@ impl Ai {
     ) -> Settled {
         match self.install_built(run, engine, call, arguments) {
             Ok(settled) => settled,
-            Err(message) => Settled::Failed {
+            Err(NotInstalled::Refused(message)) => Settled::Failed {
                 code: TOOL_FAILED,
+                message,
+            },
+            Err(NotInstalled::Failed(message)) => Settled::Failed {
+                code: PLUGIN_FAILED,
                 message,
             },
         }
@@ -345,7 +369,7 @@ impl Ai {
         engine: &WorkspaceEngine,
         call: &AiToolCall,
         arguments: &Value,
-    ) -> Result<Settled, String> {
+    ) -> Result<Settled, NotInstalled> {
         let plugins = self
             .plugin_service()
             .ok_or("Plugins aren't available here.")?;
@@ -408,7 +432,11 @@ impl Ai {
         // New code in a plugin that reaches out asks again, though it wants
         // nothing new, unless you just answered for the same thing.
         let id = manifest.id.as_str();
-        let answered = plugins.said_yes(id, run, &check, &now, policy.untrusted);
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let unread = self.took_in_unread(run);
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let unread = false;
+        let answered = !unread && plugins.said_yes(id, run, &check, &now, policy.untrusted);
         let build = PluginBuild {
             id: manifest.id.clone(),
             name: manifest.name.trim().to_owned(),
@@ -454,6 +482,7 @@ impl Ai {
             granted: check.added.clone(),
         };
         let refusal = || self.install_refusal(run, engine, &access);
+        let listed = || self.gate("install_plugin: types read");
         self.gate("install_plugin: checked");
         let installed = plugins.install_build(
             &candidate,
@@ -463,6 +492,7 @@ impl Ai {
                 triggered,
                 engine,
                 refusal: &refusal,
+                listed: &listed,
             },
         )?;
         self.changed();
@@ -472,7 +502,6 @@ impl Ai {
             "name": manifest.name,
             "version": version,
             "enabled": installed.enabled,
-            "pages": installed.pages,
         });
         if !installed.without.is_empty() {
             answer["without_permission"] = json!(installed.without);

@@ -5,12 +5,13 @@
 //! - `@page@`: the title of its page `main`.
 //! - `@command@`: the title of its palette command `go`.
 //! - `@types@`: the object types it registers, with spaces between.
+//! - `@field@`: the text in an editable field on its page, none without.
 //! - `@slow@`: with any text, each listing and each drawing takes a third of
 //!   a second.
 //!
-//! A value nobody changed is `Shape`, `Go`, no types and quick.
+//! A value nobody changed is `Shape`, `Go`, no types, no field and quick.
 
-use plugin_sdk::{Command, Event, Node, ObjectType, Page, Plugin, View};
+use plugin_sdk::{Command, EditableStyle, Event, Node, ObjectType, Page, Plugin, View};
 
 const ROOM: usize = 96;
 
@@ -28,6 +29,7 @@ const fn slot(text: &str) -> [u8; ROOM] {
 static PAGE: [u8; ROOM] = slot("@page@Shape");
 static COMMAND: [u8; ROOM] = slot("@command@Go");
 static TYPES: [u8; ROOM] = slot("@types@");
+static FIELD: [u8; ROOM] = slot("@field@");
 static SLOW: [u8; ROOM] = slot("@slow@");
 
 /// The text after the marker in `slot`, read as it is in the component.
@@ -63,6 +65,17 @@ impl Plugin for Shape {
         wait();
         let mut view = View::panel("root", None);
         view.text(View::ROOT, "line", "Shape is running.");
+        let field = text(&FIELD, "@field@");
+        if !field.is_empty() {
+            view.editable(
+                View::ROOT,
+                "field",
+                "Notes",
+                &field,
+                EditableStyle::Body,
+                false,
+            );
+        }
         view.into_nodes()
     }
 

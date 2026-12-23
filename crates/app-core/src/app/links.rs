@@ -74,25 +74,27 @@ impl App {
     /// Follow the link to `target` in the text a plugin draws in the node
     /// `node` at `place`, as [`Self::follow_note_link`] does for a note.
     /// A link that names only a heading leads nowhere, for the text shows
-    /// none.
+    /// none. Returns a web address you should see first, as
+    /// [`Self::open_plugin_link`] does.
+    #[must_use = "an address it returns opens once you confirm it"]
     pub fn follow_plugin_link(
         &mut self,
         place: &PluginPlace,
         node: &str,
         target: &str,
         how: OpenAs,
-    ) {
+    ) -> Option<String> {
         let target = target.trim();
         if let Some(url) = web_address(target) {
-            self.open_link(&url);
-            return;
+            return self.open_plugin_link(place, &url);
         }
         if is_external_link(target) || workspace_format::links::link_path(target).is_empty() {
-            return;
+            return None;
         }
         if let Some(links) = self.plugin_links(place, node) {
             self.follow_file_link(&links, target, how);
         }
+        None
     }
 
     /// Open the file `target`, which names one, leads to among `links`, or

@@ -43,6 +43,7 @@ impl Lang {
             wants = wants.replace(english, self.pick(english, french, spanish));
         }
         let wants = wants.replace(" and ", self.pick(" and ", " et ", " y "));
+        let name = quoted(self, name);
         crate::format_in!(
             self,
             "{name} wants to {wants}",
@@ -248,7 +249,7 @@ pub(crate) const PLUGIN_WANTS: &str = " wants to ";
 /// What a plugin the AI built may want.
 #[rustfmt::skip]
 const PLUGIN_WANTS_ROWS: &[[&str; 3]] = &[
-    ["read the whole workspace and write files", "lire tout l'espace de travail et écrire des fichiers", "leer todo el espacio de trabajo y escribir archivos"],
+    ["read and write files in this workspace", "lire et écrire des fichiers dans cet espace de travail", "leer y escribir archivos en este espacio de trabajo"],
     ["use your AI providers and Orbs", "utiliser vos fournisseurs d'IA et vos Orbs", "usar tus proveedores de IA y tus Orbs"],
     ["record your microphone and computer audio", "enregistrer votre micro et le son de l'ordinateur", "grabar tu micrófono y el audio del equipo"],
     ["paste into other apps", "coller du texte dans d'autres applications", "pegar texto en otras aplicaciones"],
