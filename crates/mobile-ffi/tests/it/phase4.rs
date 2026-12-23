@@ -349,11 +349,8 @@ fn orbs_home_and_list_project_workspace_orbs() {
     assert!(home.places.iter().any(|place| place.id == "this-device"));
     assert!(!home.composer_place.name.is_empty());
     let orbs = app.app.orbs_list().unwrap();
-    let default = orbs
-        .iter()
-        .find(|orb| orb.id == "orb_00000000000000000000000000")
-        .expect("default orb");
-    assert_eq!(default.title, "Noura");
+    // Chat's own Orb isn't one of yours.
+    assert!(orbs.is_empty());
     let orb = app.app.create_orb("Gardener".into()).unwrap();
     assert_eq!(orb.title, "Gardener");
     let runs = app.app.orb_runs(orb.id.clone(), Some(10)).unwrap();
@@ -551,9 +548,13 @@ fn a_plugin_only_a_computer_has_is_listed_and_kept() {
     let folder = app.workspace("Garden");
     let manifest = folder.join(".noura/workspace.yaml");
     let read = || std::fs::read_to_string(&manifest).unwrap();
-    let text = read().replacen("  - calendar\n", "  - calendar\n  - mind-map\n", 1);
+    let text = read().replacen("- calendar\n", "- calendar\n- mind-map\n", 1);
     assert!(text.contains("mind-map"), "{text}");
+    app.workspace("Shed");
     std::fs::write(&manifest, text).unwrap();
+    app.app
+        .open_workspace(folder.to_string_lossy().into_owned())
+        .unwrap();
 
     let shown = || {
         app.app.background_refresh();
