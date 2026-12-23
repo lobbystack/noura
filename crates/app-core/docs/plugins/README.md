@@ -110,6 +110,15 @@ Workspace imports (`import { listEntries, readFile } from 'noura:plugin/workspac
 - `listEntries()` throws on an outer error and returns an array of `{ tag: 'ok', val: { path, kind, objectId, objectType, revision } }` or `{ tag: 'err', val }` items (`kind` is `'file'` or `'folder'`).
 - `readFile(path)` returns `{ path, bytes, revision }`. Decode `bytes` with `new TextDecoder().decode(file.bytes)`.
 
+Links between files (`import { every } from 'noura:plugin/links@0.1.0';`, requires `workspace-read`):
+- `every()` returns `{ files, links, cut }`. Each file is `{ path, id, objectType, missing }`, and each link is a pair of indices in `files`. Use it for questions about `[[links]]` instead of reading every note.
+
+Graph pages (`import { draw } from 'noura:plugin/graph@0.1.0';`, requires `views`):
+- Call `draw(nodeId, { kinds, dots, lines })` inside `render`. `nodeId` is a panel with no children that is the last child of the page's root panel, and Noura places and draws the dots.
+- A kind is `{ id, label, color, shown }`, a dot is `{ id, label, kind, path, faint }` with `kind` as an index in `kinds`, and `lines` holds pairs of indices in `dots`.
+- A dot's `path` is a file in the workspace, and a click opens it. A web address opens nothing.
+- A click in the legend sends `{ tag: 'checked', val: { node, item, checked } }`, with the kind's ID as `item`. Return the new state as `shown`.
+
 View export (`export const view = { pages, sidebar, render, handleEvent }`, requires `views`):
 - `pages()` returns `[{ id, title }]`.
 - `sidebar(page)` and `render(page)` return arrays of `{ id, kind, children: new Uint32Array([...]) }`. Node IDs in `sidebar` must not repeat node IDs in `render`. The root node goes at index `0`, and `children` lists child indices in that array.

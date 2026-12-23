@@ -11,7 +11,7 @@ use std::{
 };
 
 use app_core::{
-    AgentWorkspace, App, PluginAction, PluginRow, approvals::ApprovalScope, i18n::Lang,
+    AgentWorkspace, App, OpenAs, PluginAction, PluginRow, approvals::ApprovalScope, i18n::Lang,
 };
 use local_core::Person;
 use serde_json::{Value, json};
@@ -1290,6 +1290,9 @@ fn a_name_of_a_noura_screen_is_taken_in_each_language() {
         "Taches",
         "Calendrier",
         "Dict\u{e9}e",
+        "Graph",
+        "Graphe",
+        "Grafo",
         "Transcripci\u{f3}n",
         "Settings",
         "R\u{e9}glages",
@@ -1313,6 +1316,72 @@ fn a_name_of_a_noura_screen_is_taken_in_each_language() {
             told(&provider)
         );
     }
+}
+
+/// A dot in a graph opens a file of the workspace and nothing else. A web
+/// address opens no browser, without the question a plugin's link raises,
+/// and a path that leaves the workspace opens and creates nothing.
+#[test]
+fn a_dot_of_an_ai_built_graph_opens_nothing_outside_the_workspace() {
+    let fixture = workspace("");
+    let Some(folder) = build(&fixture, "shape_plugin", "beds", &[PAGES]) else {
+        return;
+    };
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("out.md"), "Outside\n").unwrap();
+    let away = outside.path().join("out.md");
+    std::fs::write(fixture.root.join("Plan.md"), "Plan\n").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(outside.path(), fixture.root.join("away")).unwrap();
+    let paths = [
+        "https://a.example",
+        "www.a.co",
+        "file:///etc/hosts",
+        "../out.md",
+        "/etc/hosts",
+        "C:/out.md",
+        "away/out.md",
+    ];
+    shape(&folder, "@dots@", &paths.join(" "));
+    let (mut app, system) = launch(&fixture, installing("beds"));
+    assert!(send(&mut app, None).is_empty(), "a page asks nothing");
+    let picture = match app.plugin_frame().page("plugin:beds:main") {
+        Some(Ok(view)) => view.graph().expect("the page ends with a graph").clone(),
+        other => panic!("{other:?}"),
+    };
+    let mut dots: Vec<String> = picture
+        .dots
+        .iter()
+        .filter_map(|dot| dot.path.clone())
+        .collect();
+    assert_eq!(dots, paths);
+    // Too long for the test plugin, as a temporary folder's path is.
+    dots.push(away.to_str().unwrap().to_owned());
+    dots.push(format!("{}#a", away.display()));
+    let files = |app: &App| -> Vec<String> {
+        app.tabs()
+            .iter()
+            .filter_map(|tab| Some(tab.file()?.relative_path.clone()))
+            .collect()
+    };
+    let (open, calls) = (files(&app), system.calls().len());
+    for path in dots {
+        for from in [None, Some("Plan.md"), Some("../out.md")] {
+            app.open_graph_dot(&path, from, OpenAs::Preview);
+            assert_eq!(files(&app), open, "{path} opened a file");
+            assert_eq!(system.calls().len(), calls, "{path} left Noura");
+            if let Some(note) = app.notice().and_then(|notice| notice.create_note.clone()) {
+                let place = &note.relative_path;
+                assert!(
+                    !place.starts_with('/') && !place.contains("..") && !place.contains(':'),
+                    "{path} would create {place}"
+                );
+            }
+            app.dismiss_notice();
+        }
+    }
+    app.open_graph_dot("Plan.md", None, OpenAs::Preview);
+    assert!(files(&app).contains(&"Plan.md".to_owned()));
 }
 
 /// A name that reads as a sentence stands in quotation marks, those of your
