@@ -84,6 +84,23 @@ pub(crate) fn report(
     report
 }
 
+/// The report to share when Noura can't start, or `None` when the log has
+/// no entries. It replaces the names in the recent list.
+pub fn startup_report(app_data: &Path) -> Option<String> {
+    let folder = log_folder(app_data);
+    if recent_lines(&folder).is_empty() {
+        return None;
+    }
+    let names = crate::recents::RecentStore::new(app_data)
+        .load()
+        .into_iter()
+        .flat_map(|recent| {
+            let parts: Vec<String> = recent.path.split('/').map(str::to_owned).collect();
+            std::iter::once(recent.name).chain(parts)
+        });
+    Some(report(&folder, None, names))
+}
+
 /// The last lines of the log: the current file's, after the newest
 /// rotated file's when the current one is short.
 fn recent_lines(folder: &Path) -> Vec<String> {

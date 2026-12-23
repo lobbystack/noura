@@ -686,10 +686,12 @@ fn live_scenario_6_ios_non_bash_chat_creates_task() {
                 && let ParsedMarkdown::Managed(obj) = parse_markdown(&rel, &bytes)
             {
                 let text = String::from_utf8_lossy(&bytes);
-                println!("[S6] task_file={} type={}\n{text}", path.display(), obj.object_type);
-                if obj.object_type == "task"
-                    && text.to_lowercase().contains("pack charger")
-                {
+                println!(
+                    "[S6] task_file={} type={}\n{text}",
+                    path.display(),
+                    obj.object_type
+                );
+                if obj.object_type == "task" && text.to_lowercase().contains("pack charger") {
                     found_valid_task = true;
                 }
             }

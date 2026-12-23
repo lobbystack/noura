@@ -71,6 +71,22 @@ impl RecentStore {
             .map_err(save_failed)
     }
 
+    /// Point each entry `moved` answers at the folder's new path.
+    pub(crate) fn relocate(&self, moved: &dyn Fn(&str) -> Option<String>) -> std::io::Result<()> {
+        self.store
+            .update(|values| {
+                let mut changed = false;
+                for value in values {
+                    if let Some(path) = moved(&value.path) {
+                        value.path = path;
+                        changed = true;
+                    }
+                }
+                changed
+            })
+            .map(drop)
+    }
+
     /// Drop one workspace from the list. Its folder stays as it is.
     pub(crate) fn remove(&self, workspace_id: &str) -> Result<Vec<RecentWorkspace>, AppError> {
         self.store

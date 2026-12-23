@@ -28,8 +28,11 @@ glyphon = { workspace = true }
 local-core = { version = "0.6.0", path = "../local-core" }
 plugin-host = { version = "0.6.0", path = "../plugin-host" }
 jiff = { workspace = true }
+logroller = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
 uniffi = { workspace = true }
 wgpu = { workspace = true, features = ["std", "metal", "wgsl"] }
 

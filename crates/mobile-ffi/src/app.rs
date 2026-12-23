@@ -270,9 +270,7 @@ impl MobileApp {
                 break;
             }
             if Instant::now() >= deadline {
-                return Err(MobileError::Timeout {
-                    message: "The workspace didn't finish opening in time.".to_owned(),
-                });
+                return Err(opening_timeout(&inner));
             }
             thread::sleep(Duration::from_millis(5));
         }
@@ -374,9 +372,7 @@ impl MobileApp {
                 break;
             }
             if Instant::now() >= deadline {
-                return Err(MobileError::Timeout {
-                    message: "The workspace didn't finish opening in time.".to_owned(),
-                });
+                return Err(opening_timeout(&inner));
             }
             thread::sleep(Duration::from_millis(5));
         }
@@ -400,6 +396,32 @@ impl MobileApp {
     pub fn file_tree(&self) -> FileTreeSnapshot {
         let mut inner = self.lock();
         inner.app.poll();
+        snapshot::file_tree(&inner.app)
+    }
+
+    /// The file tree with every folder open, for a client that browses one
+    /// folder at a time and needs them all.
+    pub fn whole_file_tree(&self) -> FileTreeSnapshot {
+        let mut inner = self.lock();
+        inner.app.poll();
+        // An opened folder's rows land right after it, so one pass down the
+        // rows opens them all.
+        let mut next = 0;
+        loop {
+            let closed = inner.app.tree().and_then(|tree| {
+                tree.rows()
+                    .iter()
+                    .enumerate()
+                    .skip(next)
+                    .find(|(_, row)| {
+                        row.kind == app_core::EntryKind::Folder && row.expanded == Some(false)
+                    })
+                    .map(|(index, _)| index)
+            });
+            let Some(closed) = closed else { break };
+            inner.app.click_tree_row(closed, open_as(false));
+            next = closed + 1;
+        }
         snapshot::file_tree(&inner.app)
     }
 
@@ -2387,12 +2409,25 @@ impl MobileApp {
                 });
             }
             if Instant::now() >= deadline {
-                return Err(MobileError::Timeout {
-                    message: "The workspace didn't finish opening in time.".to_owned(),
-                });
+                return Err(opening_timeout(&inner));
             }
             thread::sleep(Duration::from_millis(5));
         }
+    }
+}
+
+/// The error of a workspace that took too long to open.
+fn opening_timeout(inner: &Inner) -> MobileError {
+    MobileError::Timeout {
+        message: inner
+            .app
+            .lang()
+            .pick(
+                "The workspace took too long to open.",
+                "L’espace de travail a mis trop de temps à s’ouvrir.",
+                "El espacio de trabajo tardó demasiado en abrirse.",
+            )
+            .to_owned(),
     }
 }
 

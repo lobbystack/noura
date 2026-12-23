@@ -48,6 +48,7 @@ mod login;
 mod mcp_setup;
 pub mod members;
 mod menus;
+mod moved;
 mod notes;
 mod objects;
 mod operations;
@@ -143,7 +144,7 @@ pub use calendar_grid::{GridDay, GridEntry, Segment, Span, grid_days, lay_out};
 pub use commands::{
     Area, Command, CommandSource, Overlay, ShortcutEntry, ShortcutGroup, command_id,
 };
-pub use diagnostics::{LOG_FILE, log_folder};
+pub use diagnostics::{LOG_FILE, log_folder, startup_report};
 pub use error::AppError;
 pub use files::{
     DropSpot, EntryKind, FileTree, OpenedFile, SPRING_OPEN_DELAY, TYPE_AHEAD_TIMEOUT, TreeAction,
@@ -244,6 +245,7 @@ pub use image_density::points_per_pixel;
 pub use login::{LoginItem, NoLoginItem, OpenAtLogin};
 pub use mcp_setup::{MCP_TEST_WAIT, McpProbe, McpSetup, McpTest};
 pub use menus::{Menu, MenuItem, MenuName, SystemItem};
+pub use moved::relocate_folders;
 pub use notes::{
     ConflictChoice, NoteConflict, NoteSession, NoteSync, SAVE_AT_LEAST_EVERY, SAVE_PAUSE,
     SaveProblem,

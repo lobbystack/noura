@@ -156,6 +156,20 @@ impl Registry {
         self.save()
     }
 
+    /// Points each entry `moved` answers at its folder's new path, then
+    /// saves when any changed. The replica ID stays, since the folder is
+    /// the same one.
+    pub fn relocate(&mut self, moved: &dyn Fn(&str) -> Option<String>) -> Result<(), SyncError> {
+        let mut changed = false;
+        for entry in &mut self.folders {
+            if let Some(folder) = entry.folder.to_str().and_then(moved) {
+                entry.folder = PathBuf::from(folder);
+                changed = true;
+            }
+        }
+        if changed { self.save() } else { Ok(()) }
+    }
+
     /// Drops the entry of `workspace`.
     pub fn remove(&mut self, server: &str, account: &Id, workspace: &Id) -> Result<(), SyncError> {
         self.folders.retain(|f| {

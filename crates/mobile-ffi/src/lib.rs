@@ -9,11 +9,13 @@ mod app;
 mod editor_surface;
 mod notifier;
 mod snapshot;
+mod startup;
 mod system;
 mod types;
 
 pub use app::{MobileApp, MobileTextDocument};
 pub use editor_surface::*;
+pub use startup::*;
 pub use types::*;
 
 uniffi::setup_scaffolding!();
