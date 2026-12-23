@@ -1,11 +1,17 @@
 #!/bin/sh
-# Remove the apt repository postinst added. The key goes with the package's
-# own files.
+# Remove the apt repository postinst added, and only that one: the marker
+# names it, and it uses the key that goes with the package's own files.
 set -e
+
+marker=/var/lib/noura/repository-added
 
 case "$1" in
   remove | purge)
-    rm -f /etc/apt/sources.list.d/noura.sources /var/lib/noura/repository-added
+    if [ -s "$marker" ]; then
+      entry="$(cat "$marker")"
+      if grep -qs '/usr/lib/noura/repository\.asc' "$entry"; then rm -f "$entry"; fi
+    fi
+    rm -f "$marker"
     rmdir /var/lib/noura 2> /dev/null || true
     ;;
 esac

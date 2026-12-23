@@ -1,17 +1,29 @@
 #!/bin/sh
 # Add Noura's apt repository the first time the package is installed, so apt
 # brings new versions. The marker keeps later upgrades from putting back an
-# entry someone changed or deleted.
+# entry someone changed or deleted. It names the entry this script wrote, and
+# stays empty when the computer already had one.
 set -e
 
 key=/usr/lib/noura/repository.asc
 entry=/etc/apt/sources.list.d/noura.sources
 marker=/var/lib/noura/repository-added
+header='# Added by the noura package.'
+
+# apt refuses to run at all when two entries give one repository different
+# keys, so an entry anywhere, even one that's turned off, means no second one.
+listed() {
+  for file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list \
+    /etc/apt/sources.list.d/*.sources; do
+    if grep -qs 'noura\.app/linux' "$file"; then return 0; fi
+  done
+  return 1
+}
 
 if [ "$1" = configure ] && [ -f "$key" ] && [ ! -e "$marker" ]; then
-  if [ -d "${entry%/*}" ] && [ ! -e "$entry" ]; then
+  if [ -d "${entry%/*}" ] && [ ! -e "$entry" ] && ! listed; then
     cat > "$entry.new" << EOF
-# Added by the noura package. Set Enabled to no, or delete this file, and
+$header Set Enabled to no, or delete this file, and
 # upgrades leave it that way.
 Types: deb
 URIs: https://noura.app/linux/
@@ -24,5 +36,10 @@ EOF
     mv "$entry.new" "$entry"
   fi
   mkdir -p "${marker%/*}"
-  : > "$marker"
+  # An interrupted install may have left this script's own entry.
+  if grep -qs "^$header" "$entry"; then
+    echo "$entry" > "$marker"
+  else
+    : > "$marker"
+  fi
 fi
