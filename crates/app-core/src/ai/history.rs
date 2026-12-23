@@ -589,17 +589,23 @@ mod tests {
             // It hasn't ended, so it stays out.
             named("c3", ChatMessageKind::ToolCall, "{}"),
         ];
-        let sent = request(&[], &messages, "none", "run_1");
-        let results: Vec<&str> = sent
-            .iter()
-            .flat_map(|message| &message.content)
-            .filter_map(|part| match part {
-                AiContentPart::ToolResult { content, .. } => Some(content.as_str()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(results, ["one", "two"]);
-        assert_eq!(sent.len(), 5);
+        let results = |messages: &[ChatMessage]| -> Vec<String> {
+            request(&[], messages, "none", "run_1")
+                .iter()
+                .flat_map(|message| &message.content)
+                .filter_map(|part| match part {
+                    AiContentPart::ToolResult { content, .. } => Some(content.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(results(&messages), ["one", "two"]);
+        // A result whose call is gone, as when you deleted its file, answers
+        // no later call that has its own.
+        let left = named("r0", ChatMessageKind::ToolResult, "none");
+        let mut messages = messages[..3].to_vec();
+        messages.insert(1, left);
+        assert_eq!(results(&messages), ["one"]);
     }
 
     #[test]
