@@ -552,16 +552,18 @@ pub(crate) fn takes_images(kind: &str, endpoint: Option<&str>, model: &str) -> b
 
 /// Whether the name `model` is one of a maker's models that take images:
 /// every Claude and Gemini model, OpenAI's GPT-4o, GPT-4.1, GPT-5 and
-/// o-series models past o1-mini, and Grok 4.
+/// o-series models but o1-mini and o3-mini, and Grok 4.
 fn known_to_take_images(kind: &str, model: &str) -> bool {
     match kind {
         "anthropic" => model.starts_with("claude-"),
         "gemini" => model.starts_with("gemini-"),
         "openai" => {
-            ["gpt-4o", "gpt-4.1", "gpt-5", "o3", "o4"]
+            ["gpt-4o", "gpt-4.1", "gpt-5", "o1", "o3", "o4"]
                 .iter()
                 .any(|prefix| model.starts_with(prefix))
-                || (model.starts_with("o1") && !model.starts_with("o1-mini"))
+                && !["o1-mini", "o3-mini"]
+                    .iter()
+                    .any(|prefix| model.starts_with(prefix))
         }
         "xai" => model.starts_with("grok-4"),
         _ => false,
