@@ -1,19 +1,29 @@
 #!/bin/sh
 # Add Noura's repository the first time the package is installed, so dnf or
 # zypper brings new versions. The marker keeps later upgrades from putting
-# back an entry someone changed or deleted.
+# back an entry someone changed or deleted. It names the entry this script
+# wrote, and stays empty when the computer already had one.
 key=/usr/lib/noura/repository.asc
 marker=/var/lib/noura/repository-added
+header='# Added by the noura package.'
+
+listed() {
+  for file in /etc/yum.repos.d/*.repo /etc/distro.repos.d/*.repo /etc/zypp/repos.d/*.repo; do
+    if grep -qs 'noura\.app/linux' "$file"; then return 0; fi
+  done
+  return 1
+}
 
 if [ -f "$key" ] && [ ! -e "$marker" ]; then
   # zypper reads its own folder.
   folder=/etc/yum.repos.d
   if [ -d /etc/zypp/repos.d ]; then folder=/etc/zypp/repos.d; fi
-  if [ -d "$folder" ] && [ ! -e "$folder/noura.repo" ]; then
+  entry="$folder/noura.repo"
+  if [ -d "$folder" ] && [ ! -e "$entry" ] && ! listed; then
     # Without skip_if_unavailable, dnf refuses to update anything while
     # noura.app is down.
-    cat > "$folder/noura.repo" << EOF
-# Added by the noura package. Set enabled to 0, or delete this file, and
+    cat > "$entry" << EOF
+$header Set enabled to 0, or delete this file, and
 # upgrades leave it that way.
 [noura]
 name=Noura
@@ -26,9 +36,14 @@ gpgkey=file://$key
 metadata_expire=6h
 skip_if_unavailable=1
 EOF
-    chmod 0644 "$folder/noura.repo"
+    chmod 0644 "$entry"
   fi
   mkdir -p "${marker%/*}"
-  : > "$marker"
+  # An interrupted install may have left this script's own entry.
+  if grep -qs "^$header" "$entry"; then
+    echo "$entry" > "$marker"
+  else
+    : > "$marker"
+  fi
 fi
 exit 0
