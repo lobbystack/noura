@@ -56,10 +56,14 @@ jobs:
           work="$RUNNER_TEMP/chrome"
           source_file=toolchains/source.json
           open_pr=false
-          if gh pr list --state open --head toolchain-chrome-update --json number --jq '.[0].number' | grep -q .; then
+          # A fork can open a pull request from a branch of the same name.
+          number="$(gh pr list --state open --head toolchain-chrome-update --json number,isCrossRepository \
+            --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          if [ -n "$number" ]; then
             open_pr=true
-            git fetch -q origin toolchain-chrome-update
-            git show FETCH_HEAD:toolchains/source.json > "$work/branch-source.json"
+            git fetch -q origin +toolchain-chrome-update:refs/remotes/origin/toolchain-chrome-update
+            git show origin/toolchain-chrome-update:toolchains/source.json > "$work/branch-source.json"
             source_file="$work/branch-source.json"
           fi
           args=("$source_file" "$work/cft.json" "$work/releases.xml"
@@ -74,9 +78,13 @@ jobs:
           action="$(jq -r .pullRequest "$work/report.json")"
           echo "action=$action" >> "$GITHUB_OUTPUT"
           echo "issue=$(jq -r '.issue.title // empty' "$work/report.json")" >> "$GITHUB_OUTPUT"
+      # An update adds a commit to the open pull request's branch, which keeps
+      # what a maintainer pushed there. A new pull request starts from main
+      # and replaces the branch an earlier one left behind.
       - name: Open or update the pull request
         if: steps.plan.outputs.action != 'none'
         env:
+          NUMBER: ${{ steps.plan.outputs.number }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
@@ -86,20 +94,25 @@ jobs:
           jq -r .body "$work/report.json" > "$work/body.md"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -q -B toolchain-chrome-update
+          start=HEAD
+          refspec=+toolchain-chrome-update
+          if [ "$action" = "update" ]; then
+            start=origin/toolchain-chrome-update
+            refspec=toolchain-chrome-update
+          fi
+          git checkout -q --no-track -B toolchain-chrome-update "$start"
           cp "$work/source.json" toolchains/source.json
           git add toolchains/source.json
           git commit -q -m "$(jq -r .title "$work/report.json")"
-          git push -q --force origin toolchain-chrome-update
+          git push -q "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git" "$refspec"
           if [ "$action" = "create" ]; then
             gh pr create --base main --head toolchain-chrome-update \
               --title "$(jq -r .title "$work/report.json")" --body-file "$work/body.md"
           else
-            number="$(gh pr list --state open --head toolchain-chrome-update --json number --jq '.[0].number')"
-            gh pr edit "$number" --title "$(jq -r .title "$work/report.json")" --body-file "$work/body.md"
+            gh pr edit "$NUMBER" --title "$(jq -r .title "$work/report.json")" --body-file "$work/body.md"
           fi
       - name: Open an issue when a security release waited too long
-        if: steps.plan.outputs.issue != ''
+        if: ${{ !cancelled() && steps.plan.outputs.issue != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -107,7 +120,7 @@ jobs:
           set -euo pipefail
           work="$RUNNER_TEMP/chrome"
           title="$(jq -r .issue.title "$work/report.json")"
-          existing="$(TITLE="$title" gh issue list --state open --json title --jq '.[] | select(.title == env.TITLE) | .title' 2>/dev/null || true)"
+          existing="$(TITLE="$title" gh issue list --state open --limit 1000 --json title --jq '.[] | select(.title == env.TITLE) | .title' 2>/dev/null || true)"
           if [ -n "$existing" ]; then
             exit 0
           fi
