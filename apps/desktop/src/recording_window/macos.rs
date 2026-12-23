@@ -61,7 +61,9 @@ impl OnMain {
     }
 }
 
-pub struct SystemWindow(Arc<Shared>);
+/// Empty once dropped: AppKit wants the last hold on a panel to end on the
+/// main thread, so `Drop` hands this one over.
+pub struct SystemWindow(Option<Arc<Shared>>);
 
 impl Window for SystemWindow {
     fn open(edge: Edge) -> Option<Self> {
@@ -78,32 +80,37 @@ impl Window for SystemWindow {
             }
         });
         // The main thread answers within a frame, unless Noura is ending.
-        opened.recv_timeout(Duration::from_secs(3)).ok().map(Self)
+        let shared = opened.recv_timeout(Duration::from_secs(3)).ok()?;
+        Some(Self(Some(shared)))
     }
 
     fn scale(&self) -> f32 {
-        f32::from_bits(self.0.scale.load(Ordering::Relaxed))
+        self.0.as_ref().map_or(1.0, |shared| {
+            f32::from_bits(shared.scale.load(Ordering::Relaxed))
+        })
     }
 
     fn put(&mut self, bitmap: &Bitmap) {
-        let Some(image) = image(bitmap) else {
+        let (Some(shared), Some(image)) = (&self.0, image(bitmap)) else {
             return;
         };
         CATransaction::begin();
         CATransaction::setDisableActions(true);
-        self.0.layer.setContentsScale(f64::from(self.scale()));
+        shared.layer.setContentsScale(f64::from(self.scale()));
         // SAFETY: a layer's contents may be a CGImage, which this is.
         unsafe {
             let image: &AnyObject = &*CFRetained::as_ptr(&image).as_ptr().cast();
-            self.0.layer.setContents(Some(image));
+            shared.layer.setContents(Some(image));
         }
         CATransaction::commit();
         CATransaction::flush();
     }
 
     fn check(&mut self) -> bool {
-        if !self.0.checking.swap(true, Ordering::SeqCst) {
-            let shared = self.0.clone();
+        let Some(shared) = self.0.clone() else {
+            return false;
+        };
+        if !shared.checking.swap(true, Ordering::SeqCst) {
             DispatchQueue::main().exec_async(move || {
                 if let Some(mtm) = MainThreadMarker::new() {
                     follow(&shared, mtm);
@@ -126,8 +133,9 @@ impl Window for SystemWindow {
 
 impl Drop for SystemWindow {
     fn drop(&mut self) {
-        let window = OnMain(self.0.clone());
-        DispatchQueue::main().exec_async(move || window.close());
+        if let Some(window) = self.0.take().map(OnMain) {
+            DispatchQueue::main().exec_async(move || window.close());
+        }
     }
 }
 

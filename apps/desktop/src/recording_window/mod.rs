@@ -310,7 +310,12 @@ fn place(free: Area, edge: Edge, unit: f64) -> (f64, f64) {
 /// `rgba` as the BGRA bytes Windows and X11 take.
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 fn to_bgra(rgba: &[u8], bgra: &mut [u8]) {
-    for (from, to) in rgba.chunks_exact(4).zip(bgra.chunks_exact_mut(4)) {
+    for (from, to) in rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(bgra.as_chunks_mut::<4>().0)
+    {
         to.copy_from_slice(&[from[2], from[1], from[0], from[3]]);
     }
 }

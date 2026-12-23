@@ -10,9 +10,9 @@ use std::sync::{Arc, Mutex};
 use plugin_host::{
     KernelEvent, Limits, MenuBarEntry, MenuBarService, MicrophoneUse, PasteMethod, PasteService,
     Recording, RecordingOptions, RecordingOutcome, RecordingSignals, RecordingSignalsService,
-    RecordingState, RunningPlugin, ServiceError, Services,
-    ShortcutService, ShortcutState, SpeechChannel, SpeechMicrophone, SpeechModel,
-    SpeechPreferences, SpeechSegment, SpeechService, WorkspacePath,
+    RecordingState, RunningPlugin, ServiceError, Services, ShortcutService, ShortcutState,
+    SpeechChannel, SpeechMicrophone, SpeechModel, SpeechPreferences, SpeechSegment, SpeechService,
+    WorkspacePath,
 };
 use support::plugins;
 
@@ -272,7 +272,14 @@ fn without_their_capabilities_the_calls_reach_no_service() {
         lines(&plugin, "speech:last-dictation"),
         ["error capability-not-declared speech"]
     );
-    for call in ["available", "start", "hands-free:x", "next:x", "finish:x", "preview"] {
+    for call in [
+        "available",
+        "start",
+        "hands-free:x",
+        "next:x",
+        "finish:x",
+        "preview",
+    ] {
         assert_eq!(
             lines(&plugin, &format!("signals:{call}")),
             ["error capability-not-declared speech"],

@@ -628,7 +628,7 @@ fn the_recorder_keeps_every_word_from_the_first_sample() {
     // A word from the very first sample, a pause, and another word.
     let mut writer = hound::WavWriter::create(&file, spec).unwrap();
     for n in 0..67_200 {
-        let speaks = n < 14_400 || n > 52_800;
+        let speaks = !(14_400..=52_800).contains(&n);
         let voice = (n as f32 * 0.02).sin() * if speaks { 9_000.0 } else { 6.0 };
         writer.write_sample(voice as i16).unwrap();
     }

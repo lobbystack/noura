@@ -301,7 +301,7 @@ fn the_menu_follows_the_models_with_no_other_event() {
 /// after you change them on Dictation's page in Settings.
 #[test]
 fn a_dictation_shows_and_sounds_as_you_chose_in_settings() {
-    use app_core::{PluginEvent, Field, PluginPlace, InputValue};
+    use app_core::{Field, InputValue, PluginEvent, PluginPlace};
     use speech::signals::{Phase, Position, Sound};
     let fixture = Fixture::new(&[]);
     downloaded(&fixture);

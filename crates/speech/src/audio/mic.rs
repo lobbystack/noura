@@ -113,8 +113,7 @@ pub(super) fn open_with(
     sink: AudioSink,
     failed: FailureSink,
 ) -> Result<Box<dyn Capture>> {
-    let system: Opener =
-        Arc::new(|config, handler| Recorder::open_with_failure_handler(config, handler));
+    let system: Opener = Arc::new(Recorder::open_with_failure_handler);
     open_through(system, device, reopen, sink, failed)
 }
 

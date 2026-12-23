@@ -4,7 +4,7 @@
 use std::sync::Once;
 
 use app_ui::recording_canvas::Bitmap;
-use app_ui::recording_pill::{Edge, WINDOW};
+use app_ui::recording_pill::Edge;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
@@ -25,7 +25,7 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetForegroundWindow,
     HTTRANSPARENT, HWND_TOPMOST, MSG, PM_REMOVE, PeekMessageW, RegisterClassW, SW_SHOWNOACTIVATE,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindow, ULW_ALPHA,
+    SWP_NOACTIVATE, SWP_NOSIZE, SetWindowPos, ShowWindow, ULW_ALPHA,
     UpdateLayeredWindow, WM_NCHITTEST, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
@@ -240,13 +240,7 @@ impl Window for SystemWindow {
                 self.at.y,
                 0,
                 0,
-                SWP_NOACTIVATE
-                    | SWP_NOSIZE
-                    | if self.shown {
-                        Default::default()
-                    } else {
-                        SWP_NOMOVE
-                    },
+                SWP_NOACTIVATE | SWP_NOSIZE,
             );
         }
         true
@@ -305,7 +299,6 @@ impl SystemWindow {
             x: x as i32,
             y: y as i32,
         };
-        debug_assert!(WINDOW.x > 0.0);
         true
     }
 

@@ -5,7 +5,7 @@
 
 use app_ui::recording_canvas::Bitmap;
 use app_ui::recording_pill::{Edge, WINDOW};
-use x11rb::connection::Connection;
+use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
 use x11rb::protocol::xproto::{
