@@ -41,4 +41,8 @@ done
 # The same packages and valid indexes, signed by a key nobody trusts.
 cp v9.0.2/*.deb v9.0.2/*.rpm v9.0.2/*.pkg.tar.zst other-key/
 sign other other-key 9.0.2
+# The name the release workflow gives the file people download.
+for version in 9.0.1 9.0.2; do
+  cp "v$version/noura-$version-1.x86_64.rpm" "v$version/Noura-Linux.rpm"
+done
 chmod -R a+rX /releases
