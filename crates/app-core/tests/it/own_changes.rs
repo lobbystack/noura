@@ -1,17 +1,24 @@
 //! Seam 1: the tree operations reach the change stream as Noura's own
-//! changes, never as changes from outside, while the native watcher
-//! reports them as it reports any change to the folder.
+//! changes, never as changes from outside, while a watcher reports them as
+//! it reports any change to the folder. The tests stand in for the
+//! platform's watcher, which can hold its reports back for minutes while
+//! the disk is busy. `outside_changes` waits for the platform's own.
 
 use crate::support;
 use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, channel},
     },
-    time::{Duration, Instant},
+    thread::JoinHandle,
+    time::{Duration, Instant, SystemTime},
 };
 
-use app_core::{App, Change, Origin, SearchQuery};
+use app_core::{App, Change, Origin, SearchQuery, WatchFault};
+use local_core::WorkspaceEngine;
 use support::{FakeSystem, Fixture, document, note, rows, select};
 
 const PLAN_ID: &str = "01jbcdefghjkmnpqrstvwxyz00";
@@ -20,13 +27,124 @@ const SPEC_ID: &str = "01jbcdefghjkmnpqrstvwxyz01";
 /// How long a test waits for the change stream before it fails.
 const PATIENCE: Duration = Duration::from_secs(15);
 
-/// How long a test keeps listening once Noura's change arrives, to catch
-/// a late watcher report that would mark it as from outside. The watch
-/// thread polls every 100 ms, and platforms report within a second.
-const SETTLE: Duration = Duration::from_secs(2);
+/// What the disk shows at each path in the workspace.
+type Sight = BTreeMap<PathBuf, (bool, u64, Option<SystemTime>)>;
+
+fn look(folder: &Path, sight: &mut Sight) {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        let path = entry.path();
+        if metadata.is_dir() {
+            look(&path, sight);
+        }
+        let shows = (metadata.is_dir(), metadata.len(), metadata.modified().ok());
+        sight.insert(path, shows);
+    }
+}
+
+/// Stands in for the platform's watcher: it reports every path whose file
+/// or folder changed, and the folder that holds it, as it finds them, so
+/// also in the middle of a change.
+struct Platform {
+    engine: Arc<WorkspaceEngine>,
+    /// What the disk showed last, and the paths reported since the last
+    /// [`Self::report_again`].
+    known: Mutex<(Sight, BTreeSet<PathBuf>)>,
+}
+
+impl Platform {
+    fn new(engine: Arc<WorkspaceEngine>) -> Self {
+        let mut sight = Sight::new();
+        look(engine.root(), &mut sight);
+        Self {
+            engine,
+            known: Mutex::new((sight, BTreeSet::new())),
+        }
+    }
+
+    fn report_changes(&self) {
+        let mut known = self.known.lock().unwrap();
+        let mut now = Sight::new();
+        look(self.engine.root(), &mut now);
+        let paths: BTreeSet<&PathBuf> = known.0.keys().chain(now.keys()).collect();
+        let changed: BTreeSet<PathBuf> = paths
+            .into_iter()
+            .filter(|path| known.0.get(*path) != now.get(*path))
+            .flat_map(|path| [path.clone(), path.parent().unwrap().to_owned()])
+            .collect();
+        for path in &changed {
+            self.engine.report_watch_event(vec![path.clone()]);
+        }
+        *known = (now, &known.1 | &changed);
+    }
+
+    /// Report everything that changed since the last time once more, path
+    /// by path and then together, as a slow platform does.
+    fn report_again(&self) {
+        self.report_changes();
+        let changed = std::mem::take(&mut self.known.lock().unwrap().1);
+        assert!(!changed.is_empty(), "the change reached no file");
+        for path in &changed {
+            self.engine.report_watch_event(vec![path.clone()]);
+        }
+        self.published();
+        self.engine
+            .report_watch_event(changed.into_iter().collect());
+        self.published();
+    }
+
+    /// Wait until the watch thread published what it was told so far. It
+    /// publishes between two polls, so the second one starts after that.
+    fn published(&self) {
+        for _ in 0..2 {
+            assert!(
+                self.engine.wait_for_watch_poll(Duration::from_secs(60)),
+                "the watch thread stopped"
+            );
+        }
+    }
+}
+
+/// Keeps a [`Platform`] reporting until the test ends.
+struct Reporting {
+    platform: Arc<Platform>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Reporting {
+    fn start(engine: Arc<WorkspaceEngine>) -> Self {
+        let platform = Arc::new(Platform::new(engine));
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread = std::thread::spawn({
+            let (platform, stop) = (platform.clone(), stop.clone());
+            move || {
+                while !stop.load(Ordering::SeqCst) {
+                    platform.report_changes();
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }
+        });
+        Self {
+            platform,
+            stop,
+            thread: Some(thread),
+        }
+    }
+}
+
+impl Drop for Reporting {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        let _ = self.thread.take().map(JoinHandle::join);
+    }
+}
 
 /// An app with a workspace open and every change it announces.
 struct Live {
+    reporting: Reporting,
     fixture: Fixture,
     app: App,
     changes: Receiver<Change>,
@@ -45,21 +163,28 @@ impl Live {
         app.subscribe(move |change| {
             let _ = sender.send(change);
         });
+        // The platform's own reports, also late ones of the files the
+        // fixture wrote, belong to no test.
+        app.workspace()
+            .unwrap()
+            .force_watch_fault(WatchFault::Silent);
+        let reporting = Reporting::start(app.workspace_engine().unwrap());
+        reporting.platform.published();
         let mut live = Self {
+            reporting,
             fixture,
             app,
             changes,
             seen: Vec::new(),
         };
-        // Late reports of the files the fixture wrote belong to no test.
-        live.settle();
+        live.hear();
         live.seen.clear();
         live
     }
 
     /// Wait on the change stream, polling after each change, until Noura's
-    /// change arrives and `done` holds for the view state. Then keep
-    /// listening for `SETTLE` and check that nothing came from outside.
+    /// change arrives and `done` holds for the view state. Then report the
+    /// change again and check that nothing came from outside.
     fn expect_own_change(&mut self, what: &str, done: impl Fn(&mut App) -> bool) {
         let deadline = Instant::now() + PATIENCE;
         loop {
@@ -78,7 +203,8 @@ impl Live {
                 self.seen.push(change);
             }
         }
-        self.settle();
+        self.reporting.platform.report_again();
+        self.hear();
         assert!(
             !self.seen.contains(&Change::Files(Origin::Outside)),
             "{what} read as a change from outside: {:?}",
@@ -89,23 +215,10 @@ impl Live {
         self.seen.clear();
     }
 
-    /// Keep polling and recording changes for `SETTLE`.
-    fn settle(&mut self) {
-        let deadline = Instant::now() + SETTLE;
-        loop {
-            self.app.poll();
-            self.seen.extend(self.changes.try_iter());
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return;
-            }
-            if let Ok(change) = self
-                .changes
-                .recv_timeout(left.min(Duration::from_millis(100)))
-            {
-                self.seen.push(change);
-            }
-        }
+    /// Record the changes the watch thread published.
+    fn hear(&mut self) {
+        self.app.poll();
+        self.seen.extend(self.changes.try_iter());
     }
 }
 
@@ -285,7 +398,7 @@ fn a_listing_from_before_the_last_change_never_undoes_it() {
 
     live.app.new_note(Some(""));
     // The watch thread lists the new note before the app looks.
-    std::thread::sleep(Duration::from_millis(500));
+    live.reporting.platform.published();
     live.app.start_rename("Untitled.md");
     live.app.commit_rename("Roadmap");
     live.app.poll();

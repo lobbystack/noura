@@ -32,7 +32,7 @@ See `examples/orb-example.md` for a starter file.
 ## Triggers
 
 - `schedule <cron>` (optionally followed by `active_hours HH:MM-HH:MM`): 5-field cron pattern in the device's time zone, at least 5 minutes apart. Outside `active_hours`, the schedule skips quietly.
-- `watch <glob>`: starts a run when a matching workspace file changes (for example `watch Inbox/**`), subject to debouncing and the hourly run cap.
+- `watch <glob>`: starts one run for each change to a matching workspace file (for example `watch Inbox/**`), once the file holds still for 5 seconds, up to the hourly run cap. A note the user writes in inside Noura counts once they close it, or once nobody has typed in it for 2 minutes. The Orb's own edits start none.
 - `event <plugin>.<event>`: fires when a plugin emits a declared event (for example `event transcription.finished`).
 
 ## Memory and heartbeats

@@ -2013,6 +2013,11 @@ impl WorkspaceSync {
         }
         match self.place(&rid, &target, &Body::Bytes(bytes.clone()), revision) {
             Ok(()) => {
+                // Every device writes the file as it types, so a client that
+                // waits for the end of an edit hears of those here.
+                if file.last_author != Some(self.credentials.keys.device()) {
+                    let _ = self.engine.note_synced_typing(&target);
+                }
                 let author = self.text_author(file);
                 let object = self.state.objects.get_mut(&rid).expect("present");
                 object.base = Some(base);

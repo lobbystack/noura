@@ -1122,6 +1122,7 @@ impl Ai {
             return;
         }
         self.mcp.shutdown();
+        self.orb_signal.retire();
         let operations: Vec<String> = state
             .runs
             .values()

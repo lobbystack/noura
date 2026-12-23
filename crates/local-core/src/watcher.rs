@@ -80,15 +80,21 @@ pub struct WatchCoordinator {
     fault: Arc<std::sync::atomic::AtomicU8>,
     #[cfg(any(test, feature = "test-hooks"))]
     injector: mpsc::SyncSender<notify::Result<Event>>,
+    #[cfg(any(test, feature = "test-hooks"))]
+    on_event: Arc<dyn Fn(&Event) + Send + Sync>,
 }
 
 impl WatchCoordinator {
     /// Start watching `root`. `on_event` runs on the watcher thread for every
     /// native event before it is queued; it must be cheap and must not block.
-    pub fn new(root: &Path, on_event: impl Fn(&Event) + Send + 'static) -> Self {
+    pub fn new(root: &Path, on_event: impl Fn(&Event) + Send + Sync + 'static) -> Self {
         let (sender, receiver) = mpsc::sync_channel(QUEUE_CAPACITY);
         let overflowed = Arc::new(AtomicBool::new(false));
         let flag = overflowed.clone();
+        #[cfg(any(test, feature = "test-hooks"))]
+        let on_event = Arc::new(on_event);
+        #[cfg(any(test, feature = "test-hooks"))]
+        let reported = on_event.clone();
         #[cfg(any(test, feature = "test-hooks"))]
         let injector = sender.clone();
         #[cfg(any(test, feature = "test-hooks"))]
@@ -139,6 +145,8 @@ impl WatchCoordinator {
             fault,
             #[cfg(any(test, feature = "test-hooks"))]
             injector,
+            #[cfg(any(test, feature = "test-hooks"))]
+            on_event: reported,
         }
     }
 
@@ -170,6 +178,18 @@ impl WatchCoordinator {
         if self.injector.try_send(Ok(event)).is_err() {
             self.overflowed.store(true, Ordering::SeqCst);
         }
+    }
+
+    /// Test hook: [`Self::inject`] an event after running the callback that
+    /// a native one runs as it arrives, before any drain.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn report(&self, paths: Vec<PathBuf>) {
+        let event = paths
+            .iter()
+            .cloned()
+            .fold(Event::new(notify::EventKind::Any), Event::add_path);
+        (self.on_event)(&event);
+        self.inject(paths);
     }
 
     /// Test hook: queue one native event that asks for a full rescan, as
@@ -306,6 +326,7 @@ impl WatchCoordinator {
             settle,
             fault: Arc::new(std::sync::atomic::AtomicU8::new(NO_FAULT)),
             injector: mpsc::sync_channel(1).0,
+            on_event: Arc::new(|_| {}),
         }
     }
 }

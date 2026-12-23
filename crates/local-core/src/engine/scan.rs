@@ -670,7 +670,7 @@ pub(super) fn dirty_marker(
     root: PathBuf,
     journal: Arc<Mutex<super::OwnWrites>>,
     watched: Arc<AtomicBool>,
-) -> impl Fn(&notify::Event) + Send + 'static {
+) -> impl Fn(&notify::Event) + Send + Sync + 'static {
     move |event| {
         if watched.load(Ordering::Relaxed) {
             return;

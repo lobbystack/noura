@@ -543,6 +543,18 @@ impl WorkspaceEngine {
         Ok(())
     }
 
+    /// Announces that the text another device types reached the note at
+    /// `relative`, whose file [`Self::write_synced`] just wrote.
+    pub fn note_synced_typing(&self, relative: &str) -> Result<()> {
+        let local = self.sync_local_path_checked(relative, OPERATION)?;
+        self.emit(
+            "note:typed",
+            EventSource::Sync,
+            serde_json::json!({ "paths": [local] }),
+        );
+        Ok(())
+    }
+
     /// The revision of the file at `relative`, hashed as it streams from
     /// disk, or `None` when nothing is there. The checks match
     /// [`Self::read_synced`]'s.
