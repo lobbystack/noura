@@ -2,7 +2,7 @@
 //! when a task is overdue and how its due date reads. The rules come from
 //! the legacy app's task list and date helpers.
 
-use std::cmp::Ordering;
+use std::{borrow::Borrow, cmp::Ordering};
 
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use plugin_sdk::{
@@ -270,8 +270,9 @@ pub(crate) fn overdue(task: &Task, now: &Now) -> bool {
 /// Put `tasks` in list order: tasks not done first, then by due date with
 /// dated tasks before undated ones, then by priority from urgent to low,
 /// then by last update, oldest first. The path settles the rest.
-pub(crate) fn order(tasks: &mut [Task], now: &Now) {
+pub(crate) fn order<T: Borrow<Task>>(tasks: &mut [T], now: &Now) {
     tasks.sort_by(|left, right| {
+        let (left, right) = (left.borrow(), right.borrow());
         left.done()
             .cmp(&right.done())
             .then_with(|| by_due(left, right, &now.zone))
