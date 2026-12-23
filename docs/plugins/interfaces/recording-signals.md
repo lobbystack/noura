@@ -86,7 +86,7 @@ export const kernelEvents: KernelEventsExports = {
 ## Limits on signals
 
 - A recording that another plugin started, or that `speech.start` started, throws `not-found`.
-- Each plugin plays at most one sound a second. A stop sound that would come sooner doesn't play.
+- Each plugin's sounds come at least a second apart. The one exception is the sound that ends a recording, which can follow that recording's own start sound. Any other stop sound that would come sooner doesn't play.
 - A recording that hears the system audio plays no sounds, since it would record them.
 - `preview` throws `failed` while anything records.
 - On a Wayland desktop with neither layer shell nor X11, `indicatorAvailable` returns `false`.

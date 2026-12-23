@@ -14,7 +14,7 @@ use crate::chunker::Leveled;
 use crate::engine::{EnergyVad, Engine, Model, Options, Vad};
 use crate::paste::Paster;
 use crate::recording::{Change, Observer, Plan, Recording, Snapshot, State};
-use crate::signals::{BLUETOOTH_HOLD, Choice, Indicator, Outcome, Player, Signals, StopSound};
+use crate::signals::{Choice, Indicator, Outcome, Player, Signals, StopSound};
 use crate::state::{DeviceState, KeptAudio, PluginSpeech, StateFile};
 use crate::{Result, SpeechError};
 
@@ -757,10 +757,9 @@ impl Speech {
     pub fn stop(&self, plugin: &str, id: &str) -> Result<()> {
         let recording = self.owned(plugin, id)?;
         let sound = self.signals.stopping(id);
-        if sound == StopSound::Playing {
-            *self.held_until.lock() =
-                Some(Instant::now() + BLUETOOTH_HOLD + Duration::from_millis(500));
-            recording.stop_holding(BLUETOOTH_HOLD);
+        if let StopSound::Playing(hold) = sound {
+            *self.held_until.lock() = Some(Instant::now() + hold + Duration::from_millis(500));
+            recording.stop_holding(hold);
         } else {
             recording.stop();
         }

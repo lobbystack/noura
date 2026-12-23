@@ -365,7 +365,7 @@ fn an_outcome_comes_once_and_only_after_the_recording() {
 }
 
 #[test]
-fn one_plugin_never_sounds_more_than_once_a_second() {
+fn one_plugin_never_sounds_more_than_once_a_second_but_to_end_a_recording() {
     let kit = kit();
     let began = Instant::now();
     // It starts, stops, cancels and forgets as fast as it can.
@@ -387,11 +387,66 @@ fn one_plugin_never_sounds_more_than_once_a_second() {
     std::thread::sleep(SOUND_EVERY * 2);
     let played = kit.stage.played.lock().clone();
     assert!(round > 20, "only {round} rounds");
-    assert!(played.len() <= 6, "{played:?}");
+    assert!(played.len() <= 10, "{played:?}");
     for pair in played.windows(2) {
         let apart = pair[1].1.duration_since(pair[0].1);
-        assert!(apart >= SOUND_EVERY, "{apart:?}");
+        // Only a recording's end comes sooner, and only after a start.
+        let ends = pair[0].0 == Sound::Start && pair[1].0 != Sound::Start;
+        assert!(ends || apart >= SOUND_EVERY, "{apart:?} in {played:?}");
     }
+}
+
+#[test]
+fn a_short_dictation_sounds_when_it_stops() {
+    let kit = kit();
+    let id = kit.start("dictation").unwrap();
+    kit.speak(300);
+    kit.speech.stop("dictation", &id).unwrap();
+    // It waits for the start sound to end, not for a second.
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(kit.stage.sounds(), [Sound::Start, Sound::Stop]);
+    let played = kit.stage.played.lock().clone();
+    let apart = played[1].1.duration_since(played[0].1);
+    assert!(apart >= kit.stage.length(Sound::Start), "{apart:?}");
+    assert!(apart < SOUND_EVERY, "{apart:?}");
+
+    // The next recording's sounds keep their distance from this one's.
+    kit.wait("dictation", &id, State::Finished);
+    kit.speech.finish("dictation", &id, Outcome::Done).unwrap();
+    let id = kit.start("dictation").unwrap();
+    kit.speak(30);
+    kit.speech.stop("dictation", &id).unwrap();
+    std::thread::sleep(SOUND_EVERY + Duration::from_millis(300));
+    assert_eq!(kit.stage.sounds().len(), 2, "too soon to start or stop");
+}
+
+#[test]
+fn a_recording_that_fails_right_after_its_start_sounds_at_once() {
+    let kit = kit();
+    kit.start("dictation").unwrap();
+    kit.speak(30);
+    kit.audio.fail(Source::Microphone);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(kit.stage.sounds(), [Sound::Start, Sound::Nothing]);
+}
+
+#[test]
+fn a_recording_ends_early_only_after_its_own_start() {
+    let kit = kit();
+    let first = kit.start("evil").unwrap();
+    kit.speak(30);
+    std::thread::sleep(SOUND_EVERY + Duration::from_millis(50));
+    let second = kit.start("evil").unwrap();
+    kit.speak(30);
+    assert_eq!(kit.stage.sounds(), [Sound::Start, Sound::Start]);
+    kit.speech.stop("evil", &first).unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(kit.stage.sounds().len(), 2, "the second one started since");
+    kit.speech.stop("evil", &second).unwrap();
+    assert_eq!(
+        kit.stage.sounds(),
+        [Sound::Start, Sound::Start, Sound::Stop]
+    );
 }
 
 #[test]

@@ -5,8 +5,9 @@
 //! Both follow the recording itself. The indicator says Noura listens only
 //! while the microphone's sound arrives and moves with that sound, so a
 //! plugin can't make it claim anything. A plugin chooses where it shows
-//! and whether sounds play, for its own recordings, and a plugin's sounds
-//! come at most once a second.
+//! and whether sounds play, for its own recordings. A plugin's sounds come
+//! a second apart, except that a recording's end may sound right after its
+//! start, so a short one still says it stopped.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -19,7 +20,8 @@ use crate::engine::SAMPLE_RATE;
 use crate::recording::{Observer, State};
 use crate::{Result, SpeechError};
 
-/// The least time between two sounds of one plugin.
+/// The least time between two sounds of one plugin, but for a recording's
+/// end after its own start.
 pub const SOUND_EVERY: Duration = Duration::from_secs(1);
 /// How long the microphone stays open, unheard, after a recording that
 /// ends over Bluetooth: closing it at once would cut the stop sound while
@@ -303,8 +305,9 @@ struct Entry {
 /// When the stop sound plays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StopSound {
-    /// It plays already; close the microphone after [`BLUETOOTH_HOLD`].
-    Playing,
+    /// It plays already, or once the start sound ends; close the microphone
+    /// after this long.
+    Playing(Duration),
     /// Close the microphone, then call [`Signals::stopped`].
     After,
     None,
@@ -313,6 +316,9 @@ pub(crate) enum StopSound {
 /// One plugin's last sound.
 #[derive(Default)]
 struct Turn {
+    /// The recording whose start sound was the last one that played.
+    /// Nothing else gets to end sooner than [`SOUND_EVERY`].
+    started: Option<String>,
     /// When it was to play.
     booked: Option<Instant>,
     /// When it did.
@@ -320,6 +326,12 @@ struct Turn {
 }
 
 impl Turn {
+    /// Whether `sound` ends the recording `id`, whose start was the last
+    /// sound to play.
+    fn ends(&self, id: &str, sound: Sound) -> bool {
+        sound != Sound::Start && self.started.as_deref() == Some(id)
+    }
+
     fn free_at(&self) -> Option<Instant> {
         self.booked.max(self.played).map(|last| last + SOUND_EVERY)
     }
@@ -452,14 +464,16 @@ impl Signals {
             (!next).then(|| (entry.plugin.clone(), entry.choice))
         });
         if let Some(Some((plugin, choice))) = told {
-            self.tell(&plugin, choice, Some(message));
+            self.tell(&plugin, id, choice, Some(message));
         }
     }
 
     /// Say what became of a recording, by ear and to a screen reader.
-    fn tell(&self, plugin: &str, choice: Choice, message: Option<Message>) {
+    fn tell(&self, plugin: &str, id: &str, choice: Choice, message: Option<Message>) {
         if choice.sounds && message.is_some() {
-            self.sound(plugin, Sound::Nothing, |signals| !signals.microphone_on());
+            self.sound(plugin, id, Sound::Nothing, |signals| {
+                !signals.microphone_on()
+            });
         }
         if choice.indicator.is_some() && !self.microphone_on() {
             self.indicator.announce(message);
@@ -486,11 +500,11 @@ impl Signals {
             due.then(|| entry.plugin.clone())
         });
         if let Some(Some(plugin)) = due {
-            let id = id.to_owned();
-            self.sound(&plugin, Sound::Start, move |signals| {
+            let own = id.to_owned();
+            self.sound(&plugin, id, Sound::Start, move |signals| {
                 let ends = signals.player.length(Sound::Start) + SOUND_LINGERS;
                 signals
-                    .change(&id, |entry| {
+                    .change(&own, |entry| {
                         let on = entry.stage == Stage::Recording;
                         if on {
                             let until = entry.meter.now() + ends.as_millis() as u64;
@@ -503,59 +517,71 @@ impl Signals {
         }
     }
 
-    /// Play `sound` for `plugin` if `wanted` still says so once its turn
-    /// comes: a second after its last one. A stop sound that late would
-    /// mislead, so it doesn't play.
+    /// Play `sound` of `plugin`'s recording `id` if `wanted` still says so
+    /// once its turn comes: a second after its last one, or right after its
+    /// own start sound. A stop sound any later would mislead, so it doesn't
+    /// play. Returns how long it waits, or `None` when it won't play.
     fn sound(
         &self,
         plugin: &str,
+        id: &str,
         sound: Sound,
         wanted: impl FnOnce(&Self) -> bool + Send + 'static,
-    ) {
+    ) -> Option<Duration> {
         let now = Instant::now();
         let at = {
             let mut turns = self.turns.lock();
             let turn = turns.entry(plugin.to_owned()).or_default();
-            let at = turn.free_at().map_or(now, |free| free.max(now));
-            let late = at.duration_since(now);
-            if late > SOUND_EVERY || (!late.is_zero() && sound == Sound::Stop) {
-                return;
-            }
+            let at = if turn.ends(id, sound) {
+                let started = turn.played.unwrap_or(now);
+                now.max(started + self.player.length(Sound::Start))
+            } else {
+                let at = turn.free_at().map_or(now, |free| free.max(now));
+                let late = at.duration_since(now);
+                if late > SOUND_EVERY || (!late.is_zero() && sound == Sound::Stop) {
+                    return None;
+                }
+                at
+            };
             turn.booked = Some(at);
             at
         };
         if at <= now {
-            self.play(plugin, sound, wanted);
-            return;
+            self.play(plugin, id, sound, wanted);
+            return Some(Duration::ZERO);
         }
         let me = self.me.clone();
-        let plugin = plugin.to_owned();
-        let _ = std::thread::Builder::new()
+        let (plugin, id) = (plugin.to_owned(), id.to_owned());
+        std::thread::Builder::new()
             .name("noura-sound-turn".into())
             .spawn(move || {
                 std::thread::sleep(at.saturating_duration_since(Instant::now()));
                 if let Some(me) = me.upgrade() {
-                    me.play(&plugin, sound, wanted);
+                    me.play(&plugin, &id, sound, wanted);
                 }
-            });
+            })
+            .ok()
+            .map(|_| at.duration_since(now))
     }
 
     /// Play `sound` now, unless the plugin's last one played less than a
     /// second ago after all, as when its thread woke late.
-    fn play(&self, plugin: &str, sound: Sound, wanted: impl FnOnce(&Self) -> bool) {
+    fn play(&self, plugin: &str, id: &str, sound: Sound, wanted: impl FnOnce(&Self) -> bool) {
         if !wanted(self) {
             return;
         }
         let mut turns = self.turns.lock();
         let turn = turns.entry(plugin.to_owned()).or_default();
         let now = Instant::now();
-        if turn
-            .played
-            .is_some_and(|played| now.duration_since(played) < SOUND_EVERY)
+        if !turn.ends(id, sound)
+            && turn
+                .played
+                .is_some_and(|played| now.duration_since(played) < SOUND_EVERY)
         {
             return;
         }
         turn.played = Some(now);
+        turn.started = (sound == Sound::Start && !id.is_empty()).then(|| id.to_owned());
         self.player.play(sound);
     }
 
@@ -572,8 +598,10 @@ impl Signals {
             return StopSound::None;
         };
         if self.player.over_bluetooth() {
-            self.sound(&plugin, Sound::Stop, |_| true);
-            StopSound::Playing
+            self.stop_sound(&plugin, id)
+                .map_or(StopSound::None, |wait| {
+                    StopSound::Playing(wait + BLUETOOTH_HOLD)
+                })
         } else {
             StopSound::After
         }
@@ -582,8 +610,21 @@ impl Signals {
     /// The microphone of the recording `id` closed.
     pub(crate) fn stopped(&self, id: &str) {
         if let Some(plugin) = self.change(id, |entry| entry.plugin.clone()) {
-            self.sound(&plugin, Sound::Stop, |_| true);
+            self.stop_sound(&plugin, id);
         }
+    }
+
+    /// Play the stop sound of the recording `id`, unless another one
+    /// started while the start sound ended.
+    fn stop_sound(&self, plugin: &str, id: &str) -> Option<Duration> {
+        let own = id.to_owned();
+        self.sound(plugin, id, Sound::Stop, move |signals| {
+            !signals
+                .entries
+                .lock()
+                .iter()
+                .any(|entry| entry.id != own && entry.stage.microphone())
+        })
     }
 
     fn moved(&self, id: &str, state: State) {
@@ -676,7 +717,7 @@ impl Signals {
         })?;
         // The next recording's microphone would hear it.
         if let Some(choice) = choice {
-            self.tell(plugin, choice, message);
+            self.tell(plugin, id, choice, message);
         }
         Ok(())
     }
@@ -717,7 +758,7 @@ impl Signals {
             self.show();
         }
         if choice.sounds {
-            self.sound(plugin, Sound::Start, |signals| !signals.microphone_on());
+            self.sound(plugin, "", Sound::Start, |signals| !signals.microphone_on());
             let me = self.me.clone();
             let plugin = plugin.to_owned();
             // The stop sound a moment later, as after a short dictation.
@@ -728,7 +769,7 @@ impl Signals {
                     if let Some(me) = me.upgrade()
                         && !me.microphone_on()
                     {
-                        me.sound(&plugin, Sound::Stop, |_| true);
+                        me.sound(&plugin, "", Sound::Stop, |_| true);
                     }
                 });
         }
