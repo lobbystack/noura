@@ -64,8 +64,6 @@ pub(crate) struct Policy {
     /// The completed results of the run's own calls, web results included:
     /// an address here opens verbatim unless it carries workspace text.
     heard: String,
-    /// How many untrusted results the run took in.
-    pub(crate) untrusted: usize,
     /// The line naming what tainted the run, such as "After reading
     /// Notes/Inbox.md, last edited by Account a1b2c3d4."
     taint_line: Option<String>,
@@ -629,7 +627,6 @@ impl Ai {
         let mut untrusted_text = String::new();
         let mut heard = String::new();
         let tainted = trust(id, &messages, record.as_ref());
-        let mut untrusted = record.as_ref().map_or(0, |record| record.untrusted.len());
         let mut taint_line: Option<String> = None;
         // The prompt's sources are private text, and their member edits
         // are recorded before the run's first request.
@@ -684,7 +681,6 @@ impl Ai {
                     let label = result_label(&message.content);
                     let tool = message.tool_name.as_deref().unwrap_or_default();
                     if let Some(label) = &label {
-                        untrusted += 1;
                         untrusted_text.push_str(&message.content);
                         untrusted_text.push('\n');
                         if taint_line.is_none() {
@@ -734,7 +730,6 @@ impl Ai {
             private,
             untrusted_text,
             heard,
-            untrusted,
             taint_line,
             orb_title,
             run_title,

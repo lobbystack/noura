@@ -116,8 +116,6 @@ pub(super) struct Yes {
     run: String,
     full: Vec<Capability>,
     reaches: Vec<PluginReach>,
-    /// How many untrusted results the run had read.
-    untrusted: usize,
 }
 
 /// A version a run replaced, whose build is in [`PREVIOUS`].
@@ -620,18 +618,10 @@ impl Plugins {
     /// Whether you said yes in the run `run` to exactly what `check` finds,
     /// for reasons that cover `reaches`, and the run read nothing untrusted
     /// since.
-    fn said_yes(
-        &self,
-        id: &str,
-        run: &str,
-        check: &BuildCheck,
-        reaches: &[PluginReach],
-        untrusted: usize,
-    ) -> bool {
+    fn said_yes(&self, id: &str, run: &str, check: &BuildCheck, reaches: &[PluginReach]) -> bool {
         self.yeses.iter().any(|yes| {
             yes.plugin == id
                 && yes.run == run
-                && yes.untrusted == untrusted
                 && yes.full.len() == check.full.len()
                 && yes
                     .full
@@ -1220,28 +1210,25 @@ impl PluginService {
         run: &str,
         check: &BuildCheck,
         reaches: &[PluginReach],
-        untrusted: usize,
     ) -> bool {
-        self.with(|plugins| plugins.said_yes(id, run, check, reaches, untrusted))
+        self.with(|plugins| plugins.said_yes(id, run, check, reaches))
     }
 
     /// Remember your yes in the run `run` to a build of the plugin `id`,
-    /// for later builds with exactly the permissions of `check`, until the
-    /// run reads more than `untrusted` untrusted results.
+    /// for later builds with exactly the permissions of `check`. It
+    /// counts only while the run took in nothing untrusted.
     pub(crate) fn remember_yes(
         &self,
         id: &str,
         run: &str,
         check: &BuildCheck,
         reaches: &[PluginReach],
-        untrusted: usize,
     ) {
         let yes = Yes {
             plugin: id.to_owned(),
             run: run.to_owned(),
             full: check.full.clone(),
             reaches: reaches.to_vec(),
-            untrusted,
         };
         self.with(|plugins| plugins.yeses.push(yes));
     }

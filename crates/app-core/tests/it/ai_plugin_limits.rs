@@ -1560,3 +1560,135 @@ fn a_plugin_installed_meanwhile_keeps_its_types() {
     let said = told(&provider);
     assert!(said.contains("Another plugin was installed"), "{said}");
 }
+
+/// What you send with a message, first or while the run works.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Sent {
+    Words,
+    OwnNote,
+    TheirNote,
+    File,
+    Image,
+}
+
+/// Your words and your own notes aren't untrusted content. A file from
+/// outside, a note another member last edited and an image are, whether
+/// they come with the first message or while the run works, so a fix asks
+/// again.
+#[test]
+fn a_fix_asks_again_after_what_you_attach() {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(4, 4)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let png = png.into_inner();
+    let mut wrong = Vec::new();
+    for sent in [
+        Sent::Words,
+        Sent::OwnNote,
+        Sent::TheirNote,
+        Sent::File,
+        Sent::Image,
+    ] {
+        for during in [false, true] {
+            let fixture = workspace("");
+            crate::support::write(&fixture.root, "Notes/Beds.md", b"Two rows.\n");
+            if build(&fixture, "hello_plugin", "beds", &[PAGES, FORECAST]).is_none() {
+                return;
+            }
+            let fix = build(&fixture, "hello_plugin", "fix", &[]).unwrap();
+            declare(&fix, "beds", "0.2.0", &[PAGES, FORECAST]);
+            // Reads each file you point at, then installs, then fixes.
+            let provider = orbs::Scripted::new(|request| {
+                let called = |tool: &str| {
+                    let call = format!(" {tool} {{");
+                    let lines = request.messages.iter();
+                    lines.map(|line| line.matches(&call).count()).sum::<usize>()
+                };
+                let path = request.messages.iter().find_map(|line| {
+                    let (_, rest) =
+                        line.split_once("[Files the person mentioned in this message: ")?;
+                    Some(rest.split_once(']')?.0.to_owned())
+                });
+                match (path, called("install_plugin")) {
+                    (Some(path), _) if called("read") == 0 => {
+                        orbs::Reply::Call("read".to_owned(), json!({ "path": path }))
+                    }
+                    (_, 0) => orbs::Reply::Call(install("beds").0.to_owned(), install("beds").1),
+                    (_, 1) => orbs::Reply::Call(install("fix").0.to_owned(), install("fix").1),
+                    _ => orbs::Reply::Text("Done.".to_owned()),
+                }
+            });
+            let system = crate::support::FakeSystem::new();
+            system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
+            let mut app = fixture.app_with(system);
+            app.act_on_plugin("orbs", PluginAction::SetEnabled(true));
+            app.set_ai_client(provider.clone());
+            app.save_ai_provider(ai::provider(
+                "Local",
+                "anthropic",
+                "claude-sonnet-5-5",
+                None,
+            ))
+            .unwrap();
+            if sent == Sent::TheirNote {
+                super::gates::shared_engine(&app, &["Notes/Beds.md"]);
+            }
+            let say = |app: &mut App, chat: Option<String>| {
+                let text = match sent {
+                    Sent::OwnNote | Sent::TheirNote => "As in [[Beds]].",
+                    _ => "Make it green.",
+                };
+                let attached = match sent {
+                    Sent::File => Some(("soil.txt", b"Clay.\n".as_slice())),
+                    Sent::Image => Some(("bed.png", png.as_slice())),
+                    _ => None,
+                };
+                if let Some((name, bytes)) = attached {
+                    let path = fixture.outside().join(name);
+                    std::fs::write(&path, bytes).unwrap();
+                    app.attach_file("orbs", chat.as_deref().unwrap_or(ORB), &path)
+                        .unwrap();
+                }
+                let chats = app.ai_chats("orbs");
+                match chat {
+                    None => chats.send_to_orb(ORB, text),
+                    Some(chat) => chats.send_along(plugin_host::AiRequest {
+                        chat,
+                        provider: app.ai_providers()[0].id.clone(),
+                        message: text.to_owned(),
+                        tools: Vec::new(),
+                    }),
+                }
+                .unwrap();
+            };
+            let gate = Gate::on(&mut app);
+            if during {
+                let run = app.ai_chats("orbs").send_to_orb(ORB, "Build it.").unwrap();
+                gate.wait();
+                say(&mut app, Some(run.chat));
+            } else {
+                say(&mut app, None);
+            }
+            gate.open();
+            let asked = drive(&mut app, 0, Some(ApprovalScope::Once));
+            assert_eq!(app.orb_runs(ORB, 9).unwrap().len(), 1, "one run took it");
+            assert_eq!(version(&app, "beds").as_deref(), Some("0.2.0"));
+            let last = provider.requests().pop().unwrap().messages.join("\n");
+            assert!(
+                last.contains(if matches!(sent, Sent::OwnNote | Sent::TheirNote) {
+                    "As in"
+                } else {
+                    "Make it green."
+                }),
+                "{last}"
+            );
+            assert_eq!(last.contains("| image "), sent == Sent::Image, "{last}");
+            let trusted = matches!(sent, Sent::Words | Sent::OwnNote);
+            if asked.len() != if trusted { 1 } else { 2 } {
+                wrong.push((sent, during, asked.len()));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}

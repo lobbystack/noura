@@ -436,7 +436,9 @@ impl Ai {
         let unread = self.took_in_unread(run);
         #[cfg(any(target_os = "ios", target_os = "android"))]
         let unread = false;
-        let answered = !unread && plugins.said_yes(id, run, &check, &now, policy.untrusted);
+        // What it took in before your answer could shape the fix as well.
+        let answered =
+            !unread && !policy.context.tainted && plugins.said_yes(id, run, &check, &now);
         let build = PluginBuild {
             id: manifest.id.clone(),
             name: manifest.name.trim().to_owned(),
@@ -462,7 +464,7 @@ impl Ai {
             if !self.ask_inside(engine, run, call, Reason::Plugin(Box::new(build))) {
                 return Ok(Settled::Denied);
             }
-            plugins.remember_yes(id, run, &check, &now, policy.untrusted);
+            plugins.remember_yes(id, run, &check, &now);
             asked = true;
         }
         let grant = BuildGrant {
