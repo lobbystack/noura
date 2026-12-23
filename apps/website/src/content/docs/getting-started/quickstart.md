@@ -30,6 +30,15 @@ Run the installer for your platform:
 2. On Windows, run `Noura-Windows.msi`. If Windows SmartScreen shows a warning, select **More info**, then **Run anyway**.
 3. On Linux, install `Noura-Linux.deb` or `Noura-Linux.rpm`, or make `Noura-Linux.AppImage` executable and run it.
 
+### Install on openSUSE
+
+zypper checks the package against Noura’s key, so add the key first:
+
+```sh
+sudo rpm --import https://noura.app/linux/rpm/repodata/repomd.xml.key
+sudo zypper install ./Noura-Linux.rpm
+```
+
 ### Install on Arch Linux
 
 Add Noura’s signed repository once, and install Noura from it:
