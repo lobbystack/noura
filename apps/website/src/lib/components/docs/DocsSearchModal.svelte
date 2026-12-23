@@ -250,20 +250,18 @@
 								onmouseenter={() => (selectedIndex = index)}
 								onclick={() => selectResult(result)}
 								class={cn(
-									'flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors',
+									'flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition-colors',
 									active
 										? 'bg-secondary text-foreground'
 										: 'text-foreground hover:bg-muted/70',
 								)}
 							>
-								<span
+								<FileTextIcon
 									class={cn(
-										'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-background',
+										'mt-0.5 size-4 shrink-0',
 										active ? 'text-brand' : 'text-muted-foreground',
 									)}
-								>
-									<FileTextIcon class="size-4" />
-								</span>
+								/>
 								<span class="flex min-w-0 flex-1 flex-col gap-1">
 									<span class="flex flex-wrap items-center gap-2">
 										<span class="truncate text-sm font-semibold">

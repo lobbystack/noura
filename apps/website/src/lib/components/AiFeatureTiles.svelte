@@ -128,11 +128,7 @@
 					>
 						<div class="flex items-center justify-between gap-2">
 							<span class="inline-flex min-w-0 items-center gap-2 text-xs font-semibold text-foreground">
-								<span
-									class="flex size-5 shrink-0 items-center justify-center rounded-md bg-[#f4f2ff] text-brand"
-								>
-									<OrbIcon class="size-3.5" />
-								</span>
+								<OrbIcon class="size-4 shrink-0 text-brand" />
 								<span class="truncate">{ui.orbName}</span>
 							</span>
 							<span
@@ -223,11 +219,7 @@
 					>
 						<div class="flex items-center justify-between gap-2">
 							<span class="inline-flex min-w-0 items-center gap-2 text-xs font-semibold text-foreground">
-								<span
-									class="flex size-5 shrink-0 items-center justify-center rounded-md bg-card text-foreground ring-1 ring-border"
-								>
-									<TerminalIcon class="size-3" />
-								</span>
+								<TerminalIcon class="size-4 shrink-0" />
 								<span class="truncate">{ui.mcpHeader}</span>
 							</span>
 							<span class="shrink-0 font-mono text-[10.5px] text-muted-foreground">
