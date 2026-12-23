@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Check the .deb, the .rpm and the Arch package scripts/package-linux.sh made:
-# they hold the same files, the .deb says who maintains it, and Noura's
+# they hold the same files, the app needs only what each distribution has
+# (scripts/check-linux-binary.sh), the .deb says who maintains it, and Noura's
 # repository goes in only with its public key. Then sign copies of them with a
 # throwaway key and check the repositories a release would publish.
 #
@@ -36,6 +37,8 @@ bsdtar -xf "$arch" -C "$work/arch" usr
 for other in rpm arch; do
   diff -r "$work/deb" "$work/$other" || fail "The .deb and the $other package hold different files."
 done
+
+scripts/check-linux-binary.sh "$work/deb/usr/bin/noura"
 
 maintainer="$(dpkg-deb --field "$deb" Maintainer)"
 [ "$maintainer" = 'Noura <hello@noura.app>' ] || fail "The .deb has the maintainer '$maintainer'."

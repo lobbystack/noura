@@ -35,7 +35,7 @@ contents:
     expand: true
     file_info: { mode: 0644 }
 
-# The binary links libblas, libasound, libpulse and the C and C++ runtimes.
+# The binary links libasound, libpulse and the C and C++ runtimes.
 # winit, wgpu, rfd and the tray icon load the rest when the app starts.
 # Ubuntu 22.04 builds it, so it needs glibc 2.35 and libstdc++ from GCC 11.
 overrides:
@@ -44,7 +44,6 @@ overrides:
       - libc6 (>= 2.35)
       - libgcc-s1
       - libstdc++6 (>= 11)
-      - libblas3
       - libxkbcommon-x11-0
       - libxcursor1
       - libxrandr2
@@ -65,7 +64,6 @@ overrides:
       - libc.so.6(GLIBC_2.35)(64bit)
       - libgcc_s.so.1()(64bit)
       - libstdc++.so.6(GLIBCXX_3.4.29)(64bit)
-      - libblas.so.3()(64bit)
       - libxkbcommon-x11.so.0()(64bit)
       - libXcursor.so.1()(64bit)
       - libXrandr.so.2()(64bit)
@@ -83,7 +81,6 @@ overrides:
     depends:
       - glibc
       - gcc-libs
-      - blas
       - libxkbcommon-x11
       - libxcursor
       - libxrandr
