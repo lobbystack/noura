@@ -466,7 +466,15 @@ impl Ai {
         };
         let mut asked = false;
         if let Decision::Asks(_) = approvals::decide(&facts, policy.context, *mode) {
-            if !self.ask_inside(engine, run, call, Reason::Plugin(Box::new(build))) {
+            // Phones don't run commands, so no run on one builds a plugin.
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            let allowed = {
+                let _ = (call, Reason::Plugin(Box::new(build)));
+                false
+            };
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            let allowed = self.ask_inside(engine, run, call, Reason::Plugin(Box::new(build)));
+            if !allowed {
                 return Ok(Settled::Denied);
             }
             plugins.remember_yes(id, run, &check, &now);
