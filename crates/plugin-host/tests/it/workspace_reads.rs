@@ -159,3 +159,46 @@ fn a_path_that_isnt_workspace_relative_never_reaches_the_workspace() {
     }
     assert!(workspace.calls().is_empty(), "{:?}", workspace.calls());
 }
+
+/// Draw the hello page twice in one pass. It lists every file each time.
+fn draw_twice(instance: &plugin_host::RunningPlugin) {
+    let page = plugin_host::Surface::Page("hello".into());
+    for drawn in instance.render_surfaces(&[page.clone(), page]) {
+        drawn.expect("the page draws");
+    }
+}
+
+/// A plugin built before `revision` came lists the files each time it
+/// draws, and the host answers from what it kept.
+#[test]
+fn drawing_again_lists_the_files_once_until_something_changes() {
+    let Some(hello) = plugins::built("hello_plugin") else {
+        return;
+    };
+    let workspace = Arc::new(FakeWorkspace {
+        revision: std::sync::Mutex::new(Some(1)),
+        ..workspace()
+    });
+    let (instance, _folders) = plugins::running(&hello, &READS, Some(workspace.clone()));
+
+    draw_twice(&instance);
+    draw_twice(&instance);
+    assert_eq!(workspace.calls(), ["list"]);
+
+    *workspace.revision.lock().unwrap() = Some(2);
+    draw_twice(&instance);
+    assert_eq!(workspace.calls(), ["list"; 2]);
+}
+
+#[test]
+fn a_workspace_that_cant_tell_what_changed_is_listed_each_time() {
+    let Some(hello) = plugins::built("hello_plugin") else {
+        return;
+    };
+    let workspace = Arc::new(workspace());
+    let (instance, _folders) = plugins::running(&hello, &READS, Some(workspace.clone()));
+
+    draw_twice(&instance);
+
+    assert_eq!(workspace.calls(), ["list"; 2]);
+}

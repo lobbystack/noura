@@ -82,7 +82,7 @@ pub use noura::plugin::ui::{
 pub mod workspace {
     pub use crate::noura::plugin::workspace::{
         Entry, EntryKind, File, Object, link_to, list_entries, read_file, read_object,
-        read_object_at, resolve_link, resolve_typed_link,
+        read_object_at, resolve_link, resolve_typed_link, revision,
     };
 }
 

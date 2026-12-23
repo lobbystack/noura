@@ -318,6 +318,8 @@ export class MockWorkspace {
 	readonly folders = new Set<string>();
 	/** The properties each of the plugin's types declares, in order, by type. */
 	private readonly declared = new Map<string, string[]>();
+	/** The files and folders as `revision` saw them last, and its answer then. */
+	private seen = { entries: '', revision: 0n };
 
 	constructor(files: Record<string, string | Uint8Array> = {}) {
 		for (const [path, content] of Object.entries(files)) {
@@ -390,6 +392,15 @@ export class MockWorkspace {
 		return [...entries.values()]
 			.sort((a, b) => a.path.localeCompare(b.path))
 			.map((entry) => ({ tag: 'ok' as const, val: entry }));
+	}
+
+	/** A number that changes when a file or folder did since the last call. */
+	revision(): bigint {
+		const entries = JSON.stringify(this.listEntries());
+		if (entries !== this.seen.entries) {
+			this.seen = { entries, revision: this.seen.revision + 1n };
+		}
+		return this.seen.revision;
 	}
 
 	readFile(path: string) {

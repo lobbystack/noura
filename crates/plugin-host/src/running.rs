@@ -98,6 +98,9 @@ pub struct RunningPlugin {
     grants: Grants,
     services: Services,
     slot: Mutex<Slot>,
+    /// The lists the plugin read as it drew its views last. A drawing pass
+    /// holds them while it holds the slot.
+    lists: Mutex<Lists>,
     failures: Mutex<Failures>,
 }
 
@@ -125,6 +128,7 @@ impl RunningPlugin {
             grants,
             services,
             slot: Mutex::new(None),
+            lists: Mutex::default(),
             failures: Mutex::new(Failures::default()),
         }
     }
@@ -301,14 +305,21 @@ impl RunningPlugin {
     }
 
     /// The nodes of the views at `surfaces`, in order, drawn as one pass:
-    /// no other call into the plugin runs between them, and each object
-    /// list the plugin reads answers every view of the pass until the
-    /// workspace changes. Each view is a call of its own, with its own
-    /// deadline.
+    /// no other call into the plugin runs between them, and each list the
+    /// plugin reads answers every view of the pass until the workspace
+    /// changes, and the next pass too when nothing changed before it. Each
+    /// view is a call of its own, with its own deadline.
     pub fn render_surfaces(&self, surfaces: &[Surface]) -> Vec<Result<Drawn, PluginError>> {
         let mut slot = self.slot.lock();
-        let mut lists = Lists::default();
-        surfaces
+        let revision = self
+            .services
+            .workspace
+            .as_ref()
+            .and_then(|workspace| workspace.revision());
+        let mut kept = self.lists.lock();
+        let mut lists = std::mem::take(&mut *kept);
+        lists.start_pass(revision);
+        let drawn = surfaces
             .iter()
             .map(|surface| {
                 self.run(&mut slot, vec![self.manifest.id.clone()], |instance| {
@@ -318,7 +329,9 @@ impl RunningPlugin {
                     drawn
                 })
             })
-            .collect()
+            .collect();
+        *kept = lists;
+        drawn
     }
 
     /// Tell the plugin about `event` in the view at `surface`.

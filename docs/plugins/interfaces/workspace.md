@@ -5,6 +5,7 @@ The `workspace` interface reads the files, folders and objects in the open works
 ## Functions
 
 - `listEntries()`: every file and folder, by workspace-relative path with `/` between its parts. An entry is a result: a name that a string can't hold, such as one that isn't valid UTF-8, comes back as the `unsupported-path` error in its place.
+- `revision()`: a number that stays the same while no file or folder changed. Call it before you read, keep the number with what you made from the read, and skip the read next time if the number is the same. When Noura can't tell, or without `workspace-read`, it returns no number (`revision() == null`): read again then.
 - `readFile(path)`: a file's bytes and the revision of those bytes. A path that leaves the workspace or names `.noura` throws `invalid-path`, and a missing file throws `not-found`.
 - `readObject(id)`: a Noura object by its stable ID, wherever its file is now. The ID stays the same when you move or rename the file. When two files hold the ID, as after a copy made in another app, it throws `identity-conflict` with the ID.
 - `readObjectAt(path)`: the object that the file at `path` holds, even when another file holds the same ID. A missing file, or one that holds no object, throws `not-found` with the path.

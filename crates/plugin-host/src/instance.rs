@@ -268,8 +268,8 @@ pub(crate) struct HostState {
     plugin: String,
     /// The running plugin's token, which holds its types until it stops.
     instance: u64,
-    /// The object lists read so far while the plugin draws its views, or
-    /// `None` outside a draw.
+    /// The lists read so far while the plugin draws its views, or `None`
+    /// outside a draw.
     lists: Option<Lists>,
     /// The icons of the buttons in the view the plugin draws now, by node
     /// ID.
@@ -282,9 +282,30 @@ pub(crate) struct HostState {
     reported: Option<String>,
 }
 
-/// The object lists a plugin read while it draws its views, by type, each
-/// with the objects service's version when it was read.
-pub(crate) type Lists = HashMap<String, (u64, Vec<ObjectRecord>)>;
+/// The lists a plugin read while it draws its views, each with its
+/// service's version when it was read.
+#[derive(Default)]
+pub(crate) struct Lists {
+    /// Every file and folder.
+    entries: Option<(u64, Vec<Listed>)>,
+    /// The objects of each type.
+    objects: HashMap<String, (u64, Vec<ObjectRecord>)>,
+    /// The workspace's revision as the pass that read them started.
+    revision: Option<u64>,
+}
+
+impl Lists {
+    /// Start a drawing pass at the workspace's `revision`. The lists of the
+    /// pass before stay only when nothing changed since it started.
+    pub(crate) fn start_pass(&mut self, revision: Option<u64>) {
+        if revision.is_none() || self.revision != revision {
+            *self = Self {
+                revision,
+                ..Self::default()
+            };
+        }
+    }
+}
 
 impl HostState {
     fn holds(&self, name: &str) -> bool {
@@ -491,23 +512,30 @@ impl workspace::Host for HostState {
     fn list_entries(
         &mut self,
     ) -> Result<Vec<Result<workspace::Entry, types::Error>>, types::Error> {
+        let service = self.workspace()?;
+        let version = service.version();
+        if let (Some(version), Some(lists)) = (version, &self.lists)
+            && let Some((read_at, listed)) = &lists.entries
+            && *read_at == version
+        {
+            return Ok(listed.iter().map(wit_entry).collect());
+        }
         let listed = self.with_workspace(|workspace| workspace.list_entries())?;
-        Ok(listed
-            .into_iter()
-            .map(|listed| match listed {
-                Listed::Entry(entry) => Ok(workspace::Entry {
-                    path: entry.path.as_str().to_owned(),
-                    kind: match entry.kind {
-                        EntryKind::File => workspace::EntryKind::File,
-                        EntryKind::Folder => workspace::EntryKind::Folder,
-                    },
-                    object_id: entry.object_id,
-                    object_type: entry.object_type,
-                    revision: entry.revision,
-                }),
-                Listed::Unsupported => Err(types::Error::UnsupportedPath),
-            })
-            .collect())
+        let entries = listed.iter().map(wit_entry).collect();
+        // As with a list of objects, only one read between two changes is
+        // kept.
+        if let (Some(version), Some(lists)) = (version, &mut self.lists)
+            && service.version() == Some(version)
+        {
+            lists.entries = Some((version, listed));
+        }
+        Ok(entries)
+    }
+
+    fn revision(&mut self) -> Option<u64> {
+        self.with_workspace(|workspace| Ok(workspace.revision()))
+            .ok()
+            .flatten()
     }
 
     fn read_file(&mut self, path: String) -> Result<workspace::File, types::Error> {
@@ -567,6 +595,23 @@ impl workspace::Host for HostState {
             workspace.resolve_typed_link(&link, from.as_ref(), &object_type)
         })?;
         Ok(object.map(object_of))
+    }
+}
+
+/// An item of a workspace listing as a plugin reads it.
+fn wit_entry(listed: &Listed) -> Result<workspace::Entry, types::Error> {
+    match listed {
+        Listed::Entry(entry) => Ok(workspace::Entry {
+            path: entry.path.as_str().to_owned(),
+            kind: match entry.kind {
+                EntryKind::File => workspace::EntryKind::File,
+                EntryKind::Folder => workspace::EntryKind::Folder,
+            },
+            object_id: entry.object_id.clone(),
+            object_type: entry.object_type.clone(),
+            revision: entry.revision.clone(),
+        }),
+        Listed::Unsupported => Err(types::Error::UnsupportedPath),
     }
 }
 
@@ -1449,7 +1494,7 @@ impl objects::Host for HostState {
         let service = self.objects(&object_type)?;
         let version = service.version();
         if let (Some(version), Some(lists)) = (version, &self.lists)
-            && let Some((read_at, listed)) = lists.get(&object_type)
+            && let Some((read_at, listed)) = lists.objects.get(&object_type)
             && *read_at == version
         {
             return Ok(listed.iter().cloned().map(wit_object).collect());
@@ -1460,7 +1505,7 @@ impl objects::Host for HostState {
         if let (Some(version), Some(lists)) = (version, &mut self.lists)
             && service.version() == Some(version)
         {
-            lists.insert(object_type, (version, listed.clone()));
+            lists.objects.insert(object_type, (version, listed.clone()));
         }
         Ok(listed.into_iter().map(wit_object).collect())
     }
@@ -1883,8 +1928,8 @@ impl PluginInstance {
             .set_epoch_deadline(deadline_ticks(self.limits.call_deadline));
     }
 
-    /// Answer the plugin's object lists from `lists`, and keep the lists it
-    /// reads there, until [`Self::take_lists`].
+    /// Answer the plugin's lists from `lists`, and keep the lists it reads
+    /// there, until [`Self::take_lists`].
     pub(crate) fn lend_lists(&mut self, lists: Lists) {
         self.store.data_mut().lists = Some(lists);
     }
