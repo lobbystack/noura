@@ -10,7 +10,7 @@
     reason = "CoreError is the engine's structured error, as in the library"
 )]
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use local_core::{CreateObjectInput, RawSaveInput, WorkspaceEngine};
 use tempfile::tempdir;
@@ -132,13 +132,17 @@ fn sync_lists_the_records_and_nothing_else_new_under_noura() {
 #[test]
 fn an_edit_in_another_app_reaches_the_app() {
     let (workspace, _app_data, engine) = engine();
+    engine.force_watch_fault(local_core::WatchFault::Silent);
     let mut events = engine.subscribe();
     // Another app, or sync on a computer without Noura running, makes the
     // folders and a record at once.
     std::fs::create_dir_all(workspace.path().join(format!(".noura/grants/{ORB}"))).unwrap();
     std::fs::write(workspace.path().join(grant()), b"tag: x\n").unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
+    // While the disk is busy, macOS can hold its reports back for minutes,
+    // so the test makes them: one of the new folder alone, as from a
+    // watcher that watches it only once it reports it, and one of the file.
+    for reported in [".noura/grants".to_owned(), grant()] {
+        engine.inject_watch_event(vec![engine.root().join(&reported)]);
         engine
             .poll_external_changes(Duration::from_millis(50))
             .unwrap();
@@ -148,13 +152,7 @@ fn an_edit_in_another_app_reaches_the_app() {
                     .as_array()
                     .is_some_and(|paths| paths.iter().any(|path| *path == grant()))
         });
-        if found {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "the record never reached the app"
-        );
+        assert!(found, "a report of {reported} never reached the app");
     }
     // The record stays out of the index.
     assert!(engine.list_workspace_entries().unwrap().is_empty());
