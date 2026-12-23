@@ -82,15 +82,11 @@ pub(super) fn editable(
     let links = (style == EditableStyle::Body && draft.text.contains("[[")).then(|| {
         let targets = kit.app.plugin_links(&kit.place.plugin_place(), &node.id);
         let editing = ui.memory(|memory| memory.has_focus(field_id));
-        TextLinks::new(&draft.text, targets.as_ref(), editing)
+        TextLinks::new(&draft.text, targets, editing)
     });
-    let none = TextLinks::default();
-    let mut layouter = |ui: &Ui, text: &dyn egui::TextBuffer, width: f32| {
-        links
-            .as_ref()
-            .unwrap_or(&none)
-            .layout(ui, text.as_str(), width)
-    };
+    let mut layouter = links.as_ref().map(|links| {
+        |ui: &Ui, text: &dyn egui::TextBuffer, width: f32| links.layout(ui, text.as_str(), width)
+    });
     let (field, margin) = match style {
         EditableStyle::Title => {
             let edit = TextEdit::singleline(&mut draft.text).font(font(
@@ -141,16 +137,13 @@ pub(super) fn editable(
         .frame(Frame::NONE.inner_margin(margin))
         .hint_text(label)
         .desired_width(f32::INFINITY);
-    let field = if links.is_some() {
-        field.layouter(&mut layouter)
-    } else {
-        field
+    let field = match &mut layouter {
+        Some(layouter) => field.layouter(layouter),
+        None => field,
     };
     let output = field.show(ui);
     let response = output.response.response.accessible_name(label);
-    if let Some(links) = &links
-        && !response.changed()
-    {
+    if let Some(links) = &links {
         let missing = kit.app.lang().pick(
             "No file matches this link.",
             "Aucun fichier ne correspond à ce lien.",

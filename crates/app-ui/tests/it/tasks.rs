@@ -1206,6 +1206,93 @@ fn links_in_a_tasks_description_open_their_notes_and_keep_the_text() {
     assert_eq!(file(&folder, "tasks/Prune the roses.md"), text);
 }
 
+/// Edit the field `label`, which holds a link after an accent, at its
+/// start: each edit moves the link off the bytes it was at.
+pub(crate) fn edit_before_links(harness: &mut Ui, label: &str) {
+    const TEXT: &str = "abé[[Beds]] 🌱[[Beds|plan é]]";
+    let value = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, label)
+            .value()
+            .unwrap_or_default()
+    };
+    let press = |harness: &mut Ui, key: Key, modifiers: Modifiers| {
+        harness.key_press_modifiers(modifiers, key);
+        harness.step();
+    };
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, label)
+        .focus();
+    harness.run_steps(3);
+    assert_eq!(value(harness), TEXT);
+    let start = |harness: &mut Ui| press(harness, Key::ArrowUp, Modifiers::COMMAND);
+    let mut typed = String::new();
+    for letter in ["z", "é", "🌱", "👩‍🌾"] {
+        start(harness);
+        type_text(harness, letter);
+        harness.step();
+        typed.insert_str(0, letter);
+        assert_eq!(value(harness), format!("{typed}{TEXT}"));
+    }
+    for _ in 0..12 {
+        press(harness, Key::Z, Modifiers::COMMAND);
+    }
+    for _ in 0..12 {
+        press(harness, Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+    }
+    press(harness, Key::A, Modifiers::COMMAND);
+    harness.event(Event::Paste(TEXT.to_owned()));
+    harness.step();
+    assert_eq!(value(harness), TEXT);
+    for paste in ["ü", "ß[[Beds]]é"] {
+        start(harness);
+        harness.event(Event::Paste(paste.to_owned()));
+        harness.step();
+    }
+    assert_eq!(value(harness), format!("ß[[Beds]]éü{TEXT}"));
+    start(harness);
+    let mut left = value(harness).chars().count();
+    while left > 0 {
+        press(harness, Key::Delete, Modifiers::NONE);
+        left -= 1;
+    }
+    assert_eq!(value(harness), "");
+    press(harness, Key::Z, Modifiers::COMMAND);
+    press(harness, Key::Escape, Modifiers::NONE);
+    harness.run_steps(3);
+    assert_eq!(value(harness), TEXT);
+}
+
+#[test]
+fn a_tasks_description_takes_edits_before_a_link_after_an_accent() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("tasks-page")
+    else {
+        return;
+    };
+    let text = task("d", "status: todo\n", "abé[[Beds]] 🌱[[Beds|plan é]]");
+    support::files::write(&folder, "tasks/Prune the roses.md", &text);
+    harness
+        .get_by_role_and_label(Role::ListBox, "Views")
+        .get_by_role_and_label(Role::ListBoxOption, "All")
+        .click();
+    wait_until(&mut harness, |harness| {
+        task_list(harness).contains(&"Prune the roses".to_owned())
+    });
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Prune the roses")
+        .click();
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Link, "Beds")
+            .is_some()
+    });
+    edit_before_links(&mut harness, "Description");
+}
+
 /// The contrast between two colors, as WCAG counts it.
 fn contrast(one: egui::Color32, other: egui::Color32) -> f32 {
     let luminance = |color: egui::Color32| {

@@ -37,9 +37,11 @@ struct TextLink {
 }
 
 /// The links in one text, ready to lay out and to click.
-#[derive(Default)]
 pub(super) struct TextLinks {
+    /// The text the links are in, and the only one their bytes fit.
+    text: String,
     links: Vec<TextLink>,
+    files: Option<NoteLinks>,
     editing: bool,
 }
 
@@ -50,29 +52,21 @@ pub(super) struct Followed {
 }
 
 impl TextLinks {
-    /// The links in `text`, led where `links` says, shown whole while you
+    /// The links in `text`, led where `files` says, shown whole while you
     /// are `editing`.
-    pub(super) fn new(text: &str, links: Option<&NoteLinks>, editing: bool) -> Self {
-        let links = body_links(text)
-            .into_iter()
-            .map(|link| {
-                let target = link.target.start
-                    ..link
-                        .fragment
-                        .as_ref()
-                        .map_or(link.target.end, |fragment| fragment.end);
-                TextLink {
-                    found: links.is_some_and(|links| links.leads_somewhere(&text[target.clone()])),
-                    shown: link.label.unwrap_or_else(|| target.clone()),
-                    whole: link.whole,
-                    target,
-                }
-            })
-            .collect();
-        Self { links, editing }
+    pub(super) fn new(text: &str, files: Option<NoteLinks>, editing: bool) -> Self {
+        let links = links_in(text, files.as_ref());
+        Self {
+            text: text.to_owned(),
+            links,
+            files,
+            editing,
+        }
     }
 
-    /// `text` laid out at the body's size and `width`, with these links.
+    /// `text` laid out at the body's size and `width`, with its links. The
+    /// field lays out again what a keystroke, a paste or an undo made of
+    /// its text, so links in another text than these are read again.
     pub(super) fn layout(&self, ui: &Ui, text: &str, width: f32) -> Arc<Galley> {
         let palette = Palette::of(ui.ctx());
         let color = ui
@@ -87,10 +81,15 @@ impl TextLinks {
             ..LayoutJob::default()
         };
         job.wrap.max_width = width;
+        let read;
+        let links = if text == self.text {
+            &self.links
+        } else {
+            read = links_in(text, self.files.as_ref());
+            &read
+        };
         let mut end = 0;
         let mut push = |to: usize, format: &TextFormat| {
-            // The text may have changed since its links were read.
-            let to = to.min(text.len());
             if to > end {
                 job.sections.push(LayoutSection {
                     leading_space: 0.0,
@@ -100,7 +99,7 @@ impl TextLinks {
                 end = to;
             }
         };
-        for link in &self.links {
+        for link in links {
             let color = if link.found {
                 ui.visuals().hyperlink_color
             } else {
@@ -122,7 +121,8 @@ impl TextLinks {
     }
 
     /// Take clicks on the links of `text`, which the field `field` drew as
-    /// `galley` at `at`. Returns the one clicked.
+    /// `galley` at `at`. Returns the one clicked. Text that changed since
+    /// its links were read takes clicks on the next frame.
     pub(super) fn interact(
         &self,
         ui: &Ui,
@@ -131,6 +131,9 @@ impl TextLinks {
         (galley, at): (&Galley, Pos2),
         missing: &str,
     ) -> Option<Followed> {
+        if text != self.text {
+            return None;
+        }
         // A plain click in text you're editing places the caret.
         let clickable = !self.editing || ui.input(|input| input.modifiers.command);
         let mut followed = None;
@@ -192,6 +195,23 @@ impl TextLinks {
         }
         followed
     }
+}
+
+/// The links in `text`, led where `files` says.
+fn links_in(text: &str, files: Option<&NoteLinks>) -> Vec<TextLink> {
+    body_links(text)
+        .into_iter()
+        .map(|link| {
+            let end = link.fragment.as_ref().map_or(link.target.end, |it| it.end);
+            let target = link.target.start..end;
+            TextLink {
+                found: files.is_some_and(|files| files.leads_somewhere(&text[target.clone()])),
+                shown: link.label.unwrap_or_else(|| target.clone()),
+                whole: link.whole,
+                target,
+            }
+        })
+        .collect()
 }
 
 /// Where the bytes `range` of `text` stand in `galley`, a rectangle for

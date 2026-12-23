@@ -402,6 +402,33 @@ fn an_events_popover_changes_its_title_date_time_and_calendar_in_place() {
 }
 
 #[test]
+fn an_events_note_takes_edits_before_a_link_after_an_accent() {
+    let Some(Scene {
+        mut harness,
+        folder,
+        ..
+    }) = scenes::build("calendar-page")
+    else {
+        return;
+    };
+    let path = folder.join("Events/Dentist.md");
+    let event = std::fs::read_to_string(&path).unwrap();
+    let end = event.rfind("---\n").unwrap() + 4;
+    std::fs::write(
+        &path,
+        format!("{}abé[[Beds]] 🌱[[Beds|plan é]]", &event[..end]),
+    )
+    .unwrap();
+    click_entry(&mut harness, "Dentist, 10:00 AM–11:00 AM");
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Link, "Beds")
+            .is_some()
+    });
+    crate::tasks::edit_before_links(&mut harness, "Notes");
+}
+
+#[test]
 fn a_meetings_popover_says_who_comes_and_open_opens_it() {
     let Some(Scene { mut harness, .. }) = scenes::build("calendar-page") else {
         return;
