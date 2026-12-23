@@ -675,7 +675,7 @@ impl RecordingSignalsService for Access {
         if !self.navigator.answering_settings() {
             tracing::warn!(plugin = %self.plugin, "a plugin previewed outside its settings page");
             return Err(ServiceError::Failed(
-                "Noura previews only when you act on the plugin's page in Settings.".to_owned(),
+                "Noura previews only when you act in Settings.".to_owned(),
             ));
         }
         self.kernel

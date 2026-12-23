@@ -1182,7 +1182,7 @@ export class MockHost {
 					if (!this.actingInSettings) {
 						throw {
 							tag: 'failed',
-							val: "Noura previews only when you act on the plugin's page in Settings.",
+							val: 'Noura previews only when you act in Settings.',
 						};
 					}
 					this.signalPreviews.push({ ...signals });

@@ -13,13 +13,13 @@ use egui::{
 };
 
 use crate::common::mix;
-use crate::theme::{HAIRLINE, Palette, Weight, font, prefers_reduced_motion};
+use crate::theme::{HAIRLINE, Palette, SPACE_16, Weight, font, prefers_reduced_motion};
 
 /// The window the pill draws in, in points: the widest pill with room for
 /// its shadow.
 pub const WINDOW: Vec2 = vec2(320.0, 84.0);
 /// From the window's edge at the screen's edge to the pill.
-pub const INSET: f32 = 16.0;
+pub const INSET: f32 = SPACE_16;
 
 const HEIGHT: f32 = 36.0;
 /// The ribbon's length.
