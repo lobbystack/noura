@@ -296,3 +296,201 @@ fn the_menu_follows_the_models_with_no_other_event() {
         !showing(app, "Parakeet Ultra")
     });
 }
+
+/// The indicator and sounds of a dictation, from the key to the paste, and
+/// after you change them on Dictation's page in Settings.
+#[test]
+fn a_dictation_shows_and_sounds_as_you_chose_in_settings() {
+    use app_core::{Field, InputValue, PluginEvent, PluginPlace};
+    use speech::signals::{Phase, Position, Sound};
+    let fixture = Fixture::new(&[]);
+    downloaded(&fixture);
+    let system = FakeSystem::new();
+    system.engine.texts.lock().push("hello".into());
+    let mut app = fixture.app_with(system.clone());
+    let Some(folder) = dictation() else {
+        return;
+    };
+    plugins::install_and_enable(&mut app, folder.path(), "dictation");
+    wait_until(&mut app, "the menu shows", |app| {
+        showing(app, "Copy Last Dictation")
+    });
+    press(&mut app, true, 0);
+    wait_until(&mut app, "the recording starts", |app| {
+        showing(app, "Cancel Dictation")
+    });
+    let sight = system.signals.sight().expect("the indicator shows");
+    assert_eq!(sight.position, Position::Top);
+    assert_eq!(sight.phase, Phase::Starting, "no sound arrived yet");
+    // A tap goes on with the keys up.
+    press(&mut app, false, 100);
+    wait_until(&mut app, "the time shows", |_| {
+        system
+            .signals
+            .sight()
+            .is_some_and(|sight| sight.hands_free.is_some())
+    });
+    speak(&system);
+    assert!(matches!(
+        system.signals.sight().unwrap().phase,
+        Phase::Listening { .. }
+    ));
+    assert_eq!(system.signals.played(), [Sound::Start]);
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    press(&mut app, true, 5_000);
+    wait_until(&mut app, "the text is pasted", |_| {
+        !pasted(&system).is_empty()
+    });
+    wait_until(&mut app, "the indicator leaves", |_| {
+        system.signals.sight().is_none()
+    });
+    assert_eq!(system.signals.played(), [Sound::Start, Sound::Stop]);
+
+    // A choice in Settings applies at once, shows itself, and stays on
+    // this device.
+    let settings = PluginPlace::Settings("plugin-settings:dictation".to_owned());
+    let change = |app: &mut app_core::App, node: &str, value: InputValue| {
+        app.send_plugin_event(
+            &settings,
+            &PluginEvent::Changed(Field {
+                node: node.to_owned(),
+                value,
+            }),
+        );
+        support::settle(app);
+    };
+    change(
+        &mut app,
+        "indicator",
+        InputValue::Choice(Some("bottom".to_owned())),
+    );
+    let sight = system.signals.sight().expect("a preview shows");
+    assert!(sight.preview);
+    assert_eq!(sight.position, Position::Bottom);
+    change(&mut app, "sounds", InputValue::Checkbox(false));
+    let kept = std::fs::read_to_string(
+        fixture
+            .app_data
+            .path()
+            .join("plugin-settings/dictation.yaml"),
+    )
+    .unwrap();
+    assert!(kept.contains("indicator: bottom") && kept.contains("sounds: false"));
+
+    press(&mut app, true, 20_000);
+    wait_until(&mut app, "the recording starts", |app| {
+        showing(app, "Cancel Dictation")
+    });
+    speak(&system);
+    let sight = system.signals.sight().unwrap();
+    assert!(!sight.preview, "a recording takes the preview's place");
+    assert_eq!(sight.position, Position::Bottom);
+    assert_eq!(system.signals.played().len(), 2, "sounds are off");
+    // Quitting Noura while it shows leaves nothing behind.
+    drop(app);
+    assert!(system.signals.sight().is_none());
+}
+
+/// A plugin previews only in answer to you on its own page in Settings.
+#[test]
+fn a_plugin_previews_from_its_settings_page_only() {
+    use app_core::{PluginEvent, PluginPlace};
+    let Some(folder) = plugins::folder_for(
+        "probe_plugin",
+        "probe",
+        &[
+            "name = \"views\"",
+            "name = \"speech\"",
+            "name = \"settings\"",
+            "name = \"global-shortcuts\"\n\
+             shortcuts = [{ id = \"preview\", title = \"Preview\", keys = \"Ctrl+Alt+P\" }]",
+        ],
+    ) else {
+        return;
+    };
+    let fixture = Fixture::new(&[]);
+    let system = FakeSystem::new();
+    let mut app = fixture.app_with(system.clone());
+    plugins::install_and_enable(&mut app, folder.path(), "probe");
+    let heard = |app: &app_core::App| {
+        plugins::texts(app, "plugin:probe:events").expect("the events page draws")
+    };
+    let press = PluginEvent::Pressed("signals:preview".to_owned());
+    // A page of its own is no place to preview from, and neither is a
+    // shortcut.
+    app.send_plugin_event(&PluginPlace::Page("plugin:probe:hello".to_owned()), &press);
+    app.press_shortcut("probe", "preview", true, std::time::Instant::now());
+    support::settle(&mut app);
+    wait_until(&mut app, "both are refused", |app| {
+        heard(app)
+            .iter()
+            .filter(|line| line.contains("signals error failed Noura previews only"))
+            .count()
+            == 2
+    });
+    assert!(system.signals.sight().is_none());
+    assert!(system.signals.played().is_empty());
+
+    app.send_plugin_event(
+        &PluginPlace::Settings("plugin-settings:probe".to_owned()),
+        &press,
+    );
+    support::settle(&mut app);
+    wait_until(&mut app, "the preview goes through", |app| {
+        heard(app).iter().any(|line| line == "settings signals ok")
+    });
+    assert!(system.signals.sight().expect("it shows").preview);
+}
+
+/// How long the microphone waits after the key goes down, with a model in
+/// memory and a microphone that opens at once: Noura's own share of the
+/// wait. Run it with `--ignored --nocapture` to read the numbers.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn the_time_from_the_key_to_the_microphone() {
+    use std::time::{Duration, Instant};
+    let fixture = Fixture::new(&[]);
+    downloaded(&fixture);
+    let system = FakeSystem::new();
+    let mut app = fixture.app_with(system.clone());
+    let folder = dictation().expect("the plugins are built");
+    plugins::install_and_enable(&mut app, folder.path(), "dictation");
+    wait_until(&mut app, "the menu shows", |app| {
+        showing(app, "Copy Last Dictation")
+    });
+    let mut took = Vec::new();
+    for _ in 0..60 {
+        let watching = system.audio.clone();
+        let watch = std::thread::spawn(move || {
+            while watching.open_count() == 0 {
+                std::hint::spin_loop();
+            }
+            Instant::now()
+        });
+        // Presses closer than 30 ms count as one.
+        std::thread::sleep(Duration::from_millis(40));
+        let pressed = Instant::now();
+        app.press_shortcut("dictation", "dictation", true, pressed);
+        while !watch.is_finished() {
+            app.poll();
+            std::thread::sleep(Duration::from_micros(200));
+        }
+        took.push(watch.join().unwrap().duration_since(pressed));
+        wait_until(&mut app, "the recording shows", |app| {
+            showing(app, "Cancel Dictation")
+        });
+        app.choose_menu_item("dictation", "cancel");
+        wait_until(&mut app, "the recording ends", |app| {
+            !showing(app, "Cancel Dictation")
+        });
+    }
+    // The first press also loads the model.
+    let first = took.remove(0);
+    took.sort();
+    println!(
+        "first {first:?}, then median {:?}, 90% within {:?}, worst {:?}",
+        took[took.len() / 2],
+        took[took.len() * 9 / 10],
+        took.last().unwrap()
+    );
+}

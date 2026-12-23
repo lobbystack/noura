@@ -90,7 +90,7 @@ Each `[[capabilities]]` table asks for one capability:
 | `settings` | Add a page to Settings | [`settings`](interfaces/settings.md) |
 | `tools`, optionally with `read-only` and `words` | Offer tools to AI assistants, name the ones that only read the workspace, declare which perform their effect once per idempotency key, and give the words Noura shows for each call | [`tools`](interfaces/tools.md) |
 | `ai` | Chat with the AI providers you set up, keep the chats in the workspace, complete one-off prompts, and reach the workspace's Orbs | [`ai`](interfaces/ai.md) |
-| `speech` | Record the microphone and the system audio, and turn speech into text on this device | [`speech`](interfaces/speech.md), [`kernel-events`](interfaces/kernel-events.md) |
+| `speech` | Record the microphone and the system audio, and turn speech into text on this device, with an indicator and sounds | [`speech`](interfaces/speech.md), [`recording-signals`](interfaces/recording-signals.md), [`kernel-events`](interfaces/kernel-events.md) |
 | `global-shortcuts` with `shortcuts` | Answer the keyboard shortcuts it lists in any app | [`global-shortcuts`](interfaces/global-shortcuts.md), [`kernel-events`](interfaces/kernel-events.md) |
 | `paste` | Paste text into the app you're typing in, and copy text | [`paste`](interfaces/paste.md) |
 | `menu-bar-items` | Add items to Noura's menu bar or tray menu | [`menu-bar`](interfaces/menu-bar.md), [`kernel-events`](interfaces/kernel-events.md) |

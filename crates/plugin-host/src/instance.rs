@@ -16,8 +16,8 @@ use crate::{
     AiChats, Capability, ClockReading, DeviceClock, DeviceLocale, Drawn, EntryKind, Limits, Listed,
     MAX_NODES, MenuBarService, Navigation, NewObject, NotificationService, ObjectChanges,
     ObjectRead, ObjectRecord, ObjectTypes, PasteService, PluginConfig, PluginEvents,
-    PropertyProblem, Router, SERVICE_WRITTEN_TYPES, ServiceError, ShortcutService, SpeechService,
-    TypeError, WorkspaceObjects, WorkspacePath, WorkspaceReads,
+    PropertyProblem, RecordingSignalsService, Router, SERVICE_WRITTEN_TYPES, ServiceError,
+    ShortcutService, SpeechService, TypeError, WorkspaceObjects, WorkspacePath, WorkspaceReads,
     object_types::type_of_id,
     runtime::{EpochTicker, Failure, StoreLimiter, deadline_ticks},
 };
@@ -70,6 +70,9 @@ pub use bindings::noura::plugin::menu_bar::{Entry as MenuBarEntry, EntryKind as 
 pub use bindings::noura::plugin::navigation::{Placement, SettingsSection};
 pub use bindings::noura::plugin::notifications::{Action as NotificationAction, Notification};
 pub use bindings::noura::plugin::paste::Method as PasteMethod;
+pub use bindings::noura::plugin::recording_signals::{
+    Outcome as RecordingOutcome, Position as SignalPosition, Signals as RecordingSignals,
+};
 pub use bindings::noura::plugin::speech::{
     Channel as SpeechChannel, Microphone as SpeechMicrophone, Model as SpeechModel,
     Preferences as SpeechPreferences, Recording, RecordingOptions, RecordingState,
@@ -86,7 +89,8 @@ pub use bindings::noura::plugin::ui::{
 };
 use bindings::noura::plugin::{
     ai, buttons, clock, command_calls, config, events, global_shortcuts, locale, menu_bar,
-    navigation, network, notifications, objects, paste, speech, types, workspace,
+    navigation, network, notifications, objects, paste, recording_signals, speech, types,
+    workspace,
 };
 
 /// The capability behind object types, their panels and object writes.
@@ -170,6 +174,8 @@ pub struct Services {
     /// Recording and speech-to-text, for `speech`. Without one, every
     /// call fails.
     pub speech: Option<Arc<dyn SpeechService>>,
+    /// The indicator and sounds of recordings, for `recording-signals`.
+    pub recording_signals: Option<Arc<dyn RecordingSignalsService>>,
     /// The plugin's global shortcuts, for `global-shortcuts`.
     pub shortcuts: Option<Arc<dyn ShortcutService>>,
     /// Pasting into the focused app, for `paste`.
@@ -395,6 +401,16 @@ impl HostState {
             .map_err(|error| self.wit_error(error))
     }
 
+    /// Run `call` on the recording signals, as [`Self::with_speech`] does.
+    fn with_signals<R>(
+        &mut self,
+        call: impl FnOnce(&dyn RecordingSignalsService) -> Result<R, ServiceError>,
+    ) -> Result<R, types::Error> {
+        let signals = self.service("speech", |services| services.recording_signals.clone())?;
+        self.waiting(|_| call(signals.as_ref()))
+            .map_err(|error| self.wit_error(error))
+    }
+
     /// The object service for the object with the stable ID `id`, whose
     /// type is its prefix.
     fn objects_for(&self, id: &str) -> Result<Arc<dyn WorkspaceObjects>, types::Error> {
@@ -545,11 +561,7 @@ impl speech::Host for HostState {
     }
 
     fn start(&mut self, options: speech::RecordingOptions) -> Result<String, types::Error> {
-        if options.sources.is_empty() {
-            return Err(types::Error::Failed(
-                "A recording needs at least one source.".to_owned(),
-            ));
-        }
+        check_sources(&options)?;
         self.with_speech(|speech| speech.start(options))
     }
 
@@ -590,6 +602,47 @@ impl speech::Host for HostState {
     fn last_dictation(&mut self) -> Result<Option<String>, types::Error> {
         self.with_speech(|speech| speech.last_dictation())
     }
+}
+
+impl recording_signals::Host for HostState {
+    fn indicator_available(&mut self) -> Result<bool, types::Error> {
+        self.with_signals(|signals| signals.indicator_available())
+    }
+
+    fn start(
+        &mut self,
+        options: speech::RecordingOptions,
+        signals: RecordingSignals,
+    ) -> Result<String, types::Error> {
+        check_sources(&options)?;
+        self.with_signals(|service| service.start(options, signals))
+    }
+
+    fn hands_free(&mut self, id: String) -> Result<(), types::Error> {
+        self.with_signals(|signals| signals.hands_free(&id))
+    }
+
+    fn set_next_waiting(&mut self, id: String, waiting: bool) -> Result<(), types::Error> {
+        self.with_signals(|signals| signals.set_next_waiting(&id, waiting))
+    }
+
+    fn finish(&mut self, id: String, outcome: RecordingOutcome) -> Result<(), types::Error> {
+        self.with_signals(|signals| signals.finish(&id, outcome))
+    }
+
+    fn preview(&mut self, signals: RecordingSignals) -> Result<(), types::Error> {
+        self.with_signals(|service| service.preview(signals))
+    }
+}
+
+/// A recording needs something to hear.
+fn check_sources(options: &speech::RecordingOptions) -> Result<(), types::Error> {
+    if options.sources.is_empty() {
+        return Err(types::Error::Failed(
+            "A recording needs at least one source.".to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 impl global_shortcuts::Host for HostState {

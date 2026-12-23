@@ -16,6 +16,7 @@
     - interface `noura:plugin/navigation@0.1.0`
     - interface `noura:plugin/ai@0.1.0`
     - interface `noura:plugin/speech@0.1.0`
+    - interface `noura:plugin/recording-signals@0.1.0`
     - interface `noura:plugin/global-shortcuts@0.1.0`
     - interface `noura:plugin/paste@0.1.0`
     - interface `noura:plugin/menu-bar@0.1.0`
@@ -3074,6 +3075,150 @@ The last text `remember-dictation` kept, if any.
 ##### Return values
 
 - <a id="last_dictation.0"></a> result<option<`string`>, [`error`](#error)>
+
+## <a id="noura_plugin_recording_signals_0_1_0"></a>Import interface noura:plugin/recording-signals@0.1.0
+
+Noura's own indicator and sounds for a recording. The indicator shows
+above every app, full screen too. Needs the `speech` capability.
+
+Noura draws and plays both from the recording itself: the indicator says
+it listens only while the microphone's sound arrives, and moves with that
+sound. A plugin chooses where the indicator shows and whether sounds
+play, for recordings it starts here, and nothing else.
+
+----
+
+### Types
+
+#### <a id="error"></a>`type error`
+[`error`](#error)
+<p>
+
+#### <a id="recording_options"></a>`type recording-options`
+[`recording-options`](#recording_options)
+<p>
+
+#### <a id="position"></a>`enum position`
+
+The edge of the screen you work on.
+
+##### Enum Cases
+
+- <a id="position.top"></a>`top`
+- <a id="position.bottom"></a>`bottom`
+
+#### <a id="signals"></a>`record signals`
+
+
+
+##### Record Fields
+
+- <a id="signals.indicator"></a>`indicator`: option<[`position`](#position)>
+  <p>Where the indicator shows, or none for no indicator.
+
+- <a id="signals.sounds"></a>`sounds`: `bool`
+  <p>Whether Noura plays its start, stop and nothing-heard sounds, at
+  most one a second for each plugin. A recording that hears the system
+  audio plays none, since it would hear them.
+
+
+#### <a id="outcome"></a>`enum outcome`
+
+What became of a finished recording's text.
+
+##### Enum Cases
+
+- <a id="outcome.done"></a>`done`
+  <p>It went where you wanted it. The indicator leaves.
+
+- <a id="outcome.nothing_heard"></a>`nothing-heard`
+  <p>You said nothing the plugin could use.
+
+- <a id="outcome.not_pasted"></a>`not-pasted`
+  <p>The text is there but didn't go in.
+
+
+----
+
+### Functions
+
+#### <a id="indicator_available"></a>`indicator-available: func`
+
+Whether this desktop lets the indicator show. Sounds play either way.
+
+##### Return values
+
+- <a id="indicator_available.0"></a> result<`bool`, [`error`](#error)>
+
+#### <a id="start"></a>`start: func`
+
+Start a recording as `speech.start` does, with these signals. The
+indicator shows at once, before the microphone opens, and says so when
+it can't. Read, stop, cancel and forget the recording through `speech`.
+
+##### Params
+
+- <a id="start.options"></a>`options`: [`recording-options`](#recording_options)
+- <a id="start.signals"></a>`signals`: [`signals`](#signals)
+
+##### Return values
+
+- <a id="start.0"></a> result<`string`, [`error`](#error)>
+
+#### <a id="hands_free"></a>`hands-free: func`
+
+This recording goes on with the shortcut's keys up, so the indicator
+counts its time.
+
+##### Params
+
+- <a id="hands_free.id"></a>`id`: `string`
+
+##### Return values
+
+- <a id="hands_free.0"></a> result<_, [`error`](#error)>
+
+#### <a id="set_next_waiting"></a>`set-next-waiting: func`
+
+Whether another recording waits for this one's text.
+
+##### Params
+
+- <a id="set_next_waiting.id"></a>`id`: `string`
+- <a id="set_next_waiting.waiting"></a>`waiting`: `bool`
+
+##### Return values
+
+- <a id="set_next_waiting.0"></a> result<_, [`error`](#error)>
+
+#### <a id="finish"></a>`finish: func`
+
+Say what became of this finished recording's text, once and before
+`forget`. Without it, the indicator leaves 2 seconds after the text is
+ready. When a recording fails, Noura says so itself.
+
+##### Params
+
+- <a id="finish.id"></a>`id`: `string`
+- <a id="finish.outcome"></a>`outcome`: [`outcome`](#outcome)
+
+##### Return values
+
+- <a id="finish.0"></a> result<_, [`error`](#error)>
+
+#### <a id="preview"></a>`preview: func`
+
+Show and play these signals for 2 seconds without a recording, marked
+as a preview. It works only in answer to something you did on this
+plugin's page in Settings, and never while anything records.
+
+##### Params
+
+- <a id="preview.signals"></a>`signals`: [`signals`](#signals)
+
+##### Return values
+
+- <a id="preview.0"></a> result<_, [`error`](#error)>
 
 ## <a id="noura_plugin_global_shortcuts_0_1_0"></a>Import interface noura:plugin/global-shortcuts@0.1.0
 

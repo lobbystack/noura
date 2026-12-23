@@ -47,6 +47,10 @@
 //!   microphone and the system audio, `read:<id>`, `stop:<id>`,
 //!   `cancel:<id>`, `forget:<id>`, `keep-audio:<id>`,
 //!   `save-audio:<id>:<object>`, `remember:<text>` and `last-dictation`.
+//! - `signals:<call>`: call the recording signals: `available`, `start`,
+//!   which records the microphone, `hands-free:<id>`, `next:<id>`,
+//!   `finish:<id>` and `preview`. A press on a node whose ID is
+//!   `signals:<call>`, on a page or in Settings, makes the call too.
 //! - `shortcuts`: the plugin's global shortcuts, as `shortcut <id>
 //!   <keys> <registered>`.
 //! - `paste:<text>` and `copy:<text>`: paste or copy text. A press on a
@@ -104,7 +108,7 @@ use plugin_sdk::{
     InboxSection, Input, Item, ItemList, KernelEvent, MenuItem, NameField, Node, NodeKind,
     ObjectType, Page, Plugin, Table, Tool, ToolEffect, ToolIdempotency, Value, View, VirtualList,
     VirtualRow, ai, clock, command_calls, config, events, global_shortcuts, menu_bar, navigation,
-    network, notifications, objects, paste, speech, workspace,
+    network, notifications, objects, paste, recording_signals, speech, workspace,
 };
 
 static EVENTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -144,6 +148,7 @@ impl Plugin for Probe {
             )),
             // A notification with an action, which only a call that
             // answers you may show.
+            "preview" => record(format!("kernel signals {}", signals_call("preview"))),
             "notify" => record(format!("kernel notify {}", answered(hello()))),
             // What a kernel event opens shows in the window you used last.
             "open" => record(format!(
@@ -237,6 +242,8 @@ impl Plugin for Probe {
             vec![config_call(call)]
         } else if let Some(call) = page.strip_prefix("speech:") {
             speech_call(call)
+        } else if let Some(call) = page.strip_prefix("signals:") {
+            vec![signals_call(call)]
         } else if page == "random" {
             // A std HashMap seeds itself from WASI's random interface.
             let mut seen = std::collections::HashMap::new();
@@ -310,6 +317,12 @@ impl Plugin for Probe {
             && let Some(event) = node.strip_prefix("emit:")
         {
             record(format!("{page} {}", emit(event)));
+            return;
+        }
+        if let Event::Pressed(node) = &event
+            && let Some(call) = node.strip_prefix("signals:")
+        {
+            record(format!("{page} signals {}", signals_call(call)));
             return;
         }
         if let Event::Pressed(node) = &event
@@ -410,6 +423,12 @@ impl Plugin for Probe {
     fn handle_settings_event(event: Event) {
         if matches!(&event, Event::Pressed(node) if node == "count") {
             *SETTINGS_PRESSES.lock().unwrap() += 1;
+        }
+        if let Event::Pressed(node) = &event
+            && let Some(call) = node.strip_prefix("signals:")
+        {
+            record(format!("settings signals {}", signals_call(call)));
+            return;
         }
         record(format!("settings {}", event_text(&event)));
     }
@@ -1480,6 +1499,39 @@ fn requiring(label: &str, input: &str) -> NodeKind {
 plugin_sdk::export!(Probe);
 
 /// A speech call, as lines.
+fn signals_call(call: &str) -> String {
+    let signals = recording_signals::Signals {
+        indicator: Some(recording_signals::Position::Bottom),
+        sounds: true,
+    };
+    let (name, id) = call.split_once(':').unwrap_or((call, ""));
+    let done = |result: Result<(), Error>| result.map(|()| "ok".to_owned());
+    match name {
+        "available" => {
+            recording_signals::indicator_available().map(|shows| format!("available {shows}"))
+        }
+        "start" => recording_signals::start(
+            &speech::RecordingOptions {
+                sources: vec![speech::Source::Microphone],
+                model: None,
+                microphone: None,
+                language: None,
+            },
+            signals,
+        )
+        .map(|id| format!("started {id}")),
+        "hands-free" => done(recording_signals::hands_free(id)),
+        "next" => done(recording_signals::set_next_waiting(id, true)),
+        "finish" => done(recording_signals::finish(
+            id,
+            recording_signals::Outcome::NothingHeard,
+        )),
+        "preview" => done(recording_signals::preview(signals)),
+        other => Ok(format!("no signals call {other}")),
+    }
+    .unwrap_or_else(|error| describe(&error))
+}
+
 fn speech_call(call: &str) -> Vec<String> {
     let (name, rest) = call.split_once(':').unwrap_or((call, ""));
     let lines = match name {

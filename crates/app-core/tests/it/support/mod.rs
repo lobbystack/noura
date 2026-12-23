@@ -69,6 +69,9 @@ pub struct FakeSystem {
     pub real_engine: Mutex<Option<Arc<dyn speech::engine::Engine>>>,
     /// The microphone and system audio, which hear what a test feeds them.
     pub audio: Arc<speech::audio::FakeAudio>,
+    /// The recording indicator and the speakers, which write down what
+    /// shows and plays.
+    pub signals: Arc<FakeSignals>,
     /// The notification center, which keeps what plugins show.
     pub notifier: Arc<FakeNotifier>,
     /// The credential vault of another computer, in place of the one
@@ -76,6 +79,52 @@ pub struct FakeSystem {
     keychain: Mutex<Option<Arc<dyn local_core::CredentialVault>>>,
     /// The account's home folder, which holds its Documents folder.
     pub home: Mutex<Option<PathBuf>>,
+}
+
+/// The recording indicator and the speakers, in memory.
+#[derive(Default)]
+pub struct FakeSignals {
+    sights: Mutex<Option<speech::signals::Sights>>,
+    played: Mutex<Vec<speech::signals::Sound>>,
+}
+
+impl FakeSignals {
+    /// What the indicator shows now.
+    pub fn sight(&self) -> Option<speech::signals::Sight> {
+        let sights = self.sights.lock().unwrap().clone();
+        sights.and_then(|sights| sights())
+    }
+
+    /// The sounds so far, oldest first.
+    pub fn played(&self) -> Vec<speech::signals::Sound> {
+        self.played.lock().unwrap().clone()
+    }
+}
+
+impl speech::signals::Indicator for FakeSignals {
+    fn available(&self) -> bool {
+        true
+    }
+
+    fn show(&self, sights: speech::signals::Sights) {
+        *self.sights.lock().unwrap() = Some(sights);
+    }
+
+    fn announce(&self, _: Option<speech::signals::Message>) {}
+}
+
+impl speech::signals::Player for FakeSignals {
+    fn play(&self, sound: speech::signals::Sound) {
+        self.played.lock().unwrap().push(sound);
+    }
+
+    fn length(&self, _: speech::signals::Sound) -> std::time::Duration {
+        std::time::Duration::from_millis(300)
+    }
+
+    fn over_bluetooth(&self) -> bool {
+        false
+    }
 }
 
 /// A notification center in memory: what shows now, and a way to choose
@@ -182,6 +231,7 @@ impl FakeSystem {
             now: Mutex::new(None),
             time_zone: Mutex::new(None),
             credentials: Arc::new(local_core::MemoryCredentials::new()),
+            signals: Arc::new(FakeSignals::default()),
             notifier: Arc::new(FakeNotifier::default()),
             pasted: Arc::new(Mutex::new(Vec::new())),
             paste_fails: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -254,6 +304,8 @@ impl System for FakeSystem {
                 self.pasted.clone(),
                 self.paste_fails.clone(),
             )),
+            indicator: self.signals.clone(),
+            player: self.signals.clone(),
             notifier: self.notifier.clone(),
             ..app_core::SpeechDevices::fake()
         }

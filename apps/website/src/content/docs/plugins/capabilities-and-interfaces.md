@@ -25,7 +25,7 @@ Add one `[[capabilities]]` entry per capability your plugin calls or exports. Ca
 | `settings` | none | Add a page under **Settings > Plugins**. | `settings` |
 | `tools` | optional `read-only`, `words` | Expose tools to Noura’s AI chats and connected MCP clients. | `tools` |
 | `ai` | none | Chat through configured providers, complete one-off prompts, and manage Orbs. | `ai` |
-| `speech` | none | Capture microphone or system audio and transcribe speech locally. | `speech`, `kernel-events` |
+| `speech` | none | Capture microphone or system audio and transcribe speech locally, with an indicator and sounds. | `speech`, `recording-signals`, `kernel-events` |
 | `global-shortcuts` | `shortcuts` | Respond to listed global shortcuts in any app. | `global-shortcuts`, `kernel-events` |
 | `paste` | none | Paste text into the active app and copy text to the clipboard. | `paste` |
 | `menu-bar-items` | none | Add items to the menu bar or system tray menu. | `menu-bar`, `kernel-events` |

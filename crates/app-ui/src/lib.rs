@@ -35,6 +35,8 @@ mod plugin_view;
 mod plugins;
 mod preview;
 mod rail;
+pub mod recording_canvas;
+pub mod recording_pill;
 mod selection;
 mod settings;
 mod share;

@@ -49,6 +49,17 @@ Elige cómo controla la grabación el atajo:
 - **Hold**: graba solo mientras mantienes pulsado el atajo.
 - **Toggle**: pulsa una vez para empezar y otra para detener.
 
+## Elegir el indicador y los sonidos
+
+Mientras dictas, un pequeño indicador aparece por encima de todas las aplicaciones, también a pantalla completa. Su cinta se mueve con tu voz y luego se convierte en un anillo mientras Noura escribe tu texto. Unos sonidos suaves marcan el inicio, el final y una grabación en la que Noura no oyó nada.
+
+Cambia ambos en **Settings > Plugins > Dictation**:
+
+- **Indicator**: muéstralo arriba (**Top**, predeterminado) o abajo (**Bottom**) en la pantalla donde trabajas, o desactívalo (**Off**).
+- **Sounds**: activados de forma predeterminada.
+
+En algunos escritorios Wayland, las aplicaciones no pueden mostrar una ventana por encima de las demás. En ese caso, el dictado solo reproduce sus sonidos y su página de ajustes lo indica.
+
 ## Añadir palabras personalizadas y elegir método de pegado
 
 Añade términos técnicos, siglas o nombres propios a tu lista de palabras personalizadas en **Settings > Plugins > Dictation** para mejorar la ortografía del texto reconocido.

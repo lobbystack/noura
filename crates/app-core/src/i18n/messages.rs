@@ -1031,6 +1031,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["Noura couldn't save the audio in the workspace.", "Noura n'a pas pu enregistrer l'audio dans l'espace de travail.", "Noura no pudo guardar el audio en el espacio de trabajo."],
     ["Noura couldn't find a free name for the audio.", "Noura n'a pas trouvé de nom libre pour l'audio.", "Noura no encontró un nombre libre para el audio."],
     ["Noura pastes only when you act.", "Noura ne colle que lorsque vous agissez.", "Noura pega solo cuando tú actúas."],
+    ["Noura previews only when you act in Settings.", "Noura ne montre un aperçu que lorsque vous agissez dans les réglages.", "Noura muestra una vista previa solo cuando tú actúas en los ajustes."],
     ["Noura shows notifications only when you act.", "Noura n'affiche des notifications que lorsque vous agissez.", "Noura muestra notificaciones solo cuando tú actúas."],
     ["Noura couldn't show the notification.", "Noura n'a pas pu afficher la notification.", "Noura no pudo mostrar la notificación."],
     // sync.rs
