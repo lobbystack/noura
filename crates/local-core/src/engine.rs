@@ -39,6 +39,7 @@ mod durable;
 mod files;
 mod graph;
 mod import;
+mod kept;
 mod links;
 mod manifest;
 mod objects;
@@ -77,6 +78,7 @@ pub use chat_journal::ChatRecoveryPoint;
 pub use consent::ConsentFile;
 pub use graph::{LinkGraph, LinkedFile};
 pub use import::ImportResult;
+pub use kept::EntryListing;
 pub use links::{
     Backlink, LinkMention, LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES,
     OutgoingLink, UnlinkedMention, UnlinkedMentions,
@@ -128,6 +130,15 @@ pub struct WorkspaceEngine {
     /// list before the watcher reports the rest of the write. Changed only
     /// under the index lock.
     malformed_objects: Mutex<HashMap<String, String>>,
+    /// How many walks and watcher reports that found the index stale are
+    /// under way, since they clear the marks above when they start.
+    catching_up: AtomicU64,
+    /// The last listing of the whole workspace, and what changed since.
+    kept_listing: Mutex<kept::KeptListing>,
+    /// Changes a walk found that no event announced.
+    unannounced_changes: AtomicU64,
+    /// The work this engine did, for the log and for tests.
+    work: Work,
     /// What the walks found beyond the index itself.
     scan_state: Mutex<ScanState>,
     /// The workspace's ignore patterns, compiled, with the list they came
@@ -391,6 +402,10 @@ impl WorkspaceEngine {
             dirty,
             watched,
             malformed_objects: Mutex::new(HashMap::new()),
+            catching_up: AtomicU64::new(0),
+            kept_listing: Mutex::default(),
+            unannounced_changes: AtomicU64::new(0),
+            work: Work::default(),
             scan_state: Mutex::new(ScanState::default()),
             ignores: Mutex::new(None),
             link_targets: Mutex::new(None),
@@ -699,8 +714,18 @@ impl WorkspaceEngine {
         Ok(WorkspaceLock { file, _gate: gate })
     }
 
+    /// How much this engine read since it opened.
+    pub fn work_counts(&self) -> WorkCounts {
+        WorkCounts {
+            walks: self.work.walks.load(Ordering::Relaxed),
+            listings: self.work.listings.load(Ordering::Relaxed),
+            objects_listed: self.work.objects_listed.load(Ordering::Relaxed),
+        }
+    }
+
     fn emit(&self, event_type: &str, source: EventSource, payload: serde_json::Value) {
         if announces_file_change(event_type) {
+            self.note_listing_change(source, &payload);
             let count = match source {
                 EventSource::Application => &self.own_changes,
                 EventSource::External | EventSource::Reconciliation | EventSource::Sync => {
@@ -921,6 +946,37 @@ pub struct WatchPoll {
     /// rescan can find changes no index entry holds, such as a new folder,
     /// so a caller that shows the files lists them again.
     pub rescanned: bool,
+}
+
+#[derive(Default)]
+struct Work {
+    walks: AtomicU64,
+    listings: AtomicU64,
+    objects_listed: AtomicU64,
+}
+
+/// How much an engine read since it opened. Every count only grows, so two
+/// readings tell what an action cost.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WorkCounts {
+    /// Walks of the whole workspace that updated the index.
+    pub walks: u64,
+    /// Listings that asked the disk for the whole workspace. One that
+    /// found the index stale counts as a walk too.
+    pub listings: u64,
+    /// Files read to list the objects of a type.
+    pub objects_listed: u64,
+}
+
+impl WorkCounts {
+    /// What was read between the reading `earlier` and this one.
+    pub fn since(self, earlier: Self) -> Self {
+        Self {
+            walks: self.walks.saturating_sub(earlier.walks),
+            listings: self.listings.saturating_sub(earlier.listings),
+            objects_listed: self.objects_listed.saturating_sub(earlier.objects_listed),
+        }
+    }
 }
 
 /// File changes an engine has announced, by who made them. Both counts

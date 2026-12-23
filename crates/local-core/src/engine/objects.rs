@@ -283,6 +283,7 @@ impl WorkspaceEngine {
         object_type: &str,
         known: Option<WorkspaceObject>,
     ) -> Option<WorkspaceObject> {
+        self.work.objects_listed.fetch_add(1, Ordering::Relaxed);
         let path = resolve_for_write(&self.root, relative, LIST_OPERATION).ok()?;
         let mut bytes = read_downloaded(&path, relative, LIST_OPERATION).ok()?;
         // The file may be mid-rewrite in another app, both when the index
