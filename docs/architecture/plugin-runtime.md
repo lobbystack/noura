@@ -23,7 +23,7 @@ Each call runs under these limits:
 - **Imports**: only `noura:plugin` interfaces. WASI imports trap, so a plugin gets no filesystem or sockets of its own.
 - **Failures**: a failed call restarts the plugin's store, and three failures in a short window stop the plugin until Noura restarts
 
-`crates/app-core` runs each plugin's calls on a thread of its own, so a plugin that loops or crashes never holds up a window. The six plugins that ship with Noura, `ai`, `calendar`, `dictation`, `projects`, `tasks` and `transcription`, live in `crates/plugins/`. They come from the same signed app as the kernel, so Noura installs them at launch with every capability they declare approved, and shows no screen. Each new build of Noura updates them and approves what they add, while a capability you revoked stays revoked. A plugin you install from a folder or from GitHub asks for your approval first, and asks again when a new build adds a capability or a read-only tool.
+`crates/app-core` runs each plugin's calls on a thread of its own, so a plugin that loops or crashes never holds up a window. The eight plugins that ship with Noura, `calendar`, `chat`, `dictation`, `graph`, `orbs`, `projects`, `tasks` and `transcription`, live in `crates/plugins/`. They come from the same signed app as the kernel, so Noura installs them at launch with every capability they declare approved, and shows no screen. Each new build of Noura updates them and approves what they add, while a capability you revoked stays revoked. A plugin you install from a folder or from GitHub asks for your approval first, and asks again when a new build adds a capability or a read-only tool.
 
 ## Turn plugins on and off
 
@@ -48,8 +48,8 @@ The `tools` capability's `read-only` list names the tools that run in a chat wit
 A new feature starts as a plugin, and moves into the kernel only for what the sandbox can't give a plugin. Take the first lane that fits:
 
 1. **A plugin on today's interfaces**: the `noura:plugin` interfaces already offer what the feature needs. Tasks, Projects and Calendar sit here.
-2. **A plugin on a wider interface**: the kernel already holds the data or the service, but no interface reaches it. Add a call to the WIT under `crates/plugin-sdk/wit`, behind a capability, and keep the feature in a plugin. Noura added the `events` interface this way, so Transcription can start Orbs.
-3. **A kernel engine behind a capability**: the work needs something the sandbox can't give a plugin. Put that engine in the kernel and keep the feature in a plugin that calls it through a new capability. Speech set the pattern: `crates/speech` records audio and runs the models, while Dictation and Transcription decide what to do with the text.
+2. **A plugin on a wider interface**: the kernel already holds the data or the service, but no interface reaches it. Add a call to the WIT under `crates/plugin-sdk/wit`, behind a capability, and keep the feature in a plugin. Noura added the `events` interface this way, so Transcription can start Orbs, and the `links` interface, so Graph can list every link at once.
+3. **A kernel engine behind a capability**: the work needs something the sandbox can't give a plugin. Put that engine in the kernel and keep the feature in a plugin that calls it through a new capability. Speech set the pattern: `crates/speech` records audio and runs the models, while Dictation and Transcription decide what to do with the text. The `graph` interface works the same way: `crates/graph-layout` places the dots and `crates/app-ui` draws them, while Graph decides which files show and in what color.
 4. **A kernel feature**: only the parts the glossary lists under Kernel. Adding to that list takes a new architecture decision record.
 
 The sandbox can't give a plugin these six things:

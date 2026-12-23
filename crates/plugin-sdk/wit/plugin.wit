@@ -278,9 +278,9 @@ interface links {
 
   record link-graph {
     files: list<linked-file>,
-    // Pairs of places in `files`, each pair once: `[[links]]`, Markdown
-    // links, and properties that hold another object's ID, such as a
-    // task's project.
+    // Pairs of places in `files`, each pair once: the `[[links]]` in a
+    // file's text and properties, and the properties that hold another
+    // object's ID.
     links: list<tuple<u32, u32>>,
     // The workspace holds more than one answer does, which is 50,000 files
     // and 200,000 links. The files with the most links are here, and the
@@ -3058,8 +3058,6 @@ world plugin {
   import clock;
   import locale;
   import buttons;
-  import links;
-  import graph;
   import navigation;
   import ai;
   import speech;
@@ -3069,6 +3067,8 @@ world plugin {
   import notifications;
   import events;
   import config;
+  import links;
+  import graph;
   export view;
   export object-types;
   export commands;

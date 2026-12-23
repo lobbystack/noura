@@ -11,6 +11,7 @@ import { buildTestPlugin } from './support/kit.js';
 
 const KEPT = 'note_01j9qv6m0000000000000000aa';
 const SHARED = 'note_01j9qv6m0000000000000000bb';
+const TASK = 'task_01j9qv6m0000000000000000dd';
 const DRAFT = `---\nid: ${SHARED}\ntype: note\nstatus: draft\n---\nThe draft.\n`;
 
 const FILES = {
@@ -20,6 +21,10 @@ const FILES = {
 	// A copy made in another app keeps the ID of the note it copies.
 	'Shared/Draft.md': DRAFT,
 	'Shared/Draft copy.md': DRAFT,
+	'Links/Map.md':
+		'[[Idea|an idea]], [[Idea]], ![[map.png]], [[Later]], [Plan](../Plan.md) and `[[Plan]]`.\n\n```\n[[Plan]]\n```\n',
+	'Links/map.png': 'png',
+	'Links/Task.md': `---\nid: ${TASK}\ntype: task\nstatus: todo\nsource: ${KEPT}\n---\n[[Map]]\n`,
 };
 
 /** The hosts each step runs on. The real host drops out when it isn't built. */
@@ -204,14 +209,55 @@ describe.each(HOSTS)(
 			expect(await probe(host, 'read-file')).toEqual({ ok: 'plan' });
 			expect(await probe(host, 'list-entries')).toEqual({
 				ok: [
+					'file Links/Map.md',
+					'file Links/Task.md',
+					'file Links/map.png',
 					'file Notes/Idea.md',
 					'file Plan.md',
 					'file Shared/Draft copy.md',
 					'file Shared/Draft.md',
 					'file Shared/Kept.md',
+					'folder Links',
 					'folder Notes',
 					'folder Shared',
 				],
+			});
+		});
+
+		test('lists the links between files', async (context) => {
+			if (!host) return context.skip();
+			expect(await probe(host, 'links-every')).toEqual({
+				ok: {
+					files: [
+						'Later - - true',
+						'Links/Map.md - - false',
+						`Links/Task.md ${TASK} task false`,
+						'Links/map.png - - false',
+						'Notes/Idea.md - - false',
+						'Plan.md - - false',
+						`Shared/Draft copy.md ${SHARED} note false`,
+						`Shared/Draft.md ${SHARED} note false`,
+						`Shared/Kept.md ${KEPT} note false`,
+					],
+					links: [
+						'Later + Links/Map.md',
+						'Links/Map.md + Links/Task.md',
+						'Links/Map.md + Links/map.png',
+						'Links/Map.md + Notes/Idea.md',
+						'Links/Task.md + Shared/Kept.md',
+					],
+					cut: false,
+				},
+			});
+		});
+
+		test('a graph that doesn’t hold together fails as Noura says', async (context) => {
+			if (!host) return context.skip();
+			expect(await probe(host, 'draw-graph')).toEqual({
+				error: {
+					tag: 'failed',
+					val: "The dot a is of a kind the graph doesn't have.",
+				},
 			});
 		});
 
@@ -219,6 +265,7 @@ describe.each(HOSTS)(
 			if (!host) return context.skip();
 			expect(await probe(host, 'list-object-entries')).toEqual({
 				ok: [
+					`Links/Task.md task ${TASK}`,
 					`Shared/Draft copy.md note ${SHARED}`,
 					`Shared/Draft.md note ${SHARED}`,
 					`Shared/Kept.md note ${KEPT}`,

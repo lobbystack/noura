@@ -1,4 +1,4 @@
-//! Where each file of the Graph page goes: a deterministic force layout
+//! Where each dot of a plugin's graph goes: a deterministic force layout
 //! that a background thread runs and any client draws. It knows nodes,
 //! links and radii, and nothing about files or screens.
 //!
@@ -11,6 +11,19 @@
 //! [`update`] keeps the picture of a graph that changed a little: only
 //! the nodes near the change move. [`Drag`] moves one node and lets its
 //! neighbours follow.
+//!
+//! # Why not a crate that exists
+//!
+//! Measured in December 2026 on an M4 Pro, in release builds, with a graph
+//! of 5,000 nodes and 15,000 links:
+//!
+//! - This crate: 0.44 s, settled.
+//! - `fa2`: 2.3 s. It can't hold a node still, so neither [`update`] nor
+//!   [`Drag`] could build on it.
+//! - `forcefield`: 2.5 s. It had one author and was about three months old.
+//!
+//! Neither of the two lays out a coarse graph before a fine one, which is
+//! where most of the time goes. `examples/bench.rs` times this crate.
 
 mod components;
 mod drag;
