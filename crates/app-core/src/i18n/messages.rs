@@ -1341,7 +1341,6 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["The workspace folder", "Le dossier de l'espace de travail", "La carpeta del espacio de trabajo"],
     ["Noura stopped before this answer finished.", "Noura a cessé de fonctionner avant la fin de cette réponse.", "Noura se detuvo antes de terminar esta respuesta."],
     ["Development builds don't update themselves.", "Les versions de développement ne se mettent pas à jour automatiquement.", "Las versiones de desarrollo no se actualizan solas."],
-    ["Package manager builds don't update themselves. Get new versions from noura.app.", "Les versions installées par un gestionnaire de paquets ne se mettent pas à jour automatiquement. Obtenez les nouvelles versions sur noura.app.", "Las versiones de un gestor de paquetes no se actualizan solas. Obtén las versiones nuevas en noura.app."],
     ["This copy doesn't update itself. Get updates from noura.app.", "Cette copie ne se met pas à jour automatiquement. Obtenez les mises à jour sur noura.app.", "Esta copia no se actualiza sola. Obtén las actualizaciones en noura.app."],
     ["This copy can't check for updates. Download new versions from noura.app.", "Cette copie ne peut pas vérifier les mises à jour. Téléchargez les nouvelles versions sur noura.app.", "Esta copia no puede buscar actualizaciones. Descarga las versiones nuevas en noura.app."],
     ["Noura updates with your system.", "Noura se met à jour avec votre système.", "Noura se actualiza con tu sistema."],
