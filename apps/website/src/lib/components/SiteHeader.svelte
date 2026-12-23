@@ -809,11 +809,7 @@
 														class="flex flex-row items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-semibold text-foreground no-underline hover:bg-muted"
 													>
 														{#if ItemIcon}
-															<span
-																class="flex size-7 shrink-0 items-center justify-center rounded-md bg-secondary text-secondary-foreground"
-															>
-																<ItemIcon class="size-3.5" />
-															</span>
+															<ItemIcon class="size-4 shrink-0 text-secondary-foreground" />
 														{/if}
 														<span>{item.label}</span>
 													</NavigationMenu.Link>
@@ -875,13 +871,9 @@
 											{@const CardIcon = card.icon}
 											<NavigationMenu.Link
 												href={card.href}
-												class="flex flex-row items-start gap-3 rounded-xl border border-border bg-card p-3 no-underline transition-colors hover:bg-accent"
+												class="flex flex-row items-start gap-2.5 rounded-xl border border-border bg-card p-3 no-underline transition-colors hover:bg-accent"
 											>
-												<span
-													class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground"
-												>
-													<CardIcon class="size-4" />
-												</span>
+												<CardIcon class="size-4 shrink-0 text-secondary-foreground" />
 												<span class="flex min-w-0 flex-col gap-0.5">
 													<span class="text-xs font-semibold text-brand">
 														{card.meta}
@@ -916,13 +908,9 @@
 									<li>
 										<NavigationMenu.Link
 											href={item.href}
-											class="flex flex-row items-start gap-3 rounded-xl px-2.5 py-2.5 no-underline transition-colors hover:bg-muted"
+											class="flex flex-row items-start gap-2.5 rounded-xl px-2.5 py-2.5 no-underline transition-colors hover:bg-muted"
 										>
-											<span
-												class="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground"
-											>
-												<ItemIcon class="size-4" />
-											</span>
+											<ItemIcon class="mt-0.5 size-4 shrink-0 text-secondary-foreground" />
 											<span class="flex min-w-0 flex-col gap-0.5">
 												<span class="text-sm font-semibold text-foreground">
 													{item.label}

@@ -375,11 +375,7 @@
 									<span
 										class="inline-flex items-center gap-2 text-xs font-semibold text-foreground"
 									>
-										<span
-											class="flex size-6 items-center justify-center rounded-lg bg-[#f4f2ff] text-brand"
-										>
-											<OrbIcon class="size-3.5" />
-										</span>
+										<OrbIcon class="size-4 shrink-0 text-brand" />
 										<span>{orbBentoPreview.title}</span>
 									</span>
 									<span
