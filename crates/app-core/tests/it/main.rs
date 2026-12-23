@@ -195,6 +195,7 @@ mod sync_text;
 mod sync_text_logs;
 mod sync_threats;
 mod tabs;
+mod taint_scope;
 mod tampering;
 mod task_commands;
 mod task_creation;

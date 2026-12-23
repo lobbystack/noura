@@ -9,12 +9,15 @@
 //! when it reached the network or ran with a labelled file in its stage, or
 //! a prompt source a member edited. The labels live in the tool results of
 //! the chat and in the run record's `untrusted` list, so a run keeps them
-//! across a resume and a move. A run also gets what the runs before it in
-//! its chat read, so it's tainted when one of them was, and a run whose
-//! record can't be read counts as tainted. After that, addresses not seen in trusted
+//! across a resume and a move. After that, addresses not seen in trusted
 //! text ask, searches, plugin and browser sends carrying workspace text
 //! ask, command hosts ask, and sharing text into a file more members can
 //! read asks. Before untrusted content, runs work as they do today.
+//!
+//! Two questions stay apart here. [`run_took_in`] says whether this run took
+//! in something untrusted, and every gate goes by it. [`Ai::chat_took_in`]
+//! also counts the runs before it in the chat, and only `install_plugin`
+//! goes by that one.
 
 use jiff::Timestamp;
 use local_core::{ChatMessage, ChatMessageKind, ChatMessageStatus, WorkspaceEngine};
@@ -22,7 +25,7 @@ use plugin_host::{AiToolCall, KERNEL_PLUGIN_ID};
 use serde_json::Value;
 use workspace_format::{
     grants::Record,
-    orb::{self, ApprovalMode, Orb, OrbRun, RunStatus, UntrustedEntry},
+    orb::{self, ApprovalMode, Orb, OrbRun, UntrustedEntry},
 };
 
 use crate::{
@@ -115,40 +118,19 @@ fn is_browser_call(_name: &str) -> bool {
 /// The line for a run whose record Noura can't read.
 const NO_RECORD: &str = "After a run whose record can't be read.";
 
-/// What a run's record says it took in.
-enum Took {
-    Nothing,
-    Untrusted(UntrustedEntry),
-    /// It's missing or damaged. It alone holds some marks, such as an
-    /// image's, so it counts as untrusted.
-    Unknown,
-}
-
-impl Took {
-    fn of(record: Option<&OrbRun>) -> Self {
-        match record {
-            None => Self::Unknown,
-            Some(record) => record
-                .untrusted
-                .first()
-                .map_or(Self::Nothing, |entry| Self::Untrusted(entry.clone())),
-        }
-    }
-
-    /// The line that says so, or none when it took in nothing untrusted.
-    fn line(&self, engine: &WorkspaceEngine) -> Option<String> {
-        match self {
-            Self::Nothing => None,
-            Self::Untrusted(entry) => Some(taint_from_entry(engine, entry)),
-            Self::Unknown => Some(NO_RECORD.to_owned()),
-        }
-    }
-}
-
-/// The record of the run `id`, or none when it's missing or damaged.
-fn read_record(engine: &WorkspaceEngine, id: &str) -> Option<OrbRun> {
-    let object = engine.read_object(id).ok()?;
-    orb::read_orb_run(&object).ok()
+/// Whether the run `run` itself took in something untrusted, which taints
+/// it: one of its completed results in `messages` carries a label, or its
+/// `record` lists an untrusted entry. A `record` Noura can't read doesn't
+/// count: it's read through the index, so a healthy run can miss it for a
+/// moment. For the runs before it, see [`Ai::chat_took_in`].
+fn run_took_in(run: &str, messages: &[ChatMessage], record: Option<&OrbRun>) -> bool {
+    let in_chat = messages.iter().any(|message| {
+        message.kind == ChatMessageKind::ToolResult
+            && message.run_id == run
+            && message.status == ChatMessageStatus::Completed
+            && result_label(&message.content).is_some()
+    });
+    in_chat || record.is_some_and(|record| !record.untrusted.is_empty())
 }
 
 /// The label a tool result's JSON carries in its `untrusted` field: a
@@ -396,17 +378,12 @@ fn taint_sentence(
     }
 }
 
-/// The line for the first labelled result in `messages` of a run that
-/// `counts`.
-fn labelled(
-    engine: &WorkspaceEngine,
-    messages: &[ChatMessage],
-    counts: impl Fn(&str) -> bool,
-) -> Option<String> {
+/// The line for the first labelled result in `messages` of one of `runs`.
+fn labelled(engine: &WorkspaceEngine, messages: &[ChatMessage], runs: &[&str]) -> Option<String> {
     let (result, label) = messages.iter().find_map(|message| {
         let ended = message.kind == ChatMessageKind::ToolResult
             && message.status == ChatMessageStatus::Completed
-            && counts(&message.run_id);
+            && runs.contains(&message.run_id.as_str());
         let label = ended.then(|| result_label(&message.content)).flatten()?;
         Some((message, label))
     })?;
@@ -418,7 +395,7 @@ fn labelled(
     });
     Some(taint_sentence(
         engine,
-        Some(result.tool_name.as_deref().unwrap_or_default()),
+        result.tool_name.as_deref(),
         &result.content,
         arguments.map(|call| call.content.as_str()),
         &label,
@@ -663,21 +640,29 @@ impl Ai {
             .as_deref()
             .and_then(|orb_id| orbs::read(engine, orb_id).ok());
         let mode = self.mode_of(orb.as_ref());
-        let read = engine.read_chat(&chat).ok();
-        let unread = read.is_none();
-        let (run_title, messages) = read
+        let (run_title, messages) = engine
+            .read_chat(&chat)
             .map(|read| (read.chat.title, read.messages))
             .unwrap_or_default();
-        let before = history::runs_before(&messages, id);
-        let taint_line = self.taint_line(id, engine, &messages, &before, unread);
-        let tainted = taint_line.is_some();
-        // What earlier runs read counts once the run is tainted: their text
-        // may not leave unseen, and the addresses they found may open.
-        let counts = |run: &str| run == id || (tainted && before.contains(&run));
+        let record = engine
+            .read_object(id)
+            .ok()
+            .and_then(|object| orb::read_orb_run(&object).ok());
+        let arguments_of = |call: &str| -> Option<String> {
+            messages
+                .iter()
+                .find(|message| {
+                    message.kind == ChatMessageKind::ToolCall
+                        && message.tool_call_id.as_deref() == Some(call)
+                })
+                .map(|message| message.content.clone())
+        };
         let mut trusted = String::new();
         let mut private: Vec<(String, String)> = Vec::new();
         let mut untrusted_text = String::new();
         let mut heard = String::new();
+        let tainted = run_took_in(id, &messages, record.as_ref());
+        let mut taint_line: Option<String> = None;
         // The prompt's sources are private text, and their member edits
         // are recorded before the run's first request.
         if let Some(prompt) = &prompt {
@@ -722,16 +707,27 @@ impl Ai {
                     trusted.push_str(&message.content);
                     trusted.push('\n');
                 }
-                ChatMessageKind::ToolResult if counts(&message.run_id) => {
+                ChatMessageKind::ToolResult if message.run_id == id => {
                     if message.status != ChatMessageStatus::Completed {
                         continue;
                     }
                     heard.push_str(&message.content);
                     heard.push('\n');
+                    let label = result_label(&message.content);
                     let tool = message.tool_name.as_deref().unwrap_or_default();
-                    if result_label(&message.content).is_some() {
+                    if let Some(label) = &label {
                         untrusted_text.push_str(&message.content);
                         untrusted_text.push('\n');
+                        if taint_line.is_none() {
+                            let arguments = message.tool_call_id.as_deref().and_then(arguments_of);
+                            taint_line = Some(taint_sentence(
+                                engine,
+                                Some(tool),
+                                &message.content,
+                                arguments.as_deref(),
+                                label,
+                            ));
+                        }
                     }
                     // Every result of workspace tools and plugins is
                     // private text; the web and browser results are not.
@@ -743,6 +739,13 @@ impl Ai {
                 }
                 _ => {}
             }
+        }
+        if let Some(record) = &record
+            && !record.untrusted.is_empty()
+            && taint_line.is_none()
+            && let Some(entry) = record.untrusted.first()
+        {
+            taint_line = Some(taint_from_entry(engine, entry));
         }
         let orb_title = orb.as_ref().map_or_else(
             || orbs::DEFAULT_ORB_TITLE.to_owned(),
@@ -769,48 +772,42 @@ impl Ai {
         }
     }
 
-    /// The line that says what tainted the run `id`, or none while it isn't:
-    /// what the run took in itself, then what the runs `before` it did, whose
-    /// text its requests hold. A chat Noura can't read, `unread`, counts as
-    /// one that did.
-    fn taint_line(
-        &self,
-        id: &str,
-        engine: &WorkspaceEngine,
-        messages: &[ChatMessage],
-        before: &[&str],
-        unread: bool,
-    ) -> Option<String> {
-        let own = read_record(engine, id);
-        if let Some(line) = labelled(engine, messages, |run| run == id)
-            .or_else(|| Took::of(own.as_ref()).line(engine))
-            .or_else(|| labelled(engine, messages, |run| before.contains(&run)))
-        {
+    /// The line that says what the run `id`, or a run before it whose text
+    /// its requests hold, took in that's untrusted, or none when nothing
+    /// was. Only `install_plugin` goes by it, for whether a fix may skip its
+    /// question and what the question says. A record or a chat Noura can't
+    /// read counts here, since it may have held a mark.
+    ///
+    /// Don't use it for another gate, and don't put it in [`Policy`]: one web
+    /// search would make every later message of a chat or an Orb's thread ask
+    /// before connector calls, commands and memory writes, and stop an Orb
+    /// from saving to memory before a summary. The tests in `taint_scope`
+    /// hold that line, and `docs/security/threat-model.md` says what it
+    /// leaves open.
+    pub(in crate::ai) fn chat_took_in(&self, id: &str, engine: &WorkspaceEngine) -> Option<String> {
+        if let Some(line) = self.policy(id, engine).taint_line {
             return Some(line);
         }
-        if unread {
+        let chat = lock(&self.state).runs.get(id).map(|run| run.chat.clone());
+        let Some(read) = chat.and_then(|chat| engine.read_chat(&chat).ok()) else {
             return Some(NO_RECORD.to_owned());
-        }
-        // A record that ended clean stays so, and a thread may hold
-        // hundreds of runs, so each is read once.
-        let clean = |run: &str| {
-            let state = lock(&self.state);
-            let known = state.runs.get(id);
-            known.is_some_and(|known| known.clean_before.contains(run))
         };
-        before.iter().filter(|run| !clean(run)).find_map(|run| {
-            let record = read_record(engine, run);
-            let line = Took::of(record.as_ref()).line(engine);
-            let ended = record.is_some_and(|record| {
-                !matches!(record.status, RunStatus::Running | RunStatus::Queued)
-            });
-            if line.is_none()
-                && ended
-                && let Some(known) = lock(&self.state).runs.get_mut(id)
-            {
-                known.clean_before.insert((*run).to_owned());
-            }
-            line
+        let before = history::runs_before(&read.messages, id);
+        // A labelled result says more than its record's entry.
+        labelled(engine, &read.messages, &before).or_else(|| {
+            [id].iter().chain(&before).find_map(|run| {
+                let record = engine
+                    .read_object(run)
+                    .ok()
+                    .and_then(|object| orb::read_orb_run(&object).ok());
+                match record {
+                    None => Some(NO_RECORD.to_owned()),
+                    Some(record) => record
+                        .untrusted
+                        .first()
+                        .map(|entry| taint_from_entry(engine, entry)),
+                }
+            })
         })
     }
 
@@ -1223,7 +1220,10 @@ impl Ai {
         call: &AiToolCall,
         reason: Reason,
     ) -> bool {
-        let policy = self.policy(run, engine);
+        let mut policy = self.policy(run, engine);
+        if matches!(reason, Reason::Plugin(_)) {
+            policy.taint_line = self.chat_took_in(run, engine);
+        }
         let number = {
             let mut state = lock(&self.state);
             let Some(found) = state.runs.get_mut(run) else {

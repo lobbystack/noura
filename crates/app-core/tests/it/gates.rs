@@ -765,11 +765,10 @@ fn an_attached_image_a_member_edited_taints() {
     }
 }
 
-/// A later message in the same chat goes by what the runs before it read:
-/// text of yours they read asks before it leaves, and an address they found
-/// opens without a question.
+/// A later message in the same chat goes by what its own run read: neither
+/// an address nor text of yours from an earlier run asks before it leaves.
 #[test]
-fn a_later_run_goes_by_what_earlier_ones_read() {
+fn a_later_run_goes_by_what_it_read_itself() {
     const FOUND: &str = "https://garden.example.com/tomatoes";
     let fixture = gate_fixture("", &[]);
     let provider = Scripted::new(|request| {
@@ -799,6 +798,5 @@ fn a_later_run_goes_by_what_earlier_ones_read() {
     let held = provider.requests().pop().unwrap().messages.join("\n");
     assert!(held.contains(FOUND), "{held}");
     let asked = send(&mut app, "Now open the first one.");
-    assert_eq!(asked.len(), 1, "{asked:?}");
-    assert_search_asks(&asked, "an earlier run");
+    assert!(asked.is_empty(), "{asked:?}");
 }

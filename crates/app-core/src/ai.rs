@@ -433,9 +433,6 @@ struct Run {
     /// The sign-in or payment it waits for you to finish in its browser.
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     browser_wait: Option<browser::WaitState>,
-    /// The runs before it in its chat whose records Noura read and that
-    /// took in nothing untrusted.
-    clean_before: HashSet<String>,
     /// Pre-compaction memory flush already ran for this run.
     memory_flushed: bool,
     /// Currently executing the pre-compaction memory flush (prevents recursion).
@@ -498,7 +495,6 @@ impl Run {
             next_provider: None,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             browser_wait: None,
-            clean_before: HashSet::new(),
             memory_flushed: false,
             memory_flushing: false,
             #[cfg(feature = "test-hooks")]
