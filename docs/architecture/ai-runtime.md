@@ -159,13 +159,13 @@ Noura decides whether a call asks you first, in `app-core`, from what the tool d
 | Class | Calls | Auto | Ask | Full access |
 |---|---|---|---|---|
 | Read | The note tools, the web tools, the browser tools, `noura__plan`, `noura__ask`, and a plugin tool that declares `read` and that you approved as read-only | Runs | Runs | Runs |
-| Reversible change | `noura__remember`, `noura__write` and `noura__edit` inside the Orb's `writes`, a plugin tool that declares `change`, `noura__run` on a computer that sandboxes commands, and `install_plugin` for a plugin that reaches nothing past the workspace | Runs | Asks | Runs |
+| Reversible change | `noura__remember`, `noura__write` and `noura__edit` inside the Orb's `writes`, a plugin tool that declares `change`, `noura__run` on a computer that sandboxes commands, and `install_plugin` for a plugin that reaches nothing past the workspace, updates included | Runs | Asks | Runs |
 | Consequential | A plugin tool that declares `external`, `spend` or no effect, and any call that touches something on the list below | Asks | Asks | Runs, except spending money, which asks |
 
 A call is consequential, whatever its tool declares, when it:
 
 - deletes a file
-- installs a plugin the AI built that wants the network, your AI providers, the microphone, other apps or other plugins' commands ([Plugins the AI builds](plugin-runtime.md#plugins-the-ai-builds))
+- installs or updates a plugin the AI built that can then reach the network, your AI providers, the microphone, other apps or other plugins' commands, or that needs a question for another reason ([Plugins the AI builds](plugin-runtime.md#plugins-the-ai-builds))
 - reads outside the Orb's `reads` or writes outside its `writes`
 - sends data to a host the Orb's `network` doesn't list
 - writes an instruction surface: an Orb's file, its memory or heartbeat, an `AGENTS.md` or a skill. The file tools refuse Orb files, `AGENTS.md` and skills outright, so of these only an Orb's `Memory.md` and `Heartbeat.md` ask

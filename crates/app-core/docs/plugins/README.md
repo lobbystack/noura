@@ -84,7 +84,7 @@ Declare only what the plugin uses. Each capability below can stop the install wi
 - `ai`, `speech` and `paste`.
 - `commands` with `targets` other than `tasks` and `projects`.
 
-The rest installs without a question unless the person chose to be asked first. If they decline, say so and stop, or offer a version that needs less.
+The rest installs without a question in most workspaces, unless the person chose to be asked first. An update to a plugin that has any of these asks again. If they decline, say so and stop, or offer a version that needs less.
 
 ## Update a plugin
 
@@ -93,7 +93,10 @@ Change the source, raise `version`, build and call `install_plugin` again with t
 ## Rules that refuse an install
 
 - The `id` and `name` can't be those of a plugin that ships with Noura or that the person installed.
-- The `name` has at most 40 letters, digits, spaces, hyphens, apostrophes, `&` and `+`.
+- The `name` has at most 40 letters, digits, spaces, hyphens, apostrophes, `&` and `+`. The title of a page, section, settings page, command or shortcut has at most 80 characters.
+- A name or title can't say Noura or look like another plugin's name, and uses the letters of one script.
+- An object type can't be one that another installed plugin has, even one that's turned off. A type counts only if the plugin lists it when it installs.
+- Every file is a regular file inside the folder, and the component is at most 16 MB.
 - A global shortcut needs Ctrl, Alt or Cmd.
 - Tools listed under `read-only` still count as tools that change things.
 - `openUrl` opens only `https` addresses on hosts listed under `network`.

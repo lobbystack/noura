@@ -49,27 +49,56 @@ A chat, or an Orb with `code: true` whose `tools` cover `install_plugin`, builds
 
 ### When it asks
 
-The run's access level decides, and the question says what the plugin will be able to do:
+The run's access level and everything the plugin could do after the install decide, not only what the build adds:
 
-| The build wants | Auto | Ask first | Full access |
+| The plugin could then | Auto | Ask first | Full access |
 |---|---|---|---|
-| Pages, settings, tools, notifications, its own objects, reading the workspace, commands of Tasks and Projects | Installs | Asks | Installs |
-| `network`, `ai`, `speech`, `paste`, or commands of any other plugin | Asks | Asks | Installs |
-| An update that wants nothing the plugin doesn't have | Installs | Installs | Installs |
+| Show pages and settings, offer tools, notify you, keep its own objects, read the workspace, run commands of Tasks and Projects | Installs | Asks | Installs |
+| Use `network`, `ai`, `speech`, `paste` or commands of any other plugin | Asks | Asks | Installs |
 
-In Auto, an Orb whose `reads` or `writes` you limited also asks before it installs a plugin that would read the whole workspace or keep its own objects. The question waits like any other approval and shows in Waiting for you, so a run you didn't start waits there too. It offers Allow once, for the build with that digest.
+An update follows the same table, because it replaces the code behind what you allowed. In Auto, the run that got your yes installs the plugin again without a question while the permissions stay exactly the same and the run has read nothing untrusted since. That lets the AI fix a build that doesn't start.
+
+Auto also asks when:
+
+- the Orb's `reads` are limited and the plugin would read the whole workspace
+- the Orb's `reads` or `writes` are limited and the plugin would keep its own objects or run commands of Tasks or Projects. An Orb without `writes` may change nothing, so it counts as limited
+- the workspace syncs and has folders only some members can read, and the plugin would both read the workspace and write files. It could copy private text to where the others read it
+- the workspace already has files of an object type the plugin would take over. The question says how many
+
+The question's title names what's new, and the lines under it name the rest of what the plugin can reach, read and change. It offers Allow once, for the build with that digest. It waits like any other approval and shows in Waiting for you, so a run you didn't start waits there too.
+
+### What it checks before it installs
+
+Right before the install, with the plugins locked, Noura checks again that the run is live, that its workspace is open, that you still approve the Orb and that its access level is the same. If you revoked something or another build went in while the question waited, nothing installs. One run at a time installs a plugin.
+
+### What a build can't do
+
+| A build can't | Because |
+|---|---|
+| Name a tool `read-only`, or keep that mark from Noura 0.7 | You approved the mark for code that's gone |
+| Set a global shortcut without Ctrl, Alt or Cmd | It would take a key you type with |
+| Get back what you revoked, or a command that shares a call with it, such as `tasks` after you revoked `tasks/create` | The record keeps it as `withheld` |
+| Register an object type that Noura or another installed plugin declares, turned on or off | It could change that plugin's files |
+| Register a type it didn't list when it was installed | Nobody checked that type |
+| Use a name, or a title of a page, section, settings page, command or shortcut, that looks like Noura's or another plugin's | You might take it for the other one |
+| Offer tools to AI apps you connect over MCP | Those apps don't show where a tool comes from |
+| Open an address outside its approved hosts from its code. A link you click shows the whole address first | An address can carry text out |
+
+Names compare by how they look (Unicode's confusable skeletons), and each is written in one script, so `Météo` and `天気のメモ` work and a Latin name with one Cyrillic letter doesn't. A title that a plugin changes later to a refused one shows the plugin's own name instead.
+
+A build's files must be regular files inside its folder. The manifest takes up to 64 KB and the component up to 16 MB. A plugin built with the TypeScript kit is about 2 MB. Builds compile one at a time on half the cores.
 
 ### What the record says
 
-`plugins/installed.json` in the app data keeps, under the plugin's `built_by_ai`, one entry in `grants` for each install that granted something: when, the run, the Orb, the access level (`auto`, `ask-first` or `full-access`), `asked`, the build's digest and version, and the capabilities it granted. When nobody was asked, that entry says who decided. `plugin-host` enforces the same `approved` list as for any other plugin.
-
-Two parts of a manifest never count without you: the tools `read-only` names, which stay tools that change things, and a global shortcut without Ctrl, Alt or Cmd, which is refused. What you revoke is kept as `withheld`, so a later build that declares it again doesn't get it.
+`plugins/installed.json` in the app data keeps, under the plugin's `built_by_ai`, one entry in `grants` for each install: when, the run, the Orb, the access level (`auto`, `ask-first` or `full-access`), `asked`, the build's digest and version, and the capabilities it added. `plugin-host` enforces the same `approved` list as for any other plugin.
 
 ### What can go wrong
 
-Noura reads the folder once, compiles those bytes and starts them without permissions before it asks. After the install, it waits until the plugin draws its views. A build that doesn't compile, load, start or draw returns the reason to the AI, and the last working build and its grants come back. A new plugin that fails leaves nothing behind.
+Noura reads the folder once and compiles those bytes. It starts them without permissions to read their object types, then asks. After the install, it waits until the plugin draws its views. A build that doesn't compile, load, start or draw returns the reason to the AI, and the last working build and its grants come back. A new plugin that fails leaves nothing behind.
 
-Undo run removes a plugin the run added, unless a later run updated it. It doesn't take back an update.
+If Noura quits before the new build has started, the last build comes back at the next launch. It waits in `plugins/previous` until then.
+
+Undo run removes a plugin the run added and puts back the version it updated, unless you or a later run changed the plugin since. What you revoked after the run stays revoked.
 
 ### On your other devices
 
@@ -132,4 +161,4 @@ The `navigation` interface opens pages and objects only in answer to something y
 
 ## MCP
 
-`crates/mcp-server` offers the kernel's tools plus `<plugin>.<tool>` for each enabled plugin's tools, such as `tasks.list`. It starts the plugins through `app-core`'s plugin service with this device's approvals, and drops a plugin's tools when the workspace turns the plugin off.
+`crates/mcp-server` offers the kernel's tools plus `<plugin>.<tool>` for each enabled plugin's tools, such as `tasks.list`. It starts the plugins through `app-core`'s plugin service with this device's approvals, and drops a plugin's tools when the workspace turns the plugin off. It leaves out the plugins that Noura's AI built and refuses a call to their tools with `plugin_built_by_ai`.
