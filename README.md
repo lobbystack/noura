@@ -52,7 +52,7 @@ Seven built-in plugins ship with Noura:
 
 Turn any plugin on or off per folder in **Settings > Plugins**. Enabling a plugin adds its views to your sidebar while keeping all of its data in plain Markdown files your agents can read and edit directly. Disabling it hides those views while leaving every file untouched on disk.
 
-Want a Pomodoro timer, a habit tracker, or a team CRM? Ask the built-in AI to add it, review its permissions, and turn it on. You can also install community plugins or [write your own](docs/plugins/README.md) in Rust or TypeScript. The same plugin boundary can grow to hold future team chat, calls, and internal company tools in your folder.
+Want a Pomodoro timer, a habit tracker, or a team CRM? Ask the built-in AI to build it. The plugin works as soon as it's done, and Noura asks you first if it wants to go online or use your AI providers. You can also install community plugins or [write your own](docs/plugins/README.md) in Rust or TypeScript. The same plugin boundary can grow to hold future team chat, calls, and internal company tools in your folder.
 
 ## Native Rust with end-to-end encrypted sync
 

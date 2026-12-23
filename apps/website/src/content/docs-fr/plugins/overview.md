@@ -49,7 +49,15 @@ Les extensions actives sont listées sous `enabled_plugins` dans `.noura/workspa
 1. Ouvrez **Settings > Plugins**.
 2. Activez ou désactivez l’interrupteur de l’extension souhaitée.
 
-Lorsque vous ouvrez un espace, Noura arrête les extensions du précédent et démarre uniquement celles listées dans `enabled_plugins` qui sont installées et approuvées sur votre ordinateur. Si un espace liste une extension absente de cet appareil, elle apparaît dans **Settings > Plugins** avec la mention **Not installed on this computer** et n’exécute aucun code.
+Lorsque vous ouvrez un espace, Noura arrête les extensions du précédent et démarre uniquement celles listées dans `enabled_plugins` qui sont installées sur votre ordinateur. Si un espace liste une extension absente de cet appareil, elle apparaît dans **Settings > Plugins** avec la mention **Not installed on this computer** et n’exécute aucun code.
+
+## Demander une extension à l’IA
+
+Décrivez l’outil voulu dans **Chat**, ou à un Orb qui peut exécuter du code et utiliser `install_plugin`. Noura écrit l’extension, la compile sur votre ordinateur et l’installe, et sa page apparaît dans le rail.
+
+En mode **Auto**, Noura installe l’extension sans rien demander, sauf si elle veut se connecter à un site, utiliser vos fournisseurs d’IA et vos Orbs, enregistrer du son, coller du texte dans d’autres applications ou exécuter des commandes d’extensions autres que Tâches et Projets. La question nomme ce qu’elle veut, y compris chaque hôte. Le mode **Ask first** demande toujours avant une nouvelle extension, et **Full access** ne demande jamais. Une mise à jour ne demande que si elle veut plus qu’avant.
+
+Ces extensions portent la mention **Créée par l’IA** sur leur page dans **Settings > Plugins**, où vous pouvez révoquer une autorisation, désactiver l’extension ou la désinstaller. L’extension ne tourne que sur l’ordinateur qui l’a créée.
 
 ## Installer une extension tierce
 
@@ -94,7 +102,7 @@ Les objets durables vivent en fichiers Markdown dans votre espace. Les réglages
 
 ## Désinstaller une extension
 
-La désinstallation retire le composant compilé et les approbations de cet appareil tout en conservant l’entrée `enabled_plugins` et les fichiers Markdown de l’espace.
+La désinstallation retire le composant compilé et les approbations de cet appareil tout en conservant l’entrée `enabled_plugins` et les fichiers Markdown de l’espace. Une extension créée par l’IA quitte aussi `enabled_plugins`, car aucun autre ordinateur ne la possède.
 
 1. Ouvrez **Settings > Plugins** et sélectionnez l’extension.
 2. Cliquez sur **Uninstall**, puis confirmez dans la fenêtre.

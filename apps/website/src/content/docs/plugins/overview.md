@@ -49,7 +49,15 @@ Enabled plugins are listed in `.noura/workspace.yaml` under `enabled_plugins`. T
 1. Open **Settings > Plugins**.
 2. Flip the switch next to any installed plugin.
 
-When you open a workspace, Noura stops plugins from the previous workspace and starts only those listed in `enabled_plugins` that are installed and approved on your computer. If a workspace lists a plugin you haven’t installed on this device, it appears in **Settings > Plugins** labeled **Not installed on this computer** and runs no code.
+When you open a workspace, Noura stops plugins from the previous workspace and starts only those listed in `enabled_plugins` that are installed on your computer. If a workspace lists a plugin you haven’t installed on this device, it appears in **Settings > Plugins** labeled **Not installed on this computer** and runs no code.
+
+## Ask the AI for a plugin
+
+Describe the tool you want in **Chat**, or to an Orb that can run code and use `install_plugin`. Noura writes the plugin, compiles it on your computer and installs it, and its page appears in the rail.
+
+In **Auto**, Noura installs the plugin without a question unless it wants to connect to a website, use your AI providers and Orbs, record audio, paste into other apps, or run commands of plugins other than Tasks and Projects. The question names what it wants, including every host. **Ask first** always asks before a new plugin, and **Full access** never does. An update asks only when it wants more than before.
+
+Plugins made this way carry a **Built by AI** badge on their page in **Settings > Plugins**, where you can revoke a permission, turn the plugin off or uninstall it. The plugin runs only on the computer that built it.
 
 ## Install a third-party plugin
 
@@ -94,7 +102,7 @@ Durable plugin objects live as Markdown files in your workspace. Plugin settings
 
 ## Uninstall a plugin
 
-Uninstalling removes a plugin’s compiled component and device approvals while leaving your workspace’s `enabled_plugins` entry and Markdown files intact.
+Uninstalling removes a plugin’s compiled component and device approvals while leaving your workspace’s `enabled_plugins` entry and Markdown files intact. A plugin built by AI also leaves `enabled_plugins`, since no other computer has it.
 
 1. Open **Settings > Plugins** and select the plugin.
 2. Click **Uninstall**, then confirm in the dialog.

@@ -10,7 +10,7 @@ contentType: Tutorial
 
 Une extension Noura est un composant WebAssembly compilé contre `noura:plugin@0.1.0`. Comme tout hors fichiers et éditeur est une extension, vous pouvez ajouter un minuteur Pomodoro, un clavardage d’équipe, des appels, un CRM ou des outils internes d’entreprise. Chaque extension stocke ses données durables en Markdown ordinaire dans le dossier de l’espace de travail.
 
-Vous pouvez écrire des extensions en TypeScript ou en Rust, ou demander à des [Orbs](/fr/docs/guide/orbs/) de vous aider à créer et personnaliser des extensions pour votre espace. Les extensions dans les deux langages tournent dans le même bac à sable Wasmtime avec les mêmes limites de ressources, et n’accèdent aux fichiers, à l’IA, à la voix et au réseau que par les capacités déclarées dans `plugin.toml` et approuvées sur chaque appareil.
+Vous pouvez écrire des extensions en TypeScript ou en Rust, ou demander à des [Orbs](/fr/docs/guide/orbs/) de vous aider à créer et personnaliser des extensions pour votre espace. Les extensions dans les deux langages tournent dans le même bac à sable Wasmtime avec les mêmes limites de ressources, et n’accèdent aux fichiers, à l’IA, à la voix et au réseau que par les capacités déclarées dans `plugin.toml` et accordées sur chaque appareil.
 
 ## Contrat d’extension partagé
 

@@ -8,7 +8,7 @@ order: 3
 contentType: Reference
 ---
 
-Chaque extension Noura déclare ses permissions sous forme de tables `[[capabilities]]` dans `plugin.toml`. L’utilisateur approuve chaque capacité, hôte réseau, cible de commande et outil en lecture seule sur chaque appareil avant l’exécution du code, et `crates/plugin-host` vérifie ces autorisations à chaque appel entrant ou sortant. Les interfaces `clock`, `config`, `config-events`, `types` et `ui` n’exigent aucune capacité.
+Chaque extension Noura déclare ses permissions sous forme de tables `[[capabilities]]` dans `plugin.toml`. Vous approuvez chaque capacité, hôte réseau, cible de commande et outil en lecture seule sur chaque appareil avant l’exécution du code, et `crates/plugin-host` vérifie ces autorisations à chaque appel entrant ou sortant. Pour une extension [créée par l’IA](/fr/docs/plugins/overview/), le niveau d’accès du clavardage ou de l’Orb peut les accorder à votre place. Les interfaces `clock`, `config`, `config-events`, `types` et `ui` n’exigent aucune capacité.
 
 ## Référence des capacités
 

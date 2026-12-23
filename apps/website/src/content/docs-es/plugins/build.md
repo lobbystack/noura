@@ -10,7 +10,7 @@ contentType: Tutorial
 
 Un plugin de Noura es un componente WebAssembly compilado contra `noura:plugin@0.1.0`. Como todo fuera de los archivos y el editor es un plugin, puedes añadir un temporizador Pomodoro, chat de equipo, llamadas, un CRM o herramientas internas. Cada plugin guarda sus datos duraderos en Markdown dentro de la carpeta del espacio de trabajo.
 
-Puedes escribir plugins en TypeScript o Rust, o usar [Orbs](/es/docs/guide/orbs/) para ayudarte a crear y personalizar plugins para tu espacio de trabajo. Los plugins en ambos lenguajes corren dentro del mismo entorno aislado Wasmtime con los mismos límites de recursos, y acceden a archivos, IA, voz y red solo mediante capacidades declaradas en `plugin.toml` y aprobadas en cada dispositivo.
+Puedes escribir plugins en TypeScript o Rust, o usar [Orbs](/es/docs/guide/orbs/) para ayudarte a crear y personalizar plugins para tu espacio de trabajo. Los plugins en ambos lenguajes corren dentro del mismo entorno aislado Wasmtime con los mismos límites de recursos, y acceden a archivos, IA, voz y red solo mediante capacidades declaradas en `plugin.toml` y concedidas en cada dispositivo.
 
 ## Contrato compartido de plugin
 

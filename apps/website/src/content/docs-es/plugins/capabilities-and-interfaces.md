@@ -8,7 +8,7 @@ order: 3
 contentType: Reference
 ---
 
-Cada plugin de Noura declara sus permisos como tablas `[[capabilities]]` dentro de `plugin.toml`. El usuario aprueba cada capacidad, host de red, destino de comando y herramienta de solo lectura en cada dispositivo antes de que se ejecute código del plugin, y `crates/plugin-host` verifica esas concesiones en cada importación y exportación. Las interfaces `clock`, `config`, `config-events`, `types` y `ui` no requieren capacidad.
+Cada plugin de Noura declara sus permisos como tablas `[[capabilities]]` dentro de `plugin.toml`. Tú apruebas cada capacidad, host de red, destino de comando y herramienta de solo lectura en cada dispositivo antes de que se ejecute código del plugin, y `crates/plugin-host` verifica esas concesiones en cada importación y exportación. En un plugin [creado por la IA](/es/docs/plugins/overview/), el nivel de acceso del chat o del Orb puede concederlas por ti. Las interfaces `clock`, `config`, `config-events`, `types` y `ui` no requieren capacidad.
 
 ## Referencia de capacidades
 

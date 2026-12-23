@@ -133,7 +133,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			},
 			{
 				title: 'Ask AI to build new plugins',
-				body: 'Describe any tool or app you want in Chat. Noura writes, compiles offline, and stages a sandboxed plugin for your approval so both your sidebar and your agents gain its tools.',
+				body: 'Describe any tool or app you want in Chat. Noura writes, compiles offline, and installs a sandboxed plugin that shows up in your sidebar and gives your agents its tools.',
 			},
 			{
 				title: 'Portable files forever',
@@ -239,7 +239,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'Can AI build custom plugins for anything I need?',
 				answer:
-					'Yes. Describe what your team needs in Chat, and Noura writes, compiles offline, and stages a sandboxed plugin for your approval. Developers can also build sandboxed plugins directly in Rust or TypeScript.',
+					'Yes. Describe what your team needs in Chat, and Noura writes, compiles offline, and installs a sandboxed plugin you can use right away. Developers can also build sandboxed plugins directly in Rust or TypeScript.',
 			},
 			{
 				question: 'Which platforms does Noura support, and how do updates work?',
@@ -337,7 +337,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			},
 			{
 				title: 'Demandez à l’IA de créer de nouvelles extensions',
-				body: 'Décrivez dans le Chat l’outil qu’il manque à votre équipe. Noura écrit, compile hors ligne et prépare une extension isolée à approuver pour que votre barre latérale et vos agents disposent aussitôt de ses outils.',
+				body: 'Décrivez dans le Chat l’outil qu’il manque à votre équipe. Noura écrit, compile hors ligne et installe une extension isolée, qui apparaît dans votre barre latérale et donne ses outils à vos agents.',
 			},
 			{
 				title: 'Des fichiers portables pour toujours',
@@ -443,7 +443,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'L’IA peut-elle bâtir des extensions sur mesure pour mes besoins?',
 				answer:
-					'Oui. Décrivez votre besoin dans le Chat et Noura écrit, compile hors ligne et prépare une extension isolée soumise à votre approbation. Les développeurs peuvent aussi créer des extensions isolées en Rust ou en TypeScript.',
+					'Oui. Décrivez votre besoin dans le Chat et Noura écrit, compile hors ligne et installe une extension isolée, prête à l’emploi. Les développeurs peuvent aussi créer des extensions isolées en Rust ou en TypeScript.',
 			},
 			{
 				question: 'Quels systèmes sont pris en charge et comment fonctionnent les mises à jour?',
@@ -543,7 +543,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			},
 			{
 				title: 'Pídele a la IA que construya plugins nuevos',
-				body: 'Describe en el Chat cualquier herramienta o app que necesites. Noura escribe, compila sin conexión y prepara un plugin aislado para tu aprobación, dando sus herramientas tanto a tu barra lateral como a tus agentes.',
+				body: 'Describe en el Chat cualquier herramienta o app que necesites. Noura escribe, compila sin conexión e instala un plugin aislado que aparece en tu barra lateral y da sus herramientas a tus agentes.',
 			},
 			{
 				title: 'Archivos portables para siempre',
@@ -649,7 +649,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: '¿Puede la IA crear plugins a medida para lo que necesite?',
 				answer:
-					'Sí. Describe en el Chat lo que necesita tu equipo y Noura escribe, compila sin conexión y deja listo un plugin aislado para que lo apruebes. Quienes programan también pueden crear plugins aislados en Rust o TypeScript.',
+					'Sí. Describe en el Chat lo que necesita tu equipo y Noura escribe, compila sin conexión e instala un plugin aislado, listo para usar. Quienes programan también pueden crear plugins aislados en Rust o TypeScript.',
 			},
 			{
 				question: '¿Qué sistemas operativos son compatibles y cómo se actualiza?',
