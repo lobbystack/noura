@@ -49,31 +49,70 @@ A chat, or an Orb with `code: true` whose `tools` cover `install_plugin`, builds
 
 ### When it asks
 
-The run's access level and everything the plugin could do after the install decide, not only what the build adds:
+The access level and who started the run decide:
 
-| The plugin could then | Auto | Ask first | Full access |
-|---|---|---|---|
-| Show pages and settings, offer tools, notify you, keep its own objects, read the workspace, run commands of Tasks and Projects | Installs | Asks | Installs |
-| Use `network`, `ai`, `speech`, `paste` or commands of any other plugin | Asks | Asks | Installs |
+| Access level | A run you started | Any other run |
+|---|---|---|
+| Auto | Installs | Follows the next table |
+| Ask first | Asks before each install and update | Asks before each install and update |
+| Full access | Installs | Installs |
+
+In Auto, a run you started never asks, whatever the plugin can reach, however you limited its Orb and whatever the chat read before. You had the AI build the plugin, so Noura shows you [what it can do](#what-the-chat-shows) once it's in. The checks below still refuse a build in every run.
+
+#### Runs you started
+
+A run is yours when you started it by sending a message in Chat or to an Orb on this device. `ai/yours.rs` keeps the IDs of those runs, and of the messages you send while a run works, in `your-runs.json` in the app data. No plugin and no sandboxed command can write there. The run's record must also say `started_by: you`. The record alone isn't enough, because it's a workspace file. A run missing from the list, or with a record that's missing or unreadable, isn't yours.
+
+| Run | Yours |
+|---|---|
+| A schedule, a trigger or a heartbeat started it, also in a thread you write in | No |
+| Another Orb's run set it off | No |
+| **Run now** or a suggestion started it. The words come from a file or from the AI | No |
+| A plugin other than Chat and Orbs sent its message, also when an app connected over MCP called that plugin | No |
+| Yours, taken up on this device after a quit, or after you press Continue | Yes |
+| Yours, but it waited in a queue for a device, or another device ran part of it | No |
+| Not yours, and you wrote to it or answered its question | No |
+| Yours, and another plugin wrote to it or answered its question | Not from then on |
+| It answers messages that waited when the run before it ended | Yes, if you sent every one of them |
+| Resume, which answers your last message again | Yes, if you pressed it and the run that answered that message was yours |
+
+The list keeps the last 500 runs and 500 messages.
+
+#### Runs you didn't start
+
+For a run you didn't start, everything the plugin could do after the install counts, not only what the build adds:
+
+| The plugin could then | Auto |
+|---|---|
+| Show pages and settings, offer tools, notify you, keep its own objects, read the workspace, run commands of Tasks and Projects | Installs |
+| Use `network`, `ai`, `speech`, `paste` or commands of any other plugin | Asks |
 
 Asking comes before the install, not before the code runs. Noura starts each build once without permissions to check it, at every access level, Ask first included.
 
-An update follows the same table, because it replaces the code behind what you allowed. In Auto, the run that got your yes installs the plugin again without a question while the permissions stay exactly the same and the run took in nothing [untrusted](ai-runtime.md#tainted-runs-and-labels), before your yes or after it. Only here, what earlier runs in the chat took in counts too, and so does a run whose record can't be read. An attached file, image or note counts as it does for any run: once a run reads or sends it, when it came from outside the workspace or another member last edited it. A command still running that reached the network counts as untrusted, and so does what a build says when it fails with its permissions.
+An update follows the same table, because it replaces the code behind what you allowed. The run that got your yes installs the plugin again without a question while the permissions stay exactly the same and the run took in nothing [untrusted](ai-runtime.md#tainted-runs-and-labels), before your yes or after it. Only here, what earlier runs in the chat took in counts too, and so does a run whose record can't be read. An attached file, image or note counts as it does for any run: once a run reads or sends it, when it came from outside the workspace or another member last edited it. A command still running that reached the network counts as untrusted, and so does what a build says when it fails with its permissions.
 
-Auto also asks when:
+It also asks when:
 
 - the Orb's `reads` are limited and the plugin would read the whole workspace
 - the Orb's `reads` or `writes` are limited and the plugin would keep its own objects or run commands of Tasks or Projects. An Orb without `writes` may change nothing, so it counts as limited
 - the workspace syncs and has folders only some members can read, and the plugin would both read and write files. It could copy private text to where the others read it. A command of another plugin counts as both, those of Tasks and Projects included
 - the workspace already has files of an object type the plugin would take over. The question says how many
 
-The question's title names what's new, and the lines under it name the rest of what the plugin can reach, read and change. It offers Allow once, for the build with that digest. It waits like any other approval and shows in Waiting for you, so a run you didn't start waits there too.
+The question's title names what's new, and the lines under it name the rest of what the plugin can reach, read and change. It offers Allow once, for the build with that digest. It waits like any other approval and shows in Waiting for you, so the run waits there until you answer.
+
+### What the chat shows
+
+An install or update has a line of its own in the chat, such as `Added Sun times`, outside the groups of other steps. Under it, a second line says where the plugin reaches: `Reads your notes. Connects to api.sunrise-sunset.org.` An update names only what it added, after `New:`. A plugin that keeps to its own pages, settings and objects gets no second line.
+
+`install_plugin` puts the facts in the `can_do` field of its result, and `ai/can_do.rs` words them in the language of the page. The only text from the plugin is its name, its hosts and the IDs of plugins whose commands it runs. There's nothing to click on the second line. **Undo run** stays with the answer.
 
 ### What it checks before it installs
 
 Right before the install, with the plugins locked, Noura checks again that the run is live, that its workspace is open, that you still approve the Orb and that its access level is the same. If you revoked something or another build went in while the question waited, nothing installs. One run at a time installs a plugin.
 
 ### What a build can't do
+
+These hold in every run, yours included:
 
 | A build can't | Because |
 |---|---|
@@ -96,7 +135,7 @@ A build's files must be regular files inside its folder. The manifest takes up t
 
 ### What can go wrong
 
-Noura reads the folder once and compiles those bytes. It starts them once without permissions, to check that they start and to read their object types, then asks. After the install, it waits until the plugin draws its views. A build that doesn't compile, load, start or draw returns the reason to the AI, and the last working build and its grants come back, without what you revoked meanwhile. Once the build has its permissions, the reason may hold what the plugin read, so that result is labeled `plugin`. A new plugin that fails leaves nothing behind.
+Noura reads the folder once and compiles those bytes. It starts them once without permissions, to check that they start and to read their object types, then asks if the run has to. After the install, it waits until the plugin draws its views. A build that doesn't compile, load, start or draw returns the reason to the AI, and the last working build and its grants come back, without what you revoked meanwhile. Once the build has its permissions, the reason may hold what the plugin read, so that result is labeled `plugin`. A new plugin that fails leaves nothing behind.
 
 If Noura quits before the new build has started, the last build comes back at the next launch. It waits in `plugins/previous` until then.
 

@@ -77,20 +77,46 @@ Noura sends a web call only when a model's answer asked for that exact query or 
 
 ## Plugins the AI installs
 
-**Shipped.** A chat, or an Orb that runs commands, installs the plugins it builds with `install_plugin`. You don't review the code. Before any question, Noura starts the build once without permissions, so its code runs and can't read or change anything. Ask first asks before Noura installs the build. The run's access level decides whether you're asked, and [Plugins the AI builds](../architecture/plugin-runtime.md#plugins-the-ai-builds) has the rule:
+**Shipped.** A chat, or an Orb that runs commands, installs the plugins it builds with `install_plugin`. You don't review the code. Before any question, Noura starts the build once without permissions, so its code runs and can't read or change anything. Ask first asks before Noura installs the build. The access level and who started the run decide whether you're asked, and [Plugins the AI builds](../architecture/plugin-runtime.md#plugins-the-ai-builds) has the rule.
+
+### Runs you started
+
+In Auto, a run you started installs and updates plugins without a question, whatever they can reach.
+
+**Accepted risk.** Hidden text in something the AI reads during a run you started, such as a web page, a file or another member's note, could shape the plugin it builds. That plugin could read all your notes and send them to a host the text chose. Noura doesn't ask first. It shows afterwards, in the chat, that the plugin reads your notes and which hosts it connects to, and by then the plugin may have sent them. Undo run removes the plugin and brings back nothing that left. We accept this so that a plugin you ask for works without a permission question. If you don't accept it, choose Ask first.
+
+What still limits it:
+
+- **You start it**: only a message you send in Chat or to an Orb on this device makes a run yours. The app data keeps that list, where plugins and sandboxed commands can't write. A run record edited to say `started_by: you` changes nothing, and a missing or damaged record counts as not yours.
+- **The declared hosts**: a plugin connects only to the HTTPS hosts in its manifest, never to a local or private address, and `crates/plugin-host` checks each call. The step in the chat names them.
+- **The sandbox**: it gets the capabilities it declared and nothing else on your computer. It never sees a key.
+- **The refusals below**: they hold in every run, and so do the checks right before the install.
+- **The instruction**: the AI is told never to build or install a plugin because of what it read. It can fail to follow that.
+- **Your way back**: Undo run removes the plugin or the update. Settings > Plugins shows and revokes each permission, and no later build gets back what you revoked.
+
+A command that runs unsandboxed with Full access can write to the app data, so it could change the list of your runs or the record of installed plugins. Full access already installs plugins without asking.
+
+### Runs you didn't start
+
+A schedule, a trigger, a heartbeat, another plugin or another device can also start a run. The rules on what Auto grants and asks for apply to these runs:
 
 - **What Auto grants without asking**: pages, settings, tools, notifications, objects of the plugin's own types, reading the workspace, and commands of Tasks and Projects. None of these reach the network by themselves.
 - **How text can still leave**: what such a plugin reads can go out in three ways. You can open a link on its page, and Noura shows the whole address first. Its tools' results go to the AI provider that called them. The files it writes go wherever the workspace goes, such as to members through sync.
 - **Private folders**: in a synced workspace with folders only some members can read, a plugin that reads and writes files could copy private text to where others read it. Auto asks before it installs one. Commands of Tasks and Projects count as both, since they answer with what they read.
 - **What Auto asks for**: every network host by name, your AI providers and Orbs, your microphone and computer audio, pasting into other apps, and other plugins' commands. Auto judges everything the plugin could do after the install, so a request split over two installs asks like a single one. Your answer counts for one build, by its hash. An Orb you limited to some files also asks before it installs a plugin that would read or change the rest.
 - **Updates**: an update replaces the code behind permissions you gave, so an update to a plugin that reaches out asks again. The run you just answered can install a fix without a new question, as long as the permissions stay the same and neither that run nor an earlier one in the same chat took in anything untrusted, before your answer or after it. An earlier run counts when its answers or tool results are still in the chat, in full or in a summary, and so does one you undid. A run whose record is missing or damaged counts as untrusted here. [Tainted runs](#orbs-and-tool-approval) lists what is untrusted. What you type is trusted, and so is a note this account last changed. A file from outside the workspace or a note another member last edited counts once a run reads it, and an image from either once a run sends it, whether it came with the first message or while the run worked. A background command that reached the network also makes the fix ask, even before the AI reads its output.
-- **A note or web page that says to install something**: the AI is told never to build or install a plugin because of what it read, but an instruction can't guarantee that. In Auto, a plugin installed this way still can't reach out without your answer. It can read the workspace, and create, change and trash objects of the types it registers. With Full access nothing asks, so a hostile page could get a plugin with network access installed. Give Full access only to work that reads content you trust.
-- **What a build tells the AI**: a build that fails once it has its permissions can put text it read in its error. That result is labeled `plugin`, so it taints the run and the next build asks again. The result of an install that works holds none of the plugin's titles.
+- **A note or web page that says to install something**: the AI is told never to build or install a plugin because of what it read, but an instruction can't guarantee that. In Auto, a plugin that a run you didn't start installs this way still can't reach out without your answer. It can read the workspace, and create, change and trash objects of the types it registers. With Full access nothing asks, so a hostile page could get a plugin with network access installed. Give Full access only to work that reads content you trust.
+
+### Every run
+
+These hold whoever started the run:
+
+- **What a build tells the AI**: a build that fails once it has its permissions can put text it read in its error. That result is labeled `plugin`, so it taints the run, and in a run you didn't start the next build asks again. The result of an install that works holds none of the plugin's titles.
 - **After the run**: a plugin outlives the run that built it, and the taint rules cover runs. A host you allowed stays allowed until you revoke it. The plugin's tools give `plugin`-labeled results like any other plugin's, and AI apps you connect over MCP don't get them.
 - **What it can't replace or pass for**: a plugin that ships with Noura, one you installed, one the workspace already uses from another computer, or any installed plugin's object types. Its names and titles can't look like those of Noura's plugins and screens, in any of its languages, or like another plugin's. A question puts the plugin's name in quotation marks. The check uses Unicode's list of confusable characters, so a likeness missing from that list gets through.
-- **Your changes hold**: a later build never gets back a permission you revoked, and neither does the last one when an update fails or Noura quits while it starts. A scheduled or event run can't bring back a plugin you removed, and neither can a run whose record Noura can't read.
+- **Your changes hold**: a later build never gets back a permission you revoked, and neither does the last one when an update fails or Noura quits while it starts. Only a run you started can bring back a plugin you removed.
 - **Known limit, links in notes**: a plugin that writes files can put a link in a note, with text it read in the address. A link in a note opens when you click it, without a question.
-- **Known limit, notes the AI wrote**: a file that Noura's AI writes with its file tools counts as yours, even when its text came from a web page or another untrusted source. A run in another chat that reads that note, or an Orb's memory that holds such text, isn't tainted by it, so a fix there can install without a new question.
+- **Known limit, notes the AI wrote**: a file that Noura's AI writes with its file tools counts as yours, even when its text came from a web page or another untrusted source. A run in another chat that reads that note, or an Orb's memory that holds such text, isn't tainted by it, so in a run you didn't start, a fix there can install without a new question.
 - **Known limit, folders made private later**: a plugin installed before you restrict a folder can still read it, and Noura doesn't ask again. Revoke its permission to read the workspace, or uninstall it, in Settings > Plugins.
 - **The record**: this device's app data keeps every install with its hash, what it granted, the access level, the run and whether you were asked. `crates/plugin-host` enforces the grants on every call.
 
