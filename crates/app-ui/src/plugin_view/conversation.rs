@@ -86,6 +86,14 @@ struct Held {
     kept: bool,
 }
 
+/// The part of `page`, the room inside the page's 24-point margins, that a
+/// conversation's column takes.
+pub(super) fn column(page: Rect) -> Rect {
+    let width = (page.width() + 48.0 - 2.0 * GUTTER).clamp(0.0, COLUMN_WIDTH);
+    let left = page.center().x - width / 2.0;
+    Rect::from_min_max(pos2(left, page.top()), pos2(left + width, page.bottom()))
+}
+
 /// A conversation: it takes the rest of the page, as a split does, with
 /// its column in the middle and its composer at the bottom.
 pub(super) fn conversation(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut Kit) {
@@ -115,8 +123,8 @@ pub(super) fn conversation(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut 
         Some((last, rest)) if matches!(last.kind, ViewKind::Composer { .. }) => (rest, Some(last)),
         _ => (node.children.as_slice(), None),
     };
-    let column = (rect.width() - 2.0 * GUTTER).clamp(0.0, COLUMN_WIDTH);
-    let left = rect.center().x - column / 2.0;
+    let in_column = column(available);
+    let (left, column) = (in_column.left(), in_column.width());
     let held_id = kit.id(&node.id).with("conversation");
     let mut held: Held = ui.data(|data| data.get_temp(held_id)).unwrap_or_default();
     let quiet = std::mem::replace(&mut kit.quiet, true);
@@ -747,8 +755,8 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
     let mut send = false;
     let mut stop = parts.stop.is_some() && draft.escaped(ui, text_id);
     // While something is under way, the box sends once it holds something
-    // to send, and otherwise stops it.
-    let stop_label = parts.stop.filter(|_| !draft.sends_along());
+    // to send, with a quiet Stop beside Send, and otherwise stops it.
+    let sends_along = draft.sends_along();
     let builder = UiBuilder::new()
         .accessibility_role(Role::Form)
         .accessibility_label(parts.label);
@@ -795,13 +803,17 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                     draft.attach_button(ui, kit);
                     // Grouped pickers and the access menu stay buttons of
                     // their own where the rest folds, and leave the send
-                    // button its room.
-                    let fold = ui.available_width() < FOLD_ROOM
+                    // button its room. The quiet Stop keeps its own from
+                    // the start, so writing moves nothing.
+                    let button = crate::theme::CONTROL_HEIGHT + ui.spacing().item_spacing.x;
+                    let both = parts.stop.is_some() && draft.sends_while_working();
+                    let beside = if both { button } else { 0.0 };
+                    let fold = ui.available_width() < FOLD_ROOM + beside
                         && node.children.iter().any(|child| !stands(child));
                     let mut row = Row {
                         text: text_id,
                         typing: focused,
-                        send: crate::theme::CONTROL_HEIGHT + ui.spacing().item_spacing.x,
+                        send: button + beside,
                         terse: false,
                     };
                     if fold {
@@ -832,8 +844,8 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                         }
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        match stop_label {
-                            Some(label) => {
+                        match parts.stop {
+                            Some(label) if !sends_along => {
                                 let button = Btn::icon_only(icons::STOP, label)
                                     .variant(Variant::Default)
                                     .show(ui);
@@ -841,7 +853,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                                 // lands here once the box is empty.
                                 stop |= button.clicked() && !button.double_clicked();
                             }
-                            None => {
+                            quiet => {
                                 let ready = draft.ready();
                                 let pressed = Btn::icon_only(icons::SEND, parts.send)
                                     .variant(Variant::Default)
@@ -849,6 +861,10 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                                     .show(ui)
                                     .clicked();
                                 send = ready && (pressed || entered);
+                                if let Some(label) = quiet {
+                                    let button = Btn::icon_only(icons::STOP, label).quiet();
+                                    stop |= button.show(ui).clicked();
+                                }
                             }
                         }
                     });
@@ -898,7 +914,8 @@ struct Row {
     text: egui::Id,
     /// The message box had the keyboard as the frame began.
     typing: bool,
-    /// The room the send button takes at the row's end.
+    /// The room the send button takes at the row's end, with Stop beside
+    /// it.
     send: f32,
     /// The access menu shrank to its icon.
     terse: bool,

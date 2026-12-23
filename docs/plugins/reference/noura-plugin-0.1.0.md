@@ -2451,8 +2451,8 @@ composer. Noura then draws the button that attaches files and the
 files attached, and takes dropped and pasted ones.
 
 The composer also sends while its stop button is set, for `send-along`:
-the send button takes the stop button's place while the composer holds
-text or files.
+while the composer holds text or files, the send button takes the stop
+button's place and the stop button moves beside it.
 
 ##### Params
 

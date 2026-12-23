@@ -45,7 +45,7 @@ A message sent while the run waits for an approval doesn't answer the approval. 
 
 - `pendingMessages(chat)`: the IDs of the messages the model hasn't read yet, oldest first. `readChat` lists them last.
 
-A composer you named with `attachTo` sends while its `stop` is set: it shows the send button while it holds text or files, and the stop button while it's empty. Any other composer sends nothing until you clear `stop`. Escape presses the stop button in both. Set `detail` on a `message` node of yours to dim it and show a word beside it, such as Pending for a message `pendingMessages` lists.
+A composer you named with `attachTo` sends while its `stop` is set: it shows the stop button alone while it's empty, and beside the send button while it holds text or files. Any other composer sends nothing until you clear `stop`. Escape presses the stop button in both. Set `detail` on a `message` node of yours to dim it and show a word beside it, such as Pending for a message `pendingMessages` lists.
 
 ## Reach the workspace's Orbs
 

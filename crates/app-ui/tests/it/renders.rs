@@ -2003,6 +2003,61 @@ fn pending_messages_render_in_light_and_dark() {
         harness.set_size(egui::vec2(560.0, 720.0));
         rest(&mut harness);
         save(&mut harness, "chat-pending-narrow", theme);
+        write(&mut harness, CHAT_BOX, "Never mind the roses.");
+        rest(&mut harness);
+        save(&mut harness, "chat-pending-narrow-text", theme);
+    }
+}
+
+/// A chat whose run works on another device, wide and narrow, then a run's
+/// own page on this one and on another.
+#[test]
+#[ignore = "draws PNG files with a GPU, to look at"]
+fn places_over_a_conversation_render_in_light_and_dark() {
+    use crate::chat_pending::{AWAY, away, away_place};
+    for theme in [Theme::Light, Theme::Dark] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        let shipped = [support::plugins::CHAT, support::plugins::ORBS];
+        if stage.install(&shipped, true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        let here = "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8a";
+        let (path, text) = support::orbs::record(
+            here,
+            "Tidy the garden",
+            "succeeded",
+            false,
+            &support::orbs::days_ago(1),
+        );
+        for (path, text) in away().into_iter().chain([(path, text)]) {
+            stage.write(&path, &text);
+        }
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        harness
+            .state_mut()
+            .app_mut()
+            .set_orb_places(vec![away_place()]);
+        support::kit::open_page(&mut harness, "Chat");
+        harness.run_steps(40);
+        save(&mut harness, "chat-away", theme);
+        harness.set_size(egui::vec2(560.0, 720.0));
+        harness.run_steps(40);
+        save(&mut harness, "chat-away-narrow", theme);
+        harness.set_size(egui::vec2(1280.0, 800.0));
+        for (name, run) in [("run-page-away", AWAY), ("run-page-here", here)] {
+            harness.state_mut().app_mut().open_ai_run(
+                support::orbs::DEFAULT_ORB,
+                Some(&app_core::RunRef {
+                    run: run.to_owned(),
+                    chat: "chat_01jd8x3k9q2m7v4c6b1n0p5r8c".to_owned(),
+                    title: "Tidy the garden".to_owned(),
+                }),
+                false,
+            );
+            harness.run_steps(40);
+            save(&mut harness, name, theme);
+        }
     }
 }
 

@@ -19,10 +19,22 @@ pub(crate) fn run_chip(ui: &mut egui::Ui, app: &mut App, run: &str) -> bool {
     let Some(menu) = app.run_move_menu(run) else {
         return false;
     };
-    ui.push_id(("run-location", run), |ui| {
-        draw(ui, app, &menu, Some(run), false)
-    })
-    .inner
+    // Its words line up with the text over and under it, so the room around
+    // them, which only shows on hover, starts before it.
+    let inset = if menu.moving() {
+        SPACE_8
+    } else {
+        Size::Sm.padding().0
+    };
+    let row = ui.available_rect_before_wrap();
+    let builder = egui::UiBuilder::new()
+        .id_salt(("run-location", run))
+        .max_rect(egui::Rect::from_min_max(
+            row.min - egui::vec2(inset, 0.0),
+            row.max,
+        ));
+    ui.scope_builder(builder, |ui| draw(ui, app, &menu, Some(run), false))
+        .inner
 }
 
 /// The chip on Home's composer. Returns whether its menu is open.

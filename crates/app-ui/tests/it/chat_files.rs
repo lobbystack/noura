@@ -24,7 +24,7 @@ use crate::support::{
 pub const CHAT_BOX: &str = "Ask anything";
 pub const ORB_BOX: &str = "Message Gardener";
 
-const GARDENER_ID: &str = "orb_01jd8x3k9q2m7v4c6b1n0p5r8d";
+pub const GARDENER_ID: &str = "orb_01jd8x3k9q2m7v4c6b1n0p5r8d";
 
 const GARDENER: &str = "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8d\ntype: orb\ntitle: Gardener\n\
      provider: Local\nmodel: claude-sonnet-5-5\nreads:\n- '[[Garden]]'\n---\n\
@@ -91,6 +91,18 @@ pub fn chat() -> Option<Desk> {
 }
 
 impl Desk {
+    /// Quit Noura and open it again on the same files, with `client` as
+    /// the provider.
+    pub fn restarted(self, client: Arc<dyn app_core::ai_client::AiStreamer>) -> Self {
+        drop(self.harness);
+        let system = FakeSystem::new(Platform::current());
+        let app_data = self.folders.0.path();
+        let mut harness = harness_with(app_data, self.picker.clone(), system);
+        harness.state_mut().app_mut().set_ai_client(client);
+        settle(&mut harness);
+        Self { harness, ..self }
+    }
+
     /// A file outside the workspace.
     pub fn outside(&self, name: &str, bytes: &[u8]) -> PathBuf {
         let folder = self.folders.1.path().join("Outside");
@@ -102,10 +114,15 @@ impl Desk {
 
     /// Press the attach button of the box `name` and pick `files`.
     pub fn attach(&mut self, name: &str, files: &[PathBuf]) {
+        self.attach_named(name, "Attach files", files);
+    }
+
+    /// [`attach`](Self::attach) with the button that's called `button`.
+    pub fn attach_named(&mut self, name: &str, button: &str, files: &[PathBuf]) {
         self.picker.answer_files(files);
         self.harness
             .get_by_role_and_label(Role::Form, name)
-            .get_by_role_and_label(Role::Button, "Attach files")
+            .get_by_role_and_label(Role::Button, button)
             .click();
         settle(&mut self.harness);
     }

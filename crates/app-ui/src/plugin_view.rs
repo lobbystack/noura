@@ -610,17 +610,41 @@ fn page_children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
     if let Some(name) = conversation_name(nodes) {
         ui.vertical_centered(|ui| avatar::name(ui, name));
         ui.add_space(crate::theme::spacing(ui.ctx()).gap_stack);
-        children(ui, &nodes[1..], kit);
+        over_conversation(ui, &nodes[1..], kit);
         return;
     }
     match nodes.split_first() {
         Some((first, rest)) if matches!(first.kind, ViewKind::Pill { .. }) => {
             ui.vertical_centered(|ui| node(ui, first, kit));
             ui.add_space(crate::theme::spacing(ui.ctx()).gap_stack);
-            children(ui, rest, kit);
+            over_conversation(ui, rest, kit);
         }
-        _ => children(ui, nodes, kit),
+        _ => over_conversation(ui, nodes, kit),
     }
+}
+
+/// `nodes` as [`children`] draws them, with what's over a conversation in
+/// line with its column.
+fn over_conversation(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
+    let talk = nodes
+        .iter()
+        .position(|node| matches!(node.kind, ViewKind::Conversation { .. }))
+        .unwrap_or(0);
+    let (over, rest) = nodes.split_at(talk);
+    if !over.is_empty() {
+        let available = ui.available_rect_before_wrap();
+        let builder = egui::UiBuilder::new()
+            .max_rect(conversation::column(available))
+            .layout(egui::Layout::top_down(egui::Align::Min));
+        let mut column = ui.new_child(builder);
+        children(&mut column, over, kit);
+        let height = column.min_rect().height();
+        // A part with nothing to show takes no room.
+        if height > 0.0 {
+            ui.allocate_exact_size(egui::vec2(available.width(), height), egui::Sense::hover());
+        }
+    }
+    children(ui, rest, kit);
 }
 
 fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {

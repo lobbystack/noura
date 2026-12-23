@@ -14,6 +14,8 @@ use plugin_sdk::{
 
 use crate::{State, failures, look, model, reason, sources, steps};
 
+/// The ID of this device as a place.
+const THIS_DEVICE: &str = "this-device";
 const TITLE: &str = "chat-title";
 const ACCESS: &str = "chat-access";
 const CHATGPT: &str = "chat-chatgpt";
@@ -88,6 +90,15 @@ fn current_run(state: &State) -> Option<Run> {
     taken.or(sent)
 }
 
+/// Whether the run `run` works on another device or moves to one, which is
+/// all its location is worth a line for.
+fn elsewhere(run: &str) -> bool {
+    ai::read_run_view(run)
+        .ok()
+        .and_then(|view| view.row.place)
+        .is_some_and(|place| place.id != THIS_DEVICE)
+}
+
 pub(crate) fn render(state: &mut State) -> Vec<Node> {
     if let Some(run) = state.run.clone() {
         return crate::run::render(state, &run);
@@ -111,8 +122,15 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         chat.as_ref().map_or("Chat", |chat| chat.title.as_str())
     };
     view.section_heading(View::ROOT, TITLE, chat_title, None);
-    if let Some(active) = run.as_ref().filter(|run| self::busy(run)) {
-        view.run_location(View::ROOT, "run-location", &active.id);
+    let runs = chat
+        .as_ref()
+        .and_then(|chat| ai::chat_runs(&chat.id).ok())
+        .unwrap_or_default();
+    let working = runs
+        .iter()
+        .rfind(|run| run.status == ai::OrbRunStatus::Running);
+    if let Some(away) = working.filter(|run| elsewhere(&run.id)) {
+        view.run_location(View::ROOT, "run-location", &away.id);
     }
     view.waiting(View::ROOT, "orb-waiting");
     let talk = view.conversation(View::ROOT, CONVERSATION, chat_title);
@@ -133,10 +151,6 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     if let Some(problem) = &problem {
         view.text(talk, "chat-problem", problem);
     }
-    let runs = chat
-        .as_ref()
-        .and_then(|chat| ai::chat_runs(&chat.id).ok())
-        .unwrap_or_default();
     let flow = chat
         .as_ref()
         .and_then(|chat| ai::chat_flow(&chat.id, &locale::current()).ok())

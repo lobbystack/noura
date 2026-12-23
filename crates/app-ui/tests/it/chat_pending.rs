@@ -1,5 +1,5 @@
 //! Writing while the AI works, through AccessKit: Send takes Stop's place
-//! once the message box holds something, Escape stops the run once nothing
+//! once the message box holds something and Stop moves beside it, Escape stops the run once nothing
 //! is open over it, and a message the model hasn't read says so.
 
 use std::{
@@ -16,10 +16,10 @@ use egui_kittest::kittest::{By, NodeT, Queryable};
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 
 use crate::{
-    chat_files::{CHAT_BOX, Desk, ORB_BOX, chat},
+    chat_files::{CHAT_BOX, Desk, GARDENER_ID, ORB_BOX, chat},
     support::{
         kit::{Ui, open_orb},
-        orbs::{app, say},
+        orbs::{DEFAULT_ORB, Setup, app, days_ago, opened, say},
         press, settle, wait_until,
     },
 };
@@ -123,7 +123,7 @@ fn yours(harness: &Ui) -> Vec<Vec<String>> {
 }
 
 #[test]
-fn text_turns_stop_into_send_and_the_message_waits_for_the_next_run() {
+fn text_puts_send_beside_stop_and_the_message_waits_for_the_next_run() {
     let Some((mut desk, held)) = working() else {
         return;
     };
@@ -132,7 +132,7 @@ fn text_turns_stop_into_send_and_the_message_waits_for_the_next_run() {
     assert_eq!(buttons(&desk.harness, CHAT_BOX), ["Stop"]);
     press(&mut desk.harness, Key::Backspace);
     desk.type_in(CHAT_BOX, "Make it three.");
-    assert_eq!(buttons(&desk.harness, CHAT_BOX), ["Send"]);
+    assert_eq!(buttons(&desk.harness, CHAT_BOX), ["Stop", "Send"]);
     assert_eq!(desk.harness.unnamed_widgets(), Vec::<String>::new());
     press(&mut desk.harness, Key::Enter);
     wait_until(&mut desk.harness, |harness| yours(harness).len() == 2);
@@ -175,18 +175,181 @@ fn text_turns_stop_into_send_and_the_message_waits_for_the_next_run() {
 }
 
 #[test]
-fn a_file_turns_stop_into_send_too() {
+fn a_file_puts_send_beside_stop_too() {
     let Some((mut desk, held)) = working() else {
         return;
     };
     let report = desk.outside("soil.pdf", b"%PDF-1.4");
     desk.attach(CHAT_BOX, &[report]);
-    assert_eq!(buttons(&desk.harness, CHAT_BOX), ["Send"]);
+    assert_eq!(buttons(&desk.harness, CHAT_BOX), ["Stop", "Send"]);
     desk.send(CHAT_BOX);
     shows(&mut desk.harness, "Pending");
     assert_eq!(buttons(&desk.harness, CHAT_BOX), ["Stop"]);
     assert_eq!(held.count(), 1);
     assert!(desk.said()[1].ends_with("/files/soil.pdf]]"));
+}
+
+/// The button `label` of the box `name`.
+fn button_rect(harness: &Ui, name: &str, label: &str) -> egui::Rect {
+    harness
+        .get_by_role_and_label(Role::Form, name)
+        .get_by_role_and_label(Role::Button, label)
+        .rect()
+}
+
+/// `inner` keeps inside `outer`.
+fn inside(outer: egui::Rect, inner: egui::Rect) -> bool {
+    outer.expand(0.5).contains_rect(inner)
+}
+
+#[test]
+fn stop_stays_left_of_send_and_send_never_moves() {
+    for width in [1280.0, 700.0, 560.0] {
+        let Some((mut desk, held)) = working() else {
+            return;
+        };
+        desk.harness.set_size(egui::vec2(width, 720.0));
+        settle(&mut desk.harness);
+        let access = |harness: &Ui| {
+            harness
+                .get_by_role_and_label(Role::Form, CHAT_BOX)
+                .get_by_role_and_label(Role::ComboBox, "Access")
+                .rect()
+        };
+        // An empty box has its one Stop where Send goes.
+        let alone = button_rect(&desk.harness, CHAT_BOX, "Stop");
+        let before = access(&desk.harness);
+        desk.type_in(CHAT_BOX, "Make it three.");
+        let stop = button_rect(&desk.harness, CHAT_BOX, "Stop");
+        let send = button_rect(&desk.harness, CHAT_BOX, "Send");
+        assert_eq!(send, alone, "at {width}");
+        assert!(stop.right() <= send.left(), "at {width}: {stop:?} {send:?}");
+        assert_eq!(stop.center().y, send.center().y);
+        assert_eq!(access(&desk.harness), before, "at {width}");
+        // Nothing in the row lies under Stop or past the box.
+        let form = desk.harness.get_by_role_and_label(Role::Form, CHAT_BOX);
+        assert!(inside(form.rect(), send), "at {width}");
+        for role in [Role::ComboBox, Role::Button] {
+            for other in form.query_all(By::new().role(role)) {
+                let label = other.accesskit_node().label().unwrap_or_default();
+                let rect = other.rect();
+                assert!(inside(form.rect(), rect), "{label} at {width}: {rect:?}");
+                if label != "Stop" && label != "Send" && rect.y_range().contains(stop.center().y) {
+                    assert!(rect.right() <= stop.left() + 0.5, "{label} at {width}");
+                }
+            }
+        }
+        // It stops the run and keeps what you wrote.
+        desk.harness
+            .get_by_role_and_label(Role::Form, CHAT_BOX)
+            .get_by_role_and_label(Role::Button, "Stop")
+            .click();
+        shows(&mut desk.harness, "Stopped.");
+        assert_eq!(desk.text(CHAT_BOX), "Make it three.");
+        assert_eq!(buttons(&desk.harness, CHAT_BOX), ["Send"]);
+        assert_eq!(button_rect(&desk.harness, CHAT_BOX, "Send"), alone);
+        assert_eq!(held.count(), 1);
+    }
+}
+
+/// A run of the chat [`away`] makes, on another of your computers.
+pub const AWAY: &str = "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b";
+
+/// The room before a small button's words.
+const CHIP_INSET: f32 = 12.0;
+
+const AWAY_DEVICE: &str = "abababababababababababababababab";
+
+/// The other computer, for this one to know by name.
+pub fn away_place() -> app_core::TestPlace {
+    app_core::TestPlace {
+        location: app_core::RunLocation::Device {
+            id: AWAY_DEVICE.to_owned(),
+            name: "Studio Mac".to_owned(),
+        },
+        destination: None,
+        unavailable: None,
+    }
+}
+
+/// The files of a chat whose run [`AWAY`] works on another computer now.
+pub fn away() -> Vec<(String, String)> {
+    let now = days_ago(0);
+    let folder = "Chats/garden--5r8c0c";
+    let chat = "chat_01jd8x3k9q2m7v4c6b1n0p5r8c";
+    let times = format!("created: {now}\nupdated: {now}\n");
+    let message = "chat-message_01jd8x3k9q2m7v4c6b1n0p5r81";
+    vec![
+        (
+            format!("{folder}/chat.md"),
+            format!(
+                "---\nid: {chat}\ntype: chat\ntitle: Garden\nretention: permanent\n\
+                 retention_days: null\n{times}---\n"
+            ),
+        ),
+        (
+            format!("{folder}/messages/2026-12-22/{message}.md"),
+            format!(
+                "---\nid: {message}\ntype: chat-message\nchat_id: {chat}\nrun_id: {AWAY}\n\
+                 kind: user\nstatus: completed\ncontent_type: text/markdown\n{times}---\n\n\
+                 Tidy the garden notes.\n"
+            ),
+        ),
+        (
+            format!("{folder}/Runs/2026-12-22/{AWAY}.md"),
+            format!(
+                "---\nid: {AWAY}\ntype: orb-run\norb_id: {DEFAULT_ORB}\nchat_id: {chat}\n\
+                 title: Tidy the garden\nstarted_by: you\nstatus: running\nquiet: false\n\
+                 executor: {AWAY_DEVICE}\nplace: {AWAY_DEVICE}\nstarted: {now}\n{times}---\n"
+            ),
+        ),
+    ]
+}
+
+/// What names a run's place, by its first words.
+fn places(harness: &Ui) -> Vec<(String, egui::Rect)> {
+    harness
+        .query_all(By::new().role(Role::Button))
+        .filter_map(|node| Some((node.accesskit_node().label()?, node.rect())))
+        .filter(|(label, _)| label.starts_with("Run on"))
+        .collect()
+}
+
+#[test]
+fn a_chat_says_where_its_run_works_only_when_that_is_elsewhere() {
+    let Some((mut desk, _)) = working() else {
+        return;
+    };
+    assert_eq!(places(&desk.harness), []);
+    app(&mut desk.harness).set_orb_places(vec![away_place()]);
+    settle(&mut desk.harness);
+    assert_eq!(places(&desk.harness), []);
+
+    let Some(mut opened) = opened(Setup {
+        provider: true,
+        files: away(),
+        ..Setup::default()
+    }) else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    app(harness).set_orb_places(vec![away_place()]);
+    crate::support::kit::open_page(harness, "Chat");
+    wait_until(harness, |harness| !places(harness).is_empty());
+    for width in [1280.0, 560.0] {
+        harness.set_size(egui::vec2(width, 720.0));
+        settle(harness);
+        let shown = places(harness);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].0, "Run on: Studio Mac");
+        // Its words start where the message box does.
+        let column = harness.get_by_role_and_label(Role::Form, CHAT_BOX).rect();
+        let words = shown[0].1.left() + CHIP_INSET;
+        assert!(
+            (words - column.left()).abs() < 1.0,
+            "at {width}: {words} {column:?}"
+        );
+    }
 }
 
 #[test]
@@ -310,11 +473,255 @@ fn an_orb_takes_a_message_while_it_works() {
     shows(&mut desk.harness, "Looking");
     assert_eq!(buttons(&desk.harness, ORB_BOX), ["Stop"]);
     desk.type_in(ORB_BOX, "And the shed.");
-    assert_eq!(buttons(&desk.harness, ORB_BOX), ["Send"]);
+    assert_eq!(buttons(&desk.harness, ORB_BOX), ["Stop", "Send"]);
     press(&mut desk.harness, Key::Enter);
     shows(&mut desk.harness, "Pending");
     held.end(say("."));
     asked(&mut desk.harness, &held, 2);
     assert!(held.last().contains("And the shed."));
     wait_until(&mut desk.harness, |harness| !has(harness, "Pending"));
+}
+
+/// The page of a run whose message waits goes on to the run that answers
+/// it: `orb` works on it, and its box is `name`.
+fn an_open_page_goes_on(orb: &str, name: &str) {
+    let Some(mut desk) = chat() else { return };
+    let held = Arc::new(Held::default());
+    app(&mut desk.harness).set_ai_client(held.clone());
+    let plugin = if orb == DEFAULT_ORB { "chat" } else { "orbs" };
+    if plugin == "orbs" {
+        open_orb(&mut desk.harness, "Gardener");
+    }
+    desk.type_in(name, "Plan the beds.");
+    press(&mut desk.harness, Key::Enter);
+    asked(&mut desk.harness, &held, 1);
+    held.write("Two beds");
+    shows(&mut desk.harness, "Two beds");
+    desk.type_in(name, "Make it three.");
+    press(&mut desk.harness, Key::Enter);
+    shows(&mut desk.harness, "Pending");
+
+    let chats = app(&mut desk.harness).ai_chats(plugin);
+    let engine = app(&mut desk.harness).workspace_engine().unwrap();
+    let chat = engine.list_chats().unwrap()[0].id.clone();
+    let runs = || -> Vec<String> {
+        let runs = chats.chat_runs(&chat).unwrap();
+        runs.into_iter().map(|run| run.id).collect()
+    };
+    let first = runs();
+    assert_eq!(first.len(), 1);
+    app(&mut desk.harness).open_ai_run(
+        orb,
+        Some(&app_core::RunRef {
+            run: first[0].clone(),
+            chat: chat.clone(),
+            title: "Plan the beds.".to_owned(),
+        }),
+        false,
+    );
+    settle(&mut desk.harness);
+    let panel = |harness: &Ui| {
+        harness
+            .query_by_role_and_label(Role::Complementary, "Run")
+            .is_some()
+    };
+    wait_until(&mut desk.harness, panel);
+    shows(&mut desk.harness, "Running");
+    shows(&mut desk.harness, "Pending");
+
+    held.end(say("."));
+    asked(&mut desk.harness, &held, 2);
+    held.write("Three beds");
+    // The page shows the next run's answer, with no press, and it's still
+    // a run's own page, at work.
+    shows(&mut desk.harness, "Three beds");
+    assert!(panel(&desk.harness));
+    assert!(has(&desk.harness, "Running"));
+    wait_until(&mut desk.harness, |harness| !has(harness, "Pending"));
+    assert_eq!(runs().len(), 2);
+    held.end(say("."));
+    shows(&mut desk.harness, "Done");
+    assert!(panel(&desk.harness));
+    assert_eq!(held.count(), 2);
+}
+
+#[test]
+fn an_open_chat_run_goes_on_to_the_run_that_answers_what_waits() {
+    an_open_page_goes_on(DEFAULT_ORB, CHAT_BOX);
+}
+
+#[test]
+fn an_open_orb_run_goes_on_to_the_run_that_answers_what_waits() {
+    an_open_page_goes_on(GARDENER_ID, ORB_BOX);
+}
+
+#[test]
+fn resume_after_a_restart_answers_what_waits() {
+    let Some((mut desk, _)) = working() else {
+        return;
+    };
+    desk.type_in(CHAT_BOX, "Make it three.");
+    press(&mut desk.harness, Key::Enter);
+    shows(&mut desk.harness, "Pending");
+
+    let held = Arc::new(Held::default());
+    let mut desk = desk.restarted(held.clone());
+    crate::support::kit::open_page(&mut desk.harness, "Chat");
+    wait_until(&mut desk.harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Button, "Resume")
+            .is_some()
+    });
+    // It waits for you: nothing goes out on its own.
+    for _ in 0..10 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        settle(&mut desk.harness);
+    }
+    assert_eq!(held.count(), 0);
+    let both = |harness: &Ui| -> Vec<String> {
+        yours(harness)
+            .into_iter()
+            .map(|message| message.join(" "))
+            .collect()
+    };
+    assert_eq!(
+        both(&desk.harness),
+        ["Plan the beds.", "Make it three. Pending"]
+    );
+
+    desk.harness
+        .get_by_role_and_label(Role::Button, "Resume")
+        .click();
+    asked(&mut desk.harness, &held, 1);
+    assert!(held.last().contains("Make it three."));
+    held.end(say("Three beds."));
+    shows(&mut desk.harness, "Three beds.");
+    wait_until(&mut desk.harness, |harness| {
+        !has(harness, "Pending")
+            && harness
+                .query_by_role_and_label(Role::Button, "Resume")
+                .is_none()
+    });
+    assert_eq!(both(&desk.harness), ["Plan the beds.", "Make it three."]);
+    assert_eq!(held.count(), 1);
+}
+
+/// What the box and a waiting message say in one language.
+struct Words {
+    language: app_core::LanguageChoice,
+    name: &'static str,
+    stop: &'static str,
+    send: &'static str,
+    attach: &'static str,
+    access: &'static str,
+    you: &'static str,
+    pending: &'static str,
+    problem: &'static str,
+}
+
+const FRENCH: Words = Words {
+    language: app_core::LanguageChoice::Fr,
+    name: "Posez votre question",
+    stop: "Arrêter",
+    send: "Envoyer",
+    attach: "Joindre des fichiers",
+    access: "Accès",
+    you: "Vous",
+    pending: "En attente",
+    problem: "« Mesures du potager pour le printemps prochain » est un dossier ou un lien. \
+              Joignez le fichier lui-même.",
+};
+
+const SPANISH: Words = Words {
+    language: app_core::LanguageChoice::Es,
+    name: "Pregunta lo que quieras",
+    stop: "Detener",
+    send: "Enviar",
+    attach: "Adjuntar archivos",
+    access: "Acceso",
+    you: "Tú",
+    pending: "Pendiente",
+    problem: "«Mesures du potager pour le printemps prochain» es una carpeta o un enlace. \
+              Adjunta el archivo.",
+};
+
+fn fits_a_narrow_window_in(words: &Words) {
+    let Some((mut desk, _)) = working() else {
+        return;
+    };
+    app(&mut desk.harness).set_language(words.language);
+    desk.harness.set_size(egui::vec2(560.0, 720.0));
+    settle(&mut desk.harness);
+    let name = words.name;
+    wait_until(&mut desk.harness, |harness| {
+        harness.query_by_role_and_label(Role::Form, name).is_some()
+    });
+    let alone = button_rect(&desk.harness, name, words.stop);
+
+    // A short message has its note beside it, and a long one under it.
+    for message in [
+        "Trois.",
+        "Dites-moi aussi lesquels ont besoin d'eau tous les jours, car je pars de jeudi à dimanche.",
+    ] {
+        desk.type_in(name, message);
+        assert_eq!(button_rect(&desk.harness, name, words.send), alone);
+        let stop = button_rect(&desk.harness, name, words.stop);
+        assert!(stop.right() <= alone.left());
+        press(&mut desk.harness, Key::Enter);
+        shows(&mut desk.harness, message);
+    }
+    let folder = desk
+        .outside("beside.md", b"")
+        .with_file_name("Mesures du potager pour le printemps prochain");
+    std::fs::create_dir_all(&folder).unwrap();
+    desk.type_in(name, "Et ceci");
+    desk.attach_named(name, words.attach, &[folder]);
+
+    let form = desk.harness.get_by_role_and_label(Role::Form, name);
+    let column = form.rect();
+    let page = column.expand2(egui::vec2(0.5, 10_000.0));
+    let problem = form.get_by_role_and_label(Role::Alert, words.problem);
+    assert!(inside(column, problem.rect()), "{:?}", problem.rect());
+    form.get_by_role_and_label(Role::ComboBox, words.access);
+    for role in [Role::Button, Role::ComboBox] {
+        for control in form.query_all(By::new().role(role)) {
+            assert!(inside(column, control.rect()), "{control:?}");
+            let label = control.accesskit_node().label();
+            let ours = [words.stop, words.send];
+            if !ours.contains(&label.as_deref().unwrap_or_default()) {
+                let stop = button_rect(&desk.harness, name, words.stop);
+                assert!(control.rect().right() <= stop.left() + 0.5, "{control:?}");
+            }
+        }
+    }
+    let notes: Vec<egui::Rect> = desk
+        .harness
+        .query_all(By::new().role(Role::Article).label(words.you))
+        .flat_map(|article| {
+            let labels = article.query_all(By::new().role(Role::Label));
+            labels.collect::<Vec<_>>()
+        })
+        .inspect(|label| assert!(page.contains_rect(label.rect()), "{label:?}"))
+        .filter(|label| label.accesskit_node().value().as_deref() == Some(words.pending))
+        .map(|label| label.rect())
+        .collect();
+    assert_eq!(notes.len(), 2);
+    // Each note stays on one line.
+    assert!(notes.iter().all(|note| note.height() < 24.0), "{notes:?}");
+    // Nothing says it in English.
+    for english in ["Pending", "Stop", "Send", "Attach files", "Access"] {
+        assert!(!has(&desk.harness, english), "{english}");
+        assert!(form.query_by_label(english).is_none(), "{english}");
+    }
+    assert_eq!(desk.harness.unnamed_widgets(), Vec::<String>::new());
+}
+
+#[test]
+fn french_fits_a_narrow_window() {
+    fits_a_narrow_window_in(&FRENCH);
+}
+
+#[test]
+fn spanish_fits_a_narrow_window() {
+    fits_a_narrow_window_in(&SPANISH);
 }

@@ -269,7 +269,7 @@ impl Size {
 
     /// The side padding without and with a leading icon, and the gap
     /// between icon and text.
-    fn padding(self) -> (f32, f32, f32) {
+    pub(crate) fn padding(self) -> (f32, f32, f32) {
         match self {
             Self::Sm => (SPACE_12, SPACE_8, SPACE_4),
             Self::Default => (SPACE_12, SPACE_8, SPACE_6), // half-step: an icon beside its label

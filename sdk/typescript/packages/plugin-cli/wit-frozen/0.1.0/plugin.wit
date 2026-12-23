@@ -1251,8 +1251,8 @@ interface ai {
   // files attached, and takes dropped and pasted ones.
   //
   // The composer also sends while its stop button is set, for `send-along`:
-  // the send button takes the stop button's place while the composer holds
-  // text or files.
+  // while the composer holds text or files, the send button takes the stop
+  // button's place and the stop button moves beside it.
   attach-to: func(composer: string, to: string) -> result<_, error>;
 
   // The files attached to the next message to `to`, in the order they were

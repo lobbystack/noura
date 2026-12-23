@@ -181,10 +181,15 @@ impl Draft {
         !encoding && (!self.written.text.trim().is_empty() || self.shown().next().is_some())
     }
 
+    /// Whether the box's plugin takes messages while something is under way.
+    pub(super) fn sends_while_working(&self) -> bool {
+        self.target.is_some()
+    }
+
     /// Whether the box sends while something is under way: its plugin takes
     /// messages meanwhile, and there's one to send.
     pub(super) fn sends_along(&self) -> bool {
-        self.target.is_some() && self.ready()
+        self.sends_while_working() && self.ready()
     }
 
     /// Whether Escape was pressed for the box, with nothing open that it
