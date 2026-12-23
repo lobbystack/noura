@@ -86,9 +86,10 @@
 		la solicitud. La aplicación comprueba al poco de iniciarse y después cada 6
 		horas. Esta comprobación no envía datos de tu espacio de trabajo ni de uso.
 		Los paquetes Linux <code>.deb</code>, <code>.rpm</code> y Arch no buscan
-		actualizaciones por sí mismos. Lo hace el gestor de paquetes de tu sistema,
-		según su propio calendario, a través de noura.app y GitHub, que reciben los
-		mismos datos. GitHub trata
+		actualizaciones por sí mismos. Si el gestor de paquetes de tu sistema tiene
+		nuestro repositorio, lo hace según su propio calendario, a través de
+		noura.app y GitHub, y ambos reciben tu dirección IP y los datos básicos de
+		la solicitud. GitHub trata
 		esa información según su
 		<a
 			href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement"

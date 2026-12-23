@@ -82,8 +82,9 @@
 		6 hours. The check sends no workspace or usage data. The Linux <code
 			>.deb</code
 		>, <code>.rpm</code>, and Arch packages don't check for updates themselves.
-		Your system's package manager checks on its own schedule, through noura.app
-		and GitHub, and both receive the same details. GitHub handles this
+		If your system's package manager has our repository, it checks on its own
+		schedule, through noura.app and GitHub, and both receive your IP address and
+		basic request details. GitHub handles this
 		information under the
 		<a
 			href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement"
