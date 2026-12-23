@@ -55,9 +55,9 @@ Al abrir un espacio de trabajo, Noura detiene los plugins del espacio anterior y
 
 Describe la herramienta que quieres en **Chat**, o a un Orb que pueda ejecutar código y usar `install_plugin`. Noura escribe el plugin, lo compila en tu equipo y lo instala, y su página aparece en el carril.
 
-En **Auto**, Noura instala el plugin sin preguntar, salvo que quiera conectarse a un sitio, usar tus proveedores de IA y tus Orbs, grabar audio, pegar texto en otras aplicaciones o ejecutar comandos de plugins que no sean Tareas y Proyectos. La pregunta nombra lo que quiere, incluido cada host. La actualización de un plugin que ya tiene uno de esos accesos vuelve a preguntar, porque reemplaza el código que permitiste. **Ask first** pregunta antes de cada plugin nuevo y de cada actualización, y **Full access** nunca pregunta.
+En **Auto**, Noura instala el plugin sin preguntar, salvo que quiera conectarse a un sitio, usar tus proveedores de IA y tus Orbs, grabar audio, pegar texto en otras aplicaciones o ejecutar comandos de plugins que no sean Tareas y Proyectos. La pregunta nombra lo que quiere, incluido cada host. La actualización de un plugin que ya tiene uno de esos accesos vuelve a preguntar, porque reemplaza el código que permitiste. **Ask first** pregunta antes de instalar un plugin nuevo o una actualización, y **Full access** nunca pregunta. En todos los modos, Noura inicia antes el plugin una vez sin permisos para comprobarlo, así que su código se ejecuta antes de la pregunta, pero no puede leer ni cambiar nada.
 
-Auto también pregunta antes de que un plugin se haga cargo de archivos que ya tienes. En un espacio sincronizado con carpetas privadas, pregunta antes de instalar un plugin que podría leerlo todo y además escribir archivos.
+Auto también pregunta antes de que un plugin se haga cargo de archivos que ya tienes. En un espacio sincronizado con carpetas privadas, pregunta antes de instalar un plugin que podría leer y además escribir archivos.
 
 La línea del chat que dice que Noura agregó o actualizó el plugin abre su página. **Deshacer ejecución** quita un plugin que agregó la ejecución y recupera la versión que actualizó.
 

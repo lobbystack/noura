@@ -55,9 +55,9 @@ Lorsque vous ouvrez un espace, Noura arrête les extensions du précédent et d�
 
 Décrivez l’outil voulu dans **Chat**, ou à un Orb qui peut exécuter du code et utiliser `install_plugin`. Noura écrit l’extension, la compile sur votre ordinateur et l’installe, et sa page apparaît dans le rail.
 
-En mode **Auto**, Noura installe l’extension sans rien demander, sauf si elle veut se connecter à un site, utiliser vos fournisseurs d’IA et vos Orbs, enregistrer du son, coller du texte dans d’autres applications ou exécuter des commandes d’extensions autres que Tâches et Projets. La question nomme ce qu’elle veut, y compris chaque hôte. La mise à jour d’une extension qui a déjà l’un de ces accès redemande, car elle remplace le code que vous aviez autorisé. Le mode **Ask first** demande avant chaque nouvelle extension et chaque mise à jour, et **Full access** ne demande jamais.
+En mode **Auto**, Noura installe l’extension sans rien demander, sauf si elle veut se connecter à un site, utiliser vos fournisseurs d’IA et vos Orbs, enregistrer du son, coller du texte dans d’autres applications ou exécuter des commandes d’extensions autres que Tâches et Projets. La question nomme ce qu’elle veut, y compris chaque hôte. La mise à jour d’une extension qui a déjà l’un de ces accès redemande, car elle remplace le code que vous aviez autorisé. Le mode **Ask first** demande avant d’installer une nouvelle extension ou une mise à jour, et **Full access** ne demande jamais. Dans tous les modes, Noura démarre d’abord l’extension une fois sans autorisation pour la vérifier : son code tourne donc avant la question, mais il ne peut rien lire ni modifier.
 
-Le mode Auto demande aussi avant qu’une extension prenne en charge des fichiers que vous avez déjà. Dans un espace synchronisé qui a des dossiers privés, il demande avant une extension qui pourrait à la fois tout lire et écrire des fichiers.
+Le mode Auto demande aussi avant qu’une extension prenne en charge des fichiers que vous avez déjà. Dans un espace synchronisé qui a des dossiers privés, il demande avant une extension qui pourrait à la fois lire et écrire des fichiers.
 
 La ligne du clavardage qui annonce l’ajout ou la mise à jour de l’extension ouvre sa page. **Défaire les modifications** retire une extension ajoutée par l’exécution et rétablit la version qu’elle a mise à jour.
 
