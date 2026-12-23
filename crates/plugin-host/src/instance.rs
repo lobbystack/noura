@@ -163,11 +163,10 @@ pub struct Services {
     /// Opens objects and the plugin's pages in the window you acted in,
     /// for `views`. Without one, every request fails.
     pub navigation: Option<Arc<dyn Navigation>>,
-    /// The plugin ships with Noura, so it may open any web address you
-    /// press. Any other plugin opens only addresses on the hosts its
-    /// `network` capability was granted, since an address can carry text
-    /// out of the workspace.
-    pub opens_any_address: bool,
+    /// Whether the plugin opens only addresses on the hosts it may connect
+    /// to, as one Noura's AI built does. Nobody read its code, and an
+    /// address can carry text out of the workspace.
+    pub opens_own_hosts_only: bool,
     /// Chats with the AI providers you set up, for `ai`. Without one,
     /// every call fails.
     pub ai: Option<Arc<dyn AiChats>>,
@@ -934,7 +933,7 @@ impl navigation::Host for HostState {
 
     fn open_url(&mut self, url: String) -> Result<(), types::Error> {
         let navigation = self.navigation()?;
-        if !self.services.opens_any_address {
+        if self.services.opens_own_hosts_only {
             let hosts = Capability::hosts(&self.grants.read());
             check_openable(&url, &hosts).map_err(types::Error::NetworkRefused)?;
         }

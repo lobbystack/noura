@@ -85,10 +85,10 @@ pub struct PluginBuild {
     pub name: String,
     /// The build's digest, so an answer counts for these bytes alone.
     pub build: String,
-    /// It updates an installed plugin, which wants more than it has.
+    /// It updates an installed plugin.
     pub updates: bool,
     pub reaches: Vec<PluginReach>,
-    /// What it may do, one line each.
+    /// What else it may do that matters for the answer, one line each.
     pub notes: Vec<String>,
 }
 
@@ -99,9 +99,9 @@ impl PluginBuild {
         let name = &self.name;
         if self.reaches.is_empty() {
             return if self.updates {
-                format!("Update {name}")
+                format!("Update {name}?")
             } else {
-                format!("Install {name}")
+                format!("Install {name}?")
             };
         }
         let wants: Vec<String> = self
@@ -116,7 +116,7 @@ impl PluginBuild {
                     format!("run commands of {}", listed(plugins))
                 }
                 PluginReach::Workspace => "read your whole workspace".to_owned(),
-                PluginReach::OwnFiles => "add and change its own files".to_owned(),
+                PluginReach::OwnFiles => "add, change and trash its own files".to_owned(),
             })
             .collect();
         format!("{name}{PLUGIN_WANTS}{}", listed(&wants))

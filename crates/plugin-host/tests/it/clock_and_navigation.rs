@@ -173,7 +173,7 @@ fn a_plugin_opens_only_addresses_on_hosts_it_may_reach() {
     let Some(probe) = plugins::built("probe_plugin") else {
         return;
     };
-    let pressed = |opens_any_address: bool, capabilities: &[&str]| {
+    let pressed = |own_hosts_only: bool, capabilities: &[&str]| {
         let opener = Arc::new(Opener::default());
         let navigation: Arc<dyn Navigation> = opener.clone();
         let (plugin, _folders) = plugins::running_as(
@@ -182,7 +182,7 @@ fn a_plugin_opens_only_addresses_on_hosts_it_may_reach() {
             capabilities,
             Services {
                 navigation: Some(navigation),
-                opens_any_address,
+                opens_own_hosts_only: own_hosts_only,
                 ..Services::default()
             },
         );
@@ -210,12 +210,12 @@ fn a_plugin_opens_only_addresses_on_hosts_it_may_reach() {
     };
     let network = "name = \"network\"\nhosts = [\"api.example.com\"]";
     assert_eq!(
-        pressed(false, &[VIEWS[0], network]),
+        pressed(true, &[VIEWS[0], network]),
         ["url https://api.example.com/page?q=1"]
     );
-    assert!(pressed(false, &VIEWS).is_empty());
-    // Chat and Orbs open the pages an answer cites.
-    assert_eq!(pressed(true, &VIEWS).len(), 7);
+    assert!(pressed(true, &VIEWS).is_empty());
+    // Every other plugin opens any address, as in Noura 0.7.
+    assert_eq!(pressed(false, &VIEWS).len(), 7);
 }
 
 #[test]

@@ -32,6 +32,13 @@ Required fields:
 Exact capability names (`[[capabilities]]` with `name = "..."`):
 `workspace-read`, `views`, `object-types`, `network`, `commands`, `inbox-sections`, `settings`, `tools`, `ai`, `speech`, `global-shortcuts`, `paste`, `menu-bar-items`, `notifications`, `events`.
 
+## Names and icons
+
+- Give the plugin a short name of one to three words that says what it shows, such as `Sun times`. Leave out "plugin", "app" and "Noura".
+- Give each page a title of one or two words. The rail shows the title's first letter, so start with a word that means something.
+- Pick the icon that fits for headings, empty states and lines: `calendar`, `done`, `folder`, `note`, `tasks` or `person`, from `ui.icon` in `plugin.wit`. Leave it out when none fits.
+- Name a button's icon with `setIcon` from `noura:plugin/buttons@0.1.0`: `create`, `previous`, `next`, `more`, `repeat` or `plain`.
+
 ## Build a JavaScript plugin with `componentize-qjs` (recommended)
 
 Use plain ES modules and `componentize-qjs`. It needs no Rust, Node, or C linker, and compiles a component in roughly 0.2 seconds.
@@ -81,7 +88,7 @@ The rest installs without a question unless the person chose to be asked first. 
 
 ## Update a plugin
 
-Change the source, raise `version`, build and call `install_plugin` again with the same `id`. An update that wants nothing new never asks. Keep the build folder's source in the workspace when the person may want changes later, because `$NOURA_SCRATCH` belongs to one run.
+Change the source, raise `version`, build and call `install_plugin` again with the same `id`. Keep the build folder's source in the workspace when the person may want changes later, because `$NOURA_SCRATCH` belongs to one run.
 
 ## Rules that refuse an install
 

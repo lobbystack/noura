@@ -25,6 +25,10 @@ use crate::AppError;
 /// folder.
 const STAGED: &str = "plugins/staged";
 
+/// Where each AI-built plugin's last version waits for Undo run, under the
+/// app data folder, as `<plugin>/<build>/`.
+const PREVIOUS: &str = "plugins/previous";
+
 /// How long a new build may take to start and draw its views.
 const STARTING: Duration = Duration::from_secs(60);
 
@@ -61,19 +65,62 @@ pub(crate) struct BuildGrant {
 }
 
 /// This device's record of a plugin the AI built.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(super) struct AiBuilt {
-    /// The run that installed the newest build. Empty for a plugin you
-    /// approved in Noura 0.7.
+    /// The runs that installed its builds, the oldest first. The first is
+    /// empty for a plugin you approved in Noura 0.7.
     #[serde(default)]
-    run: String,
-    /// The installs that granted something, the oldest first.
+    runs: Vec<String>,
+    /// The installs that asked you or granted something, the oldest first.
     #[serde(default)]
     grants: Vec<BuildGrant>,
     /// What builds declared and you revoked, so no later build gets it
     /// back.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     withheld: Vec<Capability>,
+    /// The version the newest run replaced, for Undo run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    replaced: Option<Box<Replaced>>,
+}
+
+/// A version a run replaced, whose build is in [`PREVIOUS`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Replaced {
+    run: String,
+    /// The build, as [`Candidate::digest`] names it.
+    build: String,
+    record: Record,
+}
+
+/// What Undo run can do with a plugin its run installed.
+enum Undo<'a> {
+    /// Remove it: only this run installed it.
+    Remove,
+    Restore(&'a Replaced),
+    /// A later run updated it, or its last version is gone.
+    Stays,
+}
+
+impl AiBuilt {
+    fn undo(&self, run: &str) -> Option<Undo<'_>> {
+        if !self.runs.iter().any(|known| known == run) {
+            return None;
+        }
+        Some(match &self.replaced {
+            Some(replaced) if replaced.run == run => Undo::Restore(replaced),
+            _ if self.runs == [run] => Undo::Remove,
+            _ => Undo::Stays,
+        })
+    }
+}
+
+/// Where Undo run stands with the plugins a run installed.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct BuildsToUndo {
+    /// It can take one back.
+    pub(crate) any: bool,
+    /// The names of the ones that stay.
+    pub(crate) stay: Vec<String>,
 }
 
 /// What installing a build would change.
@@ -225,7 +272,10 @@ pub(super) fn adopt_staged(app_data: &Path, records: &mut super::Records) {
         });
         if from_staging && !record.shipped {
             record.folder = None;
-            record.built_by_ai = Some(AiBuilt::default());
+            record.built_by_ai = Some(AiBuilt {
+                runs: vec![String::new()],
+                ..AiBuilt::default()
+            });
         }
     }
 }
@@ -353,6 +403,9 @@ impl Plugins {
             None => None,
         };
         let fresh = previous.is_none();
+        let replaced = previous
+            .as_ref()
+            .and_then(|previous| self.keep_previous(&id, previous, &grant.run));
         match &previous {
             Some(_) => host.update(candidate),
             None => {
@@ -368,9 +421,12 @@ impl Plugins {
         Capability::approve(&mut record.approved, &grant.granted);
         record.approved = Capability::granted(&manifest.capabilities, &record.approved);
         let built = record.built_by_ai.get_or_insert_default();
-        built.run.clone_from(&grant.run);
+        if built.runs.last() != Some(&grant.run) {
+            built.runs.push(grant.run.clone());
+        }
+        built.replaced = replaced;
         built.withheld = withheld;
-        if fresh || !grant.granted.is_empty() {
+        if fresh || grant.asked || !grant.granted.is_empty() {
             built.grants.push(grant);
         }
         let begun = self
@@ -439,6 +495,7 @@ impl Plugins {
         }) {
             tracing::warn!(code = %error.code, "a failed plugin's record stayed");
         }
+        self.tidy_previous(id);
         if installed && self.enabled().iter().any(|enabled| enabled == id) {
             self.start(id);
         }
@@ -527,23 +584,150 @@ impl Plugins {
             .plugins
             .values()
             .filter_map(|record| record.built_by_ai.as_ref())
-            .any(|built| built.run == run)
+            .any(|built| built.runs.last().is_some_and(|last| last == run))
     }
 
-    /// Remove the plugins the run `run` added and no later run updated.
-    fn undo_builds(&mut self, run: &str) -> Result<(), AppError> {
-        let added: Vec<String> = self
+    /// Keep the build and the record `previous` for Undo run of the run
+    /// `run`, which replaces them. A run that updates a plugin again keeps
+    /// what it replaced first. Without the copy the update can't be undone,
+    /// which is no reason to refuse it.
+    fn keep_previous(&self, id: &str, previous: &Previous, run: &str) -> Option<Box<Replaced>> {
+        let mut record = previous.record.clone();
+        let built = record.built_by_ai.as_mut()?;
+        let earlier = built.replaced.take();
+        if built.runs.last().is_some_and(|last| last == run) {
+            return earlier.filter(|earlier| earlier.run == run);
+        }
+        let build = previous.candidate.digest();
+        let folder = self.app_data.join(PREVIOUS).join(id).join(&build);
+        if let Err(error) = previous.candidate.write_to(&folder) {
+            tracing::warn!(
+                code = error.code.as_str(),
+                "a plugin's last version wasn't kept"
+            );
+            return None;
+        }
+        Some(Box::new(Replaced {
+            run: run.to_owned(),
+            build,
+            record,
+        }))
+    }
+
+    /// Remove the versions of the plugin `id` that Undo run no longer
+    /// needs.
+    pub(super) fn tidy_previous(&self, id: &str) {
+        let kept = self
             .records
             .plugins
+            .get(id)
+            .and_then(|record| record.built_by_ai.as_ref()?.replaced.as_ref())
+            .map(|replaced| replaced.build.as_str());
+        let folder = self.app_data.join(PREVIOUS).join(id);
+        let removed = match kept {
+            None => std::fs::remove_dir_all(&folder),
+            Some(kept) => std::fs::read_dir(&folder).and_then(|entries| {
+                entries
+                    .flatten()
+                    .filter(|entry| entry.file_name() != kept)
+                    .try_for_each(|entry| std::fs::remove_dir_all(entry.path()))
+            }),
+        };
+        if let Err(error) = removed
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(%error, "a plugin's old version stayed on disk");
+        }
+    }
+
+    /// The plugins the run `run` installed, and what Undo run can do with
+    /// each.
+    fn undoes<'a>(&'a self, run: &'a str) -> impl Iterator<Item = (&'a String, Undo<'a>)> {
+        self.records
+            .plugins
             .iter()
-            .filter(|(_, record)| {
-                record.built_by_ai.as_ref().is_some_and(|built| {
-                    built.run == run && built.grants.first().is_some_and(|grant| grant.run == run)
-                })
+            .filter_map(move |(id, record)| Some((id, record.built_by_ai.as_ref()?.undo(run)?)))
+    }
+
+    fn builds_to_undo(&self, run: &str) -> BuildsToUndo {
+        let mut builds = BuildsToUndo::default();
+        for (id, undo) in self.undoes(run) {
+            match undo {
+                Undo::Stays => builds.stay.push(
+                    self.manifests
+                        .get(id)
+                        .map_or_else(|| id.clone(), |manifest| manifest.name.clone()),
+                ),
+                Undo::Remove | Undo::Restore(_) => builds.any = true,
+            }
+        }
+        builds
+    }
+
+    /// The plugins the run `run` updated last, and the builds it replaced.
+    fn replaced_in(&self, run: &str) -> Vec<(String, String)> {
+        self.undoes(run)
+            .filter_map(|(id, undo)| match undo {
+                Undo::Restore(replaced) => Some((id.clone(), replaced.build.clone())),
+                _ => None,
             })
+            .collect()
+    }
+
+    /// Take back what the run `run` installed. `builds` holds the versions
+    /// it replaced, none for one this device can't read anymore, whose
+    /// plugin stays as it is.
+    fn undo_builds(
+        &mut self,
+        host: &PluginHost,
+        run: &str,
+        builds: Vec<(String, Option<Candidate>)>,
+    ) -> Result<(), AppError> {
+        let added: Vec<String> = self
+            .undoes(run)
+            .filter(|(_, undo)| matches!(undo, Undo::Remove))
             .map(|(id, _)| id.clone())
             .collect();
-        added.iter().try_for_each(|id| self.uninstall(id))
+        for id in &added {
+            self.uninstall(id)?;
+        }
+        for (id, candidate) in builds {
+            // Another run may have updated it since.
+            let record = self.records.plugins.get(&id).cloned();
+            let Some(built) = record
+                .as_ref()
+                .and_then(|record| record.built_by_ai.as_ref())
+            else {
+                continue;
+            };
+            let Some(Undo::Restore(replaced)) = built.undo(run) else {
+                continue;
+            };
+            let Some(candidate) = candidate.filter(|build| build.digest() == replaced.build) else {
+                self.save_records(|records| {
+                    if let Some(built) = records
+                        .plugins
+                        .get_mut(&id)
+                        .and_then(|record| record.built_by_ai.as_mut())
+                    {
+                        built.replaced = None;
+                    }
+                })?;
+                self.tidy_previous(&id);
+                continue;
+            };
+            // What you took back since stays gone.
+            let withheld = self.withheld(&id);
+            let mut record = replaced.record.clone();
+            record.approved = Capability::added(&withheld, &record.approved);
+            if let Some(built) = &mut record.built_by_ai {
+                built.withheld = withheld;
+            }
+            host.update(&candidate)
+                .map_err(|error| super::from_install(&error))?;
+            self.put_back(host, &id, Some(Previous { candidate, record }));
+        }
+        Ok(())
     }
 }
 
@@ -597,7 +781,12 @@ impl PluginService {
             None => Ok(()),
         };
         self.wake();
-        result.map(|()| self.with(|plugins| plugins.installed_build(&id)))
+        result.map(|()| {
+            self.with(|plugins| {
+                plugins.tidy_previous(&id);
+                plugins.installed_build(&id)
+            })
+        })
     }
 
     fn wait_for_start(
@@ -650,9 +839,32 @@ impl PluginService {
         self.with(|plugins| plugins.built_in(run))
     }
 
-    /// Remove the plugins the run `run` added, as Undo run does.
+    pub(crate) fn builds_to_undo(&self, run: &str) -> BuildsToUndo {
+        self.with(|plugins| plugins.builds_to_undo(run))
+    }
+
+    /// Take back the plugins the run `run` installed, as Undo run does: one
+    /// it added goes, and one it updated runs the version before again. A
+    /// plugin a later run updated stays.
     pub(crate) fn undo_builds(&self, run: &str) -> Result<(), AppError> {
-        let undone = self.with(|plugins| plugins.undo_builds(run));
+        let (host, app_data, builds) = self.with(|plugins| {
+            plugins
+                .host()
+                .map(|host| (host, plugins.app_data.clone(), plugins.replaced_in(run)))
+        })?;
+        // Compiled without the lock, as an install is.
+        let builds = builds
+            .into_iter()
+            .map(|(id, build)| {
+                let folder = app_data.join(PREVIOUS).join(&id).join(&build);
+                let candidate = host
+                    .inspect_update(&id, &folder)
+                    .ok()
+                    .filter(|candidate| candidate.digest() == build);
+                (id, candidate)
+            })
+            .collect();
+        let undone = self.with(|plugins| plugins.undo_builds(&host, run, builds));
         self.wake();
         undone
     }

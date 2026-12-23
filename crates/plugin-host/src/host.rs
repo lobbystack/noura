@@ -79,6 +79,16 @@ impl Candidate {
     pub fn digest(&self) -> String {
         digest(&self.manifest_bytes, &self.component_bytes)
     }
+
+    /// Write the build to the new folder `folder`, which
+    /// [`PluginHost::inspect_update`] reads back.
+    pub fn write_to(&self, folder: &Path) -> Result<(), InstallError> {
+        let entry = folder.join(&self.manifest.entry);
+        std::fs::create_dir_all(entry.parent().unwrap_or(folder))
+            .and_then(|()| write_durably(&entry, &self.component_bytes))
+            .and_then(|()| write_durably(&folder.join(INSTALLED_MANIFEST), &self.manifest_bytes))
+            .map_err(|error| InstallError::storage("keep the plugin's build", &error))
+    }
 }
 
 /// Where the code of a loaded plugin came from.

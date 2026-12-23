@@ -21,7 +21,7 @@ use plugin_host::{
 use serde_json::Value;
 
 use super::{
-    Ai, copy, files, lock, run,
+    Ai, copy, files, lock, plugin_builds, run,
     thinking::{self, Thinking, Thought},
 };
 use crate::i18n::Lang;
@@ -191,7 +191,11 @@ impl Ai {
             lang,
             &mut ended,
         );
-        lock(&self.drawn).keep_ended(id, ended);
+        {
+            let mut drawn = lock(&self.drawn);
+            drawn.keep_ended(id, ended);
+            drawn.keep_installs(installs(messages, &items));
+        }
         for item in &mut items {
             if let AiFlowItem::Answer(answer) = item
                 && let Some(message) = messages.iter().find(|known| known.id == answer.message)
@@ -201,6 +205,38 @@ impl Ai {
         }
         Ok(items)
     }
+}
+
+/// The steps in `items` that installed a plugin, by their IDs, each with
+/// the plugin's ID and name. A line over one call is that call's step too.
+fn installs(messages: &[ChatMessage], items: &[AiFlowItem]) -> Vec<(String, (String, String))> {
+    let installed: HashMap<&str, (String, String)> = messages
+        .iter()
+        .filter(|message| {
+            message.kind == ChatMessageKind::ToolResult
+                && message.tool_name.as_deref() == Some(plugin_builds::INSTALL_PLUGIN)
+        })
+        .filter_map(|message| {
+            let result: Value = serde_json::from_str(&message.content).ok()?;
+            let named = |field: &str| Some(result[field].as_str()?.to_owned());
+            Some((message.id.as_str(), (named("plugin")?, named("name")?)))
+        })
+        .collect();
+    let mut steps = Vec::new();
+    for item in items {
+        let AiFlowItem::Steps(group) = item else {
+            continue;
+        };
+        for step in &group.steps {
+            if let Some(plugin) = step.result.as_deref().and_then(|id| installed.get(id)) {
+                steps.push((step.id.clone(), plugin.clone()));
+                if group.words == step.words {
+                    steps.push((group.id.clone(), plugin.clone()));
+                }
+            }
+        }
+    }
+    steps
 }
 
 fn flow<'a>(

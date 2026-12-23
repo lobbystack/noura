@@ -53,6 +53,13 @@ pub(crate) struct NameDraft {
     pub sent: bool,
 }
 
+/// A plugin a step in a chat installed, and its first page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepPlugin {
+    pub name: String,
+    pub page_id: String,
+}
+
 impl App {
     /// The Plugins page's rows: every plugin installed on this device or
     /// enabled in the open workspace.
@@ -195,6 +202,22 @@ impl App {
     /// Whether the rail page `page_id` is a plugin's.
     pub fn is_plugin_page(&self, page_id: &str) -> bool {
         is_plugin_page(page_id)
+    }
+
+    /// The plugin that the step `step` of a chat installed or updated, while
+    /// it has a page here.
+    pub fn plugin_of_step(&self, step: &str) -> Option<StepPlugin> {
+        let (id, name) = self.session.ai.installed_in_step(step)?;
+        let first = format!("plugin:{id}:");
+        let frame = self.plugin_frame();
+        let (page_id, _) = frame
+            .pages()
+            .iter()
+            .find(|(page, _)| page.starts_with(&first))?;
+        Some(StepPlugin {
+            name,
+            page_id: page_id.clone(),
+        })
     }
 
     /// This computer's time zone, where the days of a plugin's calendar

@@ -252,7 +252,7 @@ const PLUGIN_WANTS_ROWS: &[[&str; 3]] = &[
     ["record your microphone and computer audio", "enregistrer votre micro et le son de l'ordinateur", "grabar tu micrófono y el audio del equipo"],
     ["paste into other apps", "coller du texte dans d'autres applications", "pegar texto en otras aplicaciones"],
     ["read your whole workspace", "lire tout votre espace de travail", "leer todo tu espacio de trabajo"],
-    ["add and change its own files", "ajouter et modifier ses propres fichiers", "agregar y cambiar sus propios archivos"],
+    ["add, change and trash its own files", "ajouter, modifier et mettre à la corbeille ses propres fichiers", "agregar, cambiar y mover a la papelera sus propios archivos"],
     ["run commands of ", "exécuter des commandes de ", "ejecutar comandos de "],
     ["connect to ", "se connecter à ", "conectarse a "],
 ];
@@ -260,6 +260,9 @@ const PLUGIN_WANTS_ROWS: &[[&str; 3]] = &[
 /// The messages, by the file that words them.
 #[rustfmt::skip]
 const MESSAGE_ROWS: &[[&str; 3]] = &[
+    // ai/plugin_builds.rs
+    ["Add, change and trash its own files.", "Ajouter, modifier et mettre à la corbeille ses propres fichiers.", "Agregar, cambiar y mover a la papelera sus propios archivos."],
+    ["Send your messages, chats and this workspace's content to the AI providers you set up.", "Envoyer vos messages, vos conversations et le contenu de cet espace de travail aux fournisseurs d'IA que vous avez configurés.", "Enviar tus mensajes, tus conversaciones y el contenido de este espacio de trabajo a los proveedores de IA que configuraste."],
     // account.rs
     ["Your sync session ended. Sign in again; this device keeps its keys.", "Votre session de synchronisation a pris fin. Reconnectez-vous ; cet appareil garde ses clés.", "Tu sesión de sincronización terminó. Vuelve a iniciar sesión; este dispositivo conserva sus claves."],
     ["Sign in to sync again.", "Connectez-vous pour synchroniser de nouveau.", "Inicia sesión para volver a sincronizar."],
@@ -1328,8 +1331,8 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
 #[rustfmt::skip]
 const ACTION_ROWS: &[[&str; 3]] = &[
     // approvals.rs
-    ["Install {name}", "Installer {name}", "Instalar {name}"],
-    ["Update {name}", "Mettre à jour {name}", "Actualizar {name}"],
+    ["Install {name}?", "Installer {name} ?", "¿Instalar {name}?"],
+    ["Update {name}?", "Mettre à jour {name} ?", "¿Actualizar {name}?"],
     // ai/copy.rs
     ["Use Noura's tools", "Utiliser les outils de Noura", "Usar las herramientas de Noura"],
     ["Use {plugin}", "Utiliser {plugin}", "Usar {plugin}"],

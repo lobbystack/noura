@@ -8,7 +8,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use local_core::WorkspaceEngine;
-use plugin_host::{AiToolCall, AiToolDefinition, Capability};
+use plugin_host::{AiToolCall, AiToolDefinition, Capability, Grant};
 use serde_json::{Value, json};
 use workspace_format::orb::{self, ApprovalMode, EVERYTHING, Orb, StartedBy};
 
@@ -18,7 +18,7 @@ use super::{
 };
 use crate::{
     approvals::{self, Decision, Effect, Facts, PluginBuild, PluginReach, Reason, Touch},
-    plugins::{Access, BuildGrant, PluginService, WeakPluginService},
+    plugins::{Access, BuildGrant, BuildsToUndo, PluginService, WeakPluginService},
 };
 
 /// The tool's name.
@@ -136,9 +136,7 @@ fn reaches(added: &[Capability], orb: Option<&Orb>) -> Vec<PluginReach> {
                 let mut plugins: Vec<String> = Vec::new();
                 for target in targets {
                     let plugin = target.split('/').next().unwrap_or(target);
-                    if !OPEN_TARGETS.contains(&plugin)
-                        && !plugins.iter().any(|known| known == plugin)
-                    {
+                    if !is_open(target) && !plugins.iter().any(|known| known == plugin) {
                         plugins.push(plugin.to_owned());
                     }
                 }
@@ -152,15 +150,43 @@ fn reaches(added: &[Capability], orb: Option<&Orb>) -> Vec<PluginReach> {
     reaches
 }
 
-/// What `added` lets a plugin do, one line each, without what the
-/// question's title says in full.
-fn notes(added: &[Capability]) -> Vec<String> {
-    added
-        .iter()
-        .filter(|capability| !matches!(capability, Capability::Network { .. } | Capability::Paste))
-        .flat_map(Capability::grants)
-        .map(|(_, line)| line)
-        .collect()
+/// What else a plugin granted `added` may do that matters for the answer,
+/// one line each: read the workspace, change files, and where your content
+/// goes. What the question's title says for `reaches` goes unsaid, and so
+/// does the rest, such as its pages.
+fn notes(added: &[Capability], reaches: &[PluginReach]) -> Vec<String> {
+    let mut notes = Vec::new();
+    for capability in added {
+        match capability {
+            Capability::WorkspaceRead if !reaches.contains(&PluginReach::Workspace) => {
+                notes.push("Read the files and folders in your workspace.".to_owned());
+            }
+            Capability::ObjectTypes if !reaches.contains(&PluginReach::OwnFiles) => {
+                notes.push("Add, change and trash its own files.".to_owned());
+            }
+            Capability::Ai => notes.push(
+                "Send your messages, chats and this workspace's content to the AI providers you \
+                 set up."
+                    .to_owned(),
+            ),
+            Capability::Commands { .. } => {
+                notes.extend(capability.grants().into_iter().filter_map(
+                    |(grant, line)| match grant {
+                        Grant::Target(target) if is_open(&target) => Some(line),
+                        _ => None,
+                    },
+                ));
+            }
+            _ => {}
+        }
+    }
+    notes
+}
+
+/// Whether a build may run the command or the plugin `target` names
+/// without a question.
+fn is_open(target: &str) -> bool {
+    OPEN_TARGETS.contains(&target.split('/').next().unwrap_or(target))
 }
 
 impl Ai {
@@ -223,6 +249,7 @@ impl Ai {
             return Ok(Settled::Answered(
                 json!({
                     "status": "unchanged",
+                    "plugin": manifest.id,
                     "name": manifest.name,
                     "message": "This very build is installed already.",
                 })
@@ -232,26 +259,26 @@ impl Ai {
         let policy = self.policy(run, engine);
         let updates = check.installed.is_some();
         let mut asked = false;
-        // An update that wants nothing new keeps the answer you gave.
-        if !updates || !check.added.is_empty() {
-            let build = PluginBuild {
-                id: manifest.id.clone(),
-                name: manifest.name.trim().to_owned(),
-                build: candidate.digest(),
-                updates,
-                reaches: reaches(&check.added, policy.orb.as_ref()),
-                notes: notes(&check.added),
-            };
-            let facts = Facts {
-                effect: Some(Effect::Change),
-                touches: vec![Touch::Plugin(Box::new(build.clone()))],
-            };
-            if let Decision::Asks(_) = approvals::decide(&facts, policy.context, policy.mode) {
-                if !self.ask_inside(engine, run, call, Reason::Plugin(Box::new(build))) {
-                    return Ok(Settled::Denied);
-                }
-                asked = true;
+        // An update that wants nothing new reaches nowhere new, so only Ask
+        // first asks about it: it asks before any new code runs.
+        let reaches = reaches(&check.added, policy.orb.as_ref());
+        let build = PluginBuild {
+            id: manifest.id.clone(),
+            name: manifest.name.trim().to_owned(),
+            build: candidate.digest(),
+            updates,
+            notes: notes(&check.added, &reaches),
+            reaches,
+        };
+        let facts = Facts {
+            effect: Some(Effect::Change),
+            touches: vec![Touch::Plugin(Box::new(build.clone()))],
+        };
+        if let Decision::Asks(_) = approvals::decide(&facts, policy.context, policy.mode) {
+            if !self.ask_inside(engine, run, call, Reason::Plugin(Box::new(build))) {
+                return Ok(Settled::Denied);
             }
+            asked = true;
         }
         let grant = BuildGrant {
             at: self.system.now().to_string(),
@@ -295,9 +322,16 @@ impl Ai {
             .is_some_and(|plugins| plugins.built_in(run))
     }
 
-    /// Remove the plugins the run `run` added, as Undo run does.
+    /// Take back the plugins the run `run` installed, as Undo run does.
     pub(super) fn undo_plugins(&self, run: &str) -> Result<(), crate::AppError> {
         self.plugin_service()
             .map_or(Ok(()), |plugins| plugins.undo_builds(run))
+    }
+
+    /// Where Undo run stands with the plugins the run `run` installed.
+    pub(super) fn plugins_to_undo(&self, run: &str) -> BuildsToUndo {
+        self.plugin_service()
+            .map(|plugins| plugins.builds_to_undo(run))
+            .unwrap_or_default()
     }
 }

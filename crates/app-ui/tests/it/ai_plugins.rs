@@ -38,6 +38,7 @@ hosts = ["api.sunrise-sunset.org"]
 "#;
 
 const ASKED: &str = "Build a plugin that shows sunrise and sunset";
+const UPDATE: &str = "Update Sun times?";
 const QUESTION: &str = "Sun times wants to connect to api.sunrise-sunset.org";
 
 /// A chat whose AI built the plugin Sun times and asks to install it, or
@@ -54,10 +55,7 @@ fn asking(how: Draw) -> Option<Scene> {
     stage.install(&[CHAT, ORBS], true)?;
     set_up_provider(stage.app_data());
     let stage = stage.on_launch(|app| {
-        app.set_ai_client(Arc::new(Script::new(vec![(
-            "install_plugin",
-            serde_json::json!({ "folder": "build/sun-times" }),
-        )])));
+        app.set_ai_client(installs());
     });
     let mut scene = stage.draw(how);
     let harness = &mut scene.harness;
@@ -84,6 +82,31 @@ fn allow(harness: &mut support::kit::Ui) {
             .query_by_role_and_label(Role::Link, "Hello")
             .is_some()
     });
+}
+
+/// Choose Ask first and send again, with a new version in the folder.
+fn ask_again(harness: &mut support::kit::Ui, folder: &std::path::Path) {
+    std::fs::write(
+        folder.join("build/sun-times/plugin.toml"),
+        MANIFEST.replace(
+            "version = \"0.1.0\"\ninterface",
+            "version = \"0.2.0\"\ninterface",
+        ),
+    )
+    .unwrap();
+    let app = harness.state_mut().app_mut();
+    app.set_ai_client(installs());
+    app.set_ai_asks_before_changes(true).unwrap();
+    settle(harness);
+    send(harness, "Show the length of the day too");
+    wait_for_sheet(harness, UPDATE);
+}
+
+fn installs() -> Arc<Script> {
+    Arc::new(Script::new(vec![(
+        "install_plugin",
+        serde_json::json!({ "folder": "build/sun-times" }),
+    )]))
 }
 
 fn open_details(harness: &mut support::kit::Ui) {
@@ -123,14 +146,30 @@ fn you_allow_what_it_wants_then_find_its_page_and_its_badge() {
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 
     allow(harness);
+    // The step in the chat leads to the page, and its caret to the details.
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Link, "Added Sun times")
+            .is_some()
+    });
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+    assert!(harness.query_by_label("Add one").is_none());
     harness
-        .get_by_role_and_label(Role::Navigation, "Pages")
-        .get_by_role_and_label(Role::Link, "Hello")
+        .get_by_role_and_label(Role::Link, "Added Sun times")
         .click();
     settle(harness);
+    harness.get_by_label("Add one");
 
     open_details(harness);
-    harness.get_by_label("Built by AI");
+    // The badge sits on the version's line, under the name.
+    let badge = harness.get_by_label("Built by AI").rect();
+    let version = harness
+        .get_all_by_label("Version 0.1.0")
+        .map(|node| node.rect())
+        .min_by(|a, b| a.top().total_cmp(&b.top()))
+        .unwrap();
+    assert!(badge.left() > version.right(), "{badge:?} {version:?}");
+    assert!((badge.center().y - version.center().y).abs() < 3.0);
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
     harness
         .get_by_role_and_label(Role::Button, "Uninstall")
@@ -157,6 +196,7 @@ fn the_question_and_the_badge_render() {
         let Some(mut scene) = asking(Draw::Window { theme, gpu: true }) else {
             return;
         };
+        let folder = scene.folder.clone();
         let harness = &mut scene.harness;
         leave(harness);
         let sheet = harness
@@ -172,6 +212,29 @@ fn the_question_and_the_badge_render() {
         settle(harness);
         leave(harness);
         save(harness, "ai-plugin-installed", theme);
+        ask_again(harness, &folder);
+        let sheet = harness
+            .get_by_role_and_label(Role::AlertDialog, UPDATE)
+            .rect()
+            .expand(40.0);
+        leave(harness);
+        save_part(
+            harness,
+            &format!("ai-plugin-update-{}", theme_name(theme)),
+            sheet,
+        );
+        harness
+            .get_by_role_and_label(Role::AlertDialog, UPDATE)
+            .get_by_role_and_label(Role::Button, "Allow")
+            .click();
+        wait_until(harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Link, "Updated Sun times")
+                .is_some()
+        });
+        settle(harness);
+        leave(harness);
+        save(harness, "ai-plugin-updated", theme);
         open_details(harness);
         leave(harness);
         save(harness, "ai-plugin-badge", theme);

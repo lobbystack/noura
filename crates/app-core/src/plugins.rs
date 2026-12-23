@@ -60,7 +60,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AppError, Workspace, ai::Ai, plugin_objects::ObjectStore, session::WindowKey, store::JsonStore,
 };
-pub(crate) use built::{Access, BuildGrant};
+pub(crate) use built::{Access, BuildGrant, BuildsToUndo};
 pub use frame::PluginFrame;
 use navigation::{LinkSources, Navigator, Openings};
 pub(crate) use navigation::{Opening, SystemClock, SystemLocale};
@@ -1249,8 +1249,7 @@ impl Plugins {
             clock: self.clock.clone(),
             locale: self.locale.clone(),
             navigation: Some(navigation),
-            // Chat and Orbs open the pages an answer cites.
-            opens_any_address: record.shipped,
+            opens_own_hosts_only: record.built_by_ai.is_some(),
             ai: self.ai.as_ref().map(|ai| ai.access(id)),
             speech: speech.as_ref().map(|services| services.speech.clone()),
             shortcuts: speech.as_ref().map(|services| services.shortcuts.clone()),
@@ -1559,6 +1558,7 @@ impl Plugins {
             self.turn_off_everywhere(id);
         }
         let removed = host.uninstall(id).map_err(|error| from_install(&error));
+        self.tidy_previous(id);
         self.changed();
         removed
     }

@@ -1,9 +1,8 @@
 //! Plugins Noura's AI builds and installs with `install_plugin`: they work
 //! once the call returns, from Chat and from an Orb's run. Full access
-//! never asks, Ask first always does, and Auto asks only when the plugin
-//! wants the network, your AI providers, the microphone, other apps or
-//! another plugin's commands. An update that wants nothing new never asks,
-//! a build that doesn't start leaves the last one running, and nothing the
+//! never asks, Ask first always does, updates included, and Auto asks only
+//! when the plugin wants the network, your AI providers, the microphone,
+//! other apps or another plugin's commands that it doesn't have. A build that doesn't start leaves the last one running, and nothing the
 //! AI builds replaces a plugin of Noura's or yours.
 
 use std::{
@@ -14,13 +13,13 @@ use std::{
 
 use app_core::{
     AiOrbRunStatus, AiOrbState, AiToolDetail, App, CommandHost, PluginAction, PluginPlace,
-    PluginRow, WaitingAction, approvals::ApprovalScope,
+    PluginRow, ViewKind, ViewNode, WaitingAction, approvals::ApprovalScope,
 };
 use plugin_host::Event;
 use serde_json::{Value, json};
 
 use crate::support::{
-    FakeSystem, Fixture, ai,
+    Call, FakeSystem, Fixture, ai,
     orbs::{self, Reply, Scripted},
     plugins,
     web::{FakeWeb, FakeWebClient},
@@ -29,6 +28,8 @@ use crate::support::{
 const ORB: &str = "orb_01jd8x3k9q2m7v4c6b1n0p5r8z";
 const PAGES: &str = "name = \"views\"";
 const READS: &str = "name = \"workspace-read\"";
+const SENDS: &str =
+    "Send your messages, chats and this workspace's content to the AI providers you set up.";
 const FORECAST: &str = "name = \"network\"\nhosts = [\"api.example.com\"]";
 
 /// A workspace whose Orb Builder has every tool and commands, with these
@@ -204,6 +205,25 @@ fn has_page(app: &App, id: &str) -> bool {
         .any(|(page, _)| page.starts_with(&prefix))
 }
 
+/// The ID and the words of each step and button on the Chat page.
+fn nodes(app: &App) -> Vec<(String, String)> {
+    fn under(node: &ViewNode, found: &mut Vec<(String, String)>) {
+        match &node.kind {
+            ViewKind::Activity { title, .. } => found.push((node.id.clone(), title.clone())),
+            ViewKind::Button { label } => found.push((node.id.clone(), label.clone())),
+            _ => {}
+        }
+        for child in &node.children {
+            under(child, found);
+        }
+    }
+    let mut found = Vec::new();
+    if let Some(Ok(view)) = app.plugin_frame().page(ai::PAGE) {
+        under(view.root(), &mut found);
+    }
+    found
+}
+
 /// This device's install record of the plugin `id`.
 fn record(fixture: &Fixture, id: &str) -> Value {
     let text =
@@ -342,23 +362,14 @@ fn auto_asks_once_for_what_reaches_further() {
         assert_eq!(asked.len(), 1, "{capability}: {asked:?}");
         assert_eq!(asked[0].title, format!("beds {wants}"));
         assert_eq!(asked[0].scopes, [ApprovalScope::Once]);
-        // It says what else the plugin does, and shows no path or code.
-        assert!(
-            asked[0]
-                .details
-                .iter()
-                .any(|line| line == "Add pages to the rail and show panels in them."),
-            "{:?}",
-            asked[0].details
-        );
-        assert!(
-            asked[0]
-                .details
-                .iter()
-                .all(|line| !line.contains("build/") && !line.contains("wasm")),
-            "{:?}",
-            asked[0].details
-        );
+        // Pages don't matter for the answer, and the title says the rest,
+        // except where your content goes.
+        let details: &[&str] = if capability.contains("\"ai\"") {
+            &[SENDS]
+        } else {
+            &[]
+        };
+        assert_eq!(asked[0].details, details, "{capability}");
         assert!(row(&app, "beds").unwrap().installed, "{capability}");
         let grant = &record(&fixture, "beds")["built_by_ai"]["grants"][0];
         assert_eq!(grant["asked"], true);
@@ -410,11 +421,124 @@ fn the_access_level_decides_who_asks() {
     let (mut app, _) = launch(&fixture, provider.clone());
     let asked = send(&mut app, None);
     assert_eq!(asked.len(), 1, "{asked:?}");
-    assert_eq!(asked[0].title, "Install beds");
+    assert_eq!(asked[0].title, "Install beds?");
+    assert!(asked[0].details.is_empty(), "{asked:?}");
     assert_eq!(row(&app, "beds"), None);
     assert!(told(&provider).contains("denied"));
     assert_eq!(send(&mut app, Some(ApprovalScope::Once)).len(), 1);
     assert!(row(&app, "beds").unwrap().running);
+}
+
+/// The question lists what matters for the answer: reading the workspace
+/// and changing files. The rest a plugin adds goes unsaid.
+#[test]
+fn the_question_lists_only_what_matters() {
+    let fixture = workspace("approval: ask\n");
+    if build(
+        &fixture,
+        "hello_plugin",
+        "beds",
+        &[
+            READS,
+            PAGES,
+            "name = \"object-types\"",
+            "name = \"commands\"\ntargets = [\"tasks\"]",
+            "name = \"notifications\"",
+            "name = \"tools\"",
+        ],
+    )
+    .is_none()
+    {
+        return;
+    }
+    let (mut app, _) = launch(&fixture, installing("beds"));
+    let asked = send(&mut app, None);
+    assert_eq!(asked[0].title, "Install beds?");
+    assert_eq!(
+        asked[0].details,
+        [
+            "Read the files and folders in your workspace.",
+            "Add, change and trash its own files.",
+            "Run the commands the tasks plugin offers.",
+        ]
+    );
+}
+
+/// Ask first asks before any new code runs, even when an update wants
+/// nothing new.
+#[test]
+fn ask_first_asks_before_every_update() {
+    let fixture = workspace("approval: ask\n");
+    let Some(folder) = build(&fixture, "hello_plugin", "beds", &[READS, PAGES]) else {
+        return;
+    };
+    let provider = installing("beds");
+    let (mut app, _) = launch(&fixture, provider.clone());
+    assert_eq!(send(&mut app, Some(ApprovalScope::Once)).len(), 1);
+    edit(&folder, "0.1.0\"\ninterface", "0.2.0\"\ninterface");
+
+    let asked = send(&mut app, None);
+    assert_eq!(asked.len(), 1, "a quiet update: {asked:?}");
+    assert_eq!(asked[0].title, "Update beds?");
+    assert!(asked[0].details.is_empty(), "{asked:?}");
+    let version = |app: &App| row(app, "beds").unwrap().version.unwrap();
+    assert_eq!(version(&app), "0.1.0");
+
+    assert_eq!(send(&mut app, Some(ApprovalScope::Once)).len(), 1);
+    assert_eq!(version(&app), "0.2.0");
+    let grants = record(&fixture, "beds")["built_by_ai"]["grants"].clone();
+    assert_eq!(grants[1]["access"], "ask-first");
+    assert_eq!(grants[1]["asked"], true);
+    assert_eq!(grants[1]["granted"], json!([]));
+    // The same build again runs no new code.
+    assert!(send(&mut app, None).is_empty());
+}
+
+/// A plugin you installed opens any address, as it did in 0.7. One the AI
+/// built opens only the hosts it may reach.
+#[test]
+fn only_a_plugin_the_ai_built_is_held_to_its_hosts() {
+    let fixture = workspace("");
+    let Some(probe) = plugins::folder_for("probe_plugin", "probe", &[READS, PAGES, FORECAST])
+    else {
+        return;
+    };
+    let opens = |app: &mut App, system: &FakeSystem| {
+        let page = "plugin:probe:hello".to_owned();
+        plugins::wait_until(app, "the page shows", |app| {
+            app.plugin_frame().page(&page).is_some()
+        });
+        for url in ["https://elsewhere.example/a", "https://api.example.com/b"] {
+            app.send_plugin_event(
+                &PluginPlace::Page(page.clone()),
+                &Event::Pressed(format!("open-url:{url}")),
+            );
+            crate::support::settle(app);
+        }
+        let last = Call::OpenUrl("https://api.example.com/b".to_owned());
+        plugins::wait_until(app, "the last address opens", |_| {
+            system.calls().contains(&last)
+        });
+        system
+            .calls()
+            .into_iter()
+            .filter(|call| matches!(call, Call::OpenUrl(_)))
+            .count()
+    };
+    {
+        let (mut app, system) = launch(&fixture, installing("beds"));
+        plugins::install_and_enable(&mut app, probe.path(), "probe");
+        assert_eq!(opens(&mut app, &system), 2);
+    }
+    let path = fixture.app_data.path().join("plugins/installed.json");
+    let mut installed: Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let record = &mut installed["plugins"]["probe"];
+    record.as_object_mut().unwrap().remove("folder");
+    record["built_by_ai"] = json!({ "runs": ["orb-run_1"] });
+    std::fs::write(&path, installed.to_string()).unwrap();
+    let (mut app, system) = launch(&fixture, installing("beds"));
+    assert_eq!(opens(&mut app, &system), 1);
 }
 
 /// An Orb you limited to some files asks before it adds a plugin that
@@ -437,8 +561,9 @@ fn a_limited_orb_asks_before_a_plugin_reaches_further() {
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert_eq!(
         asked[0].title,
-        "beds wants to read your whole workspace and add and change its own files"
+        "beds wants to read your whole workspace and add, change and trash its own files"
     );
+    assert!(asked[0].details.is_empty(), "the title says it: {asked:?}");
 }
 
 #[test]
@@ -703,6 +828,187 @@ fn undoing_the_run_removes_the_plugin_it_added() {
     app.undo_ai_run(&run).unwrap();
     assert!(!fixture.exists("Notes/Beds.md"));
     assert_eq!(row(&app, "beds"), None);
+}
+
+/// Undo run brings back the version a run replaced, with what you took
+/// back since still gone, and says when a plugin stays as it is.
+#[test]
+fn undoing_an_update_brings_the_last_version_back() {
+    let fixture = workspace("");
+    let Some(folder) = build(&fixture, "hello_plugin", "beds", &[READS, PAGES]) else {
+        return;
+    };
+    let update = |from: &str, to: &str| {
+        edit(
+            &folder,
+            &format!("{from}\"\ninterface"),
+            &format!("{to}\"\ninterface"),
+        );
+    };
+    let version = |app: &App| row(app, "beds").and_then(|row| row.version);
+    let run = |app: &App| app.orb_runs(ORB, 1).unwrap()[0].id.clone();
+    let (mut app, _) = launch(&fixture, installing("beds"));
+    send(&mut app, None);
+    let first = run(&app);
+    update("0.1.0", "0.2.0");
+    send(&mut app, None);
+    let second = run(&app);
+    update("0.2.0", "0.3.0");
+    send(&mut app, None);
+    let third = run(&app);
+    let reads = row(&app, "beds").unwrap().approved[0].grant.clone();
+    app.act_on_plugin("beds", PluginAction::Revoke(reads));
+
+    let undone = app.undo_ai_run(&third).unwrap();
+    assert!(undone.undone && !undone.can_undo, "{undone:?}");
+    assert!(undone.kept.is_empty(), "{undone:?}");
+    plugins::wait_until(&mut app, "the last version runs", |app| {
+        row(app, "beds").is_some_and(|row| row.running) && has_page(app, "beds")
+    });
+    assert_eq!(version(&app).as_deref(), Some("0.2.0"));
+    assert!(
+        row(&app, "beds")
+            .unwrap()
+            .approved
+            .iter()
+            .all(|line| line.name != "workspace-read"),
+        "undo gave back what you revoked"
+    );
+    // Undoing it again changes nothing.
+    app.undo_ai_run(&third).unwrap();
+    assert_eq!(version(&app).as_deref(), Some("0.2.0"));
+
+    // Noura keeps one version back, so nothing is left to undo these with.
+    for id in [&first, &second] {
+        let kept = app.undo_ai_run(id).unwrap();
+        assert!(!kept.can_undo && !kept.undone, "{kept:?}");
+        assert_eq!(version(&app).as_deref(), Some("0.2.0"));
+    }
+
+    // A new version, and undo across a restart.
+    std::fs::write(
+        folder.join("plugin.toml"),
+        plugins::manifest("beds", "plugin.wasm", &[PAGES]).replace(
+            "version = \"0.1.0\"\ninterface",
+            "version = \"0.4.0\"\ninterface",
+        ),
+    )
+    .unwrap();
+    send(&mut app, None);
+    let fourth = run(&app);
+    drop(app);
+    let (mut app, _) = launch(&fixture, installing("beds"));
+    app.undo_ai_run(&fourth).unwrap();
+    assert_eq!(version(&app).as_deref(), Some("0.2.0"));
+    // Removing the plugin leaves no old version on disk.
+    app.act_on_plugin("beds", PluginAction::Uninstall);
+    assert!(
+        !fixture
+            .app_data
+            .path()
+            .join("plugins/previous/beds")
+            .exists()
+    );
+}
+
+/// A plugin that a later run updated stays when you undo the run before,
+/// and the undo says so.
+#[test]
+fn undo_says_which_plugin_stays_updated() {
+    let fixture = workspace("writes:\n- '*'\n");
+    let Some(folder) = build(&fixture, "hello_plugin", "beds", &[PAGES]) else {
+        return;
+    };
+    let (mut app, _) = launch(&fixture, installing("beds"));
+    send(&mut app, None);
+    edit(&folder, "0.1.0\"\ninterface", "0.2.0\"\ninterface");
+    app.set_ai_client(calling(
+        vec![
+            (
+                "write",
+                json!({ "path": "Notes/Beds.md", "content": "Beds.\n" }),
+            ),
+            ("install_plugin", json!({ "folder": "build/beds" })),
+        ],
+        "Done.",
+    ));
+    send(&mut app, None);
+    let second = app.orb_runs(ORB, 1).unwrap()[0].id.clone();
+    edit(&folder, "0.2.0\"\ninterface", "0.3.0\"\ninterface");
+    app.set_ai_client(installing("beds"));
+    send(&mut app, None);
+
+    let undone = app.undo_ai_run(&second).unwrap();
+    assert!(!fixture.exists("Notes/Beds.md"));
+    assert_eq!(undone.kept, ["beds"]);
+    assert_eq!(row(&app, "beds").unwrap().version.as_deref(), Some("0.3.0"));
+}
+
+/// A run that only installed a plugin offers Undo run under its answer.
+#[test]
+fn a_run_that_only_installed_a_plugin_can_be_undone() {
+    let fixture = workspace("");
+    if build(&fixture, "hello_plugin", "beds", &[PAGES]).is_none() {
+        return;
+    }
+    let (mut app, _) = launch(&fixture, installing("beds"));
+    let Some(_chat) = with_chat(&mut app) else {
+        return;
+    };
+    let local = app.ai_providers()[0].id.clone();
+    ai::send(&mut app, "Build it.", &local);
+    plugins::wait_until(&mut app, "the chat offers Undo run", |app| {
+        ai::buttons(app) == ["Undo run"]
+    });
+    let undo = nodes(&app)
+        .into_iter()
+        .find(|(id, _)| id.starts_with("undo-run:"))
+        .unwrap()
+        .0;
+    ai::press(&mut app, &undo);
+    plugins::wait_until(&mut app, "the plugin goes", |app| {
+        row(app, "beds").is_none() && ai::lines(app).contains(&"Undone".to_owned())
+    });
+}
+
+/// The step that installed a plugin leads to its page while it has one.
+#[test]
+fn the_step_that_installed_a_plugin_leads_to_its_page() {
+    let fixture = workspace("");
+    let Some(folder) = build(&fixture, "hello_plugin", "beds", &[PAGES]) else {
+        return;
+    };
+    let (mut app, _) = launch(&fixture, installing("beds"));
+    let Some(_chat) = with_chat(&mut app) else {
+        return;
+    };
+    let local = app.ai_providers()[0].id.clone();
+    for (verb, count) in [("Added", 1), ("Updated", 2)] {
+        ai::send(&mut app, "Build it.", &local);
+        plugins::wait_until(&mut app, "the turn ends", |app| {
+            ai::lines(app)
+                .iter()
+                .filter(|line| *line == "md: Done.")
+                .count()
+                == count
+        });
+        let steps = nodes(&app);
+        let (step, _) = steps
+            .iter()
+            .find(|(_, words)| *words == format!("{verb}\u{2002}beds"))
+            .unwrap_or_else(|| panic!("{steps:?}"));
+        let target = app.plugin_of_step(step).expect("it leads to the page");
+        assert_eq!(target.name, "beds");
+        assert_eq!(target.page_id, "plugin:beds:hello");
+        if count == 1 {
+            edit(&folder, "0.1.0\"\ninterface", "0.2.0\"\ninterface");
+        }
+    }
+    app.act_on_plugin("beds", PluginAction::SetEnabled(false));
+    crate::support::settle(&mut app);
+    for (step, _) in nodes(&app) {
+        assert_eq!(app.plugin_of_step(&step), None);
+    }
 }
 
 /// Nothing stays installed when the workspace can't turn it on.

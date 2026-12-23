@@ -9,10 +9,7 @@ use jiff::Timestamp;
 use local_core::ChatMessageKind;
 use workspace_format::orb::{Limit, RunStatus, StartedBy};
 
-use crate::{
-    approvals::PLUGIN_TARGET,
-    i18n::{Lang, messages::PLUGIN_WANTS},
-};
+use crate::{approvals::PLUGIN_TARGET, i18n::Lang};
 
 use super::{
     Ai, lock, orbs,
@@ -124,10 +121,8 @@ fn stopped(limit: Limit, line: &str) -> String {
 /// The notification for `item`, new in Waiting for you.
 pub fn waiting_notice(item: &WaitingItem, lang: Lang) -> OrbNotice {
     let body = match &item.kind {
-        // The plugin is what wants it, as the line itself says.
-        WaitingKind::Approval { action, prompt }
-            if prompt.asked.target.starts_with(PLUGIN_TARGET) && action.contains(PLUGIN_WANTS) =>
-        {
+        // The line is a question or says what the plugin wants.
+        WaitingKind::Approval { prompt, .. } if prompt.asked.target.starts_with(PLUGIN_TARGET) => {
             item.line_in(lang)
         }
         WaitingKind::Approval { action, .. } => {

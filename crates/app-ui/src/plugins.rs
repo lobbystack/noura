@@ -372,7 +372,15 @@ fn details_page(
                     status_badge(ui, lang.pick("Local", "Locale", "Local"), false);
                 }
             });
-            description(ui, &plugin_summary(row, lang));
+            ui.horizontal(|ui| {
+                description(ui, &plugin_summary(row, lang));
+                if row.built_by_ai {
+                    badge(
+                        ui,
+                        lang.pick("Built by AI", "Créée par l'IA", "Creado por la IA"),
+                    );
+                }
+            });
         });
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             crate::common::switch(ui, &mut enabled, &row.name, workspace_open);
@@ -626,11 +634,6 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                                         "Fournie avec Noura",
                                         "Incluido con Noura",
                                     ),
-                                );
-                            } else if row.built_by_ai {
-                                badge(
-                                    ui,
-                                    lang.pick("Built by AI", "Créée par l'IA", "Creado por la IA"),
                                 );
                             } else if let Some(release) = &row.release {
                                 muted(

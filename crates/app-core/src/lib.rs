@@ -136,7 +136,7 @@ pub use app::{
 };
 pub use app::{
     SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow, SpeechModelSection,
-    SpeechModelsPage, SpeechShortcut, speech_language_name,
+    SpeechModelsPage, SpeechShortcut, StepPlugin, speech_language_name,
 };
 pub use calendar_grid::{GridDay, GridEntry, Segment, Span, grid_days, lay_out};
 pub use commands::{
