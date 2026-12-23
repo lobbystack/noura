@@ -396,11 +396,7 @@
 					stroke-linejoin="round"
 				/>
 			</svg>
-			<span
-				class="flex size-8 items-center justify-center rounded-full bg-secondary text-brand lg:hidden"
-			>
-				<ArrowDownIcon class="size-4" />
-			</span>
+			<ArrowDownIcon class="size-5 text-brand lg:hidden" />
 		</div>
 
 		<div
