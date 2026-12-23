@@ -164,7 +164,7 @@ impl PluginService {
 
     /// Run `operation` under the lock, and make a new frame when it
     /// changed what the plugins show.
-    fn with<R>(&self, operation: impl FnOnce(&mut Plugins) -> R) -> R {
+    pub(super) fn with<R>(&self, operation: impl FnOnce(&mut Plugins) -> R) -> R {
         let mut plugins = lock(&self.plugins);
         let result = operation(&mut plugins);
         let stamp = plugins.stamp();
@@ -191,6 +191,12 @@ impl PluginService {
     /// its plugin said.
     pub(crate) fn link_source(&self, at: ViewAt<'_>, node: &str) -> Option<String> {
         self.with(|plugins| plugins.link_source(at, node))
+    }
+
+    /// Whether the link `url` in the view at `at` shows its whole address
+    /// before it opens.
+    pub(crate) fn link_asks(&self, at: ViewAt<'_>, url: &str) -> bool {
+        self.with(|plugins| plugins.link_asks(at, url))
     }
 
     /// The shortcuts of the plugins installed here. They read the

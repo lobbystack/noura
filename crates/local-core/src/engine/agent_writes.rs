@@ -135,14 +135,15 @@ pub fn agent_path_refusal(relative: &str) -> Option<(&'static str, &'static str)
             "Hidden folders such as .agents and .noura can't be written.",
         ));
     }
-    if matches!(parts[0], "node_modules" | "target") {
+    // The names as a disk that ignores case compares them.
+    let first = workspace_format::name_key(parts[0]);
+    if matches!(first.as_str(), "node_modules" | "target") {
         return Some(("reserved", "That folder holds generated files."));
     }
-    if parts.len() > 1 && parts[0].eq_ignore_ascii_case("Chats") {
+    if parts.len() > 1 && first == "chats" {
         return Some(("chat", "Chats and their plans can't be written."));
     }
-    let name = parts.last().copied().unwrap_or_default();
-    if name.eq_ignore_ascii_case("AGENTS.md") || name.eq_ignore_ascii_case("AGENTS.override.md") {
+    if workspace_format::is_instruction_path(relative) {
         return Some(("agents_md", "AGENTS.md files are your instructions."));
     }
     if !crate::text_files::is_markdown_text(relative) && !crate::is_plain_text_path(relative) {

@@ -175,7 +175,7 @@ fn assert_search_asks(asked: &[Asked], label: &str) {
     );
 }
 
-fn shared_engine(app: &App, member_files: &[&str]) -> Arc<WorkspaceEngine> {
+pub(super) fn shared_engine(app: &App, member_files: &[&str]) -> Arc<WorkspaceEngine> {
     let engine = app.workspace_engine().unwrap();
     engine.set_sync_people(
         true,

@@ -24,7 +24,7 @@ use workspace_format::{
 };
 
 use crate::{
-    ai::{Ai, Target, files, lock, notes, orbs, prompt::Prompt},
+    ai::{Ai, Target, files, lock, notes, orbs, plugin_builds, prompt::Prompt},
     approvals::{
         self, ApprovalScope, Asked, Context, Decision, Facts, Mode, Reason, TextSpan, ToolWords,
         Touch, workspace_text_sources,
@@ -528,6 +528,11 @@ impl Policy {
             Reason::Remember => {
                 text = Some(self.ask_text(true));
             }
+            Reason::Plugin(build) => {
+                for line in &build.notes {
+                    lines(&mut notes, line.clone());
+                }
+            }
             _ => {}
         }
         if let Some(taint) = &self.taint_line
@@ -540,6 +545,7 @@ impl Policy {
                     | Reason::CarriesText(..)
                     | Reason::UnseenUrl(_)
                     | Reason::Remember
+                    | Reason::Plugin(_)
             )
         {
             lines(&mut notes, taint.clone());
@@ -564,6 +570,24 @@ fn outgoing_for_send(arguments: &str) -> Option<String> {
 }
 
 impl Ai {
+    /// How `orb` asks, or the default Orb when there is none.
+    pub(crate) fn mode_of(&self, orb: Option<&Orb>) -> Mode {
+        match orb {
+            Some(orb) => Mode {
+                approval: orb.approval,
+                full_access: orb.full_access,
+            },
+            None => Mode {
+                approval: if self.asks_before_changes() {
+                    ApprovalMode::Ask
+                } else {
+                    ApprovalMode::Auto
+                },
+                full_access: self.default_orb_full_access(),
+            },
+        }
+    }
+
     /// The policy the calls of the run `id` follow now, from its Orb's file
     /// or this device's choice for the default Orb, and from its chat and
     /// run record.
@@ -580,20 +604,7 @@ impl Ai {
         let orb = orb_id
             .as_deref()
             .and_then(|orb_id| orbs::read(engine, orb_id).ok());
-        let mode = match &orb {
-            Some(orb) => Mode {
-                approval: orb.approval,
-                full_access: orb.full_access,
-            },
-            None => Mode {
-                approval: if self.asks_before_changes() {
-                    ApprovalMode::Ask
-                } else {
-                    ApprovalMode::Auto
-                },
-                full_access: self.default_orb_full_access(),
-            },
-        };
+        let mode = self.mode_of(orb.as_ref());
         let (run_title, messages) = engine
             .read_chat(&chat)
             .map(|read| (read.chat.title, read.messages))
@@ -1029,6 +1040,10 @@ impl Ai {
         target: &Target,
         call: &AiToolCall,
     ) -> Option<Ask> {
+        // It asks from inside the call, once Noura read what the plugin wants.
+        if target.plugin == KERNEL_PLUGIN_ID && target.tool == plugin_builds::INSTALL_PLUGIN {
+            return None;
+        }
         let facts = self.facts(engine, policy, run, target, call);
         let mut context = policy.context;
         if facts

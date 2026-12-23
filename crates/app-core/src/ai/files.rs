@@ -207,28 +207,10 @@ pub(super) fn instruction_surface_for(
     own: Option<&Orb>,
     path: &str,
 ) -> bool {
-    let Ok(listed) = super::orbs::list(engine) else {
-        return false;
-    };
-    listed.iter().any(|listed| {
-        let super::orbs::Listed::Orb(orb, _) = listed else {
-            return false;
-        };
-        if orb::beside(&orb.relative_path, orb::HEARTBEAT_FILE) == path {
-            return true;
-        }
-        let is_own = own.is_some_and(|own| own.id == orb.id);
-        if is_own {
-            if let Some(target) = super::orbs::memory_elsewhere(engine, orb)
-                && target == path
-            {
-                return true;
-            }
-            return false;
-        }
-        orb::beside(&orb.relative_path, orb::MEMORY_FILE) == path
-            || super::orbs::memory_path(engine, orb).as_deref() == Some(path)
-    })
+    engine
+        .trusted_paths(own.map(|own| own.relative_path.as_str()))
+        // Without the list, asking is the safe answer.
+        .map_or(true, |trusted| trusted.holds(path))
 }
 
 /// What a run's file tools may write beyond the refusal list.

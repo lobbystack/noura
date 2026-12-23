@@ -8,7 +8,7 @@ order: 3
 contentType: Reference
 ---
 
-Every Noura plugin declares its permissions as `[[capabilities]]` tables inside `plugin.toml`. Users approve each capability, network host, command target, and read-only tool on every device before any plugin code runs, and `crates/plugin-host` checks those grants on every import and export call. The `clock`, `config`, `config-events`, `types`, and `ui` interfaces need no capability.
+Every Noura plugin declares its permissions as `[[capabilities]]` tables inside `plugin.toml`. You approve each capability, network host, command target, and read-only tool on every device before any plugin code runs, and `crates/plugin-host` checks those grants on every import and export call. For a plugin [built by AI](/docs/plugins/overview/), the access level of the chat or Orb can grant them instead. Noura also starts that plugin once without permissions, to check it, before it asks or installs anything. The `clock`, `config`, `config-events`, `types`, and `ui` interfaces need no capability.
 
 ## Capability reference
 

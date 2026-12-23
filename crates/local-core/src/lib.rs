@@ -49,9 +49,9 @@ pub use engine::{
     ManifestUpdateInput, ObjectPatch, OutgoingLink, PATH_NOT_WRITABLE, Person, ProposalKind,
     RawConflictResolveInput, RawConflictResolveResult, RawMarkdownRead, RawRestoreInput,
     RawSaveInput, RawSaveResult, RunScopeGuard, SkipReason, SkippedEntry, SyncedEntry,
-    SyncedExpect, SyncedFile, SyncedListing, SystemTrash, TextWritten, UNDO_FOLDER, UNDO_KEPT_FOR,
-    UNDO_MAX_BYTES, UndoReport, UnlinkedMention, UnlinkedMentions, WatchPoll, WorkspaceEngine,
-    agent_path_refusal, is_online_only, os_trash,
+    SyncedExpect, SyncedFile, SyncedListing, SystemTrash, TextWritten, TrustedPaths, UNDO_FOLDER,
+    UNDO_KEPT_FOR, UNDO_MAX_BYTES, UndoReport, UnlinkedMention, UnlinkedMentions, WatchPoll,
+    WorkspaceEngine, agent_path_refusal, is_online_only, os_trash,
 };
 pub use engine::{ChatFile, ChatFileSource, ConsentFile, MAX_CHAT_FILE_BYTES, PluginSettingsFile};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]

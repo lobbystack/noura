@@ -137,7 +137,7 @@ impl Ai {
         let mut tools = self.workspace_tools()?;
         tools.push(super::super::proposals::definition());
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        tools.push(super::super::plugin_proposals::definition());
+        tools.push(super::super::plugin_builds::definition());
         if self.web_ready() {
             tools.extend(orbs::web_tools());
         }
@@ -1537,7 +1537,7 @@ impl Ai {
 
     /// Let a test hold the tool call to `tool` with `arguments` before it
     /// runs.
-    fn gate(&self, tool: &str, arguments: &str) {
+    pub(in crate::ai) fn gate(&self, tool: &str, arguments: &str) {
         #[cfg(feature = "test-hooks")]
         {
             let hooks = lock(&self.hooks);
@@ -1705,6 +1705,13 @@ impl Ai {
                         .unwrap_or_else(|| "web_fetch".to_owned());
                     (Some("web".to_owned()), source)
                 }
+                "install_plugin" => match settled {
+                    tools::Settled::Failed {
+                        code: tools::PLUGIN_FAILED,
+                        ..
+                    } => (Some("plugin".to_owned()), "a plugin".to_owned()),
+                    _ => (None, String::new()),
+                },
                 "bash" | "bash_poll" => match gates::result_label(content) {
                     Some(label) => (Some(label), "bash".to_owned()),
                     None => (None, String::new()),
@@ -1991,8 +1998,13 @@ impl Ai {
         };
         let (ended, text, (orb, answered), failure, record, limit) = settled;
         let spent = record.spent;
-        // A run that took a message of yours answered you, whatever it says.
-        let quiet = orb && !answered && ended == RunStatus::Succeeded && orb::is_quiet(&text);
+        // A run that took a message of yours answered you, and one that
+        // installed a plugin did something, whatever it says.
+        let quiet = orb
+            && !answered
+            && ended == RunStatus::Succeeded
+            && orb::is_quiet(&text)
+            && !self.installed_a_plugin(id);
         let Ok(engine) = self.engine() else {
             return;
         };
@@ -2570,7 +2582,10 @@ fn target_is_consequential(target: &Target) -> bool {
             Some(plugin_host::ToolEffect::External | plugin_host::ToolEffect::Spend)
         );
     }
-    matches!(target.tool.as_str(), "write" | "edit" | "bash")
+    matches!(
+        target.tool.as_str(),
+        "write" | "edit" | "bash" | "install_plugin"
+    )
 }
 
 /// Whether a command line runs `git push` without a force option.

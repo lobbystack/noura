@@ -51,7 +51,19 @@ Les extensions actives sont listées sous `enabled_plugins` dans `.noura/workspa
 1. Ouvrez **Settings > Plugins**.
 2. Activez ou désactivez l’interrupteur de l’extension souhaitée.
 
-Lorsque vous ouvrez un espace, Noura arrête les extensions du précédent et démarre uniquement celles listées dans `enabled_plugins` qui sont installées et approuvées sur votre ordinateur. Si un espace liste une extension absente de cet appareil, elle apparaît dans **Settings > Plugins** avec la mention **Not installed on this computer** et n’exécute aucun code.
+Lorsque vous ouvrez un espace, Noura arrête les extensions du précédent et démarre uniquement celles listées dans `enabled_plugins` qui sont installées sur votre ordinateur. Si un espace liste une extension absente de cet appareil, elle apparaît dans **Settings > Plugins** avec la mention **Not installed on this computer** et n’exécute aucun code.
+
+## Demander une extension à l’IA
+
+Décrivez l’outil voulu dans **Chat**, ou à un Orb qui peut exécuter du code et utiliser `install_plugin`. Noura écrit l’extension, la compile sur votre ordinateur et l’installe, et sa page apparaît dans le rail.
+
+En mode **Auto**, Noura installe l’extension sans rien demander, sauf si elle veut se connecter à un site, utiliser vos fournisseurs d’IA et vos Orbs, enregistrer du son, coller du texte dans d’autres applications ou exécuter des commandes d’extensions autres que Tâches et Projets. La question nomme ce qu’elle veut, y compris chaque hôte. La mise à jour d’une extension qui a déjà l’un de ces accès redemande, car elle remplace le code que vous aviez autorisé. Le mode **Ask first** demande avant d’installer une nouvelle extension ou une mise à jour, et **Full access** ne demande jamais. Dans tous les modes, Noura démarre d’abord l’extension une fois sans autorisation pour la vérifier : son code tourne donc avant la question, mais il ne peut rien lire ni modifier.
+
+Le mode Auto demande aussi avant qu’une extension prenne en charge des fichiers que vous avez déjà. Dans un espace synchronisé qui a des dossiers privés, il demande avant une extension qui pourrait à la fois lire et écrire des fichiers.
+
+La ligne du clavardage qui annonce l’ajout ou la mise à jour de l’extension ouvre sa page. **Défaire les modifications** retire une extension ajoutée par l’exécution et rétablit la version qu’elle a mise à jour.
+
+Ces extensions portent la mention **Créée par l’IA** à côté de la version dans **Settings > Plugins**, où vous pouvez révoquer une autorisation, désactiver l’extension ou la désinstaller. Un lien sur la page de l’extension montre son adresse complète avant de s’ouvrir, sauf si vous avez autorisé ce site. L’extension ne tourne que sur l’ordinateur qui l’a créée, et les applications d’IA que vous connectez par MCP ne peuvent pas utiliser ses outils.
 
 ## Installer une extension tierce
 
@@ -96,7 +108,7 @@ Les objets durables vivent en fichiers Markdown dans votre espace. Les réglages
 
 ## Désinstaller une extension
 
-La désinstallation retire le composant compilé et les approbations de cet appareil tout en conservant l’entrée `enabled_plugins` et les fichiers Markdown de l’espace.
+La désinstallation retire le composant compilé et les approbations de cet appareil tout en conservant l’entrée `enabled_plugins` et les fichiers Markdown de l’espace. Une extension créée par l’IA quitte aussi `enabled_plugins`, car aucun autre ordinateur ne la possède.
 
 1. Ouvrez **Settings > Plugins** et sélectionnez l’extension.
 2. Cliquez sur **Uninstall**, puis confirmez dans la fenêtre.

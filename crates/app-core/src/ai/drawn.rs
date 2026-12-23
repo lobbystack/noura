@@ -25,6 +25,8 @@ const MOST_CHATS: usize = 4;
 pub(super) struct Drawn {
     read: Option<Kept>,
     ended: HashMap<String, Ended>,
+    /// The plugin each step that installed one names: its ID and name.
+    installs: HashMap<String, (String, String)>,
     /// How many times a chat drew, and how many times that read its
     /// files, which tests count.
     #[cfg(feature = "test-hooks")]
@@ -47,6 +49,10 @@ impl Drawn {
         self.ended.remove(chat).unwrap_or_default()
     }
 
+    pub fn keep_installs(&mut self, installs: Vec<(String, (String, String))>) {
+        self.installs.extend(installs);
+    }
+
     pub fn keep_ended(&mut self, chat: &str, ended: Ended) {
         if self.ended.len() >= MOST_CHATS {
             self.ended.clear();
@@ -56,6 +62,11 @@ impl Drawn {
 }
 
 impl Ai {
+    /// The ID and the name of the plugin that the step `step` installed.
+    pub(crate) fn installed_in_step(&self, step: &str) -> Option<(String, String)> {
+        lock(&self.drawn).installs.get(step).cloned()
+    }
+
     /// Read a chat's files with `read`, for the rest of the redraw too.
     pub(super) fn read_to_draw(
         &self,

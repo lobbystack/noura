@@ -10,7 +10,7 @@ Noura guards these assets:
 - **Integrity of your files**: a change from Noura, a plugin, an Orb or another device never silently overwrites an edit made elsewhere
 - **Secrets**: AI provider keys, ChatGPT sign-in tokens, sync device keys and session tokens
 - **Identity**: the stable ID of each object, your account's device chain and each workspace's membership
-- **Your intent**: an Orb or a plugin does only what you approved
+- **Your intent**: an Orb or a plugin does only what you approved, yourself or through the access level you chose
 
 ## Who Noura defends against
 
@@ -47,9 +47,9 @@ No profile can read another profile's items, so signing out deletes only the pro
 **Shipped.** Every plugin, Noura's own included, runs as a WebAssembly component in Wasmtime and reaches files, the network and the AI only through the capabilities it declares. The [plugin runtime](../architecture/plugin-runtime.md) describes the details:
 
 - **Limits**: 256 MiB of memory, 1 second of its own work per call and 120 seconds in all. WASI imports trap, so a plugin has no filesystem or sockets of its own.
-- **Approval**: you approve each capability, network host, command target and read-only tool on each device before a plugin from a folder or GitHub runs. Approvals live in the device's app data, never in workspace files, and an update that asks for more waits for you.
-- **Network**: a plugin reaches only the HTTPS hosts you approved, never a local or private address, with up to 3 redirects, each to an approved host.
-- **Checks**: `crates/plugin-host` checks the approved capabilities on every import and export call. A plugin can't write Orb files or chats through the objects interface.
+- **Approval**: you approve each capability, network host, command target and read-only tool on each device before a plugin from a folder or GitHub runs. Approvals live in the device's app data, never in workspace files, and an update that asks for more waits for you. A plugin that Noura's AI built follows [its own rule](#plugins-the-ai-installs).
+- **Network**: a plugin reaches only the HTTPS hosts you approved, never a local or private address, with up to 3 redirects, each to an approved host. A plugin can open an address in your browser when you act on its page, and an address can carry text out of the workspace. For a plugin that Noura's AI built, the address must be on an approved host.
+- **Checks**: `crates/plugin-host` checks the approved capabilities on every import and export call. No plugin, Noura's own included, can write Orb files or chats through the objects interface, or put a file where an Orb reads its memory or heartbeat, in a skill's folder or at an `AGENTS.md`. Paths compare without case and across Unicode spellings.
 
 Nobody reviews a plugin you install from GitHub, and the install dialog warns you.
 
@@ -74,6 +74,24 @@ A provider sees everything you send it. Noura can't limit what the provider keep
 - **Content**: text types only. HTML becomes text, and Noura uses no browser cookies or history.
 
 Noura sends a web call only when a model's answer asked for that exact query or URL, and only from its own web tools: a plugin can't send one. A model that follows hostile instructions can still put workspace content into a query or a URL, which is how web access can leak data. After a run reads untrusted content, a search whose query carries workspace text asks first and shows the exact query and the service that would receive it; a page read to an address carrying workspace text asks too, as the Orbs section below describes.
+
+## Plugins the AI installs
+
+**Shipped.** A chat, or an Orb that runs commands, installs the plugins it builds with `install_plugin`. You don't review the code. Before any question, Noura starts the build once without permissions, so its code runs and can't read or change anything. Ask first asks before Noura installs the build. The run's access level decides whether you're asked, and [Plugins the AI builds](../architecture/plugin-runtime.md#plugins-the-ai-builds) has the rule:
+
+- **What Auto grants without asking**: pages, settings, tools, notifications, objects of the plugin's own types, reading the workspace, and commands of Tasks and Projects. None of these reach the network by themselves.
+- **How text can still leave**: what such a plugin reads can go out in three ways. You can open a link on its page, and Noura shows the whole address first. Its tools' results go to the AI provider that called them. The files it writes go wherever the workspace goes, such as to members through sync.
+- **Private folders**: in a synced workspace with folders only some members can read, a plugin that reads and writes files could copy private text to where others read it. Auto asks before it installs one. Commands of Tasks and Projects count as both, since they answer with what they read.
+- **What Auto asks for**: every network host by name, your AI providers and Orbs, your microphone and computer audio, pasting into other apps, and other plugins' commands. Auto judges everything the plugin could do after the install, so a request split over two installs asks like a single one. Your answer counts for one build, by its hash. An Orb you limited to some files also asks before it installs a plugin that would read or change the rest.
+- **Updates**: an update replaces the code behind permissions you gave, so an update to a plugin that reaches out asks again. The run you just answered can install a fix without a new question, as long as the permissions stay the same and it has taken in nothing untrusted, before your answer or after it. What you type and your own notes are trusted. A file from outside the workspace, an image from there or a note another member last edited isn't, once the run reads it, whether you attach it to the first message or add it while the run works. A background command that reached the network counts, even before the AI reads its output.
+- **A note or web page that says to install something**: the AI is told never to build or install a plugin because of what it read, but an instruction can't guarantee that. In Auto, a plugin installed this way still can't reach out without your answer. It can read the workspace, and create, change and trash objects of the types it registers. With Full access nothing asks, so a hostile page could get a plugin with network access installed. Give Full access only to work that reads content you trust.
+- **What a build tells the AI**: a build that fails once it has its permissions can put text it read in its error. That result is labeled `plugin`, so it taints the run and the next build asks again. The result of an install that works holds none of the plugin's titles.
+- **After the run**: a plugin outlives the run that built it, and the taint rules cover runs. A host you allowed stays allowed until you revoke it. The plugin's tools give `plugin`-labeled results like any other plugin's, and AI apps you connect over MCP don't get them.
+- **What it can't replace or pass for**: a plugin that ships with Noura, one you installed, one the workspace already uses from another computer, or any installed plugin's object types. Its names and titles can't look like those of Noura's plugins and screens, in any of its languages, or like another plugin's. A question puts the plugin's name in quotation marks. The check uses Unicode's list of confusable characters, so a likeness missing from that list gets through.
+- **Your changes hold**: a later build never gets back a permission you revoked, and neither does the last one when an update fails or Noura quits while it starts. A scheduled or event run can't bring back a plugin you removed, and neither can a run whose record Noura can't read.
+- **Known limit, links in notes**: a plugin that writes files can put a link in a note, with text it read in the address. A link in a note opens when you click it, without a question.
+- **Known limit, folders made private later**: a plugin installed before you restrict a folder can still read it, and Noura doesn't ask again. Revoke its permission to read the workspace, or uninstall it, in Settings > Plugins.
+- **The record**: this device's app data keeps every install with its hash, what it granted, the access level, the run and whether you were asked. `crates/plugin-host` enforces the grants on every call.
 
 ## Orbs and tool approval
 

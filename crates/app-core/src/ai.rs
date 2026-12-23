@@ -71,7 +71,7 @@ mod notes;
 pub(crate) mod notices;
 pub(crate) mod orbs;
 mod pending;
-pub(crate) mod plugin_proposals;
+mod plugin_builds;
 pub mod prompt;
 pub mod proposals;
 mod questions;
@@ -567,8 +567,6 @@ struct State {
     browser_waits: Vec<String>,
     /// Staged self-extension proposals waiting for explicit approval.
     proposals: Vec<proposals::SelfExtensionProposal>,
-    /// Staged plugin install proposals waiting for capability approval.
-    plugin_proposals: Vec<plugin_proposals::PluginProposal>,
 }
 
 pub(crate) struct Ai {

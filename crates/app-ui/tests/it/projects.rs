@@ -298,6 +298,7 @@ fn the_page_offers_new_project_however_many_projects_there_are() {
         let Some(Scene {
             mut harness,
             folder,
+            ..
         }) = projects_without_sidebar(projects)
         else {
             return;
@@ -434,6 +435,7 @@ fn new_project_in_the_command_palette_opens_projects_with_the_name_field_ready()
     let Some(Scene {
         mut harness,
         folder,
+        ..
     }) = scenes::build("projects-board")
     else {
         return;
@@ -546,6 +548,7 @@ fn sidebar_project_menu_renames_and_opens_delete_confirmation() {
     let Some(Scene {
         mut harness,
         folder,
+        ..
     }) = scenes::build("projects-board")
     else {
         return;

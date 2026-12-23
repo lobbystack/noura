@@ -94,6 +94,9 @@ pub struct InstallError {
     pub message: String,
     pub line: Option<usize>,
     pub column: Option<usize>,
+    /// What the compiler said, for whoever wrote the plugin. The install
+    /// dialog leaves it out.
+    pub detail: Option<String>,
 }
 
 impl InstallError {
@@ -103,6 +106,7 @@ impl InstallError {
             message: message.into(),
             line: None,
             column: None,
+            detail: None,
         }
     }
 

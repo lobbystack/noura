@@ -529,8 +529,8 @@ const en: Record<ProductSlug, ProductDetailData> = {
 				body: 'Chat reads your Markdown notes, tasks, and bundled Noura self-docs, updates files in place, and runs shell commands inside an OS sandbox with reviewable approvals.',
 			},
 			{
-				title: 'Review-gated self-extension',
-				body: 'Need a Pomodoro timer, a tracker, or an internal team app? Describe it in Chat. Noura writes, compiles offline with zero developer setup, and stages a sandboxed plugin for your approval.',
+				title: 'Ask for the plugin you need',
+				body: 'Need a Pomodoro timer, a tracker, or an internal team app? Describe it in Chat. Noura writes, compiles offline with zero developer setup, and installs a sandboxed plugin you can use right away.',
 			},
 			{
 				title: 'Your models, zero credit markup',
@@ -547,7 +547,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			},
 			{
 				title: 'Edit docs, run checks, or build plugins',
-				body: 'Ask Chat to turn meeting notes into tasks, inspect workspace logs in the sandbox, reach external apps over Code Mode MCP, or stage a new custom plugin.',
+				body: 'Ask Chat to turn meeting notes into tasks, inspect workspace logs in the sandbox, reach external apps over Code Mode MCP, or build and install a new plugin.',
 			},
 			{
 				title: 'Approve sensitive actions on your terms',
@@ -578,7 +578,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Can Chat really build new Noura plugins without coding tools?',
 				answer:
-					'Yes. Describe any tool or app you want in Chat. Noura generates, compiles offline with zero developer setup, and stages the sandboxed plugin for your explicit approval before activating it.',
+					'Yes. Describe any tool or app you want in Chat. Noura generates, compiles offline with zero developer setup, and installs the sandboxed plugin so you can use it right away. It asks first if the plugin wants to go online or use your AI providers.',
 			},
 			{
 				question: 'Where are my API keys stored?',
@@ -837,7 +837,7 @@ When a meeting transcription finishes, create a task for each commitment.`,
 		category: 'Platform',
 		heading: ['Everything is a plugin.', 'Start with eight, build anything.'],
 		intro:
-			'Your open folder and Markdown editor form a tiny core. Everything else runs as an optional, replaceable sandboxed plugin storing plain Markdown in the same folder. Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs ship built in today, and Chat can write, compile offline, and stage a new working plugin in seconds with zero developer setup.',
+			'Your open folder and Markdown editor form a tiny core. Everything else runs as an optional, replaceable sandboxed plugin storing plain Markdown in the same folder. Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, and Orbs ship built in today, and Chat can write, compile offline, and install a new working plugin in seconds with zero developer setup.',
 		visual: { kind: 'part', name: 'plugins' },
 		pillars: [
 			{
@@ -846,7 +846,7 @@ When a meeting transcription finishes, create a task for each commitment.`,
 			},
 			{
 				title: 'Ask Chat to build plugins in seconds',
-				body: 'Describe anything you want in Chat, from a Pomodoro timer or meditation log to an internal CRM. Noura writes, compiles offline with zero developer tools required, and stages a sandboxed plugin for your approval.',
+				body: 'Describe anything you want in Chat, from a Pomodoro timer or meditation log to an internal CRM. Noura writes, compiles offline with zero developer tools required, and installs a sandboxed plugin you can use right away.',
 			},
 			{
 				title: 'Native views for humans, tools for agents',
@@ -863,7 +863,7 @@ When a meeting transcription finishes, create a task for each commitment.`,
 			},
 			{
 				title: 'Generate custom plugins in Chat',
-				body: 'Describe what your team needs in plain English. Chat writes, compiles offline, and stages a sandboxed plugin for you to review before enabling.',
+				body: 'Describe what your team needs in plain English. Chat writes, compiles offline, and installs a sandboxed plugin you can use right away.',
 			},
 			{
 				title: 'Build in Rust or TypeScript, or install from GitHub',
@@ -891,7 +891,7 @@ npm run build`,
 			{
 				question: 'Can non-developers create custom Noura plugins?',
 				answer:
-					'Yes. Describe any tool or app you want in Chat. Noura writes, compiles offline in seconds with zero developer setup, and stages the sandboxed plugin for your explicit approval.',
+					'Yes. Describe any tool or app you want in Chat. Noura writes, compiles offline in seconds with zero developer setup, and installs the sandboxed plugin, ready to use.',
 			},
 			{
 				question: 'Are team chat and calls shipped as plugins today?',
@@ -1544,8 +1544,8 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 				body: 'Le Chat lit vos notes Markdown, vos tâches et la documentation intégrée de Noura, modifie vos fichiers sur place et exécute des commandes en bac à sable système sous votre contrôle.',
 			},
 			{
-				title: 'Extension sur mesure sous approbation',
-				body: 'Besoin d’un suivi ou d’un outil propre à votre équipe\u00a0? Décrivez-le dans le Chat. Noura écrit, compile hors ligne sans outil de développement et prépare une extension isolée à approuver.',
+				title: 'L’extension qu’il vous faut, sur demande',
+				body: 'Besoin d’un suivi ou d’un outil propre à votre équipe\u00a0? Décrivez-le dans le Chat. Noura écrit, compile hors ligne sans outil de développement et installe une extension isolée, prête à l’emploi.',
 			},
 			{
 				title: 'Vos modèles, zéro marge sur les crédits',
@@ -1562,7 +1562,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			},
 			{
 				title: 'Éditer vos docs, lancer des vérifications ou créer une extension',
-				body: 'Demandez au Chat d’extraire des tâches d’une réunion, de vérifier des journaux dans le bac à sable, de joindre vos applications via MCP en mode code ou de préparer une nouvelle extension.',
+				body: 'Demandez au Chat d’extraire des tâches d’une réunion, de vérifier des journaux dans le bac à sable, de joindre vos applications via MCP en mode code ou de créer et d’installer une nouvelle extension.',
 			},
 			{
 				title: 'Approuver les gestes sensibles à votre rythme',
@@ -1593,7 +1593,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Le Chat peut-il créer des extensions Noura sans outil de programmation\u00a0?',
 				answer:
-					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura génère, compile hors ligne sans environnement de développement et vous soumet l’extension isolée pour approbation avant activation.',
+					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura génère, compile hors ligne sans environnement de développement et installe l’extension isolée, prête à l’emploi. Noura vous demande d’abord si l’extension veut aller en ligne ou utiliser vos fournisseurs d’IA.',
 			},
 			{
 				question: 'Où sont stockées mes clés API\u00a0?',
@@ -1852,7 +1852,7 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 		category: 'Plateforme',
 		heading: ['Tout est une extension.', 'Huit au départ, bâtissez tout le reste.'],
 		intro:
-			'Votre dossier ouvert et l’éditeur Markdown forment un noyau compact. Tout le reste fonctionne comme une extension isolée optionnelle enregistrant du Markdown ordinaire dans le même dossier. Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs sont livrés aujourd’hui, et le Chat peut écrire, compiler hors ligne et préparer une nouvelle extension en quelques secondes sans outil de développement.',
+			'Votre dossier ouvert et l’éditeur Markdown forment un noyau compact. Tout le reste fonctionne comme une extension isolée optionnelle enregistrant du Markdown ordinaire dans le même dossier. Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat et Orbs sont livrés aujourd’hui, et le Chat peut écrire, compiler hors ligne et installer une nouvelle extension en quelques secondes sans outil de développement.',
 		visual: { kind: 'part', name: 'plugins' },
 		pillars: [
 			{
@@ -1861,7 +1861,7 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 			},
 			{
 				title: 'Demandez au Chat de créer une extension en secondes',
-				body: 'Décrivez un suivi personnalisé, un minuteur ou un outil d’équipe dans le Chat. Noura écrit, compile hors ligne sans environnement de développement et prépare une extension isolée à approuver.',
+				body: 'Décrivez un suivi personnalisé, un minuteur ou un outil d’équipe dans le Chat. Noura écrit, compile hors ligne sans environnement de développement et installe une extension isolée, prête à l’emploi.',
 			},
 			{
 				title: 'Vues natives pour l’équipe, outils pour les agents',
@@ -1878,7 +1878,7 @@ Préparer le point du matin à partir des tâches ouvertes et des journaux de nu
 			},
 			{
 				title: 'Générer une extension dans le Chat',
-				body: 'Décrivez ce dont votre équipe a besoin en langage courant. Le Chat écrit, compile hors ligne et prépare une extension isolée que vous révisez avant activation.',
+				body: 'Décrivez ce dont votre équipe a besoin en langage courant. Le Chat écrit, compile hors ligne et installe une extension isolée, prête à l’emploi.',
 			},
 			{
 				title: 'Coder en Rust ou TypeScript, ou installer depuis GitHub',
@@ -1906,7 +1906,7 @@ npm run build`,
 			{
 				question: 'Une personne non développeuse peut-elle créer une extension\u00a0?',
 				answer:
-					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura écrit, compile hors ligne en quelques secondes sans configuration développeur et soumet l’extension isolée à votre approbation explicite.',
+					'Oui. Décrivez l’outil ou l’application que vous voulez dans le Chat. Noura écrit, compile hors ligne en quelques secondes sans configuration développeur et installe l’extension isolée, prête à l’emploi.',
 			},
 			{
 				question: 'Le clavardage d’équipe et les appels sont-ils déjà livrés\u00a0?',
@@ -2559,8 +2559,8 @@ const es: Record<ProductSlug, ProductDetailData> = {
 				body: 'El Chat lee tus notas Markdown, tus tareas y la documentación integrada de Noura, actualiza archivos en su sitio y corre comandos dentro de un entorno aislado del sistema con aprobaciones revisables.',
 			},
 			{
-				title: 'Autoextensión revisada por ti',
-				body: '¿Necesitas un temporizador Pomodoro, un registro o una app propia para tu equipo? Descríbelo en el Chat. Noura escribe, compila sin conexión sin herramientas de desarrollo y prepara un plugin aislado para tu aprobación.',
+				title: 'Pide el plugin que necesitas',
+				body: '¿Necesitas un temporizador Pomodoro, un registro o una app propia para tu equipo? Descríbelo en el Chat. Noura escribe, compila sin conexión sin herramientas de desarrollo e instala un plugin aislado, listo para usar.',
 			},
 			{
 				title: 'Tus modelos, cero recargo en créditos',
@@ -2577,7 +2577,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 			},
 			{
 				title: 'Edita documentos, ejecuta comprobaciones o crea plugins',
-				body: 'Pide al Chat sacar tareas de una reunión, revisar registros en el entorno aislado, conectar apps externas mediante MCP en modo código o preparar un plugin nuevo.',
+				body: 'Pide al Chat sacar tareas de una reunión, revisar registros en el entorno aislado, conectar apps externas mediante MCP en modo código o crear e instalar un plugin nuevo.',
 			},
 			{
 				title: 'Aprueba acciones sensibles a tu manera',
@@ -2608,7 +2608,7 @@ const es: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: '¿De verdad puede el Chat crear plugins sin herramientas de código?',
 				answer:
-					'Sí. Describe la herramienta o app que quieres en el Chat. Noura genera, compila sin conexión sin configuración de desarrollo y te presenta el plugin aislado para tu aprobación antes de activarlo.',
+					'Sí. Describe la herramienta o app que quieres en el Chat. Noura genera, compila sin conexión sin configuración de desarrollo e instala el plugin aislado, listo para usar. Te pregunta antes si el plugin quiere conectarse a internet o usar tus proveedores de IA.',
 			},
 			{
 				question: '¿Dónde se guardan mis claves API?',
@@ -2867,7 +2867,7 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 		category: 'Plataforma',
 		heading: ['Todo es un plugin.', 'Empieza con ocho, crea lo que quieras.'],
 		intro:
-			'Tu carpeta abierta y el editor Markdown forman un núcleo compacto. Todo lo demás corre como un plugin aislado opcional que guarda Markdown plano en la misma carpeta. Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs vienen integrados hoy, y el Chat puede escribir, compilar sin conexión y preparar un plugin funcional en segundos sin herramientas de desarrollo.',
+			'Tu carpeta abierta y el editor Markdown forman un núcleo compacto. Todo lo demás corre como un plugin aislado opcional que guarda Markdown plano en la misma carpeta. Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones, Chat y Orbs vienen integrados hoy, y el Chat puede escribir, compilar sin conexión e instalar un plugin funcional en segundos sin herramientas de desarrollo.',
 		visual: { kind: 'part', name: 'plugins' },
 		pillars: [
 			{
@@ -2876,7 +2876,7 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 			},
 			{
 				title: 'Pide al Chat crear plugins en segundos',
-				body: 'Describe cualquier cosa que quieras en el Chat, desde un temporizador Pomodoro o diario personal hasta un CRM interno. Noura escribe, compila sin conexión sin herramientas de desarrollo y prepara un plugin aislado para tu aprobación.',
+				body: 'Describe cualquier cosa que quieras en el Chat, desde un temporizador Pomodoro o diario personal hasta un CRM interno. Noura escribe, compila sin conexión sin herramientas de desarrollo e instala un plugin aislado, listo para usar.',
 			},
 			{
 				title: 'Vistas nativas para personas, herramientas para agentes',
@@ -2893,7 +2893,7 @@ Al terminar una transcripción, crea una tarea para cada compromiso.`,
 			},
 			{
 				title: 'Genera plugins a medida en el Chat',
-				body: 'Explica en lenguaje natural lo que necesita tu equipo. El Chat escribe, compila sin conexión y prepara un plugin aislado para que lo revises antes de activarlo.',
+				body: 'Explica en lenguaje natural lo que necesita tu equipo. El Chat escribe, compila sin conexión e instala un plugin aislado, listo para usar.',
 			},
 			{
 				title: 'Programa en Rust o TypeScript, o instala desde GitHub',
@@ -2921,7 +2921,7 @@ npm run build`,
 			{
 				question: '¿Alguien que no programa puede crear plugins de Noura?',
 				answer:
-					'Sí. Describe la herramienta o app que quieres en el Chat. Noura escribe, compila sin conexión en segundos sin entorno de desarrollo y prepara el plugin aislado para tu aprobación explícita.',
+					'Sí. Describe la herramienta o app que quieres en el Chat. Noura escribe, compila sin conexión en segundos sin entorno de desarrollo e instala el plugin aislado, listo para usar.',
 			},
 			{
 				question: '¿El chat de equipo y las llamadas ya están disponibles como plugins?',

@@ -1447,7 +1447,9 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail, lang: Lang) {
             });
         }
         app_core::AiToolDetail::Sentence(line) => {
-            ui.add(egui::Label::new(line).wrap()).accessible_name(line);
+            let line = lang.message(line);
+            ui.add(egui::Label::new(&*line).wrap())
+                .accessible_name(&*line);
         }
     }
 }

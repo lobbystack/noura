@@ -51,7 +51,19 @@ Los plugins activos se listan en `enabled_plugins` dentro de `.noura/workspace.y
 1. Abre **Settings > Plugins**.
 2. Cambia el interruptor junto a cualquier plugin instalado.
 
-Al abrir un espacio de trabajo, Noura detiene los plugins del espacio anterior y arranca solo los incluidos en `enabled_plugins` que estén instalados y aprobados en tu equipo. Si un espacio lista un plugin que no tienes instalado en este dispositivo, aparece en **Settings > Plugins** etiquetado como **Not installed on this computer** y no ejecuta código.
+Al abrir un espacio de trabajo, Noura detiene los plugins del espacio anterior y arranca solo los incluidos en `enabled_plugins` que estén instalados en tu equipo. Si un espacio lista un plugin que no tienes instalado en este dispositivo, aparece en **Settings > Plugins** etiquetado como **Not installed on this computer** y no ejecuta código.
+
+## Pedirle un plugin a la IA
+
+Describe la herramienta que quieres en **Chat**, o a un Orb que pueda ejecutar código y usar `install_plugin`. Noura escribe el plugin, lo compila en tu equipo y lo instala, y su página aparece en el carril.
+
+En **Auto**, Noura instala el plugin sin preguntar, salvo que quiera conectarse a un sitio, usar tus proveedores de IA y tus Orbs, grabar audio, pegar texto en otras aplicaciones o ejecutar comandos de plugins que no sean Tareas y Proyectos. La pregunta nombra lo que quiere, incluido cada host. La actualización de un plugin que ya tiene uno de esos accesos vuelve a preguntar, porque reemplaza el código que permitiste. **Ask first** pregunta antes de instalar un plugin nuevo o una actualización, y **Full access** nunca pregunta. En todos los modos, Noura inicia antes el plugin una vez sin permisos para comprobarlo, así que su código se ejecuta antes de la pregunta, pero no puede leer ni cambiar nada.
+
+Auto también pregunta antes de que un plugin se haga cargo de archivos que ya tienes. En un espacio sincronizado con carpetas privadas, pregunta antes de instalar un plugin que podría leer y además escribir archivos.
+
+La línea del chat que dice que Noura agregó o actualizó el plugin abre su página. **Deshacer ejecución** quita un plugin que agregó la ejecución y recupera la versión que actualizó.
+
+Estos plugins llevan la etiqueta **Creado por la IA** junto a la versión en **Settings > Plugins**, donde puedes revocar un permiso, desactivar el plugin o desinstalarlo. Un enlace en la página del plugin muestra su dirección completa antes de abrirse, salvo que hayas permitido ese sitio. El plugin solo se ejecuta en el equipo que lo creó, y las apps de IA que conectas por MCP no pueden usar sus herramientas.
 
 ## Instalar un plugin de terceros
 
@@ -96,7 +108,7 @@ Los objetos duraderos de un plugin viven como archivos Markdown en tu espacio de
 
 ## Desinstalar un plugin
 
-Desinstalar elimina el componente compilado y las aprobaciones del dispositivo, pero deja intactas la entrada en `enabled_plugins` y los archivos Markdown del espacio de trabajo.
+Desinstalar elimina el componente compilado y las aprobaciones del dispositivo, pero deja intactas la entrada en `enabled_plugins` y los archivos Markdown del espacio de trabajo. Un plugin creado por la IA también sale de `enabled_plugins`, porque ningún otro equipo lo tiene.
 
 1. Abre **Settings > Plugins** y selecciona el plugin.
 2. Pulsa **Uninstall** y confirma en el diálogo.

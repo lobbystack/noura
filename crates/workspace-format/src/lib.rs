@@ -137,18 +137,30 @@ pub fn revision(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
 }
 
+/// `name` as a disk that ignores case compares it, so two names that open
+/// one file have one key. It covers letters outside ASCII that fold into
+/// it, such as `ſ` into `s`, and drops the characters without a shape that
+/// some disks skip. Letters written as one character or as two still
+/// differ: normalize names first when they may hold accents.
+pub fn name_key(name: &str) -> String {
+    name.chars()
+        .filter(|ch| {
+            !matches!(ch, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+        })
+        .flat_map(char::to_uppercase)
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 /// Whether `path` is an instruction file an agent loads, or lies where
 /// agents look for instructions: an `AGENTS.md` or `AGENTS.override.md` in
 /// any folder, or anything in a `.agents` folder, in any letter case,
 /// since a case-insensitive disk opens `agents.md` as `AGENTS.md`.
 pub fn is_instruction_path(path: &str) -> bool {
+    let path = name_key(path);
     let parts: Vec<&str> = path.split(['/', '\\']).collect();
     let name = parts.last().copied().unwrap_or_default();
-    name.eq_ignore_ascii_case("AGENTS.md")
-        || name.eq_ignore_ascii_case("AGENTS.override.md")
-        || parts
-            .iter()
-            .any(|part| part.eq_ignore_ascii_case(".agents"))
+    matches!(name, "agents.md" | "agents.override.md") || parts.contains(&".agents")
 }
 
 /// Validates the path policy shared by native and browser managed-object moves.

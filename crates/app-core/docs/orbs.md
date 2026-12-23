@@ -16,7 +16,7 @@ Orbs/<Name>/
 - `type`: `orb`
 - `avatar`, `color`: optional emoji/short text and palette color
 - `provider`, `model`, `effort`: AI provider ID (`null` for default), optional model override, and reasoning effort (`off`, `low`, `medium`, `high`, or `null`)
-- `tools`: list of allowed tools. Use `'*'` for all bare core tools (`read`, `write`, `edit`, `bash`, `bash_poll`, `ask`, mobile `list`/`search`, and `web_search`/`web_fetch` when configured).
+- `tools`: list of allowed tools. Use `'*'` for all bare core tools (`read`, `write`, `edit`, `bash`, `bash_poll`, `install_plugin`, `ask`, mobile `list`/`search`, and `web_search`/`web_fetch` when configured).
 - `reads`: links limiting what the Orb can read; `[]` allows the whole workspace.
 - `writes`: links limiting what the Orb can write; `['*']` allows the whole workspace.
 - `memory`: link to the memory file (usually `'[[Memory]]'`).

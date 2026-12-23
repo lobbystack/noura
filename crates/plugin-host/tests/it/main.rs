@@ -6,6 +6,7 @@ mod support;
 mod ai;
 mod approvals;
 mod archives;
+mod built;
 mod calendar_plugin;
 mod capabilities;
 mod clock_and_navigation;

@@ -243,6 +243,9 @@ fn run(call: &str) -> Vec<String> {
             &changes("{}", None, vec![(*property).to_owned()]),
         ))],
         ["move", id, revision, path] => vec![answered(objects::move_to(id, revision, path))],
+        ["move-folder", id, revision, folder] => {
+            vec![answered(objects::move_folder(id, revision, folder))]
+        }
         ["delete", id, revision] => vec![match objects::delete(id, revision) {
             Ok(()) => format!("deleted\t{id}"),
             Err(error) => describe(&error),

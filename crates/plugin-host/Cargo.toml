@@ -26,6 +26,9 @@ local-core = { version = "0.7.1", path = "../local-core" }
 # Waits a bounded time for a plugin that another plugin's command call
 # needs.
 parking_lot.workspace = true
+# Compiles the builds Noura's AI makes on some of the cores: Wasmtime
+# compiles on the pool that calls it.
+rayon.workspace = true
 semver.workspace = true
 serde_json.workspace = true
 serde.workspace = true
@@ -50,7 +53,8 @@ zip.workspace = true
 
 # process_memory: proc_pid_rusage on macOS, sysconf on Linux, and
 # GetProcessMemoryInfo on Windows.
-[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+# read_regular: the flags that open a file without waiting or following.
+[target.'cfg(unix)'.dependencies]
 libc.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_System_Threading"] }

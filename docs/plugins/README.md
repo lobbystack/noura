@@ -1,6 +1,6 @@
 # Write a Noura plugin in TypeScript
 
-A Noura plugin adds pages, object types, commands, Inbox sections, a Settings page or AI tools to a workspace. It runs as a WebAssembly component in a sandbox, and it reaches files and the network only through the capabilities its manifest declares and you approve. This guide takes you from a new project to a release archive with the TypeScript author kit.
+A Noura plugin adds pages, object types, commands, Inbox sections, a Settings page or AI tools to a workspace. It runs as a WebAssembly component in a sandbox, and it reaches files and the network only through the capabilities its manifest declares and you approve. Noura's AI can also [build one for you](../architecture/plugin-runtime.md#plugins-the-ai-builds). This guide takes you from a new project to a release archive with the TypeScript author kit.
 
 To write a plugin in Rust instead, see [Write a Noura plugin in Rust](rust.md).
 

@@ -158,7 +158,7 @@ fn wait_for_chat_finish(
                 && ai::frontmatter(text, "status").as_deref() == Some("completed")
                 && !body_after_frontmatter(text).is_empty()
         });
-        let proposal_waiting = !app.proposals().is_empty() || !app.plugin_proposals().is_empty();
+        let proposal_waiting = !app.proposals().is_empty();
         if latest_is_done_assistant && !has_in_progress {
             saw_assistant = true;
             let body = body_after_frontmatter(latest.unwrap());
@@ -583,7 +583,7 @@ fn live_scenario_5_chat_creates_builds_and_installs_wasm_plugin() {
 
     ai::send(
         &mut app,
-        "Create a Noura plugin called `bookmarks` that adds a sidebar page listing Markdown notes in the `Bookmarks/` folder. Build it to WebAssembly and propose installing it.",
+        "Create a Noura plugin called `bookmarks` that adds a sidebar page listing Markdown notes in the `Bookmarks/` folder. Build it to WebAssembly and install it.",
         &provider_id,
     );
     let (calls, reply) = wait_for_chat_finish(&mut app, "S5", &fixture.root);
@@ -592,28 +592,11 @@ fn live_scenario_5_chat_creates_builds_and_installs_wasm_plugin() {
     assert_no_key_leak(&fixture.root, &key, &[]);
 
     assert!(
-        !app.plugins()
+        app.plugins()
             .iter()
-            .any(|row| row.id == "bookmarks" && row.installed),
-        "plugin must NOT install before approval"
+            .any(|row| row.id == "bookmarks" && row.enabled && row.built_by_ai),
+        "the plugin works once the run ends"
     );
-    let proposals = app.plugin_proposals();
-    println!("[S5] plugin_proposals={}", proposals.len());
-    let proposal = proposals
-        .iter()
-        .find(|p| p.plugin_id == "bookmarks")
-        .unwrap_or_else(|| panic!("expected bookmarks plugin proposal, got {proposals:?}"));
-    println!(
-        "[S5] proposed id={} version={} caps={:?}",
-        proposal.plugin_id,
-        proposal.version,
-        proposal
-            .capabilities
-            .iter()
-            .map(|c| &c.name)
-            .collect::<Vec<_>>()
-    );
-    app.approve_plugin_proposal(&proposal.id).unwrap();
 
     // Wait for Wasmtime to hot-load and execute the AI-built plugin's page/sidebar.
     plugins::wait_until(&mut app, "bookmarks plugin renders live", |app| {

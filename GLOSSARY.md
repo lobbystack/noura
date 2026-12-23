@@ -8,7 +8,7 @@ Noura is a local-first workspace for humans and AI. Your work lives in ordinary 
 
 **Plugin**: A package that adds object types, views, commands or AI tools to a workspace through the public plugin API. Some plugins ship with Noura and others are installed later, but every plugin runs in a sandbox and gets only the capabilities it declares. _Avoid_: module, extension, add-on, built-in plugin
 
-**Capability**: A permission a plugin declares, such as reading the workspace or calling a network host, that you approve when you install the plugin. _Avoid_: permission scope
+**Capability**: A permission a plugin declares, such as reading the workspace or calling a network host, that you approve when you install the plugin. For a plugin the AI built, the run's access level can grant it instead. _Avoid_: permission scope
 
 **Plugin settings**: The choices a plugin keeps through Noura, such as the calendars you hid. The workspace's sync with it, and this device's serve every workspace you open on the device. _Avoid_: preferences, plugin data
 
