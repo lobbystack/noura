@@ -15,6 +15,7 @@ extension EnvironmentValues {
 /// Top-left circular workspace badge opening Switch workspace and Settings.
 struct WorkspaceMenuButton: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var workspaceName: String {
         let trimmed = app.currentWorkspace?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -61,6 +62,17 @@ struct WorkspaceMenuButton: View {
             }
 
             Divider()
+
+            if horizontalSizeClass != .regular, !app.pluginsOutsideTabBar.isEmpty {
+                ForEach(app.pluginsOutsideTabBar) { route in
+                    Button {
+                        app.openPlugin(route)
+                    } label: {
+                        Label(route.title, systemImage: route.symbol)
+                    }
+                }
+                Divider()
+            }
 
             Button {
                 app.showingSettings = true
@@ -244,7 +256,7 @@ struct PluginTabRootView: View {
             PluginPageScreen(pageID: page.pageID)
         } else {
             ContentUnavailableView(
-                "\(plugin.name) isn't running",
+                L10n.format("%@ isn't running.", L10n.tr(plugin.name)),
                 systemImage: plugin.symbol,
                 description: Text(L10n.tr("Turn it on in Settings > Plugins."))
             )
@@ -311,10 +323,9 @@ struct WorkspaceSwitcherSheet: View {
                             select(workspace)
                         } label: {
                             HStack(spacing: 12) {
-                                PluginIconTile(
+                                PluginRowIcon(
                                     symbol: "folder.fill",
-                                    tint: Theme.brand,
-                                    size: 30
+                                    tint: Theme.brand
                                 )
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(workspace.name)
@@ -334,7 +345,11 @@ struct WorkspaceSwitcherSheet: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("\(workspace.name)\(workspace.id == app.currentWorkspace?.id ? ", current workspace" : "")")
+                        .accessibilityLabel(
+                            workspace.id == app.currentWorkspace?.id
+                                ? L10n.format("%@, current workspace", workspace.name)
+                                : workspace.name
+                        )
                     }
                 }
 

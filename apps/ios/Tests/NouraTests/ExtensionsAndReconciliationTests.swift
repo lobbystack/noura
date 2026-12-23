@@ -241,7 +241,10 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         await app.start()
         defer { app.suspendFilePresentation() }
 
-        // Chat and Orbs are off by default in DemoNouraStore, so default tabs are Files, Tasks, Calendar.
+        // Until you choose, the first plugins that are on fill the tab bar.
+        XCTAssertEqual(app.tabBarPlugins.map(\.id), ["tasks", "calendar", "projects"])
+        XCTAssertFalse(app.hasCustomTabBarPlugins)
+        app.setPluginInTabBar("projects", visible: false)
         XCTAssertEqual(app.tabBarPlugins.map(\.id), ["tasks", "calendar"])
         XCTAssertTrue(app.canAddMoreTabBarPlugins)
 
@@ -256,15 +259,15 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
             if copy.id == "orbs" || copy.id == "chat" { copy.enabled = true }
             return copy
         }
-        // Default pinned list contains ["tasks", "calendar", "orbs"], so enabling Orbs fills slot 3 and drops Projects via prefix(3).
-        XCTAssertEqual(app.tabBarPlugins.map(\.id), ["tasks", "calendar", "orbs"])
+        // The tabs you chose stay, and the workspace menu opens the others.
+        XCTAssertEqual(app.tabBarPlugins.map(\.id), ["tasks", "calendar", "projects"])
+        XCTAssertEqual(app.pluginsOutsideTabBar, [.chat, .orbs])
         XCTAssertFalse(app.canAddMoreTabBarPlugins)
 
-        // Unpinning Orbs while selected returns to Files; unpin Projects so Chat fits slot 3.
-        app.selectedTab = .orbs
-        app.setPluginInTabBar("orbs", visible: false)
-        XCTAssertEqual(app.selectedTab, .files)
+        // Removing the tab you're on returns to Files, and Chat takes its place.
+        app.selectedTab = .projects
         app.setPluginInTabBar("projects", visible: false)
+        XCTAssertEqual(app.selectedTab, .files)
         app.setPluginInTabBar("chat", visible: true)
         XCTAssertEqual(app.tabBarPlugins.map(\.id), ["tasks", "calendar", "chat"])
 
@@ -287,8 +290,8 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         XCTAssertEqual(reloaded.tabBarPlugins.count, AppModel.maxTabBarPlugins)
 
         reloaded.resetTabBarPlugins()
-        XCTAssertEqual(reloaded.pinnedTabPluginIDs, ["tasks", "calendar", "orbs"])
-        XCTAssertEqual(reloaded.tabBarPlugins.map(\.id), ["tasks", "calendar"])
+        XCTAssertNil(reloaded.pinnedTabPluginIDs)
+        XCTAssertEqual(reloaded.tabBarPlugins.map(\.id), ["tasks", "calendar", "projects"])
     }
 
     func testFailuresAreShownAndUnsavedTextIsKept() async throws {

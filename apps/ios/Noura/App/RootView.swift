@@ -234,10 +234,9 @@ struct SplitRootView: View {
                     Section(L10n.tr("Plugins")) {
                         ForEach(enabledPlugins) { route in
                             HStack(spacing: 10) {
-                                PluginIconTile(
+                                PluginRowIcon(
                                     symbol: route.symbol,
                                     tint: Theme.tint(for: route),
-                                    size: 22,
                                     assetName: route == .orbs ? "OrbIcon" : nil
                                 )
                                 Text(route.title)
@@ -265,8 +264,6 @@ struct SplitRootView: View {
                 FilesView()
             case .search:
                 SearchView()
-            case .pluginsHub:
-                PluginsHubView()
             case .plugin(let route):
                 PluginDetailView(route: route)
             case .settings:

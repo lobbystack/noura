@@ -42,8 +42,6 @@ protocol NouraStore: AnyObject {
     func plugins() async -> [PluginInfo]
     func threads() async -> [ChatThread]
     func messages(threadID: String) async -> [ChatMessage]
-    func createThread(title: String) async throws -> ChatThread
-    func sendMessage(threadID: String, text: String) async throws -> ChatMessage
 
     /// A problem the kernel reported outside any call, once.
     func takeNotice() async -> String?
@@ -82,7 +80,6 @@ protocol NouraStore: AnyObject {
     func orbsList() async -> [OrbSummaryView]
     func orbRuns(orbID: String, limit: Int?) async -> [OrbRunSummaryView]
     func runView(runID: String) async -> OrbRunViewState?
-    func sendOrbMessage(orbID: String, message: String) async throws
     func createOrb(title: String) async throws -> OrbSummaryView
     func createOrb(title: String, template: OrbTemplateKindView) async throws -> OrbSummaryView
     func proposals() async -> [ProposalView]
@@ -97,6 +94,14 @@ protocol NouraStore: AnyObject {
     func waitingToolApprovals() async -> [ToolApprovalView]
     func answerToolApproval(runID: String, callID: String, decision: ToolApprovalDecisionView) async throws
     func orbCapabilities(orbID: String) async -> OrbCapabilitiesView?
+    func chooseAccess(orbID: String, access: AccessLevelView) async throws
+    func chooseRunsOn(orbID: String, placeID: String) async throws
+
+    // Files attached to a message before it's sent
+    func composerAttachesTo(pluginID: String, composer: String) async -> String?
+    func chatAttachments(pluginID: String, to: String) async -> [ChatAttachmentView]
+    func attachToChat(pluginID: String, to: String, name: String, data: Data) async throws
+    func removeChatAttachment(pluginID: String, id: String) async
     func aiProviderChoices() async -> [AiProviderChoiceView]
     func connectAiProvider(id: String, key: String) async throws
 
@@ -149,9 +154,6 @@ extension NouraStore {
     }
     func orbRuns(orbID: String, limit: Int?) async -> [OrbRunSummaryView] { [] }
     func runView(runID: String) async -> OrbRunViewState? { nil }
-    func sendOrbMessage(orbID: String, message: String) async throws {
-        throw NouraStoreError.notSupported("Orbs are not available in this store.")
-    }
     func createOrb(title: String) async throws -> OrbSummaryView {
         throw NouraStoreError.notSupported("Orbs are not available in this store.")
     }
@@ -186,6 +188,12 @@ extension NouraStore {
         throw NouraStoreError.notSupported("Orbs are not available in this store.")
     }
     func orbCapabilities(orbID: String) async -> OrbCapabilitiesView? { nil }
+    func chooseAccess(orbID: String, access: AccessLevelView) async throws {}
+    func chooseRunsOn(orbID: String, placeID: String) async throws {}
+    func composerAttachesTo(pluginID: String, composer: String) async -> String? { nil }
+    func chatAttachments(pluginID: String, to: String) async -> [ChatAttachmentView] { [] }
+    func attachToChat(pluginID: String, to: String, name: String, data: Data) async throws {}
+    func removeChatAttachment(pluginID: String, id: String) async {}
     func aiProviderChoices() async -> [AiProviderChoiceView] { [] }
     func connectAiProvider(id: String, key: String) async throws {
         throw NouraStoreError.notSupported("AI providers are not available in this store.")

@@ -513,7 +513,7 @@ final class FFINouraStore: NouraStore {
                 WorkspaceSummary(
                     id: recent.workspaceId,
                     name: recent.name,
-                    detail: recent.path.hasPrefix(documentsPath) ? "On this iPhone" : recent.path,
+                    detail: recent.path.hasPrefix(documentsPath) ? "On this device" : recent.path,
                     kind: .local
                 )
             )
@@ -525,7 +525,7 @@ final class FFINouraStore: NouraStore {
         WorkspaceSummary(
             id: workspace.id,
             name: workspace.name,
-            detail: workspace.root.hasPrefix(documentsPath) ? "On this iPhone" : workspace.root,
+            detail: workspace.root.hasPrefix(documentsPath) ? "On this device" : workspace.root,
             kind: .local
         )
     }
@@ -533,7 +533,7 @@ final class FFINouraStore: NouraStore {
     func currentWorkspace() async -> WorkspaceSummary {
         let current = await refreshedSnapshot()
         guard let workspace = current?.workspace else {
-            return WorkspaceSummary(id: "", name: "No workspace", detail: "Choose a workspace", kind: .local)
+            return WorkspaceSummary(id: "", name: L10n.tr("No workspace"), detail: L10n.tr("Choose a workspace"), kind: .local)
         }
         return workspaceSummary(workspace)
     }
@@ -574,7 +574,7 @@ final class FFINouraStore: NouraStore {
             }
             snapshot = opened
             guard let workspace = opened.workspace else {
-                throw NouraStoreError.kernel("The workspace didn't open.")
+                throw NouraStoreError.kernel(L10n.tr("The workspace didn't open."))
             }
             return workspaceSummary(workspace)
         } catch {
@@ -854,7 +854,7 @@ final class FFINouraStore: NouraStore {
                     id: "quick-\(match.relativePath)",
                     kind: isNote ? .note : .attachment,
                     title: match.name,
-                    detail: match.folder.isEmpty ? "Workspace" : match.folder,
+                    detail: match.folder.isEmpty ? L10n.tr("Workspace") : match.folder,
                     snippet: nil,
                     targetID: match.relativePath
                 )
@@ -888,13 +888,13 @@ final class FFINouraStore: NouraStore {
                     id: "hit-\(hit.relativePath)",
                     kind: kind,
                     title: hit.title,
-                    detail: hit.folder.isEmpty ? "Workspace" : hit.folder,
+                    detail: hit.folder.isEmpty ? L10n.tr("Workspace") : hit.folder,
                     snippet: hit.snippet.isEmpty ? nil : hit.snippet,
                     targetID: hit.relativePath
                 )
             }
             if !hits.isEmpty {
-                groups.append(SearchGroup(id: "content", title: "In notes", results: hits))
+                groups.append(SearchGroup(id: "content", title: L10n.tr("In notes"), results: hits))
             }
         }
         return groups
@@ -945,13 +945,14 @@ final class FFINouraStore: NouraStore {
 
     func plugins() async -> [PluginInfo] {
         let catalog: [PluginInfo] = [
-            PluginInfo(id: "tasks", name: "Tasks", summary: "Tasks with due dates, projects, and links to notes.", symbol: "checklist", platforms: [.desktop, .mobile], availability: .available, tint: "green"),
-            PluginInfo(id: "projects", name: "Projects", summary: "Projects that gather tasks and notes in one place.", symbol: "square.stack.3d.up", platforms: [.desktop, .mobile], availability: .available, tint: "indigo"),
-            PluginInfo(id: "calendar", name: "Calendar", summary: "Events beside your daily notes.", symbol: "calendar", platforms: [.desktop, .mobile], availability: .available, tint: "orange"),
-            PluginInfo(id: "chat", name: "Chat", summary: "Chat with your AI provider across your workspace.", symbol: "bubble.left", platforms: [.desktop, .mobile], availability: .available, tint: "lavender"),
-            PluginInfo(id: "orbs", name: "Orbs", summary: "Personal agents that run on a paired computer.", symbol: "circle", platforms: [.desktop, .mobile], availability: .available, tint: "lavender"),
-            PluginInfo(id: "dictation", name: "Dictation", summary: "Voice typing into any app on your Mac.", symbol: "mic", platforms: [.desktop], availability: .desktopOnly, tint: "teal"),
-            PluginInfo(id: "transcription", name: "Transcription", summary: "Record meetings into notes, summaries, and tasks.", symbol: "waveform", platforms: [.desktop], availability: .desktopOnly, tint: "amber")
+            PluginInfo(id: "tasks", name: "Tasks", summary: "Tasks and due dates", symbol: "checklist", platforms: [.desktop, .mobile], availability: .available, tint: "green"),
+            PluginInfo(id: "projects", name: "Projects", summary: "Project boards, task lists, and files", symbol: "square.stack.3d.up", platforms: [.desktop, .mobile], availability: .available, tint: "indigo"),
+            PluginInfo(id: "calendar", name: "Calendar", summary: "Events and dated work", symbol: "calendar", platforms: [.desktop, .mobile], availability: .available, tint: "orange"),
+            PluginInfo(id: "chat", name: "Chat", summary: "Chats with your AI providers", symbol: "bubble.left", platforms: [.desktop, .mobile], availability: .available, tint: "lavender"),
+            PluginInfo(id: "orbs", name: "Orbs", summary: "Agents on schedules and events", symbol: "circle", platforms: [.desktop, .mobile], availability: .available, tint: "lavender"),
+            PluginInfo(id: "dictation", name: "Dictation", summary: "Push-to-talk speech to text", symbol: "mic", platforms: [.desktop], availability: .desktopOnly, tint: "teal"),
+            PluginInfo(id: "graph", name: "Graph", summary: "Your files and how they link", symbol: "point.3.connected.trianglepath.dotted", platforms: [.desktop], availability: .desktopOnly, tint: "indigo"),
+            PluginInfo(id: "transcription", name: "Transcription", summary: "Record and transcribe meetings", symbol: "waveform", platforms: [.desktop], availability: .desktopOnly, tint: "amber")
         ]
         let shipped: [ShippedPluginSnapshot] = (await read("plugins", { [box] in
             box.app.shippedPlugins()
@@ -1009,7 +1010,8 @@ final class FFINouraStore: NouraStore {
         }
         for row in rows where !merged.contains(where: { $0.id == row.id }) {
             let platforms = Self.mapPlatforms(row.platforms)
-            let availability: PluginAvailability = (platforms.isEmpty || platforms.contains(.mobile)) ? .available : .desktopOnly
+            // The app bundles every plugin it can run, so any other one is here
+            // because a synced workspace uses it. It's listed and left alone.
             merged.append(
                 PluginInfo(
                     id: row.id,
@@ -1017,12 +1019,11 @@ final class FFINouraStore: NouraStore {
                     summary: "",
                     symbol: "puzzlepiece.extension",
                     platforms: platforms,
-                    availability: availability,
+                    availability: row.shipped ? .available : .otherDevice,
                     tint: "indigo",
                     installed: row.installed,
                     enabled: row.enabled,
-                    running: row.running,
-                    problem: row.problem
+                    running: row.running
                 )
             )
         }
@@ -1101,28 +1102,6 @@ final class FFINouraStore: NouraStore {
                 text: row.text,
                 createdAt: parseDate(row.createdAt)
             )
-        }
-    }
-
-    func createThread(title: String) async throws -> ChatThread {
-        do {
-            let row = try await FFIKernelQueue.run { [box] in
-                try box.app.createChat()
-            }
-            return ChatThread(id: row.id, title: row.title, updatedAt: parseDate(row.updatedAt))
-        } catch {
-            throw mapError(error)
-        }
-    }
-
-    func sendMessage(threadID: String, text: String) async throws -> ChatMessage {
-        do {
-            try await FFIKernelQueue.run { [box] in
-                try box.app.sendChatMessage(chatId: threadID, message: text)
-            }
-            return ChatMessage(id: UUID().uuidString, role: .user, text: text, createdAt: Date())
-        } catch {
-            throw mapError(error)
         }
     }
 
@@ -1337,7 +1316,7 @@ final class FFINouraStore: NouraStore {
             }
         }
         guard let snapshot else {
-            return .failed("This plugin view isn't available.")
+            return .failed(L10n.tr("This plugin view isn't available."))
         }
         return Self.mapPluginView(snapshot)
     }
@@ -1351,7 +1330,7 @@ final class FFINouraStore: NouraStore {
                 count: UInt32(max(0, count))
             )
         }) else {
-            return PluginRowsResult(rows: [], error: "The rows couldn't load.")
+            return PluginRowsResult(rows: [], error: L10n.tr("The rows couldn't load."))
         }
         return PluginRowsResult(
             rows: snapshot.rows.map { row in row.map(Self.mapPluginRow) },
@@ -1508,16 +1487,6 @@ final class FFINouraStore: NouraStore {
             undone: view.undone,
             kept: view.kept
         )
-    }
-
-    func sendOrbMessage(orbID: String, message: String) async throws {
-        do {
-            try await FFIKernelQueue.run { [box] in
-                try box.app.sendToOrb(orbId: orbID, message: message)
-            }
-        } catch {
-            throw mapError(error)
-        }
     }
 
     func createOrb(title: String) async throws -> OrbSummaryView {
@@ -1716,8 +1685,54 @@ final class FFINouraStore: NouraStore {
                 OrbCapabilityPlaceView(id: $0.id, name: $0.name, current: $0.current)
             },
             askBeforeChanges: caps.askBeforeChanges,
-            fullAccess: caps.fullAccess
+            fullAccess: caps.fullAccess,
+            access: {
+                switch caps.access {
+                case .ask: return .ask
+                case .auto: return .auto
+                case .full: return .full
+                }
+            }()
         )
+    }
+
+    func chooseAccess(orbID: String, access: AccessLevelView) async throws {
+        let level: AccessLevelSnapshot
+        switch access {
+        case .ask: level = .ask
+        case .auto: level = .auto
+        case .full: level = .full
+        }
+        try await act { [box] in try box.app.chooseAccess(orbId: orbID, access: level) }
+    }
+
+    func chooseRunsOn(orbID: String, placeID: String) async throws {
+        try await act { [box] in try box.app.chooseRunsOn(orbId: orbID, placeId: placeID) }
+    }
+
+    func composerAttachesTo(pluginID: String, composer: String) async -> String? {
+        await read("composer-attaches-to") { [box] in
+            box.app.composerAttachesTo(pluginId: pluginID, composer: composer)
+        }
+    }
+
+    func chatAttachments(pluginID: String, to: String) async -> [ChatAttachmentView] {
+        let files: [ChatAttachmentSnapshot] = (await read("chat-attachments") { [box] in
+            box.app.chatAttachments(pluginId: pluginID, to: to)
+        }) ?? []
+        return files.map { ChatAttachmentView(id: $0.id, name: $0.name, isImage: $0.isImage) }
+    }
+
+    func attachToChat(pluginID: String, to: String, name: String, data: Data) async throws {
+        try await act { [box] in
+            _ = try box.app.attachToChat(pluginId: pluginID, to: to, name: name, data: data)
+        }
+    }
+
+    func removeChatAttachment(pluginID: String, id: String) async {
+        _ = await read("remove-chat-attachment") { [box] in
+            box.app.removeChatAttachment(pluginId: pluginID, id: id)
+        }
     }
 
     func aiProviderChoices() async -> [AiProviderChoiceView] {
@@ -1841,19 +1856,22 @@ final class FFINouraStore: NouraStore {
         if let root = snapshot.root {
             return .loaded(mapPluginNode(root))
         }
-        return .failed(snapshot.error ?? "This plugin view couldn't be drawn.")
+        return .failed(snapshot.error ?? L10n.tr("Can't show this plugin view"))
     }
 
     private static func mapPluginNode(_ node: PluginNodeSnapshot) -> PluginViewNode {
         PluginViewNode(
             id: node.id,
             kind: mapPluginKind(node.kind),
-            children: node.children.map(mapPluginNode)
+            children: node.children.map(mapPluginNode),
+            icon: node.icon
         )
     }
 
     private static func mapPluginKind(_ kind: PluginNodeKindSnapshot) -> PluginViewKind {
         switch kind {
+        case .unsupported:
+            return .unsupported
         case .panel(let label):
             return .panel(label: label)
         case .text(let text):

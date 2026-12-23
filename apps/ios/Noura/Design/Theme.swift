@@ -59,32 +59,28 @@ enum Theme {
     }
 }
 
-/// Shared icon tile for plugin rows, modelled on iOS Settings icons.
-struct PluginIconTile: View {
+/// A plugin's icon at the start of a row, drawn straight on the row.
+struct PluginRowIcon: View {
     let symbol: String
     let tint: Color
-    var size: CGFloat = 30
     var assetName: String? = nil
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
-            .fill(tint.opacity(0.16))
-            .frame(width: size, height: size)
-            .overlay {
-                if let assetName {
-                    Image(assetName)
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: size * 0.62, height: size * 0.62)
-                        .foregroundStyle(tint)
-                } else {
-                    Image(systemName: symbol)
-                        .font(.system(size: size * 0.5, weight: .semibold))
-                        .foregroundStyle(tint)
-                }
+        Group {
+            if let assetName {
+                Image(assetName)
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 20, height: 20)
+            } else {
+                Image(systemName: symbol)
+                    .font(.system(size: 17, weight: .medium))
             }
-            .accessibilityHidden(true)
+        }
+        .foregroundStyle(tint)
+        .frame(width: 26)
+        .accessibilityHidden(true)
     }
 }
 

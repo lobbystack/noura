@@ -121,7 +121,7 @@ struct MembersScreen: View {
 
                     if let you = members.you {
                         Section {
-                            LabeledContent("Your role", value: you.capitalized)
+                            LabeledContent(L10n.tr("Your role"), value: L10n.tr(you.capitalized))
                         }
                     }
 
@@ -153,7 +153,7 @@ struct MembersScreen: View {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(invitation.label)
                                                 .font(.subheadline.weight(.medium))
-                                            Text("\(invitation.role.capitalized) · \(invitation.status.capitalized)")
+                                            Text(L10n.tr(invitation.role.capitalized) + " · " + L10n.tr(invitation.status.capitalized))
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
                                             if let returning = invitation.returning {
@@ -319,7 +319,7 @@ struct MembersScreen: View {
                         Section(L10n.tr("Role")) {
                             Picker(L10n.tr("Role"), selection: $inviteRole) {
                                 ForEach(roles, id: \.self) { role in
-                                    Text(role.capitalized).tag(role)
+                                    Text(L10n.tr(role.capitalized)).tag(role)
                                 }
                             }
                             .pickerStyle(.segmented)
@@ -351,31 +351,31 @@ struct MembersScreen: View {
             .presentationDetents([.medium])
         }
         .confirmationDialog(
-            "Remove this member?",
+            L10n.tr("Remove this member?"),
             isPresented: Binding(
                 get: { confirmingRemove != nil },
                 set: { if !$0 { confirmingRemove = nil } }
             ),
             presenting: confirmingRemove
         ) { member in
-            Button("Remove \(member.label)", role: .destructive) {
+            Button(L10n.format("Remove %@", member.label), role: .destructive) {
                 let account = member.account
                 confirmingRemove = nil
                 Task { await app.performMembers(.remove(account: account)) }
             }
             Button(L10n.tr("Cancel"), role: .cancel) { confirmingRemove = nil }
         } message: { member in
-            Text("\(member.label) loses access to this workspace.")
+            Text(L10n.format("%@ loses access to this workspace.", member.label))
         }
         .confirmationDialog(
-            "Make this member the owner?",
+            L10n.tr("Make this member the owner?"),
             isPresented: Binding(
                 get: { confirmingTransfer != nil },
                 set: { if !$0 { confirmingTransfer = nil } }
             ),
             presenting: confirmingTransfer
         ) { member in
-            Button("Transfer ownership to \(member.label)") {
+            Button(L10n.format("Transfer ownership to %@", member.label)) {
                 let account = member.account
                 confirmingTransfer = nil
                 Task { await app.performMembers(.transferOwner(account: account)) }
@@ -385,7 +385,7 @@ struct MembersScreen: View {
             Text(L10n.tr("You become an admin after the transfer."))
         }
         .confirmationDialog(
-            "Leave this workspace?",
+            L10n.tr("Leave this workspace?"),
             isPresented: $confirmingLeave
         ) {
             Button(L10n.tr("Leave workspace"), role: .destructive) {
@@ -425,22 +425,22 @@ private struct MemberRow: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                Text(member.roles.map(\.capitalized).joined(separator: ", "))
+                Text(member.roles.map { L10n.tr($0.capitalized) }.joined(separator: ", "))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
             if member.roles.count > 1 {
-                Menu(member.role.capitalized) {
+                Menu(L10n.tr(member.role.capitalized)) {
                     ForEach(member.roles.filter { $0 != member.role }, id: \.self) { role in
-                        Button("Make \(role.capitalized)") {
+                        Button(L10n.tr(role.capitalized)) {
                             onChangeRole(role)
                         }
                     }
                 }
                 .font(.subheadline)
             } else {
-                Text(member.role.capitalized)
+                Text(L10n.tr(member.role.capitalized))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -475,7 +475,7 @@ private struct FolderAccessRow: View {
                     } label: {
                         Image(systemName: "trash")
                     }
-                    .accessibilityLabel("Delete \(folder.label)")
+                    .accessibilityLabel(L10n.format("Delete %@", folder.label))
                 }
             }
             ForEach(folder.grants) { grant in
@@ -511,7 +511,7 @@ private struct FolderAccessRow: View {
                         }
                     }
                 } label: {
-                    Label("Give \(candidate.label) access", systemImage: "person.badge.plus")
+                    Label(L10n.format("Give %@ access", candidate.label), systemImage: "person.badge.plus")
                         .font(.caption)
                 }
             }

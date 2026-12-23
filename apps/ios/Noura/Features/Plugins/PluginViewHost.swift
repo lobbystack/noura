@@ -20,6 +20,15 @@ struct PluginViewHost: View {
         let reloadToken: Int
     }
 
+    private var pluginID: String {
+        switch place {
+        case .page(let pageID), .sidebar(let pageID):
+            return app.pluginPages.first { $0.pageID == pageID }?.pluginID ?? ""
+        case .inbox(let pluginID, _): return pluginID
+        case .settings, .panel: return ""
+        }
+    }
+
     private var placeKey: String {
         switch place {
         case .page(let pageID): return "page:\(pageID)"
@@ -40,6 +49,7 @@ struct PluginViewHost: View {
             case .loaded(let root):
                 PluginViewRenderer(
                     root: root,
+                    pluginID: pluginID,
                     onEvent: { event in
                         send(event)
                     },
@@ -126,7 +136,7 @@ struct PluginPageScreen: View {
     }
 
     private var title: String {
-        pageInfo?.title ?? "Plugin"
+        pageInfo?.title ?? L10n.tr("Plugin")
     }
 
     private var pluginID: String? {
@@ -395,14 +405,10 @@ private struct TasksPluginHubView: View {
         } label: {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .center) {
-                    ZStack {
-                        Circle()
-                            .fill(style.tint)
-                        Image(systemName: style.symbol)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(.white)
-                    }
-                    .frame(width: 32, height: 32)
+                    Image(systemName: style.symbol)
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(style.tint)
+                        .frame(height: 28)
 
                     Spacer(minLength: 8)
 
@@ -489,14 +495,10 @@ private struct TasksPluginHubView: View {
                     open(item)
                 } label: {
                     HStack(spacing: 12) {
-                        ZStack {
-                            Circle()
-                                .fill(Theme.tint(named: item.color ?? fallbackTint))
-                            Image(systemName: symbol)
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(.white)
-                        }
-                        .frame(width: 30, height: 30)
+                        Image(systemName: symbol)
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(Theme.tint(named: item.color ?? fallbackTint))
+                            .frame(width: 24)
 
                         Text(item.title)
                             .font(.body)
@@ -523,7 +525,7 @@ private struct TasksPluginHubView: View {
 
                 if index < items.count - 1 {
                     Divider()
-                        .padding(.leading, 56)
+                        .padding(.leading, 50)
                 }
             }
         }
@@ -818,7 +820,7 @@ struct PluginSettingsScreen: View {
     let sectionID: String
 
     private var title: String {
-        app.pluginSettingsPages.first(where: { $0.sectionID == sectionID })?.title ?? "Plugin settings"
+        app.pluginSettingsPages.first(where: { $0.sectionID == sectionID })?.title ?? L10n.tr("Plugin settings")
     }
 
     var body: some View {

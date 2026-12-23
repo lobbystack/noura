@@ -48,7 +48,7 @@ final class KernelFlowUITests: XCTestCase {
         let renamedRow = app.staticTexts[marker]
         XCTAssertTrue(renamedRow.waitForExistence(timeout: 10), "Renamed note should appear in Files")
 
-        // Bottom bar shows Files, Tasks, Calendar, AI — no Search, Settings, Plugins, or Inbox tabs.
+        // The tab bar shows Files and plugins: no Search, Settings, Plugins, or Inbox tabs.
         XCTAssertFalse(app.tabBars.buttons["Search"].exists)
         XCTAssertFalse(app.tabBars.buttons["Settings"].exists)
         XCTAssertFalse(app.tabBars.buttons["Plugins"].exists)
@@ -89,11 +89,54 @@ final class KernelFlowUITests: XCTestCase {
         let pluginsLink = app.descendants(matching: .any).matching(identifier: "settings-plugins-link").firstMatch
         XCTAssertTrue(pluginsLink.waitForExistence(timeout: 8), "Plugins settings row should exist")
         pluginsLink.tap()
-        for name in ["Tasks", "Projects", "Calendar", "AI", "Dictation", "Transcription"] {
+        for name in ["Tasks", "Projects", "Calendar", "Chat", "Orbs", "Dictation", "Graph", "Transcription"] {
             XCTAssertTrue(app.staticTexts[name].firstMatch.waitForExistence(timeout: 8), "\(name) row should exist")
         }
     }
 
+    @MainActor
+    func testStartupFailureOffersAWayForward() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-nouraLanguage", "en", "-AppleLanguages", "(en)", "-nouraBrokenWorkspace"]
+        app.launch()
+
+        let message = app.descendants(matching: .any)["startup-failure-message"].firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 25), "Noura should say what failed")
+        XCTAssertFalse(app.tabBars.firstMatch.exists, "No workspace should open in its place")
+        XCTAssertTrue(app.buttons["startup-share-log"].exists)
+
+        // Trying again fails again and stays here.
+        app.buttons["startup-try-again"].tap()
+        XCTAssertTrue(message.waitForExistence(timeout: 25))
+
+        app.buttons["startup-new-workspace"].tap()
+        let name = app.textFields.firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.typeText("Fresh start")
+        app.buttons["Create"].tap()
+        XCTAssertTrue(tab(app, named: "Files").waitForExistence(timeout: 25), "The new workspace should open")
+    }
+
+    @MainActor
+    func testChatIsOffUntilYouAddIt() throws {
+        let app = launchEnglishApp()
+        XCTAssertTrue(tab(app, named: "Files").waitForExistence(timeout: 25))
+        openSettings(app)
+        app.descendants(matching: .any).matching(identifier: "settings-plugins-link").firstMatch.tap()
+        let toggle = app.switches["plugin-toggle-chat"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 8))
+        if toggle.value as? String == "0" {
+            toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
+        }
+        XCTAssertFalse(app.switches["plugin-toggle-dictation"].exists, "A plugin for computers has no switch here")
+        app.navigationBars.buttons["Done"].exists ? app.navigationBars.buttons["Done"].tap() : app.swipeDown(velocity: .fast)
+
+        // Chat gets a tab, and a new chat asks for a provider.
+        let chat = tab(app, named: "Chat")
+        XCTAssertTrue(chat.waitForExistence(timeout: 15), "Chat should get a tab once it's on")
+        chat.tap()
+        XCTAssertTrue(app.navigationBars["Chat"].waitForExistence(timeout: 10))
+    }
 
     @MainActor
     func testSyncAndAccountScreenOpens() throws {

@@ -238,7 +238,7 @@ final class MarkdownAccessoryBar: UIView {
     static let barHeight: CGFloat = 48
 
     init(controller: MarkdownEditorController) {
-        dismissButton = Self.makeButton(symbol: "keyboard.chevron.compact.down", label: "Dismiss keyboard") { [weak controller] in
+        dismissButton = Self.makeButton(symbol: "keyboard.chevron.compact.down", label: L10n.tr("Dismiss keyboard")) { [weak controller] in
             controller?.dismissKeyboard()
         }
         super.init(frame: CGRect(x: 0, y: 0, width: 320, height: Self.barHeight))
@@ -261,42 +261,42 @@ final class MarkdownAccessoryBar: UIView {
         stack.spacing = 0
         scrollView.addSubview(stack)
 
-        let heading = Self.makeMenuButton(symbol: "textformat.size", label: "Heading")
-        heading.menu = UIMenu(title: "Heading", children: [
-            UIAction(title: "Title", image: UIImage(systemName: "textformat.size.larger")) { [weak controller] _ in
+        let heading = Self.makeMenuButton(symbol: "textformat.size", label: L10n.tr("Heading"))
+        heading.menu = UIMenu(title: L10n.tr("Heading"), children: [
+            UIAction(title: L10n.tr("Title"), image: UIImage(systemName: "textformat.size.larger")) { [weak controller] _ in
                 controller?.setHeadingPrefix("# ")
             },
-            UIAction(title: "Heading", image: UIImage(systemName: "textformat.size")) { [weak controller] _ in
+            UIAction(title: L10n.tr("Heading"), image: UIImage(systemName: "textformat.size")) { [weak controller] _ in
                 controller?.setHeadingPrefix("## ")
             },
-            UIAction(title: "Subheading", image: UIImage(systemName: "textformat.size.smaller")) { [weak controller] _ in
+            UIAction(title: L10n.tr("Subheading"), image: UIImage(systemName: "textformat.size.smaller")) { [weak controller] _ in
                 controller?.setHeadingPrefix("### ")
             },
-            UIAction(title: "Body", image: UIImage(systemName: "text.alignleft")) { [weak controller] _ in
+            UIAction(title: L10n.tr("Body"), image: UIImage(systemName: "text.alignleft")) { [weak controller] _ in
                 controller?.setHeadingPrefix("")
             }
         ])
         heading.showsMenuAsPrimaryAction = true
 
-        let bold = Self.makeButton(symbol: "bold", label: "Bold") { [weak controller] in
-            controller?.wrapSelection(prefix: "**", suffix: "**", placeholder: "bold text")
+        let bold = Self.makeButton(symbol: "bold", label: L10n.tr("Bold")) { [weak controller] in
+            controller?.wrapSelection(prefix: "**", suffix: "**", placeholder: L10n.tr("bold text"))
         }
-        let italic = Self.makeButton(symbol: "italic", label: "Italic") { [weak controller] in
-            controller?.wrapSelection(prefix: "*", suffix: "*", placeholder: "italic text")
+        let italic = Self.makeButton(symbol: "italic", label: L10n.tr("Italic")) { [weak controller] in
+            controller?.wrapSelection(prefix: "*", suffix: "*", placeholder: L10n.tr("italic text"))
         }
-        let checklist = Self.makeButton(symbol: "checklist", label: "Checklist") { [weak controller] in
+        let checklist = Self.makeButton(symbol: "checklist", label: L10n.tr("Checklist")) { [weak controller] in
             controller?.toggleChecklist()
         }
-        let link = Self.makeButton(symbol: "link", label: "Link to note") { [weak controller] in
+        let link = Self.makeButton(symbol: "link", label: L10n.tr("Link to note")) { [weak controller] in
             controller?.onRequestLink?()
         }
-        let attach = Self.makeButton(symbol: "paperclip", label: "Attach file") { [weak controller] in
+        let attach = Self.makeButton(symbol: "paperclip", label: L10n.tr("Attach file")) { [weak controller] in
             controller?.onRequestAttach?()
         }
-        let undoButton = Self.makeButton(symbol: "arrow.uturn.backward", label: "Undo") { [weak controller] in
+        let undoButton = Self.makeButton(symbol: "arrow.uturn.backward", label: L10n.tr("Undo")) { [weak controller] in
             controller?.undo()
         }
-        let redoButton = Self.makeButton(symbol: "arrow.uturn.forward", label: "Redo") { [weak controller] in
+        let redoButton = Self.makeButton(symbol: "arrow.uturn.forward", label: L10n.tr("Redo")) { [weak controller] in
             controller?.redo()
         }
 

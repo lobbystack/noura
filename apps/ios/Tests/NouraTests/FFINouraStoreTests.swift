@@ -12,7 +12,7 @@ final class FFINouraStoreTests: XCTestCase {
         XCTAssertFalse(workspace.name.isEmpty)
         let workspaces = await store.workspaces()
         XCTAssertTrue(workspaces.contains { $0.id == workspace.id })
-        XCTAssertTrue(FileManager.default.fileExists(atPath: workspace.detail == "On this iPhone" ? docsURL.path : workspace.detail))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: workspace.detail == "On this device" ? docsURL.path : workspace.detail))
 
         let suffix = String(UUID().uuidString.prefix(4))
         let title = "Kernel test \(suffix)"
@@ -198,6 +198,27 @@ final class FFINouraStoreTests: XCTestCase {
         pages = await store.pluginPages()
         XCTAssertTrue(pages.contains { $0.pluginID == "chat" })
         XCTAssertTrue(pages.contains { $0.pluginID == "orbs" })
+
+        // A new chat draws its message box, which takes files, and its access.
+        let chatPage = try XCTUnwrap(pages.first { $0.pluginID == "chat" })
+        try await store.sendPluginEvent(place: .sidebar(pageID: chatPage.pageID), event: .pressed(node: "new-chat"))
+        var chat: PluginViewNode?
+        for _ in 0..<40 where chat?.conversation == nil {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            if case .loaded(let root) = await store.pluginView(place: .page(pageID: chatPage.pageID)) { chat = root }
+        }
+        XCTAssertNotNil(chat?.conversation)
+        if let composer = chat?.conversation?.composer {
+            let target = await store.composerAttachesTo(pluginID: "chat", composer: composer.id)
+            let to = try XCTUnwrap(target)
+            try await store.attachToChat(pluginID: "chat", to: to, name: "seeds.txt", data: Data("Basil".utf8))
+            let files = await store.chatAttachments(pluginID: "chat", to: to)
+            XCTAssertEqual(files.map(\.name), ["seeds.txt"])
+        }
+        let defaultOrb = "orb_00000000000000000000000000"
+        try await store.chooseAccess(orbID: defaultOrb, access: .auto)
+        let access = await store.orbCapabilities(orbID: defaultOrb)?.access
+        XCTAssertEqual(access, .auto)
 
         // Orbs project real workspace data (without the legacy Default Orb) and provider choices.
         let homeValue = await store.orbsHome()

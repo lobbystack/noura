@@ -45,8 +45,8 @@ enum DemoSeed {
 
         return DemoState(
             workspaces: [
-                WorkspaceSummary(id: "ws-demo", name: "Noura Démo", detail: "On this iPhone", kind: .local),
-                WorkspaceSummary(id: "ws-field", name: "Field Notes", detail: "On this iPhone", kind: .local)
+                WorkspaceSummary(id: "ws-demo", name: "Noura Démo", detail: "On this device", kind: .local),
+                WorkspaceSummary(id: "ws-field", name: "Field Notes", detail: "On this device", kind: .local)
             ],
             currentWorkspaceID: "ws-demo",
             profile: UserProfile(displayName: "Raphaël"),

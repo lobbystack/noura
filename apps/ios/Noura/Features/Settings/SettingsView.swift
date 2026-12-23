@@ -23,11 +23,11 @@ struct SettingsView: View {
                 Section(L10n.tr("Workspace")) {
                     NavigationLink(value: SettingsRoute.workspaces) {
                         HStack(spacing: 12) {
-                            PluginIconTile(symbol: "folder.fill", tint: Theme.brand, size: 30)
+                            PluginRowIcon(symbol: "folder.fill", tint: Theme.brand)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(app.currentWorkspace?.name ?? L10n.tr("Workspace"))
                                     .foregroundStyle(.primary)
-                                Text(L10n.tr(app.currentWorkspace?.detail ?? "This iPhone"))
+                                Text(L10n.tr(app.currentWorkspace?.detail ?? "This device"))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -83,26 +83,6 @@ struct SettingsView: View {
                         }
                     }
                     .accessibilityIdentifier("settings-plugins-link")
-                }
-
-                let pluginSettings = app.pluginSettingsPages
-                if !pluginSettings.isEmpty {
-                    Section(L10n.tr("Plugin settings")) {
-                        ForEach(pluginSettings) { page in
-                            NavigationLink {
-                                PluginSettingsScreen(sectionID: page.sectionID)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "gearshape")
-                                        .font(.system(size: 16, weight: .medium))
-                                        .foregroundStyle(Theme.brand)
-                                        .frame(width: 24)
-                                    Text(page.title)
-                                        .foregroundStyle(.primary)
-                                }
-                            }
-                        }
-                    }
                 }
 
                 Section(L10n.tr("General")) {
@@ -198,7 +178,7 @@ struct TabBarSettingsView: View {
         List {
             Section {
                 HStack(spacing: 12) {
-                    PluginIconTile(symbol: "folder.fill", tint: Theme.brand, size: 30)
+                    PluginRowIcon(symbol: "folder.fill", tint: Theme.brand)
                     Text(L10n.tr("Files"))
                         .foregroundStyle(.primary)
                     Spacer(minLength: 8)
@@ -211,7 +191,7 @@ struct TabBarSettingsView: View {
                     let isShown = app.isPluginInTabBar(plugin.id)
                     let canToggleOn = isShown || app.canAddMoreTabBarPlugins
                     HStack(spacing: 12) {
-                        PluginIconTile(symbol: plugin.symbol, tint: Theme.tint(named: plugin.tint), size: 30, assetName: plugin.id == "orbs" ? "OrbIcon" : nil)
+                        PluginRowIcon(symbol: plugin.symbol, tint: Theme.tint(named: plugin.tint), assetName: plugin.id == "orbs" ? "OrbIcon" : nil)
                         Toggle(
                             L10n.tr(plugin.name),
                             isOn: Binding(
@@ -259,7 +239,7 @@ struct WorkspacesSettingsView: View {
                         select(workspace)
                     } label: {
                         HStack(spacing: 12) {
-                            PluginIconTile(symbol: "folder.fill", tint: Theme.brand, size: 30)
+                            PluginRowIcon(symbol: "folder.fill", tint: Theme.brand)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(workspace.name)
                                     .foregroundStyle(.primary)
@@ -371,7 +351,7 @@ struct SyncSettingsView: View {
                     try data.write(to: destination, options: .atomic)
                     kitImport = RecoveryKitImport(path: destination.path)
                 } catch {
-                    kitImportError = "Couldn't read that recovery kit file. Choose a valid .noura-kit file and try again."
+                    kitImportError = L10n.tr("Couldn't read that recovery kit file. Choose a valid .noura-kit file and try again.")
                 }
             }
         }
@@ -391,7 +371,7 @@ struct SyncSettingsView: View {
                 sharingKitURL = nil
             }
         }
-        .alert("Couldn't open recovery kit", isPresented: Binding(
+        .alert(L10n.tr("Couldn't open recovery kit"), isPresented: Binding(
             get: { kitImportError != nil },
             set: { if !$0 { kitImportError = nil } }
         )) {
@@ -399,7 +379,7 @@ struct SyncSettingsView: View {
         } message: {
             Text(kitImportError ?? "")
         }
-        .alert("Delete synced copy?", isPresented: $showingDeleteSyncedCopy) {
+        .alert(L10n.tr("Delete synced copy?"), isPresented: $showingDeleteSyncedCopy) {
             Button(L10n.tr("Delete synced copy"), role: .destructive) {
                 Task { await app.performSync(.deleteSyncedCopy) }
             }
@@ -418,9 +398,9 @@ struct SyncSettingsView: View {
             }
             Button(L10n.tr("Cancel"), role: .cancel) {}
         } message: {
-            Text(L10n.tr("This permanently deletes your cloud account and synced copies, while files on this iPhone stay intact."))
+            Text(L10n.tr("This permanently deletes your cloud account and synced copies, while files on this device stay intact."))
         }
-        .alert("Couldn't delete account", isPresented: Binding(
+        .alert(L10n.tr("Couldn't delete account"), isPresented: Binding(
             get: { deleteAccountError != nil },
             set: { if !$0 { deleteAccountError = nil } }
         )) {
@@ -483,7 +463,7 @@ struct SyncSettingsView: View {
             Text(L10n.tr("Account"))
         } footer: {
             if case .signedOut = app.account.phase {
-                Text(L10n.tr("Sign in through your browser, then approve this iPhone from a device that already uses your account."))
+                Text(L10n.tr("Sign in through your browser, then approve this device from a device that already uses your account."))
             }
         }
     }
@@ -544,9 +524,9 @@ struct SyncSettingsView: View {
 
         case .waitingForApproval(let fingerprint, let code, let confirmed):
             VStack(alignment: .leading, spacing: 8) {
-                Text(L10n.tr("Approve this iPhone on a device that is already signed in"))
+                Text(L10n.tr("Approve this device on a device that is already signed in"))
                     .font(.subheadline.weight(.medium))
-                Text("This device: \(Self.shortFingerprint(fingerprint))")
+                Text(L10n.format("This device: %@", Self.shortFingerprint(fingerprint)))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 if let code {
@@ -560,12 +540,12 @@ struct SyncSettingsView: View {
                     Button {
                         Task { await app.performAccount(.confirmCode) }
                     } label: {
-                        Label(confirmed ? "Code confirmed" : "Confirm code", systemImage: confirmed ? "checkmark.circle.fill" : "checkmark.circle")
+                        Label(confirmed ? L10n.tr("Code confirmed") : L10n.tr("Confirm code"), systemImage: confirmed ? "checkmark.circle.fill" : "checkmark.circle")
                     }
                     .disabled(confirmed)
                     .accessibilityIdentifier("account-confirm-code-button")
                     if confirmed {
-                        Text(L10n.tr("Waiting for the other device to finish approving this iPhone…"))
+                        Text(L10n.tr("Waiting for the other device to finish approving this device…"))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -617,7 +597,7 @@ struct SyncSettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    .accessibilityLabel("\(device.label), keep device")
+                    .accessibilityLabel(L10n.format("%@, keep device", device.label))
                 }
                 Text(L10n.tr("Devices you don't keep are removed when recovery finishes."))
                     .font(.caption)
@@ -670,7 +650,7 @@ struct SyncSettingsView: View {
             }
 
         case .removed(let by):
-            Text("This device was removed from the account by \(Self.shortFingerprint(by)).")
+            Text(L10n.format("This device was removed from the account by %@.", Self.shortFingerprint(by)))
                 .font(.footnote)
             Button {
                 Task { await app.performAccount(.signIn) }
@@ -679,7 +659,7 @@ struct SyncSettingsView: View {
             }
 
         case .retired(let fingerprint):
-            Text("Your account's device list was reset. Sign in again to join the new one (\(Self.shortFingerprint(fingerprint))).")
+            Text(L10n.format("Your account's device list was reset. Sign in again to join the new one (%@).", Self.shortFingerprint(fingerprint)))
                 .font(.footnote)
             Button {
                 Task { await app.performAccount(.signIn) }
@@ -697,7 +677,7 @@ struct SyncSettingsView: View {
             Text(L10n.tr("Signed in"))
                 .font(.subheadline.weight(.medium))
             Spacer()
-            Text("\(view.devices.filter { !$0.removed }.count) device\(view.devices.filter { !$0.removed }.count == 1 ? "" : "s")")
+            Text(L10n.count(view.devices.filter { !$0.removed }.count, one: "%d device", other: "%d devices"))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -705,7 +685,7 @@ struct SyncSettingsView: View {
 
         if let approval = view.approval {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Approving \(approval.label)")
+                Text(L10n.format("Approving %@", approval.label))
                     .font(.subheadline.weight(.medium))
                 Text(Self.shortFingerprint(approval.fingerprint))
                     .font(.caption.monospaced())
@@ -757,11 +737,11 @@ struct SyncSettingsView: View {
 
         if let signOut = view.signOut {
             VStack(alignment: .leading, spacing: 6) {
-                Text(signOut.lastDevice ? "Sign out on your only device?" : "Sign out of this account?")
+                Text(signOut.lastDevice ? L10n.tr("Sign out on your only device?") : L10n.tr("Sign out of this account?"))
                     .font(.subheadline.weight(.medium))
                 Text(signOut.lastDevice
-                     ? "This device keeps its keys, but no device will approve new ones until you sign in again."
-                     : "This device keeps its keys. You can sign in again later.")
+                     ? L10n.tr("This device keeps its keys, but no device will approve new ones until you sign in again.")
+                     : L10n.tr("This device keeps its keys. You can sign in again later."))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 HStack {
@@ -832,7 +812,7 @@ struct SyncSettingsView: View {
         } header: {
             Text(L10n.tr("Recovery kit"))
         } footer: {
-            Text(L10n.tr("Use a recovery kit you exported earlier and its secret to restore your account on this iPhone."))
+            Text(L10n.tr("Use a recovery kit you exported earlier and its secret to restore your account on this device."))
         }
     }
 
@@ -843,13 +823,13 @@ struct SyncSettingsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(invitation.workspace)
                         .font(.subheadline.weight(.medium))
-                    Text("\(invitation.inviter) invited you as \(invitation.role)")
+                    Text(L10n.format("%1$@ invited you as %2$@", invitation.inviter, L10n.tr(invitation.role.capitalized)))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 switch invitation.stage {
                 case "waiting":
-                    Text("Approve this iPhone on \(invitation.inviter)'s device.")
+                    Text(L10n.format("Approve this device on %@'s device.", invitation.inviter))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     if let fingerprint = invitation.fingerprint {
@@ -867,7 +847,7 @@ struct SyncSettingsView: View {
                         Button {
                             Task { await app.performAccount(.confirmInvitationCode) }
                         } label: {
-                            Label(invitation.confirmed ? "Code confirmed" : "Confirm code", systemImage: invitation.confirmed ? "checkmark.circle.fill" : "checkmark.circle")
+                            Label(invitation.confirmed ? L10n.tr("Code confirmed") : L10n.tr("Confirm code"), systemImage: invitation.confirmed ? "checkmark.circle.fill" : "checkmark.circle")
                         }
                         .disabled(invitation.confirmed)
                         .accessibilityIdentifier("invitation-confirm-code")
@@ -890,7 +870,7 @@ struct SyncSettingsView: View {
                         Button(role: .cancel) {
                             Task { await app.performAccount(.cancelDownload) }
                         } label: {
-                            Label("Cancel download", systemImage: "xmark")
+                            Label(L10n.tr("Cancel download"), systemImage: "xmark")
                         }
                     } else {
                         Button {
@@ -951,7 +931,7 @@ struct SyncSettingsView: View {
         }
 
         if let removal = view.removal {
-            Section("Remove \(removal.label)") {
+            Section(L10n.format("Remove %@", removal.label)) {
                 ForEach(removal.withIt) { choice in
                     if choice.keepable {
                         Toggle(isOn: Binding(
@@ -991,7 +971,7 @@ struct SyncSettingsView: View {
                         HStack(spacing: 6) {
                             Text(device.title)
                             if device.thisDevice {
-                                Text(L10n.tr("This iPhone"))
+                                Text(L10n.tr("This device"))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -1054,7 +1034,7 @@ struct SyncSettingsView: View {
                     Button(role: .cancel) {
                         Task { await app.performAccount(.cancelDownload) }
                     } label: {
-                        Label("Cancel download", systemImage: "xmark")
+                        Label(L10n.tr("Cancel download"), systemImage: "xmark")
                     }
                 }
             }
@@ -1142,13 +1122,13 @@ struct SyncSettingsView: View {
         if view.resetFingerprint != nil || !view.resetWaits.isEmpty || !view.resetRequests.isEmpty || view.resetApproval != nil {
             Section(L10n.tr("Device reset")) {
                 if let fingerprint = view.resetFingerprint {
-                    Text("Your device list was reset. New fingerprint: \(Self.shortFingerprint(fingerprint)).")
+                    Text(L10n.format("Your device list was reset. New fingerprint: %@.", Self.shortFingerprint(fingerprint)))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
                 ForEach(Array(view.resetWaits.enumerated()), id: \.offset) { index, wait in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Workspace \(wait.workspace)")
+                        Text(L10n.format("Workspace %@", wait.workspace))
                             .font(.subheadline.weight(.medium))
                         if let code = wait.code {
                             Text(L10n.tr("Check that both devices show the same code."))
@@ -1156,7 +1136,7 @@ struct SyncSettingsView: View {
                                 .foregroundStyle(.secondary)
                             Text(code)
                                 .font(.system(.title3, design: .monospaced).weight(.semibold))
-                            Button(wait.confirmed ? "Code confirmed" : "Confirm code") {
+                            Button(wait.confirmed ? L10n.tr("Code confirmed") : L10n.tr("Confirm code")) {
                                 Task { await app.performAccount(.confirmResetWait(index)) }
                             }
                             .disabled(wait.confirmed)
@@ -1189,7 +1169,7 @@ struct SyncSettingsView: View {
                 }
                 if let approval = view.resetApproval {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Accepting reset for \(approval.label)")
+                        Text(L10n.format("Accepting reset for %@", approval.label))
                             .font(.subheadline.weight(.medium))
                         if let code = approval.code {
                             Text(L10n.tr("Check that both devices show the same code."))
@@ -1296,10 +1276,10 @@ struct SyncSettingsView: View {
             LabeledContent(L10n.tr("Status"), value: sync.summaryLabel)
                 .accessibilityIdentifier("sync-status-row")
             if sync.phase == .on || sync.phase == .paused || sync.phase == .unreachable {
-                LabeledContent("Waiting to upload", value: "\(sync.pending)")
+                LabeledContent(L10n.tr("Waiting to upload"), value: "\(sync.pending)")
             }
             if let lastSuccess = sync.lastSuccess {
-                LabeledContent("Last synced", value: lastSuccess)
+                LabeledContent(L10n.tr("Last synced"), value: lastSuccess)
             }
             if let lastError = sync.lastError {
                 Text(lastError)
@@ -1443,7 +1423,7 @@ struct SyncSettingsView: View {
                 ForEach(sync.heldRoots) { root in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(root.folder).font(.subheadline.weight(.medium))
-                        Text("\(root.files.count) file\(root.files.count == 1 ? "" : "s") would be visible to \(root.people) people.")
+                        Text(L10n.format("%1$d files would be visible to %2$d people.", root.files.count, Int(root.people)))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                         Button(L10n.tr("Share these files")) {
@@ -1521,7 +1501,7 @@ struct SyncSettingsView: View {
                     Text(overPlan).font(.footnote).foregroundStyle(.orange)
                 }
                 if sync.waitingForSpace > 0 {
-                    Text("\(sync.waitingForSpace) change\(sync.waitingForSpace == 1 ? "" : "s") wait for space on the server.")
+                    Text(L10n.count(sync.waitingForSpace, one: "%d change waits for space on the server.", other: "%d changes wait for space on the server."))
                         .font(.footnote)
                 }
             }
@@ -1570,7 +1550,7 @@ struct SyncSettingsView: View {
                 Task { await app.performSync(.turnOn) }
             } label: {
                 Label(
-                    (sync.deleted || !sync.onAccount.isEmpty) ? "Start a new workspace" : "Turn on sync",
+                    (sync.deleted || !sync.onAccount.isEmpty) ? L10n.tr("Start a new workspace") : L10n.tr("Turn on sync"),
                     systemImage: "arrow.triangle.2.circlepath"
                 )
             }
@@ -1656,16 +1636,22 @@ struct PluginsSettingsView: View {
         app.plugins.filter { $0.availability == .available }
     }
 
-    private var desktopOnly: [PluginInfo] {
-        app.plugins.filter { $0.availability == .desktopOnly }
+    /// Plugins this workspace can use on a computer. They're listed only.
+    private var elsewhere: [PluginInfo] {
+        app.plugins.filter { $0.availability != .available }
     }
 
     private var showsAiProviders: Bool {
-        app.plugins.contains { $0.id == "chat" || $0.id == "orbs" }
+        app.isPluginEnabled("chat") || app.isPluginEnabled("orbs")
     }
 
     var body: some View {
         List {
+            Section(L10n.tr("On this device")) {
+                ForEach(onDevice) { plugin in
+                    PluginSettingsRow(plugin: plugin)
+                }
+            }
             let pages = app.pluginSettingsPages
             if !pages.isEmpty || showsAiProviders {
                 Section(L10n.tr("Plugin settings")) {
@@ -1704,14 +1690,9 @@ struct PluginsSettingsView: View {
                     }
                 }
             }
-            Section(L10n.tr("On this device")) {
-                ForEach(onDevice) { plugin in
-                    PluginSettingsRow(plugin: plugin)
-                }
-            }
-            if !desktopOnly.isEmpty {
-                Section(L10n.tr("Desktop only")) {
-                    ForEach(desktopOnly) { plugin in
+            if !elsewhere.isEmpty {
+                Section(L10n.tr("Not available on this device")) {
+                    ForEach(elsewhere) { plugin in
                         PluginSettingsRow(plugin: plugin)
                     }
                 }
@@ -1735,67 +1716,42 @@ private struct PluginSettingsRow: View {
     let plugin: PluginInfo
     @State private var updating = false
 
+    private var isAvailable: Bool { plugin.availability == .available }
+
+    /// What the plugin does, or what's wrong with it.
+    private var detail: String? {
+        if let problem = plugin.problem, !problem.isEmpty { return problem }
+        if isAvailable, !plugin.installed { return L10n.tr("Not installed in this build") }
+        return plugin.summary.isEmpty ? nil : L10n.tr(plugin.summary)
+    }
+
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            PluginIconTile(symbol: plugin.symbol, tint: Theme.tint(named: plugin.tint), size: 30, assetName: plugin.id == "orbs" ? "OrbIcon" : nil)
+        if isAvailable, plugin.installed {
+            Toggle(isOn: Binding(get: { plugin.enabled }, set: toggle)) { label }
+                .disabled(updating)
+                .accessibilityIdentifier("plugin-toggle-\(plugin.id)")
+        } else {
+            label.accessibilityElement(children: .combine)
+        }
+    }
+
+    private var label: some View {
+        HStack(spacing: 12) {
+            PluginRowIcon(
+                symbol: plugin.symbol,
+                tint: isAvailable ? Theme.tint(named: plugin.tint) : .secondary,
+                assetName: plugin.id == "orbs" ? "OrbIcon" : nil
+            )
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(L10n.tr(plugin.name))
-                        .font(.body)
-                        .foregroundStyle(plugin.availability == .desktopOnly ? .secondary : .primary)
-                    if plugin.availability == .available && plugin.running {
-                        Circle()
-                            .fill(Theme.tint(named: "green"))
-                            .frame(width: 7, height: 7)
-                            .accessibilityLabel(L10n.tr("Running"))
-                    }
-                }
-                if let problem = plugin.problem, !problem.isEmpty {
-                    Text(problem)
+                Text(L10n.tr(plugin.name))
+                    .foregroundStyle(isAvailable ? .primary : .secondary)
+                if let detail {
+                    Text(detail)
                         .font(.caption)
-                        .foregroundStyle(Theme.tint(named: "orange"))
-                        .lineLimit(2)
-                } else if plugin.availability == .desktopOnly {
-                    Text(
-                        plugin.summary.isEmpty
-                            ? L10n.tr("Desktop only")
-                            : L10n.format("Desktop only · %@", L10n.tr(plugin.summary))
-                    )
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                } else if !plugin.installed {
-                    Text(L10n.tr("Not installed in this build"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 8)
-            if !plugin.platforms.isEmpty {
-                HStack(spacing: 5) {
-                    ForEach(plugin.platforms, id: \.self) { platform in
-                        Image(systemName: platform.symbol)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.primary.opacity(0.65))
-                    }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(platformLabel)
-            }
-            if plugin.availability == .available && plugin.installed {
-                if updating {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Toggle(L10n.format("Enable %@", L10n.tr(plugin.name)), isOn: Binding(
-                        get: { plugin.enabled },
-                        set: { newValue in toggle(newValue) }
-                    ))
-                    .labelsHidden()
-                    .accessibilityLabel(L10n.format("%@ enabled", L10n.tr(plugin.name)))
+                        .foregroundStyle(plugin.problem == nil ? Color.secondary : Theme.tint(named: "orange"))
                 }
             }
         }
-        .accessibilityElement(children: .combine)
     }
 
     private func toggle(_ enabled: Bool) {
@@ -1804,14 +1760,6 @@ private struct PluginSettingsRow: View {
             await app.setPluginEnabled(id: plugin.id, enabled: enabled)
             updating = false
         }
-    }
-
-    private var platformLabel: String {
-        let names = plugin.platforms.map(\.label)
-        if plugin.availability == .desktopOnly {
-            return "Desktop only"
-        }
-        return "Available on " + names.joined(separator: ", ")
     }
 }
 
@@ -1844,7 +1792,7 @@ struct AboutView: View {
 
                     Text("Noura")
                         .font(.title2.bold())
-                    Text("Version \(version)")
+                    Text(L10n.format("Version %@", version))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Text(L10n.tr("A local-first workspace for humans and AI."))
@@ -1859,8 +1807,7 @@ struct AboutView: View {
 
             Section {
                 LabeledContent(L10n.tr("Storage"), value: L10n.tr("On this device"))
-                LabeledContent("Editor", value: EditorHostRegistry.shared.isAvailable ? "editor-egui" : "Native Markdown")
-                LabeledContent("License", value: "MIT")
+                LabeledContent(L10n.tr("License"), value: "MIT")
                 NavigationLink(L10n.tr("Open-source licenses")) {
                     OpenSourceLicensesView()
                 }

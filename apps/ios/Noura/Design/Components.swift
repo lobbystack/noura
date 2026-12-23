@@ -87,11 +87,11 @@ enum EditorSaveState: Equatable {
 
     var label: String {
         switch self {
-        case .loading: return "Loading note"
-        case .saved: return "Saved on this device"
-        case .edited: return "Unsaved changes"
-        case .saving: return "Saving"
-        case .failed(let message): return "Save failed: \(message)"
+        case .loading: return L10n.tr("Loading note")
+        case .saved: return L10n.tr("Saved on this device")
+        case .edited: return L10n.tr("Unsaved changes")
+        case .saving: return L10n.tr("Saving")
+        case .failed(let message): return L10n.format("Save failed: %@", message)
         }
     }
 }
@@ -122,14 +122,6 @@ struct AppDestinations: ViewModifier {
             }
             .navigationDestination(for: PluginRoute.self) { route in
                 PluginHostView(route: route)
-            }
-            .navigationDestination(for: PluginDestination.self) { destination in
-                switch destination {
-                case .builtin(let route):
-                    PluginHostView(route: route)
-                case .page(let pageID):
-                    PluginPageScreen(pageID: pageID)
-                }
             }
     }
 }

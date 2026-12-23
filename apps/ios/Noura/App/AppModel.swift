@@ -60,15 +60,9 @@ enum PluginRoute: String, Hashable, CaseIterable, Identifiable {
     }
 }
 
-enum PluginDestination: Hashable {
-    case builtin(PluginRoute)
-    case page(pageID: String)
-}
-
 enum SidebarDestination: Hashable {
     case files
     case search
-    case pluginsHub
     case plugin(PluginRoute)
     case settings
 }
@@ -81,7 +75,10 @@ enum FileRoute: Hashable {
     case attachment(String)
 }
 
-struct ChatThreadRoute: Hashable {
+struct ChatThreadRoute: Hashable, Identifiable {
+    /// The ID that starts a new chat, which exists once you send.
+    static let newChat = "new"
+
     let id: String
 }
 
@@ -125,7 +122,6 @@ final class AppModel {
 
     static let languageKey = "noura.language"
     static let tabBarPluginsKey = "noura.tabBarPlugins"
-    static let defaultTabBarPluginIDs: [String] = ["tasks", "calendar", "orbs"]
     static let maxTabBarPlugins = 3
     private static let canonicalPluginOrder: [String] = ["tasks", "calendar", "chat", "orbs", "projects"]
 
@@ -133,8 +129,9 @@ final class AppModel {
     var language: AppLanguage
     var selectedTab: AppTab = .files
     var sidebarSelection: SidebarDestination? = .files
-    var pluginPath: [PluginDestination] = []
-    var pinnedTabPluginIDs: [String]
+    /// The plugins you chose for the tab bar. Until you choose, the first ones
+    /// that are on fill it.
+    var pinnedTabPluginIDs: [String]?
     var activeDetailScreens: Set<UUID> = []
     var isShowingDetailScreen: Bool { !activeDetailScreens.isEmpty }
     var showingSearch = false
@@ -143,7 +140,6 @@ final class AppModel {
     var showingQuickNewTask = false
     var showingQuickNewProject = false
     var showingQuickNewFolder = false
-    var pendingFocusOrbComposer = false
     var presentedPluginRoute: PluginRoute?
     var pendingNoteID: String?
     var pendingRunID: String?
@@ -174,7 +170,7 @@ final class AppModel {
             let migrated = saved.map { $0 == "ai" ? "orbs" : $0 }
             self.pinnedTabPluginIDs = Self.deduplicated(migrated)
         } else {
-            self.pinnedTabPluginIDs = Self.defaultTabBarPluginIDs
+            self.pinnedTabPluginIDs = nil
         }
     }
 
@@ -473,8 +469,16 @@ final class AppModel {
 
     /// Enabled plugins shown as tabs after Files, capped so total tabs stay at 5 or fewer.
     var tabBarPlugins: [PluginInfo] {
-        let pinned = Set(pinnedTabPluginIDs)
-        return Array(enabledMobilePlugins.filter { pinned.contains($0.id) }.prefix(Self.maxTabBarPlugins))
+        let shown = pinnedTabPluginIDs.map { pinned in
+            enabledMobilePlugins.filter { pinned.contains($0.id) }
+        }
+        return Array((shown ?? enabledMobilePlugins).prefix(Self.maxTabBarPlugins))
+    }
+
+    /// The plugins that are on without a tab, which the workspace menu opens.
+    var pluginsOutsideTabBar: [PluginRoute] {
+        let shown = Set(tabBarPlugins.map(\.id))
+        return enabledMobilePlugins.filter { !shown.contains($0.id) }.compactMap { PluginRoute(rawValue: $0.id) }
     }
 
     var canAddMoreTabBarPlugins: Bool {
@@ -482,7 +486,7 @@ final class AppModel {
     }
 
     var hasCustomTabBarPlugins: Bool {
-        pinnedTabPluginIDs != Self.defaultTabBarPluginIDs
+        pinnedTabPluginIDs != nil
     }
 
     func isPluginInTabBar(_ id: String) -> Bool {
@@ -490,21 +494,22 @@ final class AppModel {
     }
 
     func setPluginInTabBar(_ id: String, visible: Bool) {
+        // A plugin that is off keeps its choice until its place is needed.
+        var pinned = pinnedTabPluginIDs ?? tabBarPlugins.map(\.id)
         if visible {
             guard !isPluginInTabBar(id), canAddMoreTabBarPlugins else { return }
-            if !pinnedTabPluginIDs.contains(id) {
-                pinnedTabPluginIDs.append(id)
-            }
+            if !pinned.contains(id) { pinned.append(id) }
         } else {
-            pinnedTabPluginIDs.removeAll { $0 == id }
+            pinned.removeAll { $0 == id }
         }
-        defaults.set(pinnedTabPluginIDs, forKey: Self.tabBarPluginsKey)
+        pinnedTabPluginIDs = pinned
+        defaults.set(pinned, forKey: Self.tabBarPluginsKey)
         reconcileSelectedTab()
     }
 
     func resetTabBarPlugins() {
-        pinnedTabPluginIDs = Self.defaultTabBarPluginIDs
-        defaults.set(pinnedTabPluginIDs, forKey: Self.tabBarPluginsKey)
+        pinnedTabPluginIDs = nil
+        defaults.removeObject(forKey: Self.tabBarPluginsKey)
         reconcileSelectedTab()
     }
 
@@ -568,24 +573,13 @@ final class AppModel {
     func openNewChatFromNewMenu() {
         openPlugin(.chat)
         Task { @MainActor in
-            await reporting { pendingChatThreadID = try await createThread(title: L10n.tr("New chat")).id }
+            pendingChatThreadID = ChatThreadRoute.newChat
         }
     }
 
     // MARK: - Navigation
 
-    /// The route to open for a built-in plugin name: its real plugin page
-    /// when the kernel runs one, except Chat and Orbs which mount native views.
-    func pluginDestination(for route: PluginRoute) -> PluginDestination {
-        if route != .chat, route != .orbs,
-           let page = pluginPages.first(where: { $0.pluginID == route.rawValue }) {
-            return .page(pageID: page.pageID)
-        }
-        return .builtin(route)
-    }
-
     func openPlugin(_ route: PluginRoute) {
-        pluginPath = [pluginDestination(for: route)]
         sidebarSelection = .plugin(route)
         if tabBarPlugins.contains(where: { $0.id == route.rawValue }) {
             selectedTab = .plugin(route.rawValue)
@@ -595,8 +589,6 @@ final class AppModel {
     }
 
     func openPluginsHub() {
-        pluginPath = []
-        sidebarSelection = .pluginsHub
         pendingSettingsPage = "plugins"
         showingSettings = true
     }
@@ -899,20 +891,6 @@ final class AppModel {
 
     // MARK: - Plugins
 
-    @discardableResult
-    func createThread(title: String) async throws -> ChatThread {
-        let thread = try await store.createThread(title: title)
-        await refreshContent()
-        return thread
-    }
-
-    @discardableResult
-    func sendMessage(threadID: String, text: String) async throws -> ChatMessage {
-        let reply = try await store.sendMessage(threadID: threadID, text: text)
-        await refreshContent()
-        return reply
-    }
-
     // MARK: - Plugin views, Orbs and Members (Phase 4)
 
     func refreshPluginSurfaces() async {
@@ -948,11 +926,8 @@ final class AppModel {
     func setPluginEnabled(id: String, enabled: Bool) async {
         await reporting { try await store.setPluginEnabled(id: id, enabled: enabled) }
         await refreshAll()
-    }
-
-    func sendOrbMessage(orbID: String, message: String) async throws {
-        try await store.sendOrbMessage(orbID: orbID, message: message)
-        await refreshOrbs()
+        // A plugin you just added gets a tab while there's room.
+        if enabled, pinnedTabPluginIDs != nil, isPluginEnabled(id) { setPluginInTabBar(id, visible: true) }
     }
 
     func createOrb(title: String, template: OrbTemplateKindView = .blank) async throws -> OrbSummaryView {
@@ -1009,6 +984,37 @@ final class AppModel {
 
     func orbCapabilities(orbID: String) async -> OrbCapabilitiesView? {
         await store.orbCapabilities(orbID: orbID)
+    }
+
+    func chooseAccess(orbID: String, access: AccessLevelView) async {
+        await reporting { try await store.chooseAccess(orbID: orbID, access: access) }
+    }
+
+    func chooseRunsOn(orbID: String, placeID: String) async {
+        await reporting { try await store.chooseRunsOn(orbID: orbID, placeID: placeID) }
+    }
+
+    func attachToChat(pluginID: String, to: String, name: String, data: Data) async {
+        await reporting {
+            try await store.attachToChat(pluginID: pluginID, to: to, name: name, data: data)
+        }
+    }
+
+    /// The file a `[[link]]` in a chat or a plugin's text names: its path, or
+    /// its title.
+    func openWikiLink(_ target: String) {
+        let name = target.split(separator: "#").first.map(String.init) ?? target
+        let wanted = name.lowercased()
+        let match = files.first { $0.id.lowercased() == wanted || $0.id.lowercased() == wanted + ".md" }
+            ?? files.first { $0.title.lowercased() == wanted }
+        guard let match else {
+            report(L10n.format("Noura couldn't find “%@”.", name))
+            return
+        }
+        selectedTab = .files
+        sidebarSelection = .files
+        presentedPluginRoute = nil
+        pendingFileRoute = match.kind == .note ? .note(match.id) : .attachment(match.id)
     }
 
     func aiProviderChoices() async -> [AiProviderChoiceView] {

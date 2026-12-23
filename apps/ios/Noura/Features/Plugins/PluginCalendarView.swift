@@ -18,7 +18,7 @@ struct ParsedCalendarEntry: Identifiable, Hashable {
     }
 
     var timeLabel: String {
-        if isAllDay { return "All day" }
+        if isAllDay { return L10n.tr("All day") }
         let start = DateText.time(startDate)
         let end = DateText.time(endDate)
         if endDate > startDate {
@@ -1216,7 +1216,7 @@ private struct MonthCalendarView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(DateText.fullDay(day))\(isToday ? ", today" : "")\(dayEntries.isEmpty ? "" : ", \(dayEntries.count) items")")
+            .accessibilityLabel("\(DateText.fullDay(day))\(isToday ? ", " + L10n.tr("Today") : "")\(dayEntries.isEmpty ? "" : ", " + L10n.count(dayEntries.count, one: "%d item", other: "%d items"))")
             .accessibilityIdentifier("calendar-day-\(dayID)")
 
             VStack(spacing: 2) {
@@ -1487,7 +1487,7 @@ private struct WeekCalendarView: View {
 
     private var allDayStrip: some View {
         HStack(alignment: .top, spacing: 0) {
-            Text("All\nday")
+            Text(L10n.tr("All\nday"))
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.trailing)
@@ -1746,7 +1746,7 @@ private struct DayInWeekTimelineView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(DateText.fullDay(day))\(isToday ? ", today" : "")\(isSelected ? ", selected" : "")")
+                .accessibilityLabel("\(DateText.fullDay(day))\(isToday ? ", " + L10n.tr("Today") : "")\(isSelected ? ", " + L10n.tr("Selected") : "")")
                 .accessibilityIdentifier("week-strip-day-\(dayID)")
             }
         }

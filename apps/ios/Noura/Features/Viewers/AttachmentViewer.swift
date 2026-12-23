@@ -44,7 +44,7 @@ struct AttachmentViewerScreen: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .navigationTitle(node?.title ?? "File")
+        .navigationTitle(node?.title ?? L10n.tr("File"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .hidesUniversalNewButton()

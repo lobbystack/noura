@@ -212,9 +212,9 @@ enum PluginPlatform: String, Codable, Hashable, Sendable, CaseIterable {
 
     var label: String {
         switch self {
-        case .desktop: return "Desktop"
-        case .mobile: return "Mobile"
-        case .web: return "Web"
+        case .desktop: return L10n.tr("Desktop")
+        case .mobile: return L10n.tr("Mobile")
+        case .web: return L10n.tr("Web")
         }
     }
 
@@ -230,6 +230,9 @@ enum PluginPlatform: String, Codable, Hashable, Sendable, CaseIterable {
 enum PluginAvailability: String, Codable, Hashable, Sendable {
     case available
     case desktopOnly
+    /// On in this workspace, but someone installed it on another device. iOS
+    /// runs only the plugins that come with the app.
+    case otherDevice
 }
 
 struct PluginInfo: Identifiable, Codable, Hashable, Sendable {
@@ -275,9 +278,9 @@ enum SyncStatus: Hashable, Sendable {
 
     var label: String {
         switch self {
-        case .localOnly: return "Local only"
-        case .synced: return "Synced"
-        case .offline: return "Offline"
+        case .localOnly: return L10n.tr("Local only")
+        case .synced: return L10n.tr("Synced")
+        case .offline: return L10n.tr("Offline")
         }
     }
 }
@@ -519,13 +522,13 @@ enum SyncPhaseView: Hashable, Sendable {
 
     var label: String {
         switch self {
-        case .unavailable: return "Sign in to sync"
-        case .off: return "Not synced"
-        case .on: return "Syncing"
-        case .paused: return "Paused"
-        case .unreachable: return "Offline"
-        case .notConnected: return "Not connected"
-        case .accountLost: return "Account lost"
+        case .unavailable: return L10n.tr("Sign in to sync")
+        case .off: return L10n.tr("Not synced")
+        case .on: return L10n.tr("Syncing")
+        case .paused: return L10n.tr("Paused")
+        case .unreachable: return L10n.tr("Offline")
+        case .notConnected: return L10n.tr("Not connected")
+        case .accountLost: return L10n.tr("Account lost")
         }
     }
 }
@@ -618,11 +621,11 @@ struct SyncState: Hashable, Sendable {
     var summaryLabel: String {
         switch phase {
         case .on:
-            if !conflicts.isEmpty { return "Needs review" }
-            if pending > 0 { return "Syncing \(pending)" }
-            return "Synced"
-        case .paused: return "Paused"
-        case .unreachable: return "Offline"
+            if !conflicts.isEmpty { return L10n.tr("Needs review") }
+            if pending > 0 { return L10n.format("Syncing %d", Int(pending)) }
+            return L10n.tr("Synced")
+        case .paused: return L10n.tr("Paused")
+        case .unreachable: return L10n.tr("Offline")
         default: return phase.label
         }
     }
@@ -1080,6 +1083,39 @@ struct OrbCapabilitiesView: Hashable, Sendable {
     let runsOn: [OrbCapabilityPlaceView]
     let askBeforeChanges: Bool
     let fullAccess: Bool
+    let access: AccessLevelView
+}
+
+/// How far Chat or an Orb goes before it asks you.
+enum AccessLevelView: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case ask
+    case auto
+    case full
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .ask: return L10n.tr("Ask first")
+        case .auto: return L10n.tr("Auto")
+        case .full: return L10n.tr("Full access")
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .ask: return L10n.tr("Asks before changes and risky steps")
+        case .auto: return L10n.tr("Asks only before risky steps")
+        case .full: return L10n.tr("Acts without asking, outside the workspace too. Payments still ask.")
+        }
+    }
+}
+
+/// A file attached to a message you haven't sent.
+struct ChatAttachmentView: Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    let isImage: Bool
 }
 
 enum ToolApprovalDecisionView: String, Hashable, Sendable {

@@ -3,6 +3,8 @@ import SwiftUI
 /// Renders a plugin's checked view tree with native SwiftUI controls.
 struct PluginViewRenderer: View {
     let root: PluginViewNode
+    /// The plugin that drew it, which its message box attaches files through.
+    var pluginID = ""
     var onEvent: (PluginEvent) -> Void = { _ in }
     var loadRows: ((String, Int, Int) async -> PluginRowsResult)?
     var embedded = false
@@ -14,7 +16,16 @@ struct PluginViewRenderer: View {
 
     var body: some View {
         Group {
-            if embedded {
+            if !embedded, let conversation = root.conversation {
+                PluginConversationView(
+                    root: root,
+                    conversation: conversation,
+                    pluginID: pluginID,
+                    onEvent: onEvent,
+                    loadRows: loadRows,
+                    hiddenNodeIDs: hiddenNodeIDs
+                )
+            } else if embedded {
                 tree
                     .padding(.vertical, 4)
             } else {
@@ -45,18 +56,18 @@ struct PluginViewRenderer: View {
     }
 }
 
-private struct PluginListContext: Hashable {
+struct PluginListContext: Hashable {
     let nodeID: String
     let selected: String?
     let opensOnClick: Bool
     let reorder: Bool
 }
 
-private struct PluginBoardContext: Hashable {
+struct PluginBoardContext: Hashable {
     let nodeID: String
 }
 
-private struct PluginCalendarContext: Hashable {
+struct PluginCalendarContext: Hashable {
     let nodeID: String
 }
 
@@ -72,7 +83,7 @@ final class PluginFieldStore: ObservableObject {
     }
 }
 
-private struct PluginNodeView: View {
+struct PluginNodeView: View {
     let node: PluginViewNode
     let onEvent: (PluginEvent) -> Void
     let loadRows: ((String, Int, Int) async -> PluginRowsResult)?
@@ -96,6 +107,8 @@ private struct PluginNodeView: View {
     @ViewBuilder
     private var nodeContent: some View {
         switch node.kind {
+        case .unsupported:
+            ContentUnavailableView(L10n.tr("Open this on a computer to see it."), systemImage: "desktopcomputer")
         case .panel, .column, .popover, .sidePanel:
             VStack(alignment: .leading, spacing: 12) {
                 if case .sidePanel(_, let width) = node.kind, width > 0 {
@@ -226,13 +239,8 @@ private struct PluginNodeView: View {
                     if !buttonChildren.isEmpty {
                         HStack(spacing: 8) {
                             ForEach(buttonChildren) { child in
-                                if case .button(let label) = child.kind {
-                                    Button(label) {
-                                        onEvent(.pressed(node: child.id))
-                                    }
-                                    .buttonStyle(.bordered)
+                                PluginNodeView(node: child, onEvent: onEvent, loadRows: loadRows)
                                     .controlSize(.small)
-                                }
                             }
                             Spacer(minLength: 0)
                         }
@@ -255,13 +263,23 @@ private struct PluginNodeView: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .markdown(let markdown):
-            Text((try? AttributedString(markdown: markdown)) ?? AttributedString(markdown))
-                .frame(maxWidth: .infinity, alignment: .leading)
+            MarkdownText(markdown: markdown)
         case .button(let label):
-            Button(label) {
-                onEvent(.pressed(node: node.id))
+            if let menu = node.children.first {
+                Menu {
+                    ForEach(menu.children) { PluginMenuItemView(node: $0, onEvent: onEvent) }
+                } label: {
+                    PluginButtonLabel(label: label, icon: node.icon)
+                }
+                .buttonStyle(.bordered)
+            } else {
+                Button {
+                    onEvent(.pressed(node: node.id))
+                } label: {
+                    PluginButtonLabel(label: label, icon: node.icon)
+                }
+                .buttonStyle(.bordered)
             }
-            .buttonStyle(.bordered)
         case .pill(let label, let avatar, let open):
             Button {
                 onEvent(.pressed(node: node.id))
@@ -305,7 +323,7 @@ private struct PluginNodeView: View {
                         if index < node.children.count - 1 { Divider() }
                     }
                 } else {
-                    Text("Nothing here yet.")
+                    Text(L10n.tr("Nothing here yet."))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .padding(8)
@@ -506,7 +524,7 @@ private struct PluginNodeView: View {
                     }
                 }
                 if node.children.isEmpty {
-                    QuietEmptyRow(text: "No events in this period.")
+                    QuietEmptyRow(text: L10n.tr("No events in this period."))
                 } else {
                     ForEach(Array(node.children.enumerated()), id: \.element.id) { index, child in
                         PluginNodeView(
@@ -604,54 +622,17 @@ private struct PluginNodeView: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel(label)
         case .message(let author, let label, let text, let detail, let warning):
-            let isYou = author == "you" || author == "user"
-            HStack(alignment: .top, spacing: 10) {
-                if isYou { Spacer(minLength: 40) }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(text)
-                        .font(.body)
-                        .foregroundStyle(isYou ? Color.white : Color.primary)
-                        .textSelection(.enabled)
-                    if let detail {
-                        Text(detail).font(.caption).foregroundStyle(isYou ? Color.white.opacity(0.8) : .secondary)
-                    }
-                    if let warning {
-                        Text(warning).font(.caption).foregroundStyle(Theme.tint(named: "orange"))
-                    }
-                }
-                .padding(10)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(isYou ? Theme.brand : Theme.cardBackground)
-                )
-                if !isYou { Spacer(minLength: 40) }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(label)
-        case .activity(let title, let state):
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: PluginIcon.activitySymbol(state))
-                        .foregroundStyle(PluginIcon.activityTint(state))
-                    Text(title).font(.subheadline.weight(.medium))
-                    Spacer()
-                }
-                if !node.children.isEmpty {
-                    ForEach(node.children) { child in
-                        PluginNodeView(node: child, onEvent: onEvent, loadRows: loadRows)
-                    }
-                }
-            }
-            .accessibilityLabel("\(title), \(state)")
-        case .composer(let label, let value, let send, let stop):
-            PluginComposerView(
-                nodeID: node.id,
-                label: label,
-                initialValue: value,
-                sendLabel: send,
-                stopLabel: stop,
-                onEvent: onEvent
+            PluginMessageView(
+                node: node, isYou: author == "you", label: label, text: text, detail: detail, warning: warning
             )
+        case .activity(let title, let state):
+            PluginActivityView(title: title, state: state, hasDetails: !node.children.isEmpty) {
+                ForEach(node.children) { child in
+                    PluginNodeView(node: child, onEvent: onEvent, loadRows: loadRows)
+                }
+            }
+        case .composer:
+            PluginComposerView(node: node, pluginID: "", onEvent: onEvent)
         case .linkRow(let title, let subtitle, let state, let chip, let detail):
             Button {
                 onEvent(.pressed(node: node.id))
@@ -676,12 +657,28 @@ private struct PluginNodeView: View {
             }
             .buttonStyle(.plain)
         case .host(let kind):
-            PluginHostPlaceholder(kind: kind)
+            PluginHostNodeView(kind: kind)
         }
     }
 }
 
-private struct PluginMenuItemView: View {
+private struct PluginButtonLabel: View {
+    let label: String
+    let icon: String?
+
+    var body: some View {
+        switch icon {
+        case "create": Label(label, systemImage: "plus")
+        case "repeat": Label(label, systemImage: "repeat")
+        case "previous": Image(systemName: "chevron.left").accessibilityLabel(label)
+        case "next": Image(systemName: "chevron.right").accessibilityLabel(label)
+        case "more": Image(systemName: "ellipsis").accessibilityLabel(label)
+        default: Text(label)
+        }
+    }
+}
+
+struct PluginMenuItemView: View {
     let node: PluginViewNode
     let onEvent: (PluginEvent) -> Void
 
@@ -715,7 +712,7 @@ private struct PluginListRow: View {
                         .foregroundStyle(checked ? Theme.tint(named: "green") : Color.secondary)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(checked ? "Mark not done" : "Mark done")
+                .accessibilityLabel(checked ? L10n.tr("Mark not done") : L10n.tr("Mark done"))
             } else if let avatar = row.avatar {
                 PluginAvatarBadge(avatar: avatar, size: 24)
             } else if let color = row.color {
@@ -1052,7 +1049,7 @@ private struct PluginDatePickerView: View {
         HStack {
             Text(label)
             Spacer()
-            TextField("Choose a date", text: $text)
+            TextField(L10n.tr("Choose a date"), text: $text)
                 .multilineTextAlignment(.trailing)
                 .frame(maxWidth: 160)
                 .onSubmit {
@@ -1096,7 +1093,7 @@ private struct PluginPickerView: View {
                     }
                     .foregroundStyle(.secondary)
                 } else {
-                    Text("Choose").foregroundStyle(.secondary)
+                    Text(L10n.tr("Choose")).foregroundStyle(.secondary)
                 }
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.caption)
@@ -1135,7 +1132,7 @@ private struct PluginGroupedPickerView: View {
                 HStack {
                     Text(label).foregroundStyle(.primary)
                     Spacer()
-                    Text(chosenLabel ?? "Choose").foregroundStyle(.secondary)
+                    Text(chosenLabel ?? L10n.tr("Choose")).foregroundStyle(.secondary)
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -1182,69 +1179,6 @@ private struct PluginGroupedPickerView: View {
     }
 }
 
-private struct PluginComposerView: View {
-    let nodeID: String
-    let label: String
-    let initialValue: String
-    let sendLabel: String
-    let stopLabel: String?
-    let onEvent: (PluginEvent) -> Void
-
-    @EnvironmentObject private var fields: PluginFieldStore
-    @State private var value: String
-
-    init(nodeID: String, label: String, initialValue: String, sendLabel: String, stopLabel: String?, onEvent: @escaping (PluginEvent) -> Void) {
-        self.nodeID = nodeID
-        self.label = label
-        self.initialValue = initialValue
-        self.sendLabel = sendLabel
-        self.stopLabel = stopLabel
-        self.onEvent = onEvent
-        _value = State(initialValue: initialValue)
-    }
-
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            TextField(label, text: $value, axis: .vertical)
-                .lineLimit(1...5)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.cardBackground)
-                )
-                .onChange(of: value) { _, newValue in
-                    fields.set(nodeID, .multiline(newValue))
-                }
-            if let stopLabel {
-                Button {
-                    onEvent(.pressed(node: nodeID))
-                } label: {
-                    Image(systemName: "stop.circle.fill")
-                        .font(.system(size: 30))
-                }
-                .accessibilityLabel(stopLabel)
-            }
-            Button {
-                send()
-            } label: {
-                Image(systemName: "arrow.up.circle.fill").font(.system(size: 30))
-            }
-            .accessibilityLabel(sendLabel)
-            .disabled(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-        .onAppear { fields.set(nodeID, .multiline(initialValue)) }
-    }
-
-    private func send() {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let field = PluginFieldValue(node: nodeID, value: .multiline(trimmed))
-        fields.set(nodeID, .multiline(trimmed))
-        onEvent(.submitted(node: nodeID, fields: [field]))
-        value = ""
-    }
-}
-
 private struct PluginVirtualListView: View {
     let nodeID: String
     let label: String
@@ -1271,7 +1205,7 @@ private struct PluginVirtualListView: View {
                 Text(problem).font(.caption).foregroundStyle(.red)
             }
             if total == 0 {
-                Text("Nothing here yet.").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8)
+                Text(L10n.tr("Nothing here yet.")).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8)
             } else {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(0..<min(total, max(rows.count, Self.batch)), id: \.self) { index in
@@ -1335,61 +1269,6 @@ private struct PluginVirtualListView: View {
         nextStart = start + Self.batch
         if nextStart >= total || result.rows.count < Self.batch {
             finished = true
-        }
-    }
-}
-
-private struct PluginHostPlaceholder: View {
-    let kind: PluginHostKindView
-    @Environment(AppModel.self) private var app
-    @State private var capabilities: OrbCapabilitiesView?
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: symbol).foregroundStyle(.secondary)
-            Text(text).font(.subheadline).foregroundStyle(.secondary)
-            Spacer(minLength: 0)
-        }
-        .padding(.vertical, 4)
-        .task(id: hostKey) {
-            if case .orbCapabilities(let orbID) = kind {
-                capabilities = await app.orbCapabilities(orbID: orbID)
-            }
-        }
-    }
-
-    private var hostKey: String {
-        switch kind {
-        case .waiting: return "waiting"
-        case .orbCapabilities(let orbID): return "orb:\(orbID)"
-        case .browserPane(let runID): return "browser:\(runID)"
-        case .runLocation(let runID): return "place:\(runID)"
-        case .composerLocation: return "composer"
-        }
-    }
-
-    private var symbol: String {
-        switch kind {
-        case .waiting: return "hourglass"
-        case .orbCapabilities: return "shield.lefthalf.filled"
-        case .browserPane: return "safari"
-        case .runLocation: return "mappin.and.ellipse"
-        case .composerLocation: return "location"
-        }
-    }
-
-    private var text: String {
-        switch kind {
-        case .waiting: return "Waiting for you"
-        case .orbCapabilities:
-            if let capabilities {
-                return capabilities.askBeforeChanges ? "Ask before changes" : (capabilities.fullAccess ? "Full access" : "Ask before changes")
-            }
-            return "Orb permissions"
-        case .browserPane: return "Run browser"
-        case .runLocation: return "Run location"
-        case .composerLocation:
-            return app.orbsHome?.composerPlace.name ?? "This device"
         }
     }
 }

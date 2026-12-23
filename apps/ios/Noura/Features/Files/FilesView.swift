@@ -192,7 +192,7 @@ struct FileBrowserScreen: View {
                     }
                 } header: {
                     if isRoot, let workspace = app.currentWorkspace {
-                        Text("\(workspace.name) · \(children.count) item\(children.count == 1 ? "" : "s")")
+                        Text(workspace.name + " · " + L10n.count(children.count, one: "%d item", other: "%d items"))
                             .textCase(nil)
                     }
                 }
@@ -325,19 +325,19 @@ struct FileBrowserScreen: View {
         switch node.kind {
         case .folder:
             let count = app.files.filter { $0.parentID == node.id }.count
-            return count == 0 ? "Empty" : "\(count) item\(count == 1 ? "" : "s")"
+            return count == 0 ? L10n.tr("Empty") : L10n.count(count, one: "%d item", other: "%d items")
         case .note, .image, .pdf:
             return node.modifiedAt.map { DateText.relative($0) } ?? ""
         }
     }
 
     private var deleteTitle: String {
-        guard let deleteTarget else { return "Delete" }
-        return "Delete “\(deleteTarget.title)”?"
+        guard let deleteTarget else { return L10n.tr("Delete") }
+        return L10n.format("Delete “%@”?", deleteTarget.title)
     }
 
     private func deleteMessage(for node: FileNode) -> String {
-        node.kind == .folder ? "The folder and everything inside it will be removed." : "It will be removed from this workspace."
+        node.kind == .folder ? L10n.tr("The folder and everything inside it will be removed.") : L10n.tr("It will be removed from this workspace.")
     }
 
     private func createNote() {
@@ -395,7 +395,7 @@ struct MoveSheet: View {
                         .disabled(isMoving)
                     }
                 } header: {
-                    Text("Move “\(file.title)” to")
+                    Text(L10n.format("Move “%@” to", file.title))
                         .textCase(nil)
                 } footer: {
                     if let errorMessage {

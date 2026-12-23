@@ -104,6 +104,13 @@ enum L10n {
         return active.bundle.localizedString(forKey: key, value: key, table: nil)
     }
 
+    /// A count with its noun, from the key for one or the key for any other.
+    static func count(_ count: Int, one: String, other: String) -> String {
+        // French also counts zero as one.
+        let isOne = count == 1 || (count == 0 && locale.identifier.hasPrefix("fr"))
+        return format(isOne ? one : other, count)
+    }
+
     static func format(_ key: String, _ args: CVarArg..., lang: AppLanguage? = nil) -> String {
         let active = lang ?? current
         let template = tr(key, lang: active)

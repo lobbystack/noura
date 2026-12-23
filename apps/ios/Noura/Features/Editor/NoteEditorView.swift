@@ -127,7 +127,7 @@ struct NoteEditorView: View {
                 selectedPhoto = nil
             }
         }
-        .alert("Couldn't attach file", isPresented: Binding(
+        .alert(L10n.tr("Couldn't attach file"), isPresented: Binding(
             get: { attachError != nil },
             set: { if !$0 { attachError = nil } }
         )) {
@@ -190,7 +190,7 @@ struct NoteEditorView: View {
         defer { isAttaching = false }
         do {
             guard let data = try await item.loadTransferable(type: Data.self) else {
-                attachError = "Noura couldn't read that photo."
+                attachError = L10n.tr("Noura couldn't read that photo.")
                 return
             }
             let type = item.supportedContentTypes.first(where: { $0.conforms(to: .image) })
@@ -460,7 +460,7 @@ struct LinkPickerSheet: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Link to \(node.title)")
+                        .accessibilityLabel(L10n.format("Link to %@", node.title))
                     }
                 }
             }
@@ -518,12 +518,12 @@ struct NotePropertiesSheet: View {
                 Section(L10n.tr("Details")) {
                     LabeledContent(L10n.tr("Folder"), value: folderLabel)
                     if let createdAt {
-                        LabeledContent("Created", value: createdAt.formatted(.dateTime.day().month(.abbreviated).year()))
+                        LabeledContent(L10n.tr("Created"), value: createdAt.formatted(.dateTime.day().month(.abbreviated).year()))
                     }
                     if let modifiedAt {
-                        LabeledContent("Modified", value: DateText.relative(modifiedAt))
+                        LabeledContent(L10n.tr("Modified"), value: DateText.relative(modifiedAt))
                     }
-                    LabeledContent("Words", value: "\(wordCount)")
+                    LabeledContent(L10n.tr("Words"), value: "\(wordCount)")
                 }
 
                 if !tags.isEmpty {
@@ -583,7 +583,7 @@ struct NotePropertiesSheet: View {
 
     private var folderLabel: String {
         let path = app.folderPathNames(for: app.file(id: noteID)?.parentID)
-        return path.isEmpty ? (app.currentWorkspace?.name ?? "Workspace") : path
+        return path.isEmpty ? (app.currentWorkspace?.name ?? L10n.tr("Workspace")) : path
     }
 
     private var wordCount: Int {
@@ -593,7 +593,7 @@ struct NotePropertiesSheet: View {
     private func saveTitle() {
         let trimmed = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            errorMessage = "Enter a title first."
+            errorMessage = L10n.tr("Enter a title first.")
             return
         }
         guard trimmed != title else {

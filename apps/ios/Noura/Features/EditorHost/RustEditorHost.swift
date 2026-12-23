@@ -286,7 +286,7 @@ final class EditorMetalSurfaceView: UIView, UITextInput, UITextInputTraits, Mark
 
         // Accessibility surface for VoiceOver and XCUITest.
         isAccessibilityElement = true
-        accessibilityLabel = "Note text"
+        accessibilityLabel = L10n.tr("Note text")
         accessibilityIdentifier = "noura-metal-editor"
 
         addInteraction(textInteraction)

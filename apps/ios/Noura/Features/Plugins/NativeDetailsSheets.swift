@@ -261,7 +261,7 @@ struct CalendarEntryDetailsSheet: View {
         textValue("event-title", in: popover)
             ?? textValue("entry-title", in: popover)
             ?? entry?.title
-            ?? "Details"
+            ?? L10n.tr("Details")
     }
 
     private var calendarChoice: (options: [PluginPickerOptionView], selected: String?)? {
@@ -284,11 +284,14 @@ struct CalendarEntryDetailsSheet: View {
     }
 
     private var entryKind: String {
-        textValue("entry-kind", in: popover) ?? "Event"
+        textValue("entry-kind", in: popover) ?? L10n.tr("Event")
     }
 
     private var isTaskEntry: Bool {
-        entryKind.caseInsensitiveCompare("Task due") == .orderedSame
+        // The plugin says it in the app's language.
+        ["Task due", "Échéance de tâche", "Vencimiento de tarea"].contains {
+            entryKind.caseInsensitiveCompare($0) == .orderedSame
+        }
     }
 
     private var entryWhen: String? {
@@ -321,7 +324,7 @@ struct CalendarEntryDetailsSheet: View {
     private var secondarySubtitle: String? {
         if isEditableEvent {
             if boolValue("event-all-day", in: popover) {
-                return "All day"
+                return L10n.tr("All day")
             }
             if let entry {
                 return entry.timeLabel
@@ -329,7 +332,7 @@ struct CalendarEntryDetailsSheet: View {
             return nil
         }
         if let entry {
-            return entry.isAllDay ? "All day" : entry.timeLabel
+            return entry.isAllDay ? L10n.tr("All day") : entry.timeLabel
         }
         return entryKind
     }
@@ -434,7 +437,7 @@ struct CalendarEntryDetailsSheet: View {
 
                 if isEditableEvent {
                     DetailsActionCardButton(
-                        title: "Delete event",
+                        title: L10n.tr("Delete event"),
                         tint: .red,
                         identifier: "details-delete-button"
                     ) {
@@ -444,7 +447,7 @@ struct CalendarEntryDetailsSheet: View {
                     .padding(.top, 4)
                 } else if findNode("open", in: popover) != nil {
                     DetailsActionCardButton(
-                        title: isTaskEntry ? "Open in Tasks" : "Open",
+                        title: isTaskEntry ? L10n.tr("Open in Tasks") : L10n.tr("Open"),
                         tint: Theme.brand,
                         identifier: "details-primary-open-button"
                     ) {
@@ -463,7 +466,7 @@ struct CalendarEntryDetailsSheet: View {
     private var editableEventOptionCards: some View {
         if let cal = calendarChoice, !cal.options.isEmpty {
             DetailsCard {
-                DetailsRow(icon: "calendar", title: "Calendar") {
+                DetailsRow(icon: "calendar", title: L10n.tr("Calendar")) {
                     Menu {
                         ForEach(cal.options) { option in
                             Button {
@@ -478,7 +481,7 @@ struct CalendarEntryDetailsSheet: View {
                         }
                     } label: {
                         DetailsPickerValueLabel(
-                            text: selectedCalendarOption?.label ?? "Calendar",
+                            text: selectedCalendarOption?.label ?? L10n.tr("Calendar"),
                             dotColor: accentColor
                         )
                     }
@@ -510,7 +513,7 @@ struct CalendarEntryDetailsSheet: View {
     @ViewBuilder
     private var readOnlyEntryOptionCards: some View {
         DetailsCard {
-            DetailsRow(icon: "calendar", title: "Calendar") {
+            DetailsRow(icon: "calendar", title: L10n.tr("Calendar")) {
                 HStack(spacing: 6) {
                     Circle()
                         .fill(accentColor)
@@ -539,7 +542,7 @@ struct CalendarEntryDetailsSheet: View {
                     icon: entryStatus.caseInsensitiveCompare("Done") == .orderedSame
                         ? "checkmark.circle.fill"
                         : "circle",
-                    title: "Status"
+                    title: L10n.tr("Status")
                 ) {
                     Text(entryStatus)
                         .font(.body)
@@ -549,7 +552,7 @@ struct CalendarEntryDetailsSheet: View {
 
             if let entryAttendees {
                 DetailsRowDivider()
-                DetailsRow(icon: "person.2", title: "Attendees") {
+                DetailsRow(icon: "person.2", title: L10n.tr("Attendees")) {
                     Text(entryAttendees)
                         .font(.body)
                         .foregroundStyle(.secondary)
@@ -688,7 +691,7 @@ struct TaskDetailsSheet: View {
     @State private var didSeedDrafts = false
 
     private var taskTitle: String {
-        textValue("selected-title", in: detailRoot) ?? "Task"
+        textValue("selected-title", in: detailRoot) ?? L10n.tr("Task")
     }
 
     private var statusChoice: (options: [PluginPickerOptionView], selected: String?)? {
@@ -712,8 +715,8 @@ struct TaskDetailsSheet: View {
     }
 
     private var selectedStatusLabel: String {
-        guard let choice = statusChoice else { return "To do" }
-        return choice.options.first(where: { $0.id == choice.selected })?.label ?? "To do"
+        guard let choice = statusChoice else { return L10n.tr("To do") }
+        return choice.options.first(where: { $0.id == choice.selected })?.label ?? L10n.tr("To do")
     }
 
     private var selectedPriorityOption: PluginPickerOptionView? {
@@ -729,13 +732,13 @@ struct TaskDetailsSheet: View {
     }
 
     private var selectedListLabel: String {
-        guard let choice = listChoice else { return "No list" }
-        return choice.options.first(where: { $0.id == choice.selected })?.label ?? "No list"
+        guard let choice = listChoice else { return L10n.tr("No list") }
+        return choice.options.first(where: { $0.id == choice.selected })?.label ?? L10n.tr("No list")
     }
 
     private var selectedProjectLabel: String {
-        guard let choice = projectChoice else { return "No project" }
-        return choice.options.first(where: { $0.id == choice.selected })?.label ?? "No project"
+        guard let choice = projectChoice else { return L10n.tr("No project") }
+        return choice.options.first(where: { $0.id == choice.selected })?.label ?? L10n.tr("No project")
     }
 
     private var descriptionText: String {
@@ -782,7 +785,7 @@ struct TaskDetailsSheet: View {
                         DetailsHeroHeader(
                             accentColor: accentColor,
                             title: taskTitle,
-                            primarySubtitle: dueDate.map { DetailsSheetMetrics.formattedFullDate($0) } ?? "No due date",
+                            primarySubtitle: dueDate.map { DetailsSheetMetrics.formattedFullDate($0) } ?? L10n.tr("No due date"),
                             secondarySubtitle: selectedStatusLabel
                         )
                     }
@@ -797,7 +800,7 @@ struct TaskDetailsSheet: View {
                             if let status = statusChoice {
                                 DetailsRow(
                                     icon: status.selected == "done" ? "checkmark.circle.fill" : "circle",
-                                    title: "Status"
+                                    title: L10n.tr("Status")
                                 ) {
                                     Menu {
                                         ForEach(status.options) { option in
@@ -819,7 +822,7 @@ struct TaskDetailsSheet: View {
                                 DetailsRowDivider()
                             }
 
-                            DetailsRow(icon: "calendar", title: "Due date") {
+                            DetailsRow(icon: "calendar", title: L10n.tr("Due date")) {
                                 HStack(spacing: 8) {
                                     if let currentDue = dueDate {
                                         DatePicker(
@@ -856,7 +859,7 @@ struct TaskDetailsSheet: View {
 
                             if let priority = priorityChoice {
                                 DetailsRowDivider()
-                                DetailsRow(icon: "flag", title: "Priority") {
+                                DetailsRow(icon: "flag", title: L10n.tr("Priority")) {
                                     Menu {
                                         ForEach(priority.options) { option in
                                             Button {
@@ -871,7 +874,7 @@ struct TaskDetailsSheet: View {
                                         }
                                     } label: {
                                         DetailsPickerValueLabel(
-                                            text: selectedPriorityOption?.label ?? "Medium",
+                                            text: selectedPriorityOption?.label ?? L10n.tr("Medium"),
                                             dotColor: selectedPriorityOption?.color.map { Theme.tint(named: $0) }
                                         )
                                     }
@@ -882,7 +885,7 @@ struct TaskDetailsSheet: View {
 
                         DetailsCard {
                             if let list = listChoice {
-                                DetailsRow(icon: "list.bullet", title: "List") {
+                                DetailsRow(icon: "list.bullet", title: L10n.tr("List")) {
                                     Menu {
                                         ForEach(list.options) { option in
                                             Button {
@@ -904,7 +907,7 @@ struct TaskDetailsSheet: View {
                             }
 
                             if let project = projectChoice {
-                                DetailsRow(icon: "folder", title: "Project") {
+                                DetailsRow(icon: "folder", title: L10n.tr("Project")) {
                                     Menu {
                                         ForEach(project.options) { option in
                                             Button {
@@ -925,7 +928,7 @@ struct TaskDetailsSheet: View {
                                 DetailsRowDivider()
                             }
 
-                            DetailsRow(icon: "person", title: "Assignee") {
+                            DetailsRow(icon: "person", title: L10n.tr("Assignee")) {
                                 if isEditing {
                                     TextField(L10n.tr("None"), text: $draftAssignee)
                                         .multilineTextAlignment(.trailing)
@@ -1025,7 +1028,7 @@ struct TaskDetailsSheet: View {
                     }
 
                     DetailsActionCardButton(
-                        title: "Delete task",
+                        title: L10n.tr("Delete task"),
                         tint: .red,
                         identifier: "task-delete-button"
                     ) {

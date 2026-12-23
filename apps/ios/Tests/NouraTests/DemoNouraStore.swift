@@ -107,7 +107,7 @@ final class DemoNouraStore: NouraStore {
         let summary = WorkspaceSummary(
             id: newID("ws"),
             name: trimmed,
-            detail: "On this iPhone",
+            detail: "On this device",
             kind: .local
         )
         state.workspaces.append(summary)

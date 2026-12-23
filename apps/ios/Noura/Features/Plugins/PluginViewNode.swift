@@ -8,9 +8,13 @@ struct PluginViewNode: Identifiable, Hashable, Sendable {
     var id: String
     var kind: PluginViewKind
     var children: [PluginViewNode]
+    /// What a button is for, when its plugin said: `create`, `more` and so on.
+    var icon: String? = nil
 }
 
 enum PluginViewKind: Hashable, Sendable {
+    /// Something this app has no way to draw yet.
+    case unsupported
     case panel(label: String?)
     case text(String)
     case markdown(String)
@@ -67,6 +71,7 @@ enum PluginViewKind: Hashable, Sendable {
 
     var kindName: String {
         switch self {
+        case .unsupported: return "unsupported"
         case .panel: return "panel"
         case .text: return "text"
         case .markdown: return "markdown"
