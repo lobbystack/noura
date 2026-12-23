@@ -8,7 +8,7 @@ order: 1
 contentType: Conceptual
 ---
 
-Noura garde les fichiers et l’éditeur Markdown dans un petit cœur en Rust. Tout le reste est une extension WebAssembly soumise aux mêmes limites de capacités. Les six extensions intégrées (Tâches, Projets, Calendrier, Dictée, Transcription de réunions et IA) sont fournies d’emblée, chacune facultative et remplaçable par espace de travail.
+Noura garde les fichiers et l’éditeur Markdown dans un petit cœur en Rust. Tout le reste est une extension WebAssembly soumise aux mêmes limites de capacités. Les sept extensions intégrées (Tâches, Projets, Calendrier, Graphe, Dictée, Transcription de réunions et IA) sont fournies d’emblée, chacune facultative et remplaçable par espace de travail.
 
 Parce que toute fonction hors fichiers et éditeur est une extension, une seule application peut s’adapter aux besoins d’une personne ou d’une entreprise. Les extensions communautaires ou maison peuvent ajouter un minuteur Pomodoro, un clavardage d’équipe, des appels, un CRM ou des outils internes. Toutes stockent leur état durable en Markdown ordinaire dans le même dossier. Vous pouvez écrire vos propres extensions en TypeScript ou en Rust, ou demander à un [Orb](/fr/docs/guide/orbs/) d’en bâtir pour votre espace.
 
@@ -29,7 +29,7 @@ Les extensions utilisent les interfaces déclarées `noura:plugin` pour ajouter 
 
 ## Extensions intégrées
 
-Noura intègre six extensions officielles signées, compilées contre la même interface `noura:plugin` que les extensions de la communauté. Comme elles sont livrées avec le binaire de bureau, Noura les installe au lancement avec leurs capacités déclarées approuvées, et maintient désactivée toute autorisation que vous révoquez par la suite. Les nouveaux espaces activent `calendar`, `dictation`, `projects`, `tasks` et `transcription` par défaut ; `ai` reste désactivée jusqu’à votre activation.
+Noura intègre sept extensions officielles signées, compilées contre la même interface `noura:plugin` que les extensions de la communauté. Comme elles sont livrées avec le binaire de bureau, Noura les installe au lancement avec leurs capacités déclarées approuvées, et maintient désactivée toute autorisation que vous révoquez par la suite. Les nouveaux espaces activent `calendar`, `dictation`, `graph`, `projects`, `tasks` et `transcription` par défaut ; `ai` reste désactivée jusqu’à votre activation.
 
 | Extension | Ce qu’elle ajoute |
 | --- | --- |
@@ -37,6 +37,7 @@ Noura intègre six extensions officielles signées, compilées contre la même i
 | **Tasks** | Vues de tâches, panneau de propriétés et outils de tâches IA/MCP |
 | **Projects** | Tableaux de projet, listes, onglets de fichiers de dossier et outils de projets IA/MCP |
 | **Calendar** | Vues mois, semaine et jour, calendriers et événements |
+| **Graph** | Une page où chaque fichier est un point et chaque lien une ligne |
 | **Dictation** | Dictée vocale locale, raccourci global, mots personnalisés et options de collage |
 | **Transcription** | Capture micro et audio système de réunions, transcriptions et résumés |
 

@@ -127,7 +127,7 @@
 				{
 					layer: 'Sandboxed plugins',
 					included:
-						'Seven built-in plugins (Tasks, Projects, Calendar, Dictation, Meeting Transcription, Chat, Orbs) plus community or Chat-built plugins.',
+						'Eight built-in plugins (Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, Chat, Orbs) plus community or Chat-built plugins.',
 					format:
 						'Every plugin saves durable data as plain Markdown files inside your folder through shared core services.',
 					boundary:
@@ -166,7 +166,7 @@
 				{
 					layer: 'Extensions isolées',
 					included:
-						'Sept extensions intégrées (Tâches, Projets, Calendrier, Dictée, Transcription, Chat, Orbs) ainsi que vos extensions communautaires ou créées par le Chat.',
+						'Huit extensions intégrées (Tâches, Projets, Calendrier, Graphe, Dictée, Transcription, Chat, Orbs) ainsi que vos extensions communautaires ou créées par le Chat.',
 					format:
 						'Chaque extension enregistre ses données durables en fichiers Markdown ordinaires dans votre dossier via les services partagés.',
 					boundary:
@@ -205,7 +205,7 @@
 				{
 					layer: 'Plugins aislados',
 					included:
-						'Siete plugins integrados (Tareas, Proyectos, Calendario, Dictado, Transcripción, Chat, Orbs) además de plugins de la comunidad o creados por el Chat.',
+						'Ocho plugins integrados (Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción, Chat, Orbs) además de plugins de la comunidad o creados por el Chat.',
 					format:
 						'Cada plugin guarda su estado durable como archivos Markdown planos dentro de tu carpeta mediante los servicios compartidos.',
 					boundary:

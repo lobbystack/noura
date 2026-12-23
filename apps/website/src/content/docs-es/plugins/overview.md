@@ -8,7 +8,7 @@ order: 1
 contentType: Conceptual
 ---
 
-Noura mantiene los archivos y el editor Markdown en un núcleo pequeño en Rust. Todo lo demás es un plugin WebAssembly sobre el mismo límite de capacidades. Los seis plugins integrados (Tareas, Proyectos, Calendario, Dictado, Transcripción de reuniones e IA) son los que vienen incluidos de serie hoy, y todos son opcionales y reemplazables por espacio de trabajo.
+Noura mantiene los archivos y el editor Markdown en un núcleo pequeño en Rust. Todo lo demás es un plugin WebAssembly sobre el mismo límite de capacidades. Los siete plugins integrados (Tareas, Proyectos, Calendario, Grafo, Dictado, Transcripción de reuniones e IA) son los que vienen incluidos de serie hoy, y todos son opcionales y reemplazables por espacio de trabajo.
 
 Como cada función fuera de los archivos y el editor es un plugin, una sola aplicación puede crecer para cubrir lo que tú o tu empresa necesitéis. Los plugins comunitarios y propios pueden añadir temporizadores Pomodoro, chat de equipo, llamadas, CRM o herramientas internas. Cada plugin guarda su estado persistente en Markdown dentro de la misma carpeta. Puedes escribir plugins en TypeScript o Rust, o usar [Orbs](/es/docs/guide/orbs/) para ayudarte a crearlos.
 
@@ -29,7 +29,7 @@ Los plugins usan interfaces declaradas `noura:plugin` para añadir:
 
 ## Plugins integrados
 
-Noura incluye seis plugins propios firmados, compilados contra la misma interfaz `noura:plugin` que los plugins de la comunidad. Como vienen con el binario de escritorio, Noura los instala al iniciar con sus capacidades declaradas aprobadas, y respeta cualquier concesión que revoques después. Los espacios nuevos activan `calendar`, `dictation`, `projects`, `tasks` y `transcription` de forma predeterminada; `ai` permanece apagado hasta que lo actives.
+Noura incluye siete plugins propios firmados, compilados contra la misma interfaz `noura:plugin` que los plugins de la comunidad. Como vienen con el binario de escritorio, Noura los instala al iniciar con sus capacidades declaradas aprobadas, y respeta cualquier concesión que revoques después. Los espacios nuevos activan `calendar`, `dictation`, `graph`, `projects`, `tasks` y `transcription` de forma predeterminada; `ai` permanece apagado hasta que lo actives.
 
 | Plugin | Qué añade |
 | --- | --- |
@@ -37,6 +37,7 @@ Noura incluye seis plugins propios firmados, compilados contra la misma interfaz
 | **Tasks** | Vistas de tareas, panel de propiedades y herramientas de tareas para IA/MCP |
 | **Projects** | Tableros de proyecto, listas, pestañas de archivos y herramientas de proyecto para IA/MCP |
 | **Calendar** | Vistas de mes, semana y día, calendarios y eventos |
+| **Graph** | Una página donde cada archivo es un punto y cada enlace una línea |
 | **Dictation** | Dictado local a texto, atajo global, palabras personalizadas y ajustes de pegado |
 | **Transcription** | Captura de reuniones (micrófono y audio del sistema), transcripciones y resúmenes |
 

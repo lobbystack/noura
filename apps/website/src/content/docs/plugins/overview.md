@@ -8,7 +8,7 @@ order: 1
 contentType: Conceptual
 ---
 
-Noura keeps files and the Markdown editor in a small Rust core. Everything else is a WebAssembly plugin on the same capability boundary. The six built-in plugins (Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI) are what ship out of the box today, and every one is optional and replaceable per workspace.
+Noura keeps files and the Markdown editor in a small Rust core. Everything else is a WebAssembly plugin on the same capability boundary. The seven built-in plugins (Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, and AI) are what ship out of the box today, and every one is optional and replaceable per workspace.
 
 Because every feature beyond files and the editor is a plugin, one app can expand to cover whatever you or your company need. Community and custom plugins can add Pomodoro timers, team chat, calls, CRMs, or internal company tools. Every plugin stores its durable state as plain Markdown in the same folder. You can write plugins yourself in TypeScript or Rust, or use [Orbs](/docs/guide/orbs/) to help build new plugins for your workspace.
 
@@ -29,7 +29,7 @@ Plugins use declared `noura:plugin` interfaces to add:
 
 ## Built-in plugins
 
-Noura ships six signed first-party plugins compiled against the same `noura:plugin` interface as community plugins. Because they ship with the desktop binary, Noura installs them at launch with their declared capabilities approved, and it keeps any grant you later revoke turned off. New workspaces turn on `calendar`, `dictation`, `projects`, `tasks`, and `transcription` by default; `ai` stays off until you enable it.
+Noura ships seven signed first-party plugins compiled against the same `noura:plugin` interface as community plugins. Because they ship with the desktop binary, Noura installs them at launch with their declared capabilities approved, and it keeps any grant you later revoke turned off. New workspaces turn on `calendar`, `dictation`, `graph`, `projects`, `tasks`, and `transcription` by default; `ai` stays off until you enable it.
 
 | Plugin | What it adds |
 | --- | --- |
@@ -37,6 +37,7 @@ Noura ships six signed first-party plugins compiled against the same `noura:plug
 | **Tasks** | Task views, properties panel, and AI/MCP task tools |
 | **Projects** | Project boards, lists, folder file tabs, and AI/MCP project tools |
 | **Calendar** | Month, week, and day views, calendars, and events |
+| **Graph** | A page with every file as a dot and every link as a line |
 | **Dictation** | Local voice-to-text, global shortcut, custom words, and paste settings |
 | **Transcription** | Mic and system audio meeting capture, transcripts, and summaries |
 

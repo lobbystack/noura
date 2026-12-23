@@ -10,7 +10,7 @@ contentType: Landing
 
 Noura is the open, MIT-licensed desktop workspace for humans and AI. Keep your personal second brain or company knowledge as plain Markdown files in one folder you own. Because everything is Markdown, AI can manage that folder directly to create and assign tasks, write documentation, organize projects, and save what you want it to remember.
 
-Everything beyond files and the editor is a plugin. Noura ships with six built-in plugins for Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI, and grows through community, custom, or Orb-built plugins for tools such as Pomodoro timers, team chat, calls, or CRMs.
+Everything beyond files and the editor is a plugin. Noura ships with seven built-in plugins for Tasks, Projects, Calendar, Graph, Dictation, Meeting Transcription, and AI, and grows through community, custom, or Orb-built plugins for tools such as Pomodoro timers, team chat, calls, or CRMs.
 
 ## Get Started
 
@@ -27,6 +27,7 @@ Guides for notes, files, planning, voice, AI, Orbs, MCP, sync, and sharing.
 - [Notes and Markdown](/docs/guide/notes-and-markdown/): format text in the live preview editor, add links and embeds, use callouts, and resolve edit conflicts.
 - [Files and search](/docs/guide/files-and-search/): search by file name or full text, filter results, ignore folders, and view PDFs and images.
 - [Keyboard shortcuts](/docs/guide/keyboard-shortcuts/): default key combinations for macOS, Windows, and Linux.
+- [Graph](/docs/guide/graph/): see how your files link, search the map, and choose which kinds of file show.
 - [Tasks](/docs/guide/tasks/): capture tasks, filter views, edit details and subtasks, and see the task file format.
 - [Projects](/docs/guide/projects/): group existing tasks and files into boards, lists, and project folders.
 - [Calendar](/docs/guide/calendar/): manage calendars and events and see dated tasks by month, week, or day.
@@ -45,7 +46,7 @@ Files, search, the Markdown editor, and the PDF and image viewers always run in 
 | Layer | Features | Default in new workspaces |
 | --- | --- | --- |
 | Rust core | File tree, full-text and name search, live Markdown editor, PDF viewer, image viewer, **Settings** | Always on |
-| Built-in plugins | Tasks, Projects, Calendar, Dictation, Transcription | Enabled |
+| Built-in plugins | Tasks, Projects, Calendar, Graph, Dictation, Transcription | Enabled |
 | AI plugin | AI chat, provider settings, Orbs | Off until you turn it on in `Settings > Plugins` |
 
 ## Plugins, self-hosting, and reference

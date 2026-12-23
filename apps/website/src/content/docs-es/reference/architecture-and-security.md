@@ -31,7 +31,7 @@ Cada crate del espacio de trabajo tiene una sola responsabilidad para que la int
 
 ## Núcleo o plugin
 
-Las funciones propias (`ai`, `calendar`, `dictation`, `projects`, `tasks` y `transcription` en `crates/plugins/`) se compilan a WebAssembly contra el mismo límite `noura:plugin` que los plugins de terceros. Cada nueva función entra en el primer nivel que encaje:
+Las funciones propias (`ai`, `calendar`, `dictation`, `graph`, `projects`, `tasks` y `transcription` en `crates/plugins/`) se compilan a WebAssembly contra el mismo límite `noura:plugin` que los plugins de terceros. Cada nueva función entra en el primer nivel que encaje:
 
 1. Construirse como plugin sobre interfaces `noura:plugin` existentes (`tasks`, `projects`, `calendar`).
 2. Añadir una interfaz WIT controlada por capacidad para seguir en un plugin (`events` para `transcription`).
