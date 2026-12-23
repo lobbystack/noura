@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "version": 1,
+  "version": 2,
   "min_chrome": "159.0.8154.59",
   "package_indexes": [
     "files.pythonhosted.org",
