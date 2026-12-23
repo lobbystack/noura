@@ -274,7 +274,7 @@ impl AudioBackend for FakeBackend {
         if self.0.broken.lock().contains(&source) {
             return Err(SpeechError::failed(
                 "device_unavailable",
-                "No microphone is connected.",
+                "Connect a microphone and try again.",
             ));
         }
         let id = self

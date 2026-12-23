@@ -195,7 +195,7 @@ fn refusal(error: &handy_recorder::Error) -> SpeechError {
             "Noura can't use the microphone. Allow it in your system's privacy settings.",
         ),
         ErrorKind::DeviceUnavailable => {
-            SpeechError::failed("device_unavailable", "No microphone is connected.")
+            SpeechError::failed("device_unavailable", "Connect a microphone and try again.")
         }
         ErrorKind::DeviceBusy => SpeechError::failed(
             "device_busy",

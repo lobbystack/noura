@@ -90,7 +90,10 @@ impl Transaction {
 }
 
 fn clipboard_failed() -> SpeechError {
-    SpeechError::failed("clipboard_failed", "Noura couldn't use the clipboard.")
+    SpeechError::failed(
+        "clipboard_failed",
+        "Noura couldn't use the clipboard. Try again.",
+    )
 }
 
 fn keys_failed() -> SpeechError {

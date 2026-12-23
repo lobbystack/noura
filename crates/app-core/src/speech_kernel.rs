@@ -595,7 +595,8 @@ impl SpeechService for Access {
                 Err(error) => {
                     tracing::warn!(code = %error.code, "a recording's audio didn't save");
                     return Err(ServiceError::Failed(
-                        "Noura couldn't save the audio in the workspace.".to_owned(),
+                        "Noura couldn't save the audio in the workspace. Check the disk."
+                            .to_owned(),
                     ));
                 }
             }

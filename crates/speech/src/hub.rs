@@ -490,10 +490,12 @@ impl Speech {
     /// microphone connected. The last dictation stays.
     pub fn set_preferences(&self, plugin: &str, preferences: PluginSpeech) -> Result<()> {
         if let Some(id) = &preferences.model {
-            let model = self
-                .catalog()
-                .model(id)
-                .ok_or_else(|| SpeechError::failed("model_unknown", "Noura has no such model."))?;
+            let model = self.catalog().model(id).ok_or_else(|| {
+                SpeechError::failed(
+                    "model_unknown",
+                    "Noura has no such model. Choose another in Settings.",
+                )
+            })?;
             if !self.is_downloaded(model) {
                 return Err(SpeechError::failed(
                     "model_missing",
@@ -509,7 +511,7 @@ impl Speech {
         {
             return Err(SpeechError::failed(
                 "microphone_missing",
-                "That microphone isn't connected.",
+                "That microphone isn't connected. Connect it or choose another.",
             ));
         }
         self.update(|state| {
@@ -587,9 +589,12 @@ impl Speech {
             .map(str::to_owned)
             .or_else(|| self.preferences(plugin).model);
         if let Some(id) = preferred {
-            return catalog
-                .model(&id)
-                .ok_or_else(|| SpeechError::failed("model_unknown", "Noura has no such model."));
+            return catalog.model(&id).ok_or_else(|| {
+                SpeechError::failed(
+                    "model_unknown",
+                    "Noura has no such model. Choose another in Settings.",
+                )
+            });
         }
         if let Some(model) = catalog.recommended(&self.languages(language))
             && self.is_downloaded(model)
