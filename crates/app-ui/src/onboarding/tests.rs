@@ -388,19 +388,22 @@ fn the_steps_render() {
                 place: Place::Free,
             },
         };
-        let steps: [(&str, Draw, Option<&str>); 4] = [
-            ("welcome", || Step::Start, None),
-            ("create", create, None),
-            ("plugins", || Step::Plugins { for_folder: false }, None),
+        let mut steps: Vec<(String, Draw, Option<String>)> = vec![
+            ("welcome".into(), || Step::Start, None),
+            ("create".into(), create, None),
             (
-                "card",
+                "plugins".into(),
                 || Step::Plugins { for_folder: false },
-                Some(match lang {
-                    Lang::Fr => "À propos : Transcription",
-                    _ => "Acerca de Transcripción",
-                }),
+                None,
             ),
         ];
+        for offer in OFFERS {
+            steps.push((
+                format!("card-{}", offer.id),
+                || Step::Plugins { for_folder: false },
+                Some(copy::about_name(offer.clip, lang)),
+            ));
+        }
         for (name, step, card) in steps {
             let mut harness = window(
                 Scene {
@@ -414,42 +417,58 @@ fn the_steps_render() {
             );
             arrive(&mut harness);
             if let Some(label) = card {
-                open_card(&mut harness, label, 330);
+                open_card(&mut harness, &label, 330);
             }
             save(&mut harness, &format!("8-{name}-{code}"));
         }
     }
 }
 
-/// One run of the Tasks clip and the start of the next, beside its row, at 60 frames a second and
-/// the size it shows at on a Retina display.
-/// `ffmpeg -framerate 60 -i %04d.jpg` makes the movie.
+/// A full run of each clip and the start of the next, beside its row, at
+/// 60 frames a second and the size it shows at on a Retina display.
+/// `ffmpeg -framerate 60 -i %04d.jpg` makes the movies. `NOURA_CLIPS`
+/// names the clips to film, and `NOURA_STEP` keeps one frame in so many,
+/// for a quick look.
 #[test]
-#[ignore = "draws a movie's frames to JPEG files, which needs a GPU"]
-fn the_tasks_clip_films() {
+#[ignore = "draws movies' frames to JPEG files, which needs a GPU"]
+fn the_clips_film() {
+    let wanted = std::env::var("NOURA_CLIPS").unwrap_or_default();
+    let clips: Vec<&copy::Offer> = OFFERS
+        .iter()
+        .filter(|offer| wanted.is_empty() || wanted.split(',').any(|id| id == offer.id))
+        .collect();
     std::thread::scope(|scope| {
-        scope.spawn(|| film(Theme::Light, "light"));
-        scope.spawn(|| film(Theme::Dark, "dark"));
+        for (theme, look) in [(Theme::Light, "light"), (Theme::Dark, "dark")] {
+            for offer in &clips {
+                scope.spawn(move || film(offer, theme, look));
+            }
+        }
     });
 }
 
-fn film(theme: Theme, look: &str) {
-    let scale = 2.0;
-    let folder = out().join(format!("frames-{look}"));
+fn film(offer: &copy::Offer, theme: Theme, look: &str) {
+    let step: usize = std::env::var("NOURA_STEP").map_or(1, |step| step.parse().unwrap());
+    let folder = out().join(format!("frames-{}-{look}", offer.id));
     std::fs::create_dir_all(&folder).unwrap();
     let plugins = scene(|| Step::Plugins { for_folder: false });
-    let mut harness = window(plugins, WINDOW, theme, scale);
+    let mut harness = window(plugins, WINDOW, theme, 2.0);
     arrive(&mut harness);
-    for frame in 0..10 * 60 {
+    let about = copy::about_name(offer.clip, Lang::En);
+    let frames = ((offer.clip.length() + 2.0) * 60.0) as usize;
+    for frame in 0..frames {
         if frame == 20 {
-            open_card(&mut harness, "About Tasks", 1);
+            open_card(&mut harness, &about, 1);
         } else {
             harness.step();
+        }
+        if frame % step != 0 {
+            continue;
         }
         let image = harness.render().unwrap();
         // The card and the dialog, in pixels.
         let image = image::imageops::crop_imm(&image, 16, 176, 1648, 1208).to_image();
         let image = image::DynamicImage::ImageRgba8(image).to_rgb8();
-        image.save(folder.join(format!("{frame:04}.jpg"))).unwrap();
+        let number = frame / step;
+        image.save(folder.join(format!("{number:04}.jpg"))).unwrap();
     }
 }

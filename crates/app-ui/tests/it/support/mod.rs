@@ -220,6 +220,8 @@ pub struct FakeSystem {
     pub speech_endpoint: Mutex<String>,
     /// The account's Documents folder.
     pub documents: Mutex<Option<PathBuf>>,
+    /// The account's home folder.
+    pub home: Mutex<Option<PathBuf>>,
 }
 
 impl FakeSystem {
@@ -233,6 +235,7 @@ impl FakeSystem {
             credentials: Arc::new(app_core::MemoryCredentials::new()),
             speech_endpoint: Mutex::new("http://127.0.0.1:9".to_owned()),
             documents: Mutex::new(None),
+            home: Mutex::new(None),
         })
     }
 
@@ -258,6 +261,10 @@ impl FakeSystem {
 impl System for FakeSystem {
     fn platform(&self) -> Platform {
         self.platform
+    }
+
+    fn home_folder(&self) -> Option<PathBuf> {
+        self.home.lock().unwrap().clone()
     }
 
     fn documents_folder(&self) -> Option<PathBuf> {

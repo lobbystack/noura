@@ -132,6 +132,53 @@ impl<'a> Stage<'a> {
         height
     }
 
+    /// The part of a [`Self::paragraph`] that has arrived when its words
+    /// come one after another from `from`, `pace` seconds apart. The whole
+    /// text sets the lines, so no word jumps to another as it comes.
+    pub(super) fn streamed(&self, at: Pos2, width: f32, text: &str, style: Text, beat: (f32, f32)) {
+        let size = style.size * self.scale;
+        let (from, pace) = beat;
+        let mut job = egui::text::LayoutJob::default();
+        job.wrap.max_width = width * self.scale;
+        for (index, word) in text.split_inclusive(' ').enumerate() {
+            let shown = self.eased(from + pace * index as f32, 0.25);
+            job.append(
+                word,
+                0.0,
+                egui::TextFormat {
+                    font_id: font(self.ui.ctx(), size, style.weight),
+                    color: style.color.gamma_multiply(shown * self.opacity),
+                    extra_letter_spacing: tracking(size),
+                    ..Default::default()
+                },
+            );
+        }
+        let galley = self.painter.layout_job(job);
+        self.painter
+            .galley(self.at(at.x, at.y), galley, style.color);
+    }
+
+    /// A turning ring for something at work.
+    pub(super) fn spinner(&self, x: f32, y: f32, radius: f32, color: Color32) {
+        let points = (0..=20)
+            .map(|step| {
+                let turn = self.time * 5.5 + step as f32 / 20.0 * 4.4;
+                self.at(x + radius * turn.cos(), y + radius * turn.sin())
+            })
+            .collect();
+        let ink = color.gamma_multiply(self.opacity);
+        self.painter
+            .add(Shape::line(points, Stroke::new(1.6 * self.scale, ink)));
+    }
+
+    /// The caret after typed text, lit while `typing` and blinking at rest.
+    pub(super) fn caret(&self, x: f32, middle: f32, typing: bool) {
+        if typing || (self.time * 1.8).fract() < 0.6 {
+            let area = Rect::from_min_max(pos2(x, middle - 8.0), pos2(x + 1.2, middle + 8.0));
+            self.rect(area, 0.0, self.palette.brand, None);
+        }
+    }
+
     /// How wide `text` draws.
     pub(super) fn measure(&self, text: &str, style: Text) -> f32 {
         self.galley(text, style, f32::INFINITY).size().x / self.scale
@@ -253,22 +300,28 @@ impl<'a> Stage<'a> {
     /// The pointer, resting at each of `path`'s places from the time it
     /// names, and moving between two in the time between them.
     pub(super) fn pointer(&self, path: &[Leg]) {
-        let Some(first) = path.first() else {
-            return;
-        };
-        let mut place = first.to;
+        self.arrow(self.pointer_at(path));
+    }
+
+    /// Where the pointer is on `path` now.
+    pub(super) fn pointer_at(&self, path: &[Leg]) -> Pos2 {
+        self.pointer_when(path, self.time)
+    }
+
+    pub(super) fn pointer_when(&self, path: &[Leg], time: f32) -> Pos2 {
+        let mut place = path.first().map_or(Pos2::ZERO, |leg| leg.to);
         for leg in path {
-            if self.time < leg.leaves {
+            if time < leg.leaves {
                 break;
             }
-            let along = ((self.time - leg.leaves) / leg.takes.max(0.001)).clamp(0.0, 1.0);
+            let along = ((time - leg.leaves) / leg.takes.max(0.001)).clamp(0.0, 1.0);
             // A hand starts and stops gently, and swings a little wide.
             let eased = along * along * along * (along * (along * 6.0 - 15.0) + 10.0);
             let across = leg.to - place;
             let swing = vec2(-across.y, across.x) * 0.10 * (eased * std::f32::consts::PI).sin();
             place = place + across * eased + swing;
         }
-        self.arrow(place);
+        place
     }
 
     pub(super) fn arrow(&self, place: Pos2) {

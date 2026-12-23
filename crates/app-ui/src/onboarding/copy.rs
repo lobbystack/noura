@@ -119,7 +119,7 @@ pub(super) fn sends(sends: Sends, lang: Lang) -> Option<&'static str> {
         Sends::Never => None,
         Sends::WithProvider => Some(lang.pick(
             "Sends text to your AI provider, if you connect one",
-            "Envoie le texte à votre fournisseur d’IA, si vous en connectez un",
+            "Envoie le texte au fournisseur d’IA, si vous en avez un",
             "Envía el texto a tu proveedor de IA, si conectas uno",
         )),
         Sends::Always => Some(lang.pick(

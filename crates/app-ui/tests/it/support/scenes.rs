@@ -264,7 +264,7 @@ impl Stage {
         let keep = (self.app_data, self.parent);
         let mut harness = match how {
             Draw::Test => test_window(app, platform, FakePicker::default(), keep),
-            Draw::Window { theme, gpu } => window(app, platform, theme, gpu, keep),
+            Draw::Window { theme, gpu } => window(app, platform, theme, gpu, 0.25, keep),
         };
         settle(&mut harness);
         Scene {
@@ -277,8 +277,16 @@ impl Stage {
 /// A window drawing `app` edge to edge as eframe draws it, with the
 /// window buttons a Linux desktop lays out, and through wgpu when `gpu`
 /// holds, with the editor's text renderer registered as the desktop app
-/// registers it. It keeps `keep` as long as it lives.
-fn window(app: App, platform: Platform, theme: Theme, gpu: bool, keep: impl Sized + 'static) -> Ui {
+/// registers it. A step of it lasts `frame` seconds, and it keeps `keep`
+/// as long as it lives.
+pub fn window(
+    app: App,
+    platform: Platform,
+    theme: Theme,
+    gpu: bool,
+    frame: f32,
+    keep: impl Sized + 'static,
+) -> Ui {
     if platform == Platform::MacOs {
         // macOS draws shortcuts such as ⌘K from San Francisco, as the
         // desktop app does.
@@ -295,6 +303,7 @@ fn window(app: App, platform: Platform, theme: Theme, gpu: bool, keep: impl Size
         .with_size(WINDOW_SIZE)
         .with_pixels_per_point(scale())
         .with_render_cursor(false)
+        .with_step_dt(frame)
         .with_theme(theme);
     if platform == Platform::MacOs {
         builder = builder.allow_missing_glyphs();

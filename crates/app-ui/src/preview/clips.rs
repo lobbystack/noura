@@ -5,7 +5,7 @@
 use app_core::{PluginColor, i18n::Lang};
 use egui::{Color32, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 
-use super::stage::{Press, SIZE, Stage, Text, leg};
+use super::stage::{Leg, Press, SIZE, Stage, Text, leg};
 use crate::{
     common::{lang, mix},
     icons,
@@ -30,10 +30,15 @@ pub(crate) enum Clip {
 impl Clip {
     /// How long the clip runs before it starts over, its last still
     /// second included.
-    pub(super) fn length(self) -> f32 {
+    pub(crate) fn length(self) -> f32 {
         match self {
             Self::Tasks => tasks::LENGTH,
-            _ => 6.0,
+            Self::Projects => projects::LENGTH,
+            Self::Calendar => calendar::LENGTH,
+            Self::Dictation => dictation::LENGTH,
+            Self::Transcription => transcription::LENGTH,
+            Self::Chat => chat::LENGTH,
+            Self::Orbs => orbs::LENGTH,
         }
     }
 
@@ -41,7 +46,12 @@ impl Clip {
     fn still(self) -> f32 {
         match self {
             Self::Tasks => tasks::STILL,
-            _ => 0.0,
+            Self::Projects => projects::STILL,
+            Self::Calendar => calendar::STILL,
+            Self::Dictation => dictation::STILL,
+            Self::Transcription => transcription::STILL,
+            Self::Chat => chat::STILL,
+            Self::Orbs => orbs::STILL,
         }
     }
 }
@@ -58,12 +68,12 @@ pub(super) fn paint(ui: &Ui, rect: Rect, clip: Clip, time: Option<f32>) {
     let words = lang(ui.ctx());
     match clip {
         Clip::Tasks => tasks::paint(&mut stage, words, moving),
-        Clip::Projects => projects(&stage, words),
-        Clip::Calendar => calendar(&stage, words),
-        Clip::Dictation => dictation(&stage, words),
-        Clip::Transcription => transcription(&stage, words),
-        Clip::Chat => chat(&stage, words),
-        Clip::Orbs => orbs(&stage, words),
+        Clip::Projects => projects::paint(&mut stage, words, moving),
+        Clip::Calendar => calendar::paint(&mut stage, words, moving),
+        Clip::Dictation => dictation::paint(&mut stage, words),
+        Clip::Transcription => transcription::paint(&mut stage, words),
+        Clip::Chat => chat::paint(&mut stage, words),
+        Clip::Orbs => orbs::paint(&mut stage, words),
     }
     ui.painter().rect_stroke(
         rect,
@@ -161,13 +171,8 @@ mod tasks {
             stage.rect(area, 8.0, palette.control, Some(palette.ring));
             let typed = stage.typed(name, TYPES);
             let end = stage.text(24.0, middle, typed, Text::body(palette.foreground));
-            // The caret stays lit while typing and blinks at rest.
             let typing = stage.time > TYPES && typed.len() < name.len();
-            if typing || (stage.time * 1.8).fract() < 0.6 {
-                let caret =
-                    Rect::from_min_max(pos2(end, middle - 8.0), pos2(end + 1.2, middle + 8.0));
-                stage.rect(caret, 0.0, palette.brand, None);
-            }
+            stage.caret(end, middle, typing);
         });
 
         // Its date comes with it: a task made in Today is due today.
@@ -221,339 +226,595 @@ mod tasks {
     }
 }
 
-/// Projects: a card on its way from To do to In progress.
-fn projects(stage: &Stage<'_>, lang: Lang) {
-    let palette = &stage.palette;
-    let columns = [
-        (
-            lang.pick("To do", "À faire", "Por hacer"),
-            PluginColor::Gray,
-            "2",
-        ),
-        (
-            lang.pick("In progress", "En cours", "En curso"),
-            PluginColor::Blue,
-            "1",
-        ),
-    ];
-    let width = 152.0;
-    let card = |x: f32, y: f32, name: &str, lifted: bool| {
-        let area = Rect::from_min_size(pos2(x, y), vec2(width - 12.0, 36.0));
-        if !lifted {
-            stage.shadow(area, 8, surface_shadow(stage.dark()));
-        }
-        let fill = if lifted {
-            palette.muted
-        } else {
-            palette.surface
-        };
-        stage.rect(area, 8.0, fill, Some(palette.border));
-        let ink = if lifted {
-            palette.muted_foreground.gamma_multiply(0.6)
-        } else {
-            palette.foreground
-        };
-        stage.text(x + 12.0, y + 18.0, name, Text::body(ink).medium());
-    };
-    for (index, (name, color, count)) in columns.into_iter().enumerate() {
-        let x = 5.0 + (width + 6.0) * index as f32;
-        let area = Rect::from_min_size(pos2(x, 10.0), vec2(width, 190.0));
-        let target = index == 1;
-        let edge = if target {
-            palette.brand.gamma_multiply(0.5)
-        } else {
-            palette.border
-        };
-        stage.rect(area, 12.0, palette.muted, Some(edge));
-        if target {
-            stage.rect(area, 12.0, palette.brand_soft, None);
-        }
-        stage.dot(x + 14.0, 29.0, 4.0, stage.plugin(color));
-        stage.text(
-            x + 25.0,
-            29.0,
-            name,
-            Text::body(palette.foreground).medium(),
-        );
-        let quiet = Text::body(palette.muted_foreground).sized(SUPPORTING_SIZE);
-        stage.text(x + width - 14.0, 29.0, count, quiet.right());
+/// What a clip's last moment fades by, so the next run starts from its
+/// first picture without a cut.
+const CLEARS: f32 = 0.35;
+
+impl Stage<'_> {
+    /// How much of what this run added still shows.
+    fn kept(&self, length: f32) -> f32 {
+        1.0 - self.eased(length - CLEARS, CLEARS)
     }
-    let moved = lang.pick("Paint the fence", "Peindre la clôture", "Pintar la cerca");
-    card(11.0, 50.0, moved, true);
-    card(
-        11.0,
-        92.0,
-        lang.pick("Order the soil", "Commander la terre", "Pedir la tierra"),
-        false,
-    );
-    card(
-        169.0,
-        50.0,
-        lang.pick("Build the beds", "Monter les bacs", "Armar los bancales"),
-        false,
-    );
-    let held = Rect::from_min_size(pos2(146.0, 101.0), vec2(width - 12.0, 36.0));
-    stage.shadow(held, 8, popup_shadow(stage.dark()));
-    stage.rect(held, 8.0, palette.surface, Some(palette.brand));
-    stage.text(158.0, 119.0, moved, Text::body(palette.foreground).medium());
-    stage.arrow(pos2(238.0, 122.0));
+
+    /// The pointer on `path`, coming in and going out with the clip.
+    fn hand(&mut self, length: f32, path: &[Leg]) {
+        let shown = self.eased(0.0, 0.25) - self.eased(length - 0.3, 0.3);
+        self.faded(shown, |stage| stage.pointer(path));
+    }
 }
 
-/// Calendar: an event's popover, open beside it in the month.
-fn calendar(stage: &Stage<'_>, lang: Lang) {
-    let palette = &stage.palette;
-    let width = SIZE.x / 4.0;
-    let days = lang.pick("Mon Tue Wed Thu", "Lun Mar Mer Jeu", "Lun Mar Mié Jue");
-    let quiet = Text::body(palette.muted_foreground).sized(SUPPORTING_SIZE);
-    for (index, day) in days.split(' ').enumerate() {
-        let right = width * (index + 1) as f32;
-        stage.text(right - 8.0, 13.0, day, quiet.right());
-        if index > 0 {
-            stage.line(
-                pos2(right - width, 26.0),
-                pos2(right - width, 180.0),
+/// Projects: a card dragged from To do to In progress. The column lights
+/// up under it, and both counts follow.
+mod projects {
+    use super::*;
+
+    const GRABS: f32 = 1.05;
+    const LEAVES: f32 = 1.3;
+    const DROPS: f32 = 2.75;
+    pub(super) const LENGTH: f32 = 6.2;
+    pub(super) const STILL: f32 = 2.05;
+
+    const WIDTH: f32 = 152.0;
+    const CARD: egui::Vec2 = vec2(WIDTH - 12.0, 36.0);
+    /// Where the pointer holds the card.
+    const GRIP: egui::Vec2 = vec2(88.0, 20.0);
+    const FROM: egui::Pos2 = pos2(11.0, 50.0);
+    const TO: egui::Pos2 = pos2(169.0, 92.0);
+
+    pub(super) fn paint(stage: &mut Stage<'_>, lang: Lang, moving: bool) {
+        let palette = stage.palette;
+        let path = [
+            leg(0.0, 0.0, 150.0, 156.0),
+            leg(0.25, 0.7, FROM.x + GRIP.x, FROM.y + GRIP.y),
+            leg(LEAVES, 1.2, TO.x + GRIP.x + 5.0, TO.y + GRIP.y + 3.0),
+            leg(DROPS + 0.5, 0.8, 262.0, 160.0),
+        ];
+        let hand = stage.pointer_at(&path);
+        let held = stage.within(GRABS, DROPS);
+        let over = held && hand.x > 163.0;
+        let done = stage.time >= DROPS;
+        let clears = 1.0 - stage.kept(LENGTH);
+
+        let columns = [
+            (
+                lang.pick("To do", "À faire", "Por hacer"),
+                PluginColor::Gray,
+                if done { "1" } else { "2" },
+            ),
+            (
+                lang.pick("In progress", "En cours", "En curso"),
+                PluginColor::Blue,
+                if done { "2" } else { "1" },
+            ),
+        ];
+        for (index, (name, color, count)) in columns.into_iter().enumerate() {
+            let x = 5.0 + (WIDTH + 6.0) * index as f32;
+            let area = Rect::from_min_size(pos2(x, 10.0), vec2(WIDTH, 190.0));
+            let lit = index == 1 && over;
+            let edge = if lit {
+                palette.brand.gamma_multiply(0.5)
+            } else {
+                palette.border
+            };
+            stage.rect(area, 12.0, palette.muted, Some(edge));
+            if lit {
+                stage.rect(area, 12.0, palette.brand_soft, None);
+            }
+            let ink = Text::body(palette.foreground).medium();
+            stage.dot(x + 14.0, 29.0, 4.0, stage.plugin(color));
+            stage.text(x + 25.0, 29.0, name, ink);
+            let quiet = Text::body(palette.muted_foreground).sized(SUPPORTING_SIZE);
+            // The next run counts from the start again.
+            let turns = if done { 1.0 - clears } else { 1.0 };
+            stage.faded(turns, |stage| {
+                stage.text(x + WIDTH - 14.0, 29.0, count, quiet.right());
+            });
+        }
+
+        let moved = lang.pick("Paint the fence", "Peindre la clôture", "Pintar la cerca");
+        let soil = lang.pick("Order the soil", "Acheter la terre", "Pedir la tierra");
+        let beds = lang.pick("Build the beds", "Monter les bacs", "Armar el bancal");
+        // The card under it takes its place once it's gone, and gives it
+        // back for the next run.
+        let up = stage.eased(DROPS, 0.25) * (1.0 - clears);
+        card(stage, pos2(FROM.x, 92.0 - 42.0 * up), soil, Look::Rest);
+        card(stage, pos2(TO.x, 50.0), beds, Look::Rest);
+        if held {
+            card(stage, FROM, moved, Look::Away);
+        } else if !done {
+            card(stage, FROM, moved, Look::Rest);
+        } else {
+            let lands = stage.eased(DROPS, 0.2);
+            let from = hand_at_drop(stage, &path) - GRIP;
+            let at = from.lerp(TO, lands);
+            stage.faded(1.0 - clears, |stage| card(stage, at, moved, Look::Rest));
+            stage.faded(clears, |stage| card(stage, FROM, moved, Look::Rest));
+        }
+        if held {
+            card(stage, hand - GRIP, moved, Look::Held);
+        }
+        if moving {
+            stage.hand(LENGTH, &path);
+        } else {
+            stage.arrow(hand);
+        }
+    }
+
+    fn hand_at_drop(stage: &Stage<'_>, path: &[Leg]) -> egui::Pos2 {
+        stage.pointer_when(path, DROPS)
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Look {
+        Rest,
+        /// Its place while it's on the move.
+        Away,
+        Held,
+    }
+
+    fn card(stage: &Stage<'_>, at: egui::Pos2, name: &str, look: Look) {
+        let palette = &stage.palette;
+        let area = Rect::from_min_size(at, CARD);
+        let (fill, edge, ink) = match look {
+            Look::Rest => (palette.surface, palette.border, palette.foreground),
+            Look::Away => (
+                palette.muted,
                 palette.border,
-            );
-        }
-        for (week, top) in [(0, 26.0), (1, 105.0)] {
-            stage.line(pos2(right - width, top), pos2(right, top), palette.border);
-            let number = (9 + index + week * 7).to_string();
-            let ink = Text::body(palette.foreground).sized(13.0);
-            stage.text(right - 8.0, top + 13.0, &number, ink.right());
-        }
-    }
-    let event = |column: f32, y: f32, name: &str, color: PluginColor| {
-        let x = column * width;
-        stage.dot(x + 8.0, y, 2.5, stage.plugin(color));
-        let ink = Text::body(palette.foreground).sized(SUPPORTING_SIZE);
-        stage.text(x + 14.0, y, name, ink);
-    };
-    let picnic = lang.pick("Picnic", "Pique-nique", "Pícnic");
-    event(
-        0.0,
-        58.0,
-        lang.pick("Dentist", "Dentiste", "Dentista"),
-        PluginColor::Purple,
-    );
-    event(0.0, 137.0, picnic, PluginColor::Green);
-    let area = Rect::from_min_size(pos2(94.0, 34.0), vec2(214.0, 134.0));
-    stage.shadow(area, 12, popup_shadow(stage.dark()));
-    stage.rect(area, 12.0, palette.popover, Some(palette.border));
-    let name = Text::body(palette.foreground).sized(16.0).semibold();
-    stage.text(110.0, 58.0, picnic, name);
-    let chip = Text::body(palette.foreground).medium();
-    stage.icon(icons::CALENDAR, 118.0, 89.0, 16.0, palette.foreground);
-    let day = lang.pick("Mon, Nov 16", "Lun. 16 nov.", "Lun, 16 nov");
-    let end = stage.text(130.0, 89.0, day, chip);
-    let end = stage.text(end + 16.0, 89.0, "12:00", chip);
-    stage.icon(
-        icons::CARET_DOWN,
-        end + 9.0,
-        89.0,
-        12.0,
-        palette.muted_foreground,
-    );
-    let notes = lang.pick(
-        "Bring the blanket",
-        "Apporter la couverture",
-        "Llevar la manta",
-    );
-    stage.dot(118.0, 118.0, 4.0, stage.plugin(PluginColor::Green));
-    stage.text(
-        130.0,
-        118.0,
-        lang.pick("Family", "Famille", "Familia"),
-        chip,
-    );
-    stage.text(110.0, 146.0, notes, Text::body(palette.muted_foreground));
-    stage.arrow(pos2(176.0, 93.0));
-}
-
-/// Dictation: what you say, in a note, while the shortcut is held.
-fn dictation(stage: &Stage<'_>, lang: Lang) {
-    let palette = &stage.palette;
-    let title = lang.pick(
-        "Letter to Grandma",
-        "Lettre à grand-maman",
-        "Carta a la abuela",
-    );
-    let style = Text::body(palette.foreground)
-        .sized(LARGE_TITLE_SIZE)
-        .semibold();
-    stage.text(20.0, 30.0, title, style);
-    let words = lang.pick(
-        "The garden is finally in bloom. Come and see it on Sunday, and I’ll make the lemon cake.",
-        "Le jardin est enfin en fleurs. Viens le voir dimanche, je ferai le gâteau au citron.",
-        "El jardín por fin floreció. Ven a verlo el domingo y haré el pastel de limón.",
-    );
-    stage.paragraph(20.0, 54.0, 280.0, words, Text::body(palette.foreground));
-    let mac = cfg!(target_os = "macos");
-    let keys = if mac {
-        ["Option", "Space"]
-    } else {
-        ["Ctrl", "Space"]
-    };
-    let mut x = 20.0;
-    for key in keys {
-        let key = match key {
-            "Space" => lang.pick("Space", "Espace", "Espacio"),
-            "Option" => lang.pick("Option", "Option", "Opción"),
-            key => key,
+                palette.muted_foreground.gamma_multiply(0.6),
+            ),
+            Look::Held => (palette.surface, palette.brand, palette.foreground),
         };
-        let ink = Text::body(palette.foreground).sized(13.0).medium();
-        let width = (stage.measure(key, ink) + 18.0).max(28.0);
-        let area = Rect::from_min_size(pos2(x, 136.0), vec2(width, 26.0));
-        stage.shadow(area, 6, surface_shadow(stage.dark()));
-        stage.rect(
-            area,
-            6.0,
-            palette.control,
-            Some(palette.box_edge.gamma_multiply(0.6)),
+        match look {
+            Look::Rest => stage.shadow(area, 8, surface_shadow(stage.dark())),
+            Look::Held => stage.shadow(area, 8, popup_shadow(stage.dark())),
+            Look::Away => {}
+        }
+        stage.rect(area, 8.0, fill, Some(edge));
+        stage.text(at.x + 12.0, at.y + 18.0, name, Text::body(ink).medium());
+    }
+}
+
+/// Calendar: a click on an event opens it beside its day, and a click on
+/// its calendar moves it to another, whose color it takes.
+mod calendar {
+    use super::*;
+
+    const OPENS: f32 = 1.15;
+    const LISTS: f32 = 2.45;
+    const PICKS: f32 = 3.45;
+    pub(super) const LENGTH: f32 = 6.6;
+    pub(super) const STILL: f32 = 3.2;
+
+    pub(super) fn paint(stage: &mut Stage<'_>, lang: Lang, moving: bool) {
+        let palette = stage.palette;
+        let width = SIZE.x / 4.0;
+        let picnic = lang.pick("Picnic", "Chalet", "Pícnic");
+        let selected = stage.eased(OPENS, 0.12) * stage.kept(LENGTH);
+        let on = Rect::from_min_max(pos2(3.0, 127.0), pos2(width - 3.0, 147.0));
+        if stage.within(OPENS - 0.25, OPENS) {
+            stage.rect(on, 5.0, stage.hover(), None);
+        }
+        stage.faded(selected, |stage| {
+            stage.rect(on, 5.0, palette.muted, None);
+        });
+        month(stage, lang);
+        let family = stage.plugin(PluginColor::Green);
+        let friends = stage.plugin(PluginColor::Blue);
+        let turned = stage.eased(PICKS, 0.2) * stage.kept(LENGTH);
+        let color = mix(family, friends, turned);
+        let ink = Text::body(palette.foreground).sized(SUPPORTING_SIZE);
+        stage.dot(8.0, 137.0, 2.5, color);
+        stage.text(14.0, 137.0, picnic, ink);
+        stage.dot(8.0, 58.0, 2.5, stage.plugin(PluginColor::Purple));
+        stage.text(
+            14.0,
+            58.0,
+            lang.pick("Dentist", "Dentiste", "Dentista"),
+            ink,
         );
-        stage.text(area.center().x, 149.0, key, ink.centered());
-        x += width + 6.0;
+
+        let names = [
+            (lang.pick("Family", "Famille", "Familia"), family),
+            (lang.pick("Friends", "Amis", "Amigos"), friends),
+        ];
+        let chosen = usize::from(stage.time >= PICKS);
+        let opens = stage.eased(OPENS, 0.18);
+        stage.faded(opens * stage.kept(LENGTH), |stage| {
+            let y = 4.0 + 5.0 * (1.0 - opens);
+            details(stage, lang, y, picnic, names[chosen]);
+        });
+        let lists = stage.eased(LISTS, 0.14) - stage.eased(PICKS + 0.08, 0.12);
+        stage.faded(lists, |stage| {
+            let menu = Rect::from_min_size(pos2(106.0, 102.0), vec2(112.0, 60.0));
+            stage.shadow(menu, 8, popup_shadow(stage.dark()));
+            stage.rect(menu, 8.0, palette.popover, Some(palette.border));
+            for (index, (name, color)) in names.into_iter().enumerate() {
+                let middle = 119.0 + 26.0 * index as f32;
+                let under = if index == 1 {
+                    stage.time > PICKS - 0.4
+                } else {
+                    stage.time < PICKS - 0.4
+                };
+                if under {
+                    let row =
+                        Rect::from_min_max(pos2(110.0, middle - 13.0), pos2(214.0, middle + 13.0));
+                    stage.rect(row, 5.0, palette.control_hover, None);
+                }
+                stage.dot(121.0, middle, 4.0, color);
+                stage.text(132.0, middle, name, Text::body(palette.foreground));
+            }
+        });
+        let path = [
+            leg(0.0, 0.0, 196.0, 158.0),
+            leg(0.3, 0.75, 44.0, 138.0),
+            leg(1.6, 0.7, 146.0, 90.0),
+            leg(2.75, 0.5, 156.0, 146.0),
+            leg(4.3, 0.8, 250.0, 158.0),
+        ];
+        if moving {
+            stage.hand(LENGTH, &path);
+        } else {
+            stage.pointer(&path);
+        }
     }
-    stage.icon(icons::MICROPHONE, x + 14.0, 149.0, 16.0, palette.brand);
-    for (index, height) in [6.0, 12.0, 18.0, 9.0, 15.0, 20.0, 11.0, 6.0]
-        .into_iter()
-        .enumerate()
-    {
-        let left = x + 30.0 + 5.0 * index as f32;
-        let bar = Rect::from_min_max(
-            pos2(left, 149.0 - height / 2.0),
-            pos2(left + 2.5, 149.0 + height / 2.0),
+
+    fn month(stage: &Stage<'_>, lang: Lang) {
+        let palette = &stage.palette;
+        let width = SIZE.x / 4.0;
+        let days = lang.pick("Mon Tue Wed Thu", "Lun Mar Mer Jeu", "Lun Mar Mié Jue");
+        let quiet = Text::body(palette.muted_foreground).sized(SUPPORTING_SIZE);
+        for (index, day) in days.split(' ').enumerate() {
+            let right = width * (index + 1) as f32;
+            stage.text(right - 8.0, 13.0, day, quiet.right());
+            if index > 0 {
+                let x = right - width;
+                stage.line(pos2(x, 26.0), pos2(x, 180.0), palette.border);
+            }
+            for (week, top) in [(0, 26.0), (1, 105.0)] {
+                stage.line(pos2(right - width, top), pos2(right, top), palette.border);
+                let number = (9 + index + week * 7).to_string();
+                let ink = Text::body(palette.foreground).sized(13.0);
+                stage.text(right - 8.0, top + 13.0, &number, ink.right());
+            }
+        }
+    }
+
+    /// The event's popover from `top`, in the calendar `of`.
+    fn details(stage: &Stage<'_>, lang: Lang, top: f32, title: &str, of: (&str, Color32)) {
+        let palette = &stage.palette;
+        let area = Rect::from_min_size(pos2(94.0, top), vec2(214.0, 134.0));
+        stage.shadow(area, 12, popup_shadow(stage.dark()));
+        stage.rect(area, 12.0, palette.popover, Some(palette.border));
+        let name = Text::body(palette.foreground).sized(16.0).semibold();
+        stage.text(110.0, top + 24.0, title, name);
+        let chip = Text::body(palette.foreground).medium();
+        let quiet = palette.muted_foreground;
+        let middle = top + 55.0;
+        stage.icon(icons::CALENDAR, 118.0, middle, 16.0, palette.foreground);
+        let day = lang.pick("Nov 16", "16 nov.", "16 nov");
+        let end = stage.text(130.0, middle, day, chip);
+        let end = stage.text(end + 16.0, middle, "12:00", chip);
+        stage.icon(icons::CARET_DOWN, end + 9.0, middle, 12.0, quiet);
+        let middle = top + 84.0;
+        let (calendar, color) = of;
+        if stage.within(LISTS - 0.2, PICKS + 0.1) {
+            let width = stage.measure(calendar, chip) + 46.0;
+            let under = Rect::from_min_size(pos2(107.0, middle - 13.0), vec2(width, 26.0));
+            stage.rect(under, 6.0, palette.control_hover, None);
+        }
+        stage.dot(118.0, middle, 4.0, color);
+        let end = stage.text(130.0, middle, calendar, chip);
+        stage.icon(icons::CARET_DOWN, end + 9.0, middle, 12.0, quiet);
+        let notes = lang.pick(
+            "Bring the blanket",
+            "Apporter la couverture",
+            "Llevar la manta",
         );
-        stage.rect(bar, 1.0, palette.brand, None);
+        stage.text(110.0, top + 112.0, notes, Text::body(quiet));
     }
 }
 
-/// Transcription: a meeting's lines arriving under its timer.
-fn transcription(stage: &Stage<'_>, lang: Lang) {
-    let palette = &stage.palette;
-    let title = Text::body(palette.foreground).sized(16.0).semibold();
-    stage.text(
-        16.0,
-        26.0,
-        lang.pick("Transcript", "Transcription", "Transcripción"),
-        title,
-    );
-    let stop = lang.pick("Stop", "Arrêter", "Detener");
-    let ink = Text::body(palette.foreground).medium();
-    let width = stage.measure(stop, ink) + 24.0;
-    let area = Rect::from_min_size(pos2(308.0 - width, 10.0), vec2(width, 32.0));
-    stage.rect(area, 8.0, palette.control, Some(palette.border));
-    stage.text(area.center().x, 26.0, stop, ink.centered());
-    stage.text(
-        area.left() - 12.0,
-        26.0,
-        "12:08",
-        Text::body(palette.muted_foreground).right(),
-    );
-    stage.line(pos2(0.0, 51.5), pos2(SIZE.x, 51.5), palette.border);
-    let you = lang.pick("You", "Vous", "Tú");
-    let them = lang.pick("Others", "Autres", "Otros");
-    let lines = [
-        (
-            you,
-            lang.pick(
-                "Can we open the hall at nine?",
-                "On peut ouvrir la salle à neuf heures\u{a0}?",
-                "¿Podemos abrir la sala a las nueve?",
-            ),
-        ),
-        (
-            them,
-            lang.pick(
-                "Yes. I’ll bring the keys.",
-                "Oui. J’apporterai les clés.",
-                "Sí. Yo llevo las llaves.",
-            ),
-        ),
-        (
-            you,
-            lang.pick(
-                "Then I’ll set up the chairs.",
-                "Je placerai les chaises.",
-                "Entonces yo pongo las sillas.",
-            ),
-        ),
-    ];
-    for (index, (who, said)) in lines.into_iter().enumerate() {
-        let y = 68.0 + 39.0 * index as f32;
-        let name = Text::body(palette.muted_foreground)
-            .sized(SUPPORTING_SIZE)
-            .medium();
-        stage.text(16.0, y, who, name);
-        stage.text(16.0, y + 17.0, said, Text::body(palette.foreground));
+/// Dictation: the shortcut goes down, the bars follow the voice, and the
+/// words land in the note once the keys come up.
+mod dictation {
+    use super::*;
+
+    const HOLDS: f32 = 0.8;
+    const LETS_GO: f32 = 3.5;
+    const LANDS: f32 = 3.9;
+    pub(super) const LENGTH: f32 = 7.2;
+    pub(super) const STILL: f32 = 6.0;
+
+    pub(super) fn paint(stage: &mut Stage<'_>, lang: Lang) {
+        let palette = stage.palette;
+        let title = lang.pick(
+            "Letter to Grandma",
+            "Lettre à grand-maman",
+            "Carta a la abuela",
+        );
+        let style = Text::body(palette.foreground)
+            .sized(LARGE_TITLE_SIZE)
+            .semibold();
+        stage.text(20.0, 30.0, title, style);
+        let words = lang.pick(
+            "The garden is finally in bloom. Come and see it on Sunday, and I’ll make the lemon cake.",
+            "Le jardin est enfin en fleurs. Viens le voir dimanche, je ferai le gâteau au citron.",
+            "El jardín por fin floreció. Ven a verlo el domingo y haré el pastel de limón.",
+        );
+        if stage.time < LANDS {
+            stage.caret(20.0, 63.0, false);
+        }
+        let landed = stage.eased(LANDS, 0.18) * stage.kept(LENGTH);
+        stage.faded(landed, |stage| {
+            stage.paragraph(20.0, 54.0, 280.0, words, Text::body(palette.foreground));
+        });
+        let down = stage.eased(HOLDS, 0.1) - stage.eased(LETS_GO, 0.14);
+        let end = keys(stage, lang, down);
+        voice(stage, end + 14.0);
+    }
+
+    /// The shortcut's keys, pressed by `down`. Returns where they end.
+    fn keys(stage: &Stage<'_>, lang: Lang, down: f32) -> f32 {
+        let palette = &stage.palette;
+        let keys = if cfg!(target_os = "macos") {
+            [
+                lang.pick("Option", "Option", "Opción"),
+                lang.pick("Space", "Espace", "Espacio"),
+            ]
+        } else {
+            ["Ctrl", lang.pick("Space", "Espace", "Espacio")]
+        };
+        let mut x = 20.0;
+        for key in keys {
+            let ink = Text::body(palette.foreground).sized(13.0).medium();
+            let width = (stage.measure(key, ink) + 18.0).max(28.0);
+            let area = Rect::from_min_size(pos2(x, 136.0 + 1.5 * down), vec2(width, 26.0));
+            if down < 0.5 {
+                stage.shadow(area, 6, surface_shadow(stage.dark()));
+            }
+            let fill = mix(palette.control, palette.brand_soft, down);
+            let edge = mix(palette.box_edge.gamma_multiply(0.6), palette.brand, down);
+            stage.rect(area, 6.0, palette.control, None);
+            stage.rect(area, 6.0, fill, Some(edge));
+            stage.text(area.center().x, area.center().y, key, ink.centered());
+            x += width + 6.0;
+        }
+        x
+    }
+
+    /// The microphone and what it hears, while the keys are down.
+    fn voice(stage: &mut Stage<'_>, x: f32) {
+        let shown = stage.eased(HOLDS, 0.18) - stage.eased(LETS_GO + 0.05, 0.25);
+        let brand = stage.palette.brand;
+        stage.faded(shown, |stage| {
+            stage.icon(icons::MICROPHONE, x, 149.0, 16.0, brand);
+            for index in 0..12 {
+                let at = index as f32;
+                let time = stage.time;
+                // Two waves that never line up, under a slower breath.
+                let wave = (time * 9.0 + at * 1.7).sin() * (time * 5.3 - at * 0.9).cos();
+                let breath = 0.65 + 0.35 * (time * 2.1 + at * 0.3).sin();
+                let height = 4.0 + 18.0 * (0.2 + 0.8 * wave.abs()) * breath;
+                let left = x + 16.0 + 5.0 * at;
+                let bar = Rect::from_min_max(
+                    pos2(left, 149.0 - height / 2.0),
+                    pos2(left + 2.5, 149.0 + height / 2.0),
+                );
+                stage.rect(bar, 1.0, brand, None);
+            }
+        });
     }
 }
 
-/// Chat: a question, the note it read, and the answer.
-fn chat(stage: &Stage<'_>, lang: Lang) {
-    let palette = &stage.palette;
-    let asked = lang.pick(
-        "When did I plant the garlic?",
-        "Quand ai-je planté l’ail\u{a0}?",
-        "¿Cuándo planté el ajo?",
-    );
-    let ink = Text::body(palette.foreground);
-    let width = stage.measure(asked, ink) + 24.0;
-    let area = Rect::from_min_size(pos2(304.0 - width, 16.0), vec2(width, 34.0));
-    stage.rect(area, 10.0, palette.muted, Some(palette.border));
-    stage.text(area.left() + 12.0, 33.0, asked, ink);
-    let read = lang.pick("Read Garden", "Lu : Jardin", "Leído: Jardín");
-    stage.icon(icons::NOTE, 24.0, 74.0, 16.0, palette.muted_foreground);
-    stage.text(38.0, 74.0, read, Text::body(palette.muted_foreground));
-    let answer = lang.pick(
-        "On October 12, along the south fence. Your note says to harvest it in July.",
-        "Le 12 octobre, le long de la clôture sud. Votre note prévoit la récolte en juillet.",
-        "El 12 de octubre, junto a la cerca sur. Tu nota dice que se cosecha en julio.",
-    );
-    stage.paragraph(16.0, 94.0, 288.0, answer, ink);
+/// Transcription: what each side says, line after line, under the timer.
+mod transcription {
+    use super::*;
+
+    const LINES: [f32; 3] = [0.7, 2.4, 4.1];
+    pub(super) const LENGTH: f32 = 7.4;
+    pub(super) const STILL: f32 = 6.0;
+
+    pub(super) fn paint(stage: &mut Stage<'_>, lang: Lang) {
+        let palette = stage.palette;
+        let title = Text::body(palette.foreground).sized(16.0).semibold();
+        let heading = lang.pick("Transcript", "Transcription", "Transcripción");
+        stage.text(16.0, 26.0, heading, title);
+        let stop = lang.pick("Stop", "Arrêter", "Detener");
+        let ink = Text::body(palette.foreground).medium();
+        let width = stage.measure(stop, ink) + 24.0;
+        let area = Rect::from_min_size(pos2(308.0 - width, 10.0), vec2(width, 32.0));
+        stage.rect(area, 8.0, palette.control, Some(palette.border));
+        stage.text(area.center().x, 26.0, stop, ink.centered());
+        let clock = format!("0:{:02}", 4 + stage.time as u32);
+        let quiet = Text::body(palette.muted_foreground);
+        let left = area.left() - 12.0;
+        stage.faded(stage.eased(0.0, 0.25) * stage.kept(LENGTH), |stage| {
+            stage.text(left, 26.0, &clock, quiet.right());
+        });
+        stage.line(pos2(0.0, 51.5), pos2(SIZE.x, 51.5), palette.border);
+
+        let you = lang.pick("You", "Vous", "Tú");
+        let them = lang.pick("Others", "Autres", "Otros");
+        let lines = [
+            (
+                you,
+                lang.pick(
+                    "Can we open the hall at nine?",
+                    "On peut ouvrir la salle à neuf heures\u{a0}?",
+                    "¿Podemos abrir la sala a las nueve?",
+                ),
+            ),
+            (
+                them,
+                lang.pick(
+                    "Yes. I’ll bring the keys.",
+                    "Oui. J’apporterai les clés.",
+                    "Sí. Yo llevo las llaves.",
+                ),
+            ),
+            (
+                you,
+                lang.pick(
+                    "Then I’ll set up the chairs.",
+                    "Je placerai les chaises.",
+                    "Entonces yo pongo las sillas.",
+                ),
+            ),
+        ];
+        for (index, (who, said)) in lines.into_iter().enumerate() {
+            let comes = stage.eased(LINES[index], 0.35);
+            stage.faded(comes * stage.kept(LENGTH), |stage| {
+                let y = 68.0 + 39.0 * index as f32 + 5.0 * (1.0 - comes);
+                let name = quiet.sized(SUPPORTING_SIZE).medium();
+                stage.text(16.0, y, who, name);
+                stage.text(16.0, y + 17.0, said, Text::body(palette.foreground));
+            });
+        }
+    }
 }
 
-/// Orbs: a scheduled run, done, with what it wrote.
-fn orbs(stage: &Stage<'_>, lang: Lang) {
-    let palette = &stage.palette;
-    let name = lang.pick("Morning plan", "Plan du matin", "Plan de la mañana");
-    let ink = Text::body(palette.foreground);
-    let wide = stage.measure(name, ink.medium()) + 42.0;
-    let pill = Rect::from_min_size(pos2((SIZE.x - wide) / 2.0, 12.0), vec2(wide, 28.0));
-    stage.rect(pill, 14.0, palette.control, Some(palette.border));
-    let orb = stage.plugin(PluginColor::Orange);
-    stage.dot(pill.left() + 17.0, 26.0, 6.5, orb);
-    stage.dot(
-        pill.left() + 15.0,
-        23.8,
-        1.7,
-        Color32::from_white_alpha(200),
-    );
-    stage.text(pill.left() + 30.0, 26.0, name, ink.medium());
+/// Chat: a question typed and sent, the note it reads, and the answer as
+/// it arrives.
+mod chat {
+    use super::*;
 
-    let card = Rect::from_min_size(pos2(16.0, 52.0), vec2(288.0, 48.0));
-    stage.shadow(card, 10, surface_shadow(stage.dark()));
-    stage.rect(card, 10.0, palette.surface, Some(palette.border));
-    stage.icon(
-        icons::DONE,
-        34.0,
-        76.0,
-        16.0,
-        stage.plugin(PluginColor::Green),
-    );
-    let when = lang.pick(
-        "Weekdays at 8:00",
-        "En semaine à 8:00",
-        "Entre semana a las 8:00",
-    );
-    stage.text(50.0, 67.0, when, ink.medium());
-    let quiet = Text::body(palette.muted_foreground).sized(SUPPORTING_SIZE);
-    stage.text(50.0, 85.0, lang.pick("Done", "Terminé", "Hecho"), quiet);
-    let said = lang.pick(
-        "Three tasks are due today. Pick up the cake first. The bakery closes at noon.",
-        "Trois tâches pour aujourd’hui. Passez d’abord prendre le gâteau. La pâtisserie ferme à midi.",
-        "Tienes tres tareas para hoy. Primero recoge el pastel. La pastelería cierra a mediodía.",
-    );
-    stage.paragraph(16.0, 114.0, 288.0, said, ink);
+    const TYPES: f32 = 0.7;
+    const SENDS: f32 = 3.0;
+    const READS: f32 = 3.35;
+    const HAS_READ: f32 = 4.15;
+    const ANSWERS: f32 = 4.35;
+    pub(super) const LENGTH: f32 = 8.0;
+    pub(super) const STILL: f32 = 7.0;
+
+    pub(super) fn paint(stage: &mut Stage<'_>, lang: Lang) {
+        let palette = stage.palette;
+        let asked = lang.pick(
+            "When did I plant the garlic?",
+            "Quand ai-je planté l’ail\u{a0}?",
+            "¿Cuándo planté el ajo?",
+        );
+        let ink = Text::body(palette.foreground);
+        let quiet = Text::body(palette.muted_foreground);
+        let comes = stage.eased(SENDS, 0.25);
+        stage.faded(comes * stage.kept(LENGTH), |stage| {
+            let width = stage.measure(asked, ink) + 24.0;
+            let top = 12.0 + 14.0 * (1.0 - comes);
+            let area = Rect::from_min_size(pos2(304.0 - width, top), vec2(width, 32.0));
+            stage.rect(area, 10.0, palette.muted, Some(palette.border));
+            stage.text(area.left() + 12.0, area.center().y, asked, ink);
+        });
+        let reads = stage.eased(READS, 0.2) * stage.kept(LENGTH);
+        stage.faded(reads, |stage| {
+            let line = if stage.time < HAS_READ {
+                stage.spinner(24.0, 62.0, 5.5, palette.muted_foreground);
+                lang.pick("Reading Garden", "Lecture de Jardin", "Leyendo Jardín")
+            } else {
+                stage.icon(icons::NOTE, 24.0, 62.0, 16.0, palette.muted_foreground);
+                lang.pick("Read Garden", "Lu\u{a0}: Jardin", "Leído: Jardín")
+            };
+            stage.text(38.0, 62.0, line, quiet);
+        });
+        let answer = lang.pick(
+            "On October 12, along the south fence. Your note says to harvest it in July.",
+            "Le 12 octobre, le long de la clôture sud. Votre note prévoit la récolte en juillet.",
+            "El 12 de octubre, junto a la cerca sur. Tu nota dice que se cosecha en julio.",
+        );
+        stage.faded(stage.kept(LENGTH), |stage| {
+            stage.streamed(pos2(16.0, 78.0), 288.0, answer, ink, (ANSWERS, 0.09));
+        });
+
+        let area = Rect::from_min_max(pos2(12.0, 134.0), pos2(308.0, 168.0));
+        stage.shadow(area, 10, surface_shadow(stage.dark()));
+        stage.rect(area, 10.0, palette.surface, Some(palette.border));
+        let typed = if stage.time < SENDS {
+            stage.typed(asked, TYPES)
+        } else {
+            ""
+        };
+        if typed.is_empty() {
+            let hint = lang.pick(
+                "Ask anything",
+                "Posez votre question",
+                "Pregunta lo que quieras",
+            );
+            stage.text(24.0, 151.0, hint, quiet);
+        }
+        let end = stage.text(24.0, 151.0, typed, ink);
+        if stage.time < SENDS {
+            stage.caret(end, 151.0, !typed.is_empty() && typed.len() < asked.len());
+        }
+        let ready = !typed.is_empty();
+        let fill = if ready {
+            palette.primary
+        } else {
+            palette.muted
+        };
+        let send = Rect::from_center_size(pos2(291.0, 151.0), vec2(24.0, 24.0));
+        stage.rect(send, 7.0, fill, None);
+        let color = if ready {
+            palette.primary_foreground
+        } else {
+            palette.muted_foreground
+        };
+        stage.icon(icons::SEND, 291.0, 151.0, 14.0, color);
+    }
+}
+
+/// Orbs: its time comes, it works, and what it wrote stays on its page.
+mod orbs {
+    use super::*;
+
+    const STARTS: f32 = 0.6;
+    const WRITES: f32 = 2.3;
+    const ENDS: f32 = 4.2;
+    pub(super) const LENGTH: f32 = 7.4;
+    pub(super) const STILL: f32 = 6.0;
+
+    pub(super) fn paint(stage: &mut Stage<'_>, lang: Lang) {
+        let palette = stage.palette;
+        let name = lang.pick("Morning plan", "Plan du matin", "Plan de la mañana");
+        let ink = Text::body(palette.foreground);
+        let wide = stage.measure(name, ink.medium()) + 42.0;
+        let pill = Rect::from_min_size(pos2((SIZE.x - wide) / 2.0, 12.0), vec2(wide, 28.0));
+        stage.rect(pill, 14.0, palette.control, Some(palette.border));
+        let orb = stage.plugin(PluginColor::Orange);
+        let left = pill.left();
+        stage.dot(left + 17.0, 26.0, 6.5, orb);
+        stage.dot(left + 15.0, 23.8, 1.7, Color32::from_white_alpha(200));
+        stage.text(left + 30.0, 26.0, name, ink.medium());
+
+        let comes = stage.eased(STARTS, 0.3);
+        stage.faded(comes * stage.kept(LENGTH), |stage| {
+            let top = 52.0 + 6.0 * (1.0 - comes);
+            let card = Rect::from_min_size(pos2(16.0, top), vec2(288.0, 48.0));
+            stage.shadow(card, 10, surface_shadow(stage.dark()));
+            stage.rect(card, 10.0, palette.surface, Some(palette.border));
+            let when = lang.pick(
+                "Weekdays at 8:00",
+                "En semaine à 8:00",
+                "Entre semana a las 8:00",
+            );
+            stage.text(50.0, top + 15.0, when, ink.medium());
+            let status = if stage.time < ENDS {
+                stage.spinner(34.0, top + 24.0, 6.0, palette.muted_foreground);
+                lang.pick("Running", "En cours", "En ejecución")
+            } else {
+                let green = stage.plugin(PluginColor::Green);
+                stage.icon(icons::DONE, 34.0, top + 24.0, 16.0, green);
+                lang.pick("Done", "Terminé", "Listo")
+            };
+            let quiet = Text::body(palette.muted_foreground).sized(SUPPORTING_SIZE);
+            stage.text(50.0, top + 33.0, status, quiet);
+        });
+        let said = lang.pick(
+            "Three tasks are due today. Pick up the cake first, because the bakery closes at noon.",
+            "Vous avez trois tâches aujourd’hui. Passez d’abord prendre le gâteau, car la pâtisserie ferme à midi.",
+            "Tienes tres tareas para hoy. Recoge primero el pastel, porque la pastelería cierra a mediodía.",
+        );
+        stage.faded(stage.kept(LENGTH), |stage| {
+            stage.streamed(pos2(16.0, 114.0), 288.0, said, ink, (WRITES, 0.11));
+        });
+    }
 }
 
 impl Stage<'_> {

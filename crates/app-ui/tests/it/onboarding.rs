@@ -56,6 +56,40 @@ fn enter_alone_makes_a_workspace_with_a_note_ready_to_type_in() {
     assert_eq!(app.note(tab).unwrap().text().trim(), "Milk and bread");
 }
 
+/// Click where `label`'s button is, as a mouse does.
+fn click(harness: &mut Harness<'static, NouraUi>, label: &str) {
+    let button = harness.get_by_role_and_label(Role::Button, label);
+    let pos = button.rect().center();
+    harness.event(Event::PointerMoved(pos));
+    harness.step();
+    for pressed in [true, false] {
+        harness.event(Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+    }
+    settle(harness);
+}
+
+#[test]
+fn a_mouse_alone_makes_a_workspace() {
+    let app_data = tempfile::tempdir().unwrap();
+    let documents = tempfile::tempdir().unwrap();
+    let mut harness = harness_with(
+        app_data.path(),
+        FakePicker::default(),
+        computer(documents.path()),
+    );
+    settle(&mut harness);
+    click(&mut harness, "New workspace");
+    click(&mut harness, "Continue");
+    click(&mut harness, "Create workspace");
+    harness.get_by_role_and_label(Role::Button, "Workspace: My workspace");
+}
+
 #[test]
 fn a_plain_folder_opens_with_the_plugins_left_on_and_shows_its_files() {
     let app_data = tempfile::tempdir().unwrap();
