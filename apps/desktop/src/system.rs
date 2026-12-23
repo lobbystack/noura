@@ -57,6 +57,10 @@ impl System for DesktopSystem {
     }
 
     fn open_url(&self, url: &str) -> io::Result<()> {
+        // A new message goes to the mail app, even when `BROWSER` names one.
+        if url.starts_with("mailto:") {
+            return opener::open(url).map_err(io::Error::other);
+        }
         opener::open_browser(url).map_err(io::Error::other)
     }
 

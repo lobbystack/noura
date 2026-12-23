@@ -1690,6 +1690,41 @@ async fn the_pages_are_plain_forms_under_a_policy_that_blocks_inline_scripts() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_shared_note_s_report_names_the_note_and_not_its_link() {
+    use sync_protocol::types::{to_base64url, to_hex};
+    use sync_store::conformance::{Link, World};
+
+    let site = site("", Box::new(Outbox::default())).await;
+    let world = World::on(site.store.clone(), 1).await;
+    let link = Link::new();
+    site.store
+        .create_share(
+            world.devices[0].session,
+            world.workspace,
+            link.creation(world.domain, 30, "Tomatoes in May."),
+        )
+        .await
+        .unwrap();
+    let token = to_base64url(&link.token);
+    let page = site.get(&format!("/s/{token}"), None).await;
+    assert_eq!(page.status, StatusCode::OK);
+
+    let start = page.body.find("mailto:").expect("a report link");
+    let report = page.body[start..].split('"').next().unwrap();
+    assert_eq!(
+        report,
+        format!(
+            "mailto:hello@noura.app?subject=Report%20shared%20note&amp;body=Note%20ID%3A%20{}",
+            to_hex(&link.hash().0)
+        )
+    );
+    assert!(
+        !page.body.contains(&token),
+        "the page holds the link's token"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn root_redirects_to_account() {
     let site = site("", Box::new(sync_server::accounts::NoMail)).await;
     let reply = site.get("/", None).await;

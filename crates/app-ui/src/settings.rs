@@ -1231,7 +1231,8 @@ fn about(ui: &mut Ui, app: &mut App) {
         .accessibility_label(lang.pick("Links", "Liens", "Enlaces"));
     ui.bounded_scope(builder, |ui| {
         for link in &ABOUT_LINKS {
-            if common::link_item(ui, about_link_title_in(link.title, lang), link.url).clicked() {
+            let title = about_link_title_in(link.title, lang);
+            if common::link_item(ui, title, link.email().unwrap_or(link.url)).clicked() {
                 opened = Some(link);
             }
         }

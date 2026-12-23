@@ -3,12 +3,12 @@
 use crate::support;
 use std::{
     io,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::Ordering},
 };
 
 use app_core::{
     ABOUT_LINKS, App, LICENSE, LoginItem, NoticeKind, OpenAtLogin, SettingsGroup,
-    THIRD_PARTY_LICENSES, VERSION, settings_section,
+    THIRD_PARTY_LICENSES, VERSION, about_link_title_in, i18n::Lang, settings_section,
 };
 use support::{Call, FakeSystem, Fixture};
 
@@ -327,6 +327,10 @@ fn about_names_the_version_and_license_and_hands_each_link_to_the_browser() {
                 "Report a problem",
                 "https://github.com/lobbystack/noura/issues"
             ),
+            (
+                "Report by email",
+                "mailto:hello@noura.app?subject=Problem%20with%20Noura"
+            ),
             ("Privacy policy", "https://noura.app/privacy/"),
             ("Terms and conditions", "https://noura.app/terms/"),
             (
@@ -337,7 +341,7 @@ fn about_names_the_version_and_license_and_hands_each_link_to_the_browser() {
     );
 
     for link in &ABOUT_LINKS {
-        app.open_link(link.url);
+        app.open_about_link(link);
     }
 
     let opened: Vec<Call> = ABOUT_LINKS
@@ -346,6 +350,31 @@ fn about_names_the_version_and_license_and_hands_each_link_to_the_browser() {
         .collect();
     assert_eq!(system.calls(), opened);
     assert_eq!(app.settings().unwrap().notice, None);
+}
+
+#[test]
+fn every_about_link_has_a_title_in_french_and_spanish() {
+    for link in &ABOUT_LINKS {
+        for lang in [Lang::Fr, Lang::Es] {
+            assert_ne!(about_link_title_in(link.title, lang), link.title);
+        }
+    }
+}
+
+#[test]
+fn a_mail_app_that_won_t_open_leaves_the_address() {
+    let fixture = Fixture::new(&[]);
+    let system = FakeSystem::new();
+    let mut app = fixture.app_with(system.clone());
+    app.open_settings_at(settings_section::ABOUT);
+    system.open_fails.store(true, Ordering::SeqCst);
+
+    let email = ABOUT_LINKS.iter().find(|link| link.email().is_some());
+    app.open_about_link(email.unwrap());
+
+    let notice = app.settings().unwrap().notice.clone().unwrap();
+    assert_eq!(notice.kind, NoticeKind::Problem);
+    assert!(notice.message.contains("hello@noura.app"), "{notice:?}");
 }
 
 #[test]
