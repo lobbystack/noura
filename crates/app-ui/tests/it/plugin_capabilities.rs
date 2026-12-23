@@ -102,7 +102,7 @@ fn shipped_with_hello(hello: &[u8]) -> tempfile::TempDir {
 }
 
 #[test]
-fn shipped_plugins_install_at_launch_with_no_dialog() {
+fn shipped_plugins_install_at_launch_with_no_dialog_of_their_own() {
     let Some(hello) = plugins::built("hello_plugin") else {
         return;
     };
@@ -113,7 +113,12 @@ fn shipped_plugins_install_at_launch_with_no_dialog() {
     });
     harness.run();
 
-    assert!(harness.query_by_role(Role::Dialog).is_none());
+    // The welcome is the only one: `get` fails when there are two.
+    let only = harness.get_by_role(Role::Dialog);
+    assert_eq!(
+        only.accesskit_node().label().as_deref(),
+        Some("Welcome to Noura")
+    );
     let rows = harness.state().app().plugins();
     assert!(
         rows.iter()

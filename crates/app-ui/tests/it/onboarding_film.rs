@@ -7,6 +7,7 @@
 //! ffmpeg -framerate 60 -i /tmp/films/flow-en-light/%04d.jpg -pix_fmt yuv420p flow.mp4
 //! ```
 //!
+//! `NOURA_FLOW` films one language, `en` or `fr`.
 //! `NOURA_STEP` keeps one frame in so many, for a quick look. A frame
 //! takes longer to draw than it lasts, so work on the disk looks faster
 //! here than it is.
@@ -65,7 +66,9 @@ const FRENCH: Words = Words {
 #[ignore = "draws a movie's frames to JPEG files, which needs a GPU"]
 fn the_first_run_films() {
     std::thread::scope(|scope| {
-        for words in [ENGLISH, FRENCH] {
+        let wanted = std::env::var("NOURA_FLOW").ok();
+        let wanted = |words: &Words| wanted.as_deref().is_none_or(|code| code == words.code);
+        for words in [ENGLISH, FRENCH].into_iter().filter(wanted) {
             for theme in [Theme::Light, Theme::Dark] {
                 scope.spawn(move || film(words, theme));
             }
