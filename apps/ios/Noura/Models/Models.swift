@@ -12,7 +12,6 @@ struct UserProfile: Codable, Hashable, Sendable {
 }
 
 enum WorkspaceKind: String, Codable, Hashable, Sendable {
-    case demo
     case local
 }
 
@@ -65,20 +64,12 @@ struct NoteDocument: Identifiable, Codable, Hashable, Sendable {
 
 // MARK: - Inbox
 
-enum InboxItemKind: String, Codable, Hashable, Sendable {
-    case task
-    case note
-}
-
 struct InboxItem: Identifiable, Codable, Hashable, Sendable {
     var id: String
-    var kind: InboxItemKind
     var title: String
     var detail: String
     var symbol: String
     var noteID: String?
-    var taskID: String?
-    var projectName: String?
 }
 
 struct InboxState: Codable, Hashable, Sendable {
@@ -253,57 +244,6 @@ struct PluginInfo: Identifiable, Codable, Hashable, Sendable {
     var enabled: Bool = false
     var running: Bool = false
     var problem: String? = nil
-}
-
-// MARK: - Tasks
-
-struct TaskItem: Identifiable, Codable, Hashable, Sendable {
-    var id: String
-    var title: String
-    var done: Bool
-    var due: Date?
-    var projectID: String?
-    var noteID: String?
-    var createdAt: Date
-}
-
-// MARK: - Projects
-
-enum ProjectStatus: String, Codable, Hashable, Sendable {
-    case active
-    case paused
-    case done
-
-    var label: String {
-        switch self {
-        case .active: return "Active"
-        case .paused: return "Paused"
-        case .done: return "Done"
-        }
-    }
-}
-
-struct ProjectItem: Identifiable, Codable, Hashable, Sendable {
-    var id: String
-    var name: String
-    var summary: String
-    var status: ProjectStatus
-    var due: Date?
-    var noteIDs: [String]
-    var tint: String
-}
-
-// MARK: - Calendar
-
-struct CalendarEvent: Identifiable, Codable, Hashable, Sendable {
-    var id: String
-    var title: String
-    var start: Date
-    var end: Date
-    var isAllDay: Bool
-    var location: String?
-    var noteID: String?
-    var color: String?
 }
 
 // MARK: - AI
@@ -743,6 +683,8 @@ struct LiveNoteUpdate: Hashable, Sendable {
     var left: Bool = false
     var cursors: [LiveCursorView] = []
     var text: String? = nil
+    /// Why the kernel couldn't save the live note.
+    var saveProblem: String? = nil
 }
 
 // MARK: - Errors
@@ -757,13 +699,30 @@ enum NouraStoreError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .notFound:
-            return "That item is no longer in this workspace."
+            return L10n.tr("That item is no longer in this workspace.")
         case .invalidName:
-            return "Enter a name first."
+            return L10n.tr("Enter a name first.")
         case .conflict(let message), .kernel(let message), .notSupported(let message):
             return message
         }
     }
+}
+
+/// Why Noura has no workspace to show at launch, and what else can open.
+struct StartupFailure: LocalizedError, Equatable {
+    var message: String
+    var choices: [StartupChoice] = []
+    /// Whether a new workspace is a way out.
+    var canCreate = false
+
+    var errorDescription: String? { message }
+}
+
+/// Another workspace on this device: its ID, or its folder's path when it
+/// isn't in the recent list.
+struct StartupChoice: Identifiable, Equatable {
+    var id: String
+    var name: String
 }
 
 // MARK: - Plugin view trees

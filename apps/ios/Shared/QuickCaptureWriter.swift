@@ -47,9 +47,9 @@ enum QuickCaptureError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .appGroupUnavailable:
-            return "Shared Noura container is unavailable."
+            return L10n.tr("Noura couldn't reach its shared folder.")
         case .emptyCapture:
-            return "Nothing to save."
+            return L10n.tr("There is nothing to save.")
         }
     }
 }

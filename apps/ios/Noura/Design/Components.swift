@@ -117,9 +117,6 @@ struct AppDestinations: ViewModifier {
                     AttachmentViewerScreen(fileID: id)
                 }
             }
-            .navigationDestination(for: ProjectRoute.self) { route in
-                ProjectDetailView(projectID: route.id)
-            }
             .navigationDestination(for: ChatThreadRoute.self) { route in
                 ChatThreadView(threadID: route.id)
             }

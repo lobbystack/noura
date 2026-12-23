@@ -1,4 +1,5 @@
 import Foundation
+@testable import Noura
 
 /// In-memory workspace store seeded with a realistic demo workspace and kept
 /// on disk as JSON in `UserDefaults` so edits survive relaunches. It mirrors
@@ -6,7 +7,12 @@ import Foundation
 /// Links, search across notes and plugin objects, and plugin data.
 @MainActor
 final class DemoNouraStore: NouraStore {
-    let isDemo = true
+    /// Every plugin event the app sent, in order.
+    private(set) var sentEvents: [PluginEvent] = []
+    /// What the next plugin event fails with.
+    var pluginEventFailure: NouraStoreError?
+    /// What saving a note fails with.
+    var saveFailure: NouraStoreError?
     var onChange: (() -> Void)?
 
     private let defaults: UserDefaults
@@ -127,13 +133,10 @@ final class DemoNouraStore: NouraStore {
             attention.append(
                 InboxItem(
                     id: "task-\(task.id)",
-                    kind: .task,
                     title: task.title,
                     detail: projectName.map { "Due today · \($0)" } ?? "Due today",
                     symbol: "circle",
-                    noteID: task.noteID,
-                    taskID: task.id,
-                    projectName: projectName
+                    noteID: task.noteID
                 )
             )
         }
@@ -148,13 +151,10 @@ final class DemoNouraStore: NouraStore {
             attention.append(
                 InboxItem(
                     id: "link-\(note.id)",
-                    kind: .note,
                     title: note.title,
                     detail: detail,
                     symbol: "link",
-                    noteID: note.id,
-                    taskID: nil,
-                    projectName: nil
+                    noteID: note.id
                 )
             )
         }
@@ -174,11 +174,13 @@ final class DemoNouraStore: NouraStore {
         ws.attachments[id]
     }
 
-    func note(id: String) async -> NoteDocument? {
-        ws.notes.first { $0.id == id }
+    func note(id: String) async throws -> NoteDocument {
+        guard let note = ws.notes.first(where: { $0.id == id }) else { throw NouraStoreError.notFound }
+        return note
     }
 
     func saveNote(id: String, body: String) async throws {
+        if let saveFailure { throw saveFailure }
         var workspace = ws
         guard let index = workspace.notes.firstIndex(where: { $0.id == id }) else {
             throw NouraStoreError.notFound
@@ -741,9 +743,17 @@ final class DemoNouraStore: NouraStore {
         .localOnly
     }
 
-    func resetDemo() async {
-        state = DemoSeed.make()
-        persist()
+    // MARK: - Plugin pages
+
+    func pluginPages() async -> [PluginPageInfo] {
+        ["tasks", "projects", "calendar"].map {
+            PluginPageInfo(pageID: "\($0):main", title: $0.capitalized, pluginID: $0)
+        }
+    }
+
+    func sendPluginEvent(place: PluginPlace, event: PluginEvent) async throws {
+        if let pluginEventFailure { throw pluginEventFailure }
+        sentEvents.append(event)
     }
 
     // MARK: - Text helpers

@@ -11,7 +11,9 @@ struct NoteEditorView: View {
     @State private var title = ""
     @State private var text = ""
     @State private var isLoaded = false
-    @State private var notFound = false
+    @State private var loadProblem: String?
+    /// A live edit the kernel refused, so the file save takes over.
+    @State private var liveEditFailed = false
     @State private var saveState: EditorSaveState = .loading
     @State private var lastSavedText = ""
     @State private var saveTask: Task<Void, Never>?
@@ -31,12 +33,14 @@ struct NoteEditorView: View {
 
     var body: some View {
         Group {
-            if notFound {
-                ContentUnavailableView(
-                    L10n.tr("Note not found"),
-                    systemImage: "doc.text",
-                    description: Text(L10n.tr("It may have been deleted or moved."))
-                )
+            if let loadProblem {
+                ContentUnavailableView {
+                    Label(L10n.tr("Couldn't open this note"), systemImage: "doc.text")
+                } description: {
+                    Text(loadProblem)
+                } actions: {
+                    Button(L10n.tr("Try again")) { Task { await load() } }
+                }
             } else if !isLoaded {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -82,9 +86,7 @@ struct NoteEditorView: View {
                 modifiedAt: app.file(id: noteID)?.modifiedAt
             ) { newTitle in
                 try await app.renameFile(id: noteID, to: newTitle)
-                if let document = await app.loadNote(id: noteID) {
-                    title = document.title
-                }
+                title = try await app.loadNote(id: noteID).title
             }
         }
         .sheet(isPresented: $showingLinkPicker) {
@@ -257,11 +259,15 @@ struct NoteEditorView: View {
 
     @MainActor
     private func load() async {
-        guard let document = await app.loadNote(id: noteID) else {
-            notFound = true
+        let document: NoteDocument
+        do {
+            document = try await app.loadNote(id: noteID)
+        } catch {
+            loadProblem = error.localizedDescription
             saveState = .loading
             return
         }
+        loadProblem = nil
         title = document.title
         previousText = document.body
         text = document.body
@@ -283,9 +289,19 @@ struct NoteEditorView: View {
         previousText = newValue
         if newValue != oldValue {
             lastTypingAt = Date()
-            Task { await app.liveNoteLocalEdit(id: noteID, from: oldValue, to: newValue) }
+            Task { @MainActor in
+                do {
+                    try await app.liveNoteLocalEdit(id: noteID, from: oldValue, to: newValue)
+                } catch {
+                    guard isLive else { return }
+                    liveEditFailed = true
+                    lastSavedText = oldValue
+                    saveState = .edited
+                    scheduleSave()
+                }
+            }
         }
-        if isLive {
+        if isLive, !liveEditFailed {
             lastSavedText = newValue
             saveTask?.cancel()
             saveState = .saved(Date())
@@ -307,7 +323,7 @@ struct NoteEditorView: View {
     private func livePollLoop() async {
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 100_000_000)
-            guard isLoaded, !notFound else { continue }
+            guard isLoaded, loadProblem == nil else { continue }
             let selection = controller.selectedRange
             let typing = Date().timeIntervalSince(lastTypingAt) < 1.5
             let update = await app.liveNotePoll(
@@ -324,7 +340,7 @@ struct NoteEditorView: View {
             if update.left {
                 isLive = false
                 liveCursors = []
-                if let refreshed = await app.loadNote(id: noteID) {
+                if let refreshed = try? await app.loadNote(id: noteID) {
                     previousText = refreshed.body
                     text = refreshed.body
                     lastSavedText = refreshed.body
@@ -336,6 +352,12 @@ struct NoteEditorView: View {
                 previousText = updated
                 text = updated
                 lastSavedText = updated
+                saveState = .saved(Date())
+            } else if liveEditFailed {
+                continue
+            } else if let problem = update.saveProblem {
+                saveState = .failed(problem)
+            } else if case .failed = saveState, update.isLive {
                 saveState = .saved(Date())
             } else if update.isLive && !wasLive {
                 lastSavedText = text
@@ -356,9 +378,7 @@ struct NoteEditorView: View {
     @MainActor
     private func saveNow() async {
         let body = text
-        if isLive {
-            lastSavedText = body
-            saveState = .saved(Date())
+        if isLive, !liveEditFailed {
             return
         }
         guard isLoaded, body != lastSavedText else { return }
@@ -366,6 +386,7 @@ struct NoteEditorView: View {
         do {
             try await app.saveNote(id: noteID, body: body)
             lastSavedText = body
+            liveEditFailed = false
             if text == body {
                 saveState = .saved(Date())
             } else {
@@ -381,12 +402,12 @@ struct NoteEditorView: View {
     /// if the debounce has not fired yet.
     private func flushSave() {
         saveTask?.cancel()
-        guard isLoaded, !isLive else { return }
+        guard isLoaded, !isLive || liveEditFailed else { return }
         let body = text
         guard body != lastSavedText else { return }
-        lastSavedText = body
+        let title = title
         Task { @MainActor in
-            try? await app.saveNote(id: noteID, body: body)
+            await app.saveClosedNote(id: noteID, title: title, body: body)
         }
     }
 }
@@ -516,11 +537,8 @@ struct NotePropertiesSheet: View {
                     }
                 }
 
-                Section(L10n.tr("Backlinks")) {
-                    if backlinks.isEmpty {
-                        QuietEmptyRow(text: "No notes link here yet.")
-                            .listRowBackground(Color.clear)
-                    } else {
+                if !backlinks.isEmpty {
+                    Section(L10n.tr("Backlinks")) {
                         ForEach(backlinks) { node in
                             HStack(spacing: 10) {
                                 Image(systemName: "link")
@@ -554,7 +572,7 @@ struct NotePropertiesSheet: View {
         }
         .presentationDetents([.medium, .large])
         .task {
-            if let document = await app.loadNote(id: noteID) {
+            if let document = try? await app.loadNote(id: noteID) {
                 tags = document.tags
                 createdAt = document.createdAt
             }

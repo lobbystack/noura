@@ -81,10 +81,6 @@ enum FileRoute: Hashable {
     case attachment(String)
 }
 
-struct ProjectRoute: Hashable {
-    let id: String
-}
-
 struct ChatThreadRoute: Hashable {
     let id: String
 }
@@ -112,9 +108,6 @@ final class AppModel {
     var recentNotes: [FileNode] = []
     var files: [FileNode] = []
     var plugins: [PluginInfo] = []
-    var tasks: [TaskItem] = []
-    var projects: [ProjectItem] = []
-    var events: [CalendarEvent] = []
     var threads: [ChatThread] = []
     var messagesByThread: [String: [ChatMessage]] = [:]
     var syncStatus: SyncStatus = .localOnly
@@ -150,7 +143,6 @@ final class AppModel {
     var showingQuickNewTask = false
     var showingQuickNewProject = false
     var showingQuickNewFolder = false
-    var showingQuickNewEvent = false
     var pendingFocusOrbComposer = false
     var presentedPluginRoute: PluginRoute?
     var pendingNoteID: String?
@@ -167,6 +159,7 @@ final class AppModel {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var externalRefreshTask: Task<Void, Never>?
     @ObservationIgnored private var isReconcilingPresentedChanges = false
+    @ObservationIgnored private var reportedCaptureFailure = false
     @ObservationIgnored private lazy var filePresenterCoordinator = WorkspaceFilePresenterCoordinator { [weak self] _ in
         await self?.reconcilePresentedChanges()
     }
@@ -174,9 +167,7 @@ final class AppModel {
     init(store: any NouraStore, defaults: UserDefaults = .standard) {
         self.store = store
         self.defaults = defaults
-        let initialLanguage = Self.launchLanguageOverride()
-            ?? defaults.string(forKey: Self.languageKey).flatMap(AppLanguage.init(rawValue:))
-            ?? .system
+        let initialLanguage = Self.savedLanguage(defaults)
         self.language = initialLanguage
         L10n.setCurrent(initialLanguage)
         if let saved = defaults.stringArray(forKey: Self.tabBarPluginsKey) {
@@ -185,6 +176,13 @@ final class AppModel {
         } else {
             self.pinnedTabPluginIDs = Self.defaultTabBarPluginIDs
         }
+    }
+
+    /// The language to show before the kernel answers.
+    static func savedLanguage(_ defaults: UserDefaults = .standard) -> AppLanguage {
+        launchLanguageOverride()
+            ?? defaults.string(forKey: languageKey).flatMap(AppLanguage.init(rawValue:))
+            ?? .system
     }
 
     private static func launchLanguageOverride() -> AppLanguage? {
@@ -202,6 +200,26 @@ final class AppModel {
         Task { @MainActor in
             _ = await store.setLanguage(next)
             await refreshAll()
+        }
+    }
+
+    // MARK: - Problems
+
+    /// The last problem shown for work no screen reports by itself.
+    private(set) var problem: String?
+
+    func report(_ message: String) {
+        problem = message
+        ProblemAlert.show(message)
+    }
+
+    /// Runs work the person started and shows what went wrong.
+    private func reporting(_ work: () async throws -> Void) async {
+        do {
+            try await work()
+        } catch is CancellationError {
+        } catch {
+            report(error.localizedDescription)
         }
     }
 
@@ -260,10 +278,17 @@ final class AppModel {
         if let sharedInbox = NouraAppGroup.sharedInboxDirectoryURL() {
             if let rootPath = store.activeWorkspaceRootPath {
                 let workspaceRoot = URL(fileURLWithPath: rootPath, isDirectory: true)
-                let ingested = (try? QuickCaptureInbox.ingest(from: sharedInbox, intoWorkspaceRoot: workspaceRoot)) ?? []
-                didIngest = !ingested.isEmpty
-            } else if store.isDemo {
-                didIngest = await ingestIntoDemoStore(from: sharedInbox)
+                do {
+                    didIngest = try !QuickCaptureInbox.ingest(from: sharedInbox, intoWorkspaceRoot: workspaceRoot).isEmpty
+                    reportedCaptureFailure = false
+                } catch {
+                    // The captures stay staged, and the next return to the app
+                    // tries again. Say so once.
+                    if !reportedCaptureFailure {
+                        reportedCaptureFailure = true
+                        report(L10n.tr("Noura couldn't add what you shared yet. It will try again."))
+                    }
+                }
             }
         }
 
@@ -275,43 +300,6 @@ final class AppModel {
         }
     }
 
-    private func ingestIntoDemoStore(from sharedInbox: URL) async -> Bool {
-        let fileManager = FileManager.default
-        guard fileManager.fileExists(atPath: sharedInbox.path),
-              let items = try? fileManager.contentsOfDirectory(
-                at: sharedInbox,
-                includingPropertiesForKeys: [.isRegularFileKey],
-                options: [.skipsHiddenFiles]
-              ) else {
-            return false
-        }
-        let markdownFiles = items
-            .filter { $0.pathExtension.lowercased() == "md" }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        guard !markdownFiles.isEmpty else { return false }
-
-        var ingestedAny = false
-        for fileURL in markdownFiles {
-            guard let raw = try? String(contentsOf: fileURL, encoding: .utf8) else { continue }
-            let title = (fileURL.lastPathComponent as NSString).deletingPathExtension
-            let body = stripFrontmatter(from: raw)
-            if (try? await store.createNote(parentID: nil, title: title, body: body)) != nil {
-                try? fileManager.removeItem(at: fileURL)
-                ingestedAny = true
-            }
-        }
-        return ingestedAny
-    }
-
-    private func stripFrontmatter(from text: String) -> String {
-        let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
-        guard normalized.hasPrefix("---\n"),
-              let closingRange = normalized.range(of: "\n---\n", range: normalized.index(normalized.startIndex, offsetBy: 4)..<normalized.endIndex) else {
-            return normalized
-        }
-        return String(normalized[closingRange.upperBound...])
-    }
-
     /// Coalesces kernel wakeups and external file changes into one refresh.
     func handleExternalChange() {
         externalRefreshTask?.cancel()
@@ -319,6 +307,7 @@ final class AppModel {
             try? await Task.sleep(nanoseconds: 150_000_000)
             guard !Task.isCancelled, let self else { return }
             await self.refreshAll()
+            if let notice = await self.store.takeNotice() { self.report(notice) }
         }
     }
 
@@ -329,9 +318,6 @@ final class AppModel {
         let inbox = await store.inbox()
         let files = await store.fileTree()
         let plugins = await store.plugins()
-        let tasks = await store.tasks()
-        let projects = await store.projects()
-        let events = await store.calendarEvents()
         let threads = await store.threads()
         let sync = await store.syncStatus()
         let account = await store.accountState()
@@ -354,9 +340,6 @@ final class AppModel {
         self.recentNotes = inbox.recent
         self.files = files
         self.plugins = plugins
-        self.tasks = tasks
-        self.projects = projects
-        self.events = events
         self.threads = threads
         self.messagesByThread = messages
         self.syncStatus = sync
@@ -378,9 +361,6 @@ final class AppModel {
     func refreshContent() async {
         let inbox = await store.inbox()
         let files = await store.fileTree()
-        let tasks = await store.tasks()
-        let projects = await store.projects()
-        let events = await store.calendarEvents()
         let threads = await store.threads()
         let sync = await store.syncStatus()
         let account = await store.accountState()
@@ -399,9 +379,6 @@ final class AppModel {
         self.needsAttention = inbox.needsAttention
         self.recentNotes = inbox.recent
         self.files = files
-        self.tasks = tasks
-        self.projects = projects
-        self.events = events
         self.threads = threads
         self.messagesByThread = messages
         self.syncStatus = sync
@@ -424,11 +401,12 @@ final class AppModel {
         let snapshot = WidgetWorkspaceSnapshot(
             workspaceID: currentWorkspace?.id ?? "",
             workspaceName: currentWorkspace?.name ?? "Noura",
-            todayTasks: todaySummaries,
-            openTaskCount: todaySummaries.count,
+            todayTasks: todaySummaries ?? [],
+            openTaskCount: todaySummaries?.count ?? 0,
             recentNoteTitle: recentNotes.first?.title,
             recentNoteID: recentNotes.first?.id,
-            updatedAt: Date()
+            updatedAt: Date(),
+            tasksKnown: todaySummaries != nil
         )
         WidgetSnapshotStore.write(snapshot)
         #if canImport(WidgetKit)
@@ -436,32 +414,12 @@ final class AppModel {
         #endif
     }
 
-    private func collectTodayTaskSummaries() -> [WidgetTaskSummary] {
-        if !tasks.isEmpty {
-            let calendar = Calendar.current
-            let todayStart = calendar.startOfDay(for: Date())
-            return tasks
-                .filter { !$0.done }
-                .filter { task in
-                    guard let due = task.due else { return false }
-                    return due < todayStart || calendar.isDateInToday(due)
-                }
-                .sorted { ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture) }
-                .map { task in
-                    let isOverdue = (task.due ?? .distantFuture) < todayStart
-                        && !calendar.isDateInToday(task.due ?? .distantFuture)
-                    return WidgetTaskSummary(
-                        id: task.id,
-                        title: task.title,
-                        dueText: DateText.dueLabel(task.due),
-                        isOverdue: isOverdue
-                    )
-                }
-        }
-
+    /// Today's tasks from the Tasks plugin's Inbox section, or `nil` when it
+    /// isn't there to say.
+    private func collectTodayTaskSummaries() -> [WidgetTaskSummary]? {
         guard let tasksSection = pluginInboxSections.first(where: { $0.pluginID == "tasks" }),
               case .loaded(let root) = tasksSection.view else {
-            return []
+            return nil
         }
 
         var items: [WidgetTaskSummary] = []
@@ -565,56 +523,52 @@ final class AppModel {
         selectedTab = .files
         sidebarSelection = .files
         Task { @MainActor in
-            if let document = try? await createNote(parentID: nil) {
-                pendingNoteID = document.id
-            }
+            await reporting { pendingNoteID = try await createNote(parentID: nil).id }
         }
     }
 
     func createTaskFromNewMenu(title: String) async throws {
-        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { throw NouraStoreError.invalidName }
-        if !store.isDemo, let page = pluginPages.first(where: { $0.pluginID == "tasks" }) {
-            await sendPluginEvent(place: .page(pageID: page.pageID), event: .pressed(node: "new-task"))
-            await sendPluginEvent(place: .page(pageID: page.pageID), event: .named(node: "new-task-name", name: trimmed))
-            openPlugin(.tasks)
-        } else {
-            _ = try await addTask(title: trimmed, due: Date(), projectID: nil)
-            openPlugin(.tasks)
-        }
+        try await createFromNewMenu(.tasks, button: "new-task", field: "new-task-name", title: title)
     }
 
     func createProjectFromNewMenu(title: String) async throws {
+        try await createFromNewMenu(.projects, button: "new-project", field: "new-project-name", title: title)
+    }
+
+    /// Presses a plugin's own New button and names what it adds.
+    private func createFromNewMenu(_ route: PluginRoute, button: String, field: String, title: String) async throws {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw NouraStoreError.invalidName }
-        if !store.isDemo, let page = pluginPages.first(where: { $0.pluginID == "projects" }) {
-            await sendPluginEvent(place: .page(pageID: page.pageID), event: .pressed(node: "new-project"))
-            await sendPluginEvent(place: .page(pageID: page.pageID), event: .named(node: "new-project-name", name: trimmed))
-            openPlugin(.projects)
-        } else {
-            _ = try await addProject(name: trimmed, summary: "", due: nil)
-            openPlugin(.projects)
+        let place = try pluginPlace(route)
+        try await store.sendPluginEvent(place: place, event: .pressed(node: button))
+        try await store.sendPluginEvent(place: place, event: .named(node: field, name: trimmed))
+        await refreshPluginSurfaces()
+        await refreshContent()
+        openPlugin(route)
+    }
+
+    private func pluginPlace(_ route: PluginRoute) throws -> PluginPlace {
+        guard let page = pluginPages.first(where: { $0.pluginID == route.rawValue }) else {
+            throw NouraStoreError.kernel(L10n.format("%@ isn't running.", route.title))
         }
+        return .page(pageID: page.pageID)
     }
 
     func createEventFromNewMenu() {
-        if !store.isDemo, let page = pluginPages.first(where: { $0.pluginID == "calendar" }) {
-            openPlugin(.calendar)
-            Task { @MainActor in
-                await sendPluginEvent(place: .page(pageID: page.pageID), event: .pressed(node: "new-event"))
+        openPlugin(.calendar)
+        Task { @MainActor in
+            await reporting {
+                try await store.sendPluginEvent(place: pluginPlace(.calendar), event: .pressed(node: "new-event"))
+                await refreshPluginSurfaces()
+                await refreshContent()
             }
-        } else {
-            openPlugin(.calendar)
-            showingQuickNewEvent = true
         }
     }
 
     func openNewChatFromNewMenu() {
         openPlugin(.chat)
         Task { @MainActor in
-            if let thread = try? await createThread(title: "New chat") {
-                pendingChatThreadID = thread.id
-            }
+            await reporting { pendingChatThreadID = try await createThread(title: L10n.tr("New chat")).id }
         }
     }
 
@@ -623,7 +577,7 @@ final class AppModel {
     /// The route to open for a built-in plugin name: its real plugin page
     /// when the kernel runs one, except Chat and Orbs which mount native views.
     func pluginDestination(for route: PluginRoute) -> PluginDestination {
-        if !store.isDemo, route != .chat, route != .orbs,
+        if route != .chat, route != .orbs,
            let page = pluginPages.first(where: { $0.pluginID == route.rawValue }) {
             return .page(pageID: page.pageID)
         }
@@ -669,9 +623,9 @@ final class AppModel {
             selectedTab = .files
             sidebarSelection = .files
             Task { @MainActor in
-                let resolvedTitle = (title?.isEmpty == false) ? title! : "Untitled"
-                if let document = try? await createNote(parentID: nil, title: resolvedTitle, body: body) {
-                    pendingNoteID = document.id
+                let resolvedTitle = (title?.isEmpty == false) ? title! : L10n.tr("Untitled")
+                await reporting {
+                    pendingNoteID = try await createNote(parentID: nil, title: resolvedTitle, body: body).id
                 }
             }
             return true
@@ -696,8 +650,10 @@ final class AppModel {
                 $0.id == first || $0.name.caseInsensitiveCompare(first) == .orderedSame
             }), match.id != currentWorkspace?.id {
                 Task { @MainActor in
-                    try? await selectWorkspace(id: match.id)
-                    applyWorkspaceSubpath(remaining)
+                    await reporting {
+                        try await selectWorkspace(id: match.id)
+                        applyWorkspaceSubpath(remaining)
+                    }
                 }
             } else {
                 applyWorkspaceSubpath(remaining)
@@ -730,9 +686,7 @@ final class AppModel {
             selectedTab = .files
             sidebarSelection = .files
             Task { @MainActor in
-                if let document = try? await createNote(parentID: nil) {
-                    pendingNoteID = document.id
-                }
+                await reporting { pendingNoteID = try await createNote(parentID: nil).id }
             }
             return true
         case "search":
@@ -838,8 +792,8 @@ final class AppModel {
 
     // MARK: - Files and notes
 
-    func loadNote(id: String) async -> NoteDocument? {
-        await store.note(id: id)
+    func loadNote(id: String) async throws -> NoteDocument {
+        try await store.note(id: id)
     }
 
     func saveNote(id: String, body: String) async throws {
@@ -847,15 +801,30 @@ final class AppModel {
         await refreshContent()
     }
 
+    /// Saves the last words typed in an editor that has closed. When the note
+    /// itself can't take them, they go in a new note beside it.
+    func saveClosedNote(id: String, title: String, body: String) async {
+        do {
+            try await saveNote(id: id, body: body)
+        } catch {
+            do {
+                let copy = try await createNote(parentID: file(id: id)?.parentID, title: title, body: body)
+                report(L10n.format("“%@” couldn't save, so your text is in “%@”.", title, copy.title))
+            } catch {
+                report(L10n.format("“%@” couldn't save: %@", title, error.localizedDescription))
+            }
+        }
+    }
+
     @discardableResult
-    func createNote(parentID: String?, title: String = "Untitled", body: String = "") async throws -> NoteDocument {
+    func createNote(parentID: String?, title: String = L10n.tr("Untitled"), body: String = "") async throws -> NoteDocument {
         let document = try await store.createNote(parentID: parentID, title: title, body: body)
         await refreshContent()
         return document
     }
 
     @discardableResult
-    func createFolder(parentID: String?, name: String = "New folder") async throws -> FileNode {
+    func createFolder(parentID: String?, name: String = L10n.tr("New folder")) async throws -> FileNode {
         let folder = try await store.createFolder(parentID: parentID, name: name)
         await refreshContent()
         return folder
@@ -930,47 +899,6 @@ final class AppModel {
 
     // MARK: - Plugins
 
-    func toggleTask(id: String) async throws {
-        try await store.toggleTask(id: id)
-        await refreshContent()
-    }
-
-    @discardableResult
-    func addTask(title: String, due: Date?, projectID: String?) async throws -> TaskItem {
-        let task = try await store.addTask(title: title, due: due, projectID: projectID)
-        await refreshContent()
-        return task
-    }
-
-    func deleteTask(id: String) async throws {
-        try await store.deleteTask(id: id)
-        await refreshContent()
-    }
-
-    @discardableResult
-    func addProject(name: String, summary: String, due: Date?) async throws -> ProjectItem {
-        let project = try await store.addProject(name: name, summary: summary, due: due)
-        await refreshContent()
-        return project
-    }
-
-    func deleteProject(id: String) async throws {
-        try await store.deleteProject(id: id)
-        await refreshContent()
-    }
-
-    @discardableResult
-    func addEvent(title: String, start: Date, end: Date) async throws -> CalendarEvent {
-        let event = try await store.addEvent(title: title, start: start, end: end)
-        await refreshContent()
-        return event
-    }
-
-    func deleteEvent(id: String) async throws {
-        try await store.deleteEvent(id: id)
-        await refreshContent()
-    }
-
     @discardableResult
     func createThread(title: String) async throws -> ChatThread {
         let thread = try await store.createThread(title: title)
@@ -1012,15 +940,14 @@ final class AppModel {
     }
 
     func sendPluginEvent(place: PluginPlace, event: PluginEvent) async {
-        await store.sendPluginEvent(place: place, event: event)
+        await reporting { try await store.sendPluginEvent(place: place, event: event) }
         await refreshPluginSurfaces()
         await refreshContent()
     }
 
-    func setPluginEnabled(id: String, enabled: Bool) async -> Bool {
-        let ok = await store.setPluginEnabled(id: id, enabled: enabled)
+    func setPluginEnabled(id: String, enabled: Bool) async {
+        await reporting { try await store.setPluginEnabled(id: id, enabled: enabled) }
         await refreshAll()
-        return ok
     }
 
     func sendOrbMessage(orbID: String, message: String) async throws {
@@ -1102,7 +1029,7 @@ final class AppModel {
     }
 
     func performMembers(_ command: MembersCommand) async {
-        await store.performMembers(command)
+        await reporting { try await store.performMembers(command) }
         members = await store.members()
     }
 
@@ -1110,24 +1037,6 @@ final class AppModel {
         let node = try await store.importAttachment(parentID: parentID, name: name, data: data)
         await refreshContent()
         return node
-    }
-
-    func resetDemo() async {
-        await store.resetDemo()
-        pluginPath = []
-        sidebarSelection = .files
-        selectedTab = .files
-        showingSearch = false
-        showingSettings = false
-        showingWorkspaceSwitcher = false
-        showingQuickNewTask = false
-        showingQuickNewProject = false
-        showingQuickNewFolder = false
-        showingQuickNewEvent = false
-        pendingFocusOrbComposer = false
-        activeDetailScreens = []
-        presentedPluginRoute = nil
-        await refreshAll()
     }
 
     // MARK: - Sync and account
@@ -1139,22 +1048,22 @@ final class AppModel {
     }
 
     func performAccount(_ command: AccountCommand) async {
-        await store.performAccount(command)
+        await reporting { try await store.performAccount(command) }
         await refreshAccountAndSync()
     }
 
     func deleteAccount() async {
-        await store.deleteAccount()
+        await reporting { try await store.deleteAccount() }
         await refreshAccountAndSync()
         await refreshContent()
     }
 
     func openAuthPage() async {
-        await store.openAuthPage(server: account.server)
+        await reporting { try await store.openAuthPage(server: account.server) }
     }
 
     func performSync(_ command: SyncCommand) async {
-        await store.performSync(command)
+        await reporting { try await store.performSync(command) }
         await refreshAccountAndSync()
         await refreshContent()
     }
@@ -1170,13 +1079,13 @@ final class AppModel {
     }
 
     func flushForBackground() async {
-        await store.flushForBackground()
+        await reporting { try await store.flushForBackground() }
     }
 
     // MARK: - Live text collaboration
 
-    func liveNoteLocalEdit(id: String, from old: String, to new: String) async {
-        await store.liveNoteLocalEdit(id: id, from: old, to: new)
+    func liveNoteLocalEdit(id: String, from old: String, to new: String) async throws {
+        try await store.liveNoteLocalEdit(id: id, from: old, to: new)
     }
 
     func liveNotePoll(id: String, shown: String, selection: NSRange?, typing: Bool) async -> LiveNoteUpdate {
@@ -1213,7 +1122,7 @@ final class AppModel {
             cursor = node.parentID
             steps += 1
         }
-        if names.isEmpty { return currentWorkspace?.name ?? "Workspace" }
+        if names.isEmpty { return currentWorkspace?.name ?? L10n.tr("Workspace") }
         return names.joined(separator: " / ")
     }
 
@@ -1250,7 +1159,7 @@ final class AppModel {
     func moveDestinations(for movingID: String) -> [(id: String?, title: String, depth: Int)] {
         let blocked = descendantIDs(of: movingID)
         let currentParent = file(id: movingID)?.parentID
-        var result: [(id: String?, title: String, depth: Int)] = [(nil, "Workspace root", 0)]
+        var result: [(id: String?, title: String, depth: Int)] = [(nil, L10n.tr("Workspace root"), 0)]
 
         func appendChildren(of parentID: String?, depth: Int) {
             for node in children(of: parentID) where node.kind == .folder && !blocked.contains(node.id) {
@@ -1273,15 +1182,6 @@ final class AppModel {
             appendChildren(of: nil, depth: 1)
         }
         return result
-    }
-
-    func projectName(for projectID: String?) -> String? {
-        guard let projectID else { return nil }
-        return projects.first { $0.id == projectID }?.name
-    }
-
-    func tasks(forProject projectID: String) -> [TaskItem] {
-        tasks.filter { $0.projectID == projectID }
     }
 
     func pluginInfo(_ id: String) -> PluginInfo? {

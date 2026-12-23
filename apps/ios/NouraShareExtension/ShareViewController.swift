@@ -68,6 +68,8 @@ private final class ShareItemLoader: ObservableObject {
     @Published var bodyText: String = ""
     @Published var sharedURL: URL?
     @Published var attachments: [QuickCaptureAttachment] = []
+    /// How many shared items this extension couldn't read.
+    @Published var unreadable = 0
     @Published var isLoading = true
 
     func load(items: [NSExtensionItem]) async {
@@ -77,6 +79,7 @@ private final class ShareItemLoader: ObservableObject {
         var collectedURL: URL?
         var collectedTitle: String?
         var collectedAttachments: [QuickCaptureAttachment] = []
+        var skipped = 0
 
         for item in items {
             if let attrTitle = item.attributedTitle?.string.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -91,9 +94,17 @@ private final class ShareItemLoader: ObservableObject {
 
             let providers = item.attachments ?? []
             for provider in providers {
+                var handled = false
+                let found = collectedText.count + collectedAttachments.count
+                defer {
+                    if !handled, collectedText.count + collectedAttachments.count == found {
+                        skipped += 1
+                    }
+                }
                 if provider.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier),
                    let jsResult = await loadPropertyList(from: provider),
                    let results = jsResult[NSExtensionJavaScriptPreprocessingResultsKey] as? [String: Any] {
+                    handled = true
                     if let pageTitle = results["title"] as? String, !pageTitle.isEmpty, collectedTitle == nil {
                         collectedTitle = pageTitle
                     }
@@ -115,8 +126,13 @@ private final class ShareItemLoader: ObservableObject {
                             if let attachment = loadAttachment(fromFileURL: loadedURL, suggestedName: provider.suggestedName) {
                                 collectedAttachments.append(attachment)
                             }
-                        } else if collectedURL == nil {
-                            collectedURL = loadedURL
+                        } else {
+                            handled = true
+                            if collectedURL == nil {
+                                collectedURL = loadedURL
+                            } else if collectedURL != loadedURL {
+                                collectedText.append(loadedURL.absoluteString)
+                            }
                         }
                         continue
                     }
@@ -143,6 +159,7 @@ private final class ShareItemLoader: ObservableObject {
 
                 if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
                     if let text = await loadText(from: provider) {
+                        handled = true
                         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !trimmed.isEmpty {
                             if collectedURL == nil,
@@ -188,6 +205,7 @@ private final class ShareItemLoader: ObservableObject {
         sharedURL = collectedURL
         bodyText = deduplicatedText(collectedText).joined(separator: "\n\n")
         attachments = collectedAttachments
+        unreadable = skipped
     }
 
     private func deduplicatedText(_ lines: [String]) -> [String] {
@@ -369,6 +387,19 @@ private struct ShareCaptureView: View {
                             }
                         }
                     }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if loader.unreadable > 0 {
+                    Label(
+                        loader.unreadable == 1
+                            ? L10n.tr("1 item couldn't be read")
+                            : L10n.format("%d items couldn't be read", loader.unreadable),
+                        systemImage: "exclamationmark.triangle"
+                    )
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 12)
                 }
             }
             .navigationTitle(L10n.tr("Save to Noura"))

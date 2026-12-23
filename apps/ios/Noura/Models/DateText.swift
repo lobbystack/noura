@@ -57,15 +57,6 @@ enum DateText {
         return L10n.format("Due %@", date.formatted(Date.FormatStyle().day().month(.abbreviated).locale(L10n.locale)))
     }
 
-    /// A day label for grouped task sections and calendar headers.
-    static func dayBucket(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> TaskDayBucket {
-        if calendar.isDate(date, inSameDayAs: now) { return .today }
-        if calendar.isDate(date, inSameDayAs: calendar.date(byAdding: .day, value: 1, to: now) ?? now) { return .tomorrow }
-        if date < calendar.startOfDay(for: now) { return .overdue }
-        if calendar.isDate(date, inSameDayAs: calendar.date(byAdding: .day, value: -1, to: now) ?? now) { return .overdue }
-        return .upcoming
-    }
-
     static func monthAndYear(_ date: Date) -> String {
         date.formatted(Date.FormatStyle().month(.wide).year().locale(L10n.locale))
     }
@@ -76,25 +67,5 @@ enum DateText {
 
     static func weekdayInitial(_ date: Date) -> String {
         String(date.formatted(Date.FormatStyle().weekday(.narrow).locale(L10n.locale)).prefix(2))
-    }
-}
-
-enum TaskDayBucket: String, CaseIterable, Hashable {
-    case today
-    case tomorrow
-    case upcoming
-    case overdue
-    case noDate
-    case done
-
-    var title: String {
-        switch self {
-        case .today: return L10n.tr("Today")
-        case .tomorrow: return L10n.tr("Tomorrow")
-        case .upcoming: return L10n.tr("Upcoming")
-        case .overdue: return L10n.tr("Overdue")
-        case .noDate: return L10n.tr("No date")
-        case .done: return L10n.tr("Completed")
-        }
     }
 }

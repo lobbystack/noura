@@ -10,7 +10,7 @@ struct AIThreadsScreen: View {
     @State private var errorMessage: String?
 
     private var needsProvider: Bool {
-        !app.store.isDemo && (app.orbsHome?.needsProvider ?? false)
+        app.orbsHome?.needsProvider ?? false
     }
 
     var body: some View {
@@ -86,15 +86,11 @@ struct AIThreadsScreen: View {
             AiProviderSheet()
         }
         .task {
-            if !app.store.isDemo {
-                await app.refreshOrbs()
-            }
+            await app.refreshOrbs()
             await app.refreshContent()
         }
         .refreshable {
-            if !app.store.isDemo {
-                await app.refreshOrbs()
-            }
+            await app.refreshOrbs()
             await app.refreshContent()
         }
         .errorAlert($errorMessage)
@@ -339,12 +335,6 @@ struct ChatThreadView: View {
             }
             .padding(.horizontal, 12)
             .padding(.top, 8)
-            if app.store.isDemo {
-                Text(L10n.tr("Demo replies stay on this device."))
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .padding(.bottom, 4)
-            }
         }
         .background(.bar)
     }

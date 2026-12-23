@@ -5,24 +5,34 @@ import SwiftUI
 @MainActor
 struct NouraApp: App {
     @Environment(\.scenePhase) private var scenePhase
-    @State private var model: AppModel?
+    @State private var launcher = Launcher.forThisProcess()
+    @State private var wasInBackground = false
     @State private var pendingOpenURL: URL?
     @AppStorage("noura.appearance") private var appearance = "system"
 
     var body: some Scene {
         WindowGroup {
             Group {
-                if let model {
+                switch launcher.phase {
+                case .opening:
+                    LaunchView()
+                case .failed(let failure):
+                    StartupFailureView(failure: failure, report: launcher.report, launcher: launcher)
+                case .ready(let model):
                     RootView()
                         .environment(model)
-                } else {
-                    LaunchView()
                 }
             }
             .tint(Theme.brand)
             .preferredColorScheme(preferredScheme)
             .environment(\.locale, model?.language.locale ?? L10n.locale)
-            .task { await bootstrap() }
+            .task {
+                L10n.setCurrent(AppModel.savedLanguage())
+                await launcher.start()
+            }
+            .onChange(of: model != nil) { _, isReady in
+                if isReady { finishLaunch() }
+            }
             .onOpenURL { url in
                 if let model, model.isLoaded {
                     _ = model.handle(url: url)
@@ -34,10 +44,18 @@ struct NouraApp: App {
                 switch phase {
                 case .active:
                     model?.resumeFilePresentation()
-                    Task { await model?.backgroundRefresh() }
+                    let returned = wasInBackground
+                    wasInBackground = false
+                    Task {
+                        // The files may be readable now, for example once the
+                        // device is unlocked.
+                        if returned, case .failed = launcher.phase { await launcher.tryAgain() }
+                        await model?.backgroundRefresh()
+                    }
                 case .background:
+                    wasInBackground = true
                     model?.suspendFilePresentation()
-                    Task { await model?.flushForBackground() }
+                    flushForBackground()
                     BackgroundSync.shared.schedule()
                 default:
                     break
@@ -49,18 +67,37 @@ struct NouraApp: App {
         }
     }
 
-    private func bootstrap() async {
-        guard model == nil else { return }
-        let store = await StoreFactory.makeAsync()
-        let created = AppModel(store: store)
-        await created.start()
-        model = created
+    private var model: AppModel? {
+        if case .ready(let model) = launcher.phase { return model }
+        return nil
+    }
+
+    private func finishLaunch() {
+        guard let model else { return }
         if let pendingOpenURL {
             self.pendingOpenURL = nil
-            _ = created.handle(url: pendingOpenURL)
+            _ = model.handle(url: pendingOpenURL)
         }
-        await BackgroundSync.shared.configure {
-            await created.backgroundRefresh()
+        BackgroundSync.shared.configure {
+            await model.backgroundRefresh()
+        }
+    }
+
+    /// Saves every note before iOS suspends the app, which it may do as soon
+    /// as this returns unless the app asks for time.
+    private func flushForBackground() {
+        guard let model else { return }
+        let application = UIApplication.shared
+        var assertion = UIBackgroundTaskIdentifier.invalid
+        let end = {
+            guard assertion != .invalid else { return }
+            application.endBackgroundTask(assertion)
+            assertion = .invalid
+        }
+        assertion = application.beginBackgroundTask(withName: "Save notes", expirationHandler: end)
+        Task {
+            await model.flushForBackground()
+            end()
         }
     }
 
@@ -73,32 +110,38 @@ struct NouraApp: App {
     }
 }
 
+extension Launcher {
+    /// The launcher of this process. UI tests start a Debug build with
+    /// `-nouraBrokenWorkspace` to see a real failure: a recent list that names
+    /// a missing workspace, in a temporary folder.
+    static func forThisProcess() -> Launcher {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-nouraBrokenWorkspace") {
+            let root = FileManager.default.temporaryDirectory
+                .appendingPathComponent("broken-\(UUID().uuidString)", isDirectory: true)
+            let documents = root.appendingPathComponent("Documents", isDirectory: true)
+            let appData = root.appendingPathComponent("AppData", isDirectory: true)
+            let recents = [["workspaceId": "ws_01h00000000000000000000000", "path": documents.appendingPathComponent("Garden").path]]
+            do {
+                try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(at: appData, withIntermediateDirectories: true)
+                try JSONEncoder().encode(recents).write(to: appData.appendingPathComponent("recent-workspaces.json"))
+            } catch {
+                fatalError("The broken workspace couldn't be set up: \(error)")
+            }
+            return Launcher(documents: documents, appData: appData)
+        }
+        #endif
+        return Launcher()
+    }
+}
+
 /// Shown while the kernel launches and opens the last workspace.
 private struct LaunchView: View {
     var body: some View {
-        VStack(spacing: 18) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Theme.brand, Theme.tint(named: "lavender")],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                Text("N")
-                    .font(.system(size: 38, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-            }
-            .frame(width: 78, height: 78)
-            .accessibilityHidden(true)
-
-            ProgressView()
-                .controlSize(.regular)
-        }
+        ProgressView()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.groupedBackground)
-        .accessibilityElement(children: .combine)
         .accessibilityLabel(L10n.tr("Opening your workspace"))
     }
 }

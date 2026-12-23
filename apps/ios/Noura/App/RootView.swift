@@ -41,9 +41,6 @@ struct RootView: View {
                 _ = try await app.createFolder(parentID: nil, name: name)
             }
         }
-        .sheet(isPresented: $app.showingQuickNewEvent) {
-            NewEventSheet(day: Date()) { _ in }
-        }
         .task {
             await app.start()
             if let route = Self.launchRoute, let url = URL(string: "noura://\(route)") {

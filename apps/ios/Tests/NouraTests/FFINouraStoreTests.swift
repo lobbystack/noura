@@ -7,7 +7,6 @@ import XCTest
 final class FFINouraStoreTests: XCTestCase {
     func testRealKernelWorkspaceNoteLifecycleSearchInboxAndConflict() async throws {
         let (store, docsURL) = try await launchIsolatedStore()
-        XCTAssertFalse(store.isDemo)
 
         let workspace = await store.currentWorkspace()
         XCTAssertFalse(workspace.name.isEmpty)
@@ -23,12 +22,12 @@ final class FFINouraStoreTests: XCTestCase {
         var tree = await store.fileTree()
         XCTAssertTrue(tree.contains { $0.id == created.id && $0.kind == .note })
 
-        let opened = await store.note(id: created.id)
-        XCTAssertEqual(opened?.body, "First line from Rust kernel")
+        let opened = try await store.note(id: created.id)
+        XCTAssertEqual(opened.body, "First line from Rust kernel")
 
         try await store.saveNote(id: created.id, body: "Updated body with [[Link Target]]")
-        let saved = await store.note(id: created.id)
-        XCTAssertEqual(saved?.body, "Updated body with [[Link Target]]")
+        let saved = try await store.note(id: created.id)
+        XCTAssertEqual(saved.body, "Updated body with [[Link Target]]")
 
         // A stale revision must surface as a conflict and leave the saved text alone.
         do {
@@ -40,8 +39,8 @@ final class FFINouraStoreTests: XCTestCase {
                 return
             }
         }
-        let afterConflict = await store.note(id: created.id)
-        XCTAssertEqual(afterConflict?.body, "Updated body with [[Link Target]]")
+        let afterConflict = try await store.note(id: created.id)
+        XCTAssertEqual(afterConflict.body, "Updated body with [[Link Target]]")
 
         // Folder create and move.
         let folderName = "Kernel folder \(suffix)"
@@ -66,9 +65,9 @@ final class FFINouraStoreTests: XCTestCase {
         // Rename while an editor still holds the old ID: saves keep working through the alias.
         try await store.renameFile(id: movedID, to: "Renamed kernel note \(suffix)")
         try await store.saveNote(id: movedID, body: "Saved through alias")
-        let afterRename = await store.note(id: movedID)
-        XCTAssertEqual(afterRename?.title, "Renamed kernel note \(suffix)")
-        XCTAssertEqual(afterRename?.body, "Saved through alias")
+        let afterRename = try await store.note(id: movedID)
+        XCTAssertEqual(afterRename.title, "Renamed kernel note \(suffix)")
+        XCTAssertEqual(afterRename.body, "Saved through alias")
 
         // Inbox maps the kernel projection without crashing.
         let inbox = await store.inbox()
@@ -89,8 +88,6 @@ final class FFINouraStoreTests: XCTestCase {
         let transcriptionPlugin = try XCTUnwrap(plugins.first { $0.id == "transcription" })
         XCTAssertEqual(transcriptionPlugin.availability, .desktopOnly)
         XCTAssertEqual(transcriptionPlugin.platforms, [.desktop])
-        let tasks = await store.tasks()
-        XCTAssertTrue(tasks.isEmpty)
         let threads = await store.threads()
         XCTAssertTrue(threads.isEmpty)
 
@@ -103,7 +100,6 @@ final class FFINouraStoreTests: XCTestCase {
 
     func testAccountAndSyncStateAroundRealKernel() async throws {
         let (store, _) = try await launchIsolatedStore()
-        XCTAssertFalse(store.isDemo)
 
         let initial = await store.accountState()
         XCTAssertFalse(initial.server.isEmpty)
@@ -112,7 +108,7 @@ final class FFINouraStoreTests: XCTestCase {
 
         // A plain HTTP server away from loopback is refused with a readable
         // problem while the typed address stays in the field.
-        await store.performAccount(.setServer("http://sync.example.com"))
+        try await store.performAccount(.setServer("http://sync.example.com"))
         let deadline = Date().addingTimeInterval(10)
         var account = await store.accountState()
         while account.serverProblem == nil && Date() < deadline {
@@ -123,7 +119,7 @@ final class FFINouraStoreTests: XCTestCase {
         XCTAssertTrue(account.serverProblem?.contains("https://") == true, "\(account.serverProblem ?? "nil")")
 
         // Restore a valid default server and refresh opportunistically.
-        await store.performAccount(.setServer("https://sync.noura.app"))
+        try await store.performAccount(.setServer("https://sync.noura.app"))
         let refreshedDeadline = Date().addingTimeInterval(10)
         var restored = await store.accountState()
         while restored.server != "https://sync.noura.app" && Date() < refreshedDeadline {
@@ -133,13 +129,13 @@ final class FFINouraStoreTests: XCTestCase {
         XCTAssertEqual(restored.server, "https://sync.noura.app")
         XCTAssertNil(restored.serverProblem)
 
-        await store.performSync(.deleteSyncedCopy)
+        try await store.performSync(.deleteSyncedCopy)
         let afterDeleteSyncedCopy = await store.syncState()
         XCTAssertFalse(afterDeleteSyncedCopy.canDeleteRemote)
         XCTAssertFalse(afterDeleteSyncedCopy.summaryLabel.isEmpty)
 
         await store.backgroundRefresh()
-        await store.flushForBackground()
+        try await store.flushForBackground()
         let after = await store.accountState()
         XCTAssertFalse(after.server.isEmpty)
 
@@ -147,7 +143,7 @@ final class FFINouraStoreTests: XCTestCase {
         // and the local edit fallback keeps saving normally.
         let suffix = String(UUID().uuidString.prefix(4))
         let note = try await store.createNote(parentID: nil, title: "Live fallback \(suffix)", body: "Offline body")
-        await store.liveNoteLocalEdit(id: note.id, from: "Offline body", to: "Edited body")
+        try await store.liveNoteLocalEdit(id: note.id, from: "Offline body", to: "Edited body")
         let update = await store.liveNotePoll(id: note.id, shown: "Edited body", selection: nil, typing: false)
         XCTAssertFalse(update.left)
         await store.liveNoteClosed(id: note.id)
@@ -156,19 +152,13 @@ final class FFINouraStoreTests: XCTestCase {
 
     func testPluginViewBridgeAttachmentsAndOrbs() async throws {
         let (store, _) = try await launchIsolatedStore()
-        XCTAssertFalse(store.isDemo)
         let suffix = String(UUID().uuidString.prefix(4))
 
         // Bundled mobile plugins install and draw real pages.
         var pages = await store.pluginPages()
         for _ in 0..<40 where !pages.contains(where: { $0.pluginID == "tasks" }) {
             try await Task.sleep(nanoseconds: 100_000_000)
-            await store.performSync(.deleteSyncedCopy)
-        let afterDeleteSyncedCopy = await store.syncState()
-        XCTAssertFalse(afterDeleteSyncedCopy.canDeleteRemote)
-        XCTAssertFalse(afterDeleteSyncedCopy.summaryLabel.isEmpty)
-
-        await store.backgroundRefresh()
+            await store.backgroundRefresh()
             pages = await store.pluginPages()
         }
         let tasksPage = try XCTUnwrap(pages.first(where: { $0.pluginID == "tasks" }))
@@ -186,12 +176,7 @@ final class FFINouraStoreTests: XCTestCase {
         var sections = await store.pluginInboxSections()
         for _ in 0..<30 where !sections.contains(where: { $0.pluginID == "calendar" }) {
             try await Task.sleep(nanoseconds: 100_000_000)
-            await store.performSync(.deleteSyncedCopy)
-        let afterDeleteSyncedCopy = await store.syncState()
-        XCTAssertFalse(afterDeleteSyncedCopy.canDeleteRemote)
-        XCTAssertFalse(afterDeleteSyncedCopy.summaryLabel.isEmpty)
-
-        await store.backgroundRefresh()
+            await store.backgroundRefresh()
             sections = await store.pluginInboxSections()
         }
         let inbox = try XCTUnwrap(sections.first(where: { $0.pluginID == "calendar" }))
@@ -200,14 +185,8 @@ final class FFINouraStoreTests: XCTestCase {
         }
 
         // Enabling Chat and Orbs adds their real pages.
-        let chatEnabled = await store.setPluginEnabled(id: "chat", enabled: true)
-        let orbsEnabled = await store.setPluginEnabled(id: "orbs", enabled: true)
-        XCTAssertTrue(chatEnabled)
-        XCTAssertTrue(orbsEnabled)
-        await store.performSync(.deleteSyncedCopy)
-        let afterDeleteSyncedCopy = await store.syncState()
-        XCTAssertFalse(afterDeleteSyncedCopy.canDeleteRemote)
-        XCTAssertFalse(afterDeleteSyncedCopy.summaryLabel.isEmpty)
+        try await store.setPluginEnabled(id: "chat", enabled: true)
+        try await store.setPluginEnabled(id: "orbs", enabled: true)
         for _ in 0..<40 {
             await store.backgroundRefresh()
             let next = await store.pluginPages()

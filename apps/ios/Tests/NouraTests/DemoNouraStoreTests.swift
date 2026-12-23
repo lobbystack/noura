@@ -40,8 +40,8 @@ final class DemoNouraStoreTests: XCTestCase {
         XCTAssertEqual(note.title, "Field log")
 
         try await store.renameFile(id: note.id, to: "Field log updated")
-        let renamed = await store.note(id: note.id)
-        XCTAssertEqual(renamed?.title, "Field log updated")
+        let renamed = try await store.note(id: note.id)
+        XCTAssertEqual(renamed.title, "Field log updated")
 
         let folder = try await store.createFolder(parentID: nil, name: "Trips")
         try await store.moveFile(id: note.id, toParent: folder.id)
@@ -52,8 +52,12 @@ final class DemoNouraStoreTests: XCTestCase {
         let afterDelete = await store.fileTree()
         XCTAssertFalse(afterDelete.contains { $0.id == note.id })
         XCTAssertFalse(afterDelete.contains { $0.id == folder.id })
-        let deletedNote = await store.note(id: note.id)
-        XCTAssertNil(deletedNote)
+        do {
+            _ = try await store.note(id: note.id)
+            XCTFail("The deleted note still opens")
+        } catch {
+            XCTAssertEqual(error as? NouraStoreError, .notFound)
+        }
     }
 
     func testDuplicateTitlesGetASuffix() async throws {
@@ -76,8 +80,8 @@ final class DemoNouraStoreTests: XCTestCase {
         try await store.saveNote(id: document.id, body: "New body with [[Weekly review]]")
 
         let reloaded = DemoNouraStore(defaults: defaults, storageKey: "state", reset: false)
-        let persisted = await reloaded.note(id: document.id)
-        XCTAssertEqual(persisted?.body, "New body with [[Weekly review]]")
+        let persisted = try await reloaded.note(id: document.id)
+        XCTAssertEqual(persisted.body, "New body with [[Weekly review]]")
 
         let links = await reloaded.backlinks(to: "f-weekly")
         XCTAssertTrue(links.contains { $0.id == document.id })
@@ -101,13 +105,13 @@ final class DemoNouraStoreTests: XCTestCase {
         let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
 
         let before = await store.inbox()
-        XCTAssertTrue(before.needsAttention.contains { $0.taskID == "t1" })
-        XCTAssertTrue(before.needsAttention.contains { $0.kind == .note && $0.noteID == "f-design-sync" })
+        XCTAssertTrue(before.needsAttention.contains { $0.id == "task-t1" })
+        XCTAssertTrue(before.needsAttention.contains { $0.noteID == "f-design-sync" })
         XCTAssertLessThanOrEqual(before.recent.count, 5)
 
         try await store.toggleTask(id: "t1")
         let after = await store.inbox()
-        XCTAssertFalse(after.needsAttention.contains { $0.taskID == "t1" })
+        XCTAssertFalse(after.needsAttention.contains { $0.id == "task-t1" })
     }
 
     func testSearchGroupsAndMatches() async {

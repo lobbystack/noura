@@ -291,6 +291,46 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         XCTAssertEqual(reloaded.tabBarPlugins.map(\.id), ["tasks", "calendar"])
     }
 
+    func testFailuresAreShownAndUnsavedTextIsKept() async throws {
+        let suite = "NouraProblemTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
+        let app = AppModel(store: store, defaults: defaults)
+        app.setLanguage(.en)
+        await app.start()
+        defer { app.suspendFilePresentation() }
+
+        store.pluginEventFailure = .kernel("The plugin stopped.")
+        await app.sendPluginEvent(place: .page(pageID: "tasks:main"), event: .pressed(node: "new-task"))
+        XCTAssertEqual(app.problem, "The plugin stopped.")
+
+        // An editor that closes with text its note can't take puts the text
+        // in a note beside it.
+        let note = try await app.createNote(parentID: nil, title: "Draft", body: "Before")
+        store.saveFailure = .conflict("The note changed.")
+        await app.saveClosedNote(id: note.id, title: note.title, body: "Typed last")
+        XCTAssertEqual(app.problem, "“Draft” couldn't save, so your text is in “Draft 2”.")
+        let kept = try XCTUnwrap(app.files.first { $0.title == "Draft 2" })
+        let keptNote = try await store.note(id: kept.id)
+        XCTAssertEqual(keptNote.body, "Typed last")
+        let original = try await store.note(id: note.id)
+        XCTAssertEqual(original.body, "Before")
+    }
+
+    func testWidgetOnlyClaimsAFreeDayItKnowsAbout() {
+        var snapshot = WidgetWorkspaceSnapshot.empty
+        XCTAssertFalse(snapshot.knowsTasks(on: Date()))
+        snapshot.tasksKnown = true
+        snapshot.updatedAt = Date()
+        XCTAssertTrue(snapshot.knowsTasks(on: Date()))
+        XCTAssertFalse(snapshot.knowsTasks(on: Date().addingTimeInterval(86_400)))
+        snapshot.tasksKnown = nil
+        XCTAssertFalse(snapshot.knowsTasks(on: Date()))
+    }
+
     func testUniversalNewMenuActionsAndDetailVisibility() async throws {
         let suite = "NouraNewMenuTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -309,19 +349,20 @@ final class ExtensionsAndReconciliationTests: XCTestCase {
         app.activeDetailScreens.remove(token)
         XCTAssertFalse(app.isShowingDetailScreen)
 
-        let taskCountBefore = app.tasks.count
-        try await app.createTaskFromNewMenu(title: "Menu task")
-        XCTAssertEqual(app.tasks.count, taskCountBefore + 1)
+        // New buttons press the plugin's own button, then name the item.
+        try await app.createTaskFromNewMenu(title: "  Menu task ")
+        XCTAssertEqual(store.sentEvents, [.pressed(node: "new-task"), .named(node: "new-task-name", name: "Menu task")])
         XCTAssertEqual(app.selectedTab, .tasks)
 
-        let projectCountBefore = app.projects.count
         try await app.createProjectFromNewMenu(title: "Menu project")
-        XCTAssertEqual(app.projects.count, projectCountBefore + 1)
+        XCTAssertEqual(store.sentEvents.last, .named(node: "new-project-name", name: "Menu project"))
 
         app.createEventFromNewMenu()
         XCTAssertEqual(app.selectedTab, .calendar)
-        XCTAssertTrue(app.showingQuickNewEvent)
-        app.showingQuickNewEvent = false
+        for _ in 0..<20 where store.sentEvents.last != .pressed(node: "new-event") {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertEqual(store.sentEvents.last, .pressed(node: "new-event"))
 
         let fileCountBefore = app.files.count
         app.createNoteFromNewMenu()

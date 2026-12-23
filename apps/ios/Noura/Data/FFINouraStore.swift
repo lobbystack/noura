@@ -1,22 +1,10 @@
 import Foundation
 import UIKit
 
-// Integration seam for crates/mobile-ffi.
-//
-// `DemoNouraStore` keeps the app fully interactive offline. When the UniFFI
-// crate lands in this branch, `scripts/sync-mobile-ffi.sh` copies the static
-// library, module map, and generated Swift bindings from
-// `target/ios-ffi/sim` (built by `scripts/build-ios-ffi.sh`), then enables
-// MOBILE_FFI_ENABLED so the adapter below compiles.
-//
-// The SwiftUI shell only talks to `NouraStore`, so views stay unchanged. The
-// adapter keeps the kernel's blocking calls on a serial background queue and
-// maps `AppSnapshot` records into `Noura/Models/Models.swift`.
-//
-// The adapter launches the kernel, opens the last workspace in Documents,
-// installs the bundled KernelPlugins folder, and maps app-core snapshots into
-// the Swift models: files, notes, search, plugin view trees, Orbs, members,
-// account/sync state, attachments, and live text collaboration.
+// The adapter over crates/mobile-ffi: it keeps the kernel's blocking calls on
+// a serial background queue and maps its snapshots into `Models.swift`.
+// `scripts/build-ios-ffi.sh` and `scripts/sync-mobile-ffi.sh` build the kernel
+// and set MOBILE_FFI_ENABLED.
 
 #if MOBILE_FFI_ENABLED
 
@@ -172,7 +160,6 @@ private final class KernelBox: @unchecked Sendable {
 /// actor before touching `NouraStore` state.
 @MainActor
 final class FFINouraStore: NouraStore {
-    let isDemo = false
     var activeWorkspaceRootPath: String? {
         snapshot?.workspace?.root
     }
@@ -193,6 +180,7 @@ final class FFINouraStore: NouraStore {
         var revision: String
         var text: String
         var title: String
+        var saveProblem: String?
 
         init(_ note: NoteSnapshot) {
             self.tabId = note.tabId
@@ -200,6 +188,7 @@ final class FFINouraStore: NouraStore {
             self.revision = note.revision
             self.text = note.text
             self.title = note.name
+            self.saveProblem = note.saveProblem
         }
     }
 
@@ -216,94 +205,197 @@ final class FFINouraStore: NouraStore {
         self.appDataPath = appDataPath
     }
 
-    /// Launches the kernel and waits for the first screen. Call from an async
-    /// bootstrap before creating `AppModel`, off the main thread.
-    static func launch(documentsURL: URL? = nil, appDataURL: URL? = nil) async throws -> FFINouraStore {
-        let fileManager = FileManager.default
-        let resolvedDocuments: URL
-        let resolvedAppData: URL
-        if let documentsURL, let appDataURL {
-            resolvedDocuments = documentsURL
-            resolvedAppData = appDataURL
-            try? fileManager.createDirectory(at: resolvedDocuments, withIntermediateDirectories: true)
-            try? fileManager.createDirectory(at: resolvedAppData, withIntermediateDirectories: true)
-        } else {
-            guard let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first,
-                  let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
-                throw NouraStoreError.notSupported("The app container is unavailable.")
-            }
-            resolvedDocuments = documents
-            resolvedAppData = support.appendingPathComponent("Noura", isDirectory: true)
-            try? fileManager.createDirectory(at: resolvedAppData, withIntermediateDirectories: true)
-        }
+    /// Launches the kernel, opens the first workspace and starts the plugins.
+    static func launch(documentsURL: URL, appDataURL: URL) async throws -> FFINouraStore {
+        let store = try await boot(documentsURL: documentsURL, appDataURL: appDataURL)
+        try await store.prepare()
+        return store
+    }
 
+    /// Launches the kernel. The last workspace starts reopening in the
+    /// background; `prepare` waits for it.
+    static func boot(documentsURL: URL, appDataURL: URL) async throws -> FFINouraStore {
+        try FileManager.default.createDirectory(at: appDataURL, withIntermediateDirectories: true)
         let config = MobileConfig(
-            appDataPath: resolvedAppData.path,
-            documentsPath: resolvedDocuments.path,
+            appDataPath: appDataURL.path,
+            documentsPath: documentsURL.path,
             platform: .ios,
             locale: Locale.current.identifier,
             timeZone: TimeZone.current.identifier
         )
         let platform = FFIPlatformBridge()
         let app = try await FFIKernelQueue.run {
-            try MobileApp.launch(config: config, platform: platform)
+            relocateWorkspaces(appDataPath: appDataURL.path, documentsPath: documentsURL.path)
+            return try MobileApp.launch(config: config, platform: platform)
         }
-        let store = FFINouraStore(app: app, documentsPath: resolvedDocuments.path, appDataPath: resolvedAppData.path)
-        try await store.prepare()
-        return store
+        return FFINouraStore(app: app, documentsPath: documentsURL.path, appDataPath: appDataURL.path)
     }
 
-    private func prepare() async throws {
-        _ = try await FFIKernelQueue.run { [box] in
-            try box.app.waitForReady(timeoutMs: 15_000)
-        }
-        snapshot = try await FFIKernelQueue.run { [box] in
-            box.app.snapshot()
-        }
-        let listener = FFIChangeListener { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.onChange?()
+    /// Waits for the last workspace, or makes the first one when this device
+    /// never had any, then starts the plugins. Throws a `StartupFailure` when
+    /// there is no workspace to show. `retrying` opens the last workspace
+    /// again after a failure.
+    func prepare(retrying: Bool = false) async throws {
+        do {
+            snapshot = try await FFIKernelQueue.run { [box] in
+                _ = try box.app.waitForReady(timeoutMs: 30_000)
+                let first = box.app.snapshot()
+                guard retrying, first.workspace == nil, !first.recents.isEmpty else { return first }
+                return try box.app.tryAgain()
             }
+        } catch {
+            snapshot = await read("startup") { [box] in box.app.snapshot() }
+            throw await startupFailure(tooSlow: true)
         }
-        listenerID = try? await FFIKernelQueue.run { [box] in
-            box.app.subscribe(listener: listener)
-        }
-        snapshot = await refreshedSnapshot()
-
-        // First launch has no last workspace. Open or create "Noura" inside the
-        // app's Documents container so the app starts in a real local workspace.
         if snapshot?.workspace == nil {
-            let folder = URL(fileURLWithPath: documentsPath).appendingPathComponent("Noura", isDirectory: true)
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            if let opened = try? await FFIKernelQueue.run({ [box] in
+            guard snapshot?.recents.isEmpty != false else {
+                throw await startupFailure()
+            }
+            try await openFirstWorkspace()
+        }
+        try await startPlugins()
+    }
+
+    /// No workspace was ever opened here, or the recent list is gone. Opens
+    /// the one workspace in Documents, or makes "Noura" when there is none.
+    private func openFirstWorkspace() async throws {
+        let documentsPath = documentsPath
+        let found = await read("documents") { try workspacesInDocuments(documentsPath: documentsPath) }
+        guard let found, found.count < 2 else {
+            throw await startupFailure()
+        }
+        let folder = URL(fileURLWithPath: documentsPath).appendingPathComponent(found.first ?? "Noura", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            snapshot = try await FFIKernelQueue.run { [box] in
                 try box.app.openWorkspace(folderPath: folder.path)
-            }) {
-                snapshot = opened
+            }
+        } catch {
+            throw StartupFailure(
+                message: L10n.format("Noura couldn't open “%@”.", folder.lastPathComponent),
+                choices: await startupChoices(),
+                canCreate: true
+            )
+        }
+    }
+
+    private func startupFailure(tooSlow: Bool = false) async -> StartupFailure {
+        let choices = await startupChoices()
+        guard let last = snapshot?.recents.first else {
+            return StartupFailure(
+                message: choices.isEmpty
+                    ? L10n.tr("Noura couldn't read its folder on this device.")
+                    : L10n.tr("Noura doesn't know which workspace you used last."),
+                choices: choices,
+                canCreate: !choices.isEmpty
+            )
+        }
+        let message: String
+        if tooSlow {
+            message = L10n.format("“%@” took too long to open.", last.name)
+        } else if !FileManager.default.fileExists(atPath: last.path) {
+            message = L10n.format("Noura couldn't find “%@” on this device.", last.name)
+        } else {
+            message = L10n.format("Noura couldn't open “%@”.", last.name)
+        }
+        return StartupFailure(message: message, choices: choices.filter { $0.id != last.workspaceId }, canCreate: true)
+    }
+
+    /// Every other workspace this device knows: the recent ones, then the
+    /// ones in Documents that aren't in that list, such as a renamed folder.
+    private func startupChoices() async -> [StartupChoice] {
+        let documentsPath = documentsPath
+        let recents = snapshot?.recents ?? []
+        let listed = Set(recents.map { URL(fileURLWithPath: $0.path).standardizedFileURL.path })
+        let found = await read("documents") { try workspacesInDocuments(documentsPath: documentsPath) } ?? []
+        return recents
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+            .map { StartupChoice(id: $0.workspaceId, name: $0.name) }
+            + found.compactMap { name in
+                let path = URL(fileURLWithPath: documentsPath).appendingPathComponent(name).standardizedFileURL.path
+                return listed.contains(path) ? nil : StartupChoice(id: path, name: name)
+            }
+    }
+
+    /// Installs the plugins bundled with the app, approving their declared
+    /// capabilities, and listens for the kernel's changes. The kernel starts
+    /// the ones this workspace enables.
+    private func startPlugins() async throws {
+        if listenerID == nil {
+            let listener = FFIChangeListener { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.onChange?()
+                }
+            }
+            listenerID = try await FFIKernelQueue.run { [box] in
+                box.app.subscribe(listener: listener)
             }
         }
-        // Install the plugins bundled with the app package, approving their
-        // declared capabilities. The kernel starts the ones this workspace
-        // enables and ignores desktop-only manifests on mobile.
         if let plugins = Bundle.main.url(forResource: "KernelPlugins", withExtension: nil) {
-            _ = try? await FFIKernelQueue.run { [box] in
+            _ = await read("shipped-plugins") { [box] in
                 box.app.setShippedPlugins(folderPath: plugins.path)
             }
             // The enabled plugins draw their first pages on their workers.
             for _ in 0..<30 {
-                let pages = try? await FFIKernelQueue.run { [box] in
-                    box.app.pluginPages()
-                }
+                let pages = await read("plugin-pages") { [box] in box.app.pluginPages() }
                 if let pages, !pages.isEmpty { break }
                 try? await Task.sleep(nanoseconds: 50_000_000)
             }
-            snapshot = await refreshedSnapshot()
+        } else {
+            logAppProblem(code: "bundled-plugins-missing")
         }
+        _ = await refreshedSnapshot()
+    }
+
+    /// The problems already in the diagnostic log, so a screen that polls
+    /// doesn't fill it.
+    private var loggedReads: Set<String> = []
+
+    /// Reads from the kernel. A read that fails goes to the diagnostic log
+    /// under `code` and answers `nil`.
+    private func read<T>(_ code: String, _ work: @escaping () throws -> T?) async -> T? {
+        do {
+            return try await FFIKernelQueue.run(work)
+        } catch {
+            if loggedReads.insert(code).inserted {
+                logAppProblem(code: "read-\(code)")
+            }
+            return nil
+        }
+    }
+
+    /// Runs an action whose failure the person must see.
+    private func act<T>(_ work: @escaping () throws -> T) async throws -> T {
+        do {
+            return try await FFIKernelQueue.run(work)
+        } catch {
+            throw mapError(error)
+        }
+    }
+
+    /// The last message shown for a call that failed, so the notice the
+    /// kernel leaves for the same failure isn't shown again.
+    private var lastErrorMessage: String?
+
+    func takeNotice() async -> String? {
+        guard let notice = snapshot?.notice, notice.kind == .problem else { return nil }
+        snapshot?.notice = nil
+        _ = await read("notice") { [box] in box.app.dismissNotice() }
+        let message = readable(notice.message)
+        defer { lastErrorMessage = nil }
+        return message == lastErrorMessage ? nil : message
+    }
+
+    /// A kernel message without the app container's path, which says nothing
+    /// to the person holding the phone.
+    private func readable(_ message: String) -> String {
+        message.replacingOccurrences(of: documentsPath + "/", with: "")
     }
 
     // MARK: - Helpers
 
     private func refreshedSnapshot() async -> AppSnapshot? {
-        if let next = try? await FFIKernelQueue.run({ [box] in box.app.snapshot() }) {
+        if let next = await read("refreshed-snapshot", { [box] in box.app.snapshot() }) {
             snapshot = next
             return next
         }
@@ -311,22 +403,25 @@ final class FFINouraStore: NouraStore {
     }
 
     private func mapError(_ error: Error) -> Error {
-        if let error = error as? NouraStoreError {
-            return error
-        }
+        let mapped = mappedError(error)
+        lastErrorMessage = mapped.localizedDescription
+        return mapped
+    }
+
+    private func mappedError(_ error: Error) -> Error {
         guard let ffiError = error as? MobileError else {
             return error
         }
         switch ffiError {
         case .Core(let code, let message):
             if code == "revision_conflict" {
-                return NouraStoreError.conflict(message.isEmpty ? "The note changed since you opened it. Reopen it to see the latest text." : message)
+                return NouraStoreError.conflict(L10n.tr("This note changed somewhere else since you opened it."))
             }
-            return NouraStoreError.kernel(message)
+            return NouraStoreError.kernel(readable(message))
         case .InvalidInput(let message):
-            return message.lowercased().contains("name") ? NouraStoreError.invalidName : NouraStoreError.kernel(message)
+            return message.lowercased().contains("name") ? NouraStoreError.invalidName : NouraStoreError.kernel(readable(message))
         case .NotReady(let message), .Timeout(let message), .Unsupported(let message):
-            return NouraStoreError.kernel(message)
+            return NouraStoreError.kernel(readable(message))
         }
     }
 
@@ -490,20 +585,17 @@ final class FFINouraStore: NouraStore {
     // MARK: - Inbox and files
 
     func inbox() async -> InboxState {
-        guard let inbox = try? await FFIKernelQueue.run({ [box] in box.app.inbox() }) else {
+        guard let inbox = await read("inbox", { [box] in box.app.inbox() }) else {
             return InboxState(needsAttention: [], recent: [])
         }
         let attention: [InboxItem] = inbox.needsAttention.enumerated().map { index, item in
             let link = item.links.first { $0.action == .open }
             return InboxItem(
                 id: "attention-\(index)",
-                kind: .note,
                 title: link?.label ?? item.message,
                 detail: link == nil ? "" : item.message,
                 symbol: link == nil ? "exclamationmark.circle" : "link",
-                noteID: link?.relativePath,
-                taskID: nil,
-                projectName: nil
+                noteID: link?.relativePath
             )
         }
         let recent: [FileNode] = inbox.recent.map { note in
@@ -520,20 +612,7 @@ final class FFINouraStore: NouraStore {
     }
 
     func fileTree() async -> [FileNode] {
-        // The kernel tree lists visible rows and starts with every folder
-        // closed. The SwiftUI browser navigates folders itself, so expand all
-        // folders once here and map the complete tree.
-        guard let tree = try? await FFIKernelQueue.run({ [box] () throws -> FileTreeSnapshot in
-            var tree = box.app.fileTree()
-            var passes = 0
-            while passes < 200,
-                  let index = tree.rows.firstIndex(where: { $0.kind == .folder && $0.expanded == false }) {
-                _ = try box.app.activateTreeRow(rowIndex: UInt32(index), kept: false)
-                tree = box.app.fileTree()
-                passes += 1
-            }
-            return tree
-        }) else {
+        guard let tree = await read("file-tree", { [box] in box.app.wholeFileTree() }) else {
             return []
         }
         return mapTree(tree)
@@ -541,7 +620,7 @@ final class FFINouraStore: NouraStore {
 
     func fileData(id: String) async -> Data? {
         let path = resolvedPath(for: id)
-        return try? await FFIKernelQueue.run { [box] in
+        return await read("file-data") { [box] in
             try box.app.readAttachment(relativePath: path)
         }
     }
@@ -578,20 +657,16 @@ final class FFINouraStore: NouraStore {
         }
     }
 
-    func note(id: String) async -> NoteDocument? {
-        do {
-            let session = try await openSession(for: id)
-            return NoteDocument(
-                id: session.relativePath,
-                title: displayTitle(session.title),
-                body: session.text,
-                createdAt: Date(),
-                modifiedAt: Date(),
-                tags: []
-            )
-        } catch {
-            return nil
-        }
+    func note(id: String) async throws -> NoteDocument {
+        let session = try await openSession(for: id)
+        return NoteDocument(
+            id: session.relativePath,
+            title: displayTitle(session.title),
+            body: session.text,
+            createdAt: Date(),
+            modifiedAt: Date(),
+            tags: []
+        )
     }
 
     func saveNote(id: String, body: String) async throws {
@@ -607,8 +682,8 @@ final class FFINouraStore: NouraStore {
         }
     }
 
-    /// The kernel refuses a title that already exists in the folder. Match the
-    /// demo store by picking "Title 2", "Title 3", and so on.
+    /// The kernel refuses a title that already exists in the folder, so pick
+    /// "Title 2", "Title 3", and so on.
     private func uniqueTitle(_ base: String, parentID: String?, kind: FileKind) async -> String {
         let siblings = await fileTree().filter { $0.parentID == parentID && $0.kind == kind }
         let taken = Set(siblings.map { $0.title.lowercased() })
@@ -753,8 +828,7 @@ final class FFINouraStore: NouraStore {
     }
 
     func backlinks(to noteID: String) async -> [FileNode] {
-        // Backlinks come from the kernel's link index once mobile-ffi exposes
-        // that query; the demo store computes them from note bodies.
+        // The kernel's link index has no mobile-ffi query yet.
         []
     }
 
@@ -768,7 +842,7 @@ final class FFINouraStore: NouraStore {
         var quickPaths: Set<String> = []
 
         // Quick Open ranks file names, matching the kernel's Quick Open.
-        if let quick = try? await FFIKernelQueue.run({ [box] in
+        if let quick = await read("search", { [box] in
             try box.app.quickOpen(query: raw, limit: 20)
         }), !quick.isEmpty {
             let results: [SearchResult] = quick.map { match in
@@ -797,7 +871,7 @@ final class FFINouraStore: NouraStore {
             limit: 40,
             offset: nil
         )
-        if let results = try? await FFIKernelQueue.run({ [box] in
+        if let results = await read("search", { [box] in
             try box.app.search(request: request)
         }) {
             let hits = results.hits.filter { !quickPaths.contains($0.relativePath) }.map { hit in
@@ -827,7 +901,7 @@ final class FFINouraStore: NouraStore {
     }
 
     func searchRecents(kind: SearchFilter, limit: Int) async -> [SearchResult] {
-        let items: [UnifiedSearchItemSnapshot] = (try? await FFIKernelQueue.run { [box] in
+        let items: [UnifiedSearchItemSnapshot] = (await read("search-recents") { [box] in
             try box.app.searchRecents(limit: UInt32(max(1, limit)), kind: kind.ffiKind)
         }) ?? []
         return items.map(Self.mapUnifiedSearchItem)
@@ -838,7 +912,7 @@ final class FFINouraStore: NouraStore {
         if raw.isEmpty {
             return await searchRecents(kind: kind, limit: limit)
         }
-        let items: [UnifiedSearchItemSnapshot] = (try? await FFIKernelQueue.run { [box] in
+        let items: [UnifiedSearchItemSnapshot] = (await read("search-unified") { [box] in
             try box.app.searchUnified(query: raw, kind: kind.ffiKind, limit: UInt32(max(1, limit)))
         }) ?? []
         return items.map(Self.mapUnifiedSearchItem)
@@ -879,10 +953,10 @@ final class FFINouraStore: NouraStore {
             PluginInfo(id: "dictation", name: "Dictation", summary: "Voice typing into any app on your Mac.", symbol: "mic", platforms: [.desktop], availability: .desktopOnly, tint: "teal"),
             PluginInfo(id: "transcription", name: "Transcription", summary: "Record meetings into notes, summaries, and tasks.", symbol: "waveform", platforms: [.desktop], availability: .desktopOnly, tint: "amber")
         ]
-        let shipped: [ShippedPluginSnapshot] = (try? await FFIKernelQueue.run({ [box] in
+        let shipped: [ShippedPluginSnapshot] = (await read("plugins", { [box] in
             box.app.shippedPlugins()
         })) ?? []
-        let rows: [PluginSnapshot] = (try? await FFIKernelQueue.run({ [box] in
+        let rows: [PluginSnapshot] = (await read("plugins", { [box] in
             box.app.plugins()
         })) ?? []
         // Platform support and availability come from the shipped manifests and
@@ -965,55 +1039,10 @@ final class FFINouraStore: NouraStore {
         }
     }
 
-    // Plugin pages (Tasks, Projects, Calendar) are driven by plugin views.
-    // mobile-ffi exposes plugin rows today; once the Phase 4 view tree bridge
-    // lands, these read the tasks/projects/calendar events from the plugin and
-    // send actions through MobileApp.actOnPlugin(id:action:).
-
-    func tasks() async -> [TaskItem] {
-        []
-    }
-
-    func toggleTask(id: String) async throws {
-        throw NouraStoreError.notSupported("Tasks connect with the plugin view bridge.")
-    }
-
-    func addTask(title: String, due: Date?, projectID: String?) async throws -> TaskItem {
-        throw NouraStoreError.notSupported("Tasks connect with the plugin view bridge.")
-    }
-
-    func deleteTask(id: String) async throws {
-        throw NouraStoreError.notSupported("Tasks connect with the plugin view bridge.")
-    }
-
-    func projects() async -> [ProjectItem] {
-        []
-    }
-
-    func addProject(name: String, summary: String, due: Date?) async throws -> ProjectItem {
-        throw NouraStoreError.notSupported("Projects connect with the plugin view bridge.")
-    }
-
-    func deleteProject(id: String) async throws {
-        throw NouraStoreError.notSupported("Projects connect with the plugin view bridge.")
-    }
-
-    func calendarEvents() async -> [CalendarEvent] {
-        []
-    }
-
-    func addEvent(title: String, start: Date, end: Date) async throws -> CalendarEvent {
-        throw NouraStoreError.notSupported("Calendar connects with the plugin view bridge.")
-    }
-
-    func deleteEvent(id: String) async throws {
-        throw NouraStoreError.notSupported("Calendar connects with the plugin view bridge.")
-    }
-
     // MARK: - Language
 
     func languageChoice() async -> AppLanguage {
-        let choice: LanguageChoice = (try? await FFIKernelQueue.run { [box] in
+        let choice: LanguageChoice = (await read("language-choice") { [box] in
             box.app.languageChoice()
         }) ?? .system
         switch choice {
@@ -1032,7 +1061,7 @@ final class FFINouraStore: NouraStore {
         case .fr: ffi = .fr
         case .es: ffi = .es
         }
-        return (try? await FFIKernelQueue.run { [box] in
+        return (await read("set-language") { [box] in
             box.app.setLanguage(choice: ffi)
         }) ?? choice.resolvedCode
     }
@@ -1040,7 +1069,7 @@ final class FFINouraStore: NouraStore {
     // MARK: - AI threads (Orbs)
 
     private func orbsSnapshot() async -> OrbsSnapshot? {
-        try? await FFIKernelQueue.run { [box] in
+        await read("orbs-snapshot") { [box] in
             box.app.orbs()
         }
     }
@@ -1053,7 +1082,7 @@ final class FFINouraStore: NouraStore {
     // MARK: - AI Chat (live BYOK plain chats)
 
     func threads() async -> [ChatThread] {
-        let rows: [ChatThreadSnapshot] = (try? await FFIKernelQueue.run { [box] in
+        let rows: [ChatThreadSnapshot] = (await read("threads") { [box] in
             try box.app.chatThreads()
         }) ?? []
         return rows.map { row in
@@ -1062,7 +1091,7 @@ final class FFINouraStore: NouraStore {
     }
 
     func messages(threadID: String) async -> [ChatMessage] {
-        let rows: [ChatMessageSnapshot] = (try? await FFIKernelQueue.run { [box] in
+        let rows: [ChatMessageSnapshot] = (await read("messages") { [box] in
             try box.app.chatMessages(chatId: threadID)
         }) ?? []
         return rows.map { row in
@@ -1111,14 +1140,10 @@ final class FFINouraStore: NouraStore {
         }
     }
 
-    func resetDemo() async {
-        // A kernel-backed store has no demo data to reset.
-    }
-
     // MARK: - Account and Sync v2
 
     func accountState() async -> AccountState {
-        guard let snapshot = try? await FFIKernelQueue.run({ [box] in box.app.accountSnapshot() }) else {
+        guard let snapshot = await read("account-state", { [box] in box.app.accountSnapshot() }) else {
             return AccountState()
         }
         let state = Self.mapAccount(snapshot)
@@ -1129,90 +1154,66 @@ final class FFINouraStore: NouraStore {
         return state
     }
 
-    func performAccount(_ command: AccountCommand) async {
+    func performAccount(_ command: AccountCommand) async throws {
         let action = Self.ffiAccountAction(command)
-        _ = try? await FFIKernelQueue.run { [box] in
-            try box.app.accountAction(action: action)
-            return ()
-        }
+        try await act { [box] in try box.app.accountAction(action: action) }
     }
 
-    func deleteAccount() async {
-        _ = try? await FFIKernelQueue.run { [box] in
-            box.app.deleteAccount()
-        }
+    func deleteAccount() async throws {
+        try await act { [box] in box.app.deleteAccount() }
     }
 
-    func openAuthPage(server: String) async {
+    func openAuthPage(server: String) async throws {
         let trimmed = server.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https" else {
             return
         }
         let devicePage = url.appendingPathComponent("device")
-        _ = try? await FFIKernelQueue.run { [box] in
-            try box.app.openUrl(url: devicePage.absoluteString)
-        }
+        try await act { [box] in try box.app.openUrl(url: devicePage.absoluteString) }
     }
 
     func syncState() async -> SyncState {
-        guard let snapshot = try? await FFIKernelQueue.run({ [box] in box.app.syncSnapshot() }) else {
+        guard let snapshot = await read("sync-state", { [box] in box.app.syncSnapshot() }) else {
             return SyncState()
         }
         return Self.mapSync(snapshot)
     }
 
-    func performSync(_ command: SyncCommand) async {
+    func performSync(_ command: SyncCommand) async throws {
         let action = Self.ffiSyncAction(command)
-        _ = try? await FFIKernelQueue.run { [box] in
-            try box.app.syncAction(action: action)
-            return ()
-        }
+        try await act { [box] in try box.app.syncAction(action: action) }
     }
 
     func backgroundRefresh() async {
-        _ = try? await FFIKernelQueue.run { [box] in
+        _ = await read("background-refresh") { [box] in
             box.app.backgroundRefresh()
         }
     }
 
-    func flushForBackground() async {
-        _ = try? await FFIKernelQueue.run { [box] in
-            try box.app.flush()
-        }
+    func flushForBackground() async throws {
+        try await act { [box] in try box.app.flush() }
     }
 
     // MARK: - Live text collaboration
 
-    func liveNoteLocalEdit(id: String, from old: String, to new: String) async {
+    func liveNoteLocalEdit(id: String, from old: String, to new: String) async throws {
         guard old != new else { return }
         let path = resolvedPath(for: id)
-        guard let session = try? await openSession(for: path) else { return }
+        let session = try await openSession(for: path)
         let doc = liveDocs[path]
         let splice = Self.minimalSplice(from: old, to: new)
-        do {
+        try await act { [box] in
             if let doc, let splice {
-                _ = try await FFIKernelQueue.run { [box, doc] in
-                    doc.edit(
-                        start: UInt32(splice.start),
-                        removed: UInt32(splice.removed),
-                        inserted: splice.inserted
-                    )
-                    return try box.app.editNote(tabId: session.tabId, text: new)
-                }
-            } else {
-                _ = try await FFIKernelQueue.run { [box] in
-                    try box.app.editNote(tabId: session.tabId, text: new)
-                }
+                doc.edit(
+                    start: UInt32(splice.start),
+                    removed: UInt32(splice.removed),
+                    inserted: splice.inserted
+                )
             }
-            if var updated = sessions[path] {
-                updated.text = new
-                sessions[path] = updated
-            }
-        } catch {
-            // The debounced save remains the fallback when the live document
-            // can't take this edit.
+            _ = try box.app.editNote(tabId: session.tabId, text: new)
         }
+        sessions[path]?.text = new
     }
 
     func liveNotePoll(id: String, shown: String, selection: NSRange?, typing: Bool) async -> LiveNoteUpdate {
@@ -1220,7 +1221,7 @@ final class FFINouraStore: NouraStore {
         guard let session = try? await openSession(for: path) else { return LiveNoteUpdate() }
         let tabId = session.tabId
         if liveDocs[path] == nil {
-            let opened: MobileTextDocument? = try? await FFIKernelQueue.run { [box] in
+            let opened: MobileTextDocument? = await read("live-note-poll") { [box] in
                 try box.app.takeNoteDocument(tabId: tabId, shown: shown)
             }
             if let opened {
@@ -1268,14 +1269,14 @@ final class FFINouraStore: NouraStore {
             let (live, splices, cursors, updatedText) = outcome
             if !live {
                 liveDocs.removeValue(forKey: path)
-                let document = await note(id: path)
-                return LiveNoteUpdate(splices: [], isLive: false, left: true, cursors: [], text: document?.body)
+                let document = try await note(id: path)
+                return LiveNoteUpdate(splices: [], isLive: false, left: true, cursors: [], text: document.body)
             }
             if let updatedText, var updated = sessions[path] {
                 updated.text = updatedText
                 sessions[path] = updated
             }
-            return LiveNoteUpdate(splices: splices, isLive: true, left: false, cursors: cursors, text: updatedText)
+            return LiveNoteUpdate(splices: splices, isLive: true, left: false, cursors: cursors, text: updatedText, saveProblem: session.saveProblem)
         } catch {
             return LiveNoteUpdate()
         }
@@ -1289,7 +1290,7 @@ final class FFINouraStore: NouraStore {
     // MARK: - Plugin views (Phase 4)
 
     func pluginPages() async -> [PluginPageInfo] {
-        let pages: [PluginPageSnapshot] = (try? await FFIKernelQueue.run { [box] in
+        let pages: [PluginPageSnapshot] = (await read("plugin-pages") { [box] in
             box.app.pluginPages()
         }) ?? []
         return pages.map {
@@ -1298,7 +1299,7 @@ final class FFINouraStore: NouraStore {
     }
 
     func pluginSettingsPages() async -> [PluginSettingsPageInfo] {
-        let pages: [PluginSettingsPageSnapshot] = (try? await FFIKernelQueue.run { [box] in
+        let pages: [PluginSettingsPageSnapshot] = (await read("plugin-settings-pages") { [box] in
             box.app.pluginSettingsPages()
         }) ?? []
         return pages.map {
@@ -1307,7 +1308,7 @@ final class FFINouraStore: NouraStore {
     }
 
     func pluginInboxSections() async -> [PluginInboxSectionView] {
-        let sections: [PluginInboxSectionSnapshot] = (try? await FFIKernelQueue.run { [box] in
+        let sections: [PluginInboxSectionSnapshot] = (await read("plugin-inbox-sections") { [box] in
             box.app.pluginInboxSections()
         }) ?? []
         return sections.map {
@@ -1321,7 +1322,7 @@ final class FFINouraStore: NouraStore {
     }
 
     func pluginView(place: PluginPlace) async -> PluginViewState {
-        let snapshot: PluginViewSnapshot? = try? await FFIKernelQueue.run { [box] in
+        let snapshot: PluginViewSnapshot? = await read("plugin-view") { [box] in
             switch place {
             case .page(let pageID):
                 return box.app.pluginPageView(pageId: pageID)
@@ -1342,7 +1343,7 @@ final class FFINouraStore: NouraStore {
     }
 
     func pluginRows(pageID: String, nodeID: String, start: Int, count: Int) async -> PluginRowsResult {
-        guard let snapshot: PluginRowsSnapshot = try? await FFIKernelQueue.run({ [box] in
+        guard let snapshot: PluginRowsSnapshot = await read("plugin-rows", { [box] in
             box.app.pluginRows(
                 pageId: pageID,
                 nodeId: nodeID,
@@ -1358,27 +1359,27 @@ final class FFINouraStore: NouraStore {
         )
     }
 
-    func sendPluginEvent(place: PluginPlace, event: PluginEvent) async {
+    func sendPluginEvent(place: PluginPlace, event: PluginEvent) async throws {
         let mappedPlace = Self.ffiPluginPlace(place)
         let mappedEvent = Self.ffiPluginEvent(event)
-        _ = try? await FFIKernelQueue.run { [box] in
-            try box.app.sendPluginEvent(place: mappedPlace, event: mappedEvent)
-            return ()
-        }
+        try await act { [box] in try box.app.sendPluginEvent(place: mappedPlace, event: mappedEvent) }
     }
 
-    func setPluginEnabled(id: String, enabled: Bool) async -> Bool {
-        let ok: Bool = (try? await FFIKernelQueue.run { [box] in
+    func setPluginEnabled(id: String, enabled: Bool) async throws {
+        let done = try await act { [box] in
             try box.app.actOnPlugin(id: id, action: .setEnabled(enabled: enabled))
-        }) ?? false
+        }
         _ = await refreshedSnapshot()
-        return ok
+        if !done {
+            let reason = await takeNotice()
+            throw NouraStoreError.kernel(reason ?? L10n.tr("Noura couldn't change this plugin."))
+        }
     }
 
     // MARK: - Orbs (Phase 4)
 
     func orbsHome() async -> OrbsHomeView? {
-        guard let home: OrbsHomeSnapshot = try? await FFIKernelQueue.run({ [box] in
+        guard let home: OrbsHomeSnapshot = await read("orbs-home", { [box] in
             try box.app.orbsHome()
         }) else {
             return nil
@@ -1410,7 +1411,7 @@ final class FFINouraStore: NouraStore {
     }
 
     func orbsList() async -> [OrbSummaryView] {
-        let orbs: [OrbSummarySnapshot] = (try? await FFIKernelQueue.run { [box] in
+        let orbs: [OrbSummarySnapshot] = (await read("orbs-list") { [box] in
             try box.app.orbsList()
         }) ?? []
         return orbs.map { orb in
@@ -1437,7 +1438,7 @@ final class FFINouraStore: NouraStore {
     }
 
     func orbRuns(orbID: String, limit: Int?) async -> [OrbRunSummaryView] {
-        let runs: [OrbRunSnapshot] = (try? await FFIKernelQueue.run { [box] in
+        let runs: [OrbRunSnapshot] = (await read("orb-runs") { [box] in
             try box.app.orbRuns(orbId: orbID, limit: limit.map { UInt32(max(0, $0)) })
         }) ?? []
         return runs.map { run in
@@ -1464,7 +1465,7 @@ final class FFINouraStore: NouraStore {
     }
 
     func runView(runID: String) async -> OrbRunViewState? {
-        guard let view: RunViewSnapshot = try? await FFIKernelQueue.run({ [box] in
+        guard let view: RunViewSnapshot = await read("run-view", { [box] in
             try box.app.readRunView(runId: runID)
         }) else {
             return nil
@@ -1554,7 +1555,7 @@ final class FFINouraStore: NouraStore {
     }
 
     func proposals() async -> [ProposalView] {
-        let items: [ProposalSnapshot] = (try? await FFIKernelQueue.run { [box] in
+        let items: [ProposalSnapshot] = (await read("proposals") { [box] in
             box.app.proposals()
         }) ?? []
         return items.map {
@@ -1620,7 +1621,7 @@ final class FFINouraStore: NouraStore {
     }
 
     func orbReview() async -> OrbReviewView? {
-        guard let review: OrbReviewSnapshot = try? await FFIKernelQueue.run({ [box] in
+        guard let review: OrbReviewSnapshot = await read("orb-review", { [box] in
             box.app.orbReview()
         }) else {
             return nil
@@ -1668,7 +1669,7 @@ final class FFINouraStore: NouraStore {
     }
 
     func waitingToolApprovals() async -> [ToolApprovalView] {
-        let items: [ToolApprovalSnapshot] = (try? await FFIKernelQueue.run { [box] in
+        let items: [ToolApprovalSnapshot] = (await read("waiting-tool-approvals") { [box] in
             box.app.waitingToolApprovals()
         }) ?? []
         return items.map {
@@ -1703,7 +1704,7 @@ final class FFINouraStore: NouraStore {
     }
 
     func orbCapabilities(orbID: String) async -> OrbCapabilitiesView? {
-        guard let caps: OrbCapabilitiesSnapshot = try? await FFIKernelQueue.run({ [box] in
+        guard let caps: OrbCapabilitiesSnapshot = await read("orb-capabilities", { [box] in
             try box.app.orbCapabilities(orbId: orbID)
         }) else {
             return nil
@@ -1720,7 +1721,7 @@ final class FFINouraStore: NouraStore {
     }
 
     func aiProviderChoices() async -> [AiProviderChoiceView] {
-        let choices: [AiProviderChoiceSnapshot] = (try? await FFIKernelQueue.run { [box] in
+        let choices: [AiProviderChoiceSnapshot] = (await read("ai-provider-choices") { [box] in
             box.app.aiProviderChoices()
         }) ?? []
         return choices.map {
@@ -1750,7 +1751,7 @@ final class FFINouraStore: NouraStore {
     // MARK: - Members (Phase 4)
 
     func members() async -> MembersView? {
-        guard let screen: MembersSnapshot = try? await FFIKernelQueue.run({ [box] in
+        guard let screen: MembersSnapshot = await read("members", { [box] in
             box.app.membersSnapshot()
         }) else {
             return nil
@@ -1829,11 +1830,9 @@ final class FFINouraStore: NouraStore {
         )
     }
 
-    func performMembers(_ command: MembersCommand) async {
+    func performMembers(_ command: MembersCommand) async throws {
         let action = Self.ffiMembersAction(command)
-        _ = try? await FFIKernelQueue.run { [box] in
-            try box.app.membersAction(action: action)
-        }
+        try await act { [box] in try box.app.membersAction(action: action) }
     }
 
     // MARK: - FFI mapping
@@ -2467,27 +2466,3 @@ final class FFINouraStore: NouraStore {
 }
 
 #endif
-
-// MARK: - Store selection
-
-enum StoreFactory {
-    /// Synchronous store used by previews and tests that do not launch a kernel.
-    @MainActor
-    static func make() -> any NouraStore {
-        DemoNouraStore()
-    }
-
-    /// Launches the Rust kernel when the bridge is linked. The demo workspace
-    /// is the fallback only when the kernel can't start.
-    @MainActor
-    static func makeAsync() async -> any NouraStore {
-        #if MOBILE_FFI_ENABLED
-        do {
-            return try await FFINouraStore.launch()
-        } catch {
-            NSLog("Noura: mobile-ffi launch failed, using the demo workspace: \(error.localizedDescription)")
-        }
-        #endif
-        return DemoNouraStore()
-    }
-}

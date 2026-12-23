@@ -24,6 +24,29 @@
         }
       }
     },
+    "%@ isn't running.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ isn't running."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ no está en marcha."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ne fonctionne pas."
+          }
+        }
+      }
+    },
     "%@, current workspace": {
       "localizations": {
         "en": {
@@ -112,6 +135,29 @@
         }
       }
     },
+    "%d items couldn't be read": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d items couldn't be read"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron leer %d elementos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d éléments n’ont pas pu être lus"
+          }
+        }
+      }
+    },
     "%d min ago": {
       "localizations": {
         "en": {
@@ -130,6 +176,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hace %d min"
+          }
+        }
+      }
+    },
+    "1 item couldn't be read": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 item couldn't be read"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo leer 1 elemento"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 élément n’a pas pu être lu"
           }
         }
       }
@@ -1740,6 +1809,29 @@
         }
       }
     },
+    "Couldn't open this note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't open this note"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo abrir esta nota"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’ouvrir cette note"
+          }
+        }
+      }
+    },
     "Couldn't save": {
       "localizations": {
         "en": {
@@ -2198,28 +2290,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eliminando…"
-          }
-        }
-      }
-    },
-    "Demo replies stay on this device.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Demo replies stay on this device."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les réponses de démo restent sur cet appareil."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Las respuestas de demo se quedan en este dispositivo."
           }
         }
       }
@@ -2836,6 +2906,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fin"
+          }
+        }
+      }
+    },
+    "Enter a name first.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a name first."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escribe primero un nombre."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrez d’abord un nom."
           }
         }
       }
@@ -4600,6 +4693,29 @@
         }
       }
     },
+    "New folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New folder"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nueva carpeta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouveau dossier"
+          }
+        }
+      }
+    },
     "New list": {
       "localizations": {
         "en": {
@@ -5150,28 +5266,6 @@
         }
       }
     },
-    "Notes, tasks, events, and chats return to their starting state.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notes, tasks, events, and chats return to their starting state."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notes, tâches, événements et discussions reviennent à l’état initial."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Las notas, tareas, eventos y chats vuelven al estado inicial."
-          }
-        }
-      }
-    },
     "Nothing here yet.": {
       "localizations": {
         "en": {
@@ -5234,6 +5328,190 @@
           "stringUnit": {
             "state": "translated",
             "value": "Avisos no disponibles"
+          }
+        }
+      }
+    },
+    "Noura couldn't add what you shared yet. It will try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura couldn't add what you shared yet. It will try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura aún no pudo añadir lo que compartiste. Lo intentará de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura n’a pas encore pu ajouter ce que vous avez partagé. Une nouvelle tentative suivra."
+          }
+        }
+      }
+    },
+    "Noura couldn't change this plugin.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura couldn't change this plugin."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura no pudo cambiar este plugin."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura n’a pas pu modifier ce plugin."
+          }
+        }
+      }
+    },
+    "Noura couldn't find “%@” on this device.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura couldn't find “%@” on this device."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura no encontró «%@» en este dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura n’a pas trouvé « %@ » sur cet appareil."
+          }
+        }
+      }
+    },
+    "Noura couldn't open “%@”.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura couldn't open “%@”."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura no pudo abrir «%@»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura n’a pas pu ouvrir « %@ »."
+          }
+        }
+      }
+    },
+    "Noura couldn't reach its shared folder.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura couldn't reach its shared folder."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura no pudo acceder a su carpeta compartida."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura n’a pas pu accéder à son dossier partagé."
+          }
+        }
+      }
+    },
+    "Noura couldn't read its data on this device.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura couldn't read its data on this device."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura no pudo leer sus datos en este dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura n’a pas pu lire ses données sur cet appareil."
+          }
+        }
+      }
+    },
+    "Noura couldn't read its folder on this device.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura couldn't read its folder on this device."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura no pudo leer su carpeta en este dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura n’a pas pu lire son dossier sur cet appareil."
+          }
+        }
+      }
+    },
+    "Noura doesn't know which workspace you used last.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura doesn't know which workspace you used last."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura no sabe qué espacio de trabajo usaste por última vez."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noura ne sait pas quel espace de travail vous avez utilisé en dernier."
           }
         }
       }
@@ -5414,6 +5692,29 @@
         }
       }
     },
+    "Open Noura to see today's tasks": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Noura to see today's tasks"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre Noura para ver las tareas de hoy"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez Noura pour voir les tâches du jour"
+          }
+        }
+      }
+    },
     "Open browser": {
       "localizations": {
         "en": {
@@ -5498,6 +5799,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abrir nota"
+          }
+        }
+      }
+    },
+    "Open “%@”": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open “%@”"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir «%@»"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir « %@ »"
           }
         }
       }
@@ -6580,28 +6904,6 @@
         }
       }
     },
-    "Reset Demo Data": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reset Demo Data"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réinitialiser la démo"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restablecer demo"
-          }
-        }
-      }
-    },
     "Reset defaults": {
       "localizations": {
         "en": {
@@ -7148,6 +7450,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Compartir archivo del kit"
+          }
+        }
+      }
+    },
+    "Share log": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share log"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compartir registro"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partager le journal"
           }
         }
       }
@@ -8054,24 +8379,25 @@
         }
       }
     },
-    "The demo workspace stays on this device.": {
+    "That item is no longer in this workspace.": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The demo workspace stays on this device."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "L’espace de démo reste sur cet appareil."
+            "value": "That item is no longer in this workspace."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El espacio de demo se queda en este dispositivo."
+            "value": "Ese elemento ya no está en este espacio de trabajo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet élément n’est plus dans cet espace de travail."
           }
         }
       }
@@ -8164,6 +8490,29 @@
         }
       }
     },
+    "There is nothing to save.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There is nothing to save."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay nada que guardar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il n’y a rien à enregistrer."
+          }
+        }
+      }
+    },
     "This device stopped trusting your account's device list. Try again or reset your devices.": {
       "localizations": {
         "en": {
@@ -8226,6 +8575,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Este iPhone"
+          }
+        }
+      }
+    },
+    "This note changed somewhere else since you opened it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This note changed somewhere else since you opened it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta nota cambió en otro lugar desde que la abriste."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette note a été modifiée ailleurs depuis que vous l’avez ouverte."
           }
         }
       }
@@ -8622,6 +8994,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Deshacer ejecución"
+          }
+        }
+      }
+    },
+    "Untitled": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untitled"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin título"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sans titre"
           }
         }
       }
@@ -9132,6 +9527,29 @@
         }
       }
     },
+    "Workspace root": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace root"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raíz del espacio de trabajo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Racine de l’espace de travail"
+          }
+        }
+      }
+    },
     "Workspace sync": {
       "localizations": {
         "en": {
@@ -9458,6 +9876,75 @@
           "stringUnit": {
             "state": "translated",
             "value": "en Tareas"
+          }
+        }
+      }
+    },
+    "“%@” couldn't save, so your text is in “%@”.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” couldn't save, so your text is in “%@”."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» no se pudo guardar. Tu texto está en «%@»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » n’a pas pu être enregistrée. Votre texte est dans « %@ »."
+          }
+        }
+      }
+    },
+    "“%@” couldn't save: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” couldn't save: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» no se pudo guardar: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » n’a pas pu être enregistrée : %@"
+          }
+        }
+      }
+    },
+    "“%@” took too long to open.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” took too long to open."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» tardó demasiado en abrirse."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » a mis trop de temps à s’ouvrir."
           }
         }
       }

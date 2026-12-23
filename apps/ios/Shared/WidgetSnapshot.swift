@@ -15,6 +15,14 @@ struct WidgetWorkspaceSnapshot: Codable, Hashable, Sendable {
     var recentNoteTitle: String?
     var recentNoteID: String?
     var updatedAt: Date
+    /// False when Tasks was off or couldn't be read, so an empty list isn't
+    /// shown as a free day.
+    var tasksKnown: Bool?
+
+    /// Whether `todayTasks` still describes `date`.
+    func knowsTasks(on date: Date, calendar: Calendar = .current) -> Bool {
+        tasksKnown == true && calendar.isDate(updatedAt, inSameDayAs: date)
+    }
 
     static let empty = WidgetWorkspaceSnapshot(
         workspaceID: "",
@@ -23,7 +31,8 @@ struct WidgetWorkspaceSnapshot: Codable, Hashable, Sendable {
         openTaskCount: 0,
         recentNoteTitle: nil,
         recentNoteID: nil,
-        updatedAt: Date()
+        updatedAt: .distantPast,
+        tasksKnown: false
     )
 }
 

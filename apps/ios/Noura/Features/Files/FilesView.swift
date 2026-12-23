@@ -211,32 +211,7 @@ struct FileBrowserScreen: View {
 
     @ViewBuilder
     private func attentionRow(_ item: InboxItem) -> some View {
-        if item.kind == .task, let taskID = item.taskID {
-            HStack(spacing: 12) {
-                Button {
-                    completeTask(taskID)
-                } label: {
-                    Image(systemName: "circle")
-                        .font(.system(size: 22, weight: .regular))
-                        .foregroundStyle(Theme.tint(named: "green"))
-                        .frame(width: 32, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Complete \(item.title)")
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title)
-                        .font(.body)
-                        .foregroundStyle(.primary)
-                    Text(item.detail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.vertical, 2)
-        } else if let noteID = item.noteID {
+        if let noteID = item.noteID {
             NavigationLink(value: FileRoute.note(noteID)) {
                 HStack(spacing: 12) {
                     Image(systemName: item.symbol)
@@ -276,16 +251,6 @@ struct FileBrowserScreen: View {
                 Spacer(minLength: 0)
             }
             .padding(.vertical, 2)
-        }
-    }
-
-    private func completeTask(_ taskID: String) {
-        Task {
-            do {
-                try await app.toggleTask(id: taskID)
-            } catch {
-                errorMessage = error.localizedDescription
-            }
         }
     }
 

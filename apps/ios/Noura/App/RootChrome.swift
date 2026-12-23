@@ -312,7 +312,7 @@ struct WorkspaceSwitcherSheet: View {
                         } label: {
                             HStack(spacing: 12) {
                                 PluginIconTile(
-                                    symbol: workspace.kind == .demo ? "doc.text.fill" : "folder.fill",
+                                    symbol: "folder.fill",
                                     tint: Theme.brand,
                                     size: 30
                                 )

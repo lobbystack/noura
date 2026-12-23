@@ -105,6 +105,17 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           FFI_LIB="${SRCROOT}/.build/libmobile_ffi.a"
+          PLUGINS="${SRCROOT}/Noura/Resources/KernelPlugins"
+          if [ "${CONFIGURATION}" = "Release" ]; then
+            if [ ! -f "${FFI_LIB}" ] || [ "${MOBILE_FFI_ENABLED}" != "MOBILE_FFI_ENABLED" ]; then
+              echo "error: A Release build needs the Rust kernel. Run scripts/build-ios-ffi.sh and scripts/sync-mobile-ffi.sh."
+              exit 1
+            fi
+            if [ -z "$(find "${PLUGINS}" -name '*.wasm' -print -quit)" ]; then
+              echo "error: A Release build needs the bundled plugins. Run scripts/build-ios-plugins.sh."
+              exit 1
+            fi
+          fi
           if [ -f "${FFI_LIB}" ]; then
             if [ "${MOBILE_FFI_ENABLED}" != "MOBILE_FFI_ENABLED" ]; then
               echo "warning: .build/libmobile_ffi.a exists but Config/MobileFFI.xcconfig is not synced. Run scripts/sync-mobile-ffi.sh."

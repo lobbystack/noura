@@ -1,4 +1,5 @@
 import Foundation
+@testable import Noura
 import UIKit
 
 struct DemoState: Codable {
@@ -44,7 +45,7 @@ enum DemoSeed {
 
         return DemoState(
             workspaces: [
-                WorkspaceSummary(id: "ws-demo", name: "Noura Démo", detail: "On this iPhone", kind: .demo),
+                WorkspaceSummary(id: "ws-demo", name: "Noura Démo", detail: "On this iPhone", kind: .local),
                 WorkspaceSummary(id: "ws-field", name: "Field Notes", detail: "On this iPhone", kind: .local)
             ],
             currentWorkspaceID: "ws-demo",

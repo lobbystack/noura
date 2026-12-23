@@ -2,13 +2,11 @@ import Foundation
 
 /// The data contract between the SwiftUI shell and the Noura kernel.
 ///
-/// The app ships with `DemoNouraStore` so it runs offline before the Rust
-/// kernel is linked. Once `crates/mobile-ffi` is ready, `FFINouraStore`
-/// implements this protocol over the UniFFI client and `AppModel` keeps the
-/// same call sites. Views never read files or databases directly.
+/// `FFINouraStore` implements it over the UniFFI client, and is the only
+/// store the app has. Tests bring their own. Views never read files or
+/// databases directly.
 @MainActor
 protocol NouraStore: AnyObject {
-    var isDemo: Bool { get }
     var activeWorkspaceRootPath: String? { get }
 
     /// Called on the main actor when the store changes outside the app's own
@@ -26,7 +24,7 @@ protocol NouraStore: AnyObject {
     func inbox() async -> InboxState
     func fileTree() async -> [FileNode]
     func fileData(id: String) async -> Data?
-    func note(id: String) async -> NoteDocument?
+    func note(id: String) async throws -> NoteDocument
     func saveNote(id: String, body: String) async throws
     func createNote(parentID: String?, title: String, body: String) async throws -> NoteDocument
     func createFolder(parentID: String?, name: String) async throws -> FileNode
@@ -42,37 +40,29 @@ protocol NouraStore: AnyObject {
 
     // Plugins
     func plugins() async -> [PluginInfo]
-    func tasks() async -> [TaskItem]
-    func toggleTask(id: String) async throws
-    func addTask(title: String, due: Date?, projectID: String?) async throws -> TaskItem
-    func deleteTask(id: String) async throws
-    func projects() async -> [ProjectItem]
-    func addProject(name: String, summary: String, due: Date?) async throws -> ProjectItem
-    func deleteProject(id: String) async throws
-    func calendarEvents() async -> [CalendarEvent]
-    func addEvent(title: String, start: Date, end: Date) async throws -> CalendarEvent
-    func deleteEvent(id: String) async throws
     func threads() async -> [ChatThread]
     func messages(threadID: String) async -> [ChatMessage]
     func createThread(title: String) async throws -> ChatThread
     func sendMessage(threadID: String, text: String) async throws -> ChatMessage
 
+    /// A problem the kernel reported outside any call, once.
+    func takeNotice() async -> String?
+
     // Sync and maintenance
     func syncStatus() async -> SyncStatus
-    func resetDemo() async
 
     // Encrypted Sync v2 and account
     func accountState() async -> AccountState
-    func performAccount(_ command: AccountCommand) async
-    func deleteAccount() async
-    func openAuthPage(server: String) async
+    func performAccount(_ command: AccountCommand) async throws
+    func deleteAccount() async throws
+    func openAuthPage(server: String) async throws
     func syncState() async -> SyncState
-    func performSync(_ command: SyncCommand) async
+    func performSync(_ command: SyncCommand) async throws
     func backgroundRefresh() async
-    func flushForBackground() async
+    func flushForBackground() async throws
 
     // Live text collaboration (§22)
-    func liveNoteLocalEdit(id: String, from old: String, to new: String) async
+    func liveNoteLocalEdit(id: String, from old: String, to new: String) async throws
     func liveNotePoll(id: String, shown: String, selection: NSRange?, typing: Bool) async -> LiveNoteUpdate
     func liveNoteClosed(id: String) async
 
@@ -82,8 +72,8 @@ protocol NouraStore: AnyObject {
     func pluginInboxSections() async -> [PluginInboxSectionView]
     func pluginView(place: PluginPlace) async -> PluginViewState
     func pluginRows(pageID: String, nodeID: String, start: Int, count: Int) async -> PluginRowsResult
-    func sendPluginEvent(place: PluginPlace, event: PluginEvent) async
-    func setPluginEnabled(id: String, enabled: Bool) async -> Bool
+    func sendPluginEvent(place: PluginPlace, event: PluginEvent) async throws
+    func setPluginEnabled(id: String, enabled: Bool) async throws
 
     // Orbs home and runs
     func languageChoice() async -> AppLanguage
@@ -112,7 +102,7 @@ protocol NouraStore: AnyObject {
 
     // Members
     func members() async -> MembersView?
-    func performMembers(_ command: MembersCommand) async
+    func performMembers(_ command: MembersCommand) async throws
 
     // Attachments from the document picker or photo library
     func importAttachment(parentID: String?, name: String, data: Data) async throws -> FileNode
@@ -121,15 +111,16 @@ protocol NouraStore: AnyObject {
 extension NouraStore {
     var activeWorkspaceRootPath: String? { nil }
 
+    func takeNotice() async -> String? { nil }
     func accountState() async -> AccountState { AccountState() }
-    func performAccount(_ command: AccountCommand) async {}
-    func deleteAccount() async {}
-    func openAuthPage(server: String) async {}
+    func performAccount(_ command: AccountCommand) async throws {}
+    func deleteAccount() async throws {}
+    func openAuthPage(server: String) async throws {}
     func syncState() async -> SyncState { SyncState() }
-    func performSync(_ command: SyncCommand) async {}
+    func performSync(_ command: SyncCommand) async throws {}
     func backgroundRefresh() async {}
-    func flushForBackground() async {}
-    func liveNoteLocalEdit(id: String, from old: String, to new: String) async {}
+    func flushForBackground() async throws {}
+    func liveNoteLocalEdit(id: String, from old: String, to new: String) async throws {}
     func liveNotePoll(id: String, shown: String, selection: NSRange?, typing: Bool) async -> LiveNoteUpdate {
         LiveNoteUpdate()
     }
@@ -144,8 +135,8 @@ extension NouraStore {
     func pluginRows(pageID: String, nodeID: String, start: Int, count: Int) async -> PluginRowsResult {
         PluginRowsResult(rows: [], error: nil)
     }
-    func sendPluginEvent(place: PluginPlace, event: PluginEvent) async {}
-    func setPluginEnabled(id: String, enabled: Bool) async -> Bool { false }
+    func sendPluginEvent(place: PluginPlace, event: PluginEvent) async throws {}
+    func setPluginEnabled(id: String, enabled: Bool) async throws {}
 
     func orbsHome() async -> OrbsHomeView? { nil }
     func languageChoice() async -> AppLanguage { L10n.current }
@@ -201,7 +192,7 @@ extension NouraStore {
     }
 
     func members() async -> MembersView? { nil }
-    func performMembers(_ command: MembersCommand) async {}
+    func performMembers(_ command: MembersCommand) async throws {}
 
     func importAttachment(parentID: String?, name: String, data: Data) async throws -> FileNode {
         throw NouraStoreError.notSupported("Attachments are not available in this store.")

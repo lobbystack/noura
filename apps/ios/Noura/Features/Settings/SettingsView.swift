@@ -259,7 +259,7 @@ struct WorkspacesSettingsView: View {
                         select(workspace)
                     } label: {
                         HStack(spacing: 12) {
-                            PluginIconTile(symbol: workspace.kind == .demo ? "doc.text.fill" : "folder.fill", tint: Theme.brand, size: 30)
+                            PluginIconTile(symbol: "folder.fill", tint: Theme.brand, size: 30)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(workspace.name)
                                     .foregroundStyle(.primary)
@@ -338,21 +338,17 @@ struct SyncSettingsView: View {
 
     var body: some View {
         List {
-            if app.store.isDemo {
-                demoSection
-            } else {
-                accountSection
-                if case .signedIn(let view) = app.account.phase {
-                    signedInExtraSections(view)
-                }
-                if app.account.invitation != nil {
-                    invitationSection
-                } else if case .signedOut = app.account.phase {
-                    invitationOpenSection
-                    recoveryOpenSection
-                }
-                workspaceSyncSection
+            accountSection
+            if case .signedIn(let view) = app.account.phase {
+                signedInExtraSections(view)
             }
+            if app.account.invitation != nil {
+                invitationSection
+            } else if case .signedOut = app.account.phase {
+                invitationOpenSection
+                recoveryOpenSection
+            }
+            workspaceSyncSection
         }
         .listStyle(.insetGrouped)
         .navigationTitle(L10n.tr("Sync & Account"))
@@ -444,19 +440,10 @@ struct SyncSettingsView: View {
             }
         }
         .task(id: serverDraft) {
-            guard serverLoaded, !app.store.isDemo, serverDraft != app.account.server else { return }
+            guard serverLoaded, serverDraft != app.account.server else { return }
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard !Task.isCancelled, serverDraft != app.account.server else { return }
             await app.performAccount(.setServer(serverDraft))
-        }
-    }
-
-    private var demoSection: some View {
-        Section {
-            LabeledContent(L10n.tr("Status"), value: app.syncStatus.label)
-            LabeledContent(L10n.tr("Storage"), value: "Demo store on this device")
-        } footer: {
-            Text(L10n.tr("The demo workspace stays on this device."))
         }
     }
 
@@ -1674,13 +1661,13 @@ struct PluginsSettingsView: View {
     }
 
     private var showsAiProviders: Bool {
-        !app.store.isDemo && app.plugins.contains { $0.id == "chat" || $0.id == "orbs" }
+        app.plugins.contains { $0.id == "chat" || $0.id == "orbs" }
     }
 
     var body: some View {
         List {
             let pages = app.pluginSettingsPages
-            if (!pages.isEmpty && !app.store.isDemo) || showsAiProviders {
+            if !pages.isEmpty || showsAiProviders {
                 Section(L10n.tr("Plugin settings")) {
                     if showsAiProviders {
                         Button {
@@ -1701,19 +1688,17 @@ struct PluginsSettingsView: View {
                         }
                         .accessibilityIdentifier("plugin-settings-ai-providers")
                     }
-                    if !app.store.isDemo {
-                        ForEach(pages) { page in
-                            NavigationLink {
-                                PluginSettingsScreen(sectionID: page.sectionID)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "gearshape")
-                                        .font(.system(size: 16, weight: .medium))
-                                        .foregroundStyle(Theme.brand)
-                                        .frame(width: 24)
-                                    Text(page.title)
-                                        .foregroundStyle(.primary)
-                                }
+                    ForEach(pages) { page in
+                        NavigationLink {
+                            PluginSettingsScreen(sectionID: page.sectionID)
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "gearshape")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundStyle(Theme.brand)
+                                    .frame(width: 24)
+                                Text(page.title)
+                                    .foregroundStyle(.primary)
                             }
                         }
                     }
@@ -1758,7 +1743,7 @@ private struct PluginSettingsRow: View {
                     Text(L10n.tr(plugin.name))
                         .font(.body)
                         .foregroundStyle(plugin.availability == .desktopOnly ? .secondary : .primary)
-                    if !app.store.isDemo && plugin.availability == .available && plugin.running {
+                    if plugin.availability == .available && plugin.running {
                         Circle()
                             .fill(Theme.tint(named: "green"))
                             .frame(width: 7, height: 7)
@@ -1779,7 +1764,7 @@ private struct PluginSettingsRow: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
-                } else if !app.store.isDemo && !plugin.installed {
+                } else if !plugin.installed {
                     Text(L10n.tr("Not installed in this build"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -1797,7 +1782,7 @@ private struct PluginSettingsRow: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(platformLabel)
             }
-            if !app.store.isDemo && plugin.availability == .available && plugin.installed {
+            if plugin.availability == .available && plugin.installed {
                 if updating {
                     ProgressView().controlSize(.small)
                 } else {
@@ -1816,8 +1801,7 @@ private struct PluginSettingsRow: View {
     private func toggle(_ enabled: Bool) {
         updating = true
         Task { @MainActor in
-            let ok = await app.setPluginEnabled(id: plugin.id, enabled: enabled)
-            _ = ok
+            await app.setPluginEnabled(id: plugin.id, enabled: enabled)
             updating = false
         }
     }
@@ -1835,7 +1819,6 @@ private struct PluginSettingsRow: View {
 
 struct AboutView: View {
     @Environment(AppModel.self) private var app
-    @State private var showingReset = false
 
     private var version: String {
         let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
@@ -1875,7 +1858,7 @@ struct AboutView: View {
             }
 
             Section {
-                LabeledContent(L10n.tr("Storage"), value: app.store.isDemo ? "Demo store on this device" : "Local workspace")
+                LabeledContent(L10n.tr("Storage"), value: L10n.tr("On this device"))
                 LabeledContent("Editor", value: EditorHostRegistry.shared.isAvailable ? "editor-egui" : "Native Markdown")
                 LabeledContent("License", value: "MIT")
                 NavigationLink(L10n.tr("Open-source licenses")) {
@@ -1895,31 +1878,10 @@ struct AboutView: View {
                 }
             }
 
-            if app.store.isDemo {
-                Section {
-                    Button(L10n.tr("Reset Demo Data"), role: .destructive) {
-                        showingReset = true
-                    }
-                } footer: {
-                    Text(L10n.tr("Notes, tasks, events, and chats return to their starting state."))
-                }
-            }
         }
         .listStyle(.insetGrouped)
         .navigationTitle(L10n.tr("About"))
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog(
-            "Reset demo data?",
-            isPresented: $showingReset,
-            titleVisibility: .visible
-        ) {
-            Button(L10n.tr("Reset"), role: .destructive) {
-                Task { await app.resetDemo() }
-            }
-            Button(L10n.tr("Cancel"), role: .cancel) {}
-        } message: {
-            Text(L10n.tr("Notes, tasks, events, and chats return to their starting state."))
-        }
     }
 }
 

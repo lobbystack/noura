@@ -20,7 +20,8 @@ struct NouraWidgetProvider: TimelineProvider {
                 openTaskCount: 2,
                 recentNoteTitle: "Weekly review",
                 recentNoteID: nil,
-                updatedAt: Date()
+                updatedAt: Date(),
+                tasksKnown: true
             )
         )
     }
@@ -32,8 +33,10 @@ struct NouraWidgetProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<NouraWidgetEntry>) -> Void) {
         let entry = NouraWidgetEntry(date: Date(), snapshot: WidgetSnapshotStore.read())
-        let nextUpdate = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date().addingTimeInterval(1800)
-        completion(Timeline(entries: [entry], policy: .after(nextUpdate)))
+        // A second entry at midnight, so yesterday's list never passes for today's.
+        let midnight = Calendar.current.startOfDay(for: Date().addingTimeInterval(86_400))
+        let tomorrow = NouraWidgetEntry(date: midnight, snapshot: entry.snapshot)
+        completion(Timeline(entries: [entry, tomorrow], policy: .after(Date().addingTimeInterval(1800))))
     }
 }
 
@@ -127,7 +130,7 @@ private struct QuickCaptureWidgetView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                Text("New note")
+                Text(L10n.tr("New note"))
                     .font(.headline)
                     .foregroundStyle(.primary)
                 if let recent = entry.snapshot.recentNoteTitle, !recent.isEmpty {
@@ -150,7 +153,7 @@ private struct QuickCaptureWidgetView: View {
                             .lineLimit(1)
                     }
                     Spacer()
-                    if entry.snapshot.openTaskCount > 0 {
+                    if entry.snapshot.openTaskCount > 0, entry.snapshot.knowsTasks(on: entry.date) {
                         Text(L10n.format("%d due", entry.snapshot.openTaskCount))
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
@@ -231,7 +234,13 @@ private struct TodayTasksWidgetView: View {
                 .accessibilityLabel(L10n.tr("New note"))
             }
 
-            if entry.snapshot.todayTasks.isEmpty {
+            if !entry.snapshot.knowsTasks(on: entry.date) {
+                Spacer(minLength: 0)
+                Text(L10n.tr("Open Noura to see today's tasks"))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            } else if entry.snapshot.todayTasks.isEmpty {
                 Spacer(minLength: 0)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.tr("No tasks today"))

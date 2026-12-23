@@ -9,7 +9,7 @@
 #   xcodebuild ... -scheme Noura build
 #
 # Pass another output directory as the first argument to sync a custom build,
-# or --reset to return to the demo store and native editor.
+# or --reset to build without the kernel, which only Debug allows.
 
 set -eu
 
@@ -21,10 +21,10 @@ if [ "${1:-}" = "--reset" ]; then
   cat > "${IOS_DIR}/Config/MobileFFI.xcconfig" <<'EOF'
 // Mobile FFI build settings.
 //
-// The checked-in values keep the app on the in-memory DemoNouraStore and the
-// native Markdown editor. When crates/mobile-ffi has been built for iOS, run
-// apps/ios/scripts/sync-mobile-ffi.sh to copy the generated bindings and
-// rewrite this file with the linker flags and MOBILE_FFI_ENABLED condition.
+// These values build the app without the kernel: a Debug build opens on an
+// error screen and a Release build doesn't compile. Run
+// apps/ios/scripts/sync-mobile-ffi.sh after scripts/build-ios-ffi.sh to copy
+// the bindings and rewrite this file.
 
 MOBILE_FFI_LDFLAGS =
 MOBILE_FFI_ENABLED =
@@ -43,7 +43,7 @@ EOF
 // FFINouraStore.swift.
 #endif
 EOF
-  echo "Reset apps/ios to the demo store and native editor."
+  echo "Reset apps/ios to build without the kernel."
   exit 0
 fi
 
@@ -71,7 +71,7 @@ cp -R "${INCLUDE_DIR}" "${IOS_DIR}/.build/include"
 cp "${SWIFT_BINDINGS}" "${IOS_DIR}/Generated/MobileFFI/MobileFFI.swift"
 
 cat > "${IOS_DIR}/Config/MobileFFI.xcconfig" <<'EOF'
-// Written by scripts/sync-mobile-ffi.sh. Re-run with --reset to use the demo store.
+// Written by scripts/sync-mobile-ffi.sh. Re-run with --reset to build without the kernel.
 MOBILE_FFI_LDFLAGS = -force_load "$(SRCROOT)/.build/libmobile_ffi.a" -framework Security -framework SystemConfiguration
 MOBILE_FFI_ENABLED = MOBILE_FFI_ENABLED
 SWIFT_INCLUDE_PATHS = $(inherited) "$(SRCROOT)/.build/include"
