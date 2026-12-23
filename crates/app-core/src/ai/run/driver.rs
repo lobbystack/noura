@@ -1518,7 +1518,7 @@ impl Ai {
     }
 
     /// Let a test hold the tool call to `tool` before it runs.
-    fn gate(&self, tool: &str) {
+    pub(in crate::ai) fn gate(&self, tool: &str) {
         #[cfg(feature = "test-hooks")]
         {
             let gate = lock(&self.hooks).gate.clone();

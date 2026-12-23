@@ -2000,6 +2000,7 @@ fn narrow_tasks_a_notice_and_sync_signed_out_render() {
         let Some(Scene {
             mut harness,
             folder,
+            ..
         }) = render("tasks-page", theme)
         else {
             return;
@@ -2080,6 +2081,7 @@ fn links_in_a_tasks_description_render() {
         let Some(Scene {
             mut harness,
             folder,
+            ..
         }) = render("tasks-page", theme)
         else {
             return;

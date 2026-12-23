@@ -149,6 +149,9 @@ pub struct Services {
     pub objects: Option<Arc<dyn WorkspaceObjects>>,
     /// The object types the workspace's running plugins hold.
     pub types: ObjectTypes,
+    /// The only types the plugin may register, or none for any. One that
+    /// Noura's AI built registers the types it listed when it installed.
+    pub only_types: Option<Vec<String>>,
     /// Sends requests through `local-core`'s web access boundary, for
     /// `network`.
     pub network: Option<Arc<HostRequests>>,
@@ -728,7 +731,7 @@ const MAX_MENU_ENTRIES: usize = 200;
 
 /// Why a plugin that may reach `hosts` can't open `url`: it isn't a plain
 /// HTTPS address on one of them.
-fn check_openable(url: &str, hosts: &[String]) -> Result<(), String> {
+pub fn check_openable(url: &str, hosts: &[String]) -> Result<(), String> {
     let parsed = url::Url::parse(url).map_err(|_| "That isn't a web address.".to_owned())?;
     let host = parsed.host_str().unwrap_or_default();
     if parsed.scheme() != "https"
@@ -1937,15 +1940,35 @@ impl PluginInstance {
         Ok(declared
             .into_iter()
             .map(|declared| {
-                let registered = state.services.types.register(
-                    &state.plugin,
-                    state.instance,
-                    &declared.name,
-                    &declared.schema,
-                );
+                let checked = state
+                    .services
+                    .only_types
+                    .as_ref()
+                    .is_none_or(|types| types.contains(&declared.name));
+                let registered = if checked {
+                    state.services.types.register(
+                        &state.plugin,
+                        state.instance,
+                        &declared.name,
+                        &declared.schema,
+                    )
+                } else {
+                    Err(TypeError::NotListedBefore {
+                        object_type: declared.name.clone(),
+                    })
+                };
                 (declared.name, registered)
             })
             .collect())
+    }
+
+    /// The names of the object types the plugin lists.
+    pub(crate) fn listed_object_types(&mut self) -> Result<Vec<String>, PluginError> {
+        let export = self.object_types_export()?;
+        let declared = export
+            .call_types(&mut self.store)
+            .map_err(|error| self.failed(&error))?;
+        Ok(declared.into_iter().map(|declared| declared.name).collect())
     }
 
     pub(crate) fn render_panel(&mut self, object: &str) -> Result<Vec<Node>, PluginError> {

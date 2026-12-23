@@ -249,22 +249,9 @@ impl App {
     /// have. A date or a date and time of the wrong form never reaches it.
     pub fn send_plugin_event(&mut self, place: &PluginPlace, event: &Event) {
         self.forget_name_draft(place, event);
-        let object;
-        let at = match place {
-            PluginPlace::Page(page_id) => ViewAt::Page(page_id),
-            PluginPlace::Sidebar(page_id) => ViewAt::Sidebar(page_id),
-            PluginPlace::Settings(section_id) => ViewAt::Settings(section_id),
-            PluginPlace::Inbox { plugin, section } => ViewAt::Inbox { plugin, section },
-            PluginPlace::Panel(tab) => {
-                let Some(open) = self.panel_object(*tab) else {
-                    return;
-                };
-                object = open;
-                ViewAt::Panel {
-                    object_type: &object.0,
-                    object_id: &object.1,
-                }
-            }
+        let object = self.object_at(place);
+        let Some(at) = view_at(place, object.as_ref()) else {
+            return;
         };
         // A chat this event sends works in the folder of the note this
         // window shows.
@@ -280,6 +267,22 @@ impl App {
             window: self.key,
         });
         self.plugins_changed();
+    }
+
+    /// Whether the web link `url`, which you clicked in the plugin's view at
+    /// `place`, shows its whole address before it opens: the AI built the
+    /// plugin, which may not reach the link's host.
+    pub fn plugin_link_asks(&self, place: &PluginPlace, url: &str) -> bool {
+        let object = self.object_at(place);
+        view_at(place, object.as_ref()).is_some_and(|at| self.session.plugins().link_asks(at, url))
+    }
+
+    /// The type and ID of the object whose properties panel `place` is.
+    fn object_at(&self, place: &PluginPlace) -> Option<(String, String)> {
+        match place {
+            PluginPlace::Panel(tab) => self.panel_object(*tab),
+            _ => None,
+        }
     }
 
     /// The type and ID of the object open in `tab`.
@@ -665,4 +668,21 @@ fn shows_name_field(node: &ViewNode, id: &str, started: &str) -> bool {
     node.children
         .iter()
         .any(|child| shows_name_field(child, id, started))
+}
+
+/// The view at `place`, whose panel shows `object`.
+fn view_at<'a>(place: &'a PluginPlace, object: Option<&'a (String, String)>) -> Option<ViewAt<'a>> {
+    Some(match place {
+        PluginPlace::Page(page_id) => ViewAt::Page(page_id),
+        PluginPlace::Sidebar(page_id) => ViewAt::Sidebar(page_id),
+        PluginPlace::Settings(section_id) => ViewAt::Settings(section_id),
+        PluginPlace::Inbox { plugin, section } => ViewAt::Inbox { plugin, section },
+        PluginPlace::Panel(_) => {
+            let (object_type, object_id) = object?;
+            ViewAt::Panel {
+                object_type,
+                object_id,
+            }
+        }
+    })
 }

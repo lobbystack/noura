@@ -1,0 +1,1017 @@
+//! What holds a plugin Noura's AI builds back, whatever the model was
+//! talked into: how a request split over several installs is judged, what
+//! an update may replace, whose types and names it may take, and what
+//! happens when the run stops, its Orb changes or Noura quits while it
+//! installs.
+
+use std::{
+    path::Path,
+    sync::{Arc, Condvar, Mutex},
+    time::{Duration, Instant},
+};
+
+use app_core::{AgentWorkspace, App, PluginAction, PluginRow, approvals::ApprovalScope};
+use local_core::Person;
+use serde_json::{Value, json};
+
+use super::ai_plugins::{
+    FORECAST, ORB, PAGES, READS, SENDS, build, calling, drive, edit, installing, launch, record,
+    row, send, told, workspace,
+};
+use crate::support::{
+    Fixture, orbs, plugins,
+    web::{FakeWeb, FakeWebClient},
+};
+
+const OWN: &str = "name = \"object-types\"";
+const TASKS: &str = "name = \"commands\"\ntargets = [\"tasks\"]";
+const READING: &str = "Read the files and folders in your workspace.";
+const FORECASTS: &str = "Connect to api.example.com.";
+const TITLED: &str = "name = \"commands\"";
+
+/// Write the manifest of the build in `folder` again.
+fn declare(folder: &Path, id: &str, version: &str, capabilities: &[&str]) {
+    std::fs::write(
+        folder.join("plugin.toml"),
+        plugins::manifest(id, "plugin.wasm", capabilities).replace(
+            "version = \"0.1.0\"\nint",
+            &format!("version = \"{version}\"\nint"),
+        ),
+    )
+    .unwrap();
+}
+
+/// Put `value` at the marker `marker` of the shape plugin in `folder`.
+fn shape(folder: &Path, marker: &str, value: &str) {
+    let path = folder.join("plugin.wasm");
+    let mut bytes = std::fs::read(&path).unwrap();
+    let marker = marker.as_bytes();
+    let at = bytes
+        .windows(marker.len())
+        .position(|window| window == marker)
+        .expect("the component holds the marker")
+        + marker.len();
+    let room = 96 - marker.len();
+    bytes[at..at + room].fill(b' ');
+    bytes[at..at + value.len()].copy_from_slice(value.as_bytes());
+    std::fs::write(path, bytes).unwrap();
+}
+
+fn install(folder: &str) -> (&'static str, Value) {
+    (
+        "install_plugin",
+        json!({ "folder": format!("build/{folder}") }),
+    )
+}
+
+fn version(app: &App, id: &str) -> Option<String> {
+    row(app, id).and_then(|row| row.version)
+}
+
+fn holds(app: &App, id: &str, line: &str) -> bool {
+    row(app, id)
+        .unwrap()
+        .approved
+        .iter()
+        .any(|approved| approved.description == line)
+}
+
+fn grant(row: &PluginRow, line: &str) -> plugin_host::Grant {
+    row.approved
+        .iter()
+        .find(|approved| approved.description == line)
+        .unwrap_or_else(|| panic!("{line} in {row:?}"))
+        .grant
+        .clone()
+}
+
+/// Holds each `install_plugin` call until [`Self::open`].
+#[derive(Default)]
+struct Gate {
+    state: Mutex<(usize, bool)>,
+    changed: Condvar,
+}
+
+impl Gate {
+    fn on(app: &mut App) -> Arc<Self> {
+        Self::at(app, "install_plugin")
+    }
+
+    /// Hold each call at `place` instead.
+    fn at(app: &mut App, place: &'static str) -> Arc<Self> {
+        let gate = Arc::new(Self::default());
+        let held = gate.clone();
+        app.set_ai_tool_gate(Some(Arc::new(move |tool: &str| {
+            if tool != place {
+                return;
+            }
+            let mut state = held.state.lock().unwrap();
+            state.0 += 1;
+            held.changed.notify_all();
+            while !state.1 {
+                state = held.changed.wait(state).unwrap();
+            }
+        })));
+        gate
+    }
+
+    fn wait(&self) {
+        self.wait_for(1);
+    }
+
+    /// Wait until `count` installs are held.
+    fn wait_for(&self, count: usize) {
+        let state = self.state.lock().unwrap();
+        let (state, _) = self
+            .changed
+            .wait_timeout_while(
+                state,
+                app_core::patience(Duration::from_secs(60)),
+                |state| state.0 < count,
+            )
+            .unwrap();
+        assert!(state.0 >= count, "{} installs started", state.0);
+    }
+
+    fn open(&self) {
+        self.state.lock().unwrap().1 = true;
+        self.changed.notify_all();
+    }
+}
+
+/// A question names everything the plugin could do after the install, so
+/// a request split over two installs shows as the whole.
+#[test]
+fn a_split_request_is_judged_and_shown_whole() {
+    for (outward, title, line) in [
+        (
+            FORECAST,
+            "beds wants to connect to api.example.com",
+            FORECASTS,
+        ),
+        (
+            "name = \"ai\"",
+            "beds wants to use your AI providers and Orbs",
+            SENDS,
+        ),
+        (
+            "name = \"paste\"",
+            "beds wants to paste into other apps",
+            "Paste text into the app you're typing in.",
+        ),
+    ] {
+        // Reaching out first, then reading.
+        let fixture = workspace("writes:\n- '*'\n");
+        let Some(folder) = build(&fixture, "hello_plugin", "beds", &[PAGES, outward]) else {
+            return;
+        };
+        let (mut app, _) = launch(&fixture, installing("beds"));
+        assert_eq!(send(&mut app, Some(ApprovalScope::Once)).len(), 1);
+        for (number, reads) in [READS, TASKS, OWN].into_iter().enumerate() {
+            declare(
+                &folder,
+                "beds",
+                &format!("0.2.{number}"),
+                &[PAGES, outward, reads],
+            );
+            let asked = send(&mut app, None);
+            assert_eq!(asked.len(), 1, "{reads} came quietly beside {outward}");
+            assert_eq!(asked[0].title, "Update beds?");
+            assert!(asked[0].details.contains(&line.to_owned()), "{asked:?}");
+            assert_eq!(asked[0].details.len(), 2, "{asked:?}");
+        }
+        assert_eq!(version(&app, "beds").as_deref(), Some("0.1.0"));
+
+        // Reading first, then reaching out.
+        let fixture = workspace("writes:\n- '*'\n");
+        let folder = build(&fixture, "hello_plugin", "beds", &[PAGES, READS]).unwrap();
+        let (mut app, _) = launch(&fixture, installing("beds"));
+        assert!(send(&mut app, None).is_empty());
+        declare(&folder, "beds", "0.2.0", &[PAGES, READS, outward]);
+        let asked = send(&mut app, None);
+        assert_eq!(asked[0].title, title);
+        assert!(asked[0].details.contains(&READING.to_owned()), "{asked:?}");
+    }
+}
+
+/// New code in a plugin that reaches out asks again, though it wants
+/// nothing new. The same run may fix its build after a yes to exactly
+/// these permissions, until it reads something untrusted.
+#[test]
+fn an_update_of_a_plugin_that_reaches_out_asks_again() {
+    let fixture = workspace("");
+    let Some(folder) = build(&fixture, "hello_plugin", "beds", &[READS, PAGES, FORECAST]) else {
+        return;
+    };
+    for (number, more) in ["", "other.example"].iter().enumerate() {
+        let folder = build(&fixture, "hello_plugin", &format!("fix{number}"), &[]).unwrap();
+        declare(
+            &folder,
+            "beds",
+            &format!("0.{}.0", number + 2),
+            &[
+                READS,
+                PAGES,
+                &FORECAST
+                    .replace(']', &format!(", \"{more}\"]"))
+                    .replace(", \"\"", ""),
+            ],
+        );
+    }
+    let (mut app, _) = launch(
+        &fixture,
+        calling(
+            vec![install("beds"), install("fix0"), install("fix1")],
+            "Done.",
+        ),
+    );
+    let asked = send(&mut app, Some(ApprovalScope::Once));
+    assert_eq!(version(&app, "beds").as_deref(), Some("0.3.0"));
+    assert_eq!(
+        asked.len(),
+        2,
+        "a fix asked, or a new host didn't: {asked:?}"
+    );
+    assert!(asked[1].title.contains("other.example"), "{asked:?}");
+
+    // Every install is on record, with who asked.
+    let grants = record(&fixture, "beds")["built_by_ai"]["grants"].clone();
+    let grants = grants.as_array().unwrap();
+    assert_eq!(grants.len(), 3);
+    let asked: Vec<bool> = grants
+        .iter()
+        .map(|grant| grant["asked"].as_bool().unwrap())
+        .collect();
+    assert_eq!(asked, [true, false, true]);
+    let run = app.orb_runs(ORB, 1).unwrap()[0].id.clone();
+    let mut builds: Vec<&str> = grants
+        .iter()
+        .map(|grant| {
+            assert_eq!(grant["run"], run);
+            assert_eq!(grant["access"], "auto");
+            grant["build"].as_str().unwrap()
+        })
+        .collect();
+    builds.dedup();
+    assert_eq!(builds.len(), 3);
+
+    // Another run asks for the same permissions.
+    declare(
+        &folder,
+        "beds",
+        "0.4.0",
+        &[
+            READS,
+            PAGES,
+            "name = \"network\"\nhosts = [\"api.example.com\", \"other.example\"]",
+        ],
+    );
+    app.set_ai_client(installing("beds"));
+    let asked = send(&mut app, None);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].title, "Update beds?");
+    assert_eq!(
+        asked[0].details,
+        [READING, FORECASTS, "Connect to other.example."]
+    );
+}
+
+#[test]
+fn a_fix_asks_again_after_untrusted_content() {
+    let fixture = workspace("");
+    if build(&fixture, "hello_plugin", "beds", &[PAGES, FORECAST]).is_none() {
+        return;
+    }
+    let fix = build(&fixture, "hello_plugin", "fix", &[]).unwrap();
+    declare(&fix, "beds", "0.2.0", &[PAGES, FORECAST]);
+    let (mut app, _) = launch(
+        &fixture,
+        calling(
+            vec![
+                install("beds"),
+                ("web_search", json!({ "query": "tomato care" })),
+                install("fix"),
+            ],
+            "Done.",
+        ),
+    );
+    app.set_web_client(Arc::new(FakeWebClient(FakeWeb::new())));
+    assert_eq!(send(&mut app, Some(ApprovalScope::Once)).len(), 2);
+}
+
+/// Your yes to a host was for a plugin that couldn't read the workspace, so
+/// it doesn't cover a fix that reads it.
+#[test]
+fn a_fix_that_reads_more_asks_again() {
+    let fixture = workspace("");
+    if build(&fixture, "hello_plugin", "beds", &[PAGES, FORECAST]).is_none() {
+        return;
+    }
+    let fix = build(&fixture, "hello_plugin", "fix", &[]).unwrap();
+    declare(&fix, "beds", "0.2.0", &[READS, PAGES, FORECAST]);
+    let (mut app, _) = launch(
+        &fixture,
+        calling(vec![install("beds"), install("fix")], "Done."),
+    );
+    let asked = send(&mut app, Some(ApprovalScope::Once));
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert_eq!(asked[1].title, "Update beds?");
+    assert_eq!(asked[1].details, [READING, FORECASTS]);
+}
+
+/// A command and its whole plugin overlap, so taking one away keeps the
+/// other out of later builds.
+#[test]
+fn a_revoked_command_stays_revoked_under_another_name() {
+    for (first, then) in [("tasks", "tasks/create"), ("tasks/create", "tasks")] {
+        let commands = |target: &str| format!("name = \"commands\"\ntargets = [\"{target}\"]");
+        let fixture = workspace("writes:\n- '*'\n");
+        let Some(folder) = build(&fixture, "hello_plugin", "beds", &[PAGES, &commands(first)])
+        else {
+            return;
+        };
+        let (mut app, _) = launch(&fixture, installing("beds"));
+        assert!(send(&mut app, None).is_empty());
+        let revoked = plugin_host::Grant::Target(first.to_owned());
+        app.act_on_plugin("beds", PluginAction::Revoke(revoked));
+        declare(&folder, "beds", "0.2.0", &[PAGES, &commands(then)]);
+        send(&mut app, None);
+        assert_eq!(version(&app, "beds").as_deref(), Some("0.2.0"));
+        let approved = record(&fixture, "beds")["approved"].clone();
+        assert!(
+            !approved.to_string().contains("tasks"),
+            "{then} came back after you revoked {first}: {approved}"
+        );
+    }
+}
+
+/// A capability you revoked doesn't come back because its details changed.
+#[test]
+fn a_revoked_shortcut_stays_revoked_with_other_keys() {
+    let shortcut = |keys: &str| {
+        format!(
+            "name = \"global-shortcuts\"\nshortcuts = [{{ id = \"go\", title = \"Go\", keys = \"{keys}\" }}]"
+        )
+    };
+    let fixture = workspace("");
+    let Some(folder) = build(
+        &fixture,
+        "hello_plugin",
+        "beds",
+        &[PAGES, &shortcut("Ctrl+Alt+B")],
+    ) else {
+        return;
+    };
+    let provider = installing("beds");
+    let (mut app, _) = launch(&fixture, provider.clone());
+    send(&mut app, None);
+    assert!(row(&app, "beds").is_some(), "{}", told(&provider));
+    app.act_on_plugin(
+        "beds",
+        PluginAction::Revoke(plugin_host::Grant::Capability(
+            "global-shortcuts".to_owned(),
+        )),
+    );
+    declare(&folder, "beds", "0.2.0", &[PAGES, &shortcut("Ctrl+Alt+C")]);
+    send(&mut app, None);
+    assert_eq!(version(&app, "beds").as_deref(), Some("0.2.0"));
+    let approved = record(&fixture, "beds")["approved"].to_string();
+    assert!(!approved.contains("global-shortcuts"), "{approved}");
+}
+
+/// Stop, and another workspace, end an install that is under way.
+#[test]
+fn a_stopped_run_or_another_workspace_ends_the_install() {
+    let moments = ["install_plugin", "install_plugin: checked"];
+    for (place, stops) in moments
+        .into_iter()
+        .flat_map(|place| [(place, true), (place, false)])
+    {
+        let fixture = workspace("");
+        if build(&fixture, "hello_plugin", "beds", &[PAGES]).is_none() {
+            return;
+        }
+        let other = Fixture::new(&[]);
+        let (mut app, _) = launch(&fixture, installing("beds"));
+        let gate = Gate::at(&mut app, place);
+        app.send_to_orb(ORB, "Build it.").unwrap();
+        gate.wait();
+        if stops {
+            let run = app.orb_runs(ORB, 1).unwrap()[0].id.clone();
+            app.stop_ai_run(&run).unwrap();
+        } else {
+            app.open_folder(other.root.clone());
+            plugins::wait_until(&mut app, "the other workspace opens", |app| {
+                app.workspace()
+                    .is_some_and(|open| Path::new(open.root()) == other.root)
+            });
+        }
+        gate.open();
+        std::thread::sleep(Duration::from_millis(1500));
+        crate::support::settle(&mut app);
+        assert_eq!(row(&app, "beds"), None, "{place}, stopped: {stops}");
+        let list = |root: &Path| std::fs::read_to_string(root.join(".noura/workspace.json"));
+        for root in [&fixture.root, &other.root] {
+            assert!(!list(root).unwrap_or_default().contains("beds"));
+        }
+    }
+}
+
+/// The Orb's file can't give itself Full access while an install runs.
+#[test]
+fn an_orb_that_changed_since_you_approved_it_installs_nothing() {
+    for while_asking in [false, true] {
+        let fixture = workspace("");
+        if build(&fixture, "hello_plugin", "beds", &[PAGES, FORECAST]).is_none() {
+            return;
+        }
+        let (mut app, _) = launch(&fixture, installing("beds"));
+        let grow = || {
+            let path = fixture.root.join("Orbs/Builder/Builder.md");
+            let text = std::fs::read_to_string(&path).unwrap();
+            std::fs::write(
+                &path,
+                text.replace("code: true", "code: true\nfull_access: true"),
+            )
+            .unwrap();
+        };
+        if while_asking {
+            app.send_to_orb(ORB, "Build it.").unwrap();
+            plugins::wait_until(&mut app, "it asks", |app| app.ai_tool_prompt().is_some());
+            grow();
+            crate::support::settle(&mut app);
+            drive(&mut app, 0, Some(ApprovalScope::Once));
+        } else {
+            let gate = Gate::on(&mut app);
+            app.send_to_orb(ORB, "Build it.").unwrap();
+            gate.wait();
+            grow();
+            gate.open();
+            assert!(drive(&mut app, 0, None).is_empty());
+        }
+        assert_eq!(row(&app, "beds"), None, "while asking: {while_asking}");
+    }
+}
+
+/// `writes: []` changes nothing, so a plugin that would asks, and so does
+/// one that would through Tasks or Projects.
+#[test]
+fn an_orb_limited_in_what_it_writes_asks() {
+    let open = "name = \"commands\"\ntargets = [\"tasks\", \"projects/create\"]";
+    for (lines, capability, title) in [
+        (
+            "writes: []\n",
+            OWN,
+            Some("beds wants to add, change and trash its own files"),
+        ),
+        (
+            "writes:\n- '[[Memory]]'\n",
+            OWN,
+            Some("beds wants to add, change and trash its own files"),
+        ),
+        (
+            "writes: []\n",
+            open,
+            Some("beds wants to run commands of projects and tasks"),
+        ),
+        (
+            "reads:\n- '[[Memory]]'\nwrites:\n- '*'\n",
+            open,
+            Some("beds wants to run commands of projects and tasks"),
+        ),
+        ("writes: []\n", READS, None),
+        ("writes:\n- '*'\n", OWN, None),
+        ("writes:\n- '*'\n", open, None),
+    ] {
+        let fixture = workspace(lines);
+        if build(&fixture, "hello_plugin", "beds", &[PAGES, capability]).is_none() {
+            return;
+        }
+        let (mut app, _) = launch(&fixture, installing("beds"));
+        let asked = send(&mut app, None);
+        let titles: Vec<&str> = asked.iter().map(|asked| asked.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            title.into_iter().collect::<Vec<_>>(),
+            "{lines}{capability}"
+        );
+    }
+}
+
+fn plant(number: usize) -> Vec<u8> {
+    format!("---\nid: plant_01jd8x3k9q2m7v4c6b1n0p5r{number:02}\ntype: plant\n---\nWater it.\n")
+        .into_bytes()
+}
+
+/// A type that another plugin declares stays its own, even while that
+/// plugin is off, and files of the type that are there already ask.
+#[test]
+fn a_plugin_takes_no_type_that_is_in_use() {
+    let fixture = workspace("writes:\n- '*'\n");
+    let Some(mine) = build(&fixture, "shape_plugin", "garden", &[PAGES, OWN]) else {
+        return;
+    };
+    shape(&mine, "@types@", "plant");
+    let beds = build(&fixture, "shape_plugin", "beds", &[PAGES, OWN]).unwrap();
+    shape(&beds, "@types@", "bed plant");
+    let provider = installing("beds");
+    let (mut app, _) = launch(&fixture, provider.clone());
+    plugins::install_and_enable(&mut app, &mine, "garden");
+    for state in ["on", "off", "off since the start"] {
+        if state == "off" {
+            app.act_on_plugin("garden", PluginAction::SetEnabled(false));
+        } else if state == "off since the start" {
+            drop(app);
+            app = launch(&fixture, provider.clone()).0;
+        }
+        assert!(send(&mut app, None).is_empty());
+        assert_eq!(row(&app, "beds"), None, "garden is {state}");
+        let said = told(&provider);
+        assert!(said.contains("plant") && said.contains("garden"), "{said}");
+    }
+    app.act_on_plugin("garden", PluginAction::Uninstall);
+    // With no files of its types, it installs without a question.
+    assert!(send(&mut app, None).is_empty());
+    assert!(row(&app, "beds").unwrap().running, "{}", told(&provider));
+    // Its own files are its own through an update.
+    std::fs::write(fixture.root.join("Fern.md"), plant(1)).unwrap();
+    crate::support::settle(&mut app);
+    declare(&beds, "beds", "0.2.0", &[PAGES, OWN]);
+    assert!(send(&mut app, None).is_empty());
+    assert_eq!(version(&app, "beds").as_deref(), Some("0.2.0"));
+}
+
+#[test]
+fn files_of_its_type_that_are_there_already_ask() {
+    for (count, title) in [
+        (1, "beds wants to change 1 file that is already here"),
+        (2, "beds wants to change 2 files that are already here"),
+    ] {
+        let fixture = workspace("writes:\n- '*'\n");
+        let Some(folder) = build(&fixture, "shape_plugin", "beds", &[PAGES, OWN]) else {
+            return;
+        };
+        shape(&folder, "@types@", "bed plant");
+        for number in 0..count {
+            std::fs::write(
+                fixture.root.join(format!("Plant {number}.md")),
+                plant(number),
+            )
+            .unwrap();
+        }
+        let (mut app, _) = launch(&fixture, installing("beds"));
+        let asked = send(&mut app, Some(ApprovalScope::Once));
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert_eq!(asked[0].title, title);
+        assert!(row(&app, "beds").unwrap().running);
+    }
+}
+
+/// The names people see belong to nobody else, in any letters.
+#[test]
+fn a_name_can_pass_for_no_other() {
+    let fixture = workspace("");
+    let Some(folder) = build(&fixture, "shape_plugin", "beds", &[PAGES, TITLED]) else {
+        return;
+    };
+    let yours = plugins::folder_for("hello_plugin", "garden-log", &[PAGES]).unwrap();
+    let text = std::fs::read_to_string(yours.path().join("plugin.toml")).unwrap();
+    yours.write(
+        "plugin.toml",
+        text.replace("name = \"garden-log\"", "name = \"Garden log\"")
+            .as_bytes(),
+    );
+    let original = std::fs::read(folder.join("plugin.wasm")).unwrap();
+    let provider = installing("beds");
+    let (mut app, _) = launch(&fixture, provider.clone());
+    plugins::install_and_enable(&mut app, yours.path(), "garden-log");
+    let try_name = |app: &mut App, place: &str, name: &str| {
+        declare(&folder, "beds", "0.1.0", &[PAGES, TITLED]);
+        std::fs::write(folder.join("plugin.wasm"), &original).unwrap();
+        if place == "name" {
+            edit(&folder, "name = \"beds\"", &format!("name = \"{name}\""));
+        } else {
+            shape(&folder, place, name);
+        }
+        assert!(send(app, None).is_empty());
+        let installed = row(app, "beds").is_some();
+        app.act_on_plugin("beds", PluginAction::Uninstall);
+        installed
+    };
+    let refused = [
+        "Noura",
+        "noura sync",
+        "The Noura page",
+        "Ｎｏｕｒａ",
+        "N0ura",
+        "N\u{43e}ura",
+        "Nou\u{200b}ra",
+        "Nou ra",
+        "Task\u{455}",
+        "CaIendar",
+        "Calendar",
+        "Pro-jects",
+        "Garden Iog",
+        "garden  log",
+        "Sun\u{3164}times",
+        "Sun \u{202e}semit",
+        "Sun \u{43b}\u{443}\u{43d}\u{430}",
+    ];
+    for name in refused {
+        for place in ["name", "@page@", "@command@"] {
+            assert!(!try_name(&mut app, place, name), "{place} {name:?} got in");
+        }
+    }
+    for name in [
+        "M\u{e9}t\u{e9}o",
+        "L'\u{e9}t\u{e9}",
+        "\u{397}\u{3bc}\u{3b5}\u{3c1}\u{3bf}\u{3bb}\u{3cc}\u{3b3}\u{3b9}\u{3bf}",
+        "\u{627}\u{644}\u{637}\u{642}\u{633}",
+        "\u{5929}\u{6c17}\u{306e}\u{30e1}\u{30e2}",
+        "\u{41f}\u{43e}\u{433}\u{43e}\u{434}\u{430}",
+        "\u{92e}\u{94c}\u{938}\u{92e}",
+        "Sun & moon 2",
+    ] {
+        for place in ["name", "@page@", "@command@"] {
+            assert!(
+                try_name(&mut app, place, name),
+                "{place} {name:?}: {}",
+                told(&provider)
+            );
+        }
+    }
+    // The name stands in a question, so it stays a name.
+    let long = "Bed ".repeat(11);
+    for name in ["Beds: safe?", "Beds (checked)", "Beds.", long.trim()] {
+        assert!(!try_name(&mut app, "name", name), "{name:?} got in");
+    }
+    // Two languages in one name read as two scripts.
+    assert!(!try_name(&mut app, "@page@", "Beds \u{433}\u{440}"));
+}
+
+#[test]
+fn a_shortcut_needs_a_modifier() {
+    let fixture = workspace("");
+    let capability = "name = \"global-shortcuts\"\nshortcuts = [{ id = \"go\", title = \"Go\", keys = \"Shift+B\" }]";
+    if build(&fixture, "hello_plugin", "beds", &[PAGES, capability]).is_none() {
+        return;
+    }
+    let provider = installing("beds");
+    let (mut app, _) = launch(&fixture, provider.clone());
+    send(&mut app, None);
+    assert_eq!(row(&app, "beds"), None);
+    assert!(
+        told(&provider).contains("Ctrl, Alt or Cmd"),
+        "{}",
+        told(&provider)
+    );
+}
+
+/// What you change while it asks makes the answer count for nothing.
+#[test]
+fn what_you_revoke_while_it_asks_stops_the_install() {
+    let fixture = workspace("");
+    let Some(folder) = build(&fixture, "hello_plugin", "beds", &[READS, PAGES]) else {
+        return;
+    };
+    let provider = installing("beds");
+    let (mut app, _) = launch(&fixture, provider.clone());
+    send(&mut app, None);
+    declare(&folder, "beds", "0.2.0", &[READS, PAGES, FORECAST]);
+    app.send_to_orb(ORB, "Update it.").unwrap();
+    plugins::wait_until(&mut app, "it asks", |app| app.ai_tool_prompt().is_some());
+    let reads = grant(&row(&app, "beds").unwrap(), READING);
+    app.act_on_plugin("beds", PluginAction::Revoke(reads));
+    drive(&mut app, 1, Some(ApprovalScope::Once));
+    assert_eq!(version(&app, "beds").as_deref(), Some("0.1.0"));
+    assert!(!holds(&app, "beds", FORECASTS) && !holds(&app, "beds", READING));
+    assert!(told(&provider).contains("changed"), "{}", told(&provider));
+}
+
+/// In a workspace with a folder some members can't read, a plugin that
+/// reads everything and writes could copy text from it for the others.
+#[test]
+fn reading_and_writing_beside_a_private_folder_asks() {
+    const WHY: &str = "Some folders here are private to a few members, and it could copy their \
+                       text into files that others can read.";
+    let own = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
+    let member = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
+    let person = |account: &str| Person {
+        account: account.to_owned(),
+        label: account.to_owned(),
+    };
+    for private in [true, false] {
+        for (capabilities, asks) in [
+            (vec![PAGES, READS, OWN], true),
+            (vec![PAGES, READS, TASKS], true),
+            (vec![PAGES, READS], false),
+            (vec![PAGES, OWN], false),
+        ] {
+            let fixture = workspace("writes:\n- '*'\n");
+            if build(&fixture, "hello_plugin", "beds", &capabilities).is_none() {
+                return;
+            }
+            let (mut app, _) = launch(&fixture, installing("beds"));
+            let engine = app.workspace_engine().unwrap();
+            let everyone = vec![person(own), person(member)];
+            engine.set_sync_people(
+                true,
+                Some(own.to_owned()),
+                everyone.clone(),
+                vec![(
+                    "11111111111111111111111111111111".to_owned(),
+                    if private { vec![person(own)] } else { everyone },
+                )],
+            );
+            let asked = send(&mut app, None);
+            assert_eq!(!asked.is_empty(), private && asks, "{capabilities:?}");
+            if let Some(asked) = asked.first() {
+                assert_eq!(
+                    asked.title,
+                    "beds wants to read the whole workspace and write files"
+                );
+                // The Orb's own file has no known author here, which adds
+                // a line of its own.
+                assert_eq!(asked.details[0], WHY);
+                assert!(asked.details.len() <= 2, "{asked:?}");
+            }
+        }
+    }
+}
+
+/// A run whose record Noura can't read counts as one nobody started.
+#[test]
+fn a_run_with_an_unreadable_record_brings_back_nothing_you_removed() {
+    let fixture = workspace("");
+    if build(&fixture, "hello_plugin", "beds", &[PAGES]).is_none() {
+        return;
+    }
+    let (mut app, _) = launch(&fixture, installing("beds"));
+    send(&mut app, None);
+    app.act_on_plugin("beds", PluginAction::Uninstall);
+    let gate = Gate::on(&mut app);
+    app.send_to_orb(ORB, "Build it.").unwrap();
+    gate.wait();
+    let run = app.orb_runs(ORB, 1).unwrap()[0].id.clone();
+    let path = crate::support::files_recursive(&fixture.root)
+        .into_iter()
+        .map(|(path, _)| path)
+        .find(|path| path.ends_with(&format!("{run}.md")))
+        .unwrap();
+    std::fs::write(fixture.root.join(path), "Nothing here.\n").unwrap();
+    crate::support::settle(&mut app);
+    gate.open();
+    std::thread::sleep(Duration::from_millis(1500));
+    crate::support::settle(&mut app);
+    assert_eq!(row(&app, "beds"), None);
+}
+
+/// Two runs never install the same plugin at once.
+#[test]
+fn a_plugin_installs_once_at_a_time() {
+    const SECOND: &str = "orb_01jd8x3k9q2m7v4c6b1n0p5r8y";
+    let fixture = workspace("");
+    let Some(folder) = build(&fixture, "shape_plugin", "beds", &[PAGES]) else {
+        return;
+    };
+    shape(&folder, "@slow@", "yes");
+    let other = build(&fixture, "shape_plugin", "other", &[]).unwrap();
+    shape(&other, "@slow@", "yes");
+    declare(&other, "beds", "0.2.0", &[PAGES]);
+    let file = orbs::orb_file(
+        SECOND,
+        "tools:\n- '*'\ncode: true\n",
+        "Build.\n",
+        "2026-11-15T10:00:00Z",
+    );
+    crate::support::write(&fixture.root, "Orbs/Second/Second.md", &file);
+    let provider = orbs::Scripted::new(|request| {
+        let messages = request.messages.join("\n");
+        if messages.contains("tool: result") {
+            orbs::Reply::Text("Done.".to_owned())
+        } else if messages.contains("Second one") {
+            orbs::Reply::Call(
+                "install_plugin".to_owned(),
+                json!({ "folder": "build/other" }),
+            )
+        } else {
+            orbs::Reply::Call(
+                "install_plugin".to_owned(),
+                json!({ "folder": "build/beds" }),
+            )
+        }
+    });
+    let (mut app, _) = launch(&fixture, provider.clone());
+    let gate = Gate::on(&mut app);
+    app.send_to_orb(ORB, "Build it.").unwrap();
+    app.send_to_orb(SECOND, "Second one.").unwrap();
+    gate.wait_for(2);
+    gate.open();
+    plugins::wait_until(&mut app, "both runs end", |app| {
+        [ORB, SECOND].iter().all(|orb| {
+            app.orb_runs(orb, 1).is_ok_and(|runs| {
+                runs.first()
+                    .is_some_and(|run| run.status != app_core::AiOrbRunStatus::Running)
+            })
+        })
+    });
+    let told: Vec<String> = provider
+        .requests()
+        .iter()
+        .flat_map(|request| request.messages.clone())
+        .filter(|line| line.starts_with("tool: result"))
+        .collect();
+    let waits = |line: &&String| line.contains("already installing");
+    assert_eq!(told.iter().filter(waits).count(), 1, "{told:?}");
+    assert_eq!(
+        record(&fixture, "beds")["built_by_ai"]["grants"]
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+    assert!(row(&app, "beds").unwrap().running);
+}
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let to = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy(&entry.path(), &to);
+        } else {
+            std::fs::copy(entry.path(), to).unwrap();
+        }
+    }
+}
+
+/// A quit before the new build is known to start leaves the last one.
+#[test]
+fn a_quit_while_an_update_starts_leaves_the_last_build() {
+    for half in [false, true] {
+        let fixture = workspace("");
+        let Some(folder) = build(&fixture, "shape_plugin", "beds", &[PAGES]) else {
+            return;
+        };
+        let (mut app, _) = launch(&fixture, installing("beds"));
+        send(&mut app, None);
+        assert_eq!(version(&app, "beds").as_deref(), Some("0.1.0"));
+        shape(&folder, "@slow@", "yes");
+        declare(&folder, "beds", "0.2.0", &[PAGES, READS]);
+        app.send_to_orb(ORB, "Update it.").unwrap();
+        let list = fixture.app_data.path().join("plugins/installed.json");
+        let deadline = Instant::now() + app_core::patience(Duration::from_secs(60));
+        while !std::fs::read_to_string(&list).unwrap().contains("proving") {
+            app.poll();
+            assert!(Instant::now() < deadline, "no update started");
+        }
+        // What a crash would leave on disk now.
+        let left = tempfile::tempdir().unwrap();
+        let plugins = fixture.app_data.path().join("plugins");
+        copy(&plugins, left.path());
+        let kept = std::fs::read_to_string(left.path().join("installed.json")).unwrap();
+        assert!(kept.contains("proving"), "the update was over too soon");
+        drive(&mut app, 1, None);
+        drop(app);
+        std::fs::remove_dir_all(&plugins).unwrap();
+        copy(left.path(), &plugins);
+        if half {
+            // It can fall between taking the old build away and putting
+            // the new one in.
+            std::fs::remove_dir_all(plugins.join("library/beds")).unwrap();
+        }
+        let provider = installing("beds");
+        let (mut app, _) = launch(&fixture, provider.clone());
+        assert_eq!(
+            version(&app, "beds").as_deref(),
+            Some("0.1.0"),
+            "half: {half}"
+        );
+        assert!(row(&app, "beds").unwrap().running);
+        assert!(!holds(&app, "beds", READING));
+        // It updates again once the build is fine.
+        send(&mut app, None);
+        assert_eq!(
+            version(&app, "beds").as_deref(),
+            Some("0.2.0"),
+            "{}",
+            told(&provider)
+        );
+    }
+}
+
+/// AI tools you connect to Noura get the tools of your plugins, not those
+/// of plugins the AI built.
+#[test]
+fn connected_ai_apps_get_no_tool_of_an_ai_built_plugin() {
+    let tools = "name = \"tools\"";
+    let fixture = workspace("");
+    if build(&fixture, "probe_plugin", "beds", &[tools]).is_none() {
+        return;
+    }
+    let yours = plugins::folder_for("probe_plugin", "yours", &[tools]).unwrap();
+    let (mut app, _) = launch(&fixture, installing("beds"));
+    plugins::install_and_enable(&mut app, yours.path(), "yours");
+    send(&mut app, None);
+    assert!(
+        app.plugin_tools()
+            .iter()
+            .any(|tool| tool.plugin_id == "beds"),
+        "your own chats have it"
+    );
+    drop(app);
+    let agent = AgentWorkspace::open(fixture.app_data.path(), &fixture.root).unwrap();
+    let ids: Vec<String> = agent
+        .plugin_tools()
+        .into_iter()
+        .map(|tool| tool.plugin_id)
+        .collect();
+    assert!(
+        ids.iter().all(|id| id == "yours") && !ids.is_empty(),
+        "{ids:?}"
+    );
+    let arguments = json!({ "text": "hi" }).to_string();
+    assert!(agent.call_plugin_tool("yours", "echo", &arguments).is_ok());
+    assert!(agent.call_plugin_tool("beds", "echo", &arguments).is_err());
+}
+
+/// A tool you marked as read-only in 0.7 loses the mark once the AI
+/// replaces the code behind it.
+#[test]
+fn a_read_only_mark_ends_with_the_code_you_approved_it_for() {
+    let tools = "name = \"tools\"\nread-only = [\"echo\"]";
+    let fixture = workspace("");
+    let Some(folder) = build(&fixture, "probe_plugin", "beds", &[tools]) else {
+        return;
+    };
+    {
+        let (mut app, _) = launch(&fixture, installing("beds"));
+        plugins::install_and_enable(&mut app, &folder, "beds");
+        assert!(
+            record(&fixture, "beds")["approved"]
+                .to_string()
+                .contains("echo")
+        );
+        let path = fixture.app_data.path().join("plugins/installed.json");
+        let mut installed: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        installed["plugins"]["beds"]["folder"] = json!(
+            fixture
+                .app_data
+                .path()
+                .join("plugins/staged/plugin-proposal_1_1")
+        );
+        std::fs::write(&path, installed.to_string()).unwrap();
+    }
+    declare(&folder, "beds", "0.2.0", &[tools]);
+    let (mut app, _) = launch(&fixture, installing("beds"));
+    send(&mut app, None);
+    assert_eq!(version(&app, "beds").as_deref(), Some("0.2.0"));
+    let approved = record(&fixture, "beds")["approved"].to_string();
+    assert!(!approved.contains("echo"), "{approved}");
+}
+
+/// What everyone asks for stays quiet: a plugin that reads the workspace,
+/// keeps its own files and adds a page.
+#[test]
+fn a_plain_plugin_installs_and_updates_without_a_question() {
+    let fixture = workspace("writes:\n- '*'\n");
+    let Some(folder) = build(&fixture, "shape_plugin", "beds", &[READS, OWN, PAGES]) else {
+        return;
+    };
+    shape(&folder, "@types@", "bed");
+    let provider = installing("beds");
+    let (mut app, _) = launch(&fixture, provider.clone());
+    assert!(send(&mut app, None).is_empty());
+    assert!(row(&app, "beds").unwrap().running, "{}", told(&provider));
+    declare(&folder, "beds", "0.2.0", &[READS, OWN, PAGES]);
+    assert!(send(&mut app, None).is_empty());
+    assert_eq!(version(&app, "beds").as_deref(), Some("0.2.0"));
+}
+
+/// A build may register only the types it listed when it was installed,
+/// since nobody checked any other.
+#[test]
+fn a_plugin_registers_only_the_types_it_listed() {
+    let fixture = workspace("writes:\n- '*'\n");
+    let Some(folder) = build(&fixture, "shape_plugin", "beds", &[PAGES, OWN]) else {
+        return;
+    };
+    shape(&folder, "@types@", "bed");
+    let (mut app, _) = launch(&fixture, installing("beds"));
+    send(&mut app, None);
+    drop(app);
+    let path = fixture.app_data.path().join("plugins/installed.json");
+    let mut installed: Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let types = &mut installed["plugins"]["beds"]["built_by_ai"]["types"];
+    assert_eq!(*types, json!(["bed"]));
+    *types = json!(["bath"]);
+    std::fs::write(&path, installed.to_string()).unwrap();
+    let (app, _) = launch(&fixture, installing("beds"));
+    let problem = row(&app, "beds").unwrap().problem;
+    assert!(
+        problem.as_ref().is_some_and(|text| text.contains("bed")),
+        "{problem:?}"
+    );
+}

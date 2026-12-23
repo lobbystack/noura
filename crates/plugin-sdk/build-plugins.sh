@@ -12,5 +12,5 @@ CARGO_PROFILE_DEV_DEBUG=false CARGO_PROFILE_DEV_STRIP=debuginfo \
   cargo build --manifest-path "$repo/Cargo.toml" --target wasm32-wasip2 --locked \
   --package calendar-plugin --package chat-plugin --package dictation-plugin --package hello-plugin --package kit-plugin \
   --package misbehave-plugin --package orbs-plugin --package probe-plugin --package projects-plugin \
-  --package recipes-plugin \
+  --package recipes-plugin --package shape-plugin \
   --package tasks-plugin --package transcription-plugin --package uses-files-plugin

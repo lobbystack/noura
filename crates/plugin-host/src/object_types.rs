@@ -82,6 +82,9 @@ pub enum TypeError {
     /// Another running plugin registered the type first.
     #[error("The plugin {plugin} already holds the type {object_type}.")]
     HeldByPlugin { object_type: String, plugin: String },
+    /// The plugin didn't list the type when it installed.
+    #[error("It didn't list {object_type} when it installed.")]
+    NotListedBefore { object_type: String },
     /// The schema isn't JSON in the workspace format's declaration.
     #[error("The schema of {object_type} isn't a schema declaration: {message}")]
     InvalidSchema {
@@ -103,6 +106,7 @@ impl TypeError {
             Self::KernelType { .. } => "kernel_type",
             Self::HeldFor { .. } => "type_reserved",
             Self::HeldByPlugin { .. } => "type_held",
+            Self::NotListedBefore { .. } => "type_not_listed",
             Self::InvalidSchema { .. } => "invalid_schema",
             Self::TooMany => "too_many_types",
             Self::Refused(error) => match error {

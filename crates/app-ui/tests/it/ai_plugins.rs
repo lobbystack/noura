@@ -9,7 +9,7 @@ use crate::{
     renders::{leave, save, save_part, theme_name},
     support::{
         self,
-        plugins::{CHAT, ORBS, built},
+        plugins::{CHAT, ORBS, built, folder, install_turned},
         scenes::{Draw, Scene, Stage},
         set_up_provider, settle, wait_until,
     },
@@ -68,6 +68,45 @@ fn asking(how: Draw) -> Option<Scene> {
     send(harness, ASKED);
     wait_for_sheet(harness, QUESTION);
     Some(scene)
+}
+
+/// The page of a plugin with a Markdown link to example.com, which may
+/// reach `host`, built by the AI or by someone else.
+fn linking(host: Option<&str>, built_by_ai: bool, how: Draw) -> Option<Scene> {
+    let component = built("probe_plugin")?;
+    let network = host.map_or(String::new(), |host| {
+        format!("\n[[capabilities]]\nname = \"network\"\nhosts = [\"{host}\"]\n")
+    });
+    let manifest = format!(
+        "id = \"probe\"\nname = \"Probe\"\nversion = \"0.1.0\"\n\
+         interface-version = \"0.1.0\"\nentry = \"plugin.wasm\"\nplatforms = [\"desktop\"]\n\n\
+         [[capabilities]]\nname = \"views\"\n{network}"
+    );
+    let stage = Stage::workspace("Garden").platform(Platform::MacOs);
+    let place = tempfile::tempdir().unwrap();
+    let folder = folder(place.path(), &manifest, "plugin.wasm", &component);
+    install_turned(stage.app_data(), &folder, "probe", true);
+    if built_by_ai {
+        let path = stage.app_data().join("plugins/installed.json");
+        let mut installed: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        installed["plugins"]["probe"]["built_by_ai"] = serde_json::json!({});
+        std::fs::write(&path, installed.to_string()).unwrap();
+    }
+    Some(stage.draw(how))
+}
+
+/// Click the link on the page [`linking`] opens.
+fn click_link(harness: &mut support::kit::Ui) {
+    harness
+        .get_by_role_and_label(Role::Navigation, "Pages")
+        .get_by_role_and_label(Role::Link, "Markdown")
+        .click();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::Link, "the guide")
+        .click();
+    settle(harness);
 }
 
 /// Allow the install, and wait for the plugin's page in the rail.
@@ -189,10 +228,63 @@ fn you_allow_what_it_wants_then_find_its_page_and_its_badge() {
     assert!(pages.query_by_role_and_label(Role::Link, "Hello").is_none());
 }
 
+/// A link on its page says where it leads before it opens, unless the
+/// plugin may reach that host. A plugin you chose yourself opens it at once.
+#[test]
+fn a_link_that_leaves_its_hosts_shows_the_whole_address() {
+    const LINK: &str = "https://example.com/guide";
+    const DIALOG: &str = "Open this link?";
+    for (host, built_by_ai) in [(Some("example.com"), true), (None, true), (None, false)] {
+        let Some(mut scene) = linking(
+            host,
+            built_by_ai,
+            Draw::Window {
+                theme: Theme::Light,
+                gpu: false,
+            },
+        ) else {
+            return;
+        };
+        let opened = scene.system.clone();
+        let harness = &mut scene.harness;
+        let asks = host.is_none() && built_by_ai;
+        for button in ["Cancel", "Open"] {
+            click_link(harness);
+            assert_eq!(opened.calls().contains(&format!("browse {LINK}")), !asks);
+            if !asks {
+                break;
+            }
+            let dialog = harness.get_by_role_and_label(Role::Dialog, DIALOG);
+            assert!(shown(&dialog).contains(&LINK.to_owned()));
+            assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+            harness
+                .get_by_role_and_label(Role::Dialog, DIALOG)
+                .get_by_role_and_label(Role::Button, button)
+                .click();
+            settle(harness);
+            assert!(
+                harness
+                    .query_by_role_and_label(Role::Dialog, DIALOG)
+                    .is_none()
+            );
+            assert_eq!(
+                opened.calls().contains(&format!("browse {LINK}")),
+                button == "Open"
+            );
+        }
+    }
+}
+
 #[test]
 #[ignore = "draws the question and the badge to PNG files, which needs a GPU"]
 fn the_question_and_the_badge_render() {
     for theme in [Theme::Light, Theme::Dark] {
+        let Some(mut scene) = linking(None, true, Draw::Window { theme, gpu: true }) else {
+            return;
+        };
+        click_link(&mut scene.harness);
+        leave(&mut scene.harness);
+        save(&mut scene.harness, "ai-plugin-link", theme);
         let Some(mut scene) = asking(Draw::Window { theme, gpu: true }) else {
             return;
         };

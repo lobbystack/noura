@@ -25,16 +25,16 @@ use crate::support::{
     web::{FakeWeb, FakeWebClient},
 };
 
-const ORB: &str = "orb_01jd8x3k9q2m7v4c6b1n0p5r8z";
-const PAGES: &str = "name = \"views\"";
-const READS: &str = "name = \"workspace-read\"";
-const SENDS: &str =
+pub(super) const ORB: &str = "orb_01jd8x3k9q2m7v4c6b1n0p5r8z";
+pub(super) const PAGES: &str = "name = \"views\"";
+pub(super) const READS: &str = "name = \"workspace-read\"";
+pub(super) const SENDS: &str =
     "Send your messages, chats and this workspace's content to the AI providers you set up.";
-const FORECAST: &str = "name = \"network\"\nhosts = [\"api.example.com\"]";
+pub(super) const FORECAST: &str = "name = \"network\"\nhosts = [\"api.example.com\"]";
 
 /// A workspace whose Orb Builder has every tool and commands, with these
 /// extra lines in its file.
-fn workspace(lines: &str) -> Fixture {
+pub(super) fn workspace(lines: &str) -> Fixture {
     let file = orbs::orb_file(
         ORB,
         &format!("tools:\n- '*'\ncode: true\nmemory: '[[Memory]]'\n{lines}"),
@@ -50,7 +50,7 @@ fn workspace(lines: &str) -> Fixture {
     ])
 }
 
-fn launch(fixture: &Fixture, provider: Arc<Scripted>) -> (App, Arc<FakeSystem>) {
+pub(super) fn launch(fixture: &Fixture, provider: Arc<Scripted>) -> (App, Arc<FakeSystem>) {
     let system = FakeSystem::new();
     system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
     let mut app = fixture.app_with(system.clone());
@@ -67,7 +67,12 @@ fn launch(fixture: &Fixture, provider: Arc<Scripted>) -> (App, Arc<FakeSystem>) 
 
 /// Put a build of the test plugin whose library is `library` in the
 /// workspace folder `build/<id>`, or return none when it isn't built.
-fn build(fixture: &Fixture, library: &str, id: &str, capabilities: &[&str]) -> Option<PathBuf> {
+pub(super) fn build(
+    fixture: &Fixture,
+    library: &str,
+    id: &str,
+    capabilities: &[&str],
+) -> Option<PathBuf> {
     let component = plugins::built(library)?;
     let folder = fixture.root.join("build").join(id);
     std::fs::create_dir_all(&folder).unwrap();
@@ -81,7 +86,7 @@ fn build(fixture: &Fixture, library: &str, id: &str, capabilities: &[&str]) -> O
 }
 
 /// Rewrite the manifest of the build in `folder`.
-fn edit(folder: &std::path::Path, from: &str, to: &str) {
+pub(super) fn edit(folder: &std::path::Path, from: &str, to: &str) {
     let path = folder.join("plugin.toml");
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains(from), "{text}");
@@ -90,7 +95,7 @@ fn edit(folder: &std::path::Path, from: &str, to: &str) {
 
 /// A model that calls these tools in turn after each message, then says
 /// `answer`.
-fn calling(calls: Vec<(&'static str, Value)>, answer: &'static str) -> Arc<Scripted> {
+pub(super) fn calling(calls: Vec<(&'static str, Value)>, answer: &'static str) -> Arc<Scripted> {
     Scripted::new(move |request| {
         let start = request
             .messages
@@ -108,7 +113,7 @@ fn calling(calls: Vec<(&'static str, Value)>, answer: &'static str) -> Arc<Scrip
     })
 }
 
-fn installing(id: &str) -> Arc<Scripted> {
+pub(super) fn installing(id: &str) -> Arc<Scripted> {
     calling(
         vec![("install_plugin", json!({ "folder": format!("build/{id}") }))],
         "Done.",
@@ -116,7 +121,7 @@ fn installing(id: &str) -> Arc<Scripted> {
 }
 
 /// What the last tool call told the model.
-fn told(provider: &Scripted) -> String {
+pub(super) fn told(provider: &Scripted) -> String {
     provider
         .requests()
         .iter()
@@ -133,15 +138,15 @@ fn told(provider: &Scripted) -> String {
 }
 
 #[derive(Debug)]
-struct Asked {
-    title: String,
-    details: Vec<String>,
-    scopes: Vec<ApprovalScope>,
+pub(super) struct Asked {
+    pub(super) title: String,
+    pub(super) details: Vec<String>,
+    pub(super) scopes: Vec<ApprovalScope>,
 }
 
 /// Wait until the Orb's runs after the first `before` end, answering each
 /// question with `answer`.
-fn drive(app: &mut App, before: usize, answer: Option<ApprovalScope>) -> Vec<Asked> {
+pub(super) fn drive(app: &mut App, before: usize, answer: Option<ApprovalScope>) -> Vec<Asked> {
     let mut asked = Vec::new();
     let deadline = Instant::now() + app_core::patience(Duration::from_secs(120));
     loop {
@@ -162,7 +167,7 @@ fn drive(app: &mut App, before: usize, answer: Option<ApprovalScope>) -> Vec<Ask
             app.answer_ai_approval(&prompt, answer).unwrap();
             continue;
         }
-        let ended = app.orb_runs(ORB, 50).is_ok_and(|runs| {
+        let ended = app.orb_runs(ORB, 500).is_ok_and(|runs| {
             runs.len() > before && runs.iter().all(|run| run.status != AiOrbRunStatus::Running)
         }) && app.orbs().is_ok_and(|orbs| {
             orbs.iter()
@@ -178,7 +183,7 @@ fn drive(app: &mut App, before: usize, answer: Option<ApprovalScope>) -> Vec<Ask
 
 /// Install the Chat plugin, which `ai::send` types in, and wait for its
 /// page, or return none when it isn't built.
-fn with_chat(app: &mut App) -> Option<plugins::PluginFolder> {
+pub(super) fn with_chat(app: &mut App) -> Option<plugins::PluginFolder> {
     let chat = ai::chat_folder()?;
     plugins::install_and_enable(app, chat.path(), "chat");
     plugins::wait_until(app, "the Chat page shows", |app| {
@@ -187,17 +192,17 @@ fn with_chat(app: &mut App) -> Option<plugins::PluginFolder> {
     Some(chat)
 }
 
-fn send(app: &mut App, answer: Option<ApprovalScope>) -> Vec<Asked> {
-    let before = app.orb_runs(ORB, 50).map_or(0, |runs| runs.len());
+pub(super) fn send(app: &mut App, answer: Option<ApprovalScope>) -> Vec<Asked> {
+    let before = app.orb_runs(ORB, 500).map_or(0, |runs| runs.len());
     app.send_to_orb(ORB, "Build it.").unwrap();
     drive(app, before, answer)
 }
 
-fn row(app: &App, id: &str) -> Option<PluginRow> {
+pub(super) fn row(app: &App, id: &str) -> Option<PluginRow> {
     app.plugins().into_iter().find(|row| row.id == id)
 }
 
-fn has_page(app: &App, id: &str) -> bool {
+pub(super) fn has_page(app: &App, id: &str) -> bool {
     let prefix = format!("plugin:{id}:");
     app.plugin_frame()
         .pages()
@@ -225,7 +230,7 @@ fn nodes(app: &App) -> Vec<(String, String)> {
 }
 
 /// This device's install record of the plugin `id`.
-fn record(fixture: &Fixture, id: &str) -> Value {
+pub(super) fn record(fixture: &Fixture, id: &str) -> Value {
     let text =
         std::fs::read_to_string(fixture.app_data.path().join("plugins/installed.json")).unwrap();
     serde_json::from_str::<Value>(&text).unwrap()["plugins"][id].clone()
@@ -375,7 +380,7 @@ fn auto_asks_once_for_what_reaches_further() {
         assert_eq!(grant["asked"], true);
     }
     // Tasks and Projects commands, notifications and tools don't.
-    let fixture = workspace("");
+    let fixture = workspace("writes:\n- '*'\n");
     build(
         &fixture,
         "hello_plugin",
@@ -433,7 +438,7 @@ fn the_access_level_decides_who_asks() {
 /// and changing files. The rest a plugin adds goes unsaid.
 #[test]
 fn the_question_lists_only_what_matters() {
-    let fixture = workspace("approval: ask\n");
+    let fixture = workspace("approval: ask\nwrites:\n- '*'\n");
     if build(
         &fixture,
         "hello_plugin",
@@ -793,7 +798,7 @@ fn a_plugin_you_removed_comes_back_only_when_you_ask() {
     assert_eq!(row(&app, "beds"), None);
 
     system.advance(Duration::from_secs(60 * 60));
-    let before = app.orb_runs(ORB, 50).unwrap().len();
+    let before = app.orb_runs(ORB, 500).unwrap().len();
     app.check_orbs();
     drive(&mut app, before, None);
     assert_eq!(row(&app, "beds"), None);
@@ -1135,14 +1140,21 @@ fn counter(app: &App) -> String {
 }
 
 /// A chat and an Orb each write a plugin, compile it in the sandbox,
-/// install it, and update it, and its page answers you each time.
+/// install it, and update it, and its page answers you each time. The
+/// sandbox for commands isn't there on every Windows CI runs on.
+#[cfg(not(windows))]
 #[test]
 fn a_real_build_installs_works_and_updates() {
     let Some(bin) = std::env::var_os("NOURA_TEST_COMPONENTIZE_QJS")
         .map(PathBuf::from)
         .filter(|path| path.is_file())
     else {
-        // Set NOURA_TEST_COMPONENTIZE_QJS to the compiler to run this.
+        assert!(
+            std::env::var_os("NOURA_REQUIRE_PLUGINS").is_none_or(|value| value != "1"),
+            "run `npm ci` in sdk/typescript and set NOURA_TEST_COMPONENTIZE_QJS to its \
+             node_modules/.bin/componentize-qjs"
+        );
+        eprintln!("skipped: NOURA_TEST_COMPONENTIZE_QJS names no compiler");
         return;
     };
     let tools = bin.parent().unwrap().to_owned();
@@ -1184,6 +1196,21 @@ fn a_real_build_installs_works_and_updates() {
                 let local = app.ai_providers()[0].id.clone();
                 ai::send(app, "Build it.", &local);
             }
+            plugins::wait_until(app, "the install answers", |_| {
+                let mut requests = provider.requests().into_iter();
+                requests.any(|request| {
+                    let results = request.messages.iter();
+                    results
+                        .filter(|line| line.starts_with("tool: result"))
+                        .count()
+                        == 2
+                })
+            });
+            assert!(
+                told(provider).contains("\"enabled\":true"),
+                "{}",
+                told(provider)
+            );
             plugins::wait_until(app, "the page shows", |app| {
                 counter(app).contains(&format!("Counter {version}"))
                     && counter(app).contains("Pressed 0 times")

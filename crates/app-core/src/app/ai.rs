@@ -426,7 +426,8 @@ impl App {
     }
 
     /// Call `gate` with each AI tool call's tool name, on the call's own
-    /// thread, before it runs.
+    /// thread, before it runs. An install calls it again with
+    /// `install_plugin: checked` right before the build goes in.
     #[cfg(feature = "test-hooks")]
     pub fn set_ai_tool_gate(&mut self, gate: Option<crate::AiToolGate>) {
         self.session.ai.set_tool_gate(gate);

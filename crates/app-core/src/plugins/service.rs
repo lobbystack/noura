@@ -193,6 +193,12 @@ impl PluginService {
         self.with(|plugins| plugins.link_source(at, node))
     }
 
+    /// Whether the link `url` in the view at `at` shows its whole address
+    /// before it opens.
+    pub(crate) fn link_asks(&self, at: ViewAt<'_>, url: &str) -> bool {
+        self.with(|plugins| plugins.link_asks(at, url))
+    }
+
     /// The shortcuts of the plugins installed here. They read the
     /// workspace's manifest and the keys you gave each now.
     pub(crate) fn shortcuts(&self) -> Shortcuts {

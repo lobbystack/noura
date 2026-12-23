@@ -6,27 +6,37 @@
 //!
 //! An install never replaces a plugin that ships with Noura or that you
 //! installed. What you revoke stays revoked through every later build, and
-//! a build that doesn't start leaves the last one in its place.
+//! a build that doesn't start leaves the last one in its place, also when
+//! Noura quits before it knows.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::Path,
     sync::Arc,
     time::{Duration, Instant},
 };
 
-use plugin_host::{Candidate, Capability, KERNEL_PLUGIN_ID, PluginHost, PluginManifest};
+use local_core::WorkspaceEngine;
+use plugin_host::{
+    Candidate, Capability, KERNEL_PLUGIN_ID, KERNEL_TYPES, PLUGIN_TYPES, PluginHost, PluginManifest,
+};
 use serde::{Deserialize, Serialize};
 
-use super::{Plugins, Record, SHIPPED_PLUGINS, service::PluginService};
-use crate::AppError;
+use super::{
+    Plugins, Record, SHIPPED_PLUGINS,
+    names::{self, Place},
+    service::PluginService,
+    worker::Registrations,
+};
+use crate::{AppError, approvals::PluginReach};
 
 /// Where Noura 0.7 kept the builds a chat proposed, under the app data
 /// folder.
 const STAGED: &str = "plugins/staged";
 
-/// Where each AI-built plugin's last version waits for Undo run, under the
-/// app data folder, as `<plugin>/<build>/`.
+/// Where each AI-built plugin's last version waits for Undo run, and for a
+/// new build to prove that it starts, under the app data folder, as
+/// `<plugin>/<build>/`.
 const PREVIOUS: &str = "plugins/previous";
 
 /// How long a new build may take to start and draw its views.
@@ -71,7 +81,7 @@ pub(super) struct AiBuilt {
     /// empty for a plugin you approved in Noura 0.7.
     #[serde(default)]
     runs: Vec<String>,
-    /// The installs that asked you or granted something, the oldest first.
+    /// Every install, the oldest first.
     #[serde(default)]
     grants: Vec<BuildGrant>,
     /// What builds declared and you revoked, so no later build gets it
@@ -81,6 +91,33 @@ pub(super) struct AiBuilt {
     /// The version the newest run replaced, for Undo run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     replaced: Option<Box<Replaced>>,
+    /// The version the current build replaced, while nobody knows yet
+    /// whether that build starts. Noura puts it back at the next launch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    proving: Option<Box<Replaced>>,
+    /// The object types the build listed when it installed, the only ones
+    /// it may register. None for a plugin you approved in Noura 0.7.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) types: Option<Vec<String>>,
+}
+
+/// The object types a build lists, and those of every other plugin
+/// installed here, turned on or off.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Types {
+    build: Vec<String>,
+    others: BTreeMap<String, Vec<String>>,
+}
+
+/// Your yes to a build that reaches out. The same run may install another
+/// build for it, as to fix one that doesn't start.
+pub(super) struct Yes {
+    plugin: String,
+    run: String,
+    full: Vec<Capability>,
+    reaches: Vec<PluginReach>,
+    /// How many untrusted results the run had read.
+    untrusted: usize,
 }
 
 /// A version a run replaced, whose build is in [`PREVIOUS`].
@@ -90,6 +127,23 @@ struct Replaced {
     /// The build, as [`Candidate::digest`] names it.
     build: String,
     record: Record,
+}
+
+impl Replaced {
+    /// Its record without what you took away since, `withheld`.
+    fn without(&self, withheld: Vec<Capability>) -> Record {
+        let mut record = self.record.clone();
+        record.approved = Capability::added(&withheld, &record.approved);
+        for capability in &mut record.approved {
+            if let Capability::Commands { targets } = capability {
+                targets.retain(|target| !withholds(&withheld, target));
+            }
+        }
+        if let Some(built) = &mut record.built_by_ai {
+            built.withheld = withheld;
+        }
+        record
+    }
 }
 
 /// What Undo run can do with a plugin its run installed.
@@ -132,6 +186,27 @@ pub(crate) struct BuildCheck {
     pub(crate) same: bool,
     /// What it wants that the plugin doesn't have and you didn't revoke.
     pub(crate) added: Vec<Capability>,
+    /// What the plugin may do now, none of it for a new one.
+    pub(crate) held: Vec<Capability>,
+    /// Everything it could do after the install.
+    pub(crate) full: Vec<Capability>,
+    /// The object types it lists that the installed version doesn't hold.
+    pub(crate) new_types: Vec<String>,
+    /// The build installed now.
+    current: Option<String>,
+    types: Types,
+}
+
+/// What [`PluginService::install_build`] needs beside the build.
+pub(crate) struct Installing<'a> {
+    pub(crate) grant: BuildGrant,
+    /// What the run was told and you answered for.
+    pub(crate) check: &'a BuildCheck,
+    pub(crate) triggered: bool,
+    /// The workspace the run works in.
+    pub(crate) engine: &'a WorkspaceEngine,
+    /// Why the run may not install it now, asked right before it does.
+    pub(crate) refusal: &'a dyn Fn() -> Option<String>,
 }
 
 /// How an install ended.
@@ -188,12 +263,31 @@ fn new_to(record: &Record, withheld: &[Capability], declared: &[Capability]) -> 
     let mut added = Capability::added(&known, &approvable(declared));
     // A new command target or changed keys never bring back a capability
     // you took away whole. A new host is only itself.
+    for capability in &mut added {
+        if let Capability::Commands { targets } = capability {
+            targets.retain(|target| !withholds(withheld, target));
+        }
+    }
     added.retain(|capability| {
         capability.name() == "network"
             || Capability::holds(&record.approved, capability.name())
             || !Capability::holds(withheld, capability.name())
     });
+    // Without targets left it adds nothing to a plugin that has commands.
+    added.retain(|capability| {
+        !matches!(capability, Capability::Commands { targets } if targets.is_empty())
+            || !Capability::holds(&known, "commands")
+    });
     added
+}
+
+/// Whether you took away the command target `target`, or one that shares a
+/// call with it: `tasks` stands for each of its commands.
+fn withholds(withheld: &[Capability], target: &str) -> bool {
+    withheld.iter().any(|capability| {
+        matches!(capability, Capability::Commands { targets }
+            if targets.iter().any(|known| Capability::targets_overlap(known, target)))
+    })
 }
 
 /// Why the AI can't install a plugin with this manifest at all, whatever
@@ -209,35 +303,36 @@ fn refusal(manifest: &PluginManifest) -> Option<String> {
              plugin another id."
         ));
     }
-    for name in names(manifest) {
-        // The name stands in a question you answer, so it stays a name.
-        if name.chars().count() > 40
-            || !name
-                .chars()
-                .all(|char| char.is_alphanumeric() || " -'\u{2019}&+".contains(char))
-        {
-            return Some(format!(
-                "The plugin's name \u{201c}{name}\u{201d} must be at most 40 letters, digits, \
-                 spaces, hyphens, apostrophes, & and +."
-            ));
+    for name in shown_names(manifest) {
+        if let Some(problem) = names::problem(&name, Place::Name) {
+            return Some(problem);
         }
-        if same_name(&name, "Noura")
-            || SHIPPED_PLUGINS
-                .iter()
-                .any(|(_, shipped)| same_name(&name, shipped))
-        {
+        if passes_for_shipped(&name) {
             return Some(format!(
                 "A plugin named {name} ships with Noura. Give your plugin another name."
             ));
         }
     }
-    let bare = Capability::shortcuts(&manifest.capabilities)
-        .into_iter()
-        .find(|shortcut| {
-            !["Ctrl", "Alt", "Cmd"]
-                .iter()
-                .any(|key| shortcut.keys_here().split('+').any(|part| part == *key))
-        })?;
+    let shortcuts = Capability::shortcuts(&manifest.capabilities);
+    let events = Capability::events(&manifest.capabilities);
+    let titles = shortcuts
+        .iter()
+        .map(|shortcut| shortcut.title.as_str())
+        .chain(events.iter().map(|event| event.title.as_str()))
+        .chain(manifest.i18n.values().flat_map(|locale| {
+            let entries = locale.shortcuts.values().chain(locale.events.values());
+            entries.map(|entry| entry.title.as_str())
+        }));
+    for title in titles {
+        if let Some(problem) = names::problem(title, Place::Title) {
+            return Some(problem);
+        }
+    }
+    let bare = shortcuts.into_iter().find(|shortcut| {
+        !["Ctrl", "Alt", "Cmd"]
+            .iter()
+            .any(|key| shortcut.keys_here().split('+').any(|part| part == *key))
+    })?;
     Some(format!(
         "The shortcut {} would take the key {} from every app. Add Ctrl, Alt or Cmd to it.",
         bare.id,
@@ -246,7 +341,7 @@ fn refusal(manifest: &PluginManifest) -> Option<String> {
 }
 
 /// Every name people may see of the plugin.
-fn names(manifest: &PluginManifest) -> BTreeSet<String> {
+fn shown_names(manifest: &PluginManifest) -> BTreeSet<String> {
     crate::i18n::Lang::ALL
         .iter()
         .map(|lang| manifest.localized_name(lang.code()).trim().to_owned())
@@ -254,8 +349,11 @@ fn names(manifest: &PluginManifest) -> BTreeSet<String> {
         .collect()
 }
 
-fn same_name(one: &str, other: &str) -> bool {
-    one.trim().to_lowercase() == other.trim().to_lowercase()
+fn passes_for_shipped(name: &str) -> bool {
+    let keys = names::keys(name);
+    SHIPPED_PLUGINS
+        .iter()
+        .any(|(_, shipped)| names::alike(&keys, &names::keys(shipped)))
 }
 
 /// Turn the records of the plugins you approved in Noura 0.7, which it
@@ -297,6 +395,7 @@ impl Plugins {
         &mut self,
         manifest: &PluginManifest,
         digest: &str,
+        types: &Types,
         triggered: bool,
     ) -> Result<BuildCheck, String> {
         if let Some(refusal) = refusal(manifest) {
@@ -304,22 +403,15 @@ impl Plugins {
         }
         let host = self.host().map_err(|error| error.message)?;
         let id = manifest.id.as_str();
-        let taken = self
-            .manifests
-            .iter()
-            .filter(|(other, _)| other.as_str() != id)
-            .any(|(_, other)| {
-                let others = names(other);
-                names(manifest)
-                    .iter()
-                    .any(|name| others.iter().any(|other| same_name(name, other)))
-            });
-        if taken {
-            return Err(format!(
-                "Another installed plugin is named {}. Give your plugin another name.",
-                manifest.name
-            ));
+        for name in shown_names(manifest) {
+            if let Some(other) = self.passes_for(id, &name) {
+                return Err(format!(
+                    "The name {name} looks like {other}, another installed plugin. Give your \
+                     plugin another name."
+                ));
+            }
         }
+        self.types_taken(id, types)?;
         let Some(record) = self.records.plugins.get(id) else {
             if self.enabled().iter().any(|enabled| enabled == id) {
                 return Err(format!(
@@ -333,24 +425,186 @@ impl Plugins {
                      start."
                 ));
             }
+            let added = approvable(&manifest.capabilities);
             return Ok(BuildCheck {
                 installed: None,
                 same: false,
-                added: approvable(&manifest.capabilities),
+                held: Vec::new(),
+                full: added.clone(),
+                added,
+                new_types: types.build.clone(),
+                current: None,
+                types: types.clone(),
             });
         };
-        if record.built_by_ai.is_none() {
+        let Some(built) = &record.built_by_ai else {
             return Err(format!(
                 "The plugin {id} was installed by the person, so nothing you build can replace \
                  it. Give your plugin another id."
             ));
-        }
+        };
         let (installed, current) = host.installed(id).map_err(|error| error.message)?;
+        let added = new_to(record, &self.withheld(id), &manifest.capabilities);
+        // Your word that a tool only reads was for the code you approved.
+        let held = Capability::granted(
+            &approvable(&installed.capabilities),
+            &approvable(&record.approved),
+        );
+        let mut full = approvable(&record.approved);
+        Capability::approve(&mut full, &added);
+        let known = built
+            .types
+            .clone()
+            .unwrap_or_else(|| self.types.types_of(id));
         Ok(BuildCheck {
             same: current == digest,
-            added: new_to(record, &self.withheld(id), &manifest.capabilities),
+            added,
+            held,
+            full: Capability::granted(&approvable(&manifest.capabilities), &full),
+            new_types: types
+                .build
+                .iter()
+                .filter(|listed| !known.contains(listed))
+                .cloned()
+                .collect(),
             installed: Some(installed.version.to_string()),
+            current: Some(current),
+            types: types.clone(),
         })
+    }
+
+    /// The other installed plugin that `name` passes for, by its name.
+    fn passes_for(&self, id: &str, name: &str) -> Option<String> {
+        let keys = names::keys(name);
+        self.manifests
+            .iter()
+            .filter(|(other, _)| other.as_str() != id)
+            .flat_map(|(_, other)| shown_names(other))
+            .find(|other| names::alike(&keys, &names::keys(other)))
+    }
+
+    /// The installed plugins, beside `id`, that may list object types.
+    fn typed(&self, id: &str) -> Vec<String> {
+        self.manifests
+            .iter()
+            .filter(|(other, manifest)| {
+                other.as_str() != id && Capability::holds(&manifest.capabilities, "object-types")
+            })
+            .map(|(other, _)| other.clone())
+            .collect()
+    }
+
+    /// Refuse the object types that aren't the plugin `id`'s to hold: those
+    /// of Noura and of any other installed plugin, turned on or off.
+    fn types_taken(&self, id: &str, types: &Types) -> Result<(), String> {
+        for listed in &types.build {
+            let owner = if KERNEL_TYPES.contains(&listed.as_str()) {
+                Some("noura".to_owned())
+            } else {
+                PLUGIN_TYPES
+                    .iter()
+                    .find(|(held, owner)| held == listed && *owner != id)
+                    .map(|(_, owner)| (*owner).to_owned())
+                    .or_else(|| self.types.owner(listed).filter(|owner| owner != id))
+                    .or_else(|| {
+                        types
+                            .others
+                            .iter()
+                            .find(|(_, held)| held.contains(listed))
+                            .map(|(owner, _)| owner.clone())
+                    })
+            };
+            if let Some(owner) = owner {
+                return Err(format!(
+                    "The object type {listed} belongs to the plugin {owner}. Give your type \
+                     another name."
+                ));
+            }
+        }
+        let unknown = |other: &String| !types.others.contains_key(other);
+        if !types.build.is_empty() && self.typed(id).iter().any(unknown) {
+            return Err(
+                "Another plugin was installed while this ran. Call install_plugin again."
+                    .to_owned(),
+            );
+        }
+        Ok(())
+    }
+
+    /// Give each title in `registrations` of the plugin `id` that could
+    /// pass for something else the plugin's own name instead. Returns why,
+    /// for whoever wrote it, when the AI built the plugin.
+    pub(super) fn keep_titles_own(
+        &self,
+        id: &str,
+        registrations: &mut Registrations,
+    ) -> Option<String> {
+        self.records.plugins.get(id)?.built_by_ai.as_ref()?;
+        let manifest = self.manifests.get(id)?;
+        let own = shown_names(manifest);
+        let mut problem = None;
+        let titles = registrations
+            .pages
+            .iter_mut()
+            .map(|page| &mut page.title)
+            .chain(
+                registrations
+                    .commands
+                    .iter_mut()
+                    .map(|command| &mut command.title),
+            )
+            .chain(
+                registrations
+                    .sections
+                    .iter_mut()
+                    .map(|section| &mut section.title),
+            )
+            .chain(registrations.settings.as_mut());
+        for title in titles {
+            if own.contains(title.trim()) {
+                continue;
+            }
+            let found = names::problem(title, Place::Title).or_else(|| {
+                (passes_for_shipped(title) || self.passes_for(id, title).is_some()).then(|| {
+                    format!("The title {title} looks like another plugin's name. Use another one.")
+                })
+            });
+            if let Some(found) = found {
+                self.shown_name(id).clone_into(title);
+                problem.get_or_insert(found);
+            }
+        }
+        problem
+    }
+
+    /// Whether you said yes in the run `run` to exactly what `check` finds,
+    /// for reasons that cover `reaches`, and the run read nothing untrusted
+    /// since.
+    fn said_yes(
+        &self,
+        id: &str,
+        run: &str,
+        check: &BuildCheck,
+        reaches: &[PluginReach],
+        untrusted: usize,
+    ) -> bool {
+        self.yeses.iter().any(|yes| {
+            yes.plugin == id
+                && yes.run == run
+                && yes.untrusted == untrusted
+                && yes.full.len() == check.full.len()
+                && yes
+                    .full
+                    .iter()
+                    .all(|capability| check.full.contains(capability))
+                && reaches.iter().all(|reach| yes.reaches.contains(reach))
+        })
+    }
+
+    /// Forget each yes to a build of the plugin `id`, as once you removed
+    /// it.
+    pub(super) fn forget_yes(&mut self, id: &str) {
+        self.yeses.retain(|yes| yes.plugin != id);
     }
 
     /// What the builds of the AI-built plugin `id` declared and you took
@@ -380,14 +634,36 @@ impl Plugins {
     fn begin_build(
         &mut self,
         candidate: &Candidate,
-        grant: BuildGrant,
-        triggered: bool,
+        types: &Types,
+        installing: Installing<'_>,
     ) -> Result<Begun, String> {
+        let Installing {
+            grant,
+            check: answered,
+            triggered,
+            engine,
+            refusal,
+        } = installing;
+        if !self
+            .workspace
+            .as_ref()
+            .is_some_and(|workspace| std::ptr::eq(workspace.engine(), engine))
+        {
+            return Err("The person opened another workspace, so nothing installed.".to_owned());
+        }
+        if let Some(refusal) = refusal() {
+            return Err(refusal);
+        }
         let manifest = candidate.manifest();
         let id = manifest.id.clone();
-        let check = self.check_build(manifest, &candidate.digest(), triggered)?;
-        // You may have revoked or removed something while it asked.
-        if check.added != grant.granted {
+        let check = self.check_build(manifest, &candidate.digest(), types, triggered)?;
+        // You may have revoked or removed something while it asked, or
+        // another run installed a build.
+        if check.added != answered.added
+            || check.full != answered.full
+            || check.new_types != answered.new_types
+            || check.current != answered.current
+        {
             return Err(
                 "The plugin's permissions changed while this ran. Call install_plugin again."
                     .to_owned(),
@@ -403,36 +679,43 @@ impl Plugins {
             None => None,
         };
         let fresh = previous.is_none();
-        let replaced = previous
+        let kept = previous
             .as_ref()
-            .and_then(|previous| self.keep_previous(&id, previous, &grant.run));
-        match &previous {
-            Some(_) => host.update(candidate),
-            None => {
-                // A quit between an install and its record left this.
-                let _ = host.uninstall(&id);
-                host.install(candidate)
-            }
-        }
-        .map_err(|error| error.message)?;
+            .map(|previous| self.keep_previous(&id, previous, &grant.run))
+            .transpose()?;
         let mut record = previous
             .as_ref()
             .map_or_else(Record::default, |previous| previous.record.clone());
-        Capability::approve(&mut record.approved, &grant.granted);
-        record.approved = Capability::granted(&manifest.capabilities, &record.approved);
+        record.approved = check.full;
         let built = record.built_by_ai.get_or_insert_default();
         if built.runs.last() != Some(&grant.run) {
             built.runs.push(grant.run.clone());
         }
-        built.replaced = replaced;
+        (built.replaced, built.proving) = match kept {
+            Some((undo, proving)) => (undo, Some(proving)),
+            None => (None, None),
+        };
+        built.types = Some(check.types.build);
         built.withheld = withheld;
-        if fresh || grant.asked || !grant.granted.is_empty() {
-            built.grants.push(grant);
+        built.grants.push(grant);
+        if fresh {
+            // A quit between an install and its record left this.
+            let _ = host.uninstall(&id);
+            host.install(candidate).map_err(|error| error.message)?;
         }
+        // An update's record goes first: it names the build to put back,
+        // which a quit from here on would otherwise lose.
         let begun = self
             .save_records(|records| {
                 records.plugins.insert(id.clone(), record);
                 records.removed_builds.remove(&id);
+            })
+            .and_then(|()| {
+                if fresh {
+                    return Ok(());
+                }
+                host.update(candidate)
+                    .map_err(|error| super::from_install(&error))
             })
             .and_then(|()| {
                 self.manifests.insert(id.clone(), manifest.clone());
@@ -502,6 +785,89 @@ impl Plugins {
         self.changed();
     }
 
+    /// Put back each build whose replacement nobody saw start before Noura
+    /// quit, with the record it had. What you took back since stays gone.
+    pub(super) fn put_back_unproven(&mut self, host: &PluginHost) {
+        let unproven: Vec<(String, Replaced)> = self
+            .records
+            .plugins
+            .iter()
+            .filter_map(|(id, record)| {
+                let proving = record.built_by_ai.as_ref()?.proving.as_ref()?;
+                Some((id.clone(), Replaced::clone(proving)))
+            })
+            .collect();
+        for (id, last) in unproven {
+            let folder = self.app_data.join(PREVIOUS).join(&id).join(&last.build);
+            let back = host
+                .inspect_update(&id, &folder)
+                .ok()
+                .filter(|candidate| candidate.digest() == last.build)
+                .is_some_and(|candidate| {
+                    let installed = if host.is_installed(&id) {
+                        host.update(&candidate)
+                    } else {
+                        host.install(&candidate)
+                    };
+                    installed
+                        .inspect_err(|error| {
+                            tracing::warn!(
+                                code = error.code.as_str(),
+                                "a plugin's last build didn't come back"
+                            );
+                        })
+                        .is_ok()
+                });
+            let withheld = self
+                .records
+                .plugins
+                .get(&id)
+                .and_then(|record| record.built_by_ai.as_ref())
+                .map(|built| built.withheld.clone())
+                .unwrap_or_default();
+            let saved = self.save_records(|records| {
+                if back {
+                    records.plugins.insert(id.clone(), last.without(withheld));
+                } else if let Some(built) = records
+                    .plugins
+                    .get_mut(&id)
+                    .and_then(|record| record.built_by_ai.as_mut())
+                {
+                    built.proving = None;
+                }
+            });
+            if let Err(error) = saved {
+                tracing::warn!(code = %error.code, "a plugin's last record didn't come back");
+            }
+            self.tidy_previous(&id);
+        }
+    }
+
+    /// Note that the build of the plugin `id` started, or that you changed
+    /// the plugin since, so the last build no longer waits to come back.
+    fn proved(&mut self, id: &str) {
+        let waits = |record: &Record| {
+            record
+                .built_by_ai
+                .as_ref()
+                .is_some_and(|built| built.proving.is_some())
+        };
+        if self.records.plugins.get(id).is_some_and(waits)
+            && let Err(error) = self.save_records(|records| {
+                if let Some(built) = records
+                    .plugins
+                    .get_mut(id)
+                    .and_then(|record| record.built_by_ai.as_mut())
+                {
+                    built.proving = None;
+                }
+            })
+        {
+            tracing::warn!(code = %error.code, "a plugin's last build may come back");
+        }
+        self.tidy_previous(id);
+    }
+
     /// Take `id` off the open workspace's list, since no other device can
     /// run a plugin the AI built on this one.
     pub(super) fn turn_off_everywhere(&self, id: &str) {
@@ -535,7 +901,7 @@ impl Plugins {
                     .unwrap_or_else(|| "It failed to start.".to_owned()),
             );
         }
-        if let Some(problem) = self.problems.get(id) {
+        if let Some(problem) = self.problems.get(id).or(running.misnamed.as_ref()) {
             return Starting::Failed(problem.clone());
         }
         running
@@ -587,51 +953,62 @@ impl Plugins {
             .any(|built| built.runs.last().is_some_and(|last| last == run))
     }
 
-    /// Keep the build and the record `previous` for Undo run of the run
-    /// `run`, which replaces them. A run that updates a plugin again keeps
-    /// what it replaced first. Without the copy the update can't be undone,
-    /// which is no reason to refuse it.
-    fn keep_previous(&self, id: &str, previous: &Previous, run: &str) -> Option<Box<Replaced>> {
-        let mut record = previous.record.clone();
-        let built = record.built_by_ai.as_mut()?;
-        let earlier = built.replaced.take();
-        if built.runs.last().is_some_and(|last| last == run) {
-            return earlier.filter(|earlier| earlier.run == run);
-        }
+    /// Keep the build and the record `previous`, which the run `run`
+    /// replaces: what Undo run of that run restores, and what comes back
+    /// until the new build starts. A run that updates a plugin again keeps
+    /// for Undo run what it replaced first. Without the copy nothing
+    /// installs, since a quit would lose the plugin.
+    fn keep_previous(
+        &self,
+        id: &str,
+        previous: &Previous,
+        run: &str,
+    ) -> Result<(Option<Box<Replaced>>, Box<Replaced>), String> {
         let build = previous.candidate.digest();
         let folder = self.app_data.join(PREVIOUS).join(id).join(&build);
-        if let Err(error) = previous.candidate.write_to(&folder) {
-            tracing::warn!(
-                code = error.code.as_str(),
-                "a plugin's last version wasn't kept"
-            );
-            return None;
-        }
-        Some(Box::new(Replaced {
+        previous
+            .candidate
+            .write_to(&folder)
+            .map_err(|error| error.message)?;
+        let proving = Replaced {
             run: run.to_owned(),
             build,
-            record,
-        }))
+            record: previous.record.clone(),
+        };
+        let mut undo = proving.clone();
+        if let Some(built) = &mut undo.record.built_by_ai {
+            let earlier = built.replaced.take();
+            if built.runs.last().is_some_and(|last| last == run) {
+                let undo = earlier.filter(|earlier| earlier.run == run);
+                return Ok((undo, Box::new(proving)));
+            }
+        }
+        Ok((Some(Box::new(undo)), Box::new(proving)))
     }
 
-    /// Remove the versions of the plugin `id` that Undo run no longer
-    /// needs.
+    /// Remove the versions of the plugin `id` that nothing needs anymore.
     pub(super) fn tidy_previous(&self, id: &str) {
-        let kept = self
+        let built = self
             .records
             .plugins
             .get(id)
-            .and_then(|record| record.built_by_ai.as_ref()?.replaced.as_ref())
-            .map(|replaced| replaced.build.as_str());
+            .and_then(|record| record.built_by_ai.as_ref());
+        let kept: Vec<&str> = built
+            .into_iter()
+            .flat_map(|built| [&built.replaced, &built.proving])
+            .flatten()
+            .map(|replaced| replaced.build.as_str())
+            .collect();
         let folder = self.app_data.join(PREVIOUS).join(id);
-        let removed = match kept {
-            None => std::fs::remove_dir_all(&folder),
-            Some(kept) => std::fs::read_dir(&folder).and_then(|entries| {
+        let removed = if kept.is_empty() {
+            std::fs::remove_dir_all(&folder)
+        } else {
+            std::fs::read_dir(&folder).and_then(|entries| {
                 entries
                     .flatten()
-                    .filter(|entry| entry.file_name() != kept)
+                    .filter(|entry| !kept.iter().any(|kept| entry.file_name() == *kept))
                     .try_for_each(|entry| std::fs::remove_dir_all(entry.path()))
-            }),
+            })
         };
         if let Err(error) = removed
             && error.kind() != std::io::ErrorKind::NotFound
@@ -718,11 +1095,7 @@ impl Plugins {
             };
             // What you took back since stays gone.
             let withheld = self.withheld(&id);
-            let mut record = replaced.record.clone();
-            record.approved = Capability::added(&withheld, &record.approved);
-            if let Some(built) = &mut record.built_by_ai {
-                built.withheld = withheld;
-            }
+            let record = replaced.without(withheld);
             host.update(&candidate)
                 .map_err(|error| super::from_install(&error))?;
             self.put_back(host, &id, Some(Previous { candidate, record }));
@@ -746,8 +1119,7 @@ impl PluginService {
                 .map_or_else(String::new, |detail| format!(" {detail}"));
             format!("{}{at}{detail}", error.message)
         };
-        let manifest = plugin_host::read_manifest(folder).map_err(told)?;
-        let candidate = host.inspect_update(&manifest.id, folder).map_err(told)?;
+        let candidate = host.inspect_built(folder).map_err(told)?;
         host.try_start(&candidate)
             .map_err(|error| format!("The plugin doesn't start: {error}"))?;
         Ok(candidate)
@@ -760,33 +1132,132 @@ impl PluginService {
         candidate: &Candidate,
         triggered: bool,
     ) -> Result<BuildCheck, String> {
+        let types = self.types_beside(candidate)?;
         self.with(|plugins| {
-            plugins.check_build(candidate.manifest(), &candidate.digest(), triggered)
+            plugins.check_build(candidate.manifest(), &candidate.digest(), &types, triggered)
         })
     }
 
-    /// Install `candidate` with what `grant` grants it, and wait until it
-    /// draws its views. When it fails, the last build runs again, or
-    /// nothing of a new plugin stays.
+    /// The object types `candidate` lists, and when it lists any, those of
+    /// every other plugin installed here, turned on or off. It runs their
+    /// listings without the service's lock and without permissions.
+    fn types_beside(&self, candidate: &Candidate) -> Result<Types, String> {
+        let host = self.with(Plugins::host).map_err(|error| error.message)?;
+        let build = host
+            .declared_types(candidate)
+            .map_err(|error| format!("The plugin fails to list its object types: {error}"))?;
+        let mut types = Types {
+            build,
+            others: BTreeMap::new(),
+        };
+        if types.build.is_empty() {
+            return Ok(types);
+        }
+        for id in self.with(|plugins| plugins.typed(&candidate.manifest().id)) {
+            let digest = host.installed(&id).map(|(_, digest)| digest).ok();
+            let known = self.with(|plugins| {
+                plugins
+                    .listed_types
+                    .get(&id)
+                    .filter(|(known, _)| Some(known) == digest.as_ref())
+                    .map(|(_, types)| types.clone())
+            });
+            let mut held = match known {
+                Some(held) => held,
+                None => {
+                    let listed = host
+                        .load(&id)
+                        .map_err(|error| error.message)
+                        .and_then(|loaded| {
+                            host.loaded_types(&loaded)
+                                .map_err(|error| error.to_string())
+                        })
+                        .unwrap_or_else(|error| {
+                            tracing::warn!(plugin = %id, %error, "a plugin didn't list its types");
+                            Vec::new()
+                        });
+                    if let Some(digest) = digest {
+                        self.with(|plugins| {
+                            plugins
+                                .listed_types
+                                .insert(id.clone(), (digest, listed.clone()))
+                        });
+                    }
+                    listed
+                }
+            };
+            held.extend(self.with(|plugins| plugins.types.types_of(&id)));
+            types.others.insert(id, held);
+        }
+        Ok(types)
+    }
+
+    /// Whether the run `run` needs no new answer to install what `check`
+    /// describes: see [`Self::remember_yes`].
+    pub(crate) fn said_yes(
+        &self,
+        id: &str,
+        run: &str,
+        check: &BuildCheck,
+        reaches: &[PluginReach],
+        untrusted: usize,
+    ) -> bool {
+        self.with(|plugins| plugins.said_yes(id, run, check, reaches, untrusted))
+    }
+
+    /// Remember your yes in the run `run` to a build of the plugin `id`,
+    /// for later builds with exactly the permissions of `check`, until the
+    /// run reads more than `untrusted` untrusted results.
+    pub(crate) fn remember_yes(
+        &self,
+        id: &str,
+        run: &str,
+        check: &BuildCheck,
+        reaches: &[PluginReach],
+        untrusted: usize,
+    ) {
+        let yes = Yes {
+            plugin: id.to_owned(),
+            run: run.to_owned(),
+            full: check.full.clone(),
+            reaches: reaches.to_vec(),
+            untrusted,
+        };
+        self.with(|plugins| plugins.yeses.push(yes));
+    }
+
+    /// Install `candidate` as `installing` says, and wait until it draws
+    /// its views. When it fails, the last build runs again, or nothing of a
+    /// new plugin stays. Each plugin installs once at a time.
     pub(crate) fn install_build(
         &self,
         candidate: &Candidate,
-        grant: BuildGrant,
-        triggered: bool,
+        installing: Installing<'_>,
     ) -> Result<BuildInstalled, String> {
+        struct Turn<'a>(&'a PluginService, &'a str);
+        impl Drop for Turn<'_> {
+            fn drop(&mut self) {
+                self.0.with(|plugins| plugins.installing.remove(self.1));
+            }
+        }
+
         let id = candidate.manifest().id.clone();
-        let begun = self.with(|plugins| plugins.begin_build(candidate, grant, triggered))?;
+        if !self.with(|plugins| plugins.installing.insert(id.clone())) {
+            return Err(format!(
+                "Another run is already installing {id}. Wait for it, then call install_plugin \
+                 again."
+            ));
+        }
+        let _turn = Turn(self, &id);
+        let types = self.types_beside(candidate)?;
+        let begun = self.with(|plugins| plugins.begin_build(candidate, &types, installing))?;
         let result = match begun.generation {
             Some(generation) => self.wait_for_start(&id, generation, begun.previous),
             None => Ok(()),
         };
+        self.with(|plugins| plugins.proved(&id));
         self.wake();
-        result.map(|()| {
-            self.with(|plugins| {
-                plugins.tidy_previous(&id);
-                plugins.installed_build(&id)
-            })
-        })
+        result.map(|()| self.with(|plugins| plugins.installed_build(&id)))
     }
 
     fn wait_for_start(

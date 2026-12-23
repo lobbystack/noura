@@ -76,6 +76,11 @@ pub enum PluginReach {
     Workspace,
     /// It keeps objects of its own, though its Orb changes only a part.
     OwnFiles,
+    /// It reads everything and writes, in a workspace with folders that
+    /// only some members read.
+    Shares,
+    /// It takes over a type that this many files here have already.
+    Existing(usize),
 }
 
 /// A plugin the AI built and wants to install, as a question names it.
@@ -87,6 +92,10 @@ pub struct PluginBuild {
     pub build: String,
     /// It updates an installed plugin.
     pub updates: bool,
+    /// It asks unless the Orb has Full access, though an update may reach
+    /// nowhere new.
+    pub asks: bool,
+    /// Where it reaches that the installed version doesn't.
     pub reaches: Vec<PluginReach>,
     /// What else it may do that matters for the answer, one line each.
     pub notes: Vec<String>,
@@ -117,6 +126,11 @@ impl PluginBuild {
                 }
                 PluginReach::Workspace => "read your whole workspace".to_owned(),
                 PluginReach::OwnFiles => "add, change and trash its own files".to_owned(),
+                PluginReach::Shares => "read the whole workspace and write files".to_owned(),
+                PluginReach::Existing(1) => "change 1 file that is already here".to_owned(),
+                PluginReach::Existing(count) => {
+                    format!("change {count} files that are already here")
+                }
             })
             .collect();
         format!("{name}{PLUGIN_WANTS}{}", listed(&wants))
@@ -386,9 +400,7 @@ pub fn reasons(facts: &Facts, context: Context) -> Vec<Reason> {
                 source: source.clone(),
                 readers: readers.clone(),
             }),
-            Touch::Plugin(build) => {
-                (!build.reaches.is_empty()).then(|| Reason::Plugin(build.clone()))
-            }
+            Touch::Plugin(build) => build.asks.then(|| Reason::Plugin(build.clone())),
         };
         if let Some(reason) = reason
             && !reasons.contains(&reason)

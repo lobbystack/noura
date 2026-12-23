@@ -248,11 +248,15 @@ pub(crate) const PLUGIN_WANTS: &str = " wants to ";
 /// What a plugin the AI built may want.
 #[rustfmt::skip]
 const PLUGIN_WANTS_ROWS: &[[&str; 3]] = &[
+    ["read the whole workspace and write files", "lire tout l'espace de travail et écrire des fichiers", "leer todo el espacio de trabajo y escribir archivos"],
     ["use your AI providers and Orbs", "utiliser vos fournisseurs d'IA et vos Orbs", "usar tus proveedores de IA y tus Orbs"],
     ["record your microphone and computer audio", "enregistrer votre micro et le son de l'ordinateur", "grabar tu micrófono y el audio del equipo"],
     ["paste into other apps", "coller du texte dans d'autres applications", "pegar texto en otras aplicaciones"],
     ["read your whole workspace", "lire tout votre espace de travail", "leer todo tu espacio de trabajo"],
     ["add, change and trash its own files", "ajouter, modifier et mettre à la corbeille ses propres fichiers", "agregar, cambiar y mover a la papelera sus propios archivos"],
+    ["change 1 file that is already here", "modifier 1 fichier déjà présent ici", "cambiar 1 archivo que ya está aquí"],
+    [" files that are already here", " fichiers déjà présents ici", " archivos que ya están aquí"],
+    ["change ", "modifier ", "cambiar "],
     ["run commands of ", "exécuter des commandes de ", "ejecutar comandos de "],
     ["connect to ", "se connecter à ", "conectarse a "],
 ];
@@ -262,6 +266,7 @@ const PLUGIN_WANTS_ROWS: &[[&str; 3]] = &[
 const MESSAGE_ROWS: &[[&str; 3]] = &[
     // ai/plugin_builds.rs
     ["Add, change and trash its own files.", "Ajouter, modifier et mettre à la corbeille ses propres fichiers.", "Agregar, cambiar y mover a la papelera sus propios archivos."],
+    ["Some folders here are private to a few members, and it could copy their text into files that others can read.", "Certains dossiers ici sont réservés à quelques membres, et elle pourrait copier leur texte dans des fichiers que d'autres peuvent lire.", "Algunas carpetas de aquí son privadas para unos pocos miembros, y podría copiar su texto en archivos que otros pueden leer."],
     ["Send your messages, chats and this workspace's content to the AI providers you set up.", "Envoyer vos messages, vos conversations et le contenu de cet espace de travail aux fournisseurs d'IA que vous avez configurés.", "Enviar tus mensajes, tus conversaciones y el contenido de este espacio de trabajo a los proveedores de IA que configuraste."],
     // account.rs
     ["Your sync session ended. Sign in again; this device keeps its keys.", "Votre session de synchronisation a pris fin. Reconnectez-vous ; cet appareil garde ses clés.", "Tu sesión de sincronización terminó. Vuelve a iniciar sesión; este dispositivo conserva sus claves."],
@@ -1016,6 +1021,7 @@ const MESSAGE_ROWS: &[[&str; 3]] = &[
     ["The tool's arguments don't match its schema: {0}.", "Les arguments de l'outil ne correspondent pas à son schéma : {0}.", "Los argumentos de la herramienta no coinciden con su esquema: {0}."],
     ["No workspace is open for this tool.", "Aucun espace de travail n'est ouvert pour cet outil.", "No hay ningún espacio de trabajo abierto para esta herramienta."],
     ["You turned {shown} off in this workspace after this connection started, so Noura didn't run its tool. Nothing changed.", "Vous avez désactivé {shown} dans cet espace de travail après le début de cette connexion : Noura n'a pas exécuté son outil. Rien n'a changé.", "Desactivaste {shown} en este espacio de trabajo después de iniciar esta conexión, así que Noura no ejecutó su herramienta. Nada cambió."],
+    ["Noura's AI built {shown}, so its tools work only in Noura.", "L'IA de Noura a créé {shown} : ses outils ne fonctionnent que dans Noura.", "La IA de Noura creó {shown}, así que sus herramientas solo funcionan en Noura."],
     ["{shown} is off in this workspace, so Noura didn't run its tool.", "{shown} est désactivé dans cet espace de travail : Noura n'a pas exécuté son outil.", "{shown} está desactivado en este espacio de trabajo, así que Noura no ejecutó su herramienta."],
     ["{shown} isn't installed on this device anymore, so Noura didn't run its tool. Nothing changed.", "{shown} n'est plus installé sur cet appareil : Noura n'a pas exécuté son outil. Rien n'a changé.", "{shown} ya no está instalado en este dispositivo, así que Noura no ejecutó su herramienta. Nada cambió."],
     ["You took back {shown}'s permission to offer tools on this device, so Noura didn't run its tool. Nothing changed.", "Vous avez retiré à {shown} l'autorisation d'offrir des outils sur cet appareil : Noura n'a pas exécuté son outil. Rien n'a changé.", "Retiraste a {shown} el permiso de ofrecer herramientas en este dispositivo, así que Noura no ejecutó su herramienta. Nada cambió."],

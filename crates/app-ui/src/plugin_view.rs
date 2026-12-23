@@ -36,6 +36,7 @@ pub(crate) use column::header_with_icon as section_header_with_icon;
 
 use std::ops::Range;
 
+use app_core::i18n::Lang;
 use app_core::{
     App, PluginEvent, PluginFrame, PluginPlace, PluginView, TabId, ViewKind, ViewNode, VirtualRow,
 };
@@ -43,7 +44,7 @@ use egui::{Frame, Id, RichText, Stroke, Ui, UiBuilder, accesskit::Role};
 
 use crate::theme::{HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, card_frame, margin};
 use crate::{
-    common::{NodeBounds, muted},
+    common::{self, NodeBounds, muted},
     markdown,
     theme::{ICON_XS, Palette},
 };
@@ -493,9 +494,63 @@ fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: &Plugin
     for event in &events {
         app.send_plugin_event(&shown, event);
     }
+    let asked = Id::unique(("plugin-link", window, format!("{shown:?}")));
     if let Some(url) = link {
-        app.open_link(&url);
+        if app.plugin_link_asks(&shown, &url) {
+            ui.data_mut(|data| data.insert_temp(asked, url));
+        } else {
+            app.open_link(&url);
+        }
     }
+    let url = ui.data(|data| data.get_temp::<String>(asked));
+    if let Some(url) = url
+        && let Some(opens) = link_dialog(ui, asked, &url, app.lang())
+    {
+        ui.data_mut(|data| data.remove::<String>(asked));
+        if opens {
+            app.open_link(&url);
+        }
+    }
+}
+
+/// Show the whole address `url` of a link before it opens, since a link's
+/// words can say anything. Returns whether to open it, once you chose.
+fn link_dialog(ui: &mut Ui, id: Id, url: &str, lang: Lang) -> Option<bool> {
+    let mut chosen = None;
+    let modal = common::dialog(ui.ctx(), id.with("dialog")).show(ui.ctx(), |ui| {
+        let title = lang.pick("Open this link?", "Ouvrir ce lien ?", "¿Abrir este enlace?");
+        let builder = UiBuilder::new()
+            .accessibility_role(Role::Dialog)
+            .accessibility_label(title);
+        ui.bounded_scope(builder, |ui| {
+            ui.set_width(420.0);
+            common::dialog_title(ui, title);
+            ui.add_space(SPACE_8);
+            egui::ScrollArea::vertical()
+                .max_height(160.0)
+                .show(ui, |ui| {
+                    ui.add(egui::Label::new(RichText::new(url).monospace()).wrap());
+                });
+            let pressed = common::dialog_footer(
+                ui,
+                vec![
+                    common::Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                    common::Btn::new(lang.pick("Open", "Ouvrir", "Abrir"))
+                        .variant(common::Variant::Default),
+                ],
+            );
+            if pressed[0].clicked() {
+                chosen = Some(false);
+            } else if pressed[1].clicked() {
+                chosen = Some(true);
+            }
+        });
+    });
+    crate::escape::keep(ui.ctx(), modal.response.layer_id);
+    if chosen.is_none() && common::clicked_outside(&modal) {
+        chosen = Some(false);
+    }
+    chosen
 }
 
 /// Draw `view` at `place`, or the reason it can't be drawn, and return

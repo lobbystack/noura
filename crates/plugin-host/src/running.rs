@@ -261,6 +261,11 @@ impl RunningPlugin {
         self.call(PluginInstance::register_object_types)
     }
 
+    /// The object types the plugin lists, without registering them.
+    pub(crate) fn listed_object_types(&self) -> Result<Vec<String>, PluginError> {
+        self.call(PluginInstance::listed_object_types)
+    }
+
     /// Give up the object types the plugin holds, as when it turns off.
     /// Another start of it registers them again.
     pub fn release_object_types(&self) {
