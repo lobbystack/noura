@@ -91,9 +91,10 @@
 		de base sur la requête. L’application vérifie peu après son démarrage, puis
 		toutes les 6&nbsp;heures. Cette vérification n’envoie aucune donnée d’espace
 		de travail ni d’utilisation. Les paquets Linux <code>.deb</code>,
-		<code>.rpm</code> et Arch ne vérifient pas eux-mêmes les mises à jour. Le
-		gestionnaire de paquets de votre système le fait selon son propre
-		calendrier, par noura.app et GitHub, qui reçoivent les mêmes renseignements.
+		<code>.rpm</code> et Arch ne vérifient pas eux-mêmes les mises à jour. Si
+		le gestionnaire de paquets de votre système a notre dépôt, il le fait selon
+		son propre calendrier, par noura.app et GitHub, qui reçoivent tous deux
+		votre adresse IP et des détails de base sur la requête.
 		GitHub traite ces renseignements selon sa
 		<a
 			href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement"
