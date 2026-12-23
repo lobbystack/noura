@@ -374,8 +374,10 @@ fn what_a_quiet_computer_asks_for() {
 #[test]
 fn words_typed_as_the_first_ones_arrive_merge() {
     let mut asked = Vec::new();
-    for wait in [0, 20, 60, 150, 400, 1_000] {
-        let mut room = Room::new(Who::TwoPeople, Quality::round_trip(30));
+    let near = [0, 20, 60, 150, 400, 1_000].map(|wait| (30, wait));
+    let far = [0, 0, 150, 1_000].map(|wait| (300, wait));
+    for (round_trip, wait) in near.into_iter().chain(far) {
+        let mut room = Room::new(Who::TwoPeople, Quality::round_trip(round_trip));
         room.type_a("Ana ");
         room.until("Ana's words arrive", |_, b| {
             b.file("Plan.md").contains("Ana ")
@@ -383,9 +385,9 @@ fn words_typed_as_the_first_ones_arrive_merge() {
         room.rest(Duration::from_millis(wait));
         let shown = room.b.shown();
         room.type_b("Ben ");
-        room.rest(Duration::from_secs(6));
+        room.rest(Duration::from_secs(8));
         if room.b.asks_which_version() || room.a.asks_which_version() {
-            asked.push((wait, shown));
+            asked.push((round_trip, wait, shown));
             continue;
         }
         let text = room.same_after(Duration::from_secs(20), "Ben ");
