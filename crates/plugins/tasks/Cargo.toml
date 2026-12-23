@@ -16,6 +16,7 @@ crate-type = ["cdylib"]
 # system, and nothing reads the system's clock or zone.
 jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
 plugin-sdk = { version = "0.7.1", path = "../../plugin-sdk" }
+repeats = { version = "0.7.1", path = "../repeats" }
 serde_json.workspace = true
 
 [dev-dependencies]

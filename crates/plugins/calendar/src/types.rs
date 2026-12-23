@@ -13,12 +13,17 @@ pub(crate) const CALENDAR_SCHEMA: &str = r#"{"properties":[
   {"name":"color","kind":{"enum":["red","orange","yellow","green","blue","purple","brown","gray"]},"default":"blue"}
 ]}"#;
 
-/// The calendar an event belongs to, by stable ID, and when it starts
-/// and ends. A date start makes an all-day event.
+/// The calendar an event belongs to, by stable ID, when it starts and
+/// ends, and how it repeats. A date start makes an all-day event. The
+/// changed dates of a series, `repeat_changes`, stay undeclared: a schema's
+/// objects need every field, and a changed date may lack a title or an end.
 pub(crate) const EVENT_SCHEMA: &str = r#"{"properties":[
   {"name":"calendar","kind":{"id":"calendar"}},
   {"name":"start","kind":"date"},
-  {"name":"end","kind":"date","nullable":true}
+  {"name":"end","kind":"date","nullable":true},
+  {"name":"time_zone","kind":"string","nullable":true},
+  {"name":"repeat","kind":"string","nullable":true},
+  {"name":"repeat_except","kind":{"list":"date"}}
 ]}"#;
 
 /// The types the plugin registers, with their schemas.

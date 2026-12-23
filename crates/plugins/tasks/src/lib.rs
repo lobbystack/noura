@@ -22,6 +22,9 @@ mod details;
 mod inbox;
 mod links;
 mod menus;
+// The lists and the commands call this once their own changes are in.
+#[cfg_attr(not(test), expect(dead_code))]
+mod repeat;
 mod settings;
 mod task;
 mod tools;
