@@ -17,6 +17,7 @@
 //! folder holding `plugin.toml` and the built `tasks_plugin.wasm`.
 
 mod body;
+mod cache;
 mod commands;
 mod details;
 mod inbox;
@@ -40,7 +41,7 @@ use plugin_sdk::{
     locale::{self, Lang},
     navigation,
     objects::{self, Changes, NewObject},
-    workspace,
+    workspace::Entry,
 };
 use serde_json::json;
 
@@ -268,17 +269,15 @@ fn tasks() -> Result<Vec<Task>, Error> {
         .collect())
 }
 
-/// Every project in the workspace, as (stable ID, title), by title. Two
+/// Every project among the workspace's `entries`, as (stable ID, title), by title. Two
 /// files with one ID, as after copying a project's folder outside Noura,
 /// show as one project, under the title that sorts first.
-fn projects() -> Vec<(String, String)> {
-    let mut projects: Vec<(String, String)> = workspace::list_entries()
-        .unwrap_or_default()
-        .into_iter()
-        .flatten()
+fn projects(entries: &[Entry]) -> Vec<(String, String)> {
+    let mut projects: Vec<(String, String)> = entries
+        .iter()
         .filter(|entry| entry.object_type.as_deref() == Some("project"))
         .filter_map(|entry| {
-            let id = entry.object_id?;
+            let id = entry.object_id.clone()?;
             let name = entry.path.rsplit('/').next().unwrap_or(&entry.path);
             let title = name.strip_suffix(".md").unwrap_or(name).to_owned();
             Some((id, title))
@@ -340,14 +339,14 @@ const LIST_WIDTH: u32 = 440;
 fn page() -> Vec<Node> {
     let lang = locale::lang();
     let now = Now::read();
-    let projects = projects();
-    let (root, live_lists) = settings::discover_lists();
-    let ordered_lists = Settings::read().ordered_lists(&live_lists);
+    let read = cache::read();
+    let (projects, root) = (&read.projects, read.root.as_str());
+    let ordered_lists = Settings::read().ordered_lists(&read.lists);
     let mut view = View::panel("root", Some(lang.pick("Tasks", "Tâches", "Tareas")));
-    let all = match tasks() {
+    let all = match &read.tasks {
         Ok(tasks) => tasks,
         Err(error) => {
-            let why = reason(&error);
+            let why = reason(error);
             let msg = match lang {
                 Lang::En => format!("Noura couldn't list the tasks: {why}"),
                 Lang::Fr => format!("Noura n'a pas pu lister les tâches : {why}"),
@@ -358,7 +357,7 @@ fn page() -> Vec<Node> {
         }
     };
     let mut state = state();
-    let name = view_name(&state.choice, &projects, lang);
+    let name = view_name(&state.choice, projects, lang);
     let heading = view.page_heading(View::ROOT, "view", &name, None, Some(Icon::Tasks));
     view.icon_button(
         heading,
@@ -381,19 +380,13 @@ fn page() -> Vec<Node> {
         view.text(View::ROOT, "rename-problem", problem);
     }
     if shown {
-        let people = assignees(&all);
-        filters(
-            &mut view,
-            &state.filters,
-            &projects,
-            &people,
-            &ordered_lists,
-        );
+        let people = assignees(all);
+        filters(&mut view, &state.filters, projects, &people, &ordered_lists);
     }
-    let mut shown: Vec<Task> = all
-        .into_iter()
+    let mut shown: Vec<&Task> = all
+        .iter()
         .filter(|task| {
-            views::holds(&state.choice, task, &now, &root) && state.filters.keep(task, &now, &root)
+            views::holds(&state.choice, task, &now, root) && state.filters.keep(task, &now, root)
         })
         .collect();
     views::order(&mut shown, &now);
@@ -441,8 +434,8 @@ fn page() -> Vec<Node> {
             &mut view,
             detail_pane,
             id,
-            &projects,
-            &root,
+            projects,
+            root,
             &ordered_lists,
             &mut state,
         );
@@ -463,7 +456,7 @@ fn page() -> Vec<Node> {
         _ => None,
     };
     let mut sections: BTreeMap<Section, Vec<&Task>> = BTreeMap::new();
-    for task in shown.iter().take(MOST_SHOWN) {
+    for task in shown.iter().copied().take(MOST_SHOWN) {
         sections
             .entry(views::section(task, &now))
             .or_default()
@@ -493,7 +486,7 @@ fn page() -> Vec<Node> {
             section.title(),
         );
         for task in tasks {
-            let (detail, overdue) = detail(task, &now, &projects, in_project);
+            let (detail, overdue) = detail(task, &now, projects, in_project);
             let item =
                 view.checkbox_item(list, &task.id, &task.title, detail.as_deref(), task.done());
             if let Some(overdue) = overdue {
@@ -732,16 +725,16 @@ fn choice(
 fn sidebar() -> Vec<Node> {
     let lang = locale::lang();
     let now = Now::read();
-    let projects = projects();
-    let tasks = tasks().unwrap_or_default();
-    let (root, live_lists) = settings::discover_lists();
+    let read = cache::read();
+    let (projects, root) = (&read.projects, read.root.as_str());
+    let tasks = read.tasks.as_deref().unwrap_or_default();
     let settings = Settings::read();
-    let ordered_lists = settings.ordered_lists(&live_lists);
+    let ordered_lists = settings.ordered_lists(&read.lists);
     let state = state();
     let open = |choice: &Choice| {
         tasks
             .iter()
-            .filter(|task| !task.closed() && views::holds(choice, task, &now, &root))
+            .filter(|task| !task.closed() && views::holds(choice, task, &now, root))
             .count()
     };
     let count = |count: usize| (count > 0).then(|| count.to_string());
@@ -769,7 +762,7 @@ fn sidebar() -> Vec<Node> {
         let projects_label = lang.pick("Projects", "Projets", "Proyectos");
         view.text(View::ROOT, "projects-heading", projects_label);
         let list = view.list(View::ROOT, "projects", projects_label);
-        for (id, title) in &projects {
+        for (id, title) in projects {
             let node = format!("project:{id}");
             let shown = count(open(&Choice::Project(id.clone())));
             view.item(list, &node, title, shown.as_deref());
