@@ -56,6 +56,8 @@ pub(super) struct ScannedEntry {
     pub(super) name: String,
     pub(super) is_folder: bool,
     pub(super) not_downloaded: bool,
+    /// A file's [`file_stamp`], when it's on this disk.
+    pub(super) stamp: Option<(i64, i64)>,
 }
 
 /// Findings of the last full walk that do not live in the index.
@@ -314,6 +316,7 @@ fn scan_with(
                     name,
                     is_folder: true,
                     not_downloaded: false,
+                    stamp: None,
                 });
             }
             continue;
@@ -337,6 +340,7 @@ fn scan_with(
                     name: real_name.to_owned(),
                     is_folder: false,
                     not_downloaded: true,
+                    stamp: None,
                 });
             }
             continue;
@@ -359,6 +363,7 @@ fn scan_with(
                 name,
                 is_folder: false,
                 not_downloaded: dataless,
+                stamp: metadata.as_ref().filter(|_| !dataless).map(file_stamp),
             });
         }
         let Some(metadata) = metadata else { continue };
@@ -373,8 +378,7 @@ fn scan_with(
         let Some((indexed, forced)) = index else {
             continue;
         };
-        let size = metadata.len().min(i64::MAX as u64) as i64;
-        let modified = modified_ns(&metadata);
+        let (size, modified) = file_stamp(&metadata);
         if !forced.contains(&relative) && indexed.get(&relative) == Some(&(size, modified)) {
             continue;
         }
@@ -575,6 +579,14 @@ pub(super) fn is_dataless(metadata: &std::fs::Metadata) -> bool {
 #[cfg(not(any(target_os = "macos", windows)))]
 pub(super) fn is_dataless(_metadata: &std::fs::Metadata) -> bool {
     false
+}
+
+/// A file's size and modification time, as its index row holds them.
+pub(super) fn file_stamp(metadata: &std::fs::Metadata) -> (i64, i64) {
+    (
+        metadata.len().min(i64::MAX as u64) as i64,
+        modified_ns(metadata),
+    )
 }
 
 pub(super) fn modified_ns(metadata: &std::fs::Metadata) -> i64 {

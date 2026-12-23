@@ -756,25 +756,8 @@ impl WorkspaceEngine {
     /// the change gate.
     fn apply_watcher_paths(&self, paths: Vec<PathBuf>) -> Result<WatchPoll> {
         if self.watcher.take_overflow() {
-            // Events were lost, so the paths are incomplete: walk everything.
-            self.sync_external_manifest(&[self.root.join(WORKSPACE_MANIFEST_PATH)])?;
-            let mut scan = self.reconcile_walk(&HashSet::new(), EventSource::External, true)?;
-            let touched = std::mem::take(&mut scan.touched);
-            self.keep_walk(scan);
-            // A burst of our own writes is the usual reason events are lost.
-            // A walk that finds nothing new then announces nothing, or those
-            // writes would read as another app's. The journal stays, for
-            // the reports of them that arrive after the walk.
-            if !touched.is_empty() {
-                self.emit(
-                    "file:changed",
-                    EventSource::External,
-                    serde_json::json!({ "paths": touched, "rescanned": true }),
-                );
-            }
-            self.follow_moved_links();
             return Ok(WatchPoll {
-                changed: touched,
+                changed: self.walk_lost_events()?,
                 rescanned: true,
             });
         }
@@ -782,6 +765,29 @@ impl WorkspaceEngine {
             changed: self.process_external_changes(paths)?,
             rescanned: false,
         })
+    }
+
+    /// Events were lost, so nobody can name every changed path: walk
+    /// everything. The caller holds the change gate. Returns the paths whose
+    /// index rows changed.
+    pub(super) fn walk_lost_events(&self) -> Result<Vec<String>> {
+        self.sync_external_manifest(&[self.root.join(WORKSPACE_MANIFEST_PATH)])?;
+        let mut scan = self.reconcile_walk(&HashSet::new(), EventSource::External, true)?;
+        let touched = std::mem::take(&mut scan.touched);
+        self.keep_walk(scan);
+        // A burst of our own writes is the usual reason events are lost.
+        // A walk that finds nothing new then announces nothing, or those
+        // writes would read as another app's. The journal stays, for
+        // the reports of them that arrive after the walk.
+        if !touched.is_empty() {
+            self.emit(
+                "file:changed",
+                EventSource::External,
+                serde_json::json!({ "paths": touched, "rescanned": true }),
+            );
+        }
+        self.follow_moved_links();
+        Ok(touched)
     }
 
     pub(super) fn process_external_changes(&self, paths: Vec<PathBuf>) -> Result<Vec<String>> {

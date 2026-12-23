@@ -1195,3 +1195,25 @@ fn a_task_the_watcher_missed_shows_on_the_tasks_page_after_the_rescan() {
         tasks::labels(app).contains(&"Rake".to_owned())
     });
 }
+
+/// You edit a file in another app and come back. The system lost the
+/// events, so only the check on coming back finds the edit.
+#[test]
+fn coming_back_to_the_window_finds_what_the_watcher_missed() {
+    let mut live = Live::open_with(&[("A.md", "# A\n")], NO_RESCANS);
+    live.workspace().force_watch_fault(WatchFault::Silent);
+    let before = live.app.work_counts_for_testing();
+    write(&live.folder, "Notes/B.md", "# B\n");
+    live.app.window_came_forward();
+    live.wait_until("the tree shows the note", |app| {
+        rows(app).iter().any(|row| row.contains("Notes"))
+    });
+
+    // Coming back again and again right after checks once more at most.
+    for _ in 0..20 {
+        live.app.window_came_forward();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let checks = live.app.work_counts_for_testing().since(before).checks;
+    assert!((1..=2).contains(&checks), "{checks} checks");
+}

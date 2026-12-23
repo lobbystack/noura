@@ -43,6 +43,7 @@ mod kept;
 mod links;
 mod manifest;
 mod objects;
+mod outside_check;
 mod own_writes;
 mod plugin_settings;
 mod raw_markdown;
@@ -720,6 +721,7 @@ impl WorkspaceEngine {
             walks: self.work.walks.load(Ordering::Relaxed),
             listings: self.work.listings.load(Ordering::Relaxed),
             objects_listed: self.work.objects_listed.load(Ordering::Relaxed),
+            checks: self.work.checks.load(Ordering::Relaxed),
         }
     }
 
@@ -953,6 +955,7 @@ struct Work {
     walks: AtomicU64,
     listings: AtomicU64,
     objects_listed: AtomicU64,
+    checks: AtomicU64,
 }
 
 /// How much an engine read since it opened. Every count only grows, so two
@@ -966,6 +969,9 @@ pub struct WorkCounts {
     pub listings: u64,
     /// Files read to list the objects of a type.
     pub objects_listed: u64,
+    /// Checks for changes the watcher didn't report, which look at every
+    /// file's size and time and read only what differs.
+    pub checks: u64,
 }
 
 impl WorkCounts {
@@ -975,6 +981,7 @@ impl WorkCounts {
             walks: self.walks.saturating_sub(earlier.walks),
             listings: self.listings.saturating_sub(earlier.listings),
             objects_listed: self.objects_listed.saturating_sub(earlier.objects_listed),
+            checks: self.checks.saturating_sub(earlier.checks),
         }
     }
 }

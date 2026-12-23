@@ -894,6 +894,14 @@ impl Session {
         )
     }
 
+    /// Look in the background for files other apps changed without the
+    /// watcher reporting it.
+    pub(crate) fn check_outside_changes(&self) {
+        if let Some(watch) = &self.lock().watch {
+            watch.check_soon();
+        }
+    }
+
     /// The watch thread listed the files of the workspace opening
     /// `opening` again after a change. Every window wakes and hears who
     /// made the change; the listing replaces the session's unless that is
