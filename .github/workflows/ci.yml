@@ -337,11 +337,13 @@ jobs:
         with: { tool: 'cargo-packager@0.11.8,cargo-about@0.9.2' }
       # libfuse2 runs AppImages, including the tools cargo-packager uses to
       # build one. zsync writes the AppImage's .zsync file. Xvfb and Mesa
-      # give the app a display and a GPU.
+      # give the app a display and a GPU. The last four make and check the
+      # .rpm, the Arch package and the repositories.
       - name: Install the Linux packaging and display tools
         if: runner.os == 'Linux'
         run: |
-          scripts/apt-install.sh libfuse2 zsync xvfb mesa-vulkan-drivers libegl1 libxkbcommon-x11-0
+          scripts/apt-install.sh libfuse2 zsync xvfb mesa-vulkan-drivers libegl1 libxkbcommon-x11-0 \
+            libarchive-tools rpm createrepo-c apt-utils
       - name: Build and sign the packages
         shell: bash
         run: |

@@ -1,0 +1,13 @@
+# Cloudflare Pages reads this file. noura.app/linux is the address of Noura's
+# apt, dnf, zypper and pacman repositories, and GitHub holds their files as
+# assets of each release. Installed copies keep these addresses, so don't
+# change the left side of a rule. docs/releasing.md explains them.
+#
+# Indexes come from the latest release. A package comes from the release its
+# index names, so an index a computer fetched earlier still works. The first
+# rule that matches wins.
+/linux/rpm/repodata/* https://github.com/lobbystack/noura/releases/latest/download/:splat 302
+/linux/deb/:tag/:file https://github.com/lobbystack/noura/releases/download/:tag/:file 302
+/linux/rpm/:tag/:file https://github.com/lobbystack/noura/releases/download/:tag/:file 302
+/linux/deb/* https://github.com/lobbystack/noura/releases/latest/download/:splat 302
+/linux/arch/* https://github.com/lobbystack/noura/releases/latest/download/:splat 302

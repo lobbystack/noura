@@ -41,11 +41,10 @@ pub fn availability(
         return Err("Development builds don't update themselves.");
     }
     match os {
-        // Only an AppImage can replace itself. A .deb belongs to the
-        // package manager.
-        "linux" if appimage.is_none() => {
-            Err("Package manager builds don't update themselves. Get new versions from noura.app.")
-        }
+        // Only an AppImage can replace itself. A .deb, a .rpm or an Arch
+        // package belongs to the package manager, which gets new versions
+        // from Noura's repositories.
+        "linux" if appimage.is_none() => Err("Noura updates with your system."),
         // The Store updates its own packages, and the feed's `.msi` would
         // install a second copy.
         "windows" if packaged => Err("The Microsoft Store updates this copy."),
@@ -760,8 +759,8 @@ mod tests {
 
         assert!(availability(true, "macos", bundle, None, false).is_err());
         assert!(availability(false, "macos", loose, None, false).is_err());
-        let deb = availability(false, "linux", linux, None, false).unwrap_err();
-        assert!(deb.contains("noura.app"), "{deb}");
+        let package = availability(false, "linux", linux, None, false).unwrap_err();
+        assert!(package.contains("your system"), "{package}");
         let store = availability(false, "windows", windows, None, true).unwrap_err();
         assert!(store.contains("Microsoft Store"), "{store}");
     }

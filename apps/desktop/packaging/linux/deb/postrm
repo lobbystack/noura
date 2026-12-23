@@ -1,0 +1,11 @@
+#!/bin/sh
+# Remove the apt repository postinst added. The key goes with the package's
+# own files.
+set -e
+
+case "$1" in
+  remove | purge)
+    rm -f /etc/apt/sources.list.d/noura.sources /var/lib/noura/repository-added
+    rmdir /var/lib/noura 2> /dev/null || true
+    ;;
+esac

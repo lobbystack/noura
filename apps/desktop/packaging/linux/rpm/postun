@@ -1,0 +1,9 @@
+#!/bin/sh
+# Remove the repository %post added when the package goes away, and not when
+# an upgrade replaces it. The key goes with the package's own files.
+if [ "$1" = 0 ]; then
+  rm -f /etc/yum.repos.d/noura.repo /etc/zypp/repos.d/noura.repo \
+    /var/lib/noura/repository-added
+  rmdir /var/lib/noura 2> /dev/null || true
+fi
+exit 0

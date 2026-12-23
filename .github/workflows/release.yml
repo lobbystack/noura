@@ -172,6 +172,21 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      # The .deb and the .rpm get updates from repositories this release
+      # holds, once their public key is in the repository. From then on a
+      # release without them would break those updates, so a missing or wrong
+      # secret stops the release here, before the build.
+      - name: Check the Linux repository key
+        if: runner.os == 'Linux'
+        env:
+          NOURA_LINUX_REPO_PRIVATE_KEY: ${{ secrets.NOURA_LINUX_REPO_PRIVATE_KEY }}
+          NOURA_LINUX_REPO_PASSPHRASE: ${{ secrets.NOURA_LINUX_REPO_PASSPHRASE }}
+        run: |
+          if [ ! -f apps/desktop/packaging/linux/repository.asc ]; then
+            echo "::notice::There's no apps/desktop/packaging/linux/repository.asc, so this release has no Linux repositories and its .deb and .rpm don't update. docs/releasing.md explains how to turn them on."
+            exit 0
+          fi
+          scripts/linux-repository.sh check-key
       # rustup reads the version and components from rust-toolchain.toml.
       - name: Install the Linux build libraries
         if: runner.os == 'Linux'
@@ -202,11 +217,13 @@ jobs:
         with: { tool: 'cargo-packager@0.11.8,cargo-about@0.9.2' }
       # libfuse2 runs AppImages, including the tools cargo-packager uses to
       # build one. zsync writes the AppImage's .zsync file. Xvfb and Mesa
-      # give the app a display and a GPU for the check before upload.
+      # give the app a display and a GPU for the check before upload. The last
+      # four make the .rpm, the Arch package and the repositories.
       - name: Install the Linux packaging and display tools
         if: runner.os == 'Linux'
         run: |
-          scripts/apt-install.sh libfuse2 zsync xvfb mesa-vulkan-drivers libegl1 libxkbcommon-x11-0
+          scripts/apt-install.sh libfuse2 zsync xvfb mesa-vulkan-drivers libegl1 libxkbcommon-x11-0 \
+            libarchive-tools rpm createrepo-c apt-utils
       # Apple signing is optional. Without a Developer ID certificate the app
       # is signed ad hoc, and macOS asks people to approve it on first launch.
       - name: Load the Apple signing credentials when configured
@@ -299,6 +316,18 @@ jobs:
           else
             scripts/check-desktop-packages.sh
           fi
+      # The key reaches this step and the check above, and nothing compiles in
+      # either. The step signs the .rpm, so the upload takes that copy.
+      - name: Make and sign the Linux repositories
+        if: runner.os == 'Linux' && hashFiles('apps/desktop/packaging/linux/repository.asc') != ''
+        env:
+          NOURA_LINUX_REPO_PRIVATE_KEY: ${{ secrets.NOURA_LINUX_REPO_PRIVATE_KEY }}
+          NOURA_LINUX_REPO_PASSPHRASE: ${{ secrets.NOURA_LINUX_REPO_PASSPHRASE }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+        run: |
+          mkdir linux-repository
+          cp target/release/*.deb target/release/*.rpm target/release/*.pkg.tar.zst linux-repository/
+          scripts/linux-repository.sh build linux-repository "${TAG#v}"
       - name: Upload the packages to the draft release
         shell: bash
         env:
@@ -314,9 +343,11 @@ jobs:
               # The app archive has no version in its name; add one.
               *.app.tar.gz) cp "$file" "upload/Noura_${version}_universal.app.tar.gz" ;;
               *.app.tar.gz.sig) cp "$file" "upload/Noura_${version}_universal.app.tar.gz.sig" ;;
-              *.dmg | *.msi | *.msi.sig | *.deb | *.AppImage | *.AppImage.sig | *.AppImage.zsync) cp "$file" upload/ ;;
+              *.dmg | *.msi | *.msi.sig | *.deb | *.rpm | *.AppImage | *.AppImage.sig | *.AppImage.zsync) cp "$file" upload/ ;;
             esac
           done
+          # The signed .rpm replaces the one copied above.
+          if [ -d linux-repository ]; then cp linux-repository/* upload/; fi
           cp apps/desktop/packaging/THIRD_PARTY_LICENSES.html \
             "upload/third-party-licenses-${{ matrix.platform }}.html"
           ls -l upload
@@ -349,7 +380,8 @@ jobs:
           # attempt. Drop them so each pattern below matches one file. The
           # build job uploads Noura-Linux.AppImage.zsync, so that one stays.
           rm -f dist/Noura-macOS.dmg dist/Noura-Windows.msi \
-            dist/Noura-Linux.AppImage dist/Noura-Linux.deb dist/latest.json
+            dist/Noura-Linux.AppImage dist/Noura-Linux.deb dist/Noura-Linux.rpm \
+            dist/latest.json
           rm -f dist/*.noura-plugin.zip dist/plugin-files.txt
 
           # The website links to releases/latest/download/<stable name>.
@@ -366,6 +398,7 @@ jobs:
           stable '*.msi' Noura-Windows.msi
           stable '*.AppImage' Noura-Linux.AppImage
           stable '*_amd64.deb' Noura-Linux.deb
+          stable '*.x86_64.rpm' Noura-Linux.rpm
 
           # AppImage managers fetch the .zsync file and then the AppImage it
           # names, so a mismatch would break their updates.
@@ -376,6 +409,12 @@ jobs:
           # the files whose hashes it was built with.
           cp plugins/plugin-downloads/* stable/
           scripts/plugin-files.py check stable
+
+          # Computers read the repositories' indexes from the latest release,
+          # and refuse a package that doesn't match them.
+          if [ -f apps/desktop/packaging/linux/repository.asc ]; then
+            scripts/check-linux-repository.sh dist "${TAG#v}"
+          fi
 
           # Installed apps read latest.json from the latest release.
           scripts/write-update-feed.sh "${TAG#v}" \
