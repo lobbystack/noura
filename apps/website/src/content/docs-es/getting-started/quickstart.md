@@ -45,13 +45,15 @@ sudo rpm --import https://noura.app/linux/rpm/repodata/repomd.xml.key
 sudo zypper install ./Noura-Linux.rpm
 ```
 
+La huella de la clave es `{{linux-key-fingerprint}}`. Para comprobarla antes de añadir la clave, ejecuta `curl -fsSL https://noura.app/linux/rpm/repodata/repomd.xml.key | gpg --show-keys`.
+
 ### Instalar en Arch Linux
 
 Añade una sola vez el repositorio firmado de Noura e instala Noura desde él:
 
 ```sh
 curl -fsSL https://noura.app/linux/arch/noura.asc | sudo pacman-key --add -
-sudo pacman-key --lsign-key hello@noura.app
+sudo pacman-key --lsign-key {{linux-key-fingerprint}}
 printf '\n[noura]\nSigLevel = Required\nServer = https://noura.app/linux/arch\n' | sudo tee -a /etc/pacman.conf
 sudo pacman -Syu noura
 ```
