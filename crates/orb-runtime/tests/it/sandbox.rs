@@ -111,6 +111,33 @@ mod policy {
         }
     }
 
+    /// Noura from the Microsoft Store denies its package's whole folder,
+    /// and each run's folders are inside it. Only Windows lets a grant
+    /// inside a denied folder win.
+    #[cfg(windows)]
+    #[test]
+    fn the_run_works_inside_a_denied_folder() {
+        let app_data = support::app_data();
+        let policy = support::policy(&app_data).with_denied(&app_data.path);
+        let Some(sandbox) = support::sandbox(policy) else {
+            return;
+        };
+        let settings = app_data.path.join("settings.json");
+        std::fs::write(&settings, "secret").unwrap();
+        assert_reads_work(&sandbox);
+        let written = run(
+            &sandbox,
+            shell(
+                "echo hello > \"$NOURA_SCRATCH/out.txt\"",
+                "Set-Content -LiteralPath (Join-Path $env:NOURA_SCRATCH out.txt) -Value hello",
+            ),
+        );
+        assert!(written.exit.success(), "{written:?}");
+        let refused = run(&sandbox, read_command(&settings));
+        assert!(!refused.exit.success(), "{refused:?}");
+        assert!(!refused.stdout.contains("secret"), "{refused:?}");
+    }
+
     #[test]
     fn git_runs_from_the_system() {
         let app_data = support::app_data();

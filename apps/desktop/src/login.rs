@@ -1,6 +1,7 @@
 //! Open at login through the system's own list: a launch agent on macOS,
 //! the Run key on Windows and an XDG autostart entry on Linux, written by
-//! `auto-launch`.
+//! `auto-launch`. The Store's package uses its startup task instead, since
+//! Windows keeps a package's Run key to itself.
 
 use std::io;
 
@@ -40,10 +41,18 @@ impl DesktopLoginItem {
 
 impl LoginItem for DesktopLoginItem {
     fn is_enabled(&self) -> io::Result<bool> {
+        #[cfg(windows)]
+        if app_core::package_family_name().is_some() {
+            return startup_task::is_enabled();
+        }
         self.launcher()?.is_enabled().map_err(io_error)
     }
 
     fn set_enabled(&self, enabled: bool) -> io::Result<()> {
+        #[cfg(windows)]
+        if app_core::package_family_name().is_some() {
+            return startup_task::set_enabled(enabled);
+        }
         let launcher = self.launcher()?;
         if enabled {
             launcher.enable()
@@ -91,5 +100,54 @@ fn io_error(error: auto_launch::Error) -> io::Error {
         auto_launch::Error::Io(error) => error,
         auto_launch::Error::UnsupportedOS => io::Error::new(io::ErrorKind::Unsupported, error),
         other => io::Error::other(other),
+    }
+}
+
+/// The startup task that packaging/windows/AppxManifest.xml declares.
+#[cfg(windows)]
+mod startup_task {
+    use std::io;
+
+    use windows::ApplicationModel::{StartupTask, StartupTaskState};
+    use windows::core::HSTRING;
+
+    const TASK: &str = "NouraAtLogin";
+
+    pub(super) fn is_enabled() -> io::Result<bool> {
+        with_task(|task| Ok(is_on(task.State()?)))
+    }
+
+    pub(super) fn set_enabled(enabled: bool) -> io::Result<()> {
+        if !enabled {
+            return with_task(|task| task.Disable());
+        }
+        // Windows refuses once you turn Noura off in its own Startup apps
+        // list, or when your organization does.
+        if with_task(|task| Ok(is_on(task.RequestEnableAsync()?.join()?)))? {
+            Ok(())
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Windows keeps Noura's startup task off",
+            ))
+        }
+    }
+
+    fn is_on(state: StartupTaskState) -> bool {
+        state == StartupTaskState::Enabled || state == StartupTaskState::EnabledByPolicy
+    }
+
+    /// Runs `action` on a thread of its own: the window's thread must not
+    /// wait for a Windows Runtime call.
+    fn with_task<T: Send>(
+        action: impl FnOnce(&StartupTask) -> windows::core::Result<T> + Send,
+    ) -> io::Result<T> {
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| action(&StartupTask::GetAsync(&HSTRING::from(TASK))?.join()?))
+                .join()
+        })
+        .map_err(|_| io::Error::other("the startup task's thread stopped"))?
+        .map_err(io::Error::other)
     }
 }

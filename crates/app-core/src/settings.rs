@@ -221,6 +221,11 @@ pub fn about_link_title_in(title: &str, lang: crate::i18n::Lang) -> &str {
             "Signaler un problème",
             "Informar de un problema",
         ),
+        "Report by email" => lang.pick(
+            "Report by email",
+            "Signaler par courriel",
+            "Informar por correo",
+        ),
         "Privacy policy" => lang.pick(
             "Privacy policy",
             "Politique de confidentialité",
@@ -353,15 +358,23 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Noura's license.
 pub const LICENSE: &str = "MIT";
 
-/// A web page the About section links to.
+/// A web page the About section links to, or an address it writes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AboutLink {
     pub title: &'static str,
     pub url: &'static str,
 }
 
+impl AboutLink {
+    /// The address a `mailto:` link writes to.
+    pub fn email(&self) -> Option<&'static str> {
+        let address = self.url.strip_prefix("mailto:")?;
+        Some(address.split_once('?').map_or(address, |(to, _)| to))
+    }
+}
+
 /// The About section's links, in the order it lists them.
-pub const ABOUT_LINKS: [AboutLink; 6] = [
+pub const ABOUT_LINKS: [AboutLink; 7] = [
     AboutLink {
         title: "Website",
         url: "https://noura.app/",
@@ -373,6 +386,12 @@ pub const ABOUT_LINKS: [AboutLink; 6] = [
     AboutLink {
         title: "Report a problem",
         url: "https://github.com/lobbystack/noura/issues",
+    },
+    // The message starts with a subject alone. Anything about you, your
+    // computer or your files is yours to type.
+    AboutLink {
+        title: "Report by email",
+        url: "mailto:hello@noura.app?subject=Problem%20with%20Noura",
     },
     AboutLink {
         title: "Privacy policy",

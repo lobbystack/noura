@@ -401,9 +401,16 @@ fn rust_toolchain_folders() -> Vec<PathBuf> {
         .collect()
 }
 
-/// Folders in your home that hold credentials. The sandbox already denies
-/// reading your home; denying these too hides their names from a listing
-/// on macOS, where Seatbelt lets a command list any folder.
+/// Folders the sandbox's own rules don't hide well enough.
+///
+/// On macOS, the folders in your home that hold credentials. The sandbox
+/// already denies reading your home; denying these too hides their names
+/// from a listing, because Seatbelt lets a command list any folder.
+///
+/// On Windows, the data folder of the MSIX package this process runs in.
+/// Windows makes a packaged app's sandbox a child of its package, so a
+/// command could otherwise read and write Noura's own app data. The run's
+/// folders sit deeper, so their grants win.
 fn secret_folders() -> Vec<PathBuf> {
     #[cfg(target_os = "macos")]
     {
@@ -425,7 +432,16 @@ fn secret_folders() -> Vec<PathBuf> {
         .filter(|path| path.exists())
         .collect()
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        local
+            .zip(crate::platform::windows::package_family_name())
+            .map(|(local, family)| local.join("Packages").join(family))
+            .into_iter()
+            .collect()
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     Vec::new()
 }
 

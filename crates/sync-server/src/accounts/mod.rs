@@ -42,7 +42,8 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use serde_json::{Value, json};
-use sync_protocol::types::{Id, from_base64url, to_base64url};
+use sync_protocol::records::share_token_hash;
+use sync_protocol::types::{Id, from_base64url, to_base64url, to_hex};
 use sync_store::{Backend, CeremonyKind, PasskeyRow, SignInToken, Store};
 use webauthn_rs::prelude::{
     CreationChallengeResponse, DiscoverableAuthentication, DiscoverableKey, Passkey,
@@ -460,7 +461,10 @@ async fn share_page<B: Backend>(
         return gone();
     };
     match state.store.read_share(token).await {
-        Ok(_) => html(StatusCode::OK, &pages::Share),
+        Ok(_) => {
+            let id = to_hex(&share_token_hash(&token).0);
+            html(StatusCode::OK, &pages::Share { id })
+        }
         Err(sync_store::Error::Refused(_)) => gone(),
         Err(error) => failure(error),
     }

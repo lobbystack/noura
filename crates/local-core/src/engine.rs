@@ -210,17 +210,14 @@ pub const DEFAULT_PLUGINS: [&str; 6] = [
 
 impl WorkspaceEngine {
     pub fn create(root: impl AsRef<Path>) -> Result<Self> {
-        let app_data = directories::ProjectDirs::from("org", "noura", "Noura")
-            .ok_or_else(|| {
-                CoreError::new(
-                    "app_data_unavailable",
-                    ErrorCategory::Filesystem,
-                    "The operating system application-data directory is unavailable",
-                    "workspace_create",
-                )
-            })?
-            .data_local_dir()
-            .to_owned();
+        let app_data = crate::default_app_data_dir().ok_or_else(|| {
+            CoreError::new(
+                "app_data_unavailable",
+                ErrorCategory::Filesystem,
+                "The operating system application-data directory is unavailable",
+                "workspace_create",
+            )
+        })?;
         Self::create_with_app_data(root, app_data)
     }
 
@@ -355,17 +352,14 @@ impl WorkspaceEngine {
     }
 
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
-        let app_data = directories::ProjectDirs::from("org", "noura", "Noura")
-            .ok_or_else(|| {
-                CoreError::new(
-                    "app_data_unavailable",
-                    ErrorCategory::Filesystem,
-                    "The operating system application-data directory is unavailable",
-                    "workspace_open",
-                )
-            })?
-            .data_local_dir()
-            .to_owned();
+        let app_data = crate::default_app_data_dir().ok_or_else(|| {
+            CoreError::new(
+                "app_data_unavailable",
+                ErrorCategory::Filesystem,
+                "The operating system application-data directory is unavailable",
+                "workspace_open",
+            )
+        })?;
         Self::open_with_app_data(root, app_data)
     }
 
