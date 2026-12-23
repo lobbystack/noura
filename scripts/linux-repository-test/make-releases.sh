@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs in scripts/test-linux-repositories.sh's Ubuntu 22.04 container. Makes
+# Runs in scripts/linux-signing.Dockerfile's container. Makes
 # the releases the imitation server publishes, and folders of files that
 # replace a release's own, as someone who changed them would.
 set -euo pipefail
@@ -41,6 +41,20 @@ done
 # The same packages and valid indexes, signed by a key nobody trusts.
 cp v9.0.2/*.deb v9.0.2/*.rpm v9.0.2/*.pkg.tar.zst other-key/
 sign other other-key 9.0.2
+
+# A release after the key was replaced: both keys are public, and the new one
+# signs.
+mkdir new-key
+cp v9.0.2/*.deb v9.0.2/*.rpm v9.0.2/*.pkg.tar.zst new-key/
+cat /keys/ours/repository.asc /keys/other/repository.asc > /tmp/both.asc
+NOURA_LINUX_REPO_PUBLIC_KEY=/tmp/both.asc \
+  NOURA_LINUX_REPO_PRIVATE_KEY="$(cat /keys/other/private.asc)" \
+  NOURA_LINUX_REPO_PASSPHRASE="$(cat /keys/other/passphrase)" \
+  /noura/scripts/linux-repository.sh build new-key 9.0.2
+for name in ours other; do
+  gpg --batch --quiet --with-colons --show-keys "/keys/$name/repository.asc" |
+    awk -F: '$1 == "fpr" { print $10; exit }' > "fingerprint-$name"
+done
 # The name the release workflow gives the file people download.
 for version in 9.0.1 9.0.2; do
   cp "v$version/noura-$version-1.x86_64.rpm" "v$version/Noura-Linux.rpm"

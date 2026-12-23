@@ -48,6 +48,11 @@ for file in "${files[@]}"; do
   [[ "$file" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || fail "GitHub would rename $file."
 done
 
+# People import these two by hand.
+for file in noura.asc repomd.xml.key; do
+  cmp -s "$public_key" "$file" || fail "$file isn't $(basename "$public_key")."
+done
+
 signed --output "$work/Release" InRelease
 diff "$work/Release" Release || fail "InRelease and Release differ."
 signed Release.gpg Release

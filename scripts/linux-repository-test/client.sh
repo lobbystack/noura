@@ -29,6 +29,25 @@ expect_version() {
   pass "$2"
 }
 
+# A code block from the quickstart people follow, without sudo and with the
+# fingerprints the website fills in.
+quickstart() {
+  local line found='' code='' commands=''
+  while IFS= read -r line; do
+    if [ "$line" = "### Install on $1" ]; then
+      found=1
+    elif [ -n "$code" ]; then
+      [ "$line" != '```' ] || break
+      commands+="$line"$'\n'
+    elif [ -n "$found" ] && [ "$line" = '```sh' ]; then
+      code=1
+    fi
+  done < /quickstart.md
+  [ -n "$commands" ] || fail "the quickstart has no commands for $1"
+  commands="${commands//sudo /}"
+  printf '%s' "${commands//\{\{linux-key-fingerprint\}\}/$2}"
+}
+
 # The published binary has no --version. The MCP server answers with its name
 # and loads everything the binary links.
 starts() {
@@ -55,6 +74,11 @@ EOF
   pass "the installed app runs noura mcp"
 }
 
+own_rpm_entry() {
+  printf '[%s]\nname=Own\nbaseurl=https://noura.app/linux/rpm/\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file:///etc/own-noura.asc\n' \
+    "$(basename "$1" .repo)" > "$1"
+}
+
 # shellcheck source=/dev/null
 . /etc/os-release
 case "$ID" in
@@ -67,9 +91,20 @@ case "$ID" in
     install_file() { apt-get install -y -qq "$1" > /tmp/log 2>&1 || { cat /tmp/log; return 1; }; }
     installed_version() { dpkg-query -W -f '${Version}' noura; }
     refresh() { apt-get update -o APT::Update::Error-Mode=any; }
+    refresh_all() { refresh; }
     update() { apt-get upgrade -y; }
     remove() { apt-get remove -y -qq noura > /dev/null; }
     disable() { sed -i 's/^Enabled: yes$/Enabled: no/' "$entry"; }
+    # Ubuntu 22.04 people still write the one-line form.
+    own_entry() {
+      if [ "${1##*.}" = list ]; then
+        echo 'deb [signed-by=/etc/own-noura.asc] https://noura.app/linux/ deb/' > "$1"
+      else
+        printf 'Types: deb\nURIs: https://noura.app/linux/\nSuites: deb/\nSigned-By: /etc/own-noura.asc\n' > "$1"
+      fi
+    }
+    other_entry=/etc/apt/sources.list.d/own.sources
+    if [ "$VERSION_ID" = 22.04 ]; then other_entry=/etc/apt/sources.list.d/own.list; fi
     ;;
   fedora)
     format=rpm
@@ -83,9 +118,12 @@ case "$ID" in
       dnf clean metadata > /dev/null
       dnf makecache -y --repo noura --setopt=noura.skip_if_unavailable=0
     }
+    refresh_all() { dnf clean metadata > /dev/null && dnf makecache -y; }
     update() { dnf upgrade -y noura; }
     remove() { dnf remove -y noura > /dev/null 2>&1; }
     disable() { sed -i 's/^enabled=1$/enabled=0/' "$entry"; }
+    own_entry() { own_rpm_entry "$1"; }
+    other_entry=/etc/yum.repos.d/own.repo
     ;;
   opensuse*)
     format=rpm
@@ -94,7 +132,10 @@ case "$ID" in
     # The first command is the quickstart's. Without it, zypper stops at the
     # signature of a downloaded file, and asks before it takes the repository.
     prepare() {
-      rpm --import https://noura.app/linux/rpm/repodata/repomd.xml.key
+      # So is this check, which stands in the text below the commands.
+      bash -c "$(grep -o 'curl -fsSL [^`]* | gpg --show-keys' /quickstart.md)" 2> /dev/null |
+        grep -q "$(cat /files/fingerprint-ours)" || fail "the quickstart's check shows another fingerprint"
+      bash -c "$(quickstart openSUSE '' | grep '^rpm --import ')"
       zypper --non-interactive refresh > /dev/null
     }
     # The package made without a key has no signature.
@@ -104,9 +145,13 @@ case "$ID" in
     }
     installed_version() { rpm -q --qf '%{VERSION}' noura; }
     refresh() { zypper --non-interactive refresh --force noura; }
-    update() { zypper --non-interactive dist-upgrade --repo noura; }
+    refresh_all() { zypper --non-interactive refresh --force; }
+    update() { zypper --non-interactive update noura; }
     remove() { zypper --non-interactive remove noura > /dev/null; }
-    disable() { sed -i 's/^enabled=1$/enabled=0/' "$entry"; }
+    # zypper writes the entry again, without its comments.
+    disable() { zypper --non-interactive modifyrepo --disable noura > /dev/null; }
+    own_entry() { own_rpm_entry "$1"; }
+    other_entry=/etc/zypp/repos.d/own.repo
     ;;
   arch)
     installed_version() { pacman -Q noura | sed 's/^noura \(.*\)-1$/\1/'; }
@@ -128,9 +173,10 @@ if [ "$ID" = arch ]; then
     fail "pacman took a repository whose key nobody trusts"
   fi
   pass "without the key, pacman refuses the repository"
-  # The lines people run, from the quickstart, without sudo.
-  sed 's/sudo //g; s/pacman -Syu noura/pacman -Syu --noconfirm noura/' /arch-commands.sh > /tmp/arch-commands.sh
-  bash -euxo pipefail /tmp/arch-commands.sh
+  quickstart 'Arch Linux' "$(cat /files/fingerprint-ours)" |
+    sed 's/pacman -Syu noura/pacman -Syu --noconfirm noura/' > /tmp/commands.sh
+  [ "$(wc -l < /tmp/commands.sh)" -eq 4 ] || fail "the quickstart has other commands for Arch"
+  bash -euxo pipefail /tmp/commands.sh
   expect_version "$old" "the quickstart commands install $old"
   starts
 
@@ -153,6 +199,18 @@ if [ "$ID" = arch ]; then
   pacman -Fl noura | grep -q usr/bin/noura || fail "pacman -F doesn't list Noura's files"
   pass "pacman -F lists the package's files"
   starts
+
+  step "A new repository key"
+  publish "$new" new-key
+  if pacman -Syu --noconfirm; then fail "pacman took an index a new key signed"; fi
+  # Both keys carry the same name and address, so only a fingerprint tells
+  # pacman which one to trust. The website gives both while both are public.
+  quickstart 'Arch Linux' "$(cat /files/fingerprint-ours) $(cat /files/fingerprint-other)" |
+    head -n 2 > /tmp/commands.sh
+  bash -euxo pipefail /tmp/commands.sh
+  pacman -Syu --noconfirm
+  pass "the quickstart's first two commands bring the new key"
+
   pacman -R --noconfirm noura > /dev/null
   [ ! -e /usr/lib/noura ] || fail "files stay after removal"
   pass "removal deletes the files"
@@ -240,6 +298,7 @@ install_file "$(file_name "v$new")"
 [ "$(cat "$entry")" = "$before" ] || fail "the upgrade changed a disabled entry"
 expect_version "$new" "the entry stays disabled after an upgrade"
 remove
+[ ! -e "$entry" ] || fail "a disabled entry stays after removal"
 
 step "A deleted entry"
 install_file "$(file_name "v$old")"
@@ -249,3 +308,56 @@ install_file "$(file_name "v$new")"
 expect_version "$new" "the entry stays deleted after an upgrade"
 remove
 [ ! -e "$marker" ] || fail "the marker stays after removal"
+
+# The same key as the package's, at the path someone chose for it.
+cp "/files/v$old/noura.asc" /etc/own-noura.asc
+chmod 0644 /etc/own-noura.asc
+
+step "A repository someone already added under another name"
+publish "$old"
+own_entry "$other_entry"
+prepare
+before="$(cat "$other_entry")"
+install_file "$(file_name "v$old")"
+[ ! -e "$entry" ] || fail "the package added the repository a second time"
+[ -e "$marker" ] && [ ! -s "$marker" ] || fail "the marker claims an entry the package didn't write"
+publish "$new"
+refresh_all
+update
+expect_version "$new" "their own entry brings $new"
+remove
+[ "$(cat "$other_entry")" = "$before" ] || fail "removal changed their entry"
+refresh_all
+pass "removal leaves their entry, and the system still updates"
+rm "$other_entry"
+
+step "A repository someone already added under the package's name"
+publish "$old"
+own_entry "$entry"
+prepare
+before="$(cat "$entry")"
+install_file "$(file_name "v$old")"
+remove
+[ "$(cat "$entry")" = "$before" ] || fail "removal changed or deleted their entry"
+pass "removal leaves an entry the package found"
+rm "$entry"
+
+step "A repository someone wrote in place of the package's"
+prepare
+install_file "$(file_name "v$old")"
+rm "$entry"
+own_entry "$entry"
+before="$(cat "$entry")"
+remove
+[ "$(cat "$entry")" = "$before" ] || fail "removal changed or deleted their entry"
+pass "removal leaves an entry that replaced the package's"
+rm "$entry"
+
+step "An install that stopped before it wrote the marker"
+prepare
+install_file "$(file_name "v$old")"
+rm "$marker"
+install_file "$(file_name "v$new")"
+remove
+[ ! -e "$entry" ] || fail "the package's own entry stays after removal"
+pass "the package recognizes its own entry"

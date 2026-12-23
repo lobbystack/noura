@@ -69,10 +69,11 @@ if [ ! -f "$work/releases/ready" ]; then
   for name in ours other; do
     scripts/create-linux-repository-key.sh "$work/keys/$name" > /dev/null
   done
-  # The release builds the repositories on Ubuntu 22.04 too.
-  image tools linux/amd64 'FROM ubuntu:22.04
-RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
-  ca-certificates curl gnupg gpgv rpm createrepo-c apt-utils libarchive-tools python3'
+  # The release signs with this image's tools too. curl fetches nfpm.
+  scripts/sign-linux-release.sh build-image
+  image tools linux/amd64 'FROM noura-linux-signing
+RUN apt-get -qq -o Acquire::https::Verify-Peer=false update && \
+  apt-get -qq -o Acquire::https::Verify-Peer=false install -y --no-install-recommends ca-certificates curl'
   docker run --rm --platform linux/amd64 -v "$root:/noura:ro" -v "$deb:/noura.deb:ro" \
     -v "$work/releases:/releases" -v "$work/keys:/keys:ro" -v "$work/cache:/cache" \
     -e XDG_CACHE_HOME=/cache "$prefix:tools" \
@@ -133,7 +134,7 @@ RUN update-ca-trust"
   if docker run --rm --name "$prefix-client" --platform linux/amd64 --network "$prefix" \
     -v "$work/releases:/files:ro" -v "$temporary/state:/state" \
     -v "$root/scripts/linux-repository-test/client.sh:/client.sh:ro" \
-    -v "$root/scripts/linux-repository-test/arch-commands.sh:/arch-commands.sh:ro" \
+    -v "$root/apps/website/src/content/docs/getting-started/quickstart.md:/quickstart.md:ro" \
     "$prefix:$name" bash /client.sh > "$log" 2>&1; then
     grep '^PASS' "$log" | sed "s/^/  /"
   else
