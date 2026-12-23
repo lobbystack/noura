@@ -90,8 +90,11 @@
 		s’il existe une mise à jour, GitHub reçoit votre adresse IP et des détails
 		de base sur la requête. L’application vérifie peu après son démarrage, puis
 		toutes les 6&nbsp;heures. Cette vérification n’envoie aucune donnée d’espace
-		de travail ni d’utilisation. Le paquet Linux <code>.deb</code> ne vérifie
-		pas les mises à jour. GitHub traite ces renseignements selon sa
+		de travail ni d’utilisation. Les paquets Linux <code>.deb</code>,
+		<code>.rpm</code> et Arch ne vérifient pas eux-mêmes les mises à jour. Le
+		gestionnaire de paquets de votre système le fait selon son propre
+		calendrier, par noura.app et GitHub, qui reçoivent les mêmes renseignements.
+		GitHub traite ces renseignements selon sa
 		<a
 			href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement"
 			>déclaration de confidentialité</a

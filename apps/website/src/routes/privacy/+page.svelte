@@ -81,8 +81,10 @@
 		and basic request details. The app checks shortly after it starts and every
 		6 hours. The check sends no workspace or usage data. The Linux <code
 			>.deb</code
-		>
-		package doesn't check for updates. GitHub handles this information under the
+		>, <code>.rpm</code>, and Arch packages don't check for updates themselves.
+		Your system's package manager checks on its own schedule, through noura.app
+		and GitHub, and both receive the same details. GitHub handles this
+		information under the
 		<a
 			href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement"
 			>GitHub Privacy Statement</a
