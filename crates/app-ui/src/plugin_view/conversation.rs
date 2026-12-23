@@ -1003,6 +1003,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                         match parts.stop {
                             Some(label) if !sends_along => {
                                 let button = Btn::icon_only(icons::STOP, label)
+                                    .solid()
                                     .variant(Variant::Default)
                                     .show(ui);
                                 // The second click of a double click on Send
@@ -1018,7 +1019,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                                     .clicked();
                                 send = ready && (pressed || entered);
                                 if let Some(label) = quiet {
-                                    let button = Btn::icon_only(icons::STOP, label).quiet();
+                                    let button = Btn::icon_only(icons::STOP, label).solid().quiet();
                                     stop |= button.show(ui).clicked();
                                 }
                             }

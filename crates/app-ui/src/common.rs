@@ -368,6 +368,7 @@ pub(crate) struct Btn<'a> {
     current: bool,
     fill: Option<Color32>,
     quiet: bool,
+    solid: bool,
 }
 
 impl<'a> Btn<'a> {
@@ -384,6 +385,7 @@ impl<'a> Btn<'a> {
             current: false,
             fill: None,
             quiet: false,
+            solid: false,
         }
     }
 
@@ -446,6 +448,12 @@ impl<'a> Btn<'a> {
     /// Draw it muted while it isn't hovered, beside other muted controls.
     pub(crate) fn quiet(mut self) -> Self {
         self.quiet = true;
+        self
+    }
+
+    /// Draw its icon filled in, where the outline reads as something else.
+    pub(crate) fn solid(mut self) -> Self {
+        self.solid = true;
         self
     }
 
@@ -632,7 +640,7 @@ impl<'a> Btn<'a> {
                 egui::pos2(x, rect.center().y - icon_size / 2.0),
                 vec2(icon_size, icon_size),
             );
-            icons::paint(painter, icon, square, text, false);
+            icons::paint(painter, icon, square, text, self.solid);
             x += icon_size + gap;
         }
         if let Some(galley) = galley {
