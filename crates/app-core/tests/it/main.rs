@@ -83,6 +83,7 @@ mod links_by_title;
 mod live_anthropic;
 mod location;
 mod mcp_bridge;
+mod mcp_servers;
 mod mcp_settings;
 mod members_screens;
 mod menus;

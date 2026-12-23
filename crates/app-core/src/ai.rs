@@ -643,6 +643,8 @@ pub(crate) struct Ai {
     credentials: Arc<dyn local_core::CredentialStore>,
     /// Device-local Code Mode MCP client manager.
     mcp: Arc<mcp::McpManager>,
+    /// The server that Settings tests and saves.
+    mcp_save: Mutex<mcp::saving::Save>,
     /// Weak self-handle so per-command loopback bridges can call approval/taint hooks.
     weak: std::sync::OnceLock<std::sync::Weak<Self>>,
     /// Materialized read-only bundled docs folder (`$NOURA_DOCS`).
@@ -874,6 +876,7 @@ impl Ai {
             default_orb: Mutex::new(orbs::settings::Settings::load(app_data)),
             credentials,
             mcp,
+            mcp_save: Mutex::default(),
             weak: std::sync::OnceLock::new(),
             docs_dir,
             plugins: Mutex::new(None),

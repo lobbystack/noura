@@ -156,4 +156,56 @@ impl App {
     ) -> Result<Vec<(String, bool)>, crate::AppError> {
         self.session.ai.mcp_secrets_configured(server_id)
     }
+
+    /// The MCP servers that Chat and Orbs can use, as Settings lists them.
+    pub fn mcp_server_rows(&self) -> Vec<crate::McpServerRow> {
+        self.session.ai.mcp_rows()
+    }
+
+    /// Connect to the servers that Noura hasn't tried since it started, to
+    /// show whether each one works, and to `again` in any case.
+    pub fn check_mcp_servers(&self, again: Option<&str>) {
+        self.session.ai.check_mcp_servers(again);
+    }
+
+    /// The server `id` as the dialog edits it, without its keys' values.
+    pub fn mcp_draft(&self, id: &str) -> Option<crate::McpDraft> {
+        self.session.ai.mcp_draft(id)
+    }
+
+    /// Connect to the server `draft` describes, and keep it when it works,
+    /// or without connecting when `anyway`. [`App::mcp_saving`] says how it
+    /// goes; an error says what to change in the dialog.
+    pub fn save_mcp_draft(
+        &self,
+        draft: &crate::McpDraft,
+        anyway: bool,
+    ) -> Result<(), crate::AppError> {
+        self.session.ai.save_mcp_draft(draft, anyway)
+    }
+
+    /// Where the last [`App::save_mcp_draft`] stands.
+    pub fn mcp_saving(&self) -> Option<crate::McpSaving> {
+        self.session.ai.mcp_saving()
+    }
+
+    /// Stop the save that runs, or forget how the last one ended.
+    pub fn end_mcp_saving(&self) {
+        self.session.ai.end_mcp_saving();
+    }
+
+    /// Turn an MCP server on or off. Off, its program stops at once.
+    pub fn turn_mcp_server(&self, id: &str, on: bool) -> Result<(), crate::AppError> {
+        self.session.ai.turn_mcp_server(id, on)
+    }
+
+    /// The tools the MCP server `id` offered when Noura last reached it.
+    pub fn mcp_server_tools(&self, id: &str) -> Vec<crate::McpServerTool> {
+        self.session.ai.mcp_server_tools(id)
+    }
+
+    /// Turn one tool of the MCP server `id` on or off.
+    pub fn turn_mcp_tool(&self, id: &str, tool: &str, on: bool) -> Result<(), crate::AppError> {
+        self.session.ai.turn_mcp_tool(id, tool, on)
+    }
 }
