@@ -73,7 +73,8 @@ pub fn step_until<S>(
     harness: &mut Harness<'static, S>,
     mut done: impl FnMut(&Harness<'static, S>) -> bool,
 ) {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    // Longer than the rescan that finds what the watcher missed.
+    let deadline = Instant::now() + patience();
     while !done(harness) {
         assert!(
             Instant::now() < deadline,
