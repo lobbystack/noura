@@ -1,14 +1,15 @@
 //! The thread each running plugin's calls run on, so a plugin that loops,
 //! allocates or crashes never holds up a window. The service sends it
 //! jobs; it calls the plugin, draws the plugin's views and sends back what
-//! changed.
+//! changed. The views on screen go first, so what you did shows without
+//! waiting for the others, which draw once no other job waits.
 
 use std::{
     collections::BTreeMap,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{Receiver, Sender},
+        mpsc::{Receiver, Sender, TryRecvError},
     },
     time::{Duration, Instant},
 };
@@ -20,6 +21,9 @@ use plugin_host::{
 
 use super::{PluginView, Wake, navigation::Navigator, shown::Shown};
 use crate::session::WindowKey;
+
+/// How long the views nobody looks at wait while other jobs keep coming.
+const PUT_OFF_FOR: Duration = Duration::from_secs(1);
 
 /// Something for a running plugin to do.
 pub(super) enum Job {
@@ -173,13 +177,15 @@ pub(super) struct Outcome {
     /// Which start of the plugin ran the job. The service ignores an
     /// outcome from a start it replaced.
     pub(super) generation: u64,
+    /// How many jobs this finishes: none while a job's other views still
+    /// draw.
+    pub(super) finished: usize,
     /// New registrations, after [`Job::Refresh`].
     pub(super) registrations: Option<Registrations>,
     /// Why Noura didn't add some of the object types the plugin
     /// registered, after [`Job::Refresh`].
     pub(super) refused_types: Option<Vec<String>>,
-    /// Every view the plugin draws, as drawn now, or none when the job
-    /// only drew a panel.
+    /// The views the job drew, or none when it only drew a panel.
     pub(super) views: Option<Drawn>,
     /// The page drawn alone after [`Job::Page`], by its ID.
     pub(super) page: Option<(String, PluginView)>,
@@ -202,8 +208,26 @@ pub(super) struct Outcome {
 /// The views a job drew.
 pub(super) struct Drawn {
     pub(super) views: BTreeMap<Surface, PluginView>,
-    /// The pages it left as they were, since nobody looks at them.
+    /// The views it left as they were: pages nobody looks at, and what
+    /// another outcome of the job brings.
     pub(super) skipped: Vec<Surface>,
+}
+
+/// The views the last jobs changed that aren't on screen, still to draw.
+#[derive(Default)]
+struct PutOff {
+    surfaces: Vec<Surface>,
+    /// The jobs that finish once these are drawn.
+    jobs: usize,
+    since: Option<Instant>,
+}
+
+impl PutOff {
+    /// Whether they waited long enough to draw before the next job.
+    fn is_due(&self) -> bool {
+        self.since
+            .is_some_and(|since| since.elapsed() >= PUT_OFF_FOR)
+    }
 }
 
 /// What a plugin was doing when it failed.
@@ -232,6 +256,8 @@ pub(super) struct Worker {
     pub(super) files_queued: Arc<AtomicBool>,
     /// Which of the plugin's pages are on screen.
     pub(super) shown: Arc<Shown>,
+    /// The open workspace, whose work each job's log line counts.
+    pub(super) workspace: Option<Arc<crate::Workspace>>,
     /// The plugin's settings, which tell whether a change came from
     /// outside it.
     pub(super) settings: Arc<super::config::PluginSettings>,
@@ -241,8 +267,31 @@ impl Worker {
     /// Take jobs until the service drops the plugin.
     pub(super) fn run(self) {
         let mut registrations = Registrations::default();
-        while let Ok(job) = self.jobs.recv() {
+        let mut put_off = PutOff::default();
+        loop {
+            let waiting = if put_off.surfaces.is_empty() {
+                self.jobs.recv().map_err(|_| TryRecvError::Disconnected)
+            } else if put_off.is_due() {
+                Err(TryRecvError::Empty)
+            } else {
+                self.jobs.try_recv()
+            };
+            let job = match waiting {
+                Ok(job) => job,
+                Err(TryRecvError::Disconnected) => return,
+                Err(TryRecvError::Empty) => {
+                    if !self.draw_put_off(&registrations, std::mem::take(&mut put_off)) {
+                        return;
+                    }
+                    continue;
+                }
+            };
+            #[cfg(feature = "test-hooks")]
+            while self.shown.paused.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
             let started = Instant::now();
+            let before = self.work();
             let name = job.name();
             let mut registered = None;
             let mut refused_types = None;
@@ -254,6 +303,12 @@ impl Worker {
             let mut draws = true;
             let mut panels_again = false;
             let files_changed = matches!(job, Job::FilesChanged);
+            // New registrations show with every view they add.
+            let refreshes = matches!(job, Job::Refresh);
+            let acted_on = match &job {
+                Job::Event(surface, ..) => Some(surface.clone()),
+                _ => None,
+            };
             match job {
                 Job::Refresh => {
                     acted = false;
@@ -383,7 +438,14 @@ impl Worker {
             let drawing = Instant::now();
             let views = draws.then(|| {
                 let all = registrations.surfaces();
-                let surfaces = self.shown.drawing(all.clone(), files_changed);
+                let on_screen = self.shown.on_screen(&all, acted_on.as_ref());
+                let mut surfaces = self.shown.drawing(all.clone(), files_changed);
+                put_off.surfaces.clear();
+                if !refreshes && surfaces.iter().any(|surface| on_screen.contains(surface)) {
+                    (surfaces, put_off.surfaces) = surfaces
+                        .into_iter()
+                        .partition(|surface| on_screen.contains(surface));
+                }
                 // Only now, so a page that wants its draw queues no second.
                 if files_changed {
                     self.files_queued.store(false, Ordering::Relaxed);
@@ -404,15 +466,27 @@ impl Worker {
                 skipped = views.as_ref().map_or(0, |drawn| drawn.skipped.len()),
                 took = ?started.elapsed(),
                 drawing = ?drawing.elapsed(),
+                read = ?self.work().since(before),
+                put_off = put_off.surfaces.len(),
                 "a plugin ran a job"
             );
             #[cfg(feature = "test-hooks")]
             if files_changed {
                 self.shown.worked(started.elapsed());
             }
+            let finished = if !draws {
+                1
+            } else if put_off.surfaces.is_empty() {
+                1 + std::mem::take(&mut put_off).jobs
+            } else {
+                put_off.jobs += 1;
+                put_off.since.get_or_insert_with(Instant::now);
+                0
+            };
             let outcome = Outcome {
                 id: self.id.clone(),
                 generation: self.generation,
+                finished,
                 registrations: registered,
                 refused_types,
                 views,
@@ -424,13 +498,65 @@ impl Worker {
                 health: self.plugin.health(),
                 failed,
             };
-            if self.outcomes.send(outcome).is_err() {
+            if !self.send(outcome) {
                 return;
             }
-            if let Some(wake) = &self.wake {
-                wake();
-            }
         }
+    }
+
+    /// How much the open workspace's engine read so far.
+    fn work(&self) -> local_core::WorkCounts {
+        self.workspace
+            .as_ref()
+            .map(|workspace| workspace.engine().work_counts())
+            .unwrap_or_default()
+    }
+
+    /// Draw the views jobs left for later, which finishes those jobs.
+    /// Returns whether the service still listens.
+    fn draw_put_off(&self, registrations: &Registrations, put_off: PutOff) -> bool {
+        let drawing = Instant::now();
+        let before = self.work();
+        let skipped = registrations
+            .surfaces()
+            .into_iter()
+            .filter(|surface| !put_off.surfaces.contains(surface))
+            .collect();
+        let views = draw(&self.plugin, put_off.surfaces);
+        tracing::debug!(
+            plugin = %self.id,
+            surfaces = views.len(),
+            drawing = ?drawing.elapsed(),
+            read = ?self.work().since(before),
+            "a plugin drew its views off screen"
+        );
+        self.send(Outcome {
+            id: self.id.clone(),
+            generation: self.generation,
+            finished: put_off.jobs,
+            registrations: None,
+            refused_types: None,
+            views: Some(Drawn { views, skipped }),
+            page: None,
+            panel: None,
+            rows: None,
+            acted: false,
+            panels_again: false,
+            health: self.plugin.health(),
+            failed: None,
+        })
+    }
+
+    /// Hand the service `outcome` and wake the windows. Returns whether the
+    /// service still listens.
+    fn send(&self, outcome: Outcome) -> bool {
+        if self.outcomes.send(outcome).is_err() {
+            return false;
+        }
+        if let Some(wake) = &self.wake {
+            wake();
+        }
+        true
     }
 }
 

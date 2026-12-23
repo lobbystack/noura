@@ -262,6 +262,13 @@ impl App {
         self.session.plugins().frame()
     }
 
+    /// Hold the plugin of the rail page `page_id` before its next job, or
+    /// let it go on, so a test sees what shows before the plugin answers.
+    #[cfg(feature = "test-hooks")]
+    pub fn pause_plugin_for_testing(&self, page_id: &str, paused: bool) {
+        self.session.plugins().pause(page_id, paused);
+    }
+
     /// The work the plugin of the rail page `page_id` did.
     #[cfg(feature = "test-hooks")]
     pub fn plugin_work_for_testing(&self, page_id: &str) -> crate::plugins::PluginWork {

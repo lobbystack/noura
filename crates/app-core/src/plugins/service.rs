@@ -334,6 +334,13 @@ impl PluginService {
         self.with(|plugins| plugins.open_workspace(workspace));
     }
 
+    /// Hold the plugin of the rail page `page_id` before its next job, or
+    /// let it go on.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn pause(&self, page_id: &str, paused: bool) {
+        self.with(|plugins| plugins.pause(page_id, paused));
+    }
+
     /// The work the plugin of the rail page `page_id` did.
     #[cfg(feature = "test-hooks")]
     pub(crate) fn work(&self, page_id: &str) -> super::PluginWork {

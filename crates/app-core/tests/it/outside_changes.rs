@@ -1166,3 +1166,32 @@ fn operations_that_reach_names_noura_cannot_represent_keep_them_as_they_are() {
         rows(app).contains(&"Album".to_owned()) && unsupported_problems(app).is_empty()
     });
 }
+
+/// Tasks keeps what it read while Noura says nothing changed, so a file
+/// the watcher missed shows there once the rescan finds it, as in the tree.
+#[test]
+fn a_task_the_watcher_missed_shows_on_the_tasks_page_after_the_rescan() {
+    use crate::support::{plugins, tasks};
+
+    let mut live = Live::open_with(
+        &[("A.md", "# A\n")],
+        Rescans {
+            periodic: Duration::from_secs(1),
+            ..NO_RESCANS
+        },
+    );
+    let Some(_plugin) = tasks::with_tasks(&mut live.app) else {
+        return;
+    };
+    tasks::choose(&mut live.app, "views", "view:all");
+    live.workspace().force_watch_fault(WatchFault::Silent);
+    let rake = tasks::task_file(tasks::A, "status: todo\n", "2026-10-01T10:00:00Z");
+    write(
+        &live.folder,
+        "Tasks/Rake.md",
+        std::str::from_utf8(&rake).unwrap(),
+    );
+    plugins::wait_until(&mut live.app, "the page shows the task", |app| {
+        tasks::labels(app).contains(&"Rake".to_owned())
+    });
+}

@@ -837,6 +837,15 @@ impl App {
         })
     }
 
+    /// Test hook: how much the open workspace's engine read.
+    #[cfg(feature = "test-hooks")]
+    pub fn work_counts_for_testing(&self) -> local_core::WorkCounts {
+        self.workspace
+            .as_ref()
+            .map(|workspace| workspace.engine().work_counts())
+            .unwrap_or_default()
+    }
+
     /// Test hook: run `hook` with a file's path when a read finds it cut
     /// short and waits for another app's rewrite, as that app's write would
     /// land.
