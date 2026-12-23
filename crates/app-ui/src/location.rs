@@ -7,9 +7,7 @@
 use app_core::{App, MoveMenu, PlaceUnavailable};
 
 use crate::{
-    common::{
-        Btn, NodeBounds, Size, Variant, focus_ring, menu_item, menu_separator, mix, paint_spinner,
-    },
+    common::{Btn, Size, Variant, focus_ring, menu_item, menu_separator, mix, paint_spinner},
     theme::{
         BODY_SIZE, Palette, ROW_HEIGHT, SPACE_4, SPACE_6, SPACE_8, SPACE_12, Weight,
         control_sm_radius, font, margin_xy, popover_frame,
@@ -34,9 +32,13 @@ pub(crate) fn run_chip(ui: &mut egui::Ui, app: &mut App, run: &str) -> bool {
         .max_rect(egui::Rect::from_min_max(
             row.min - egui::vec2(inset, 0.0),
             row.max,
-        ));
-    ui.bounded_scope(builder, |ui| draw(ui, app, &menu, Some(run), false))
-        .inner
+        ))
+        .layout(*ui.layout());
+    let mut chip = ui.new_child(builder);
+    let opened = draw(&mut chip, app, &menu, Some(run), false);
+    // Only what's inside the row counts, so nothing after it moves too.
+    ui.advance_cursor_after_rect(chip.min_rect().intersect(row));
+    opened
 }
 
 /// The chip on Home's composer. Returns whether its menu is open.

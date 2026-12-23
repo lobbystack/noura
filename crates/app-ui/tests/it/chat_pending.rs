@@ -350,6 +350,29 @@ fn a_chat_says_where_its_run_works_only_when_that_is_elsewhere() {
             "at {width}: {words} {column:?}"
         );
     }
+
+    // On the run's own page it stands in line with what's over and under it.
+    app(harness).open_ai_run(
+        DEFAULT_ORB,
+        Some(&app_core::RunRef {
+            run: AWAY.to_owned(),
+            chat: "chat_01jd8x3k9q2m7v4c6b1n0p5r8c".to_owned(),
+            title: "Tidy the garden".to_owned(),
+        }),
+        false,
+    );
+    shows(harness, "Running");
+    wait_until(harness, |harness| !places(harness).is_empty());
+    let status = harness
+        .query_all(By::new().role(Role::Label))
+        .find(|node| node.accesskit_node().value().as_deref() == Some("Running"))
+        .unwrap()
+        .rect();
+    let chip = places(harness)[0].1;
+    let stop = harness.get_by_role_and_label(Role::Button, "Stop").rect();
+    assert!((chip.left() + CHIP_INSET - status.left()).abs() < 1.0);
+    assert!((stop.left() - status.left()).abs() < 1.0, "{stop:?}");
+    assert!(stop.top() >= chip.bottom(), "{stop:?} {chip:?}");
 }
 
 #[test]
