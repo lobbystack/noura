@@ -10,6 +10,11 @@ mod support;
 #[path = "../../app-core/tests/it/sync_support/mod.rs"]
 mod sync_support;
 
+#[path = "live_note/link.rs"]
+mod link;
+#[path = "live_note/smooth.rs"]
+mod smooth;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -117,6 +122,13 @@ impl Computer {
         self.harness.run_steps(2);
         self.harness.event(egui::Event::Text(text.to_owned()));
         self.harness.run_steps(3);
+    }
+
+    /// Whether the note asks which version to keep.
+    fn asks_which_version(&self) -> bool {
+        let app = self.harness.state().app();
+        let tab = app.active_tab().expect("a tab").id();
+        app.note(tab).expect("a note").conflict().is_some()
     }
 
     fn in_text_mode(&self) -> bool {

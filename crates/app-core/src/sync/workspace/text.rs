@@ -10,7 +10,7 @@
 //! while it edits the note or has records to merge, and hands the editor its
 //! side of it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -71,6 +71,9 @@ const HELD: u64 = 0;
 const MAX_REVIEWS: usize = 64;
 /// How often an open note's writer balances reach the journal.
 const BALANCES_EVERY: Duration = Duration::from_secs(60);
+/// How many versions of an open note's file the device remembers having
+/// replaced: at two a second, about half a minute of someone's typing.
+const REPLACED: usize = 64;
 /// An update that carries no change to the document.
 const EMPTY_UPDATE: [u8; 2] = [0, 0];
 /// The payload's fields around a text record's bytes and `meta` entries.
@@ -519,6 +522,10 @@ pub struct TextRuntime {
     reported: Vec<&'static str>,
     /// Documents editors still hold that stopped taking the notes' edits.
     left: Vec<LeftNote>,
+    /// The revisions of each note's file that merged changes replaced,
+    /// oldest first. An editor that loaded one of them is behind the
+    /// document rather than apart from it.
+    replaced: BTreeMap<Id, VecDeque<Digest>>,
     /// The encoded size at which a note rebases, when a test lowers it.
     rebase_at: Option<usize>,
 }
@@ -1992,6 +1999,7 @@ impl WorkspaceSync {
         };
         let object = &self.state.objects[&rid];
         let local = object.local.as_ref();
+        let before = local.map(|l| l.revision);
         let in_place = local.is_some_and(|l| l.path == synced);
         if in_place && local.is_some_and(|l| l.revision == revision) {
             return self.set_base(rid, file, &bytes, Some(revision));
@@ -2013,6 +2021,13 @@ impl WorkspaceSync {
         }
         match self.place(&rid, &target, &Body::Bytes(bytes.clone()), revision) {
             Ok(()) => {
+                if let Some(before) = before {
+                    let replaced = self.text.replaced.entry(rid).or_default();
+                    replaced.push_back(before);
+                    if replaced.len() > REPLACED {
+                        replaced.pop_front();
+                    }
+                }
                 // Every device writes the file as it types, so a client that
                 // waits for the end of an edit hears of those here.
                 if file.last_author != Some(self.credentials.keys.device()) {
@@ -2028,6 +2043,14 @@ impl WorkspaceSync {
             Err(SyncError::FileChanged) => Ok(()),
             Err(error) => Err(error),
         }
+    }
+
+    /// Whether `loaded`, a file an editor holds, is a version of the note
+    /// at `path` that merged changes replaced since.
+    pub(crate) fn text_was(&self, path: &str, loaded: &[u8]) -> bool {
+        self.rid_at(path)
+            .and_then(|rid| self.text.replaced.get(&rid))
+            .is_some_and(|replaced| replaced.contains(&hash(loaded)))
     }
 
     /// The live snapshot at the highest log sequence.
@@ -2088,6 +2111,7 @@ impl WorkspaceSync {
         self.editor_left(rid, LeftWhy::Ended);
         self.text.sessions.remove(&rid);
         self.text.activity.remove(&rid);
+        self.text.replaced.remove(&rid);
         self.state.ended_text.insert(rid);
         if let Some(object) = self.state.objects.get_mut(&rid) {
             object.text = None;
