@@ -55,9 +55,9 @@ When you open a workspace, Noura stops plugins from the previous workspace and s
 
 Describe the tool you want in **Chat**, or to an Orb that can run code and use `install_plugin`. Noura writes the plugin, compiles it on your computer and installs it, and its page appears in the rail.
 
-In **Auto**, Noura installs the plugin without a question unless it wants to connect to a website, use your AI providers and Orbs, record audio, paste into other apps, or run commands of plugins other than Tasks and Projects. The question names what it wants, including every host. An update to a plugin that already has one of these asks again, since it replaces the code you allowed. **Ask first** asks before it installs any new plugin or update, and **Full access** never asks. In every mode, Noura first starts the plugin once without permissions to check it, so its code runs before you’re asked but can’t read or change anything.
+In **Auto**, a plugin you ask for in Chat or in a message to an Orb installs without a question, and so do its updates. The chat then says what it can do, such as “Reads your notes. Connects to api.sunrise-sunset.org.” Text hidden in a web page or file that the AI reads while it builds could shape the plugin, and Noura tells you what the plugin can reach only after it installs. To decide first, choose **Ask first**, which asks before each new plugin and update. **Full access** never asks. In every mode, Noura first starts the plugin once without permissions to check it, so its code runs before you’re asked but can’t read or change anything.
 
-Auto also asks before a plugin takes over files you already have. In a synced workspace with private folders, it asks before a plugin that would both read and write files.
+When a schedule or an event starts an Orb, Auto asks before it installs or updates a plugin that wants to connect to a website, use your AI providers and Orbs, record audio, paste into other apps, or run commands of plugins other than Tasks and Projects. It also asks before a plugin takes over files you already have and, in a synced workspace with private folders, before one that would both read and write files.
 
 The line in the chat that says Noura added or updated the plugin opens its page. **Undo run** removes a plugin the run added and brings back the version it updated.
 
