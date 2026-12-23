@@ -124,6 +124,17 @@ struct Kit {
     audio: Arc<FakeAudio>,
     stage: Arc<Stage>,
     speech: Arc<Speech>,
+    /// The states each recording got to, once the signals knew.
+    states: Arc<Mutex<Vec<(String, State)>>>,
+}
+
+/// Wait until `done`, for what another thread does.
+fn until(what: &str, done: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !done() {
+        assert!(Instant::now() < deadline, "timed out waiting until {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 fn open_with(
@@ -161,11 +172,22 @@ fn kit_with(engine: FakeEngine) -> Kit {
     *stage.audio.lock() = Some(audio.clone());
     let (folder, speech) = open_with(engine, Arc::new(FakeBackend(audio.clone())), &stage);
     downloaded(folder.path());
+    let states = Arc::new(Mutex::new(Vec::new()));
+    let (heard, weak) = (states.clone(), Arc::downgrade(&speech));
+    speech.subscribe(move |event| {
+        if let crate::Event::Recording { plugin, id, .. } = event
+            && let Some(speech) = weak.upgrade()
+            && let Ok(snapshot) = speech.read(&plugin, &id)
+        {
+            heard.lock().push((id, snapshot.state));
+        }
+    });
     Kit {
         _folder: folder,
         audio,
         stage,
         speech,
+        states,
     }
 }
 
@@ -194,12 +216,13 @@ impl Kit {
         }
     }
 
-    fn wait(&self, plugin: &str, id: &str, state: State) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while self.speech.read(plugin, id).unwrap().state != state {
-            assert!(Instant::now() < deadline, "it never was {state:?}");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+    /// Wait until the recording `id` is `state` and the signals know, as
+    /// they do before a plugin hears of it.
+    fn wait(&self, id: &str, state: State) {
+        until(&format!("it is {state:?}"), || {
+            let states = self.states.lock();
+            states.iter().any(|heard| heard.0 == id && heard.1 == state)
+        });
     }
 }
 
@@ -224,7 +247,7 @@ fn a_dictation_shows_and_sounds_from_the_key_to_the_text() {
     kit.speech.stop("dictation", &id).unwrap();
     assert_eq!(kit.stage.sounds(), [Sound::Start, Sound::Stop]);
     assert_eq!(*kit.stage.open.lock(), [1, 0], "it closed before the sound");
-    kit.wait("dictation", &id, State::Finished);
+    kit.wait(&id, State::Finished);
     assert_eq!(kit.stage.phase(), Some(Phase::Transcribing));
     kit.speech.finish("dictation", &id, Outcome::Done).unwrap();
     assert_eq!(kit.stage.phase(), None, "it leaves at once");
@@ -342,7 +365,7 @@ fn an_outcome_comes_once_and_only_after_the_recording() {
     assert!(kit.speech.finish("dictation", &id, Outcome::Done).is_err());
     assert!(matches!(kit.stage.phase(), Some(Phase::Listening { .. })));
     kit.speech.stop("dictation", &id).unwrap();
-    kit.wait("dictation", &id, State::Finished);
+    kit.wait(&id, State::Finished);
     kit.speech
         .finish("dictation", &id, Outcome::NothingHeard)
         .unwrap();
@@ -404,7 +427,7 @@ fn a_short_dictation_sounds_when_it_stops() {
     kit.speak(300);
     kit.speech.stop("dictation", &id).unwrap();
     // It waits for the start sound to end, not for a second.
-    std::thread::sleep(Duration::from_millis(500));
+    until("it sounds", || kit.stage.sounds().len() > 1);
     assert_eq!(kit.stage.sounds(), [Sound::Start, Sound::Stop]);
     let played = kit.stage.played.lock().clone();
     let apart = played[1].1.duration_since(played[0].1);
@@ -412,7 +435,7 @@ fn a_short_dictation_sounds_when_it_stops() {
     assert!(apart < SOUND_EVERY, "{apart:?}");
 
     // The next recording's sounds keep their distance from this one's.
-    kit.wait("dictation", &id, State::Finished);
+    kit.wait(&id, State::Finished);
     kit.speech.finish("dictation", &id, Outcome::Done).unwrap();
     let id = kit.start("dictation").unwrap();
     kit.speak(30);
@@ -427,7 +450,7 @@ fn a_recording_that_fails_right_after_its_start_sounds_at_once() {
     kit.start("dictation").unwrap();
     kit.speak(30);
     kit.audio.fail(Source::Microphone);
-    std::thread::sleep(Duration::from_millis(500));
+    until("it sounds", || kit.stage.sounds().len() > 1);
     assert_eq!(kit.stage.sounds(), [Sound::Start, Sound::Nothing]);
 }
 
@@ -480,6 +503,7 @@ fn a_preview_plays_both_sounds_and_ends() {
     kit.speech.preview_signals("dictation", BOTH).unwrap();
     assert!(matches!(kit.stage.phase(), Some(Phase::Listening { .. })));
     std::thread::sleep(PREVIEW + Duration::from_millis(100));
+    until("it sounds", || kit.stage.sounds().len() > 1);
     assert_eq!(kit.stage.sounds(), [Sound::Start, Sound::Stop]);
     assert_eq!(kit.stage.sight(), None);
     assert_eq!(kit.audio.open_count(), 0, "it opens no microphone");
@@ -491,7 +515,7 @@ fn a_very_quick_press_leaves_nothing_behind() {
     // Let go before any sound arrived: it never said it listened.
     let id = kit.start("dictation").unwrap();
     kit.speech.stop("dictation", &id).unwrap();
-    kit.wait("dictation", &id, State::Finished);
+    kit.wait(&id, State::Finished);
     assert!(kit.stage.sounds().is_empty());
     kit.speech
         .finish("dictation", &id, Outcome::NothingHeard)
@@ -575,7 +599,7 @@ fn a_microphone_that_goes_away_stops_the_claim_to_listen() {
         kit.stage.phase(),
         Some(Phase::Message(Message::NotRecorded))
     );
-    kit.wait("dictation", &id, State::Failed);
+    kit.wait(&id, State::Failed);
 }
 
 #[test]
@@ -587,7 +611,7 @@ fn a_transcription_that_fails_says_so() {
     let id = kit.start("dictation").unwrap();
     kit.speak(1_500);
     kit.speech.stop("dictation", &id).unwrap();
-    kit.wait("dictation", &id, State::Failed);
+    kit.wait(&id, State::Failed);
     assert_eq!(
         kit.stage.phase(),
         Some(Phase::Message(Message::NotTranscribed))
@@ -600,7 +624,7 @@ fn the_newest_recording_shows_and_the_next_one_waits_quietly() {
     let first = kit.start("dictation").unwrap();
     kit.speak(300);
     kit.speech.stop("dictation", &first).unwrap();
-    kit.wait("dictation", &first, State::Finished);
+    kit.wait(&first, State::Finished);
     kit.speech
         .set_next_waiting("dictation", &first, true)
         .unwrap();
@@ -624,16 +648,16 @@ fn over_bluetooth_the_microphone_closes_a_quarter_second_after_the_sound() {
     kit.speak(600);
     std::thread::sleep(SOUND_EVERY);
     let kept = kit.speech.read("dictation", &id).unwrap().elapsed_ms;
+    let stopped = Instant::now();
     kit.speech.stop("dictation", &id).unwrap();
     assert_eq!(*kit.stage.open.lock(), [1, 1], "it plays while it's open");
     // One chunk was on its way. What comes after it is nobody's.
     kit.speak(210);
-    kit.wait("dictation", &id, State::Finished);
+    kit.wait(&id, State::Finished);
     let snapshot = kit.speech.read("dictation", &id).unwrap();
     assert!(snapshot.elapsed_ms <= kept + 30, "{}", snapshot.elapsed_ms);
-    assert_eq!(kit.audio.open_count(), 1);
-    std::thread::sleep(BLUETOOTH_HOLD + Duration::from_millis(100));
-    assert_eq!(kit.audio.open_count(), 0);
+    until("the microphone closes", || kit.audio.open_count() == 0);
+    assert!(stopped.elapsed() >= BLUETOOTH_HOLD, "it closed too soon");
 }
 
 #[test]
@@ -645,10 +669,12 @@ fn turning_the_plugin_off_or_closing_noura_ends_what_shows() {
     assert_eq!(kit.stage.sight(), None);
     assert_eq!(kit.audio.open_count(), 0);
     kit.start("dictation").unwrap();
-    assert!(kit.stage.sight().is_some());
+    // The recording goes on, so only closing Noura ends what shows. A
+    // thread at work may hold the service a moment longer.
+    assert_eq!(kit.stage.phase(), Some(Phase::Starting));
     let stage = kit.stage.clone();
     drop(kit);
-    assert_eq!(stage.sight(), None, "the window holds nothing alive");
+    until("nothing shows", || stage.sight().is_none());
 }
 
 /// The start sound, as loud as speakers near the microphone make it.
@@ -676,7 +702,7 @@ fn nouras_own_sound_isnt_taken_for_speech_the_detector_missed() {
             kit.audio.feed(Source::Microphone, piece);
         }
         kit.speech.stop("dictation", &id).unwrap();
-        kit.wait("dictation", &id, State::Finished);
+        kit.wait(&id, State::Finished);
         heard.lock().len()
     };
     assert_eq!(texts(0.000_2), 0, "only Noura's sound and the room");

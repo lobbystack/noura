@@ -367,7 +367,6 @@ fn a_dictation_shows_and_sounds_as_you_chose_in_settings() {
         Phase::Listening { .. }
     ));
     assert_eq!(system.signals.played(), [Sound::Start]);
-    std::thread::sleep(std::time::Duration::from_secs(1));
     press(&mut app, true, 5_000);
     wait_until(&mut app, "the text is pasted", |_| {
         !pasted(&system).is_empty()
@@ -375,7 +374,9 @@ fn a_dictation_shows_and_sounds_as_you_chose_in_settings() {
     wait_until(&mut app, "the indicator leaves", |_| {
         system.signals.sight().is_none()
     });
-    assert_eq!(system.signals.played(), [Sound::Start, Sound::Stop]);
+    wait_until(&mut app, "the stop sound plays", |_| {
+        system.signals.played() == [Sound::Start, Sound::Stop]
+    });
 
     // A choice in Settings applies at once, shows itself, and stays on
     // this device.
@@ -395,9 +396,13 @@ fn a_dictation_shows_and_sounds_as_you_chose_in_settings() {
         "indicator",
         InputValue::Choice(Some("bottom".to_owned())),
     );
-    let sight = system.signals.sight().expect("a preview shows");
-    assert!(sight.preview);
-    assert_eq!(sight.position, Position::Bottom);
+    wait_until(&mut app, "a preview shows", |_| {
+        system
+            .signals
+            .shown()
+            .last()
+            .is_some_and(|sight| sight.preview && sight.position == Position::Bottom)
+    });
     change(&mut app, "sounds", InputValue::Checkbox(false));
     let kept = std::fs::read_to_string(
         fixture
@@ -417,9 +422,15 @@ fn a_dictation_shows_and_sounds_as_you_chose_in_settings() {
     assert!(!sight.preview, "a recording takes the preview's place");
     assert_eq!(sight.position, Position::Bottom);
     assert_eq!(system.signals.played().len(), 2, "sounds are off");
-    // Quitting Noura while it shows leaves nothing behind.
+    // Quitting Noura while it shows leaves nothing behind. A recording
+    // that goes on has no end of its own, so only quitting ends it.
+    let phase = system.signals.sight().unwrap().phase;
+    assert!(
+        matches!(phase, Phase::Starting | Phase::Listening { .. }),
+        "{phase:?}"
+    );
     drop(app);
-    assert!(system.signals.sight().is_none());
+    system.signals.wait_until_gone();
 }
 
 /// A plugin previews only in answer to you on its own page in Settings.
@@ -470,7 +481,7 @@ fn a_plugin_previews_from_its_settings_page_only() {
     wait_until(&mut app, "the preview goes through", |app| {
         heard(app).iter().any(|line| line == "settings signals ok")
     });
-    assert!(system.signals.sight().expect("it shows").preview);
+    assert!(system.signals.shown().last().expect("it shows").preview);
 }
 
 /// How long the microphone waits after the key goes down, with a model in

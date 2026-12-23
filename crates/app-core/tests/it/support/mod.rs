@@ -87,6 +87,8 @@ pub struct FakeSystem {
 #[derive(Default)]
 pub struct FakeSignals {
     sights: Mutex<Option<speech::signals::Sights>>,
+    /// What each recording and preview showed first.
+    shown: Mutex<Vec<speech::signals::Sight>>,
     played: Mutex<Vec<speech::signals::Sound>>,
 }
 
@@ -95,6 +97,26 @@ impl FakeSignals {
     pub fn sight(&self) -> Option<speech::signals::Sight> {
         let sights = self.sights.lock().unwrap().clone();
         sights.and_then(|sights| sights())
+    }
+
+    /// What each recording and preview showed first, oldest first. A
+    /// preview leaves by itself, so a slow test may never see it.
+    pub fn shown(&self) -> Vec<speech::signals::Sight> {
+        self.shown.lock().unwrap().clone()
+    }
+
+    /// Wait until the indicator is gone once Noura quit. A thread that was
+    /// at work as Noura quit may hold the speech service a moment longer.
+    /// The caller makes sure that nothing but quitting takes it away.
+    pub fn wait_until_gone(&self) {
+        let deadline = Instant::now() + app_core::patience(std::time::Duration::from_secs(5));
+        while let Some(sight) = self.sight() {
+            assert!(
+                Instant::now() < deadline,
+                "Noura quit and its indicator still shows {sight:?}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 
     /// The sounds so far, oldest first.
@@ -109,6 +131,7 @@ impl speech::signals::Indicator for FakeSignals {
     }
 
     fn show(&self, sights: speech::signals::Sights) {
+        self.shown.lock().unwrap().extend(sights());
         *self.sights.lock().unwrap() = Some(sights);
     }
 
